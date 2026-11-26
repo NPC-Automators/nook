@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#8d1027" />
+    <title>Nook Market</title>
+    <link rel="stylesheet" href="/market-assets/market.css" />
+    <link rel="stylesheet" href="/market-assets/suite.css" />
+    <link rel="stylesheet" href="/market-assets/storefront.css" />
+    <script type="module" src="/market-assets/suite.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#suite-main">Skip to content</a>
+    <header id="suite-header"></header>
+    <main id="suite-main" class="suite-main"></main>
+    <footer class="suite-footer">
+      <span>Nook Market</span><a href="/commerce.html?view=help">Help center</a
+      ><a href="/commerce.html?view=protection">Buyer protection</a
+      ><a href="/commerce.html?view=seller">Seller Center</a
+      ><small>Interactive demo · No live transactions</small>
+    </footer>
+    <dialog id="suite-dialog" aria-labelledby="modal-title">
+      <div class="panel-head">
+        <h2 id="modal-title"></h2>
+        <form method="dialog">
+          <button class="icon-button" aria-label="Close">×</button>
+        </form>
+      </div>
+      <div id="modal-content" class="panel-body"></div>
+    </dialog>
+    <div class="toast" id="suite-toast" role="status"></div>
+  </body>
+</html>
