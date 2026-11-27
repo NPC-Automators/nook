@@ -1,4 +1,4 @@
-import { productImage, products, bulkUnitPrice, esc, storeFor, cartItem, cartVariant, validCartKey } from "./suite-data.js";
+import { productImage, products, bulkUnitPrice, esc, storeFor, cartItem, cartVariant, validCartKey, superDealBadge } from "./suite-data.js";
 import {
   searchState,
   urlState,
@@ -7,6 +7,8 @@ import {
   findResults,
   pageLinks,
   ratingFor,
+  salesFor,
+  stockFor,
   available,
 } from "./discovery.js";
 import { departments, departmentMap } from "./taxonomy.js";
@@ -41,6 +43,53 @@ const departmentGroups = [
 const byId = new Map(products.map((product) => [product.id, product]));
 const get = (id) => document.getElementById(id);
 const price = (amount) => "৳" + displayNumber(amount);
+/* Card labels (live AliExpress): "Top selling" = the 10 best-selling catalogue
+   products by sold count; "Best price" = the cheapest product in its own
+   department. Both are computed from catalogue data, not hardcoded. */
+const topSellingIds = new Set(
+  [...products]
+    .sort((a, b) => salesFor(b) - salesFor(a))
+    .slice(0, 10)
+    .map((item) => item.id),
+);
+const bestPriceIds = new Set(
+  Object.values(
+    products.reduce((acc, item) => {
+      if (!acc[item.category] || item.price < acc[item.category].price)
+        acc[item.category] = item;
+      return acc;
+    }, {}),
+  ).map((item) => item.id),
+);
+/* Unique threshold coupons from the catalogue, best saving first. */
+const couponCodes = [
+  { code: "NOOK10", off: 0, percent: 10, min: 0 },
+  ...[
+    ...new Map(
+      products
+        .filter((item) => item.coupon?.code)
+        .map((item) => [item.coupon.code, item.coupon]),
+    ).values(),
+  ].sort((a, b) => (b.off || 0) - (a.off || 0)),
+].slice(0, 6);
+let choiceOnly = false;
+let dealDept = "all";
+function copyCode(code, button) {
+  const done = () => {
+    button.textContent = "Copied";
+    announce(`Code ${code} copied`);
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+  };
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(code).then(done, () => {
+      button.textContent = code;
+      announce(`Code: ${code}`);
+    });
+  } else {
+    button.textContent = code;
+    announce(`Code: ${code}`);
+  }
+}
 const visual = (name) =>
   `<span class="glyph" style="--icon:url('${icons[name]}')" aria-hidden="true"></span>`;
 const photo = (item, extra = "") =>
@@ -117,7 +166,8 @@ get("filters").innerHTML = [
     (key) =>
       `<button class="filter" type="button" data-category="${key}">${key === "all" ? local("All") : key === "deals" ? local("On sale") : departmentLabel(categories[key][0], departments.findIndex(([id]) => id === key))}</button>`,
   )
-  .join("");
+  .join("") +
+  `<button class="filter filter-choice" type="button" id="choice-filter" aria-pressed="false">Nook Choice</button>`;
 const categoryUrl = (key) => "/?department=" + key + "#catalogue";
 const dealCards = campaigns.map(([title, copy, category, ids, style]) => `
   <a class="deal-card campaign-${style}" href="${categoryUrl(category)}">
@@ -165,6 +215,104 @@ get("department-tiles").innerHTML = departmentGroups.map(([title, category, pair
     }).join("")}</div>
     <a class="department-more" href="${categoryUrl(category)}">${local("Shop this department")}</a>
   </article>`).join("");
+/* G6 — hero coupon code tiles (threshold codes from the catalogue + NOOK10). */
+get("coupon-tiles").innerHTML = couponCodes
+  .map(
+    (coupon) => `
+  <article class="coupon-tile">
+    <div><strong>${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}</strong><small>${coupon.min ? `on orders over ${price(coupon.min)}` : coupon.code === "NOOK10" ? "on any order · max ৳500 off" : "on any order"}</small><code>${esc(coupon.code)}</code></div>
+    <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">Copy</button>
+  </article>`,
+  )
+  .join("");
+/* Footer trending searches — top terms from the catalogue (names + brands). */
+get("trending-chips").innerHTML = [
+  "headphones",
+  "sneakers",
+  "watches",
+  "handbags",
+  "perfume",
+  "laptop sleeve",
+  "lipstick",
+  "home décor",
+].map((term) => `<a href="/?q=${encodeURIComponent(term)}#catalogue">${esc(term)}</a>`).join("");
+/* G7 — Recently viewed strip, from the history suite.js already records
+   (localStorage nook-market-recent, last 12 product views). */
+function stripCard(item, action) {
+  const save = item.original > item.price ? item.original - item.price : 0;
+  return `<article class="strip-card">
+    <a class="strip-photo" href="/commerce.html?view=product&id=${item.id}">${photo(item)}</a>
+    <h3><a href="/commerce.html?view=product&id=${item.id}">${esc(item.name)}</a></h3>
+    <p class="strip-price"><span class="money sale">${price(item.price)}</span>${save ? `<s>${price(item.original)}</s>` : ""}</p>
+    ${action === "buy-again"
+      ? `<button type="button" class="solid strip-buy" data-add="${item.id}">Buy again</button>`
+      : ""}
+  </article>`;
+}
+function renderHomeStrips() {
+  const recent = read("recent", [])
+    .map((id) => byId.get(id))
+    .filter(Boolean)
+    .slice(0, 10);
+  const recentSection = get("recently-viewed");
+  recentSection.hidden = !recent.length;
+  if (recent.length)
+    get("recently-viewed-row").innerHTML = recent
+      .map((item) => stripCard(item))
+      .join("");
+  /* G8 — Buy Again row from mock order history (localStorage
+     nook-market-orders, written by the demo checkout). */
+  const bought = [];
+  for (const order of read("orders", [])) {
+    for (const [key] of order.items ?? []) {
+      const item = cartItem(key);
+      if (item && !bought.some((x) => x.id === item.id)) bought.push(item);
+    }
+  }
+  const buySection = get("buy-again");
+  buySection.hidden = !bought.length;
+  if (bought.length)
+    get("buy-again-row").innerHTML = bought
+      .slice(0, 10)
+      .map((item) => stripCard(item, "buy-again"))
+      .join("");
+}
+/* G4 — SuperDeals view (department=deals, discount ≥ 25%). Live AliExpress
+   has NO countdown timer here, so none is built: black SuperDeals header,
+   coupon carousel with Copy, Today's deals carousel, category pills,
+   Recommended grid (the catalogue grid below), static sale-end line. */
+function dealPills() {
+  const depts = [...new Set(products.filter((item) => item.discount >= 25).map((item) => item.category))];
+  return ["all", ...depts]
+    .map((key) => {
+      const name =
+        key === "all"
+          ? "Recommended"
+          : departmentLabel(departmentMap[key]?.name ?? key, departments.findIndex(([id]) => id === key));
+      return `<button type="button" class="deal-pill" data-deal-dept="${key}" aria-pressed="${dealDept === key}">${esc(name)}</button>`;
+    })
+    .join("");
+}
+function renderDealsView() {
+  const view = get("deals-view");
+  const isDeals = state.category === "deals";
+  view.hidden = !isDeals;
+  if (!isDeals) return;
+  const deals = products.filter((item) => item.discount >= 25);
+  const shown = dealDept === "all" ? deals : deals.filter((item) => item.category === dealDept);
+  view.innerHTML = `
+    <header class="superdeals-head">
+      <h2 id="deals-view-title">SuperDeals <span>— Black Friday — Up to 90% off</span></h2>
+      <p>Sale Ends: Dec 4, 10:59 (GMT+6)</p>
+    </header>
+    <div class="coupon-carousel" aria-label="Deal coupons">
+      ${couponCodes.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}${coupon.min ? ` · over ${price(coupon.min)}` : ""} <button type="button" data-copy="${esc(coupon.code)}">Copy</button></span>`).join("")}
+    </div>
+    <h3 class="deals-subhead">Today's deals</h3>
+    <div class="deals-carousel">${shown.map((item) => stripCard(item)).join("") || `<p class="empty">No deals in this category right now.</p>`}</div>
+    <div class="deal-pills" role="group" aria-label="Deal categories">${dealPills()}</div>
+    <h3 class="deals-subhead">Recommended</h3>`;
+}
 let rotationPaused = false;
 dealMotion.addEventListener("click", () => {
   if (dealGrid.classList.contains("manual-deals")) {
@@ -199,20 +347,34 @@ function markSaved() {
   });
 }
 function render() {
+  let source = choiceOnly ? products.filter((item) => item.choice) : products;
+  if (state.category === "deals" && dealDept !== "all")
+    source = source.filter((item) => item.category === dealDept);
   const {
     rows: matches,
     total,
     start,
     pages,
-  } = findResults(products, state, storeFor);
+  } = findResults(source, state, storeFor);
   const { query, category, sub } = state;
   get("search").value = query;
   get("sort").value = state.order;
   const isBrowse = Boolean(query || category !== "all" || state.order !== "featured" ||
     state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
-    state.rating || state.deal || state.stock || state.bulk);
+    state.rating || state.deal || state.stock || state.bulk || choiceOnly);
   get("deals").hidden = isBrowse;
   get("department-tiles").hidden = isBrowse;
+  get("hero-coupons").hidden = isBrowse;
+  renderDealsView();
+  if (isBrowse) {
+    get("recently-viewed").hidden = true;
+    get("buy-again").hidden = true;
+  } else {
+    renderHomeStrips();
+  }
+  document.querySelector(".trending-searches").hidden = isBrowse;
+  const choiceFilter = get("choice-filter");
+  if (choiceFilter) choiceFilter.setAttribute("aria-pressed", String(choiceOnly));
   get("search-department").value = searchOptions.has(category) ? category : "all";
   document.body.classList.toggle("search-view", isBrowse);
   facets.innerHTML = searchFilters(state);
@@ -223,7 +385,9 @@ function render() {
   ].map(([label, bulk]) => `<a data-result-mode href="${urlState({ ...state, bulk, page: 1 })}" aria-current="${state.bulk === bulk ? "page" : "false"}">${local(label)}</a>`).join("");
   get("catalogue-title").textContent = query
     ? t(`Results for “${query}”`, `“${query}” এর ফলাফল`)
-    : category === "all"
+    : category === "deals"
+      ? local("Recommended")
+      : category === "all"
       ? local("Discover products")
       : sub || departmentLabel(categories[category]?.[0] ?? departmentMap[category].name, departments.findIndex(([id]) => id === category));
   get("result-count").textContent =
@@ -234,34 +398,50 @@ function render() {
         : t("0 results", "কোনো ফলাফল নেই");
   get("result-pages").innerHTML = pageLinks(state, pages);
   document
-    .querySelectorAll(".filter")
+    .querySelectorAll(".filter[data-category]")
     .forEach((button) =>
       button.setAttribute(
         "aria-pressed",
         String(button.dataset.category === category),
       ),
     );
+  /* G5 — Choice strip above the grid, opening the commitment dialog. */
+  const choiceStrip = get("choice-strip");
+  const hasChoice = matches.some((item) => item.choice);
+  choiceStrip.hidden = !hasChoice;
   get("product-grid").innerHTML = matches.length
     ? matches
         .map(
-          (item) => `
+          (item) => {
+      /* G2: "save ৳X" (old − current) + explicit discount % badge. Card
+         labels: "Top selling" / "Best price", coins-off note, savings note,
+         flame "Only X left" urgency on low-stock deal cards. */
+      const save = item.discount && item.original > item.price ? item.original - item.price : 0;
+      const stock = stockFor(item);
+      const lowStock = item.discount >= 25 && stock > 0 && stock <= 5;
+      return `
     <article class="product-card">
       <div class="product-visual">
         <button class="product-photo" type="button" data-product="${item.id}" aria-label="View ${esc(item.name)}">${photo(item)}</button>
-        ${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}
+        <span class="card-badges">${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}${item.choice ? `<span class="choice-badge">Choice</span>` : ""}${superDealBadge(item)}${topSellingIds.has(item.id) ? `<span class="card-label">Top selling</span>` : ""}${bestPriceIds.has(item.id) ? `<span class="card-label">Best price</span>` : ""}</span>
         <button class="icon-button save" type="button" data-save="${item.id}">${visual("heart")}</button>
       </div>
       <div class="product-info"><p class="product-category">${esc(departmentLabel(categories[item.category]?.[0] || departmentMap[item.category]?.name || "Other", departments.findIndex(([id]) => id === item.category)))}</p>
         <h3><button class="product-title" type="button" data-product="${item.id}">${esc(item.name)}</button></h3>
-        <p class="listing-rating">${item.seller ? local("New listing") : `<span aria-hidden="true">★★★★</span> ${ratingFor(item).toFixed(1)} · ${local("Sample rating")}`}</p>
-        <div class="product-bottom"><span class="money">${price(state.bulk ? bulkUnitPrice(item, 20) : item.price)}</span>${state.bulk ? `<span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount ? `<s class="old-price">${price(item.original)}</s>` : ""}</div>
+        <p class="listing-rating">${item.seller && typeof item.rating !== "number" ? local("New listing") : `<span aria-hidden="true">★★★★</span> ${ratingFor(item).toFixed(1)} · ${local("Sample rating")}`}</p>
+        <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(state.bulk ? bulkUnitPrice(item, 20) : item.price)}</span>${state.bulk ? `<span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount ? `<s class="old-price">${price(item.original)}</s>` : ""}</div>
+        ${save ? `<p class="save-line">Save ${price(save)}${item.coupon ? ` · New shoppers save ${price(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
+        ${item.choice ? `<p class="coins-note">Extra 1% off with coins</p>` : ""}
+        ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
+        ${lowStock ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
         <p class="listing-seller">${t("Sold by", "বিক্রেতা")} ${esc(storeFor(item).name)}</p>
-        <button class="result-action" type="button" ${state.bulk
+        <button class="result-action${state.bulk ? " result-bulk" : available(item) ? " result-cart" : ""}" type="button" ${state.bulk
           ? `data-product="${item.id}">${local("See wholesale pricing")}`
-          : available(item) ? `data-add="${item.id}" aria-label="Add ${esc(item.name)} to cart">${local("Add to cart")}`
+          : available(item) ? `data-add="${item.id}" aria-label="Add ${esc(item.name)} to cart">${visual("shopping-cart-simple")}`
           : `data-product="${item.id}">${local("Check availability")}`}</button>
       </div>
-    </article>`,
+    </article>`;
+          },
         )
         .join("")
     : `<p class="empty">${local("No products match. Try another search or choose a different category.")}</p>`;
@@ -440,6 +620,47 @@ panel.addEventListener("close", () => {
   mode = "";
   document.body.style.overflow = "";
   if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
+});
+/* G5 Choice filter + strip dialog; G4 deal pills; G6 copy buttons. */
+get("choice-filter").addEventListener("click", () => {
+  choiceOnly = !choiceOnly;
+  state.page = 1;
+  render();
+});
+get("choice-strip").addEventListener("click", () => {
+  get("choice-dialog").showModal();
+});
+document.addEventListener("click", (event) => {
+  const copy = event.target.closest("[data-copy]");
+  if (copy) {
+    copyCode(copy.dataset.copy, copy);
+    return;
+  }
+  const pill = event.target.closest("[data-deal-dept]");
+  if (pill) {
+    dealDept = pill.dataset.dealDept;
+    state.page = 1;
+    render();
+  }
+});
+/* G12 — Back-to-top + Feedback (stored locally, new key
+   nook-market-feedback; nothing is sent anywhere). */
+const backToTop = get("back-to-top");
+addEventListener("scroll", () => {
+  backToTop.hidden = scrollY < 400;
+}, { passive: true });
+backToTop.addEventListener("click", () => scrollTo({ top: 0, behavior: "smooth" }));
+get("rail-feedback").addEventListener("click", () => {
+  get("feedback-dialog").showModal();
+});
+get("feedback-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const message = new FormData(event.target).get("message").trim();
+  if (!message) return;
+  write("feedback", [...read("feedback", []), { message, at: new Date().toISOString() }]);
+  event.target.reset();
+  get("feedback-dialog").close();
+  announce("Thanks — your feedback was saved on this device.");
 });
 render();
 countCart();

@@ -28,7 +28,7 @@ export const departments = [
   ],
   [
     "tech",
-    "Consumer Electronics",
+    "Electronics",
     "Headphones|Audio & Hi-Fi|Cameras & Photo|Television & Video|Smart Home|Wearables|Portable Electronics|Batteries & Chargers",
   ],
   [

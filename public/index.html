@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f8f7f5" />
+    <meta name="theme-color" content="#ffffff" />
     <meta
       name="description"
       content="Browse Nook Market's demo catalogue and daily deals."
@@ -35,6 +35,28 @@
           <button type="button" class="offer-motion" id="deal-motion" aria-controls="deal-grid" aria-pressed="false" hidden>Pause rotation</button>
         </section>
         <section id="department-tiles" class="department-tiles" aria-label="Shop featured departments"></section>
+        <section id="hero-coupons" class="hero-coupons" aria-labelledby="hero-coupons-title">
+          <div class="section-head">
+            <h2 id="hero-coupons-title">Coupon codes — clip &amp; save</h2>
+            <p class="section-note">Copy a code and use it at checkout. Demo codes only.</p>
+          </div>
+          <div class="coupon-tiles" id="coupon-tiles"></div>
+        </section>
+        <section id="recently-viewed" class="home-strip" aria-labelledby="recently-viewed-title" hidden>
+          <div class="section-head">
+            <h2 id="recently-viewed-title">Recently viewed</h2>
+            <a class="text-button" href="/commerce.html?view=account&amp;tab=recent">View all</a>
+          </div>
+          <div class="strip-row" id="recently-viewed-row"></div>
+        </section>
+        <section id="buy-again" class="home-strip" aria-labelledby="buy-again-title" hidden>
+          <div class="section-head">
+            <h2 id="buy-again-title">Buy again</h2>
+            <a class="text-button" href="/commerce.html?view=orders">View orders</a>
+          </div>
+          <div class="strip-row" id="buy-again-row"></div>
+        </section>
+        <section id="deals-view" class="deals-view" aria-labelledby="deals-view-title" hidden></section>
         <section
           class="catalogue"
           id="catalogue"
@@ -71,6 +93,11 @@
               <form id="search-facets"></form>
             </details>
             <div class="catalogue-results">
+              <button type="button" class="choice-strip" id="choice-strip" hidden>
+                <span class="choice-badge">Choice</span>
+                <span><strong>Free shipping</strong> — On all Choice items</span>
+                <span class="choice-strip-more">Our promise ›</span>
+              </button>
               <div class="product-grid" id="product-grid"></div>
               <nav
                 class="result-pages"
@@ -82,10 +109,58 @@
         </section>
       </main>
     </div>
-    <footer class="suite-footer">
-      <span>Nook Market</span><a href="/commerce.html?view=help">Customer Service</a>
-      <a href="/commerce.html?view=protection">Buyer Protection</a>
-      <a href="/commerce.html?view=seller">Sell on Nook</a>
+    <section class="trending-searches" aria-labelledby="trending-title">
+      <h2 id="trending-title">Trending searches</h2>
+      <p class="trending-chips" id="trending-chips"></p>
+    </section>
+    <footer class="site-footer">
+      <div class="footer-app">
+        <div>
+          <strong>Get the Nook app</strong>
+          <p>Shop deals on the go. This demo has no published app yet — the web store is the full experience for now.</p>
+        </div>
+        <span class="footer-app-badges"><span>App Store — coming soon</span><span>Google Play — coming soon</span></span>
+      </div>
+      <div class="footer-columns">
+        <nav aria-label="Customer service">
+          <h3>Customer service</h3>
+          <a href="/commerce.html?view=help">Help center</a>
+          <a href="/commerce.html?view=protection">Buyer Protection</a>
+          <a href="/commerce.html?view=orders&amp;tab=returns">Return &amp; refund</a>
+          <a href="/commerce.html?view=protection">Disputes &amp; reports</a>
+          <a href="/commerce.html?view=orders">Track your order</a>
+        </nav>
+        <nav aria-label="Shopping with us">
+          <h3>Shopping with us</h3>
+          <a href="/?department=deals#catalogue">Today’s deals</a>
+          <a href="/?department=deals#catalogue">SuperDeals</a>
+          <a href="/?feed=best#catalogue">Best sellers</a>
+          <a href="/?feed=new#catalogue">New arrivals</a>
+          <a href="/commerce.html?view=account&amp;tab=coupons">My coupons</a>
+          <a href="/commerce.html?view=global">Global shopping</a>
+        </nav>
+        <nav aria-label="Collaborate with us">
+          <h3>Collaborate with us</h3>
+          <a href="/commerce.html?view=seller">Sell on Nook</a>
+          <a href="/commerce.html?view=suppliers">Suppliers directory</a>
+          <a href="/commerce.html?view=trade">Trade services</a>
+          <a href="/commerce.html?view=wholesale">Nook Business</a>
+          <a href="/commerce.html?view=rfq">Request a quote</a>
+        </nav>
+        <div class="footer-social">
+          <h3>Stay connected</h3>
+          <a href="https://www.facebook.com/" target="_blank" rel="noopener">Facebook</a>
+          <a href="https://www.instagram.com/" target="_blank" rel="noopener">Instagram</a>
+          <a href="https://www.youtube.com/" target="_blank" rel="noopener">YouTube</a>
+          <a href="https://www.tiktok.com/" target="_blank" rel="noopener">TikTok</a>
+          <p class="footer-pay"><strong>Pay with</strong> Cash on delivery, cards and mobile wallets. Demo only — no live payment is collected.</p>
+        </div>
+      </div>
+      <div class="footer-seo">
+        <h3>Shop everyday finds on Nook Market</h3>
+        <p>Nook Market is a demo marketplace for Bangladesh: everyday fashion, tech, home and beauty finds from local sample stores, with daily deals, bundle pricing and wholesale options. Browse the catalogue, save products you like, and check out with demo payments — no real money moves here. Prices are shown in Bangladeshi taka (BDT) and delivery is estimated for Dhaka, Chattogram, Sylhet, Rajshahi and other districts.</p>
+      </div>
+      <p class="footer-base"><span>Nook Market</span> · Interactive demo · No live transactions · <a href="/commerce.html?view=help">Customer Service</a> · <a href="/commerce.html?view=protection">Buyer Protection</a> · <a href="/commerce.html?view=seller">Sell on Nook</a></p>
     </footer>
     <dialog id="panel" aria-labelledby="panel-title">
       <header class="panel-head">
@@ -99,5 +174,39 @@
       <div id="panel-body" class="panel-body"></div>
     </dialog>
     <div class="toast" id="toast" role="status"></div>
+    <nav class="floating-rail" aria-label="Quick actions">
+      <button type="button" data-panel="cart" aria-label="Open cart"><span data-icon="shopping-cart-simple"></span><span>Cart</span></button>
+      <a href="/commerce.html?view=account&amp;tab=messages" aria-label="Messages"><span data-icon="list"></span><span>Messages</span></a>
+      <a href="/commerce.html?view=account&amp;tab=coupons" aria-label="Coupons"><span data-icon="sparkle"></span><span>Coupons</span></a>
+      <button type="button" id="rail-feedback" aria-label="Send feedback"><span data-icon="heart"></span><span>Feedback</span></button>
+    </nav>
+    <button type="button" class="back-to-top" id="back-to-top" aria-label="Back to top" hidden>↑ Top</button>
+    <dialog id="choice-dialog" class="choice-dialog" aria-labelledby="choice-dialog-title">
+      <header class="panel-head">
+        <h2 id="choice-dialog-title">The Nook Choice promise</h2>
+        <form method="dialog"><button class="icon-button" aria-label="Close"><span data-icon="x"></span></button></form>
+      </header>
+      <div class="panel-body">
+        <p><strong>Free shipping — on all Choice items.</strong> Every product with the yellow Choice badge ships free, with no minimum order.</p>
+        <p>Choice items are picked from stores with fast dispatch and a clear returns window. If a Choice item arrives damaged or not as described, you can request a return within 7 days and get a refund to your original payment method once the return is received.</p>
+        <p class="panel-note">Demo promise for this preview store — no live shipment or payment is involved.</p>
+        <form method="dialog"><button class="solid">Got it</button></form>
+      </div>
+    </dialog>
+    <dialog id="feedback-dialog" class="choice-dialog" aria-labelledby="feedback-dialog-title">
+      <header class="panel-head">
+        <h2 id="feedback-dialog-title">Send feedback</h2>
+        <form method="dialog"><button class="icon-button" aria-label="Close"><span data-icon="x"></span></button></form>
+      </header>
+      <div class="panel-body">
+        <form id="feedback-form">
+          <label class="feedback-label">What should we improve?
+            <textarea name="message" rows="4" maxlength="500" required placeholder="Tell us what worked or what broke"></textarea>
+          </label>
+          <p class="panel-note">Saved on this device only — no message is sent anywhere.</p>
+          <button class="solid" type="submit">Send feedback</button>
+        </form>
+      </div>
+    </dialog>
   </body>
 </html>

@@ -1,7 +1,7 @@
-import { available, ratingFor, stockFor } from "./discovery.js";
+import { available, ratingFor, stockFor, salesFor, findResults, searchState } from "./discovery.js";
 import { icons } from "./icons.js";
 import { label as local, t } from "./store-language.js";
-import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities } from "./storefront.js";
+import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities, storefrontPageHTML, bindStorefrontPage } from "./storefront.js";
 import { departments, departmentMap } from "./taxonomy.js";
 import {
   stores,
@@ -19,6 +19,8 @@ import {
   write,
   recordId,
   reviews,
+  reviewsFor,
+  questionsFor,
   variantsFor,
   cartItem,
   cartVariant,
@@ -30,8 +32,11 @@ import {
   bulkUnitPrice,
   normalizePromoCode,
   promoFor,
+  superDealBadge,
+  bundleTag,
+  promoTags,
 } from "./suite-data.js";
-import { sellerPage, sellerEvent, sellerSubmit } from "./seller.js";
+import { sellerPage, sellerRegisterPage, sellerEvent, sellerSubmit } from "./seller.js";
 
 const $ = (id) => document.getElementById(id);
 const main = $("suite-main"),
@@ -39,7 +44,16 @@ const main = $("suite-main"),
 const p = new URLSearchParams(location.search),
   view = p.get("view") || "categories";
 const item = byId.get(p.get("id"));
-const merchant = stores.find((store) => store.id === p.get("id"));
+/* Phase 4 — also resolve stores created by the Seller Center registration
+   flow (nook-market-seller-registered-stores; record shape from seller.js:
+   { id: slug, name, slug, city, focus, categories, since, reply, initial,
+   type }). Their shape matches the static stores, so storefrontPageHTML
+   renders the minimal storefront; they have no listings yet, so the grid
+   starts empty until the seller publishes products. */
+const merchant = stores.find((store) => store.id === p.get("id"))
+  ?? read("seller-registered-stores", []).find(
+    (store) => store.id === p.get("id") || store.slug === p.get("id"),
+  );
 let selectedSuppliers = new Set(read("compared-suppliers", [])
   .filter((id) => stores.some((store) => store.id === id)).slice(0, 3));
 let cart = Object.fromEntries(
@@ -54,12 +68,163 @@ let compared = new Set(
     .slice(0, 4),
 );
 let coupon = "";
-function couponValue(total, code = coupon) {
-  const promo = promoFor(code);
-  return promo && total >= promo.minimum
-    ? Math.min(promo.cap, Math.floor(total * promo.percent / 100))
-    : 0;
+function couponValue(total) {
+  return appliedDiscount(total);
 }
+
+/* ---- Phase 3C commerce helpers ---- */
+const FREE_SHIP_THRESHOLD = 1500;
+const STORE_COUPONS = {
+  urban: { code: "URBAN5", percent: 5, min: 1000, source: "Urban Thread Co." },
+  forma: { code: "FORMA8", percent: 8, min: 1500, source: "Forma Supply" },
+  common: { code: "COMMON5", percent: 5, min: 1000, source: "Common Goods Studio" },
+};
+let shipOption = read("ship-option", "standard");
+let useCoins = read("use-coins", false);
+let appliedCoupons = read("applied-coupons", []).filter((c) => typeof c === "string");
+let followedStores = new Set(read("followed-stores", []));
+let saveLater = read("save-later", []).filter((k) => validCartKey(k));
+coupon = appliedCoupons[0] || "";
+
+function hashStr(s) {
+  let h = 0;
+  for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h;
+}
+// Demo store reputation, stable per store (no live data exists).
+function storeStats(store) {
+  const h = hashStr(store.id);
+  return { feedback: 82 + (h % 17), followers: 120 + (h % 2300) };
+}
+function storeRating(store) {
+  return (storeStats(store).feedback / 20).toFixed(1);
+}
+function fmtDay(d) {
+  return d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+}
+function deliveryRange(city) {
+  const base = city === "Dhaka" ? 3 : 5;
+  const start = new Date(Date.now() + base * 864e5);
+  const end = new Date(Date.now() + (base + 2) * 864e5);
+  return { start: fmtDay(start), end: fmtDay(end), label: fmtDay(start) + " - " + fmtDay(end) };
+}
+function shipOptionsFor(city, entry) {
+  const std = shipping(city);
+  const range = deliveryRange(city);
+  const fast = new Date(Date.now() + 864e5);
+  const fastEnd = new Date(Date.now() + 2 * 864e5);
+  const slow = new Date(Date.now() + 6 * 864e5);
+  const slowEnd = new Date(Date.now() + 9 * 864e5);
+  return [
+    { id: "standard", name: "Standard delivery", fee: entry && entry.freeShipping ? 0 : std, eta: city === "Dhaka" ? "3–5 days" : "5–7 days", range: range.label },
+    { id: "express", name: "Express delivery", fee: std + 90, eta: "1–2 days", range: fmtDay(fast) + " - " + fmtDay(fastEnd) },
+    { id: "economy", name: "Economy delivery", fee: city === "Dhaka" ? 40 : 80, eta: "6–9 days", range: fmtDay(slow) + " - " + fmtDay(slowEnd) },
+  ];
+}
+function checkoutShipFee(city, entries) {
+  const std = shipping(city);
+  if (shipOption === "express") return std + 90;
+  if (shipOption === "economy") return city === "Dhaka" ? 40 : 80;
+  const allFree = entries.length > 0 && entries.every(([key]) => cartItem(key)?.freeShipping);
+  return allFree ? 0 : std;
+}
+/* Coins: 100 coins = ৳10 off, at most half the subtotal. */
+function coinsData() {
+  return read("coins", { balance: 0, lastCheckin: "", lastVisit: "", history: [] });
+}
+function addCoins(amount, labelText) {
+  const d = coinsData();
+  d.balance = (d.balance || 0) + amount;
+  d.history = [{ label: labelText, amount, at: new Date().toISOString().slice(0, 10) }, ...(d.history || [])].slice(0, 20);
+  write("coins", d);
+  return d.balance;
+}
+function coinsDiscount(sub) {
+  if (!useCoins) return 0;
+  return Math.min(Math.floor((coinsData().balance || 0) / 100) * 10, Math.floor(sub * 0.5));
+}
+function todayStr() {
+  return new Date().toISOString().slice(0, 10);
+}
+function dailyVisitAward() {
+  const d = coinsData();
+  if (d.lastVisit !== todayStr()) {
+    d.lastVisit = todayStr();
+    write("coins", d);
+    addCoins(10, "Daily visit");
+  }
+}
+/* Coupons: NOOK10 + per-product coupons + per-store coupons + seller discounts. */
+function allCoupons() {
+  const map = { NOOK10: { code: "NOOK10", percent: 10, off: 0, min: 0, cap: 500, source: "Nook welcome offer" } };
+  for (const x of products) if (x.coupon) map[x.coupon.code] = { ...x.coupon, source: x.name };
+  for (const s of Object.values(STORE_COUPONS)) map[s.code] = { ...s, off: 0, source: s.source + " store coupon" };
+  for (const r of read("seller-discounts", []))
+    if (r.active) map[normalizePromoCode(r.f0)] = { code: normalizePromoCode(r.f0), percent: Number(r.f1), off: 0, min: Number(r.f2 || 0), cap: Infinity, source: "Seller discount" };
+  return map;
+}
+function couponDiscountFor(code, sub) {
+  const c = allCoupons()[code];
+  if (!c || sub < (c.min || 0)) return 0;
+  if (c.off) return Math.min(c.off, sub);
+  return Math.min(c.cap ?? Infinity, Math.floor((sub * (c.percent || 0)) / 100));
+}
+function appliedDiscount(sub) {
+  return appliedCoupons.reduce((total, code) => total + couponDiscountFor(code, sub), 0);
+}
+function clippedCoupons() {
+  return read("clipped-coupons", []);
+}
+function clipBtn(code) {
+  return clippedCoupons().includes(code)
+    ? `<span class="muted clipped-mark">Clipped ✓</span>`
+    : `<button type="button" class="quiet" data-do="clip-coupon" data-value="${esc(code)}">Clip</button>`;
+}
+function pdpCoupons(entry) {
+  const lines = [];
+  if (entry.coupon)
+    lines.push(`<p class="pdp-coupon">Store coupon: <strong>${esc(entry.coupon.code)}</strong> — ${cash(entry.coupon.off)} off orders over ${cash(entry.coupon.min ?? 0)} ${clipBtn(entry.coupon.code)}</p>`);
+  const sc = STORE_COUPONS[storeFor(entry).id];
+  if (sc && !(entry.coupon && entry.coupon.code === sc.code))
+    lines.push(`<p class="pdp-coupon">Store coupon: <strong>${esc(sc.code)}</strong> — ${sc.percent}% off orders over ${cash(sc.min)} ${clipBtn(sc.code)}</p>`);
+  return lines.join("");
+}
+/* "Ad" = the visitor-seller (Urban Thread Co.) has a live marketing campaign
+   in Seller Center (nook-market-seller-marketing); its listings are promoted. */
+function isPromoted(entry) {
+  return read("seller-marketing", []).length > 0 && storeFor(entry).id === "urban";
+}
+function topSellersIn(category) {
+  return products
+    .filter((x) => x.category === category)
+    .sort((a, b) => salesFor(b) - salesFor(a));
+}
+function isTopSelling(entry) {
+  return topSellersIn(entry.category).slice(0, 3).some((x) => x.id === entry.id);
+}
+function isBestPrice(entry) {
+  if (!entry.sub) return false;
+  const sibs = products.filter((x) => x.sub === entry.sub);
+  return sibs.length > 1 && Math.min(...sibs.map((x) => x.price)) === entry.price;
+}
+function saveLine(entry) {
+  const save = (entry.original || entry.price) - entry.price;
+  if (save <= 0) return "";
+  const pct = entry.discount || Math.round((save / entry.original) * 100);
+  return `Save ${cash(save)} (~${pct}% off)`;
+}
+function deliveryLine() {
+  return `Delivery: ${deliveryRange(deliveryCity()).label}`;
+}
+function richCard(entry) {
+  const save = (entry.original || entry.price) - entry.price;
+  const sold = salesFor(entry);
+  return `<article class="rich-card"><a href="${url("product", { id: entry.id })}"><div class="rich-image">${productImage(entry, entry.name, 'loading="lazy"')}${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${entry.choice ? `<span class="choice-label">Choice</span>` : ""}</div><div class="rich-copy"><h3>${esc(entry.name)}</h3><div class="rich-badges">${superDealBadge(entry)}${isTopSelling(entry) ? `<span class="mini-label">Top selling</span>` : ""}${isBestPrice(entry) ? `<span class="mini-label">Best price</span>` : ""}</div><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p><p class="rich-meta"><span class="stars">★★★★★</span> ${ratingFor(entry).toFixed(1)} · ${sold ? sold.toLocaleString() + " sold" : "New listing"}</p>${save > 0 ? `<p class="save-line">Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}</p>` : ""}${entry.choice ? `<p class="coins-note">Extra 1% off with coins</p>` : ""}<p class="muted">${deliveryLine()}${entry.freeShipping ? " · Free shipping" : ""}</p></div></a><button type="button" class="quiet rich-add" data-do="add-quick" data-value="${esc(entry.id)}">Add to cart</button></article>`;
+}
+function protectionBox() {
+  return `<aside class="surface pad protection-box"><h2>Buyer Protection</h2><p class="muted">Full refund if your order doesn’t arrive or isn’t as described. Demo only — no live payment is taken on Nook.</p>${link("Read buyer protection", url("protection"), "quiet")}</aside>`;
+}
+
 let chosen = "",
   amount = 1,
   buyMode = "retail",
@@ -102,7 +267,7 @@ function empty(title, note, cta = "") {
   return `<div class="surface empty-suite"><h2>${esc(local(title))}</h2><p>${esc(local(note))}</p>${cta}</div>`;
 }
 function card(entry, wholesale = false) {
-  return `<article class="mini-card"><a href="${url("product", { id: entry.id, ...(wholesale ? { mode: "bulk" } : {}) })}"><div class="mini-image">${productImage(entry, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(entry))}</small><h3>${esc(entry.name)}</h3>${wholesale ? `${money(bulkUnitPrice(entry, 50))}<small> / unit · MOQ 20</small>` : `${money(entry.price)} ${entry.discount ? `<s>${cash(entry.original)}</s>` : ""}`}</div></a></article>`;
+  return `<article class="mini-card"><a href="${url("product", { id: entry.id, ...(wholesale ? { mode: "bulk" } : {}) })}"><div class="mini-image">${productImage(entry, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(entry))}</small><h3>${esc(entry.name)}</h3>${superDealBadge(entry)}${wholesale ? `${money(bulkUnitPrice(entry, 50))}<small> / unit · MOQ 20</small>` : `<span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span> ${entry.discount ? `<s>${cash(entry.original)}</s>` : ""}`}</div></a></article>`;
 }
 function tiles(entries, wholesale = false) {
   return `<div class="suite-grid">${entries.map((entry) => card(entry, wholesale)).join("")}</div>`;
@@ -133,6 +298,7 @@ function categoriesPage() {
   return (
     crumb("All categories") +
     heading("All categories", "Explore departments and their subcategories.") +
+    `<div class="bf-banner"><strong>Black Friday</strong><span>Up to 90% off — deals end Dec 4, 10:59 (GMT+6)</span>${actionLink("Shop deals", "/?department=deals#catalogue")}</div>` +
     `<label class="directory-search"><span>Find a category</span><input type="search" id="department-search" placeholder="Try electronics, fashion, or home"></label><p id="directory-count" class="muted" role="status"></p><div class="directory-grid" id="departments">${departmentCards("")}</div>`
   );
 }
@@ -151,9 +317,9 @@ function departmentCards(query) {
       const count = products.filter(
         (product) => product.category === id,
       ).length;
-      return `<section class="surface department-card"><header><h2>${link(label, home(id))}</h2><small>${count ? count + " demo items" : "Browse department"}</small></header><div>${sub
+      return `<section class="surface department-card"><header><h2>${link(label, url("department", { id }))}</h2><small>${count ? count + " demo items" : "Browse department"}</small></header><div>${sub
         .split("|")
-        .map((child) => link(child, home(id, child)))
+        .map((child) => link(child, url("search", { department: id, sub: child })))
         .join("")}</div></section>`;
     })
     .join("");
@@ -185,14 +351,17 @@ function productPage() {
     `
   <div class="pdp">
     <div class="pdp-media">
-      ${image(item) ? `<div class="pdp-thumbs" aria-label="Product gallery">${["Full image", "Close-up"].map((name, i) => `<button type="button" class="pdp-thumb" data-do="gallery" data-value="${i}" aria-label="${name}" aria-pressed="${i === 0}">${productImage(item, "", i ? 'class="thumb-zoom"' : "")}</button>`).join("")}</div>
-      <button type="button" class="pdp-photo" data-do="zoom" aria-label="Enlarge product photo"><img id="main-photo" src="${image(item)}" alt="${esc(item.name)}"><span class="zoom-label">${ico("magnifying-glass")} Enlarge</span></button>` : `<div class="pdp-photo pdp-no-photo">${productImage(item)}</div>`}
+      ${image(item) ? `<div class="pdp-thumbs" aria-label="Product gallery"><button type="button" class="pdp-thumb" data-do="gallery" data-value="0" aria-label="Product image" aria-pressed="true">${productImage(item, "")}</button>${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="Product video" aria-pressed="false"><span class="video-thumb-label">▶ Video</span></button>` : ""}</div>
+      <div id="pdp-main-media">${mainMediaHTML(item)}</div>` : `<div class="pdp-photo pdp-no-photo">${productImage(item)}</div>`}
     </div>
     <div class="pdp-info">
       <div class="meta-row">${badge(categoryName(item))}${link(store.name, url("store", { id: store.id }))}</div>
       <h1>${esc(item.name)}</h1>
-      <div class="review-link">${item.seller ? `<a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>` : `<span class="stars" aria-label="${ratingFor(item).toFixed(1)} out of 5 stars">★★★★★</span><strong>${ratingFor(item).toFixed(1)}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">3 sample reviews</a>`}<span class="muted">· SKU ${esc(item.id.toUpperCase())}</span></div>
-      <div class="pdp-price">${money(item.price)} ${item.discount ? `<s>${cash(item.original)}</s> ${badge(item.discount + "% off", "red")}` : ""}</div>
+      <div class="review-link">${item.seller && typeof item.rating !== "number" ? `<a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>` : `<span class="stars" aria-label="${ratingFor(item).toFixed(1)} out of 5 stars">★★★★★</span><strong>${ratingFor(item).toFixed(1)}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${reviewsFor(item).length} sample reviews</a>`}<span class="muted">· SKU ${esc(item.id.toUpperCase())}</span></div>
+      <div class="pdp-price"><span class="money${item.discount ? " sale" : ""}">${cash(item.price)}</span> ${item.discount ? `<s>${cash(item.original)}</s> ${badge(item.discount + "% off", "red")}` : ""}</div>
+      ${saveLine(item) ? `<p class="save-line big">${saveLine(item)}</p>` : ""}
+      ${promoTags(item)}
+      ${pdpCoupons(item)}
       <div class="pdp-divider"></div>
       <p class="choice-heading">${local(variants.length > 1 ? "Size" : "Variant")} <strong id="selected-variant">${esc(chosen)}</strong></p>
       <div class="variant-row" aria-label="Product variants">${variants.map((variant, i) => `<button class="variant" type="button" data-do="variant" data-value="${esc(variant)}" aria-pressed="${i === 0}">${esc(variant)}</button>`).join("")}</div>
@@ -208,6 +377,7 @@ function productPage() {
       <div class="buy-service"><strong>${t("Sold by", "বিক্রেতা")} ${link(store.name, url("store", { id: store.id }))}</strong>${button("Contact", "message", store.id)}<small>${t("Ships from", "পাঠানো হবে")} ${esc(store.city)}</small></div>
     </aside>
   </div>
+  ${storeCard(item)}
   <section class="surface pdp-tabs" id="product-tabs">
     <div class="section-tabs" aria-label="${local("Product information")}">${Object.entries(
       productTabs,
@@ -219,8 +389,48 @@ function productPage() {
       .join("")}</div>
     <div class="tab-content" id="product-tab-content">${productTab("overview")}</div>
   </section>
-  <section class="suite-block"><div class="small-heading"><h2>${local("You may also like")}</h2>${link("Browse category", home(item.category))}</div>${tiles(products.filter((other) => other.category === item.category && other.id !== item.id).slice(0, 6))}</section>`
+  ${aiOverview(item)}
+  ${guidesSection(item)}
+  ${peopleSearched(item)}
+  <section class="suite-block"><div class="small-heading"><h2>${local("You may also like")}</h2>${link("Browse category", home(item.category))}</div>${tiles(products.filter((other) => other.category === item.category && other.id !== item.id).slice(0, 6))}</section>
+  <section class="suite-block"><div class="small-heading"><h2>Customers also viewed</h2>${link("Browse category", home(item.category))}</div>${tiles(topSellersIn(item.category).filter((other) => other.id !== item.id).slice(0, 6))}</section>`
   );
+}
+function mainMediaHTML(entry) {
+  return `<button type="button" class="pdp-photo" data-do="zoom" aria-label="Enlarge product photo"><img id="main-photo" src="${image(entry)}" alt="${esc(entry.name)}"><span class="zoom-label">${ico("magnifying-glass")} Enlarge</span></button>`;
+}
+function galleryThumbs(entry) {
+  return entry;
+}
+function storeCard(entry) {
+  const store = storeFor(entry);
+  const stats = storeStats(store);
+  const isF = followedStores.has(store.id);
+  return `<section class="surface store-card" aria-label="Store information"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)} · Since ${store.since}</p><p class="store-rating-line"><span class="stars">★★★★★</span> <strong>${storeRating(store)}</strong> · <strong>${stats.feedback}%</strong> positive feedback · <strong><span class="followers-count">${stats.followers + (isF ? 1 : 0)}</span></strong> followers</p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}${actionLink("Visit store", url("store", { id: store.id }))}${button("Message", "message", store.id)}</div><p class="muted">Store rating: ${storeRating(store)} / 5 from demo feedback · ${stats.feedback}% of buyers left positive feedback. Following a store saves it in your account.</p></section>`;
+}
+/* Rule-based summary from listing fields only — labelled as generated. */
+function aiOverview(entry) {
+  const store = storeFor(entry);
+  const attrs = Object.entries(entry.attributes || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
+  const bullets = [
+    `${entry.brand ? esc(entry.brand) + " · " : ""}${esc(entry.name)} in ${esc(categoryName(entry))}, sold by ${esc(store.name)} (${esc(store.city)}).`,
+    entry.discount ? `Priced at ${cash(entry.price)}, ${entry.discount}% below the ${cash(entry.original)} list price — you save ${cash(entry.original - entry.price)}.` : `Priced at ${cash(entry.price)}.`,
+    `Rated ${ratingFor(entry).toFixed(1)} out of 5 from ${reviewsFor(entry).length} sample reviews, with ${salesFor(entry).toLocaleString()} sold.`,
+    attrs ? `Key details — ${esc(attrs)}.` : "",
+    entry.freeShipping ? "Free shipping on this item." : `Standard shipping from ${cash(shipping(deliveryCity()))} to ${esc(deliveryCity())}; get it by ${deliveryRange(deliveryCity()).label}.`,
+    stockFor(entry) <= 5 && stockFor(entry) > 0 ? `Low stock — only ${stockFor(entry)} left in this demo.` : `In stock in this demo (${stockFor(entry)} units).`,
+    entry.bundle ? `Bundle deal: ${entry.bundle.qty} for ${cash(entry.bundle.unit)} each.` : "",
+    entry.coupon ? `A store coupon (${esc(entry.coupon.code)}) is available on this item — clip it above.` : "",
+  ].filter(Boolean);
+  return `<section class="surface ai-overview"><h2>AI overview</h2><p class="muted">Generated summary — put together from this listing’s details (price, rating, sales and options). It is not a buyer review.</p><ul>${bullets.map((b) => `<li>${b}</li>`).join("")}</ul></section>`;
+}
+function guidesSection(entry) {
+  return `<section class="surface guides-section"><h2>Item guides &amp; documents</h2><p class="muted">Demo documents generated from this listing — download a copy for your records.</p><div class="pdp-shortcuts">${button("Download user manual (.txt)", "manual", entry.id, "quiet")}${button("Download specifications (.txt)", "specsheet", entry.id, "quiet")}</div></section>`;
+}
+function peopleSearched(entry) {
+  const terms = [...new Set([entry.sub, entry.brand, categoryName(entry), ...Object.values(entry.attributes || {})].filter(Boolean))].slice(0, 8);
+  if (!terms.length) return "";
+  return `<section class="suite-block people-searched"><h2>People also searched</h2><div class="search-chips">${terms.map((term) => `<a href="${url("search", { q: term })}">${esc(term)}</a>`).join("")}</div></section>`;
 }
 const productTabs = {
   overview: "Overview",
@@ -248,10 +458,16 @@ function buyContent() {
     return `<p class="purchase-price">${money(bulkUnitPrice(item, amount))} <small>${t("/ unit", "/ পণ্য")}</small></p><p class="muted">${local("Minimum order: 20 units")}</p>${tiers()}${quantity()}<p class="muted" id="buy-estimate">${t("Estimated subtotal: ", "আনুমানিক উপমোট: ")}${cash(bulkUnitPrice(item, amount) * amount)}</p>${button("Request a quote", "quote", item.id, "solid block")}${button("Request a sample", "sample", item.id, "quiet block")}`;
   if (!available(item))
     return `<p class="purchase-price">${money(item.price)}</p><p class="muted">${local("Currently unavailable for retail.")}</p>${button("Contact supplier", "message", storeFor(item).id, "quiet block")}`;
-  return `<p class="purchase-price">${money(item.price)}</p><p class="in-stock">${local("In stock · Demo availability")}</p>${quantity()}${button("Add to cart", "add-detail", "", "solid block")}${button("Buy now", "buy-now", "", "quiet block")}`;
+  const stock = stockFor(item);
+  return `<p class="purchase-price">${money(item.price)}</p><p class="in-stock">${local("In stock · Demo availability")}</p>${stock > 0 && stock <= 5 ? `<p class="low-stock">Only ${stock} left — order soon</p>` : ""}${item.maxPerShopper ? `<p class="muted">Max ${item.maxPerShopper} pc/shopper at this price</p>` : ""}${shipOptionsHTML(item)}${quantity()}${button("Add to cart", "add-detail", "", "solid block")}${button("Buy now", "buy-now", "", "quiet block")}`;
 }
 function quantity() {
-  return `<label class="quantity-label">${local("Quantity")} <input type="number" id="purchase-qty" min="${buyMode === "bulk" ? 20 : 1}" max="${buyMode === "bulk" ? 9999 : 99}" value="${amount}"></label>`;
+  const max = buyMode === "bulk" ? 9999 : item.maxPerShopper ?? 99;
+  return `<label class="quantity-label">${local("Quantity")} <input type="number" id="purchase-qty" min="${buyMode === "bulk" ? 20 : 1}" max="${max}" value="${amount}"></label>`;
+}
+function shipOptionsHTML(entry) {
+  const city = deliveryCity();
+  return `<div class="ship-options" role="group" aria-label="Delivery options">${shipOptionsFor(city, entry).map((o) => `<button type="button" class="ship-option${o.id === shipOption ? " selected" : ""}" data-do="ship-option" data-value="${o.id}"><strong>${o.name}</strong><span>${o.fee ? cash(o.fee) : "Free"} · ${o.eta}</span><small>Get it by ${o.range}</small></button>`).join("")}</div><p class="muted ship-fee-line">Shipping ${entry.freeShipping ? "Free" : "from " + cash(shipping(city))} · Get it by ${deliveryRange(city).label}</p>`;
 }
 function productTab(which) {
   const store = storeFor(item);
@@ -260,35 +476,51 @@ function productTab(which) {
   if (which === "shipping")
     return `<h2>Shipping & returns</h2><dl class="facts"><div><dt>Standard delivery</dt><dd>2–4 days to Dhaka; other locations vary.</dd></div><div><dt>Shipping fee</dt><dd>From ৳60. Estimates are for the preview.</dd></div><div><dt>Returns</dt><dd>Example 7-day return window for eligible items.</dd></div></dl>${actionLink("Read buyer protection", url("protection"))}`;
   if (which === "reviews")
-    return `<div class="small-heading"><div><h2>${local("Customer reviews")}</h2><p class="muted">Sample reviews and reviews you add in this browser.</p></div>${button("Write a review", "review", "", "quiet")}</div><label class="inline-field">Rating <select id="review-filter"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label><div id="review-list">${reviewList()}</div>`;
+    return `<div class="small-heading"><div><h2>${local("Customer reviews")}</h2><p class="muted">Sample reviews and reviews you add in this browser.</p></div>${button("Write a review", "review", "", "quiet")}</div>${reviewHistogram()}<label class="inline-field">Rating <select id="review-filter"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label><div id="review-list">${reviewList()}</div>`;
   if (which === "questions")
-    return `<div class="small-heading"><h2>${local("Questions & answers")}</h2>${button("Ask a question", "question")}</div><details open><summary>Can I order a sample before buying in bulk?</summary><p>Yes. Open the Wholesale purchase option and choose Request a sample.</p></details>${read(
+    return `<div class="small-heading"><div><h2>${local("Questions & answers")}</h2><p class="muted">${questionsFor(item).length} answered questions from this listing and its department, plus any you ask here.</p></div>${button("Ask a question", "question")}</div><div class="qa-list"><details class="qa-item" open><summary>Can I order a sample before buying in bulk?</summary><p>Yes. Open the Wholesale purchase option and choose Request a sample.</p></details>${questionsFor(item)
+      .map(
+        (x) =>
+          `<details class="qa-item" open><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`,
+      )
+      .join("")}${read(
       "questions",
       [],
     )
       .filter((x) => x.item === item.id)
       .map(
         (x) =>
-          `<details open><summary>${esc(x.text)}</summary><p>Saved locally · Awaiting a response in a connected store.</p></details>`,
+          `<details class="qa-item" open><summary>${esc(x.text)}</summary><p>Saved locally · Awaiting a response in a connected store.</p></details>`,
       )
-      .join("")}`;
+      .join("")}</div><p class="muted">Questions you ask are saved in this browser only (demo).</p>`;
   if (which === "supplier")
     return `<h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)}</p><div class="pdp-shortcuts">${actionLink("Visit storefront", url("store", { id: store.id }))}${button("Contact supplier", "message", store.id)}</div>`;
   if (which === "wholesale")
     return `<h2>${local("Volume pricing")}</h2><p class="muted">Sample prices per unit. Minimum order quantity is 20 units.</p>${tiers()}${button("Request a quote", "quote", item.id, "solid")}`;
   return `<h2>${local("About this item")}</h2><p class="muted">${esc(item.name)} is listed in ${esc(categoryName(item))} by ${esc(store.name)}. Select your option above or request a quote for bulk pricing.</p><dl class="facts"><div><dt>Availability</dt><dd>Retail and wholesale</dd></div><div><dt>Purchase options</dt><dd>Single item, bulk quote, or sample request</dd></div><div><dt>Current offer</dt><dd>${item.discount ? item.discount + "% below the sample list price" : "Standard price"}</dd></div></dl>`;
 }
-function reviewList() {
-  const entries = [
+function allReviews() {
+  return [
     ...read("reviews", []).filter((x) => x.item === item.id),
-    ...(item.seller ? [] : reviews),
-  ].filter((x) => reviewFilter === "all" || x.stars === Number(reviewFilter));
+    ...(item.seller && "published" in item ? [] : reviewsFor(item)),
+  ];
+}
+function reviewHistogram() {
+  const entries = allReviews();
+  if (!entries.length) return "";
+  const counts = [5, 4, 3, 2, 1].map((stars) => entries.filter((x) => x.stars === stars).length);
+  const total = entries.length;
+  return `<div class="review-histogram" aria-label="Rating breakdown"><div class="hist-summary"><strong>${ratingFor(item).toFixed(1)}</strong><span class="stars">★★★★★</span><small>${total} review${total === 1 ? "" : "s"}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}"><span>${5 - i}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / total) * 100) : 0}%"></span></span><span>${n}</span></button>`).join("")}</div></div>`;
+}
+function reviewList() {
+  const entries = allReviews().filter((x) => reviewFilter === "all" || x.stars === Number(reviewFilter));
+  const votes = read("review-helpful", {});
   return entries.length
     ? entries
-        .map(
-          (entry) =>
-            `<article class="review"><span class="stars" aria-label="${entry.stars} out of 5 stars">${"★".repeat(entry.stars)}${"☆".repeat(5 - entry.stars)}</span><strong>${esc(entry.title)}</strong><p>${esc(entry.copy)}</p><small class="muted">${esc(entry.name)}</small></article>`,
-        )
+        .map((entry) => {
+          const key = `${item.id}|${entry.name}|${entry.title}`;
+          return `<article class="review"><span class="stars" aria-label="${entry.stars} out of 5 stars">${"★".repeat(entry.stars)}${"☆".repeat(5 - entry.stars)}</span><strong>${esc(entry.title)}</strong><p>${esc(entry.copy)}</p><small class="muted">${esc(entry.name)}${entry.date ? " · " + esc(entry.date) : ""}</small><div><button type="button" class="quiet helpful-btn" data-do="helpful" data-value="${esc(key)}">Helpful (${votes[key] ?? 0})</button></div></article>`;
+        })
         .join("")
     : '<p class="muted">No reviews match this rating.</p>';
 }
@@ -301,6 +533,80 @@ function selectTab(which, scroll = false) {
     );
   if (which === "reviews") $("review-filter").value = reviewFilter;
   if (scroll) $("product-tabs").scrollIntoView({ block: "start" });
+}
+/* ---- Search results (findings #4): deep attribute facets for the browsed
+   category, preset price ranges, sort Best Match / Orders / Price, Ad /
+   Top selling / Best price labels, coins-off + savings notes. ---- */
+function searchPage() {
+  const state = searchState(p);
+  const deptId = state.category === "all" ? "" : state.category;
+  const attrParams = [...p.entries()].filter(([k]) => k.startsWith("attr_"));
+  const freeShip = p.get("freeship") === "1";
+  const onlyChoice = p.get("choice") === "1";
+  const pool = products.filter((x) => {
+    if (deptId && x.category !== deptId) return false;
+    if (freeShip && !x.freeShipping) return false;
+    if (onlyChoice && !x.choice) return false;
+    return attrParams.every(([k, v]) => String((x.attributes || {})[k.slice(5)] ?? "").toLowerCase() === v.toLowerCase());
+  });
+  const res = findResults(pool, state, storeFor);
+  const deptProducts = deptId ? products.filter((x) => x.category === deptId) : products;
+  const attrKeys = [...new Set(deptProducts.flatMap((x) => Object.keys(x.attributes || {})))];
+  const facets = attrKeys.map((key) => {
+    const values = [...new Set(deptProducts.map((x) => (x.attributes || {})[key]).filter(Boolean))].slice(0, 8);
+    if (!values.length) return "";
+    return `<fieldset><legend>${esc(key[0].toUpperCase() + key.slice(1))}</legend>${values.map((v) => `<label class="facet-check"><input type="checkbox" name="attr_${esc(key)}" value="${esc(v)}" ${p.getAll("attr_" + key).includes(v) ? "checked" : ""}> ${esc(v)}</label>`).join("")}</fieldset>`;
+  }).join("");
+  const pricePresets = [
+    ["Under ৳500", 0, 500], ["৳500 – ৳1,000", 500, 1000], ["৳1,000 – ৳2,500", 1000, 2500],
+    ["৳2,500 – ৳5,000", 2500, 5000], ["৳5,000+", 5000, ""],
+  ];
+  const keep = { view: "search", q: state.query, department: deptId, sub: state.sub, sort: state.order === "featured" ? "" : state.order };
+  const presetLinks = pricePresets.map(([labelText, min, max]) => {
+    const active = String(state.min) === String(min) && String(state.max) === String(max);
+    return `<a class="preset${active ? " active" : ""}" href="${url("search", { ...keep, min, max })}">${labelText}</a>`;
+  }).join("");
+  return (
+    crumb("Search results") +
+    heading(state.query ? `Results for “${state.query}”` : "Search results", `${res.total} item${res.total === 1 ? "" : "s"}${deptId ? " in " + (departmentMap[deptId]?.name ?? deptId) : ""}`) +
+    `<div class="search-layout"><form class="surface pad search-facets" action="/commerce.html" method="get"><input type="hidden" name="view" value="search"><input type="hidden" name="q" value="${esc(state.query)}"><input type="hidden" name="department" value="${esc(deptId)}"><input type="hidden" name="sub" value="${esc(state.sub)}"><h2>Filters</h2><fieldset><legend>Price (BDT)</legend><div class="preset-row">${presetLinks}</div><div class="range-input"><input aria-label="Minimum price" name="min" min="0" type="number" placeholder="Min" value="${state.min}"><input aria-label="Maximum price" name="max" min="0" type="number" placeholder="Max" value="${state.max}"></div></fieldset>${facets}<label class="facet-check"><input type="checkbox" name="freeship" value="1" ${freeShip ? "checked" : ""}> Free shipping</label><label class="facet-check"><input type="checkbox" name="choice" value="1" ${onlyChoice ? "checked" : ""}> Choice items only</label><label class="facet-check"><input type="checkbox" name="deals" value="1" ${state.deal ? "checked" : ""}> On sale</label><button class="solid">Apply filters</button><a class="quiet" href="${url("search", { q: state.query })}">Clear</a></form><div><div class="search-toolbar"><label>Sort <select name="sort" form="search-sort-form"><option value="featured" ${state.order === "featured" ? "selected" : ""}>Best Match</option><option value="best" ${state.order === "best" ? "selected" : ""}>Orders</option><option value="low" ${state.order === "low" ? "selected" : ""}>Price: low to high</option><option value="high" ${state.order === "high" ? "selected" : ""}>Price: high to low</option></select></label><form id="search-sort-form" action="/commerce.html" method="get" hidden><input type="hidden" name="view" value="search">${[...p.entries()].filter(([k]) => k !== "sort" && k !== "page").map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("")}</form></div>${res.rows.length ? `<div class="suite-grid search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${searchPager(state, res.pages, keep)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
+  );
+}
+function searchPager(state, pages, keep) {
+  if (pages <= 1) return "";
+  return `<nav class="pager" aria-label="Search pages">${Array.from({ length: pages }, (_, i) => `<a href="${url("search", { ...keep, page: i + 1 })}" aria-current="${state.page === i + 1 ? "page" : "false"}">${i + 1}</a>`).join("")}</nav>`;
+}
+/* ---- Department page (findings #4): icon subcategory carousel,
+   Recommended / Shop By Brand tabs, Black Friday banner. ---- */
+function departmentPage() {
+  const id = p.get("id") || "";
+  const dept = departmentMap[id];
+  if (!dept) return crumb("Department") + empty("Department not found", "Browse all departments.", actionLink("All categories", url("categories")));
+  const tab = p.get("tab") === "brands" ? "brands" : "recommended";
+  const subs = departments.find(([key]) => key === id)[2].split("|");
+  const entries = products.filter((x) => x.category === id);
+  const order = p.get("sort") || "featured";
+  const sorted = [...entries].sort(
+    order === "low" ? (a, b) => a.price - b.price
+    : order === "high" ? (a, b) => b.price - a.price
+    : order === "best" ? (a, b) => salesFor(b) - salesFor(a)
+    : (a, b) => (b.discount || 0) - (a.discount || 0),
+  );
+  const page = Math.max(1, Math.trunc(Number(p.get("page"))) || 1);
+  const perPage = 18;
+  const rows = sorted.slice((page - 1) * perPage, page * perPage);
+  const pages = Math.max(1, Math.ceil(sorted.length / perPage));
+  const brands = [...new Set(entries.map((x) => x.brand).filter(Boolean))].sort();
+  return (
+    crumb([categoryName({ category: id }), url("categories")], dept.name) +
+    `<div class="bf-banner"><strong>Black Friday</strong><span>Up to 90% off — deals end Dec 4, 10:59 (GMT+6)</span></div>` +
+    heading(dept.name, `${entries.length} demo items`) +
+    `<div class="sub-carousel" role="navigation" aria-label="Subcategories">${subs.map((child) => `<a class="sub-chip" href="${url("search", { department: id, sub: child })}"><span class="glyph" style="--icon:url('${icons["squares-four"]}')" aria-hidden="true"></span>${esc(child)}</a>`).join("")}</div>` +
+    `<div class="section-tabs dept-tabs"><a href="${url("department", { id })}" aria-current="${tab === "recommended" ? "page" : "false"}">Recommended</a><a href="${url("department", { id, tab: "brands" })}" aria-current="${tab === "brands" ? "page" : "false"}">Shop By Brand</a></div>` +
+    (tab === "brands"
+      ? (brands.length ? `<div class="brand-grid">${brands.map((b) => `<a class="surface brand-tile" href="${url("search", { department: id, q: b })}"><strong>${esc(b)}</strong><span>${entries.filter((x) => x.brand === b).length} items</span></a>`).join("")}</div>` : empty("No brands yet", "Products in this department have no brand listed."))
+      : `<div class="search-toolbar"><label>Sort <select id="dept-sort"><option value="featured" ${order === "featured" ? "selected" : ""}>Recommended</option><option value="best" ${order === "best" ? "selected" : ""}>Orders</option><option value="low" ${order === "low" ? "selected" : ""}>Price: low to high</option><option value="high" ${order === "high" ? "selected" : ""}>Price: high to low</option></select></label><span class="muted">${sorted.length} items</span></div>${rows.length ? `<div class="suite-grid">${rows.map((entry) => richCard(entry)).join("")}</div>${pages > 1 ? `<nav class="pager" aria-label="Department pages">${Array.from({ length: pages }, (_, i) => `<a href="${url("department", { id, sort: order, page: i + 1 })}" aria-current="${page === i + 1 ? "page" : "false"}">${i + 1}</a>`).join("")}</nav>` : ""}` : empty("No products in this department yet", "Browse another department.", actionLink("All categories", url("categories")))}`)
+  );
 }
 function wholesalePage(global = false) {
   const list = global ? products.filter((x) => x.discount >= 20) : products;
@@ -403,16 +709,7 @@ function storePage() {
     );
   return (
     crumb(["Suppliers", url("suppliers")], merchant.name) +
-    `<section class="suite-banner"><div><h1>${esc(merchant.name)}</h1>${merchant.headline ? `<p class="store-headline">${esc(merchant.headline)}</p>` : ""}<p>${esc(merchant.focus)} · ${esc(merchant.city)}</p></div><div>${button("Contact supplier", "message", merchant.id, "solid")} ${link("Request a quote", url("rfq", { supplier: merchant.id }), "quiet")}</div></section><div class="section-tabs store-tabs" aria-label="Store sections">${[
-      ["products", "All products"],
-      ["about", "Company profile"],
-      ["policies", "Shipping & policies"],
-    ]
-      .map(
-        ([key, label], i) =>
-          `<button type="button" data-do="store-tab" data-value="${key}" aria-pressed="${i === 0}">${label}</button>`,
-      )
-      .join("")}</div><div id="store-content">${storeSection("products")}</div>`
+    `<div id="store-page">${storefrontPageHTML(merchant, products.filter((x) => storeFor(x).id === merchant.id))}</div>`
   );
 }
 function storeSection(key) {
@@ -443,24 +740,35 @@ function rfqPage() {
 function cartPage() {
   const entries = Object.entries(cart),
     total = subtotal(entries);
+  const remaining = Math.max(0, FREE_SHIP_THRESHOLD - total);
+  const pct = Math.min(100, Math.round((total / FREE_SHIP_THRESHOLD) * 100));
+  const groups = new Map();
+  for (const [key, qty] of entries) {
+    const x = cartItem(key);
+    const store = storeFor(x);
+    if (!groups.has(store.id)) groups.set(store.id, { store, lines: [] });
+    groups.get(store.id).lines.push([key, qty]);
+  }
+  const moreToLove = topSellersInAll().slice(0, 12);
   return (
     crumb("Cart") +
     heading("Shopping cart", cartCount() + " items") +
     (entries.length
-      ? `<div class="split summary-split"><div class="surface pad"><h2>${local("Items")}</h2>${entries
-          .map(([id, qty]) => {
+      ? `<div class="free-ship-bar"><p>${remaining > 0 ? `Add ${cash(remaining)} more for free shipping` : "You’ve unlocked free shipping on this order"}</p><div class="free-ship-track"><span style="width:${pct}%"></span></div><small>Free shipping on orders over ${cash(FREE_SHIP_THRESHOLD)} (demo)</small></div>
+      <div class="split summary-split"><div>${[...groups.values()].map(({ store, lines }) => `<section class="surface pad cart-store"><div class="small-heading"><h2>${esc(store.name)}</h2><span class="muted">${money(lines.reduce((t, [key, qty]) => t + cartItem(key).price * qty, 0))} · ${lines.length} item${lines.length === 1 ? "" : "s"}</span></div>${lines.map(([id, qty]) => {
             const x = cartItem(id);
-            return `<article class="cart-line">${productImage(x)}<div>${link(x.name, url("product", { id: x.id }))}<small>${esc(storeFor(x).name)} · ${esc(cartVariant(id))}${available(x) ? "" : " · Unavailable"}</small>${button("Remove", "cart-remove", id)}</div><label>Qty <input type="number" min="1" max="99" value="${qty}" data-cart-qty="${id}"></label>${money(x.price * qty)}</article>`;
-          })
-          .join(
-            "",
-          )}</div><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2><p><span>${local("Subtotal")}</span>${money(total)}</p><p><span>${local("Delivery")}</span><span>${local("Calculated at checkout")}</span></p>${actionLink("Proceed to checkout", url("checkout"))}${note("No live payment is collected.")}</aside></div>`
-      : empty(
-          "Your cart is empty",
-          "Add products to see an order summary.",
-          actionLink("Browse the marketplace", "/"),
-        ))
+            return `<article class="cart-line">${productImage(x)}<div>${link(x.name, url("product", { id: x.id }))}<small>${esc(store.name)} · ${esc(cartVariant(id))}${available(x) ? "" : " · Unavailable"}</small>${superDealBadge(x)}${bundleTag(x)}<div class="pdp-shortcuts">${button("Save for later", "save-later", id)}${button("Remove", "cart-remove", id)}</div></div><label>Qty <input type="number" min="1" max="${x.maxPerShopper ?? 99}" value="${qty}" data-cart-qty="${id}"></label>${money(x.price * qty)}</article>`;
+          }).join("")}</section>`).join("")}
+      ${saveLater.length ? `<section class="surface pad save-later-box"><h2>Saved for later</h2>${saveLater.map((key) => {
+            const x = cartItem(key);
+            return `<article class="cart-line">${productImage(x)}<div>${link(x.name, url("product", { id: x.id }))}<small>${esc(storeFor(x).name)}</small><div class="pdp-shortcuts">${button("Move to cart", "unsave-later", key)}${button("Remove", "remove-later", key)}</div></div>${money(x.price)}</article>`;
+          }).join("")}</section>` : ""}</div><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2><p><span>${local("Subtotal")}</span>${money(total)}</p><p><span>${local("Delivery")}</span><span>${local("Calculated at checkout")}</span></p><p><span>Free-shipping progress</span><strong>${pct}%</strong></p>${actionLink("Proceed to checkout", url("checkout"))}${note("No live payment is collected.")}<div class="summary-trust"><h3>Security &amp; Privacy</h3><p>Safe payments · Secure personal details</p><p>Safe Payments — your demo order stores nothing real.</p></div></aside></div>`
+      : `<div class="empty-cart"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><circle cx="60" cy="45" r="38" fill="#f5f5f5"/><path d="M35 30h8l6 28h32l6-20H45" fill="none" stroke="#191919" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="52" cy="66" r="5" fill="#191919"/><circle cx="76" cy="66" r="5" fill="#191919"/></svg><h2>Your cart is empty</h2><p class="muted">Add products to see an order summary.</p><div class="pdp-shortcuts"><a class="solid" href="${url("account")}">Sign in</a><a class="quiet" href="/">Explore items</a></div><p class="muted"><small>No account exists in this demo — Sign in opens your account page.</small></p></div>`) +
+    `<section class="suite-block more-to-love"><div class="small-heading"><h2>More to love</h2>${link("Browse products", "/")}</div><div class="suite-grid">${moreToLove.map((entry) => richCard(entry)).join("")}</div></section>`
   );
+}
+function topSellersInAll() {
+  return [...products].sort((a, b) => salesFor(b) - salesFor(a));
 }
 const subtotal = (entries) =>
   entries.reduce((total, [id, qty]) => total + cartItem(id).price * qty, 0);
@@ -485,7 +793,7 @@ function recordCheckoutPreview(entries) {
     city,
     updatedAt: new Date().toISOString(),
     units: entries.reduce((sum, [, quantity]) => sum + quantity, 0),
-    total: sub + shipping(city) - couponValue(sub),
+    total: sub + checkoutShipFee(city, entries) - couponValue(sub) - coinsDiscount(sub - couponValue(sub)),
     items: entries.map(([key, quantity]) => ({
       name: cartItem(key).name,
       variant: cartVariant(key),
@@ -502,8 +810,13 @@ function checkoutStockIssue(entries) {
   for (const [product, units] of totals) {
     if (!available(product)) return product.name + " is unavailable.";
     if (units > stockFor(product)) return "Only " + stockFor(product) + " units of " + product.name + " are available.";
+    if (product.maxPerShopper && units > product.maxPerShopper) return "Only " + product.maxPerShopper + " pc per shopper for " + product.name + " at this price.";
   }
   return "";
+}
+function appliedCouponsHTML(sub) {
+  if (!appliedCoupons.length) return `<p class="muted"><small>No coupons applied — up to 3 can stack in this demo.</small></p>`;
+  return `<ul class="applied-coupons">${appliedCoupons.map((code) => `<li><span>${esc(code)} — −${cash(couponDiscountFor(code, sub))}</span><button type="button" class="quiet" data-do="remove-coupon" data-value="${esc(code)}">Remove</button></li>`).join("")}</ul>`;
 }
 function checkoutPage() {
   const direct = item && p.get("buy") === "now";
@@ -537,35 +850,42 @@ function checkoutPage() {
   return (
     crumb(["Cart", url("cart")], "Checkout") +
     heading("Checkout", "Preview delivery and review your order.") +
-    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout" data-direct="${direct ? entries[0][0] : ""}" data-qty="${direct ? entries[0][1] : ""}">${note("Use sample details. This stores the demo order locally and makes no payment.")}${field("Recipient name", "recipient", 'required maxlength="80" autocomplete="off"')}<label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === deliveryCity() ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("Delivery address", "address", 'required maxlength="160" autocomplete="off"')}<label>${local("Payment method")}<select name="payment"><option value="Cash on delivery (demo)">${local("Cash on delivery (demo)")}</option><option value="Card (simulation)">${local("Card (simulation)")}</option><option value="Mobile wallet (simulation)">${local("Mobile wallet (simulation)")}</option></select></label><button class="solid">${local("Place demo order")}</button></form></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${entries.map(([id, n]) => `<p><span>${esc(cartItem(id).name)} · ${esc(cartVariant(id))} × ${n}</span>${money(cartItem(id).price * n)}</p>`).join("")}<p><span>${local("Delivery")}</span><strong id="checkout-shipping">${cash(shipping(deliveryCity()))}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${discount ? "−" + cash(discount) : cash(0)}</strong></p><p><strong>${local("Total")}</strong><strong id="checkout-total" data-subtotal="${sub}">${cash(sub + shipping(deliveryCity()) - discount)}</strong></p><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value="${esc(coupon)}"></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form></aside></div>`
+    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout" data-direct="${direct ? entries[0][0] : ""}" data-qty="${direct ? entries[0][1] : ""}">${note("Use sample details. This stores the demo order locally and makes no payment.")}${field("Recipient name", "recipient", 'required maxlength="80" autocomplete="off"')}<label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === deliveryCity() ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("Delivery address", "address", 'required maxlength="160" autocomplete="off"')}<fieldset class="ship-options-field"><legend>Delivery options</legend>${shipOptionsFor(deliveryCity(), entries.length === 1 ? cartItem(entries[0][0]) : null).map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${o.name}</strong> — ${o.fee ? cash(o.fee) : "Free"} · ${o.eta} · Get it by ${o.range}</span></label>`).join("")}</fieldset>${entries.map(([id, n]) => `<label>Note to ${esc(storeFor(cartItem(id)).name)} for “${esc(cartItem(id).name)}”<textarea name="note-${esc(id)}" rows="2" maxlength="200" placeholder="Optional message to the seller"></textarea></label>`).join("")}<label>${local("Payment method")}<select name="payment"><option value="Cash on delivery (demo)">${local("Cash on delivery (demo)")}</option><option value="Card (simulation)">${local("Card (simulation)")}</option><option value="Mobile wallet (simulation)">${local("Mobile wallet (simulation)")}</option></select></label><button class="solid">${local("Place demo order")}</button></form></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${entries.map(([id, n]) => `<p><span>${esc(cartItem(id).name)} · ${esc(cartVariant(id))} × ${n}</span>${money(cartItem(id).price * n)}</p>`).join("")}<p><span>${local("Delivery")}</span><strong id="checkout-shipping">${cash(checkoutShipFee(deliveryCity(), entries))}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${discount ? "−" + cash(discount) : cash(0)}</strong></p><p><span>Coins (${coinsData().balance} available · 100 = ৳10)</span><strong id="checkout-coins">${coinsDiscount(sub - discount) ? "−" + cash(coinsDiscount(sub - discount)) : cash(0)}</strong></p><p><strong>${local("Total")}</strong><strong id="checkout-total" data-subtotal="${sub}">${cash(sub + checkoutShipFee(deliveryCity(), entries) - discount - coinsDiscount(sub - discount))}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> Use my coins at checkout</label><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form><div id="applied-coupons">${appliedCouponsHTML(sub)}</div>${clippedCoupons().length ? `<div class="clipped-chips"><small>Your clipped coupons:</small>${clippedCoupons().map((code) => `<button type="button" class="quiet" data-do="apply-coupon" data-value="${esc(code)}">${esc(code)}</button>`).join("")}</div>` : ""}${protectionBox()}</aside></div>`
   );
 }
 function orderPage() {
   const data = read("orders", []);
   const returns = read("returns", []);
+  const disputes = read("disputes", []);
+  const confirmed = read("delivered-confirmed", {});
   return (
     crumb("Orders & returns") +
     heading(
       "Orders & returns",
       "Track demo orders and manage return requests.",
     ) +
+    protectionBox() +
     `<div class="section-tabs"><a href="${url("orders")}" aria-current="${p.get("tab") !== "returns" ? "page" : "false"}">${local("My orders")}</a><a href="${url("orders", { tab: "returns" })}" aria-current="${p.get("tab") === "returns" ? "page" : "false"}">${local("Return requests")}</a></div>` +
     (p.get("tab") === "returns"
-      ? returns.length
-        ? `<section class="surface pad">${returns
+      ? `<section class="surface pad"><h2>Return requests</h2>${returns.length
+        ? returns
             .map(
               (r) =>
                 `<article class="list-line"><div><strong>${esc(r.order)}</strong><small>${esc(r.reason)}</small>${r.note ? `<p class="store-description">${esc(r.note)}</p>` : ""}</div>${badge(returnStatus(r), "red")}</article>`,
             )
-            .join("")}</section>`
-        : empty(
-            "No returns requested",
-            "You can request a return from a demo order.",
-          )
+            .join("")
+        : "<p class='muted'>No returns requested. You can request a return from a demo order.</p>"}</section><section class="surface pad"><h2>Disputes</h2>${disputes.length
+        ? disputes.map((d) => `<article class="list-line"><div><strong>${esc(d.order)}</strong><small>${esc(d.reason)} · ${esc(d.at)}</small></div>${badge(d.status || "Opened", "red")}</article>`).join("")
+        : "<p class='muted'>No disputes opened. Use “Open dispute” on an order to start one (demo).</p>"}</section>`
       : data.length
-        ? `<div class="stack">${data.map((o) => `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.id)}</h2><p class="muted">${esc(o.city)} · ${esc(o.payment)}</p></div>${badge(read("seller-order-status", {})[o.id] ?? "Order placed", "red")}</div>${o.items.map(([id, n]) => `<p>${esc(cartItem(id)?.name ?? id)} · ${esc(cartVariant(id))} × ${n}</p>`).join("")}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${returns.some((entry) => entry.order === o.id)
+        ? `<div class="stack">${data.map((o) => {
+          const status = read("seller-order-status", {})[o.id] ?? "Order placed";
+          const isDelivered = status === "Delivered";
+          const dispute = disputes.find((d) => d.order === o.id);
+          return `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.id)}</h2><p class="muted">${esc(o.city)} · ${esc(o.payment)}${o.coupon ? ` · Coupon: ${esc(o.coupon)}` : ""}${o.coinsUsed ? ` · Coins used: −${cash(o.coinsUsed)}` : ""}</p></div>${badge(status, "red")}</div>${o.items.map(([id, n]) => `<p>${esc(cartItem(id)?.name ?? id)} · ${esc(cartVariant(id))} × ${n}${o.notes?.[id] ? ` <small class="muted">Note to seller: ${esc(o.notes[id])}</small>` : ""}</p>`).join("")}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${isDelivered ? (confirmed[o.id] ? badge("Delivery confirmed") : button("Confirm delivery", "confirm-delivery", o.id, "solid")) : ""}${dispute ? badge("Dispute: " + (dispute.status || "Opened"), "red") : button("Open dispute", "dispute", o.id)}${isDelivered ? link("Review purchased items", url("product", { id: cartItem(o.items[0][0])?.id ?? "" }), "quiet") : ""}${returns.some((entry) => entry.order === o.id)
             ? link("View return status", url("orders", { tab: "returns" }), "quiet")
-            : button("Request a return", "return", o.id)}</div></article>`).join("")}</div>`
+            : button("Request a return", "return", o.id)}</div></article>`;
+        }).join("")}</div>`
         : empty(
             "No orders yet",
             "Demo orders placed on this device will appear here.",
@@ -596,13 +916,28 @@ function comparisonPage() {
         ))
   );
 }
+function couponsWallet() {
+  const clipped = clippedCoupons();
+  const available = Object.values(allCoupons()).slice(0, 12);
+  return `<section class="surface pad"><h2>Coupons wallet</h2><p class="muted">Clip coupons here, then apply up to 3 stacked codes at demo checkout.</p>${clipped.length ? `<ul class="wallet-list">${clipped.map((code) => {
+    const c = allCoupons()[code] || { code, source: "Coupon" };
+    return `<li><div><strong>${esc(code)}</strong><small>${c.off ? cash(c.off) + " off" : (c.percent || 0) + "% off"} · min ${cash(c.min || 0)} · ${esc(c.source || "")}</small></div><div class="pdp-shortcuts">${button("Apply at checkout", "apply-coupon", code, "solid")}${button("Remove", "unclip-coupon", code)}</div></li>`;
+  }).join("")}</ul>` : `<p class="muted">No coupons clipped yet.</p>`}<h3>Available coupons</h3><ul class="wallet-list">${available.map((c) => `<li><div><strong>${esc(c.code)}</strong><small>${c.off ? cash(c.off) + " off" : (c.percent || 0) + "% off"} · min ${cash(c.min || 0)} · ${esc(c.source || "")}</small></div>${clipped.includes(c.code) ? `<span class="muted">Clipped ✓</span>` : button("Clip", "clip-coupon", c.code, "solid")}</li>`).join("")}</ul>${actionLink("Go to checkout", url("checkout"))}</section>`;
+}
+function coinsWallet() {
+  const d = coinsData();
+  const checkedIn = d.lastCheckin === todayStr();
+  return `<section class="surface pad"><h2>My Coins</h2><p class="coins-balance"><strong>${d.balance || 0}</strong> coins</p><p class="muted">100 coins = ৳10 off at demo checkout (up to half the subtotal). Tick “Use my coins” at checkout to spend them.</p><div class="pdp-shortcuts">${checkedIn ? badge("Checked in today ✓") : button("Daily check-in · +20 coins", "checkin", "", "solid")}</div><h3>How to earn</h3><ul class="earn-list"><li>Daily visit — +10 coins (awarded once a day when you open Nook)</li><li>Daily check-in — +20 coins</li><li>Save an item to your wishlist — +5 coins</li></ul><h3>Recent activity</h3>${(d.history || []).length ? `<ul class="wallet-list">${d.history.map((h) => `<li><div><strong>${esc(h.label)}</strong><small>${esc(h.at)}</small></div><span>${h.amount > 0 ? "+" : ""}${h.amount}</span></li>`).join("")}</ul>` : `<p class="muted">No coin activity yet.</p>`}</section>`;
+}
 function accountPage() {
   const tabs = [
     ["overview", "Overview"],
     ["saved", "Wishlist"],
     ["profile", "Profile"],
     ["messages", "Messages"],
-    ["coupons", "Coupons"],
+    ["coupons", "My Coupons"],
+    ["coins", "My Coins"],
+    ["followed", "Followed stores"],
     ["recent", "Recently viewed"],
   ];
   const tab = tabs.some((x) => x[0] === p.get("tab"))
@@ -640,7 +975,18 @@ function accountPage() {
           actionLink("Browse suppliers", url("suppliers")),
         );
   else if (tab === "coupons")
-    content = `<section class="surface pad"><h2>Coupons</h2><p class="muted">Use <strong>NOOK10</strong> at demo checkout for 10% off, up to ৳500.</p>${actionLink("Browse today’s deals", "/#deals")}</section>`;
+    content = couponsWallet();
+  else if (tab === "coins")
+    content = coinsWallet();
+  else if (tab === "followed")
+    content = followedStores.length
+      ? `<div class="supplier-grid">${[...followedStores].map((id) => {
+          const store = stores.find((s) => s.id === id);
+          if (!store) return "";
+          const stats = storeStats(store);
+          return `<article class="surface supplier-card"><span class="seller-avatar">${store.initial}</span><h2>${esc(store.name)}</h2><p>${esc(store.focus)} · ${esc(store.city)}</p><p class="muted">★ ${storeRating(store)} · ${stats.feedback}% positive feedback · ${stats.followers} followers</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`;
+        }).join("")}</div>`
+      : empty("No stores followed", "Follow a store from any product page.", actionLink("Browse products", "/"));
   else
     content = `<div class="supplier-grid">${[
       ["Orders & returns", url("orders")],
@@ -648,6 +994,8 @@ function accountPage() {
       ["Sourcing requests", url("rfq")],
       ["Messages", url("account", { tab: "messages" })],
       ["Coupons", url("account", { tab: "coupons" })],
+      ["My Coins · " + (coinsData().balance || 0) + " coins", url("account", { tab: "coins" })],
+      ["Followed stores · " + followedStores.size, url("account", { tab: "followed" })],
       ["Delivery profile", url("account", { tab: "profile" })],
     ]
       .map(
@@ -710,8 +1058,11 @@ function supportPage(protection = false) {
 }
 function paint() {
   paintHeader();
+  dailyVisitAward();
   const pages = {
     categories: categoriesPage,
+    search: searchPage,
+    department: departmentPage,
     product: productPage,
     global: () => wholesalePage(true),
     wholesale: () => wholesalePage(false),
@@ -728,8 +1079,9 @@ function paint() {
     help: () => supportPage(false),
     protection: () => supportPage(true),
     seller: () => sellerPage(p),
+    "seller-register": () => sellerRegisterPage(p),
   };
-  main.classList.toggle("seller-main", view === "seller");
+  main.classList.toggle("seller-main", view === "seller" || view === "seller-register");
   main.innerHTML = (
     Object.hasOwn(pages, view)
       ? pages[view]
@@ -744,12 +1096,33 @@ function paint() {
     (main.querySelector("h1")?.textContent ?? "Nook Market") + " · Nook Market";
   const checkout = main.querySelector('[data-form="checkout"]');
   if (checkout) recordCheckoutPreview(checkoutEntries(checkout));
+  if (view === "store" && merchant && $("store-page"))
+    bindStorefrontPage($("store-page"), merchant, products.filter((x) => storeFor(x).id === merchant.id));
   if (view === "categories")
     $("directory-count").textContent = departments.length + " departments";
 }
+function downloadGuide(entry, specsheet = false) {
+  const lines = specsheet
+    ? ["NOOK MARKET — PRODUCT SPECIFICATIONS (DEMO)", "", `Product: ${entry.name}`, `SKU: ${entry.id.toUpperCase()}`, `Category: ${categoryName(entry)}`, `Brand: ${entry.brand ?? "—"}`, `Price: ${cash(entry.price)}${entry.discount ? ` (was ${cash(entry.original)}, ${entry.discount}% off)` : ""}`, `Rating: ${ratingFor(entry).toFixed(1)} / 5 · ${salesFor(entry)} sold`, `Variants: ${variantsFor(entry).join(", ")}`, `Attributes: ${Object.entries(entry.attributes || {}).map(([k, v]) => `${k}: ${v}`).join("; ") || "—"}`, `Seller: ${storeFor(entry).name} (${storeFor(entry).city})`, "", "Generated on this device from the listing. Demo document — not an official manufacturer sheet."]
+    : ["NOOK MARKET — USER MANUAL (DEMO)", "", `Product: ${entry.name}`, "", "1. Getting started", "   Check the package contents against the listing. Keep the packaging until you have tried the item.", "2. Everyday use", "   Follow the care notes for the material listed in the specifications. If anything feels wrong, stop using it and contact the seller.", "3. Cleaning & care", "   Wipe clean with a dry or slightly damp cloth unless the listing says otherwise.", "4. Returns", "   Eligible items can be returned within the example 7-day window from Orders & returns.", "", "Generated on this device from the listing. Demo document — not an official manufacturer manual."];
+  const blob = new Blob([lines.join("\n")], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = entry.id + (specsheet ? "-specifications.txt" : "-user-manual.txt");
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  notify("Demo document downloaded");
+}
 function addCart() {
   const key = cartKey(item, chosen);
-  const next = Math.min(99, (cart[key] ?? 0) + amount);
+  const max = item.maxPerShopper ?? 99;
+  if ((cart[key] ?? 0) + amount > max) {
+    notify(`Max ${max} pc/shopper at this price`);
+    return;
+  }
+  const next = Math.min(max, (cart[key] ?? 0) + amount);
   if (!available(item)) {
     notify("This item is unavailable.");
     return;
@@ -762,7 +1135,7 @@ function addCart() {
 function updateAmount(input) {
   const raw = Number(input.value);
   const min = buyMode === "bulk" ? 20 : 1,
-    max = buyMode === "bulk" ? 9999 : 99;
+    max = buyMode === "bulk" ? 9999 : item.maxPerShopper ?? 99;
   amount = Math.max(min, Math.min(max, Math.trunc(raw) || min));
   input.value = amount;
   if ($("buy-estimate")) {
@@ -828,6 +1201,13 @@ function showForm(action, value) {
     );
     return;
   }
+  if (action === "dispute") {
+    modal(
+      "Open a dispute",
+      `<form class="suite-form" data-form="dispute"><input type="hidden" name="order" value="${esc(value)}">${note("Demo dispute — saved in this browser and shown under Orders → Return requests.")}<label>What went wrong?<select name="reason"><option>Item not received</option><option>Item not as described</option><option>Damaged item</option><option>Refund not received</option></select></label><label>Details<textarea name="details" rows="3" maxlength="300" placeholder="Describe the problem"></textarea></label><button class="solid">Open dispute</button></form>`,
+    );
+    return;
+  }
   if (action === "delivery") {
     modal(
       "Delivery location",
@@ -844,7 +1224,106 @@ document.addEventListener("click", (event) => {
     document
       .querySelectorAll(".pdp-thumb")
       .forEach((x) => x.setAttribute("aria-pressed", String(x === control)));
-    $("main-photo").classList.toggle("photo-inset", value === "1");
+    const media = $("pdp-main-media");
+    if (!media) return;
+    if (value === "video" && item.video)
+      media.innerHTML = `<video class="pdp-video" controls src="${esc(item.video)}" aria-label="Product video"></video><p class="muted">Product video (demo)</p>`;
+    else media.innerHTML = mainMediaHTML(item);
+  } else if (action === "manual" || action === "specsheet") {
+    downloadGuide(item, action === "specsheet");
+  } else if (action === "follow-store") {
+    const id = value;
+    if (followedStores.has(id)) followedStores.delete(id);
+    else followedStores.add(id);
+    write("followed-stores", [...followedStores]);
+    paint();
+    notify(followedStores.has(id) ? "Store followed" : "Store unfollowed");
+  } else if (action === "clip-coupon") {
+    const clipped = clippedCoupons();
+    if (!clipped.includes(value)) write("clipped-coupons", [...clipped, value]);
+    paint();
+    notify(value + " clipped to your coupons wallet");
+  } else if (action === "unclip-coupon") {
+    write("clipped-coupons", clippedCoupons().filter((c) => c !== value));
+    paint();
+    notify(value + " removed from your wallet");
+  } else if (action === "apply-coupon") {
+    if (appliedCoupons.includes(value)) { notify(value + " is already applied"); return; }
+    if (appliedCoupons.length >= 3) { notify("You can stack up to 3 coupons in this demo"); return; }
+    appliedCoupons = [...appliedCoupons, value];
+    write("applied-coupons", appliedCoupons);
+    coupon = appliedCoupons[0];
+    location.href = url("checkout");
+  } else if (action === "remove-coupon") {
+    appliedCoupons = appliedCoupons.filter((c) => c !== value);
+    write("applied-coupons", appliedCoupons);
+    coupon = appliedCoupons[0] || "";
+    refreshCheckoutTotal();
+    notify(value + " removed");
+  } else if (action === "checkin") {
+    const d = coinsData();
+    if (d.lastCheckin === todayStr()) { notify("Already checked in today"); return; }
+    d.lastCheckin = todayStr();
+    write("coins", d);
+    addCoins(20, "Daily check-in");
+    paint();
+    notify("Checked in · +20 coins");
+  } else if (action === "save-later") {
+    if (!saveLater.includes(value)) saveLater = [...saveLater, value];
+    delete cart[value];
+    write("save-later", saveLater);
+    write("cart", cart);
+    paintHeader();
+    paint();
+    notify("Saved for later");
+  } else if (action === "unsave-later") {
+    saveLater = saveLater.filter((k) => k !== value);
+    write("save-later", saveLater);
+    const x = cartItem(value);
+    if (x && available(x)) {
+      cart[value] = Math.min(x.maxPerShopper ?? 99, 1);
+      write("cart", cart);
+      paintHeader();
+    }
+    paint();
+    notify("Moved back to cart");
+  } else if (action === "remove-later") {
+    saveLater = saveLater.filter((k) => k !== value);
+    write("save-later", saveLater);
+    paint();
+  } else if (action === "confirm-delivery") {
+    const done = read("delivered-confirmed", {});
+    done[value] = true;
+    write("delivered-confirmed", done);
+    addCoins(5, "Confirmed delivery");
+    paint();
+    notify("Delivery confirmed · +5 coins");
+  } else if (action === "helpful") {
+    const voted = read("review-helpful-voted", []);
+    if (voted.includes(value)) { notify("You already voted this helpful"); return; }
+    const votes = read("review-helpful", {});
+    votes[value] = (votes[value] ?? 0) + 1;
+    write("review-helpful", votes);
+    write("review-helpful-voted", [...voted, value]);
+    selectTab("reviews");
+    notify("Thanks for your feedback");
+  } else if (action === "hist-filter") {
+    reviewFilter = value;
+    selectTab("reviews");
+  } else if (action === "ship-option") {
+    shipOption = value;
+    write("ship-option", value);
+    document.querySelectorAll(".ship-option").forEach((x) => x.classList.toggle("selected", x === control));
+  } else if (action === "add-quick") {
+    const entry = byId.get(value);
+    if (!entry || !available(entry)) { notify("This item is unavailable."); return; }
+    const key = cartKey(entry, variantsFor(entry)[0]);
+    const max = entry.maxPerShopper ?? 99;
+    if ((cart[key] ?? 0) >= max) { notify(`Max ${max} pc/shopper at this price`); return; }
+    cart[key] = Math.min(max, (cart[key] ?? 0) + 1);
+    write("cart", cart);
+    paintHeader();
+    notify("Added to your cart");
   } else if (action === "zoom")
     modal(
       item.name,
@@ -876,7 +1355,10 @@ document.addEventListener("click", (event) => {
     $("store-content").innerHTML = storeSection(value);
   } else if (action === "save") {
     const existed = saved.delete(value);
-    if (!existed) saved.add(value);
+    if (!existed) {
+      saved.add(value);
+      addCoins(5, "Saved an item");
+    }
     write("saved", [...saved]);
     control.textContent = existed ? "Save to wishlist" : "Saved to wishlist";
     notify(existed ? "Removed from wishlist" : "Saved to wishlist");
@@ -971,18 +1453,41 @@ document.addEventListener("change", (event) => {
     paint();
   }
   if (target.id === "checkout-city") refreshCheckoutTotal();
+  if (target.id === "use-coins") {
+    useCoins = target.checked;
+    write("use-coins", useCoins);
+    refreshCheckoutTotal();
+  }
+  if (target.name === "ship-option") {
+    shipOption = target.value;
+    write("ship-option", shipOption);
+    refreshCheckoutTotal();
+  }
+  if (target.id === "dept-sort") {
+    const params = new URLSearchParams(location.search);
+    params.set("sort", target.value);
+    location.search = params.toString();
+  }
+  if (target.name === "sort" && target.getAttribute("form") === "search-sort-form") {
+    document.getElementById("search-sort-form").submit();
+  }
 });
 function refreshCheckoutTotal() {
+  const form = main.querySelector('[data-form="checkout"]');
+  if (!$("checkout-total") || !form) return;
   const sub = Number($("checkout-total").dataset.subtotal),
-    fee = shipping($("checkout-city").value),
-    discount = couponValue(sub);
+    entries = checkoutEntries(form),
+    fee = checkoutShipFee($("checkout-city").value, entries),
+    discount = couponValue(sub),
+    coins = coinsDiscount(sub - discount);
   $("checkout-shipping").textContent = cash(fee);
   $("checkout-discount").textContent = discount
     ? "−" + cash(discount)
     : cash(0);
-  $("checkout-total").textContent = cash(sub + fee - discount);
-  const form = main.querySelector('[data-form="checkout"]');
-  recordCheckoutPreview(checkoutEntries(form));
+  if ($("checkout-coins")) $("checkout-coins").textContent = coins ? "−" + cash(coins) : cash(0);
+  $("checkout-total").textContent = cash(sub + fee - discount - coins);
+  if ($("applied-coupons")) $("applied-coupons").innerHTML = appliedCouponsHTML(sub);
+  recordCheckoutPreview(entries);
 }
 document.addEventListener("submit", (event) => {
   const form = event.target,
@@ -993,16 +1498,29 @@ document.addEventListener("submit", (event) => {
   let status = "Saved locally.";
   if (type === "coupon") {
     const code = normalizePromoCode(value.code);
-    const promo = promoFor(code);
+    const known = allCoupons()[code];
     const sub = Number($("checkout-total").dataset.subtotal);
-    coupon = promo && sub >= promo.minimum ? code : "";
-    $("coupon-status").textContent = coupon
-      ? coupon + " applied."
-      : promo
-        ? "This code requires a subtotal of " + cash(promo.minimum) + "."
-        : "Code not found. Try NOOK10.";
+    let msg;
+    if (!known) msg = "Code not found. Try NOOK10.";
+    else if (appliedCoupons.includes(code)) msg = code + " is already applied.";
+    else if (appliedCoupons.length >= 3) msg = "You can stack up to 3 coupons in this demo.";
+    else if (sub < (known.min || 0)) msg = "This code requires a subtotal of " + cash(known.min) + ".";
+    else {
+      appliedCoupons = [...appliedCoupons, code];
+      write("applied-coupons", appliedCoupons);
+      coupon = appliedCoupons[0];
+      msg = code + " applied.";
+    }
+    $("coupon-status").textContent = msg;
     refreshCheckoutTotal();
     return;
+  }
+  if (type === "dispute") {
+    const disputes = read("disputes", []);
+    if (!disputes.some((d) => d.order === value.order))
+      write("disputes", [{ order: value.order, reason: value.reason, details: value.details || "", at: todayStr(), status: "Opened" }, ...disputes]);
+    status = "Dispute opened (demo)";
+    paint();
   }
   if (type === "delivery") {
     write("delivery-city", value.city);
@@ -1056,18 +1574,34 @@ document.addEventListener("submit", (event) => {
       notify(issue);
       return;
     }
+    const notes = {};
+    for (const [key, val] of Object.entries(value))
+      if (key.startsWith("note-") && String(val).trim()) notes[key.slice(5)] = String(val).trim();
+    const sub = subtotal(entries);
+    const coinsUsed = coinsDiscount(sub - couponValue(sub));
+    if (coinsUsed > 0) {
+      const d = coinsData();
+      d.balance = Math.max(0, (d.balance || 0) - coinsUsed * 10);
+      d.history = [{ label: "Spent at checkout", amount: -coinsUsed * 10, at: todayStr() }, ...(d.history || [])].slice(0, 20);
+      write("coins", d);
+    }
     const order = {
       id: recordId("NK"),
       items: entries,
       createdAt: new Date().toISOString(),
       city: value.city,
       payment: value.payment,
-      total:
-        subtotal(entries) +
-        shipping(value.city) -
-        couponValue(subtotal(entries)),
-      coupon,
+      shipOption,
+      notes,
+      coinsUsed,
+      total: sub + checkoutShipFee(value.city, entries) - couponValue(sub) - coinsUsed,
+      coupon: appliedCoupons.join(", "),
     };
+    appliedCoupons = [];
+    write("applied-coupons", appliedCoupons);
+    coupon = "";
+    useCoins = false;
+    write("use-coins", false);
     write("orders", [order, ...read("orders", [])]);
     const preview = read("checkout-preview", null);
     if (preview?.signature === JSON.stringify(entries)) write("checkout-preview", null);

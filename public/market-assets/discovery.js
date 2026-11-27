@@ -4,19 +4,160 @@ import { esc, stores, read, bulkUnitPrice } from "./suite-data.js";
 
 const known = new Set(departments.map(([id]) => id));
 const brands = [
+  "3Musks Grocery",
+  "5 Core",
+  "8th Street",
+  "94MER",
   "Adidas",
+  "Alfa Laval",
+  "Alpen",
+  "Amazon",
+  "Ames True Temper",
+  "Apna Supermarkt",
+  "Arrow",
+  "ArtZone",
+  "Ashley Furniture",
+  "Asiati",
+  "Australia - Di Pacci",
+  "AutoGrip",
+  "Avast",
+  "B R ENTERPRISES",
+  "Bachat Dukan",
+  "Bachmann",
   "Baggit",
+  "Blaupunkt",
+  "BookHouse",
+  "BrightLite",
+  "Buckaroo",
+  "buy2fix",
+  "Bwitch",
   "Casio",
+  "CCL Security Products",
+  "CineHome",
+  "Clarke & Clarke",
   "Colorbar",
+  "CuddleCo",
+  "David",
+  "Disney",
+  "Diva",
   "DKNY",
+  "Dominant",
+  "Edmund Optics",
+  "EE SCHENCK COMPANY",
+  "EnjoyPro",
   "Fabindia",
+  "FabricHouse",
+  "Fahrradzubehor.de",
+  "Fila",
+  "FNF",
   "Fossil",
+  "Foxx Life Sciences",
+  "Freepik",
+  "Freestyle",
+  "French Connection",
+  "GambleNeeds",
+  "GamePro",
+  "Garmin",
   "Gas",
+  "Gay Lea",
+  "GearMustHave",
+  "GED",
+  "GiftNest",
+  "Gini",
+  "Giorgio",
+  "GreenThumb",
+  "hairbs",
+  "HairLuxe",
+  "HomeNest",
+  "HP",
+  "HYPER FX",
+  "IDshop",
+  "Image",
+  "Inkfruit",
+  "IPU",
+  "JBL",
+  "Jealous",
   "Kiara",
+  "KidzNest",
+  "KMT",
+  "KraftHaat",
+  "Lego",
+  "LiftPro",
+  "Logitech",
+  "LOTZON",
+  "Lucera",
+  "MagniGift",
+  "Manchester",
+  "MeddeyGo.com",
+  "MediCheck",
+  "MelodySusie",
+  "Metagenics",
+  "Milwaukee",
+  "MixerRemix",
+  "Mud Pie",
+  "NEO Digital",
+  "NGK",
   "Nike",
+  "Nook Basics",
+  "Nova",
+  "Novara Shop",
+  "NutriFarm",
+  "Obeid.Shop",
+  "P Graham Dunn",
+  "PackPro",
+  "Palm",
+  "PaperLine",
+  "PATIKIL",
+  "PawCounter.com",
+  "Peak Crusher Parts",
+  "Peter",
+  "Peter England",
+  "PetPals",
+  "PHOFAY",
+  "Phonesmark",
+  "PocketMate",
+  "Police",
+  "Porrini",
+  "Prince Lionheart",
+  "Profi Color",
   "Puma",
+  "Pure Homewares",
+  "ReadMate",
+  "Rhino-Rack",
+  "Rocky S",
+  "SafeHand",
+  "Samsung",
+  "SecureCam",
+  "ServeWell",
+  "shopatneem",
   "Skagen",
+  "Skateboard",
+  "SkillNest",
+  "SkyTrek",
+  "SOG",
+  "Solar Technology",
+  "Sony",
+  "SoundWave",
+  "STARS",
+  "Steuarts",
+  "SunVolt",
+  "Tbrand",
+  "The Happy Pet Store",
+  "Titan",
+  "TrailPeak",
+  "Turtle",
+  "United",
   "Vans",
+  "Verkada",
+  "Vishudh",
+  "W",
+  "Walthers",
+  "WebSpareParts",
+  "WiiM",
+  "Wildtrak",
+  "Windlass",
+  "World Centric®",
+  "ZONESUN",
 ];
 const brandOptions = (selected) =>
   brands
@@ -135,13 +276,26 @@ export function applyFilters(state, form) {
   };
 }
 export const ratingFor = (product) =>
-  product.seller ? 0 : 4.2 + (Number(product.id.slice(-2)) % 9) / 10;
-export const salesFor = (product) => product.seller ? 0 : 30 + (Number(product.id.slice(1)) % 300);
+  typeof product.rating === "number"
+    ? product.rating
+    : product.seller
+      ? 0
+      : 4.2 + (Number(product.id.slice(-2)) % 9) / 10;
+export const salesFor = (product) =>
+  typeof product.sold === "number"
+    ? product.sold
+    : product.seller
+      ? 0
+      : 30 + (Number(product.id.slice(1)) % 300);
 export const stockFor = (product, overrides = read("seller-stock", {})) =>
-  overrides[product.id] ?? product.units ?? (Number(product.id.slice(-2)) % 8 === 0 ? 0 : 32);
+  overrides[product.id] ??
+  product.units ??
+  product.stock ??
+  (Number(product.id.slice(-2)) % 8 === 0 ? 0 : 32);
 export const available = (product) => product.published !== false && stockFor(product) > 0;
 export function findResults(products, state, sellerOf) {
   const sub = state.sub.toLowerCase();
+  const subExact = state.sub;
   const matchSub = sub
     ? new RegExp(
         aliases[sub] ??
@@ -156,16 +310,18 @@ export function findResults(products, state, sellerOf) {
     const name = item.name.toLowerCase(),
       seller = sellerOf(item);
     const haystack =
-      `${name} ${seller.name} ${item.category}${name.includes("headband") ? " headphones audio" : ""}`.toLowerCase();
+      `${name} ${seller.name} ${item.category} ${item.sub ?? ""}${name.includes("headband") ? " headphones audio" : ""}`.toLowerCase();
     return (
       (state.category === "all" ||
         (state.category === "deals"
           ? item.discount >= 25
           : item.category === state.category)) &&
-      (!matchSub || matchSub.test(name)) &&
+      (!matchSub || item.sub === subExact || matchSub.test(name)) &&
       tokens.every((token) => haystack.includes(token)) &&
       (!state.seller || seller.id === state.seller) &&
-      (!state.brand || name.startsWith(state.brand.toLowerCase() + " ")) &&
+      (!state.brand ||
+        (item.brand ?? "").toLowerCase() === state.brand.toLowerCase() ||
+        name.startsWith(state.brand.toLowerCase() + " ")) &&
       (!state.rating || ratingFor(item) >= state.rating) &&
       (state.min === "" || resultPrice(item) >= state.min) &&
       (state.max === "" || resultPrice(item) <= state.max) &&
@@ -178,10 +334,11 @@ export function findResults(products, state, sellerOf) {
     high: (a, b) => resultPrice(b) - resultPrice(a),
     discount: (a, b) => b.discount - a.discount,
     best: (a, b) => salesFor(b) - salesFor(a),
+    new: (a, b) =>
+      String(b.created || "").localeCompare(String(a.created || "")),
     rating: (a, b) => ratingFor(b) - ratingFor(a),
   };
   if (comparators[state.order]) items.sort(comparators[state.order]);
-  if (state.order === "new") items.reverse();
   const pages = Math.max(1, Math.ceil(items.length / size));
   state.page = Math.min(state.page, pages);
   const start = (state.page - 1) * size;
