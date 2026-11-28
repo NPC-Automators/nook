@@ -216,7 +216,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
           <div class="account-group">
             <a href="${url("orders")}">${icon("package")}<span>${label("My Orders")}</span></a>
             <a href="${url("account", { tab: "coins" })}">${icon("sparkle")}<span>${label("My Coins")}</span></a>
-            <a href="${url("account", { tab: "messages" })}">${icon("list")}<span>${label("Message Center")}</span></a>
+            <a href="${url("account")}">${icon("list")}<span>${label("My Account")}</span></a>
             <a href="${url("account", { tab: "payment" })}">${icon("shopping-cart-simple")}<span>${label("Payment")}</span></a>
             <a href="${url("account", { tab: "saved" })}">${icon("heart")}<span>${label("Wish List")}</span></a>
             <a class="account-authed-only" href="${url("account", { tab: "followed" })}">${icon("storefront")}<span>${label("My Favorite Stores")}</span></a>
@@ -266,6 +266,8 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
    never duplicates the desktop header. Every item goes to a real
    Nook view. No Messages item: Nook has no messages view (the
    account page has no messages tab), so one would be a dead link.
+   The header account menu used to link "Message Center" to that
+   missing tab too — it now goes to the account page instead.
    The cart badge mirrors the header cart count; hidden at 0. */
 function bottomNavActive() {
   const params = new URLSearchParams(location.search);
@@ -859,15 +861,16 @@ function buildMegaMenu(menu) {
    "View more deals" + in-store search (all-items tab, numbered
    pagination, loose matching).
    Data honesty: everything renders from the store API (GET /stores/:id:
-   id/name/slug/description/rating/followers + paginated products), the
-   coupons wallet (GET /coupons, signed-in only) and per-product reviews
-   (GET /products/:id/reviews). There is NO follow endpoint, NO collect
-   endpoint, NO store-level review/DSR/positive-% aggregation, NO store
-   tier ("Gold"), country or since field — those render as honest nulls
-   or notes, never invented figures (Phase 3 candidates in the PK-G2
-   report). Store-design fields (banner/logo/announcement/featured/
-   categories) exist only in the seller's browser localStorage
-   ("seller-store"); the seller API has no fields for them (SE-23).
+   id/name/slug/description/rating/followers/follow_count/tier/since/
+   country + paginated products), the coupons wallet (GET /coupons,
+   signed-in only) and per-product reviews (GET /products/:id/reviews).
+   Follow is real (POST /stores/:id/follow + GET /follow-status, slice
+   B4) and coupon Collect is real (POST /coupons/:code/collect, slice
+   B4). There is NO store-level review/DSR/positive-% aggregation —
+   those render as honest nulls or notes, never invented figures.
+   Store-design fields (banner/logo/announcement/featured/categories)
+   exist only in the seller's browser localStorage ("seller-store");
+   the seller API has no fields for them (SE-23).
    When present they render, labelled browser-only; otherwise a clean
    fallback — no fake banner (AE's tall blank area is an empty banner
    slot, not a design to copy). Tabs are in-page state inside
@@ -1021,23 +1024,27 @@ function storeLogoHTML(store) {
   return `<span aria-hidden="true" style="width:44px;height:44px;flex:none;border-radius:50%;background:${esc(bg)};color:${fg};display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;">${esc(store.initial ?? "?")}</span>`;
 }
 /* Black bar (ST-01): logo, name, centred rating/followers line (the
-   reviews part links to the Feedback tab), "+ FOLLOW", "Contact Now",
-   grey "Search in this store" pill. No "Gold" badge: Nook has no store
-   tier field, so none is claimed (Phase 3). No positive-% figure:
-   the API serves no store-level aggregation (Phase 3) — the real
-   rating/followers are shown instead. */
-function storeBarHTML(store) {
+   reviews part links to the Feedback tab), "+ FOLLOW" / "✓ FOLLOWING",
+   "Contact Now", grey "Search in this store" pill. The followers
+   figure is the store detail's real follow_count (rows in
+   store_follows); tier shows only when the API provides one (NULL
+   for existing stores — never invented). No positive-% figure: the
+   API serves no store-level aggregation — the real rating/followers
+   are shown instead. */
+function storeBarHTML(store, follow) {
   const rating = store.rating ?? null;
-  const followers = store.followers ?? 0;
+  /* Slice B4: the follow-status response carries the freshest count. */
+  const followers = follow?.follow_count ?? store.follow_count ?? store.followers ?? 0;
   const stats = rating === null
     ? `Not rated yet · ${compactCount(followers)} followers`
     : `${rating.toFixed(1)}★ store rating · ${compactCount(followers)} followers`;
+  const followed = follow?.followed === true;
   return `<section class="store-bar" style="flex-wrap:wrap;">
-    <div style="display:flex;align-items:center;gap:12px;min-width:0;">${storeLogoHTML(store)}<h1>${esc(store.name)}</h1></div>
+    <div style="display:flex;align-items:center;gap:12px;min-width:0;">${storeLogoHTML(store)}<h1>${esc(store.name)}</h1>${store.tier ? `<span style="flex:none;border:1px solid #fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;">${esc(store.tier)}</span>` : ""}</div>
     <p style="margin:0;text-align:center;"><button type="button" data-store-tab="feedback" title="See store feedback" style="background:none;border:0;padding:0;color:#fff;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;">${esc(stats)}</button></p>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#191919;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;">+ FOLLOW</button>
-      <a class="store-contact" href="${url("account", { tab: "messages" })}">Contact Now</a>
+      <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#191919;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;">${followed ? "✓ FOLLOWING" : "+ FOLLOW"}</button>
+      <a class="store-contact" href="${url("account")}">Contact Now</a>
       <button type="button" data-store-search-pill style="flex:none;border:0;border-radius:999px;background:#555;color:#fff;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;">Search in this store</button>
     </div>
   </section>
@@ -1075,11 +1082,10 @@ function storeTabsHTML(tab, items) {
 }
 /* Store coupons come from the signed-in wallet (GET /coupons): store
    scope for this store + product scope for this store's products.
-   There is NO collect endpoint, so Collect is an honest disabled
-   button ("Collect coming soon") and each tile offers Copy code
-   instead — copy + enter at checkout is Nook's real coupon mechanism.
-   Amounts/thresholds/expiry render from the coupon rows, never
-   hard-coded (they fluctuate with exchange rates). */
+   Collect is real (POST /coupons/:code/collect, slice B4) and each
+   tile also offers Copy code — copy + enter at checkout is Nook's
+   other coupon mechanism. Amounts/thresholds/expiry render from the
+   coupon rows, never hard-coded (they fluctuate with exchange rates). */
 async function fetchStoreCoupons(store, items) {
   const signedIn = (() => { try { return isLoggedIn(); } catch { return false; } })();
   if (!signedIn) return { ok: false, signedIn: false, coupons: [] };
@@ -1098,16 +1104,33 @@ async function fetchStoreCoupons(store, items) {
     return { ok: false, signedIn: true, coupons: [] };
   }
 }
-function couponTileHTML(coupon) {
+/* Slice B4: GET /stores/:id/follow-status — {followed, follow_count}
+   for this user. Signed out → signedIn:false (the button opens the
+   sign-in modal instead of calling the endpoint). */
+async function fetchStoreFollowStatus(store) {
+  const signedIn = (() => { try { return isLoggedIn(); } catch { return false; } })();
+  if (!signedIn) return { ok: false, signedIn: false };
+  const apiFn = getApi();
+  if (!apiFn) return { ok: false, signedIn: true };
+  try {
+    const res = await apiFn(`/api/v1/stores/${encodeURIComponent(store.id)}/follow-status`, { auth: true });
+    return { ok: true, signedIn: true, followed: Boolean(res?.followed), follow_count: res?.follow_count ?? store.follow_count };
+  } catch (error) {
+    noteApiError(error);
+    return { ok: false, signedIn: true };
+  }
+}
+function couponTileHTML(coupon, collected) {
   const amount = coupon.kind === "percent" ? `${coupon.percent}% off` : cash(coupon.off ?? 0);
   const expiry = coupon.expires_at ? `Expires ${String(coupon.expires_at).slice(0, 10)}` : "No expiry shown";
   const threshold = coupon.min_spend ? `Spend ${cash(coupon.min_spend)}` : "No minimum spend";
+  const isCollected = collected?.has(coupon.code) || coupon.already_collected === true;
   return `<div style="flex:0 0 220px;background:#fff8e1;border:1px solid #f5d9a0;border-radius:10px;padding:12px;">
     <p style="margin:0;font-size:18px;font-weight:800;color:#d70000;">${esc(amount)}</p>
     <p style="margin:4px 0;"><button type="button" data-store-copy="${esc(coupon.code)}" title="Copy code" style="border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer;">${esc(coupon.code)}</button></p>
     <p style="margin:0;font-size:12px;color:#606472;">${esc(threshold)}</p>
     <p style="margin:0 0 10px;font-size:12px;color:#606472;">${esc(expiry)}</p>
-    <button type="button" disabled title="Collect isn't available yet — there is no collect-to-wallet endpoint (Phase 3). Copy the code and enter it at checkout." style="border:0;border-radius:999px;background:#d70000;color:#fff;padding:7px 16px;font-size:13px;font-weight:800;opacity:.55;cursor:not-allowed;">Collect</button>
+    <button type="button" data-store-collect="${esc(coupon.code)}" ${isCollected ? "disabled" : ""} style="border:0;border-radius:999px;background:#d70000;color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${isCollected ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${isCollected ? "Collected ✓" : "Collect"}</button>
   </div>`;
 }
 function couponCarouselHTML(state) {
@@ -1117,11 +1140,11 @@ function couponCarouselHTML(state) {
   else if (cp.status === "error") inner = `<p class="muted">Couldn't load this store's coupons.</p>`;
   else if (!cp.signedIn) inner = `<p class="muted">Sign in to see this store's coupons.</p>`;
   else if (!cp.coupons.length) inner = `<p class="muted">This store has no coupons right now.</p>`;
-  else inner = `<div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${cp.coupons.map(couponTileHTML).join("")}</div>`;
+  else inner = `<div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${cp.coupons.map((c) => couponTileHTML(c, state._collected)).join("")}</div>`;
   return `<section aria-label="Discounts and coupons" style="margin-bottom:20px;">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">Discounts &amp; coupons</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="coupons:-1" aria-label="Previous coupons" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="coupons:1" aria-label="Next coupons" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
     ${inner}
-    <p class="muted" style="font-size:12px;margin:6px 0 0;">Collect coming soon — there is no collect-to-wallet endpoint yet (Phase 3). For now, copy a code above and enter it at checkout.</p>
+    <p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">Collect saves a coupon to your wallet — or copy a code above and enter it at checkout.</p>
   </section>`;
 }
 /* Recently viewed (Y-16): the same localStorage last-12 the homepage
@@ -1382,6 +1405,7 @@ export function storefrontPageHTML(store, items, state = {}) {
   const st = { ...storeStateFromUrl(), ...state };
   if (!state._coupons) st._coupons = { status: "idle", signedIn: false, coupons: [] };
   if (!state._fb) st._fb = { status: "idle", reviews: [] };
+  if (!state._follow) st._follow = { status: "idle", signedIn: false, followed: false };
   const body = st.tab === "blackfriday"
     ? storeBlackFridayHTML(store, items, st)
     : st.tab === "feedback"
@@ -1389,7 +1413,7 @@ export function storefrontPageHTML(store, items, state = {}) {
       : st.tab === "all-items"
         ? storeAllItemsHTML(store, items, st)
         : storeHomeHTML(store, items, st);
-  return `${storeBarHTML(store)}${bannerHTML(store)}${announcementHTML()}${storeTabsHTML(st.tab, items)}${body}`;
+  return `${storeBarHTML(store, st._follow)}${bannerHTML(store)}${announcementHTML()}${storeTabsHTML(st.tab, items)}${body}`;
 }
 /* Hover-open for the Products dropdown (Y-03: opens on hover, arrow
    ⌄→^) and its second-level brand panels (Y-04). Attached after every
@@ -1433,6 +1457,8 @@ export function bindStorefrontPage(container, store, items) {
     ...storeStateFromUrl(),
     _coupons: { status: "idle", signedIn: false, coupons: [] },
     _fb: { status: "idle", reviews: [] },
+    _follow: { status: "idle", signedIn: false, followed: false },
+    _collected: new Set(),
   };
   const syncUrl = () => {
     try {
@@ -1463,6 +1489,19 @@ export function bindStorefrontPage(container, store, items) {
       state._fb.status = "loading";
       fetchStoreReviews(items).then((res) => {
         state._fb = res.ok ? { status: "done", reviews: res.reviews } : { status: "error", reviews: [] };
+        paint();
+      });
+    }
+    /* Slice B4: the follow button shows the server's follow-status
+       (GET /stores/:id/follow-status) — the store page is the source
+       of truth for follows, and its follow_count is the count shown
+       in the black bar. Signed out → the button opens sign-in. */
+    if (state._follow.status === "idle") {
+      state._follow.status = "loading";
+      fetchStoreFollowStatus(store).then((res) => {
+        state._follow = res.ok
+          ? { status: "done", signedIn: res.signedIn, followed: res.followed, follow_count: res.follow_count }
+          : { status: "done", signedIn: res.signedIn, followed: false };
         paint();
       });
     }
@@ -1515,17 +1554,57 @@ export function bindStorefrontPage(container, store, items) {
       container.querySelector("[data-store-search]")?.focus();
       return;
     }
+    const collectBtn = event.target.closest("[data-store-collect]");
+    if (collectBtn && !collectBtn.disabled) {
+      /* Slice B4: POST /coupons/:code/collect → 201 first collect,
+         200 already_collected, 404 unknown code, 409 inactive /
+         expired / already redeemed. Signed out → login modal. The
+         result is shown in the coupon note line; the button flips
+         to "Collected ✓" on success and stays collected on repaint. */
+      if (!isLoggedIn()) { showLogin(); return; }
+      const code = collectBtn.dataset.storeCollect;
+      const note = container.querySelector("[data-store-collect-note]");
+      const apiFn = getApi();
+      if (!apiFn) { if (note) note.textContent = "Couldn't reach the Nook server — try again."; return; }
+      collectBtn.disabled = true;
+      apiFn(`/api/v1/coupons/${encodeURIComponent(code)}/collect`, { method: "POST", auth: true })
+        .then((res) => {
+          state._collected.add(code);
+          if (note) note.textContent = res?.already_collected ? `Coupon ${code} was already in your wallet.` : `Coupon ${code} collected — it's in your wallet now.`;
+          paint();
+        })
+        .catch((error) => {
+          noteApiError(error);
+          collectBtn.disabled = false;
+          if (note) note.textContent = error?.status === 404 ? `Coupon ${code} doesn't exist.` : (error?.message || `Couldn't collect coupon ${code} — try again.`);
+        });
+      return;
+    }
     const followBtn = event.target.closest("[data-store-follow]");
     if (followBtn) {
-      /* No follow endpoint exists: sign-in-gated, honest note — never
-         a faked follow. Signed out → login modal; signed in → the
-         note explains following isn't live yet (Phase 3). */
+      /* Slice B4: POST /stores/:id/follow (idempotent) to follow,
+         DELETE /stores/:id/follow to unfollow. The button label and
+         the black-bar count come from the response's follow_count.
+         Signed out → login modal. A failure shows in the note line
+         instead of faking the state. */
       if (!isLoggedIn()) { showLogin(); return; }
       const note = container.querySelector("[data-store-follow-note]");
-      if (note) {
-        note.textContent = "Following isn't live yet — Nook has no follow endpoint, so this store can't be saved to your account yet.";
-        note.hidden = false;
-      }
+      const showNote = (text) => { if (note) { note.textContent = text; note.hidden = false; } };
+      const apiFn = getApi();
+      if (!apiFn) { showNote("Couldn't reach the Nook server — try again."); return; }
+      const following = state._follow.followed === true;
+      followBtn.disabled = true;
+      apiFn(`/api/v1/stores/${encodeURIComponent(store.id)}/follow`, { method: following ? "DELETE" : "POST", auth: true })
+        .then((res) => {
+          state._follow = { status: "done", signedIn: true, followed: Boolean(res?.followed), follow_count: res?.follow_count };
+          if (note) note.hidden = true;
+          paint();
+        })
+        .catch((error) => {
+          noteApiError(error);
+          showNote("Couldn't update the follow — " + (error?.message || "try again."));
+          followBtn.disabled = false;
+        });
       return;
     }
     const copyBtn = event.target.closest("[data-store-copy]");

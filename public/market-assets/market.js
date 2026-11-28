@@ -201,20 +201,22 @@ function buildCatalogDerived() {
 function displayCoupons() {
   return walletCoupons ?? couponCodes;
 }
-/* PK-F-B coupon types + Coupon Center tiles. The backend has NO type
-   field and marks no coupon "Select" (coupons.rs: scope is sitewide /
-   store / product, plus store_id / product_id / expires_at) — so type
-   is classified ONLY from real data already present: a coupon with a
-   store (store_id on wallet coupons, or the owning product's store on
-   catalogue coupons — seller product coupons always carry their
-   store_id, seller.rs insert) is a Store coupon; anything else is a
-   Platform coupon. Select is never shown: no backend coupon is one. */
+/* PK-F-B coupon types + Coupon Center tiles. Slice B3: the backend
+   DOES carry a type — `stacking_type` ("platform" | "store" |
+   "select") and `is_select` on wallet coupons (coupons.rs: a coupon
+   is Select when is_select is set or it is product-scoped). Type is
+   taken from the server field when present; the store-based
+   classification below is only the fallback for catalogue-derived
+   coupons, which carry no server type. */
 function couponStoreOf(coupon) {
   if (coupon.store) return coupon.store;
   if (coupon.product) return byIdOf(coupon.product)?.seller ?? null;
   return null;
 }
 function couponTypeOf(coupon) {
+  if (coupon.stacking_type === "select" || coupon.stacking_type === "platform" || coupon.stacking_type === "store")
+    return coupon.stacking_type;
+  if (coupon.is_select) return "select";
   return couponStoreOf(coupon) ? "store" : "platform";
 }
 /* Departments a coupon belongs to, from real catalogue data only:
@@ -243,7 +245,7 @@ function couponTileHTML(coupon) {
   const storeName = storeId ? (stores.find((store) => store.id === storeId)?.name ?? storeId) : null;
   return `<article class="coupon-tile">
     <div class="coupon-tile-main">
-      <span class="coupon-type-badge coupon-type--${type}">${type === "store" ? "Store" : "Platform"}</span>
+      <span class="coupon-type-badge coupon-type--${type}">${type === "store" ? "Store" : type === "select" ? "Select" : "Platform"}</span>
       ${deal ? `<strong>${esc(deal)}</strong>` : ""}
       ${coupon.min ? `<small>on orders ${price(coupon.min)}+</small>` : ""}
       ${coupon.product ? `<small>on ${esc(coupon.productName ?? coupon.product)}</small>` : storeName ? `<small>at ${esc(storeName)}</small>` : ""}
@@ -271,8 +273,8 @@ function couponCenterSection() {
    store coupons get real filter pills (All + every department that
    actually has a store coupon) with an honest empty state when a
    filter has none. Stacking rule shown honestly: 1 platform + 1 store
-   + 1 Select — and Nook has no Select coupons yet, so in practice
-   that is 1 platform + 1 store. */
+   + 1 Select — the server enforces it (preview placeable:false, or a
+   checkout 400 naming the bucket) and Select coupons now exist. */
 function renderCouponCenterView(show) {
   const el = couponCenterSection();
   el.hidden = !show;
@@ -280,17 +282,19 @@ function renderCouponCenterView(show) {
   const coupons = displayCoupons();
   const platform = coupons.filter((coupon) => couponTypeOf(coupon) === "platform");
   const store = coupons.filter((coupon) => couponTypeOf(coupon) === "store");
+  const select = coupons.filter((coupon) => couponTypeOf(coupon) === "select");
   const storeDepts = [...new Set(store.flatMap((coupon) => couponDeptsOf(coupon)))];
   if (couponCenterDept !== "all" && !storeDepts.includes(couponCenterDept)) couponCenterDept = "all";
   const shownStore = couponCenterDept === "all" ? store : store.filter((coupon) => couponDeptsOf(coupon).includes(couponCenterDept));
   el.innerHTML = `
     <header class="coupon-center-head">
       <h2>Coupon Center</h2>
-      <p>Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. Nook has no Select coupons yet.</p>
+      <p>Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.</p>
       <p><a href="/commerce.html?view=account&amp;tab=coupons">Coupons in your wallet ›</a></p>
     </header>
     ${!coupons.length ? `<p class="empty">No coupons right now — check back when stores add new codes.${loggedIn ? "" : " Sign in to see the coupons saved to your account."}</p>` : `
     ${platform.length ? `<section aria-labelledby="cc-platform"><h3 id="cc-platform">Platform coupons</h3><div class="coupon-tiles">${platform.map(couponTileHTML).join("")}</div></section>` : ""}
+    ${select.length ? `<section aria-labelledby="cc-select"><h3 id="cc-select">Select coupons</h3><div class="coupon-tiles">${select.map(couponTileHTML).join("")}</div></section>` : ""}
     <section aria-labelledby="cc-store"><h3 id="cc-store">Store coupons</h3>
       ${!store.length ? `<p class="empty">No store coupons right now.</p>` : `<div class="coupon-pills" role="group" aria-label="Store coupon departments">${["all", ...storeDepts].map((key) => `<button type="button" class="coupon-pill" data-coupon-dept="${esc(key)}" aria-pressed="${couponCenterDept === key}">${key === "all" ? "All" : esc(departmentLabel(departmentMap[key]?.name ?? key, departments.findIndex(([id]) => id === key)))}</button>`).join("")}</div>
       ${shownStore.length ? `<div class="coupon-tiles">${shownStore.map(couponTileHTML).join("")}</div>` : `<p class="empty">We couldn't find any coupon codes for this department yet.</p>`}`}

@@ -12,8 +12,10 @@
  *   orders the answer is "No order found" — never invented orders.
  * - No contact channel is listed unless it really exists for Nook:
  *   there is no support phone number or email, no password-reset or
- *   account-recovery endpoint, and no service-records endpoint, so
- *   those flows say so plainly instead of faking a form.
+ *   account-recovery endpoint, so those flows say so plainly instead
+ *   of faking a form. Service records DO exist (slice B4:
+ *   GET /users/me/service-records) — they return an honest empty
+ *   list when there are none, never invented records.
  * - No countdown timer, no gift cards, no copied marketplace brand
  *   strings in user-facing copy.
  * - Every Help Center button and index link opens a real article.
@@ -25,6 +27,7 @@ import {
   getOrders,
   getOrder,
   getDisputes,
+  getServiceRecords,
   cancelOrder,
   esc,
   cash,
@@ -107,7 +110,7 @@ const ARTICLES = {
     "Returns",
     "product issue damaged broken wrong item defective faulty recall safety",
     `<p>If a product arrives damaged, faulty, or different from the listing, report it from the order: open <a href="/commerce.html?view=orders">Orders &amp; returns</a>, pick the order, and choose <strong>Open dispute</strong> (or <strong>Request a return</strong> on a delivered order). Pick the items, the reason, and whether you want a refund only or a return &amp; refund. Add photos of the problem as evidence where the dispute form asks for them.</p>
-     <p>Buyer Protection covers delivered orders for <strong>7 days after delivery</strong>. Report the issue inside that window.</p>
+     <p>Buyer Protection covers delivered orders for <strong>15 days after delivery</strong> for general issues (and <strong>90 days</strong> for non-receipt). Report the issue inside that window.</p>
      <p>Nook does not publish a product-recall list yet. If a product you bought is recalled by its maker, report it the same way — through a dispute on the order — and stop using the item.</p>`,
   ),
   "speed-packages": A(
@@ -270,7 +273,7 @@ const ARTICLES = {
     "What are the detailed categories and items?",
     "Returns",
     "free return categories items exclusions not eligible return",
-    `<p>Free returns do not apply to these categories:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Category</th><th scope="col">Examples</th></tr></thead><tbody><tr><td>Formal clothing</td><td>Dresses, suits, formal attire</td></tr><tr><td>Hair</td><td>Human hair wigs</td></tr><tr><td>Accessories &amp; luggage</td><td>Shoes, bags &amp; luggage</td></tr><tr><td>Electronics</td><td>Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles</td></tr></tbody></table><p>Other items can be returned within the 7-day Buyer Protection window after delivery — see the <a href="/commerce.html?view=returns-policy">Return &amp; refund policy</a>.</p>`,
+    `<p>Free returns do not apply to these categories:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Category</th><th scope="col">Examples</th></tr></thead><tbody><tr><td>Formal clothing</td><td>Dresses, suits, formal attire</td></tr><tr><td>Hair</td><td>Human hair wigs</td></tr><tr><td>Accessories &amp; luggage</td><td>Shoes, bags &amp; luggage</td></tr><tr><td>Electronics</td><td>Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles</td></tr></tbody></table><p>Other items can be returned within the 15-day Buyer Protection window after delivery (90 days for non-receipt) — see the <a href="/commerce.html?view=returns-policy">Return &amp; refund policy</a>.</p>`,
   ),
   "return-cancel": A(
     "How can I cancel my return request?",
@@ -630,7 +633,7 @@ async function renderPickedOrder(kind, orderId, host) {
             .join("") +
           `<p><a href="/commerce.html?view=orders&tab=disputes">View in Disputes</a></p>`
         : `<h3>Return this order</h3>
-           <p>Returns are opened from the order itself. On the order page, choose <strong>Request a return</strong> (delivered orders) or <strong>Open dispute</strong>, pick the items and the reason, and choose refund-only or return &amp; refund. Buyer Protection covers delivered orders for 7 days after delivery.</p>
+           <p>Returns are opened from the order itself. On the order page, choose <strong>Request a return</strong> (delivered orders) or <strong>Open dispute</strong>, pick the items and the reason, and choose refund-only or return &amp; refund. Buyer Protection covers delivered orders for 15 days after delivery (90 days for non-receipt).</p>
            <p><a class="solid" href="/commerce.html?view=order&id=${esc(o.id)}">Open the order to start a return</a></p>`);
   } else if (kind === "refund") {
     host.innerHTML =
@@ -827,14 +830,39 @@ function indexHTML() {
 </div>`;
 }
 
-/* ---- Service Records ---- */
+/* ---- Service Records ----
+   Slice B4: GET /users/me/service-records — the backend has no
+   help/contact table, so it returns an honest empty list (plus a
+   note saying so) rather than invented records. Eva chat history
+   stays on this device only (localStorage `nook-eva-history`) and is
+   not a service record — the page says so instead of mixing the two. */
 function recordsHTML() {
   return `<div class="help-root" data-help-root>
   ${crumbHTML([["Service Records"]])}
   <h1>Service Records</h1>
-  <div class="help-empty"><p>No service records available.</p></div>
+  <div data-service-records><p class="muted">Loading your service records…</p></div>
   <p><a href="${helpUrl()}">← Back to the Help Center</a></p>
 </div>`;
+}
+async function renderServiceRecords(host) {
+  if (!host) return;
+  if (!isLoggedIn()) {
+    host.innerHTML = `<div class="help-empty"><p>Sign in to see your service records.</p></div><p class="muted">Your Eva chat history is stored on this device only — you can review it on the <a href="${helpUrl({ section: "eva" })}">Eva page</a>.</p>`;
+    return;
+  }
+  let data;
+  try {
+    data = await getServiceRecords();
+  } catch (error) {
+    host.innerHTML = `<div class="help-empty"><p>Couldn't load your service records — ${esc(error?.message || "try again.")}</p></div>`;
+    return;
+  }
+  const records = Array.isArray(data?.records) ? data.records : [];
+  if (!records.length) {
+    host.innerHTML = `<div class="help-empty"><p>No service records yet.</p>${data?.note ? `<p class="muted">${esc(data.note)}</p>` : ""}</div><p class="muted">Your Eva chat history is stored on this device only — you can review it on the <a href="${helpUrl({ section: "eva" })}">Eva page</a>.</p>`;
+    return;
+  }
+  host.innerHTML = `<ul>${records.map((r) => `<li><strong>${esc(r.title ?? r.kind ?? "Record")}</strong> — ${esc(fmtDate(r.at ?? r.created_at))}${r.summary ? `<br>${esc(r.summary)}` : ""}</li>`).join("")}</ul><p class="muted">Your Eva chat history is stored on this device only — you can review it on the <a href="${helpUrl({ section: "eva" })}">Eva page</a>.</p>`;
 }
 
 /* ---- Eva — automated help assistant ----
@@ -887,7 +915,7 @@ async function evaAnswer(topic) {
     const open = orders.find((o) => o.status !== "delivered" && o.status !== "completed" && o.status !== "cancelled");
     const o = open ?? orders[0];
     if (o.status === "delivered" || o.status === "completed")
-      return `Your most recent order ${o.order_number} was delivered. If the item itself is missing or wrong, open a dispute from the order within 7 days of delivery.`;
+      return `Your most recent order ${o.order_number} was delivered. If the item itself is missing or wrong, open a dispute from the order within 15 days of delivery (90 days if it never arrived).`;
     if (o.status === "cancelled") return `Your most recent order ${o.order_number} was cancelled, so there is nothing in transit for it.`;
     return `Your order ${o.order_number} is ${statusLabel(o.status).toLowerCase()} (placed ${fmtDate(o.placed_at)}). It has not been delivered yet. You can follow its status in the Track Parcel article in the Help Center.`;
   }
@@ -905,10 +933,10 @@ async function evaAnswer(topic) {
     return "No refund in progress for your orders. A refund only starts when a dispute on an order is resolved in your favour or the seller agrees to it.";
   }
   if (topic === "not-described") {
-    if (!isLoggedIn()) return "If an item is not as described, open a dispute from the order within 7 days of delivery — sign in first, then pick the order in Orders & returns and choose Open dispute.";
+    if (!isLoggedIn()) return "If an item is not as described, open a dispute from the order within 15 days of delivery (90 days if it never arrived) — sign in first, then pick the order in Orders & returns and choose Open dispute.";
     const orders = (await loadOrders()) ?? [];
     const delivered = orders.find((o) => o.status === "delivered" || o.status === "completed");
-    const ref = delivered ? ` Your delivered order ${delivered.order_number} is inside the 7-day Buyer Protection window if it was delivered recently.` : "";
+    const ref = delivered ? ` Your delivered order ${delivered.order_number} is inside the 15-day Buyer Protection window if it was delivered recently.` : "";
     return `If an item is not as described, open a dispute from the order and choose refund-only or return & refund. Add photos of the problem as evidence.${ref} Start from the Return Goods article in the Help Center.`;
   }
   if (topic === "cancel") {
@@ -928,9 +956,9 @@ function evaFreeText(text) {
   if (/(not receiv|never arriv|not deliver|where.*order|track|parcel|package|shipment)/.test(q)) return evaAnswer("not-received");
   if (/(cancel)/.test(q)) return evaAnswer("cancel");
   if (/(return|not as described|wrong item|damaged|broken|faulty)/.test(q))
-    return Promise.resolve("To return goods, open the Return Goods article in the Help Center, pick the order, and follow the return steps there. Returns are opened from the order itself, within 7 days of delivery.");
+    return Promise.resolve("To return goods, open the Return Goods article in the Help Center, pick the order, and follow the return steps there. Returns are opened from the order itself, within 15 days of delivery (90 days for non-receipt).");
   if (/coupon/.test(q))
-    return Promise.resolve("Enter coupon codes at checkout — up to 3 codes can stack, and the checkout total is the authority on what each code pays. Your wallet codes are in Account center → Coupons.");
+    return Promise.resolve("Enter coupon codes at checkout — up to 3 codes can stack, at most one Platform, one Store and one Select coupon; the server refuses two codes from the same bucket, and the checkout total is the authority on what each code pays. Your wallet codes are in Account center → Coupons.");
   if (/coin/.test(q))
     return Promise.resolve("Coins: +20 a day from check-in in Account center → Coins, +5 when a delivery is confirmed. 100 coins are worth ৳10 off at checkout, up to half of the order subtotal.");
   if (/(seller|no repl|not respond|ignor)/.test(q))
@@ -1044,9 +1072,11 @@ function mountHelp() {
   else html = helpHomeHTML();
   main.innerHTML = html;
   document.title = `${main.querySelector("h1")?.textContent ?? "Help Center"} · Nook Market`;
-  /* Picker articles load live orders after the paint. */
+  /* Picker articles and service records load live data after the paint. */
   const pickerHost = $("help-picker");
   if (pickerHost) renderPicker(pickerHost.dataset.helpPicker, pickerHost);
+  const recordsHost = main.querySelector("[data-service-records]");
+  if (recordsHost) renderServiceRecords(recordsHost);
   return true;
 }
 

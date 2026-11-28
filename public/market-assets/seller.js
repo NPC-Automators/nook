@@ -168,6 +168,7 @@ const mapApiOrderDetail = (d) => ({
   items: (d.items ?? []).map((it) => ({ id: it.product_id ?? it.name, name: it.name, qty: it.qty, unitPrice: it.unit_price })),
   total: d.total, shippingFee: d.shipping_fee ?? 0, subtotal: d.subtotal,
   payment: d.payment_method ?? "—", status: d.status, createdAt: d.placed_at ?? "",
+  carrier: d.carrier ?? "", trackingNumber: d.tracking_number ?? "",
   history: d.history ?? [], _api: true,
 });
 const mapApiDispute = (d) => ({
@@ -606,7 +607,7 @@ export function sellerRegisterPage(params) {
     <p class="muted">Nook charges no annual service fee — only the 5% marketplace fee on completed orders.</p>
     <button class="solid">Continue →</button></form>`;
   else if (step === 3) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="3">
-    <div class="seller-terms"><h3>Seller Terms — summary</h3><ul><li><strong>Fees:</strong> 5% marketplace fee on completed orders. No listing fee.</li><li><strong>Returns:</strong> 7-day easy returns; refund to the original payment method within 3 working days.</li><li><strong>Prohibited items:</strong> no counterfeit, unsafe, or illegal goods.</li><li><strong>Payouts:</strong> bKash, Nagad, or bank transfer, in 1–2 working days.</li></ul><p><a href="${url("help")}">Read the full terms in Help ↗</a></p></div>
+    <div class="seller-terms"><h3>Seller Terms — summary</h3><ul><li><strong>Fees:</strong> 5% marketplace fee on completed orders. No listing fee.</li><li><strong>Returns:</strong> 15-day returns for general issues (90 days for non-receipt); refund to the original payment method within 3 working days.</li><li><strong>Prohibited items:</strong> no counterfeit, unsafe, or illegal goods.</li><li><strong>Payouts:</strong> bKash, Nagad, or bank transfer, in 1–2 working days.</li></ul><p><a href="${url("help")}">Read the full terms in Help ↗</a></p></div>
     <label class="facet-check"><input type="checkbox" name="agreed" ${draft.agreed ? "checked" : ""}> I have read and agree to Nook's Seller Terms</label>
     <button class="solid">Continue →</button></form>`;
   else if (step === 4) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="4">
@@ -871,11 +872,15 @@ function ordersPage(params) {
 }
 function orderDetailHTML(order) {
   /* order is a mapped API detail (mapApiOrderDetail): items carry their own
-     names/prices; tracking lives in the status-history note, because the
-     backend has no tracking-number column and no live carrier tracking. */
+     names/prices; carrier + tracking_number are real columns on the
+     order (slice B2) — the history-note parse below is only a fallback
+     for orders shipped before that column existed. No live carrier
+     tracking exists. */
   const st = apiOrderLabel(order.status);
   const trackingNote = (order.history ?? []).map((h) => h.note ?? "").find((n) => n.includes("tracking:"));
-  const tracking = trackingNote ? trackingNote.replace(/^.*tracking:\s*/, "") : "";
+  const tracking = order.trackingNumber
+    ? (order.carrier ? `${order.carrier} ${order.trackingNumber}` : order.trackingNumber)
+    : trackingNote ? trackingNote.replace(/^.*tracking:\s*/, "") : "";
   const lines = (order.items ?? []).map((it) => `<li>${esc(it.name)} × ${it.qty} — ${cash(it.unitPrice * it.qty)}</li>`).join("");
   const shipFee = order.shippingFee ?? (order.city === "Dhaka" ? 60 : 120);
   const steps = ["Placed", "Confirmed", "Shipped", "Delivered"];
@@ -895,7 +900,7 @@ function returnsPage(params) {
   const rows = read("returns", []).map((r) => ({ order: r.order, reason: r.reason, status: returnStatus(r), refund: r.refund ?? "", photos: "", at: "" }));
   const allDisputes = cachedDisputes();
   const openCount = allDisputes.filter((d) => ["Open", "Waiting on buyer"].includes(d.status)).length;
-  const policy = read("seller-return-policy", "7-day easy returns — buyer returns the item in original condition; refund to the original payment method within 3 working days.");
+  const policy = read("seller-return-policy", "15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3 working days.");
   if (sub === "disputes") {
     return `<section class="surface pad"><div class="small-heading"><h2>Returns & disputes</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">Returns</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">Disputes (${openCount} open)</a></div></div>
     ${!cacheReady("disputes") ? `<p class="muted">Loading disputes…</p>` : allDisputes.length ? table(["Dispute", "Order", "Buyer", "Reason", "Status", "Action"], allDisputes.map((d) => [esc(String(d.id).slice(0, 8)), esc(orderNumberFor(d.orderId)), esc(d.buyer), esc(d.reason), badge(d.status, ["Open", "Waiting on buyer"].includes(d.status)), btn("Open dispute", "seller-dispute", d.id)])) : blank("disputes")}</section>`;
@@ -1204,7 +1209,7 @@ const GUIDE_SECTIONS = [
   ["Basic Rules", [["How to list your first product", "Add a clear title, at least 3 photos, a price, and stock. Publish when the listing quality score reads Good."], ["Seller performance rules", "Keep response rate above 90%, on-time shipping above 95%, and dispute rate below 1% to stay in good standing."]]],
   ["Shop Management", [["Packing & shipping checklist", "Pack in a sturdy box, include the packing slip, and hand the parcel to your courier within the handling time on your shipping template."], ["Store announcement", "Use the announcement bar on your Store profile for sales and holiday notices."]]],
   ["Product Management", [["Listing quality", "Titles, photos, descriptions, specs, and variants all count. Listings rated Needs work rank lower in search."], ["Variants & stock", "Track stock per size or colour. Low-stock alerts use the threshold you set per product."]]],
-  ["Transaction Management", [["How payouts work", "Payouts go to bKash, Nagad, or your bank in 1–2 working days. The 5% marketplace fee is taken from completed orders only."], ["Return & refund rules", "7-day easy returns. Refunds go back to the original payment method within 3 working days."]]],
+  ["Transaction Management", [["How payouts work", "Payouts go to bKash, Nagad, or your bank in 1–2 working days. The 5% marketplace fee is taken from completed orders only."], ["Return & refund rules", "15-day returns for general issues (90 days for non-receipt). Refunds go back to the original payment method within 3 working days."]]],
   ["Logistics Management", [["Choosing a courier", "Pathao, Steadfast, and RedX are connected in this demo. Add the courier tracking number when you mark an order shipped."], ["Delivery windows", "Set per-zone rates and windows in Shipping templates. Free shipping over ৳2,000 is the default threshold."]]],
   ["Violation Penalty Rules", [["What counts as a violation", "Counterfeit goods, misleading photos, late shipping, and cancelling paid orders. Repeated violations can pause a store."], ["Appeals", "Reply to the violation notice from Notifications within 7 days to appeal."]]],
   ["Merchant Service Agreement", [["Fees on Nook", "5% on completed orders, no listing fee. Coupons and campaign fees are shown before you confirm them."], ["Your responsibilities", "Ship on time, answer buyers, and honour the return policy on your store."]]],
@@ -1697,10 +1702,14 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     api(`${SELLER_API}/orders/${encodeURIComponent(value)}`, { auth: true })
       .then((detail) => {
         const order = mapApiOrderDetail(detail);
-        /* Tracking lives in a history note: "tracking: COURIER NUMBER". */
+        /* Carrier + tracking number are real order columns (slice B2);
+           the history note "tracking: COURIER NUMBER" is only a
+           fallback for orders shipped before the column existed. */
         const trackNote = (order.history ?? []).find((h) => String(h.note ?? "").startsWith("tracking:"));
         const parts = trackNote ? String(trackNote.note).slice("tracking:".length).trim().split(/\s+/) : [];
-        const tracking = { courier: parts[0] ?? "", tracking: parts.slice(1).join(" ") };
+        const tracking = order.trackingNumber
+          ? { courier: order.carrier ?? "", tracking: order.trackingNumber }
+          : { courier: parts[0] ?? "", tracking: parts.slice(1).join(" ") };
         const allowed = orderTransitionsFrom(order.status);
         modal("Manage " + order.number, orderDetailHTML(order) + `<form class="suite-form" data-form="seller-order"><input type="hidden" name="id" value="${esc(order.id)}"><label>Order status<select name="status">${allowed.map((s) => `<option value="${esc(s)}" ${order.status === s ? "selected" : ""}>${esc(apiOrderLabel(s))}</option>`).join("")}</select></label><label>Courier<select name="courier"><option value="">—</option>${COURIERS.map((c) => `<option ${c === tracking.courier ? "selected" : ""}>${c}</option>`).join("")}</select></label><label>Tracking number<input name="tracking" maxlength="40" value="${esc(tracking.tracking)}"></label><button class="solid">Save status</button></form>`);
       })

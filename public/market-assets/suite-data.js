@@ -479,6 +479,15 @@ export function normalizeApiStore(s) {
     rating: s.rating ?? null,
     followers: s.followers ?? 0,
     product_count: s.product_count ?? 0,
+    /* Slice B4 (GET /stores/:id detail): real follow count (rows in
+       store_follows), tier / since / country — all NULL for existing
+       stores, never invented. The list endpoint carries none of these
+       except tier/since/country, so follow_count stays undefined there
+       and callers fall back to `followers`. */
+    follow_count: s.follow_count ?? undefined,
+    tier: s.tier ?? null,
+    since: s.since ?? null,
+    country: s.country ?? null,
   };
 }
 
@@ -635,17 +644,34 @@ export async function cancelOrder(id) {
 export async function getInvoice(id) {
   return api(`${API}/orders/${encodeURIComponent(id)}/invoice`);
 }
+export async function confirmReceipt(id) {
+  return api(`${API}/orders/${encodeURIComponent(id)}/confirm-receipt`, {
+    method: "POST",
+    body: {},
+  });
+}
+export async function getProtection(id) {
+  return api(`${API}/orders/${encodeURIComponent(id)}/protection`);
+}
 
 /* ---- Coins & coupons ----
    checkIn(): POST /coins/check-in, +20 coins once per Asia/Dhaka day;
    success is 201, a repeat check-in throws ApiError 409
-   (already_checked_in). validateCoupon() is a read-only mirror —
-   checkout is the pricing authority. */
+   (already_checked_in). exchangeCoins(): POST /coins/exchange —
+   coins must be a multiple of 100, ≥ 100 (100 coins = ৳10 flat
+   sitewide coupon, valid 30 days, bound to this user only); 201
+   {exchange_id, coins_spent, coupon_code, coupon_value,
+   coupon_expires_at, balance}; insufficient balance → 409.
+   validateCoupon() is a read-only mirror — checkout is the pricing
+   authority. */
 export async function getCoins() {
   return api(`${API}/coins`);
 }
 export async function checkIn() {
   return api(`${API}/coins/check-in`, { method: "POST", body: {} });
+}
+export async function exchangeCoins(coins) {
+  return api(`${API}/coins/exchange`, { method: "POST", body: { coins } });
 }
 export async function getCoupons() {
   return api(`${API}/coupons`);
@@ -655,6 +681,53 @@ export async function validateCoupon(code, items) {
     method: "POST",
     body: { code, items: items ?? [] },
   });
+}
+export async function collectCoupon(code) {
+  return api(`${API}/coupons/${encodeURIComponent(code)}/collect`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+/* ---- Slice B4: store follows, IPR, affiliate, public stats,
+   service records ---- */
+export async function followStore(id) {
+  return api(`${API}/stores/${encodeURIComponent(id)}/follow`, {
+    method: "POST",
+    body: {},
+  });
+}
+export async function unfollowStore(id) {
+  return api(`${API}/stores/${encodeURIComponent(id)}/follow`, {
+    method: "DELETE",
+  });
+}
+export async function getFollowStatus(id) {
+  return api(`${API}/stores/${encodeURIComponent(id)}/follow-status`);
+}
+export async function getFollowedStores(params) {
+  return api(`${API}/users/me/followed-stores${qs(params)}`);
+}
+export async function submitIpr(body) {
+  return api(`${API}/ipr`, { method: "POST", body });
+}
+export async function getIpr(ref) {
+  return api(`${API}/ipr/${encodeURIComponent(ref)}`);
+}
+export async function listIpr(params) {
+  return api(`${API}/ipr${qs(params)}`);
+}
+export async function affiliateSignup(body) {
+  return api(`${API}/affiliate/signup`, { method: "POST", body });
+}
+export async function getAffiliateMe() {
+  return api(`${API}/affiliate/me`);
+}
+export async function getPublicStats() {
+  return api(`${API}/public/stats`, { auth: false });
+}
+export async function getServiceRecords() {
+  return api(`${API}/users/me/service-records`);
 }
 
 /* ---- Wishlist ---- */
@@ -670,8 +743,12 @@ export async function removeWishlist(id) {
 
 /* ---- Profile, addresses, payment methods ----
    updateProfile(patch): PATCH /auth/me, {name?, phone?} only — the
-   backend rejects an email change. Addresses accept `address_line`
-   (backend field) or `address` (frontend checkout field name).
+   backend rejects an email change. Addresses carry the live-form
+   fields (slice B1, migration 009): recipient, address_line,
+   address_line_2 (optional), city, country, state, postal_code
+   (3–20 chars) — country/state/postal_code are required on create
+   and on PATCH of a legacy row. Phone, when given, must be a BD
+   mobile (01XXXXXXXXX — the API rejects the +880 form with 400).
    Payment methods are DEMO ONLY: kind (bkash|nagad|card|cod) + label +
    last4 (exactly 4 digits when given, never a full number). */
 export async function getProfile() {
@@ -683,17 +760,30 @@ export async function updateProfile(patch) {
 export async function getAddresses() {
   return api(`${API}/addresses`);
 }
+export function addressBody(a) {
+  return {
+    label: a.label,
+    recipient: a.recipient,
+    phone: a.phone,
+    address_line: a.address_line ?? a.address,
+    address_line_2: a.address_line_2 ?? a.apt ?? undefined,
+    city: a.city,
+    country: a.country ?? "Bangladesh",
+    state: a.state,
+    postal_code: a.postal_code ?? a.zip,
+    is_default: a.is_default,
+  };
+}
 export async function addAddress(a) {
   return api(`${API}/addresses`, {
     method: "POST",
-    body: {
-      label: a.label,
-      recipient: a.recipient,
-      phone: a.phone,
-      address_line: a.address_line ?? a.address,
-      city: a.city,
-      is_default: a.is_default,
-    },
+    body: addressBody(a),
+  });
+}
+export async function updateAddress(id, a) {
+  return api(`${API}/addresses/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: addressBody(a),
   });
 }
 export async function setDefaultAddress(id) {

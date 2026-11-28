@@ -64,7 +64,7 @@ import { fetchCatalogPage, fetchProductDetail, fetchRelatedProducts, fetchProduc
    "not available" notice instead of breaking the whole page. The
    server is the pricing authority: checkout totals are displayed from
    POST /checkout/preview, never recomputed locally. */
-const STORE_FNS = ["ensureCatalog","getCart","addToCart","setCartQty","removeFromCart","clearCart","checkoutPreview","doCheckout","getOrders","getOrder","cancelOrder","getInvoice","getCoins","checkIn","getCoupons","validateCoupon","getWishlist","addWishlist","removeWishlist","getProfile","updateProfile","getAddresses","addAddress","setDefaultAddress","deleteAddress","getPaymentMethods","addPaymentMethod","setDefaultPaymentMethod","deletePaymentMethod","getNotifications","getUnreadCount","markNotificationRead","markAllNotificationsRead","openDispute","getDisputes","getDispute","replyDispute"];
+const STORE_FNS = ["ensureCatalog","getCart","addToCart","setCartQty","removeFromCart","clearCart","checkoutPreview","doCheckout","getOrders","getOrder","cancelOrder","getInvoice","confirmReceipt","getProtection","getCoins","checkIn","exchangeCoins","getCoupons","validateCoupon","collectCoupon","getWishlist","addWishlist","removeWishlist","getProfile","updateProfile","getAddresses","addAddress","updateAddress","setDefaultAddress","deleteAddress","getPaymentMethods","addPaymentMethod","setDefaultPaymentMethod","deletePaymentMethod","getNotifications","getUnreadCount","markNotificationRead","markAllNotificationsRead","openDispute","getDisputes","getDispute","replyDispute","followStore","unfollowStore","getFollowStatus","getFollowedStores","submitIpr","getIpr","listIpr","affiliateSignup","getAffiliateMe","getPublicStats","getServiceRecords"];
 let commerce = null;
 let commerceMissing = [];
 async function loadCommerce() {
@@ -114,9 +114,20 @@ let authedNow = false;
 let serverCart = null, serverOrders = null, serverOrderDetails = {}, serverProfile = null;
 let serverAddresses = [], serverPayments = [], serverCoins = null, serverCoupons = null;
 let serverWishlist = null, serverNotifications = null, serverUnread = 0, serverDisputes = null;
+/* Slice B4: the server's followed-stores list (GET
+   /users/me/followed-stores) — the source of truth for follows. The
+   localStorage "followed-stores" set is only a cache mirror so the
+   PDP follow button can render synchronously; it is overwritten
+   from the server whenever the list is fetched (see
+   syncFollowedStores), and the store page is the authority when
+   the two disagree. */
+let serverFollowedStores = null;
 /* PK-F-A (#8/#13): overview order-status counts (server totals, not
    page counts) and the full coins ledger (for the streak). */
 let serverOrderStatusCounts = null, serverCoinsLedger = null;
+/* Last coins→coupon exchange on this page (POST /coins/exchange
+   response), shown in the coins tab until the next paint clears it. */
+let lastExchange = null;
 let serverPreviews = null, serverPreviewError = "";
 let serverProductDetail = null, serverReviews = null, serverRelated = null;
 let serverOrderDetail = null, serverOrderProtection = null, serverPlacedOrders = [];
@@ -213,24 +224,26 @@ async function restoreHeldLines() {
   try { const fresh = await c.store.getCart(); syncLocalCart(fresh); serverCart = fresh; } catch { /* next paint refreshes */ }
 }
 
-/* ---- PK-E: checkout address extras (C-09) ----
+/* ---- Slice B1 (C-09): address fields live on the server now ----
    AliExpress asks for Country/region, State/Province, ZIP code and an
-   optional second address line. Nook's AddressBody has none of those
-   fields (label/recipient/phone/address_line/city/is_default only), so
-   they cannot be saved to the server yet (Phase 3: add the fields to
-   AddressBody + CheckoutBody). Until then the buyer-typed values are
-   kept on this device, keyed by address id, and shown back on the
-   checkout form — real input, honestly local, never sent as if stored. */
+   optional second address line. The backend AddressBody has all four
+   (country/state/postal_code required, address_line_2 optional), so
+   the checkout and account forms send them to POST/PATCH /addresses
+   directly. `checkoutAddressExtras` is kept ONLY as a read fallback
+   for values typed before the fields existed (legacy device data,
+   keyed by address id) — nothing new is ever written there; the
+   server row is the source of truth and the fallback is dropped as
+   soon as the address is re-saved. */
 const BD_DIVISIONS = ["Dhaka", "Chattogram", "Khulna", "Rajshahi", "Barishal", "Sylhet", "Rangpur", "Mymensingh"];
 function checkoutAddressExtras(addressId) {
   const all = read("checkout-address-extras", {});
   return (addressId && all[addressId]) || {};
 }
-function saveCheckoutAddressExtras(addressId, extras) {
-  if (!addressId) return;
-  const all = read("checkout-address-extras", {});
-  all[addressId] = { ...extras };
-  write("checkout-address-extras", all);
+/* Server fields win; legacy device extras fill only the gaps. */
+function addressField(addr, extras, serverKey, extraKey) {
+  const v = addr?.[serverKey];
+  if (v != null && String(v).trim() !== "") return v;
+  return extras?.[extraKey] ?? "";
 }
 
 /* "Get it by" range from the placed date + the method's transit days.
@@ -243,10 +256,13 @@ function orderEta(order) {
   const fmt = (d) => new Date(placed.getTime() + d * 864e5).toLocaleDateString("en-US", { month: "short", day: "2-digit", timeZone: "Asia/Dhaka" });
   return fmt(days[0]) + " - " + fmt(days[1]);
 }
-/* The seller records courier + tracking as free text in a history note
-   ("tracking: {courier} {tracking}"). Parse it out when present; the
-   backend has no tracking-number/carrier column yet (Phase 3). */
+/* Tracking now lives on the order row (slice B2: orders.carrier +
+   orders.tracking_number, set by the seller when marking an order
+   shipped). This history-note parse is only a fallback for orders
+   shipped before the column existed. */
 function trackingFromHistory(detail) {
+  if (detail?.carrier || detail?.tracking_number)
+    return { courier: detail.carrier ?? null, number: detail.tracking_number ?? "" };
   for (const h of detail?.history ?? []) {
     const m = String(h.note ?? "").match(/tracking:\s*(\S+)(?:\s+(.+))?/i);
     if (m) return { courier: (m[2] || "").trim() ? m[1] : null, number: (m[2] || "").trim() || m[1] };
@@ -302,10 +318,16 @@ function orderStatusLabel(status) {
 }
 /* Store reputation: the backend has no rating/follower aggregates yet
    (rating null, followers 0 by design) — show that honestly instead of
-   the old hash-derived fake feedback. */
+   the old hash-derived fake feedback. Slice B4: the store detail
+   carries the real follow count (rows in store_follows) as
+   `follow_count`; use it when present, never the catalogue
+   `followers` + a guessed +1 for following. */
+function storeFollowCount(store) {
+  return typeof store.follow_count === "number" ? store.follow_count : (typeof store.followers === "number" ? store.followers : 0);
+}
 function storeRatingText(store) {
   const rating = typeof store.rating === "number" ? store.rating : null;
-  const followers = typeof store.followers === "number" ? store.followers : 0;
+  const followers = storeFollowCount(store);
   return rating === null ? `Not rated yet · ${followers} followers` : `${rating.toFixed(1)} / 5 · ${followers} followers`;
 }
 async function prefetchCommerce() {
@@ -321,6 +343,7 @@ async function prefetchCommerce() {
     serverOrderStatusCounts = null; serverCoinsLedger = null;
     serverPreviews = null; serverProductDetail = null; serverReviews = null; serverRelated = null;
     serverOrderDetail = null; serverOrderProtection = null; serverPlacedOrders = []; serverOrdersTotalPages = 1;
+    serverFollowedStores = null; lastExchange = null;
     return;
   }
   const s = c.store;
@@ -340,13 +363,12 @@ async function prefetchCommerce() {
       if (typeof s.getPaymentMethods === "function") { try { serverPayments = await s.getPaymentMethods(); } catch { serverPayments = []; } }
       if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); } catch { serverCoupons = []; } }
       await fetchCheckoutPreviews();
-      /* PK-E (C-16) + PK-F-B: auto-apply the best wallet coupon of
-         EACH type when the buyer hasn't applied one — 1 platform + 1
-         store (+ 1 Select, which the backend never marks), so the
-         auto-apply respects the same stacking rule the buyer gets
-         when applying codes by hand. The server preview is the
-         authority on what each code pays, so this only ever applies
-         codes the server validates. */
+      /* PK-E (C-16) + Slice B3: auto-apply the best wallet coupon of
+         EACH stacking bucket when the buyer hasn't applied one — 1
+         platform + 1 store + 1 Select, using the server's
+         stacking_type on each wallet coupon. The server preview is
+         the authority on what each code pays, so this only ever
+         applies codes the server validates. */
       if (!appliedCoupons.length && (serverCoupons ?? []).length && typeof s.validateCoupon === "function") {
         const codes = serverCoupons.filter((w) => !w.already_redeemed).map((w) => w.code).slice(0, 6);
         const bestByType = new Map();
@@ -463,8 +485,15 @@ async function prefetchCommerce() {
       if (tab === "coins" && typeof c.api === "function") {
         try { serverCoinsLedger = await c.api("/api/v1/coins/ledger?limit=100&page=1", { auth: true }); } catch { serverCoinsLedger = null; }
       }
+      /* Slice B4: the followed-stores tab (and the overview count)
+         read the server list — the store page is the source of
+         truth, so the local cache is overwritten from it here. */
+      if (tab === "followed" || tab === "overview") await syncFollowedStores();
     } else if (view === "product" && item) {
       await loadProductServerData(item.id);
+      /* Slice B4: the PDP Follow button must agree with the store
+         page — refresh the follow cache from the server. */
+      await syncFollowedStores();
       if (typeof s.getWishlist === "function") { try { const w = await s.getWishlist(); const wl = Array.isArray(w) ? w : (w?.items ?? []); saved = new Set(wl.map((x) => x.product_id)); } catch { /* keep the in-memory set */ } }
     }
   } catch (e) {
@@ -509,22 +538,24 @@ let appliedCoupons = [];
 /* PK-E (C-16): the code auto-applied from the wallet on this checkout,
    so the page can say so honestly. Cleared when the buyer removes it. */
 let autoAppliedCoupon = null;
-/* PK-F-B coupon types + stacking (1 platform + 1 store + 1 Select).
-   The backend has NO type field and marks no coupon "Select" — a
-   wallet coupon with a store_id is a Store coupon, anything else is a
-   Platform coupon. The backend itself enforces only "up to 3 codes,
-   any 3" (orders.rs clean_coupon_codes), so the 1+1+1 composition is
-   enforced HERE, in the frontend, before validateCoupon is even
-   called. A code the wallet doesn't know has no known type — the
-   server stays the authority for it, and a backend rejection is
-   shown as-is (fetchCheckoutPreviews / doCheckout surface
-   apiErrorMessage). */
+/* Slice B3: the stacking bucket is the SERVER's — GET /coupons
+   carries `stacking_type` ("platform" | "store" | "select") and
+   `is_select` on every view, derived server-side from scope + the
+   Select flag (a per-product coupon occupies the Select bucket).
+   The frontend pre-check below only mirrors that rule so a doomed
+   code is refused before a round trip; the preview
+   (placeable:false + reason) and checkout (400 naming the bucket
+   and both codes) are the authority, and their refusal is shown
+   as-is. The old "up to 3 codes, any 3" rule is gone: any 3 codes
+   stack only when they are one per bucket. */
 function couponTypeOfWallet(code) {
   const found = (serverCoupons ?? []).find((w) => String(w.code).toUpperCase() === String(code).toUpperCase());
   if (!found) return null;
+  if (typeof found.stacking_type === "string" && found.stacking_type) return found.stacking_type;
+  if (found.is_select) return "select";
   return found.store_id ? "store" : "platform";
 }
-const couponTypeName = (type) => (type === "store" ? "Store" : "Platform");
+const couponTypeName = (type) => (type === "store" ? "Store" : type === "select" ? "Select" : "Platform");
 /* The already-applied code blocking this one under 1+1+1, or null. */
 function couponStackConflict(code) {
   const type = couponTypeOfWallet(code);
@@ -540,6 +571,27 @@ const storedFollowed = read("followed-stores", []);
 let followedStores = new Set(storedFollowed.filter((id) => knownStoreIds().has(id)));
 if (followedStores.size !== storedFollowed.length)
   write("followed-stores", [...followedStores]);
+/* Slice B4: overwrite the local follow cache from the server list
+   (GET /users/me/followed-stores). The store page is the source of
+   truth — if the cache and the server disagree, the server wins.
+   A failed fetch leaves the cache untouched (the PDP still renders)
+   instead of pretending the user follows nothing. */
+async function syncFollowedStores() {
+  const c = await loadCommerce();
+  if (typeof c.store?.getFollowedStores !== "function") return false;
+  try {
+    const pg = await c.store.getFollowedStores({ page: 1, per_page: 100 });
+    const items = Array.isArray(pg) ? pg : (pg?.items ?? []);
+    serverFollowedStores = items;
+    /* Server ids are real by definition — no catalogue filter here
+       (a followed store may not be in the loaded catalogue page). */
+    followedStores = new Set(items.map((s) => s.id).filter(Boolean));
+    write("followed-stores", [...followedStores]);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function fmtDay(d) {
   /* Dhaka calendar day: delivery dates must not depend on the server's
      local timezone (the old code used VM-local dates). */
@@ -670,7 +722,10 @@ function richCard(entry) {
   return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">Black Friday</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">WELCOME DEAL · Free shipping</span>` : ""}<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="Add ${esc(entry.name)} to cart">${ico("shopping-cart-simple")}</button><span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">See preview</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">Similar items</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a>${tagline ? `<p class="rich-tagline">${esc(tagline)}</p>` : ""}<p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${ratingFor(entry).toFixed(1)} · ${sold ? sold.toLocaleString() + " sold" : "New listing"}</p><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p>${save > 0 ? `<p class="save-line">Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}</p>` : ""}${entry.choice ? `<p class="coins-note">Extra 5% off with coins</p>` : ""}${entry.freeShipping ? `<p class="ship-note">Free shipping</p>` : `<p class="muted">${deliveryLine()}</p>`}<button type="button" class="quiet rich-fraud" data-do="report-fraud" data-value="${esc(entry.id)}">Report fraud item</button></div></article>`;
 }
 function protectionBox() {
-  return `<aside class="surface pad protection-box"><h2>Buyer Protection</h2><p class="muted">Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 7 days after delivery. No real payment is taken on Nook — payment methods are demo only.</p>${link("Read buyer protection", url("protection"), "quiet")}</aside>`;
+  /* Slice B2 (X-09): Buyer Protection is 15 days for general issues
+     and 90 days for non-receipt after delivery — the same windows
+     the server reports per order (GET /orders/:id/protection). */
+  return `<aside class="surface pad protection-box"><h2>Buyer Protection</h2><p class="muted">Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods are demo only.</p>${link("Read buyer protection", url("protection"), "quiet")}</aside>`;
 }
 
 let chosen = "",
@@ -1119,7 +1174,7 @@ function storeCard(entry) {
   const store = storeFor(entry);
   const isF = followedStores.has(store.id);
   const rating = typeof store.rating === "number" ? store.rating : null;
-  return `<section class="surface store-card" aria-label="Store information"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)} · Since ${store.since}</p><p class="store-rating-line"><a href="${url("store", { id: store.id })}">${rating === null ? "Not rated yet" : `<span class="stars">${stars(rating)}</span> <strong>${rating.toFixed(1)}</strong>`} · <strong><span class="followers-count">${(store.followers ?? 0) + (isF ? 1 : 0)}</span></strong> followers</a></p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}<button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button>${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? "This store has no ratings yet." : `Store rating: ${rating.toFixed(1)} / 5.`} Following a store saves it in your account.</p></section>`;
+  return `<section class="surface store-card" aria-label="Store information"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)} · Since ${store.since}</p><p class="store-rating-line"><a href="${url("store", { id: store.id })}">${rating === null ? "Not rated yet" : `<span class="stars">${stars(rating)}</span> <strong>${rating.toFixed(1)}</strong>`} · <strong><span class="followers-count">${storeFollowCount(store)}</span></strong> followers</a></p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}<button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button>${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? "This store has no ratings yet." : `Store rating: ${rating.toFixed(1)} / 5.`} Following a store saves it in your account.</p></section>`;
 }
 
 function aiOverview(entry) {
@@ -1198,7 +1253,7 @@ function productTab(which) {
     return `<h2>${local("Specifications")}</h2><dl class="facts"><div><dt>Product</dt><dd>${esc(item.name)}</dd></div><div><dt>Category</dt><dd>${esc(categoryName(item))}</dd></div><div><dt>SKU</dt><dd>${esc(item.id.toUpperCase())}</dd></div><div><dt>Variants</dt><dd>${esc(pdpVariantOptions(item).map((o) => o.name).join(", "))}</dd></div><div><dt>Supplier</dt><dd>${esc(store.name)}</dd></div><span class="specs-extra" hidden>${attrRows.join("")}</span></dl>${attrRows.length ? `<button type="button" class="quiet" data-do="specs-more">View more (${rowCount} specifications)</button>` : ""}`;
   }
   if (which === "shipping")
-    return `<h2>Shipping & returns</h2><dl class="facts"><div><dt>Standard delivery</dt><dd>3–5 days to Dhaka; 5–7 days elsewhere.</dd></div><div><dt>Shipping fee</dt><dd>Shown at checkout — the server prices it from your address.</dd></div><div><dt>Returns</dt><dd>Open a dispute from the order within the 7-day buyer-protection window after delivery.</dd></div></dl>${actionLink("Read buyer protection", url("protection"))}`;
+    return `<h2>Shipping & returns</h2><dl class="facts"><div><dt>Standard delivery</dt><dd>3–5 days to Dhaka; 5–7 days elsewhere.</dd></div><div><dt>Shipping fee</dt><dd>Shown at checkout — the server prices it from your address.</dd></div><div><dt>Returns</dt><dd>Open a dispute from the order within the buyer-protection window after delivery — 15 days for general issues, 90 days for non-receipt.</dd></div></dl>${actionLink("Read buyer protection", url("protection"))}`;
   if (which === "reviews")
     return `<div class="small-heading"><div><h2>${local("Customer reviews")}</h2><p class="muted">Reviews from buyers. The catalogue rating above is the display figure; the bars below are from the sample reviews on file.</p></div>${button("Write a review", "review", "", "quiet")}</div>${reviewHistogram()}${reviewPhotoStrip()}<div class="review-controls"><div class="review-chips" id="review-chips">${reviewChipsHTML()}</div><label class="inline-field">Sort <select id="review-sort"><option value="default"${reviewSort === "default" ? " selected" : ""}>Sort by default</option><option value="newest"${reviewSort === "newest" ? " selected" : ""}>Newest</option><option value="helpful"${reviewSort === "helpful" ? " selected" : ""}>Most helpful</option></select></label><label class="inline-field">Rating <select id="review-filter"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label></div><div id="review-list">${reviewList()}</div><div id="review-pager">${reviewPagerHTML()}</div>`;
   if (which === "questions")
@@ -1808,16 +1863,13 @@ function recordCheckoutPreview(entries, previewTotal) {
 }
 
 /* Applied coupons, rendered from the server preview's per-code
-   breakdown — the preview is the authority on what each code pays. */
+   breakdown — the preview is the authority on what each code pays.
+   A stacking refusal arrives here as placeable:false +
+   placeable_reason (naming the bucket and both codes) and the Place
+   order button stays disabled until the clash is removed. */
 function appliedCouponsHTML() {
   const preview = currentPreview();
-  /* PK-F-B (supersedes the PK-E C-17 decision): the backend still
-     enforces only "up to 3 codes, any 3" (orders.rs), but the
-     frontend now enforces the real composition — 1 platform + 1 store
-     + 1 Select, never two of one type — in couponStackConflict()
-     before a code is applied. A code the wallet doesn't know has no
-     known type, so the server stays the authority for it. */
-  const stackNote = `<p class="muted"><small>Stack up to 3 codes — at most one Platform coupon, one Store coupon and one Select coupon. Nook has no Select coupons yet. The server checks each code and the checkout total is the authority.</small></p>`;
+  const stackNote = `<p class="muted"><small>Stack up to 3 codes — at most one Platform coupon, one Store coupon and one Select coupon. The server enforces the 1+1+1 rule: two codes from the same bucket make the order unplaceable, and checkout refuses them with a 400 naming the bucket. The checkout total is the authority.</small></p>`;
   if (!appliedCoupons.length) return `<p class="muted"><small>No coupons applied.</small></p>` + stackNote;
   const discounts = preview?.discounts ?? [];
   return `<ul class="applied-coupons">${appliedCoupons.map((code) => {
@@ -1843,6 +1895,13 @@ function checkoutPage() {
   const preview = currentPreview();
   const addr = checkoutAddressRecord();
   const extras = checkoutAddressExtras(addr?.id);
+  /* Slice B1: the form shows the server's own fields (country /
+     state / postal_code / address_line_2); legacy device extras fill
+     only the gaps on rows saved before the fields existed. */
+  const addrCountry = addressField(addr, extras, "country", "country") || "Bangladesh";
+  const addrState = addressField(addr, extras, "state", "state") || "Dhaka";
+  const addrZip = addressField(addr, extras, "postal_code", "zip");
+  const addrApt = addressField(addr, extras, "address_line_2", "apt");
   const checkoutCity = addr?.city && deliveryCities.includes(addr.city) ? addr.city : deliveryCity();
   const coinsBalance = serverCoins?.balance ?? 0;
   const shipOpts = ["standard", "express", "economy"].map((id) => {
@@ -1862,7 +1921,7 @@ function checkoutPage() {
     heading("Checkout", "Preview delivery and review your order.") +
     (preview && preview.placeable === false ? `<p class="demo-note">${esc(preview.placeable_reason ?? "This order can't be placed as shown.")}</p>` : "") +
     (!preview && serverPreviewError ? `<p class="demo-note">Couldn't load the price breakdown: ${esc(serverPreviewError)}</p>` : "") +
-    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout">${note("No real payment is taken — payment methods are demo only.")}${serverAddresses.length ? `<label>${local("Delivery address")}<select id="checkout-address" name="address_id">${serverAddresses.map((a) => `<option value="${esc(a.id)}" ${a.id === addr?.id ? "selected" : ""}>${esc((a.label ?? "Address") + " — " + a.recipient + ", " + a.address_line + ", " + a.city)}</option>`).join("")}</select></label>` : `<p class="muted">No saved address yet — add one below first.</p>`}<label>Country/region<select name="country"><option value="Bangladesh" selected>Bangladesh</option></select></label>${field("Contact name*", "recipient", `required maxlength="80" autocomplete="off" value="${esc(addr?.recipient ?? "")}"`)}${field("+880 Mobile number*", "phone", `type="tel" required maxlength="20" autocomplete="off" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678" value="${esc(addr?.phone ?? "")}"`)}${field("Street, house/apartment/unit*", "address", `required maxlength="160" autocomplete="off" value="${esc(addr?.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="80" autocomplete="off" value="${esc(extras.apt ?? "")}"`)}<label>State/Province*<select name="state" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${extras.state === d ? "selected" : ""}>${d}</option>`).join("")}</select></label><label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("ZIP code*", "zip", `required maxlength="10" pattern="[0-9]{4}" title="Enter a 4-digit postcode, e.g. 1212" autocomplete="off" value="${esc(extras.zip ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${addr?.is_default ? "checked" : ""}> Set as default shipping address</label><fieldset class="ship-options-field" id="ship-options-field"><legend>Delivery options</legend>${shipOpts.map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${o.name}</strong> — ${o.fee === null ? "…" : o.fee ? cash(o.fee) : "Free"} · ${o.eta} · Get it by ${o.range}</span></label>`).join("")}</fieldset><p class="muted"><small>Delivery is charged once per order, not per store.</small></p><fieldset class="ship-options-field"><legend>Payment method</legend>${paymentOptions.map((o) => `<label class="ship-option-row"><input type="radio" name="payment" value="${esc(o.value)}" ${o.checked ? "checked" : ""}> <span>${o.label}</span></label>`).join("")}</fieldset><label class="facet-check"><input type="checkbox" name="savePayment"> Remember this payment method for next time</label><p class="muted"><small>Demo payment methods can't be saved — only a saved method can be remembered.</small></p><button class="solid" ${preview && preview.placeable === false ? "disabled" : ""}>${local("Place order")}</button></form><details class="checkout-add-address"><summary>Add new address</summary><form class="suite-form" data-form="checkout-address">${field("Label (e.g. Home)", "label", 'maxlength="40" placeholder="Home"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone", "phone", 'type="tel" required maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678"')}<label>City<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Address", "address", 'required maxlength="160"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> Make this my default address</label><button class="solid">Save address</button></form></details></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${(serverCart?.stores ?? []).map((g) => `<p class="summary-store"><span>${esc(g.store_name)}</span><strong>${money(g.store_subtotal ?? 0)}</strong></p>${g.lines.map((line) => `<p class="summary-line"><span>${esc(line.product_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""} × ${line.qty}</span>${money(line.line_total ?? 0)}</p>`).join("")}`).join("")}<p><span>${local("Subtotal")}</span><strong>${money(preview?.subtotal ?? 0)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${preview ? cash(preview.shipping_fee) : "…"}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${preview?.discount_total ? "−" + cash(preview.discount_total) : cash(0)}</strong></p><p><span>Tax (VAT)</span><strong>৳0</strong></p><p><span>Coins (${coinsBalance} available · 100 = ৳10)</span><strong id="checkout-coins">${preview?.coins_discount ? "−" + cash(preview.coins_discount) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> Use my coins at checkout</label><p><strong>${local("Total")}</strong><strong id="checkout-total">${preview ? cash(preview.total) : "…"}</strong></p><p class="muted"><small>Safe payments · Secure personal details — no real payment is taken.</small></p><p class="muted"><small id="checkout-placeable">${preview && preview.placeable === false ? esc(preview.placeable_reason ?? "") : ""}</small></p>${autoAppliedCoupon ? `<p class="muted"><small>${appliedCoupons.length > 1 ? "Best coupons applied automatically — remove one below to use a different code." : `Best coupon ${esc(autoAppliedCoupon)} applied automatically — remove it below to use a different code.`}</small></p>` : ""}<details class="promo-collapse"><summary>Enter promo code</summary><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form></details><div id="applied-coupons">${appliedCouponsHTML()}</div>${protectionBox()}</aside></div>`
+    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout">${note("No real payment is taken — payment methods are demo only.")}${serverAddresses.length ? `<label>${local("Delivery address")}<select id="checkout-address" name="address_id">${serverAddresses.map((a) => `<option value="${esc(a.id)}" ${a.id === addr?.id ? "selected" : ""}>${esc((a.label ?? "Address") + " — " + a.recipient + ", " + a.address_line + ", " + a.city)}</option>`).join("")}</select></label>` : `<p class="muted">No saved address yet — add one below first.</p>`}<label>Country/region<select name="country"><option value="Bangladesh" ${addrCountry === "Bangladesh" ? "selected" : ""}>Bangladesh</option></select></label>${field("Contact name*", "recipient", `required maxlength="80" autocomplete="off" value="${esc(addr?.recipient ?? "")}"`)}${field("Mobile number*", "phone", `type="tel" required maxlength="20" autocomplete="off" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form" value="${esc(addr?.phone ?? "")}"`)}${field("Street, house/apartment/unit*", "address", `required maxlength="160" autocomplete="off" value="${esc(addr?.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="160" autocomplete="off" value="${esc(addrApt)}"`)}<label>State/Province*<select name="state" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${addrState === d ? "selected" : ""}>${d}</option>`).join("")}</select></label><label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("ZIP code*", "zip", `required maxlength="20" pattern="[A-Za-z0-9 -]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212" autocomplete="off" value="${esc(addrZip)}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${addr?.is_default ? "checked" : ""}> Set as default shipping address</label><fieldset class="ship-options-field" id="ship-options-field"><legend>Delivery options</legend>${shipOpts.map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${o.name}</strong> — ${o.fee === null ? "…" : o.fee ? cash(o.fee) : "Free"} · ${o.eta} · Get it by ${o.range}</span></label>`).join("")}</fieldset><p class="muted"><small>Delivery is charged once per order, not per store.</small></p><fieldset class="ship-options-field"><legend>Payment method</legend>${paymentOptions.map((o) => `<label class="ship-option-row"><input type="radio" name="payment" value="${esc(o.value)}" ${o.checked ? "checked" : ""}> <span>${o.label}</span></label>`).join("")}</fieldset><label class="facet-check"><input type="checkbox" name="savePayment"> Remember this payment method for next time</label><p class="muted"><small>Demo payment methods can't be saved — only a saved method can be remembered.</small></p><button class="solid" ${preview && preview.placeable === false ? "disabled" : ""}>${local("Place order")}</button></form><details class="checkout-add-address"><summary>Add new address</summary><form class="suite-form" data-form="checkout-address">${field("Label (e.g. Home)", "label", 'maxlength="40" placeholder="Home"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone", "phone", 'type="tel" required maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form"')}<label>Country/region<select name="country" required><option value="Bangladesh" selected>Bangladesh</option></select></label><label>State/Province<select name="state" required>${BD_DIVISIONS.map((d) => `<option>${d}</option>`).join("")}</select></label><label>City<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", 'required maxlength="160"')}${field("Apt, suite, unit, etc (optional)", "apt", 'maxlength="160"')}${field("ZIP / postal code", "zip", 'required maxlength="20" pattern="[A-Za-z0-9 -]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> Make this my default address</label><button class="solid">Save address</button></form></details></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${(serverCart?.stores ?? []).map((g) => `<p class="summary-store"><span>${esc(g.store_name)}</span><strong>${money(g.store_subtotal ?? 0)}</strong></p>${g.lines.map((line) => `<p class="summary-line"><span>${esc(line.product_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""} × ${line.qty}</span>${money(line.line_total ?? 0)}</p>`).join("")}`).join("")}<p><span>${local("Subtotal")}</span><strong>${money(preview?.subtotal ?? 0)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${preview ? cash(preview.shipping_fee) : "…"}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${preview?.discount_total ? "−" + cash(preview.discount_total) : cash(0)}</strong></p><p><span>Tax (VAT)</span><strong>৳0</strong></p><p><span>Coins (${coinsBalance} available · 100 = ৳10)</span><strong id="checkout-coins">${preview?.coins_discount ? "−" + cash(preview.coins_discount) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> Use my coins at checkout</label><p><strong>${local("Total")}</strong><strong id="checkout-total">${preview ? cash(preview.total) : "…"}</strong></p><p class="muted"><small>Safe payments · Secure personal details — no real payment is taken.</small></p><p class="muted"><small id="checkout-placeable">${preview && preview.placeable === false ? esc(preview.placeable_reason ?? "") : ""}</small></p>${autoAppliedCoupon ? `<p class="muted"><small>${appliedCoupons.length > 1 ? "Best coupons applied automatically — remove one below to use a different code." : `Best coupon ${esc(autoAppliedCoupon)} applied automatically — remove it below to use a different code.`}</small></p>` : ""}<details class="promo-collapse"><summary>Enter promo code</summary><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form></details><div id="applied-coupons">${appliedCouponsHTML()}</div>${protectionBox()}</aside></div>`
   );
 }
 function fillCheckoutAddress() {
@@ -1876,13 +1935,13 @@ function fillCheckoutAddress() {
   setVal("address", addr.address_line);
   const citySel = $("checkout-city");
   if (citySel && addr.city) citySel.value = addr.city;
-  /* PK-E (C-09): the extra fields the backend has no columns for are
-     kept in localStorage per address id — refill them here too. */
+  /* Slice B1: server fields win; legacy device extras fill the gaps
+     on rows saved before the fields existed. */
   const ex = checkoutAddressExtras(addr.id);
-  setVal("country", ex.country ?? "Bangladesh");
-  setVal("state", ex.state ?? "Dhaka");
-  setVal("zip", ex.zip ?? "");
-  setVal("apt", ex.apt ?? "");
+  setVal("country", addressField(addr, ex, "country", "country") || "Bangladesh");
+  setVal("state", addressField(addr, ex, "state", "state") || "Dhaka");
+  setVal("zip", addressField(addr, ex, "postal_code", "zip"));
+  setVal("apt", addressField(addr, ex, "address_line_2", "apt"));
   const def = form.querySelector('[name="makeDefault"]');
   if (def) def.checked = Boolean(addr.is_default);
 }
@@ -1916,7 +1975,7 @@ function confirmationPage() {
       return `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.order_number)}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(o.city ?? "")} · ${esc(o.payment_method ?? "")}</p></div>${badge(orderStatusLabel(o.status))}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)}</p>`).join("") : ""}${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${actionLink("View orders", url("orders"))}</div></article>`;
     }).join("") +
     `<div class="pdp-shortcuts">${actionLink("Continue shopping", "/")}</div>` +
-    `<p class="muted"><small>Buyer Protection on Nook currently covers 7 days after delivery. AliExpress shows 15 days from confirming receipt (90 days for non-receipt in Bangladesh) — ${link("see the Return & refund policy", url("returns-policy"), "quiet")} for the full windows; extending Nook's window is a backend change still to come.</small></p>` +
+    `<p class="muted"><small>Buyer Protection on Nook covers 15 days after delivery for general issues and 90 days for non-receipt — ${link("see the Return & refund policy", url("returns-policy"), "quiet")} for the full windows.</small></p>` +
     protectionBox()
   );
 }
@@ -1937,29 +1996,39 @@ function orderDetailPage() {
   const status = d.status;
   const isDelivered = status === "delivered" || status === "completed";
   const canCancel = status === "placed" || status === "confirmed";
+  /* Slice B2: only a shipped/delivered order can be confirmed received
+     (POST /orders/:id/confirm-receipt → completed, +5 delivery coins
+     once per order). */
+  const canConfirmReceipt = status === "shipped" || status === "delivered";
   const dispute = (serverDisputes ?? []).find((x) => x.order_id === d.id);
   const prot = serverOrderProtection;
   const eta = orderEta(d);
+  /* Slice B2: carrier + tracking_number live on the order row (the
+     seller sends them when marking the order shipped); the history
+     note is only a fallback for older orders. */
   const track = trackingFromHistory(d);
   const coverageDays = prot?.coverage_ends_at ? Math.max(0, Math.ceil((new Date(prot.coverage_ends_at).getTime() - Date.now()) / 864e5)) : null;
+  const nonReceiptDays = prot?.non_receipt_coverage_ends_at ? Math.max(0, Math.ceil((new Date(prot.non_receipt_coverage_ends_at).getTime() - Date.now()) / 864e5)) : null;
+  const generalDays = prot?.protection_days_general ?? 15;
+  const nonReceiptWindow = prot?.protection_days_non_receipt ?? 90;
+  const shipBy = d.ship_by ? String(d.ship_by).slice(0, 10) : null;
   return (
     crumb(["Orders", url("orders")], "Order details") +
     heading(d.order_number, `${d.store_name ? esc(d.store_name) + " · " : ""}${d.placed_at ? fmtOrderDate(new Date(d.placed_at)) : ""}`) +
-    `<div class="split summary-split"><section class="surface pad"><div class="small-heading"><div><h2>Items</h2></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${(d.items ?? []).map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} each)</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") || `<p class="muted">No items recorded for this order.</p>`}<h3>Status timeline</h3>${(d.history ?? []).length ? `<ol class="order-timeline">${d.history.map((h) => `<li><strong>${esc(orderStatusLabel(h.status))}</strong> · ${esc(String(h.at ?? "").slice(0, 10))}${h.note ? ` — ${esc(h.note)}` : ""}</li>`).join("")}</ol>` : `<p class="muted">No status history recorded yet.</p>`}<p class="muted"><small>No ship-by deadline is set for this order — the seller has no processing deadline to meet, and no auto-cancel applies yet.</small></p><h3>Delivery</h3><p class="muted"><small>Deliver to ${esc(d.recipient ?? "")}${d.phone ? " · " + esc(d.phone) : ""}${d.address ? " — " + esc(d.address) : ""}, ${esc(d.city ?? "")}</small></p><p class="muted"><small>Delivery: ${esc(d.shipping_method)} · Shipping ${cash(d.shipping_fee)}</small></p>${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}${track ? `<p class="muted"><small>Tracking: ${track.courier ? esc(track.courier) + " · " : ""}${esc(track.number)}</small></p>` : `<p class="muted"><small>No tracking number has been added for this order yet.</small></p>`}<div class="pdp-shortcuts">${button("Track order", "track", d.id)}${button("Invoice", "invoice", d.id)}${canCancel ? button("Cancel order", "cancel-order", d.id) : ""}${dispute ? badge("Dispute: " + dispute.status, "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", d.id)}${isDelivered ? button("Request a return", "return", d.id) : ""}${button("Reorder", "reorder", d.id)}${button("Message seller", "message-seller", d.store_id ?? d.id)}</div></section><aside class="surface pad order-summary"><h2>Order summary</h2><p><span>Subtotal</span><strong>${money((d.items ?? []).reduce((s, it) => s + (it.line_total ?? 0), 0))}</strong></p><p><span>Delivery</span><strong>${cash(d.shipping_fee)}</strong></p><p><span>Discount</span><strong>${d.discount_total ? "−" + cash(d.discount_total) : cash(0)}</strong></p><p><span>Tax (VAT)</span><strong>৳0</strong></p><p><span>Coins</span><strong>${d.coins_discount ? "−" + cash(d.coins_discount) : cash(0)}</strong></p><p><strong>Total</strong><strong>${money(d.total)}</strong></p><p class="muted"><small>Paid with ${esc(d.payment_method ?? "—")}. No real payment was taken.</small></p><h3>Buyer Protection</h3>${prot ? `<p>${prot.covered ? `Covered — ${coverageDays} day${coverageDays === 1 ? "" : "s"} of protection left.` : esc(prot.note ?? "Not covered.")}</p><p class="muted"><small>${prot.eligible_actions?.length ? "You can: " + prot.eligible_actions.join(", ") + "." : ""} Nook's protection window is 7 days after delivery — ${link("see how that compares to AliExpress", url("returns-policy"), "quiet")}.</small></p>` : `<p class="muted">Protection status couldn't be loaded.</p>`}</aside></div>`
+    `<div class="split summary-split"><section class="surface pad"><div class="small-heading"><div><h2>Items</h2></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${(d.items ?? []).map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} each)</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") || `<p class="muted">No items recorded for this order.</p>`}<h3>Status timeline</h3>${(d.history ?? []).length ? `<ol class="order-timeline">${d.history.map((h) => `<li><strong>${esc(orderStatusLabel(h.status))}</strong> · ${esc(String(h.at ?? "").slice(0, 10))}${h.note ? ` — ${esc(h.note)}` : ""}</li>`).join("")}</ol>` : `<p class="muted">No status history recorded yet.</p>`}${shipBy ? `<p class="muted"><small>Seller must ship by ${esc(shipBy)} — an order still unshipped past that date is auto-cancelled.</small></p>` : `<p class="muted"><small>No ship-by deadline is set for this order — the seller has no processing deadline to meet, and no auto-cancel applies yet.</small></p>`}<h3>Delivery</h3><p class="muted"><small>Deliver to ${esc(d.recipient ?? "")}${d.phone ? " · " + esc(d.phone) : ""}${d.address ? " — " + esc(d.address) : ""}, ${esc(d.city ?? "")}</small></p><p class="muted"><small>Delivery: ${esc(d.shipping_method)} · Shipping ${cash(d.shipping_fee)}</small></p>${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}${track ? `<p class="muted"><small>Tracking: ${track.courier ? esc(track.courier) + " · " : ""}${esc(track.number)}</small></p>` : `<p class="muted"><small>No tracking number has been added for this order yet.</small></p>`}<div class="pdp-shortcuts">${button("Track order", "track", d.id)}${button("Invoice", "invoice", d.id)}${canCancel ? button("Cancel order", "cancel-order", d.id) : ""}${canConfirmReceipt ? button("Confirm receipt", "confirm-receipt", d.id, "solid") : ""}${dispute ? badge("Dispute: " + dispute.status, "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", d.id)}${isDelivered ? button("Request a return", "return", d.id) : ""}${button("Reorder", "reorder", d.id)}${button("Message seller", "message-seller", d.store_id ?? d.id)}</div></section><aside class="surface pad order-summary"><h2>Order summary</h2><p><span>Subtotal</span><strong>${money((d.items ?? []).reduce((s, it) => s + (it.line_total ?? 0), 0))}</strong></p><p><span>Delivery</span><strong>${cash(d.shipping_fee)}</strong></p><p><span>Discount</span><strong>${d.discount_total ? "−" + cash(d.discount_total) : cash(0)}</strong></p><p><span>Tax (VAT)</span><strong>৳0</strong></p><p><span>Coins</span><strong>${d.coins_discount ? "−" + cash(d.coins_discount) : cash(0)}</strong></p><p><strong>Total</strong><strong>${money(d.total)}</strong></p><p class="muted"><small>Paid with ${esc(d.payment_method ?? "—")}. No real payment was taken.</small></p><h3>Buyer Protection</h3>${prot ? `<p>${prot.covered ? `Covered — ${coverageDays} day${coverageDays === 1 ? "" : "s"} of general protection left.` : esc(prot.note ?? "Not covered.")}</p><p class="muted"><small>${prot.eligible_actions?.length ? "You can: " + prot.eligible_actions.join(", ") + "." : ""} General issues: ${generalDays} days after delivery${coverageDays != null ? ` (${coverageDays} day${coverageDays === 1 ? "" : "s"} left)` : ""} · Non-receipt: ${nonReceiptWindow} days${nonReceiptDays != null ? ` (${nonReceiptDays} day${nonReceiptDays === 1 ? "" : "s"} left)` : ""} — ${link("Return & refund policy", url("returns-policy"), "quiet")}.</small></p>` : `<p class="muted">Protection status couldn't be loaded.</p>`}</aside></div>`
   );
 }
 
 /* PK-E (X-08/X-09/X-11): standalone Return & Refund policy page, built
    to the live AliExpress evidence. The windows shown are AliExpress's;
-   Nook's own protection window is 7 days after delivery (backend
-   constant, Phase 3 to change) — the divergence is stated on the page,
-   not hidden. */
+   Nook's own protection now matches them (slice B2, X-09): 15 days
+   general / 90 days non-receipt after delivery. */
 function returnsPolicyPage() {
   return (
     crumb("Return & Refund policy") +
     `<div class="policy-banner" role="img" aria-label="Returns and refunds illustration"><span>↩ Returns &amp; Refunds</span></div>` +
     heading("Return&Refund policy", "How returns and refunds work on Nook — modelled on AliExpress's policy.") +
-    `<div class="policy-body"><section class="surface pad"><h2>Buyer Protection</h2><p>After you confirm receipt, you usually have <strong>15 days</strong> to open a dispute if the item is not as described or never arrives. The exact window depends on your country:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Country / region</th><th scope="col">Non-receipt</th><th scope="col">Other reasons</th></tr></thead><tbody><tr><td>Spain</td><td>15 days</td><td>15 days</td></tr><tr><td>South Korea</td><td>15 days</td><td>15 days</td></tr><tr><td>United Kingdom, Australia, Canada, France and 30+ countries</td><td>30 days</td><td>30 days</td></tr><tr><td>Bangladesh and other countries</td><td><strong>90 days</strong></td><td><strong>15 days</strong></td></tr></tbody></table><p class="muted"><small>Bangladesh falls under "Other countries": 90 days to report non-receipt, 15 days for other reasons.</small></p><div class="policy-divergence"><strong>Nook today:</strong> Buyer Protection on Nook currently covers <strong>7 days after delivery</strong> — the backend protection constant is 7 days. The 15/90-day windows above are what AliExpress shows; matching them needs a backend change (Phase 3). Until then, Nook shows the 7-day window honestly wherever protection is displayed.</div></section><section class="surface pad"><h2>How to return an item</h2><ol><li>Open the order and choose <strong>Request a return</strong> (or open a dispute from the order).</li><li>Pick the items, the reason, and whether you want a refund only or a return &amp; refund.</li><li>If a return is needed, send the item back as instructed and add the tracking number.</li><li>The seller confirms the return; the refund follows.</li></ol><p>Returns and refunds are managed from the ${link("Returns/refunds page", url("orders", { tab: "disputes" }), "quiet")} and from each order's detail page.</p></section><section class="surface pad"><h2>Refund timing</h2><p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method, depending on the bank or wallet.</p><ul><li><strong>Local sellers:</strong> refund within 5 days after the seller receives the returned item.</li><li><strong>Cross-border sellers:</strong> refund within 5 days of the seller agreeing to the return.</li><li>Nook takes no real payments yet, so no money moves in the demo — the timing above is the policy to match when payments go live.</li></ul></section><section class="surface pad"><h2>Free returns — exclusions</h2><p>Free returns do not apply to:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Category</th><th scope="col">Examples</th></tr></thead><tbody><tr><td>Formal clothing</td><td>Dresses, suits, formal attire</td></tr><tr><td>Hair</td><td>Human hair wigs</td></tr><tr><td>Accessories &amp; luggage</td><td>Shoes, bags &amp; luggage</td></tr><tr><td>Electronics</td><td>Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles</td></tr></tbody></table></section></div>`
+    `<div class="policy-body"><section class="surface pad"><h2>Buyer Protection</h2><p>After you confirm receipt, you usually have <strong>15 days</strong> to open a dispute if the item is not as described or never arrives. The exact window depends on your country:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Country / region</th><th scope="col">Non-receipt</th><th scope="col">Other reasons</th></tr></thead><tbody><tr><td>Spain</td><td>15 days</td><td>15 days</td></tr><tr><td>South Korea</td><td>15 days</td><td>15 days</td></tr><tr><td>United Kingdom, Australia, Canada, France and 30+ countries</td><td>30 days</td><td>30 days</td></tr><tr><td>Bangladesh and other countries</td><td><strong>90 days</strong></td><td><strong>15 days</strong></td></tr></tbody></table><p class="muted"><small>Bangladesh falls under "Other countries": 90 days to report non-receipt, 15 days for other reasons.</small></p><div class="policy-divergence"><strong>Nook today:</strong> Buyer Protection on Nook covers <strong>15 days after delivery</strong> for general issues and <strong>90 days</strong> for non-receipt — the same windows AliExpress shows for Bangladesh.</div></section><section class="surface pad"><h2>How to return an item</h2><ol><li>Open the order and choose <strong>Request a return</strong> (or open a dispute from the order).</li><li>Pick the items, the reason, and whether you want a refund only or a return &amp; refund.</li><li>If a return is needed, send the item back as instructed and add the tracking number.</li><li>The seller confirms the return; the refund follows.</li></ol><p>Returns and refunds are managed from the ${link("Returns/refunds page", url("orders", { tab: "disputes" }), "quiet")} and from each order's detail page.</p></section><section class="surface pad"><h2>Refund timing</h2><p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method, depending on the bank or wallet.</p><ul><li><strong>Local sellers:</strong> refund within 5 days after the seller receives the returned item.</li><li><strong>Cross-border sellers:</strong> refund within 5 days of the seller agreeing to the return.</li><li>Nook takes no real payments yet, so no money moves in the demo — the timing above is the policy to match when payments go live.</li></ul></section><section class="surface pad"><h2>Free returns — exclusions</h2><p>Free returns do not apply to:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Category</th><th scope="col">Examples</th></tr></thead><tbody><tr><td>Formal clothing</td><td>Dresses, suits, formal attire</td></tr><tr><td>Hair</td><td>Human hair wigs</td></tr><tr><td>Accessories &amp; luggage</td><td>Shoes, bags &amp; luggage</td></tr><tr><td>Electronics</td><td>Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles</td></tr></tbody></table></section></div>`
   );
 }
 
@@ -2080,33 +2149,40 @@ function comparisonPage() {
 function couponTerms(c) {
   const kindText = c.kind === "percent" ? `${c.percent}% off` : `${cash(c.off || 0)} off`;
   const scopeText = c.scope === "product" && c.product_id ? ` · product ${esc(c.product_id)}` : c.scope === "store" && c.store_id ? ` · store ${esc(c.store_id)}` : " · sitewide";
-  return `${kindText} · min ${cash(c.min_spend || 0)}${c.max_discount ? " · max " + cash(c.max_discount) + " off" : ""}${scopeText}${c.expires_at ? " · Valid until " + esc(String(c.expires_at).slice(0, 10)) : ""}${c.already_redeemed ? " · already redeemed" : ""}`;
+  /* Slice B3: the server marks Select coupons (is_select) and names
+     the stacking bucket (stacking_type) on every coupon view. */
+  const selectText = c.is_select ? " · Select coupon" : "";
+  return `${kindText} · min ${cash(c.min_spend || 0)}${c.max_discount ? " · max " + cash(c.max_discount) + " off" : ""}${scopeText}${selectText}${c.expires_at ? " · Valid until " + esc(String(c.expires_at).slice(0, 10)) : ""}${c.already_redeemed ? " · already redeemed" : ""}`;
 }
 
-/* PK-F-B: type badge for a wallet coupon — same classification as the
-   Coupon Center (store_id present → Store, otherwise Platform; the
-   backend marks no coupon Select). */
+/* Slice B3: the badge is the server's stacking_type (platform /
+   store / select) when present; the store_id fallback only covers
+   rows from before the field existed. A per-product coupon occupies
+   the Select bucket, so it shows Select, not Store. */
 function couponTypeBadge(c) {
-  const type = c.store_id ? "store" : "platform";
-  return `<span class="coupon-type-badge coupon-type--${type}">${type === "store" ? "Store" : "Platform"}</span>`;
+  const type = typeof c.stacking_type === "string" && c.stacking_type ? c.stacking_type : c.is_select ? "select" : c.store_id ? "store" : "platform";
+  return `<span class="coupon-type-badge coupon-type--${type}">${type === "store" ? "Store" : type === "select" ? "Select" : "Platform"}</span>`;
 }
 function couponsWallet() {
   const list = serverCoupons ?? [];
-  return `<section class="surface pad"><h2>Coupons wallet</h2><p class="muted">Coupons from your account. Stack up to 3 codes at checkout — at most one Platform coupon, one Store coupon and one Select coupon. Nook has no Select coupons yet. The server checks each code and the checkout total is the authority.</p>${list.length ? `<ul class="wallet-list">${list.map((c) => `<li><div><strong>${esc(c.code)}</strong> ${couponTypeBadge(c)}<small>${couponTerms(c)}</small></div><div class="pdp-shortcuts">${c.already_redeemed ? badge("Redeemed") : button("Apply at checkout", "apply-coupon", c.code, "solid")}</div></li>`).join("")}</ul>` : `<p class="muted">No coupons in your wallet yet.</p>`}${actionLink("Go to checkout", url("checkout"))}</section>`;
+  return `<section class="surface pad"><h2>Coupons wallet</h2><p class="muted">Coupons from your account. At checkout at most one Platform coupon, one Store coupon and one Select coupon can stack — the server refuses two codes from the same bucket (the preview marks the order unplaceable and names the bucket; checkout refuses with a 400). The checkout total is the authority.</p>${list.length ? `<ul class="wallet-list">${list.map((c) => `<li><div><strong>${esc(c.code)}</strong> ${couponTypeBadge(c)}<small>${couponTerms(c)}</small></div><div class="pdp-shortcuts">${c.already_redeemed ? badge("Redeemed") : button("Apply at checkout", "apply-coupon", c.code, "solid")}</div></li>`).join("")}</ul>` : `<p class="muted">No coupons in your wallet yet.</p>`}${actionLink("Go to checkout", url("checkout"))}</section>`;
 }
 
-/* ---- PK-F-A (#13): coins depth ----
+/* ---- Slice B3: coins depth ----
    Streak: consecutive Dhaka-calendar-day check-ins (same UTC+6 day
    boundary the server enforces for check-in). A missed Dhaka day
    resets the streak to 0; checking in today (or yesterday, if today
    hasn't been checked in yet) keeps it alive.
-   Expiry: the backend stores NO expiry on ledger entries — there is
-   no expires_at anywhere in coins.rs — so no expiry date is invented.
-   Each earning shows its earned date and "No expiry", stated plainly.
-   Exchange: no coins-exchange endpoint exists in the backend (only
-   /coins, /coins/check-in, /coins/ledger), so the exchange is a
-   disabled state, never a faked exchange. The 100 coins = ৳10 rate
-   is Nook's own demo rate, not presented as parity. */
+   Expiry (migration 007): coins earned expire 12 months after they
+   are granted — each ledger entry carries `expires_at` (NULL =
+   never expires). Earnings written before the rule have NULL and
+   are grandfathered: they never expire. Refund rows also carry
+   NULL. Expired coins are NOT spendable: the balance is the
+   spendable sum, and GET /coins reports the excluded amount as
+   `expired_coins`. The ledger stays a complete audit trail.
+   Exchange: POST /coins/exchange {coins} — multiple of 100, at
+   least 100; 100 coins = a ৳10 flat sitewide coupon, valid 30 days,
+   bound to this user only. Insufficient balance → 409. */
 function dhakaDay(iso) {
   const ms = new Date(iso ?? "").getTime();
   if (!Number.isFinite(ms)) return "";
@@ -2129,6 +2205,7 @@ function coinsReasonLabel(reason) {
 }
 function coinsWallet() {
   const balance = serverCoins?.balance ?? 0;
+  const expiredCoins = serverCoins?.expired_coins ?? 0;
   const ledger = serverCoinsLedger?.items ?? serverCoins?.ledger ?? [];
   const value = Math.floor(balance / 100) * 10;
   const { streak, checkedInToday } = coinsStreak(ledger);
@@ -2138,7 +2215,13 @@ function coinsWallet() {
   const checkinDays = new Set(ledger.filter((h) => h.reason === "checkin").map((h) => dhakaDay(h.at)).filter(Boolean)).size;
   const ledgerTotal = serverCoinsLedger?.total;
   const streakCapped = streak > 0 && streak === checkinDays && ledgerTotal != null && (serverCoinsLedger?.items?.length ?? 0) < ledgerTotal;
-  return `<section class="surface pad"><h2>My Coins</h2><p class="coins-balance"><strong>${balance}</strong> coins</p><p class="muted">${value ? `Worth ${cash(value)} off at checkout` : "Earn 100 coins to save ৳10 at checkout"} · 100 coins = ৳10 off at checkout.</p><p class="coins-streak">${streak > 0 ? `🔥 ${streak}${streakCapped ? "+" : ""}-day check-in streak${checkedInToday ? " — checked in today" : " — check in today to keep it going"}` : "No check-in streak yet — check in daily to build one. A missed day resets the streak."}</p><div class="pdp-shortcuts">${button("Daily check-in · +20 coins", "checkin", "", "solid")}</div><h3>Exchange coins for coupons</h3><p class="muted">Exchange coming with the next backend update — there is no coins-exchange endpoint yet, so no exchange can run here. Coins still work at checkout: 100 coins = ৳10 off.</p><div class="pdp-shortcuts"><button type="button" class="quiet" disabled>Exchange coins (coming soon)</button></div><h3>How to earn</h3><ul class="earn-list"><li>Daily check-in — +20 coins (once per day)</li><li>Delivery — +5 coins when the seller marks your order delivered</li></ul><h3>Recent activity</h3><p class="muted"><small>Nook coins don't expire — the server stores no expiry date for earnings.</small></p>${ledger.length ? `<ul class="wallet-list">${ledger.map((h) => `<li><div><strong>${esc(coinsReasonLabel(h.reason))}</strong><small>Earned ${esc(String(h.at ?? "").slice(0, 10))} · No expiry</small></div><span>${h.delta > 0 ? "+" : ""}${h.delta}</span></li>`).join("")}</ul>` : `<p class="muted">No coin activity yet.</p>`}</section>`;
+  const expiryLine = (h) => {
+    if (h.delta <= 0) return "No expiry";
+    if (!h.expires_at) return "Never expires (grandfathered)";
+    const left = Math.max(0, Math.ceil((new Date(h.expires_at).getTime() - Date.now()) / 864e5));
+    return `Expires ${esc(String(h.expires_at).slice(0, 10))} (${left} day${left === 1 ? "" : "s"} left)`;
+  };
+  return `<section class="surface pad"><h2>My Coins</h2><p class="coins-balance"><strong>${balance}</strong> coins</p><p class="muted">${value ? `Worth ${cash(value)} off at checkout` : "Earn 100 coins to save ৳10 at checkout"} · 100 coins = ৳10 off at checkout.</p>${expiredCoins ? `<p class="muted">${expiredCoins} coin${expiredCoins === 1 ? "" : "s"} expired and no longer spendable.</p>` : ""}<p class="coins-streak">${streak > 0 ? `🔥 ${streak}${streakCapped ? "+" : ""}-day check-in streak${checkedInToday ? " — checked in today" : " — check in today to keep it going"}` : "No check-in streak yet — check in daily to build one. A missed day resets the streak."}</p><div class="pdp-shortcuts">${button("Daily check-in · +20 coins", "checkin", "", "solid")}</div><h3>Exchange coins for coupons</h3><p class="muted">100 coins = a ৳10 coupon, valid 30 days, usable only by you. Exchange in multiples of 100 (minimum 100 coins).</p><form class="suite-form" data-form="exchange-coins"><label>Coins to exchange<input name="coins" type="number" min="100" step="100" required placeholder="100" value="${balance >= 100 ? Math.floor(balance / 100) * 100 : 100}"></label><p class="panel-note" role="alert" data-exchange-error hidden></p><button class="solid" type="submit" ${balance < 100 ? "disabled" : ""}>Exchange coins</button>${balance < 100 ? `<p class="muted"><small>You need at least 100 coins to exchange.</small></p>` : ""}</form><div id="exchange-result">${lastExchange ? `<p class="demo-note">Exchanged ${lastExchange.coins_spent} coins → coupon <strong>${esc(lastExchange.coupon_code)}</strong> worth ${cash(lastExchange.coupon_value)}, valid until ${esc(String(lastExchange.coupon_expires_at ?? "").slice(0, 10))}. New balance: ${lastExchange.balance} coins. The coupon is in your wallet — enter the code at checkout.</p>` : ""}</div><h3>How to earn</h3><ul class="earn-list"><li>Daily check-in — +20 coins (once per day)</li><li>Delivery — +5 coins when your order is delivered (paid once per order, when the seller marks it delivered or when you confirm receipt — whichever happens first)</li></ul><h3>Recent activity</h3><p class="muted"><small>Coins expire 12 months after they are issued. Coins earned before that rule was added never expire.</small></p>${ledger.length ? `<ul class="wallet-list">${ledger.map((h) => `<li><div><strong>${esc(coinsReasonLabel(h.reason))}</strong><small>Earned ${esc(String(h.at ?? "").slice(0, 10))} · ${expiryLine(h)}</small></div><span>${h.delta > 0 ? "+" : ""}${h.delta}</span></li>`).join("")}</ul>` : `<p class="muted">No coin activity yet.</p>`}</section>`;
 }
 
 function paymentTab() {
@@ -2148,7 +2231,7 @@ function paymentTab() {
 
 function addressesTab() {
   const list = serverAddresses ?? [];
-  return `<section class="surface pad"><h2>Saved addresses</h2>${note("Saved to your account. The default address pre-fills the checkout form.")}${list.length ? `<ul class="wallet-list">${list.map((a) => `<li><div><strong>${esc(a.label ?? "Address")}</strong><small>${esc(a.recipient)} · ${esc(a.address_line)}, ${esc(a.city)}${a.phone ? " · " + esc(a.phone) : ""}</small></div><div class="pdp-shortcuts">${a.is_default ? badge("Default") : button("Set default", "default-address", a.id)}${button("Edit", "edit-address", a.id)}${button("Remove", "remove-address", a.id)}</div></li>`).join("")}</ul>` : `<p class="muted">No addresses saved yet.</p>`}<h3>Add an address</h3><form class="suite-form" data-form="address">${field("Label (e.g. Home)", "label", 'required maxlength="40"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone (optional)", "phone", 'type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678"')}<label>City<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Address", "address", 'required maxlength="160"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> Make this my default address</label><button class="solid">Save address</button></form></section>`;
+  return `<section class="surface pad"><h2>Saved addresses</h2>${note("Saved to your account. The default address pre-fills the checkout form.")}${list.length ? `<ul class="wallet-list">${list.map((a) => `<li><div><strong>${esc(a.label ?? "Address")}</strong><small>${esc(a.recipient)} · ${esc(a.address_line)}${a.address_line_2 ? ", " + esc(a.address_line_2) : ""}, ${esc(a.city)}${a.state ? ", " + esc(a.state) : ""}${a.postal_code ? " " + esc(a.postal_code) : ""}${a.phone ? " · " + esc(a.phone) : ""}</small></div><div class="pdp-shortcuts">${a.is_default ? badge("Default") : button("Set default", "default-address", a.id)}${button("Edit", "edit-address", a.id)}${button("Remove", "remove-address", a.id)}</div></li>`).join("")}</ul>` : `<p class="muted">No addresses saved yet.</p>`}<h3>Add an address</h3><form class="suite-form" data-form="address">${field("Label (e.g. Home)", "label", 'required maxlength="40"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone (optional)", "phone", 'type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form"')}<label>Country/region<select name="country" required><option value="Bangladesh" selected>Bangladesh</option></select></label><label>State/Province<select name="state" required>${BD_DIVISIONS.map((d) => `<option>${d}</option>`).join("")}</select></label><label>City<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", 'required maxlength="160"')}${field("Apt, suite, unit, etc (optional)", "apt", 'maxlength="160"')}${field("ZIP / postal code", "zip", 'required maxlength="20" pattern="[A-Za-z0-9 -]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> Make this my default address</label><button class="solid">Save address</button></form></section>`;
 }
 
 /* ---- PK-F-A (#8): real Settings tab ----
@@ -2241,14 +2324,23 @@ function accountPage() {
   else if (tab === "settings")
     content = settingsTab();
   else if (tab === "followed")
-    content = followedStores.length
-      ? `<div class="supplier-grid">${[...followedStores].map((id) => {
+    /* Slice B4: the list is the server's (GET
+       /users/me/followed-stores, fetched in prefetchCommerce); the
+       local cache only fills in while that fetch is pending. */
+    content = (() => {
+      const serverList = serverFollowedStores ?? null;
+      if (serverList !== null) {
+        if (!serverList.length) return empty("No stores followed", "Follow a store from any product page or storefront.", actionLink("Browse products", "/"));
+        return `<div class="supplier-grid">${serverList.map((store) => `<article class="surface supplier-card"><span class="seller-avatar">${esc(store.initial ?? store.name?.slice(0, 1) ?? "?")}</span><h2>${esc(store.name)}</h2><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`).join("")}</div>`;
+      }
+      if (!followedStores.size) return empty("No stores followed", "Follow a store from any product page.", actionLink("Browse products", "/"));
+      return `<div class="supplier-grid">${[...followedStores].map((id) => {
           const store = stores.find((s) => s.id === id)
             ?? read("seller-registered-stores", []).find((s) => s.id === id || s.slug === id);
           if (!store) return "";
           return `<article class="surface supplier-card"><span class="seller-avatar">${esc(store.initial ?? store.name?.slice(0, 1) ?? "?")}</span><h2>${esc(store.name)}</h2><p>${esc(store.focus)} · ${esc(store.city)}</p><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`;
-        }).join("")}</div>`
-      : empty("No stores followed", "Follow a store from any product page.", actionLink("Browse products", "/"));
+        }).join("")}</div>`;
+    })();
   else
     content = overviewContent(profile);
   return (
@@ -2279,11 +2371,11 @@ function supportPage(protection = false) {
         ],
         [
           "Returns & refunds",
-          "Eligible items can be returned within 7 days after delivery. Open a dispute from the order and choose Return request.",
+          "Eligible items can be returned within 15 days after delivery (90 days for non-receipt). Open a dispute from the order and choose Return request.",
         ],
         [
           "Payments & disputes",
-          "No real payment is taken. Buyer protection covers delivered orders for 7 days — open a dispute from the order if something is wrong.",
+          "No real payment is taken. Buyer protection covers delivered orders for 15 days (90 days for non-receipt) — open a dispute from the order if something is wrong.",
         ],
       ]
     : [
@@ -2408,7 +2500,7 @@ async function paint() {
 function downloadGuide(entry, specsheet = false) {
   const lines = specsheet
     ? ["NOOK MARKET — PRODUCT SPECIFICATIONS (DEMO)", "", `Product: ${entry.name}`, `SKU: ${entry.id.toUpperCase()}`, `Category: ${categoryName(entry)}`, `Brand: ${entry.brand ?? "—"}`, `Price: ${cash(entry.price)}${entry.discount ? ` (was ${cash(entry.original)}, ${entry.discount}% off)` : ""}`, `Rating: ${ratingFor(entry).toFixed(1)} / 5 · ${salesFor(entry)} sold`, `Variants: ${pdpVariantOptions(entry).map((o) => o.name).join(", ")}`, `Attributes: ${Object.entries(entry.attributes || {}).map(([k, v]) => `${k}: ${v}`).join("; ") || "—"}`, `Seller: ${storeFor(entry).name} (${storeFor(entry).city})`, "", "Generated on this device from the listing. Demo document — not an official manufacturer sheet."]
-    : ["NOOK MARKET — USER MANUAL (DEMO)", "", `Product: ${entry.name}`, "", "1. Getting started", "   Check the package contents against the listing. Keep the packaging until you have tried the item.", "2. Everyday use", "   Follow the care notes for the material listed in the specifications. If anything feels wrong, stop using it and contact the seller.", "3. Cleaning & care", "   Wipe clean with a dry or slightly damp cloth unless the listing says otherwise.", "4. Returns", "   Eligible items can be returned within the example 7-day window from Orders & returns.", "", "Generated on this device from the listing. Demo document — not an official manufacturer manual."];
+    : ["NOOK MARKET — USER MANUAL (DEMO)", "", `Product: ${entry.name}`, "", "1. Getting started", "   Check the package contents against the listing. Keep the packaging until you have tried the item.", "2. Everyday use", "   Follow the care notes for the material listed in the specifications. If anything feels wrong, stop using it and contact the seller.", "3. Cleaning & care", "   Wipe clean with a dry or slightly damp cloth unless the listing says otherwise.", "4. Returns", "   Eligible items can be returned within the 15-day Buyer Protection window (90 days for non-receipt) from Orders & returns.", "", "Generated on this device from the listing. Demo document — not an official manufacturer manual."];
   const blob = new Blob([lines.join("\n")], { type: "text/plain" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -2515,9 +2607,12 @@ function showForm(action, value) {
   if (action === "edit-address") {
     const a = (serverAddresses ?? []).find((x) => x.id === value);
     if (!a) return;
+    /* Slice B1: the edit form carries the real API fields — a legacy
+       row with NULL country/state/postal_code must have them supplied
+       here, or the PATCH is rejected. */
     modal(
       "Edit address",
-      `<form class="suite-form" data-form="address"><input type="hidden" name="id" value="${esc(a.id)}">${field("Label (e.g. Home)", "label", `required maxlength="40" value="${esc(a.label ?? "")}"`)}${field("Recipient name", "recipient", `required maxlength="80" value="${esc(a.recipient ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678" value="${esc(a.phone ?? "")}"`)}<label>City<select name="city">${deliveryCities.map((city) => `<option ${city === a.city ? "selected" : ""}>${city}</option>`).join("")}</select></label>${field("Address", "address", `required maxlength="160" value="${esc(a.address_line ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${a.is_default ? "checked" : ""}> Make this my default address</label><button class="solid">Save address</button></form>`,
+      `<form class="suite-form" data-form="address"><input type="hidden" name="id" value="${esc(a.id)}">${field("Label (e.g. Home)", "label", `required maxlength="40" value="${esc(a.label ?? "")}"`)}${field("Recipient name", "recipient", `required maxlength="80" value="${esc(a.recipient ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form" value="${esc(a.phone ?? "")}"`)}<label>Country/region<select name="country" required><option value="Bangladesh" ${a.country !== "Bangladesh" ? "" : "selected"}>Bangladesh</option></select></label><label>State/Province<select name="state" required>${BD_DIVISIONS.map((d) => `<option ${d === (a.state ?? "Dhaka") ? "selected" : ""}>${d}</option>`).join("")}</select></label><label>City<select name="city">${deliveryCities.map((city) => `<option ${city === a.city ? "selected" : ""}>${city}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", `required maxlength="160" value="${esc(a.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="160" value="${esc(a.address_line_2 ?? "")}"`)}${field("ZIP / postal code", "zip", `required maxlength="20" pattern="[A-Za-z0-9 -]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212" value="${esc(a.postal_code ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${a.is_default ? "checked" : ""}> Make this my default address</label><button class="solid">Save address</button></form>`,
     );
     return;
   }
@@ -2947,12 +3042,28 @@ document.addEventListener("click", (event) => {
   } else if (action === "manual" || action === "specsheet") {
     downloadGuide(item, action === "specsheet");
   } else if (action === "follow-store") {
-    const id = value;
-    if (followedStores.has(id)) followedStores.delete(id);
-    else followedStores.add(id);
-    write("followed-stores", [...followedStores]);
-    paint();
-    notify(followedStores.has(id) ? "Store followed" : "Store unfollowed");
+    /* Slice B4: POST /stores/:id/follow (idempotent) / DELETE
+       /stores/:id/follow. The server's follow_count is the truth —
+       the local set is only a cache mirror, refreshed from the
+       response and from GET /users/me/followed-stores. */
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const c = await loadCommerce();
+      const id = value;
+      try {
+        const res = followedStores.has(id)
+          ? await c.store.unfollowStore(id)
+          : await c.store.followStore(id);
+        if (res?.followed) followedStores.add(id);
+        else followedStores.delete(id);
+        write("followed-stores", [...followedStores]);
+        notify(res?.followed ? "Store followed" : "Store unfollowed");
+      } catch (e) {
+        notify(apiErrorMessage(e));
+        return;
+      }
+      paint();
+    })();
   } else if (action === "apply-coupon") {
     void (async () => {
       if (!(await ensureLoggedIn())) return;
@@ -3388,9 +3499,11 @@ document.addEventListener("click", (event) => {
       }
       const steps = ["placed", "confirmed", "shipped", "delivered", "completed"];
       const labels = { placed: "Order placed", confirmed: "Confirmed", shipped: "Shipped", delivered: "Delivered", completed: "Completed" };
-      /* PK-E (C-19/C-20): tracking comes from the seller's free-text
-         history note — there is no tracking-number/carrier column yet
-         (Phase 3). The 17TRACK link is a plain outbound link, not an
+      /* Slice B2 (C-19/C-20): tracking lives on the order row
+         (carrier + tracking_number, set by the seller when marking
+         the order shipped) — trackingFromHistory() reads those
+         fields first and only falls back to the old history note.
+         The 17TRACK link is a plain outbound link, not an
          integration. */
       const track = trackingFromHistory(detail);
       const eta = orderEta(order);
@@ -3411,6 +3524,23 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       try { await c.store.cancelOrder(value); notify("Order cancelled"); }
       catch (e) { notify(apiErrorStatus(e) === 409 ? "This order can no longer be cancelled." : apiErrorMessage(e)); return; }
+      paint();
+    })();
+  } else if (action === "confirm-receipt") {
+    /* Slice B2: POST /orders/:id/confirm-receipt — buyer only, own
+       order, from shipped/delivered → completed; grants the +5
+       delivery coins once per order (whichever pays first: seller
+       marking delivered, or this). Anything else → 409. */
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const c = await loadCommerce();
+      try {
+        await c.store.confirmReceipt(value);
+        notify("Receipt confirmed — order completed (+5 coins for delivery, once per order)");
+      } catch (e) {
+        notify(apiErrorStatus(e) === 409 ? "This order can't be confirmed received yet." : apiErrorMessage(e));
+        return;
+      }
       paint();
     })();
   } else if (action === "invoice") {
@@ -3680,7 +3810,10 @@ document.addEventListener("submit", async (event) => {
     if (!code) { $("coupon-status").textContent = "Enter a code."; return; }
     if (appliedCoupons.includes(code)) { $("coupon-status").textContent = code + " is already applied."; return; }
     if (appliedCoupons.length >= 3) { $("coupon-status").textContent = "You can stack up to 3 coupons."; return; }
-    /* PK-F-B: 1 platform + 1 store + 1 Select — never two of one type. */
+    /* Slice B3: the frontend pre-check mirrors the server's 1+1+1
+       buckets (see couponTypeOfWallet); the server is the authority
+       — a preview refusal (placeable:false + reason) or a checkout
+       400 naming the bucket is shown as-is. */
     const conflict = couponStackConflict(code);
     if (conflict) { $("coupon-status").textContent = `Only one ${couponTypeName(conflict.type)} coupon can stack — ${conflict.clash} is already applied.`; return; }
     if (!(await ensureLoggedIn())) return;
@@ -3691,6 +3824,35 @@ document.addEventListener("submit", async (event) => {
       $("coupon-status").textContent = code + " applied — " + cash(res.discount) + " off.";
     } catch (e) { $("coupon-status").textContent = apiErrorMessage(e); return; }
     await refreshCheckoutTotal();
+    return;
+  }
+  if (type === "exchange-coins") {
+    /* Slice B3: POST /coins/exchange {coins} — multiple of 100,
+       ≥ 100; 100 coins = ৳10 coupon, valid 30 days, bound to this
+       user only. 409 = insufficient spendable balance; 400 = bad
+       amount. The issued code is shown, not hidden — the buyer
+       needs it at checkout. */
+    if (!(await ensureLoggedIn())) return;
+    const coins = Number(value.coins);
+    const errorEl = form.querySelector("[data-exchange-error]");
+    const showExchangeError = (message) => {
+      if (errorEl) { errorEl.textContent = message; errorEl.hidden = false; }
+      else notify(message);
+    };
+    if (!Number.isInteger(coins) || coins < 100 || coins % 100 !== 0) {
+      showExchangeError("Enter a multiple of 100 coins, at least 100.");
+      return;
+    }
+    try {
+      const res = await c.store.exchangeCoins(coins);
+      lastExchange = res ?? null;
+      status = `Exchanged ${res?.coins_spent ?? coins} coins — coupon ${res?.coupon_code ?? ""} worth ${cash(res?.coupon_value ?? coins / 10)}`;
+    } catch (e) {
+      showExchangeError(apiErrorStatus(e) === 409 ? "Not enough spendable coins for that exchange." : apiErrorMessage(e));
+      return;
+    }
+    paint();
+    notify(status);
     return;
   }
   if (type === "report") {
@@ -3777,15 +3939,25 @@ document.addEventListener("submit", async (event) => {
      made the default; otherwise the buyer picks it from the dropdown. */
   if (type === "checkout-address") {
     if (!(await ensureLoggedIn())) return;
+    /* Slice B1: the API's real field names — recipient,
+       address_line, address_line_2, city, country, state,
+       postal_code. Country/state/postal_code are required; the phone
+       must be BD format 01XXXXXXXXX (the API rejects +880 with 400). */
     const body = {
       label: String(value.label || "").trim() || undefined,
       recipient: String(value.recipient || "").trim(),
       phone: String(value.phone || "").trim() || undefined,
       address_line: String(value.address || "").trim(),
+      address_line_2: String(value.apt || "").trim() || undefined,
       city: String(value.city || "").trim(),
+      country: String(value.country || "Bangladesh").trim(),
+      state: String(value.state || "").trim(),
+      postal_code: String(value.zip || "").trim(),
       is_default: value.makeDefault === "on" ? true : undefined,
     };
     if (!body.recipient || !body.address_line) { notify("Enter a recipient name and address."); return; }
+    if (!body.state || !body.postal_code) { notify("Enter the state/province and ZIP/postal code."); return; }
+    if (body.phone && !/^01[3-9]\d{8}$/.test(body.phone)) { notify("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form."); return; }
     try {
       await c.store.addAddress(body);
       status = "Address saved — pick it from the delivery address list";
@@ -3857,18 +4029,25 @@ document.addEventListener("submit", async (event) => {
     return;
   } else if (type === "address") {
     if (!(await ensureLoggedIn())) return;
+    /* Slice B1: the API's real field names (see checkout-address
+       above). PATCH re-validates the merged address server-side, so
+       a legacy row must supply country/state/postal_code here. */
     const body = {
       label: String(value.label || "").trim() || undefined,
       recipient: String(value.recipient || "").trim(),
       phone: String(value.phone || "").trim() || undefined,
       address_line: String(value.address || "").trim(),
+      address_line_2: String(value.apt || "").trim() || undefined,
       city: String(value.city || "").trim(),
+      country: String(value.country || "Bangladesh").trim(),
+      state: String(value.state || "").trim(),
+      postal_code: String(value.zip || "").trim(),
       is_default: value.makeDefault === "on" ? true : undefined,
     };
+    if (body.phone && !/^01[3-9]\d{8}$/.test(body.phone)) { notify("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form."); return; }
     try {
       if (value.id) {
-        if (typeof c.api !== "function") throw new Error("Address editing isn't available yet.");
-        await c.api(`/addresses/${value.id}`, { method: "PATCH", body, auth: true });
+        await c.store.updateAddress(value.id, body);
         if (body.is_default) await c.store.setDefaultAddress(value.id);
       } else {
         await c.store.addAddress(body);
@@ -3912,7 +4091,7 @@ document.addEventListener("submit", async (event) => {
       return;
     }
     if (value.phone && !/^01[3-9]\d{8}$/.test(String(value.phone).trim())) {
-      notify("Enter a Bangladeshi mobile number, e.g. 01712345678.");
+      notify("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form.");
       return;
     }
     const addrId = selectedCheckoutAddressId();
@@ -3920,9 +4099,6 @@ document.addEventListener("submit", async (event) => {
       notify("Add a delivery address first — use “Add new address” below the form.");
       return;
     }
-    /* PK-E (C-09): the extra address fields have no backend columns,
-       so they are stored on this device per address id. */
-    saveCheckoutAddressExtras(addrId, { country: value.country || "Bangladesh", state: value.state || "", zip: value.zip || "", apt: value.apt || "" });
     /* PK-E (§2 #16): a saved method can be made the default (and
        remembered); a demo method cannot be saved — the form says so. */
     const savedMethod = String(value.payment || "").startsWith("saved:") ? (serverPayments ?? []).find((m) => m.id === String(value.payment).slice(6)) : null;
@@ -3931,12 +4107,26 @@ document.addEventListener("submit", async (event) => {
       if (value.makeDefault === "on") await c.store.setDefaultAddress(addrId);
       if (savedMethod && value.savePayment === "on") await c.store.setDefaultPaymentMethod(savedMethod.id);
     } catch { /* preferences only — a failed default must not block the order */ }
-    /* Keep the saved address in sync with what the buyer typed, so the
-       order's address matches the form (PATCH is a backend endpoint). */
+    /* Slice B1: keep the saved address in sync with what the buyer
+       typed, so the order's address matches the form — PATCH sends
+       the API's real field names (recipient, address_line,
+       address_line_2, city, country, state, postal_code). The
+       country/state/postal_code the buyer typed are saved on the
+       server row now, never only on this device. */
     const addr = checkoutAddressRecord();
+    const typed = {
+      recipient: (value.recipient || "").trim(),
+      phone: (value.phone || "").trim() || undefined,
+      address_line: (value.address || "").trim(),
+      address_line_2: (value.apt || "").trim() || undefined,
+      city: (value.city || "").trim(),
+      country: (value.country || "Bangladesh").trim(),
+      state: (value.state || "").trim(),
+      postal_code: (value.zip || "").trim(),
+    };
     try {
-      if (addr && ((value.recipient || "").trim() !== addr.recipient || (value.address || "").trim() !== addr.address_line || (value.phone || "").trim() !== (addr.phone ?? ""))) {
-        if (typeof c.api === "function") await c.api(`/addresses/${addrId}`, { method: "PATCH", body: { recipient: (value.recipient || "").trim(), address_line: (value.address || "").trim(), phone: (value.phone || "").trim() || undefined }, auth: true });
+      if (addr && (typed.recipient !== addr.recipient || typed.address_line !== addr.address_line || (typed.phone ?? "") !== (addr.phone ?? "") || (typed.address_line_2 ?? "") !== (addr.address_line_2 ?? "") || typed.city !== addr.city || typed.country !== (addr.country ?? "") || typed.state !== (addr.state ?? "") || typed.postal_code !== (addr.postal_code ?? ""))) {
+        await c.store.updateAddress(addrId, { ...typed, label: addr.label, is_default: addr.is_default });
       }
     } catch (e) { notify("Couldn't save the address change: " + apiErrorMessage(e)); return; }
     let placed;
@@ -3999,22 +4189,22 @@ document.addEventListener("submit", async (event) => {
    with Nook's REAL numbers only, never AliExpress's figures.
 
    HONESTY (hard rules for these pages):
-   - No backend endpoint exists for IPR reports or affiliate signups
-     (checked backend/src/routes/* 2026-11-29: no IPR/report/affiliate/
-     campaign route; seller campaigns are browser-local only). Both
-     forms therefore save a LOCAL draft (localStorage, via read/write)
-     with a generated reference number, and say so on the page — nothing
-     is sent to a review team, no submission is faked.
+   - Slice B4 wires the forms to the server: IPR → POST /ipr (GET
+     /ipr/:ref status lookup, GET /ipr own reports); affiliate →
+     POST /affiliate/signup (GET /affiliate/me shows the pending
+     record); Transparency counts → GET /public/stats. Nothing is
+     saved device-only any more — except notices filed before the
+     endpoint existed, which are labelled unsubmitted drafts.
    - No DSA compliance is claimed: the DSA is EU law and Nook is a
      Bangladesh marketplace operating under Bangladesh law.
    - No commission % rate is invented: the pilot has no rate yet —
-     "commission rates are set per campaign".
+     "commission rates are set per campaign" (the API returns
+     commission_rate: null until a campaign sets one).
    - No invented contact email. Support goes to the Help Center.
    - The seller-referral programme (Seller Center → Affiliate &
      partners) is a DIFFERENT model and is left alone, not renamed.
-   - Counts come from the live API (GET /api/v1/products total,
-     stores, departments). If the API is down the pages say so instead
-     of showing a figure.
+   - Counts come from the live API (GET /public/stats). If the API
+     is down the pages say so instead of showing a figure.
 
    ROUTING NOTE: moved verbatim from market.js to suite.js on 2026-11-29
    (Wave 2 merge) — the ?view= router is the `pages` map inside paint()
@@ -4036,30 +4226,23 @@ function pkfCrumb(title) {
 function pkfHeading(title, copy) {
   return `<div class="suite-heading"><div><h1>${esc(title)}</h1>${copy ? `<p>${esc(copy)}</p>` : ""}</div></div>`;
 }
-/* Reference number, same shape as suite-data.js recordId(). */
-function pkfRef(prefix) {
-  return (
-    prefix +
-    "-" +
-    Date.now().toString(36).toUpperCase() +
-    "-" +
-    Math.random().toString(36).slice(2, 5).toUpperCase()
-  );
-}
-/* Live catalogue counts for the Transparency report and Affiliate hero.
-   Listings total comes from the public products endpoint; stores is the
-   shared API-backed store list; departments is the taxonomy list.
-   Returns live:false (with no figures) when the API cannot be reached. */
+/* Live marketplace counts for the Transparency report and Affiliate
+   hero — slice B4: GET /public/stats returns live counts
+   (products, stores, orders, reviews). An empty DB honestly reports
+   zeros; departments still comes from the taxonomy list. Returns
+   live:false (with no figures) when the API cannot be reached. */
 async function pkfCounts() {
-  const fallback = { live: false, listings: null, stores: 0, departments: departments.length };
+  const fallback = { live: false, listings: null, stores: 0, orders: 0, reviews: 0, departments: departments.length };
   try {
     const { api } = await import("./api.js");
-    const res = await api("/api/v1/products?page=1&per_page=1", { auth: false });
-    const total = Array.isArray(res) ? res.length : Number(res?.total);
+    const stats = await api("/api/v1/public/stats", { auth: false });
+    if (!stats || typeof stats.products !== "number") return fallback;
     return {
-      live: Number.isFinite(total),
-      listings: Number.isFinite(total) ? total : null,
-      stores: Array.isArray(stores) ? stores.length : 0,
+      live: true,
+      listings: stats.products,
+      stores: stats.stores ?? 0,
+      orders: stats.orders ?? 0,
+      reviews: stats.reviews ?? 0,
       departments: departments.length,
     };
   } catch {
@@ -4078,8 +4261,9 @@ function pkfDeferBind(kind) {
     form.dataset.pkfBound = "1";
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (kind === "ipr") pkfSubmitIpr(form);
-      else if (kind === "affiliate") pkfSubmitAffiliate(form);
+      if (kind === "ipr") void pkfSubmitIpr(form);
+      else if (kind === "ipr-lookup") void pkfLookupIpr(form);
+      else if (kind === "affiliate") void pkfSubmitAffiliate(form);
     });
   }, 0);
 }
@@ -4097,26 +4281,41 @@ function pkfValidEmail(value) {
 /* ---------- IPR: /commerce.html?view=ipr ----------
    Live IPP platform (ipp.aidcgroup.net, per scan/ali-live-map.md) has
    4 steps — Account Registration, IPR Authentication, Notice
-   Submission, Status Check — explained here with Nook's honest status
-   for each. Evidence limits match the live Suggestion form: max 5
-   files, 1 MB each, PNG/JPG. Files cannot be uploaded (no endpoint),
-   so only each file's name + size is recorded in the local draft, and
-   the page says so. */
-function pkfIprMineHTML() {
-  const mine = read("ipr-reports", []);
-  if (!mine.length)
-    return `<p class="muted">No IPR reports saved on this device yet.</p>`;
-  return `<ul class="pkf-list">${mine
-    .slice()
-    .reverse()
-    .map(
-      (d) =>
-        `<li><strong>${esc(d.ref)}</strong> — ${esc(d.type)} · ${esc(d.holder)} · ${esc(String(d.created_at ?? "").slice(0, 10))}<br><span class="muted">Saved on this device only — not yet submitted for review.</span></li>`,
-    )
-    .join("")}</ul>`;
+   Submission, Status Check. Slice B4 wires all four to the server:
+   POST /ipr {right_type, holder_name, contact_email, listing,
+   description 20–2000 chars, evidence_urls[] ≤ 5 http(s) URLs} →
+   201 {ref: "NK-IPR-…", status: "received"}; GET /ipr/:ref is the
+   owner-only status lookup (a non-owner gets 404, never 403);
+   GET /ipr lists your own reports. Evidence is URLs only — there is
+   no file upload. Reports are filed under your account, so the form
+   needs sign-in. Notices saved on this device before the endpoint
+   existed (localStorage "ipr-reports") were never sent anywhere and
+   are listed separately as unsubmitted drafts. */
+function pkfIprMineHTML(reports, legacy) {
+  const rows = (reports ?? []).map(
+    (d) =>
+      `<li><strong>${esc(d.ref)}</strong> — ${esc(d.right_type)} · ${esc(d.holder_name)} · ${esc(String(d.created_at ?? "").slice(0, 10))} · status: <strong>${esc(d.status)}</strong></li>`,
+  );
+  const legacyRows = (legacy ?? []).map(
+    (d) =>
+      `<li><strong>${esc(d.ref)}</strong> — ${esc(d.type)} · ${esc(d.holder)} · ${esc(String(d.created_at ?? "").slice(0, 10))}<br><span class="muted">Saved on this device only — never submitted. File it again with the form above.</span></li>`,
+  );
+  if (!rows.length && !legacyRows.length)
+    return `<p class="muted">No IPR reports yet.</p>`;
+  return `<ul class="pkf-list">${rows.join("")}${legacyRows.join("")}</ul>`;
 }
 async function iprPage() {
   pkfDeferBind("ipr");
+  pkfDeferBind("ipr-lookup");
+  let reports = null;
+  try {
+    const c = await loadCommerce();
+    if (c.isLoggedIn?.() && typeof c.store?.listIpr === "function") {
+      const pg = await c.store.listIpr({ page: 1, per_page: 20 });
+      reports = Array.isArray(pg) ? pg : (pg?.items ?? []);
+    }
+  } catch { reports = null; }
+  const legacy = read("ipr-reports", []);
   return (
     pkfCrumb("Report IPR infringement") +
     `<div class="policy-banner" role="img" aria-label="Intellectual property protection illustration"><span>🛡 Report IPR infringement</span></div>` +
@@ -4125,49 +4324,73 @@ async function iprPage() {
       "If a listing on Nook infringes your trademark, copyright or patent, tell us here. Nook removes listings that break the rules — see Terms of Use §6.",
     ) +
     `<div class="policy-body">` +
-    `<section class="surface pad"><h2>How reporting works — 4 steps</h2><p class="muted">Nook follows the same four steps as the live IPP platform:</p><ol class="pkf-steps"><li><strong>1. Account Registration</strong><span>Sign in to your Nook account, or report without one — this form works for non-registered users too.</span></li><li><strong>2. IPR Authentication</strong><span>Show you hold the right: give the rights-holder name below and attach evidence (registration, licence or publication proof) — up to 5 files, 1 MB each, PNG/JPG.</span></li><li><strong>3. Notice Submission</strong><span>Submit the notice with this form. Until the review endpoint ships, the notice is saved on this device only — it is not sent to a review team yet. Keep your reference number.</span></li><li><strong>4. Status Check</strong><span>Check back with your reference number. Your saved reports on this device are listed below; live status tracking arrives with the review endpoint (Phase 3).</span></li></ol></section>` +
-    `<section class="surface pad"><h2>Submit a notice</h2><div id="pkf-ipr-form-wrap"><form class="suite-form" data-pkf-form="ipr" novalidate><label>IPR type<select name="ipr_type" required><option value="trademark">Trademark</option><option value="copyright">Copyright</option><option value="patent">Patent</option></select></label><label>Rights-holder name<input name="holder" required maxlength="200" placeholder="Person or company that owns the right"></label><label>Contact email<input name="email" type="email" required maxlength="200" placeholder="you@example.com"></label><label>Listing URL or product<input name="listing" required maxlength="500" placeholder="Paste the Nook listing link, or the product name / ID"></label><label>Description<textarea name="description" required rows="4" maxlength="2000" placeholder="What is infringed, and how? At least 20 characters."></textarea></label><label>Evidence (optional)<input name="evidence" type="file" accept="image/png,image/jpeg" multiple><small class="muted">Max 5 files, 1 MB each, PNG/JPG — same limits as the Suggestion form. File names and sizes are recorded with your draft; the files themselves are not uploaded until the review endpoint ships.</small></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">Save IPR notice</button><p class="muted"><small>Saved on this device only. Nothing is sent to a review team until the IPR review endpoint ships — the page will say so when that changes.</small></p></form></div></section>` +
-    `<section class="surface pad"><h2>My reports on this device</h2><div id="pkf-ipr-mine">${pkfIprMineHTML()}</div><p class="muted"><small>Reports are stored in this browser only. Clearing Nook's site data removes them — keep your reference number somewhere safe.</small></p></section>` +
-    `<section class="surface pad"><h2>What happens next</h2><p>When the review endpoint ships, saved notices become reviewable by Nook and the listing can be taken down while the claim is checked. Until then, you can also raise the same issue through the <a class="quiet" href="/commerce.html?view=help">Help Center</a> or open a dispute from an order at <a class="quiet" href="/commerce.html?view=disputes-reports">Disputes &amp; Reports</a>.</p></section></div>`
+    `<section class="surface pad"><h2>How reporting works — 4 steps</h2><p class="muted">Nook follows the same four steps as the live IPP platform:</p><ol class="pkf-steps"><li><strong>1. Account Registration</strong><span>Sign in to your Nook account — reports are filed under your account.</span></li><li><strong>2. IPR Authentication</strong><span>Show you hold the right: give the rights-holder name below and link evidence (registration, licence or publication proof) — up to 5 links.</span></li><li><strong>3. Notice Submission</strong><span>Submit the notice with this form. It is sent to Nook and you get a reference number starting NK-IPR-… Keep it.</span></li><li><strong>4. Status Check</strong><span>Check back with your reference number using the lookup below. Your submitted reports are listed under “My reports”.</span></li></ol></section>` +
+    `<section class="surface pad"><h2>Submit a notice</h2><div id="pkf-ipr-form-wrap"><form class="suite-form" data-pkf-form="ipr" novalidate><label>IPR type<select name="right_type" required><option value="trademark">Trademark</option><option value="copyright">Copyright</option><option value="patent">Patent</option></select></label><label>Rights-holder name<input name="holder_name" required maxlength="200" placeholder="Person or company that owns the right"></label><label>Contact email<input name="contact_email" type="email" required maxlength="200" placeholder="you@example.com"></label><label>Listing URL or product<input name="listing" required maxlength="500" placeholder="Paste the Nook listing link, or the product name / ID"></label><label>Description<textarea name="description" required rows="4" maxlength="2000" placeholder="What is infringed, and how? At least 20 characters."></textarea></label><label>Evidence links (optional)<textarea name="evidence_urls" rows="3" maxlength="2500" placeholder="One http(s) link per line, up to 5 — e.g. your registration or publication page"></textarea><small class="muted">Evidence is links only — Nook takes no file uploads here. Up to 5 http(s) URLs.</small></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">Submit IPR notice</button><p class="muted"><small>Filed under your Nook account. You need to be signed in — the form asks you to sign in if you are not.</small></p></form></div></section>` +
+    `<section class="surface pad"><h2>Check a report's status</h2><form class="suite-form" data-pkf-form="ipr-lookup" novalidate><label>Reference number<input name="ref" required maxlength="40" placeholder="NK-IPR-XXXXXXXX"></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">Check status</button></form><div id="pkf-ipr-lookup-result"></div><p class="muted"><small>Only the reporter (and Nook admins) can read a report — any other reference shows “not found”.</small></p></section>` +
+    `<section class="surface pad"><h2>My reports</h2><div id="pkf-ipr-mine">${reports === null ? `<p class="muted">Sign in to see the reports filed under your account.</p>` : pkfIprMineHTML(reports, legacy)}</div></section>` +
+    `<section class="surface pad"><h2>What happens next</h2><p>Submitted notices are reviewable by Nook and the listing can be taken down while the claim is checked. You can also raise the same issue through the <a class="quiet" href="/commerce.html?view=help">Help Center</a> or open a dispute from an order at <a class="quiet" href="/commerce.html?view=disputes-reports">Disputes &amp; Reports</a>.</p></section></div>`
   );
 }
-function pkfSubmitIpr(form) {
+async function pkfSubmitIpr(form) {
   const data = new FormData(form);
-  const type = String(data.get("ipr_type") ?? "");
-  const holder = String(data.get("holder") ?? "").trim();
-  const email = String(data.get("email") ?? "").trim();
+  const rightType = String(data.get("right_type") ?? "");
+  const holderName = String(data.get("holder_name") ?? "").trim();
+  const contactEmail = String(data.get("contact_email") ?? "").trim();
   const listing = String(data.get("listing") ?? "").trim();
   const description = String(data.get("description") ?? "").trim();
-  const files = Array.from(form.querySelector('input[name="evidence"]')?.files ?? []);
-  if (!["trademark", "copyright", "patent"].includes(type)) return pkfFormError(form, "Choose the IPR type.");
-  if (!holder) return pkfFormError(form, "Enter the rights-holder name.");
-  if (!pkfValidEmail(email)) return pkfFormError(form, "Enter a valid contact email.");
+  const evidenceUrls = String(data.get("evidence_urls") ?? "")
+    .split(/\r?\n/)
+    .map((u) => u.trim())
+    .filter(Boolean);
+  if (!["trademark", "copyright", "patent"].includes(rightType)) return pkfFormError(form, "Choose the IPR type.");
+  if (!holderName) return pkfFormError(form, "Enter the rights-holder name.");
+  if (!pkfValidEmail(contactEmail)) return pkfFormError(form, "Enter a valid contact email.");
   if (!listing) return pkfFormError(form, "Enter the listing URL or product name.");
-  if (description.length < 20) return pkfFormError(form, "Describe the infringement in at least 20 characters.");
-  if (files.length > 5) return pkfFormError(form, "Attach at most 5 evidence files.");
-  for (const file of files) {
-    const okType = file.type === "image/png" || file.type === "image/jpeg" || /\.(png|jpe?g)$/i.test(file.name);
-    if (!okType) return pkfFormError(form, `“${file.name}” is not a PNG or JPG file.`);
-    if (file.size > 1024 * 1024) return pkfFormError(form, `“${file.name}” is over the 1 MB limit.`);
+  if (description.length < 20 || description.length > 2000) return pkfFormError(form, "Describe the infringement in 20–2000 characters.");
+  if (evidenceUrls.length > 5) return pkfFormError(form, "At most 5 evidence links are allowed.");
+  for (const u of evidenceUrls) {
+    if (!/^https?:\/\//i.test(u)) return pkfFormError(form, `Evidence links must start with http:// or https:// — check “${u}”.`);
   }
-  const draft = {
-    ref: pkfRef("NK-IPR"),
-    type,
-    holder,
-    email,
-    listing: listing.slice(0, 500),
-    description: description.slice(0, 2000),
-    files: files.map((f) => ({ name: f.name, size: f.size })),
-    created_at: new Date().toISOString(),
-  };
-  const mine = read("ipr-reports", []);
-  mine.push(draft);
-  write("ipr-reports", mine);
+  const c = await loadCommerce();
+  if (!(await ensureLoggedIn())) return;
+  let report;
+  try {
+    report = await c.store.submitIpr({
+      right_type: rightType,
+      holder_name: holderName,
+      contact_email: contactEmail,
+      listing: listing.slice(0, 500),
+      description: description.slice(0, 2000),
+      evidence_urls: evidenceUrls,
+    });
+  } catch (e) {
+    return pkfFormError(form, apiErrorMessage(e));
+  }
   const wrap = document.getElementById("pkf-ipr-form-wrap");
   if (wrap)
-    wrap.innerHTML = `<div class="pkf-confirm"><h3>Notice saved — reference ${esc(draft.ref)}</h3><p>Your IPR notice (${esc(type)} — ${esc(holder)}) is saved <strong>on this device only</strong>. It has not been sent to a review team: Nook has no IPR review endpoint yet. Keep the reference number <strong>${esc(draft.ref)}</strong> — you will need it to check the status once the endpoint ships.</p>${draft.files.length ? `<p class="muted"><small>Evidence recorded by name: ${draft.files.map((f) => esc(f.name)).join(", ")} — files themselves are not uploaded yet.</small></p>` : ""}<p><a class="quiet" href="/commerce.html?view=ipr">File another notice</a></p></div>`;
+    wrap.innerHTML = `<div class="pkf-confirm"><h3>Notice submitted — reference ${esc(report.ref)}</h3><p>Your IPR notice (${esc(rightType)} — ${esc(holderName)}) is filed with Nook, status <strong>${esc(report.status)}</strong>. Keep the reference number <strong>${esc(report.ref)}</strong> — use the status lookup below to check it later.</p><p><a class="quiet" href="/commerce.html?view=ipr">File another notice</a></p></div>`;
   const mineSlot = document.getElementById("pkf-ipr-mine");
-  if (mineSlot) mineSlot.innerHTML = pkfIprMineHTML();
+  if (mineSlot) {
+    try {
+      const pg = await c.store.listIpr({ page: 1, per_page: 20 });
+      mineSlot.innerHTML = pkfIprMineHTML(Array.isArray(pg) ? pg : (pg?.items ?? []), read("ipr-reports", []));
+    } catch { /* the confirm above already shows the new report */ }
+  }
+}
+async function pkfLookupIpr(form) {
+  const data = new FormData(form);
+  const ref = String(data.get("ref") ?? "").trim();
+  const slot = document.getElementById("pkf-ipr-lookup-result");
+  if (!ref) return pkfFormError(form, "Enter a reference number.");
+  const c = await loadCommerce();
+  if (!(await ensureLoggedIn())) return;
+  try {
+    const report = await c.store.getIpr(ref);
+    if (slot)
+      slot.innerHTML = `<p><strong>${esc(report.ref)}</strong> — ${esc(report.right_type)} · ${esc(report.holder_name)} · filed ${esc(String(report.created_at ?? "").slice(0, 10))} · status: <strong>${esc(report.status)}</strong></p>`;
+  } catch (e) {
+    if (slot) slot.innerHTML = `<p class="muted">${esc(apiErrorStatus(e) === 404 ? "No report with that reference number (or it belongs to another account)." : apiErrorMessage(e))}</p>`;
+  }
 }
 
 /* ---------- Transparency Center: /commerce.html?view=transparency ----------
@@ -4185,8 +4408,8 @@ function pkfSubmitIpr(form) {
 async function transparencyPage() {
   const counts = await pkfCounts();
   const reportRows = counts.live
-    ? `<tr><td>Live listings</td><td>${esc(String(counts.listings))}</td></tr><tr><td>Active stores</td><td>${esc(String(counts.stores))}</td></tr><tr><td>Browseable departments</td><td>${esc(String(counts.departments))}</td></tr>`
-    : `<tr><td>Live listings</td><td>Not available right now — the Nook server could not be reached.</td></tr><tr><td>Active stores</td><td>Not available right now.</td></tr><tr><td>Browseable departments</td><td>${esc(String(counts.departments))}</td></tr>`;
+    ? `<tr><td>Live listings</td><td>${esc(String(counts.listings))}</td></tr><tr><td>Active stores</td><td>${esc(String(counts.stores))}</td></tr><tr><td>Orders placed</td><td>${esc(String(counts.orders))}</td></tr><tr><td>Reviews</td><td>${esc(String(counts.reviews))}</td></tr><tr><td>Browseable departments</td><td>${esc(String(counts.departments))}</td></tr>`
+    : `<tr><td>Live listings</td><td>Not available right now — the Nook server could not be reached.</td></tr><tr><td>Active stores</td><td>Not available right now.</td></tr><tr><td>Orders placed</td><td>Not available right now.</td></tr><tr><td>Reviews</td><td>Not available right now.</td></tr><tr><td>Browseable departments</td><td>${esc(String(counts.departments))}</td></tr>`;
   return (
     pkfCrumb("Transparency Center") +
     `<div class="policy-banner" role="img" aria-label="Transparency illustration"><span>🔍 Nook Transparency Center</span></div>` +
@@ -4196,8 +4419,8 @@ async function transparencyPage() {
     ) +
     `<nav class="pkf-nav" aria-label="Transparency Center sections"><a href="#pkf-policies">Policies</a><a href="#pkf-reports">Reports</a><a href="#pkf-enforcement">Enforcement Actions</a><a href="#pkf-tools">Tools</a><a href="#pkf-ads">Ad Repository</a><a href="#pkf-dsa">DSA-related Information</a></nav>` +
     `<div class="policy-body">` +
-    `<section class="surface pad" id="pkf-policies"><h2>Policies</h2><p>The rules that govern buying and selling on Nook:</p><ul class="pkf-list"><li><a class="quiet" href="/terms.html">Terms of Use</a> — accounts, buying, selling, the 5% fee on completed orders, and what may not be sold.</li><li><a class="quiet" href="/privacy.html">Privacy Policy</a> — what Nook stores, what it never collects, and how to delete your data.</li><li><a class="quiet" href="/accessibility.html">Accessibility statement</a> — keyboard shortcuts, skip links, reduced motion, and how to report an access problem.</li><li><a class="quiet" href="/commerce.html?view=returns-policy">Return &amp; refund policy</a> — Buyer Protection covers 7 days after delivery; refunds typically take 3–20 working days.</li><li><a class="quiet" href="/commerce.html?view=ipr">Intellectual Property Rules</a> — report IPR infringement; counterfeit and infringing listings are removed.</li></ul></section>` +
-    `<section class="surface pad" id="pkf-reports"><h2>Reports</h2><p class="muted">Nook's first transparency report — generated just now from live marketplace data. Nook publishes no DSA audit reports: the DSA is EU law and Nook is a Bangladesh marketplace, so those reports do not exist for Nook and are not linked here.</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Measure</th><th scope="col">Count</th></tr></thead><tbody>${reportRows}</tbody></table><p class="muted"><small>Counts are live at the time you opened this page. Order and dispute totals are not shown yet — there is no public reporting endpoint for them; they arrive with the reporting API (Phase 3), not as estimates.</small></p></section>` +
+    `<section class="surface pad" id="pkf-policies"><h2>Policies</h2><p>The rules that govern buying and selling on Nook:</p><ul class="pkf-list"><li><a class="quiet" href="/terms.html">Terms of Use</a> — accounts, buying, selling, the 5% fee on completed orders, and what may not be sold.</li><li><a class="quiet" href="/privacy.html">Privacy Policy</a> — what Nook stores, what it never collects, and how to delete your data.</li><li><a class="quiet" href="/accessibility.html">Accessibility statement</a> — keyboard shortcuts, skip links, reduced motion, and how to report an access problem.</li><li><a class="quiet" href="/commerce.html?view=returns-policy">Return &amp; refund policy</a> — Buyer Protection covers 15 days after delivery for general issues and 90 days for non-receipt; refunds typically take 3–20 working days.</li><li><a class="quiet" href="/commerce.html?view=ipr">Intellectual Property Rules</a> — report IPR infringement; counterfeit and infringing listings are removed.</li></ul></section>` +
+    `<section class="surface pad" id="pkf-reports"><h2>Reports</h2><p class="muted">Nook's first transparency report — generated just now from live marketplace data. Nook publishes no DSA audit reports: the DSA is EU law and Nook is a Bangladesh marketplace, so those reports do not exist for Nook and are not linked here.</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Measure</th><th scope="col">Count</th></tr></thead><tbody>${reportRows}</tbody></table><p class="muted"><small>Counts are live at the time you opened this page, from GET /public/stats. Dispute totals are not shown — there is no public reporting endpoint for them; they arrive with the reporting API, not as estimates.</small></p></section>` +
     `<section class="surface pad" id="pkf-enforcement"><h2>Enforcement Actions</h2><div class="pkf-empty"><strong>No enforcement actions to report yet.</strong><p class="muted">Nook has not taken a published enforcement action — no listing takedown, store suspension or account action — in the period this report covers. When one happens, it will be listed here with the date, the rule broken, and the action taken.</p></div></section>` +
     `<section class="surface pad" id="pkf-tools"><h2>Tools</h2><ul class="pkf-list"><li><strong>Open Research &amp; Transparency</strong> — Nook does not publish a research dataset yet. Catalogue counts above are the public figures available today.</li><li><strong>Advertising transparency repository</strong> — see the <a class="quiet" href="#pkf-ads">Ad Repository</a> below.</li><li><strong>Appeal / report channel</strong> — <a class="quiet" href="/commerce.html?view=ipr">Report IPR infringement</a> · <a class="quiet" href="/commerce.html?view=disputes-reports">Disputes &amp; Reports</a> (open a dispute from an order) · <a class="quiet" href="/commerce.html?view=help">Help Center</a>.</li></ul></section>` +
     `<section class="surface pad" id="pkf-ads"><h2>Ad Repository</h2><div class="pkf-empty"><strong>No active advertising campaigns to list.</strong><p class="muted">Nook cannot list live campaigns yet: seller campaigns are currently saved in each seller's own browser, not on the Nook server, so there is no marketplace-wide campaign list to show. A server-side campaign list — and with it, a real ad repository — is Phase 3 work. Sponsored listings, when they exist, carry an “Ad” label on the listing itself.</p></div></section>` +
@@ -4210,10 +4433,12 @@ async function transparencyPage() {
    (hero "Promote, earn and grow", 4 steps, 8 channels, 4 FAQs,
    support section) — with Nook's REAL numbers only. AliExpress's
    figures (120M+ products, up to 9%, 200+ countries) are NOT copied.
-   No product-affiliate commission rate exists in the backend, so the
-   programme is presented as an invite-only pilot with a register-
-   interest form (local draft, labelled honestly) and "commission rates
-   are set per campaign" wording. No contact email is invented. */
+   Slice B4: the programme is an invite-only pilot with a real signup
+   — POST /affiliate/signup {name, email, channel (one of the 8
+   below), note?} → 201 {status: "pending", code: "NK-AF-…",
+   commission_rate: null}; approval is MANUAL. GET /affiliate/me
+   shows your record. No commission rate is invented: commission_rate
+   is null until a campaign sets one. No contact email is invented. */
 const PKF_AFFILIATE_CHANNELS = [
   "Influencer",
   "Chat groups",
@@ -4227,9 +4452,18 @@ const PKF_AFFILIATE_CHANNELS = [
 async function affiliatePage() {
   pkfDeferBind("affiliate");
   const counts = await pkfCounts();
+  let mine = null;
+  try {
+    const c = await loadCommerce();
+    if (c.isLoggedIn?.() && typeof c.store?.getAffiliateMe === "function")
+      mine = await c.store.getAffiliateMe();
+  } catch { mine = null; }
   const heroStats = counts.live
     ? `<p class="pkf-hero-stats"><strong>${esc(String(counts.listings))} listings</strong> · <strong>${esc(String(counts.stores))} stores</strong> · <strong>${esc(String(counts.departments))} departments</strong> — live from the Nook catalogue right now.</p>`
     : `<p class="pkf-hero-stats">A growing catalogue from Bangladeshi stores — live counts are unavailable right now because the Nook server could not be reached.</p>`;
+  const signupSection = mine
+    ? `<section class="surface pad"><h2>Your affiliate signup</h2><p>Status: <strong>${esc(mine.status)}</strong> · Your code: <strong>${esc(mine.code)}</strong> · Channel: ${esc(mine.channel)}</p><p class="muted">Approval is manual — Nook will invite pilot publishers when the programme opens. Commission rate: ${mine.commission_rate == null ? "not set yet — rates are set per campaign" : esc(String(mine.commission_rate))}.</p></section>`
+    : `<section class="surface pad"><h2>Register your interest</h2><div id="pkf-affiliate-form-wrap"><form class="suite-form" data-pkf-form="affiliate" novalidate><label>Your name<input name="name" required maxlength="200" placeholder="Your name"></label><label>Contact email<input name="email" type="email" required maxlength="200" placeholder="you@example.com"></label><label>Primary channel<select name="channel" required>${PKF_AFFILIATE_CHANNELS.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></label><label>Anything we should know? (optional)<textarea name="note" rows="3" maxlength="500" placeholder="Your audience, page or site — optional"></textarea></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">Register interest</button><p class="muted"><small>Sent to Nook under your account — you need to be signed in. Approval is manual; there is no fixed commission rate yet, and no rate is promised on this page.</small></p></form></div></section>`;
   return (
     pkfCrumb("Affiliate programme") +
     `<div class="policy-banner" role="img" aria-label="Affiliate programme illustration"><span>📣 Promote, earn and grow</span></div>` +
@@ -4241,13 +4475,13 @@ async function affiliatePage() {
     `<div class="policy-body">` +
     `<section class="surface pad"><h2>Invite-only pilot</h2><p>Nook's product-affiliate programme is an <strong>invite-only pilot</strong>: tracking links and commission are not issued yet. Register your interest below and Nook will invite pilot publishers when the programme opens. <strong>Commission rates are set per campaign</strong> — there is no fixed rate to quote yet, and no rate is promised on this page.</p><p class="muted">This is the product-affiliate programme (promoting products for commission). Nook's separate seller-referral programme — for referring sellers — lives in Seller Center → Affiliate &amp; partners and is a different programme.</p></section>` +
     `<section class="surface pad"><h2>Promote and earn in 4 simple steps</h2><ol class="pkf-steps"><li><strong>1. Choose products and get tracking links</strong><span>Pick products from the live Nook catalogue. Tracking links are issued when the pilot opens.</span></li><li><strong>2. Promote in your channels</strong><span>Share your links where your audience already is — any of the 8 channels below.</span></li><li><strong>3. Bring more traffic and orders</strong><span>Orders that come through your links count toward your commission.</span></li><li><strong>4. Get commission</strong><span>Commission is paid per campaign, at the rate set for that campaign. Earnings reports arrive with the pilot launch.</span></li></ol></section>` +
-    `<section class="surface pad"><h2>Channels</h2><ul class="pkf-channels">${PKF_AFFILIATE_CHANNELS.map((c) => `<li>${esc(c)}</li>`).join("")}</ul><p class="muted"><small>The 8 channels above are the ones affiliate programmes like this support. An affiliate API and real-time order pushes are not available yet — they arrive with the pilot launch (Phase 3).</small></p></section>` +
-    `<section class="surface pad"><h2>Register your interest</h2><div id="pkf-affiliate-form-wrap"><form class="suite-form" data-pkf-form="affiliate" novalidate><label>Your name<input name="name" required maxlength="200" placeholder="Your name"></label><label>Contact email<input name="email" type="email" required maxlength="200" placeholder="you@example.com"></label><label>Primary channel<select name="channel" required>${PKF_AFFILIATE_CHANNELS.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></label><label>Anything we should know? (optional)<textarea name="note" rows="3" maxlength="500" placeholder="Your audience, page or site — optional"></textarea></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">Register interest</button><p class="muted"><small>Saved on this device only. Nothing is sent to Nook yet — the programme has no signup endpoint, so Nook cannot see your interest until that ships. Keep your reference number.</small></p></form></div></section>` +
-    `<section class="surface pad faq"><h2>Frequently asked questions</h2><details><summary>How does the Affiliate Program work?</summary><p>You choose products from the Nook catalogue, share tracking links in your channels, and earn commission on the orders that come through them. Tracking links are issued when the invite-only pilot opens.</p></details><details><summary>Who can join?</summary><p>The pilot is invite-only. Anyone who can promote products to an audience in Bangladesh can register interest; Nook invites pilot publishers from the registered list when the programme opens.</p></details><details><summary>What kind of support does Nook provide?</summary><p>Product picks from the live catalogue and help through the <a class="quiet" href="/commerce.html?view=help">Help Center</a>. Personalised recommendations, exclusive codes and an affiliate API are not available yet — they arrive with the pilot launch.</p></details><details><summary>How do I join?</summary><p>Fill in the register-interest form above. Your interest is saved on this device until the signup endpoint ships; Nook will open invites from the registered list when the programme launches.</p></details></section>` +
+    `<section class="surface pad"><h2>Channels</h2><ul class="pkf-channels">${PKF_AFFILIATE_CHANNELS.map((c) => `<li>${esc(c)}</li>`).join("")}</ul><p class="muted"><small>The 8 channels above are the ones affiliate programmes like this support. An affiliate API and real-time order pushes are not available yet — they arrive with the pilot launch.</small></p></section>` +
+    signupSection +
+    `<section class="surface pad faq"><h2>Frequently asked questions</h2><details><summary>How does the Affiliate Program work?</summary><p>You choose products from the Nook catalogue, share tracking links in your channels, and earn commission on the orders that come through them. Tracking links are issued when the invite-only pilot opens.</p></details><details><summary>Who can join?</summary><p>The pilot is invite-only. Anyone who can promote products to an audience in Bangladesh can register interest; Nook invites pilot publishers from the registered list when the programme opens.</p></details><details><summary>What kind of support does Nook provide?</summary><p>Product picks from the live catalogue and help through the <a class="quiet" href="/commerce.html?view=help">Help Center</a>. Personalised recommendations, exclusive codes and an affiliate API are not available yet — they arrive with the pilot launch.</p></details><details><summary>How do I join?</summary><p>Fill in the register-interest form above — it is sent to Nook under your account. Nook will open invites from the registered list when the programme launches.</p></details></section>` +
     `<section class="surface pad"><h2>Support</h2><p>Questions about the programme? Ask through the <a class="quiet" href="/commerce.html?view=help">Help Center</a>. Nook has no separate affiliate contact email — please do not write to any affiliate address you find for another marketplace; it will not reach Nook.</p></section></div>`
   );
 }
-function pkfSubmitAffiliate(form) {
+async function pkfSubmitAffiliate(form) {
   const data = new FormData(form);
   const name = String(data.get("name") ?? "").trim();
   const email = String(data.get("email") ?? "").trim();
@@ -4256,18 +4490,24 @@ function pkfSubmitAffiliate(form) {
   if (!name) return pkfFormError(form, "Enter your name.");
   if (!pkfValidEmail(email)) return pkfFormError(form, "Enter a valid contact email.");
   if (!PKF_AFFILIATE_CHANNELS.includes(channel)) return pkfFormError(form, "Choose your primary channel.");
-  const entry = {
-    ref: pkfRef("NK-AFF"),
-    name,
-    email,
-    channel,
-    note: note.slice(0, 500),
-    created_at: new Date().toISOString(),
-  };
-  const list = read("affiliate-interest", []);
-  list.push(entry);
-  write("affiliate-interest", list);
+  const c = await loadCommerce();
+  if (!(await ensureLoggedIn())) return;
+  let res;
+  try {
+    res = await c.store.affiliateSignup({
+      name,
+      email,
+      channel,
+      note: note ? note.slice(0, 500) : undefined,
+    });
+  } catch (e) {
+    return pkfFormError(form, apiErrorMessage(e));
+  }
+  /* The signup response is flat (serde flatten): the record fields
+     (code/status/commission_rate) sit at the top level next to
+     already_signed_up and approval_note — there is no nested record. */
+  const record = res ?? {};
   const wrap = document.getElementById("pkf-affiliate-form-wrap");
   if (wrap)
-    wrap.innerHTML = `<div class="pkf-confirm"><h3>Interest registered — reference ${esc(entry.ref)}</h3><p>Thanks, ${esc(name)}. Your interest (${esc(channel)}) is saved <strong>on this device only</strong> — it has not been sent to Nook, because the programme has no signup endpoint yet. Keep the reference number <strong>${esc(entry.ref)}</strong>. When the pilot opens, Nook will invite publishers from the registered list.</p><p><a class="quiet" href="/commerce.html?view=affiliate">Register another interest</a></p></div>`;
+    wrap.innerHTML = `<div class="pkf-confirm"><h3>${res?.already_signed_up ? "Already signed up" : "Interest registered"} — code ${esc(record.code ?? "")}</h3><p>Thanks, ${esc(name)}. Your signup (${esc(channel)}) is <strong>${esc(record.status ?? "pending")}</strong> — approval is manual. Your code is <strong>${esc(record.code ?? "")}</strong>; keep it. Commission rate: ${record.commission_rate == null ? "not set yet — rates are set per campaign" : esc(String(record.commission_rate))}. ${res?.approval_note ? esc(res.approval_note) : ""}</p><p><a class="quiet" href="/commerce.html?view=affiliate">Back to the programme</a></p></div>`;
 }
