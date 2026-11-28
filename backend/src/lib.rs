@@ -7,6 +7,7 @@ pub mod db;
 pub mod error;
 pub mod models;
 pub mod pricing;
+pub mod ratelimit;
 pub mod routes;
 pub mod seed;
 pub mod state;

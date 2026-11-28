@@ -6,6 +6,9 @@
 //! Routes so far: `GET /health` only. Later workers add their routers
 //! under `/api/v1/...` and register them in [`build_router`].
 
+use axum::http::header;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use nook_backend::config::Config;
@@ -13,6 +16,28 @@ use nook_backend::db;
 use nook_backend::state::AppState;
 use serde_json::json;
 use std::net::SocketAddr;
+
+/// Security headers on every API response (2026-11-29 audit). The API
+/// serves JSON + uploaded images only — no HTML pages, no cookies — so
+/// these break nothing: no MIME sniffing, no framing, no referrer leak.
+/// `Content-Security-Policy: default-src 'none'; sandbox` is safe here
+/// because JSON is not rendered as a document; uploaded images carry
+/// their own stricter headers in `uploads::serve_upload`.
+async fn security_headers(req: axum::http::Request<axum::body::Body>, next: Next) -> Response {
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    h.insert(header::X_FRAME_OPTIONS, "DENY".parse().unwrap());
+    h.insert(
+        header::REFERRER_POLICY,
+        "strict-origin-when-cross-origin".parse().unwrap(),
+    );
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        "default-src 'none'; sandbox".parse().unwrap(),
+    );
+    res
+}
 
 async fn health() -> Json<serde_json::Value> {
     Json(json!({ "status": "ok" }))
@@ -39,6 +64,7 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::notifications::router())
         .merge(nook_backend::routes::slice_b4::router())
         .layer(cors)
+        .layer(middleware::from_fn(security_headers))
         .with_state(state)
 }
 

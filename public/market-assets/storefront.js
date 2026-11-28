@@ -1018,7 +1018,9 @@ function announcementHTML() {
 function storeLogoHTML(store) {
   const extras = storeExtras();
   if (extras.logo && String(extras.logo).startsWith("data:image/"))
-    return `<img src="${extras.logo}" alt="" style="width:44px;height:44px;flex:none;border-radius:50%;object-fit:cover;background:#fff;">`;
+    // 2026-11-29 audit: the logo is seller-controlled — escape it so a
+    // `"` cannot break out of the src attribute (stored XSS).
+    return `<img src="${esc(extras.logo)}" alt="" style="width:44px;height:44px;flex:none;border-radius:50%;object-fit:cover;background:#fff;">`;
   const bg = extras.logoColor ?? "#ffffff";
   const fg = extras.logoColor ? "#ffffff" : "#191919";
   return `<span aria-hidden="true" style="width:44px;height:44px;flex:none;border-radius:50%;background:${esc(bg)};color:${fg};display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;">${esc(store.initial ?? "?")}</span>`;

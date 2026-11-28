@@ -49,6 +49,15 @@ impl Config {
                     std::process::exit(1);
                 }
             };
+        // Loud, unmissable warning when the dev escape is active: the
+        // server is signing tokens with a publicly-known secret and
+        // must never be exposed beyond localhost (2026-11-29 audit).
+        if dev_mode() {
+            eprintln!(
+                "WARNING: NOOK_DEV=1 is set — JWTs are signed with a weak/known dev secret. \
+                 NEVER expose this process to a network or set NOOK_DEV=1 outside local dev."
+            );
+        }
         let port = env::var("PORT")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -105,12 +114,16 @@ pub fn cors_origins_from_env() -> Vec<String> {
 }
 
 /// Split a comma-separated origin list; empty input → default origin only.
+/// Wildcard entries (`*`, `*.example.com`) are DROPPED (2026-11-29 audit):
+/// `AllowOrigin::list(["*"])` would let any website call the API from a
+/// victim's browser; origins must be named explicitly.
 pub fn parse_cors_origins(raw: Option<&str>) -> Vec<String> {
     let origins: Vec<String> = raw
         .unwrap_or_default()
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
+        .filter(|s| !s.contains('*'))
         .map(str::to_string)
         .collect();
     if origins.is_empty() {
@@ -212,6 +225,22 @@ mod tests {
         assert_eq!(
             parse_cors_origins(Some("https://a.example.com,, ")),
             vec!["https://a.example.com".to_string()]
+        );
+        // Wildcards are dropped, never become an origin (2026-11-29 audit).
+        assert_eq!(
+            parse_cors_origins(Some("*")),
+            vec!["http://localhost:3000".to_string()]
+        );
+        assert_eq!(
+            parse_cors_origins(Some("https://a.example.com, *, https://b.example.com")),
+            vec![
+                "https://a.example.com".to_string(),
+                "https://b.example.com".to_string()
+            ]
+        );
+        assert_eq!(
+            parse_cors_origins(Some("https://*.example.com")),
+            vec!["http://localhost:3000".to_string()]
         );
     }
 }

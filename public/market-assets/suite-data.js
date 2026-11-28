@@ -111,7 +111,9 @@ export const image = (item) => {
 export function productImage(item, alt = "", options = "") {
   const src = image(item);
   return src
-    ? `<img src="${src}" alt="${esc(alt)}" ${options}>`
+    // 2026-11-29 audit: the URL is seller-controlled data — escape it
+    // so a `"` in it cannot break out of the src attribute (stored XSS).
+    ? `<img src="${esc(src)}" alt="${esc(alt)}" ${options}>`
     : `<span class="product-no-image" role="img" aria-label="Image unavailable">Image unavailable</span>`;
 }
 

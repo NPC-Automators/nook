@@ -38,6 +38,7 @@ use crate::pricing::{
     apply_coupons, clamp_qty, coins_discount, coupon_discount_for, grand_total, shipping_fee_for,
     subtotal, validate_stacking, Coupon, PricedLine,
 };
+use crate::ratelimit::{check_rate, limits::CHECKOUT_PER_MIN};
 use crate::state::AppState;
 
 use super::cart::{
@@ -516,6 +517,8 @@ async fn checkout(
     headers: HeaderMap,
     Json(body): Json<CheckoutBody>,
 ) -> Result<Json<ApiResponse<CheckoutResponse>>> {
+    // Abuse cap (2026-11-29 audit): checkout had no rate limit.
+    check_rate("checkout", &auth.user_id, CHECKOUT_PER_MIN)?;
     let codes = clean_coupon_codes(body.coupon_codes)?;
     let shipping_method = clean_shipping_method(body.shipping_method)?;
     let use_coins = body.use_coins.unwrap_or(false);

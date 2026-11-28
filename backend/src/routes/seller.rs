@@ -49,7 +49,10 @@ use crate::error::{ApiError, Result};
 use crate::models::seller::*;
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::state::AppState;
-use crate::uploads::{image_extension, upload_path, upload_url, MAX_IMAGE_BYTES, UPLOAD_DIR};
+use crate::uploads::{
+    image_extension, image_extension_from_bytes, upload_path, upload_url, MAX_IMAGE_BYTES,
+    UPLOAD_DIR,
+};
 
 use super::cart::coins_balance;
 use super::coins::grant_delivery_coins;
@@ -1089,6 +1092,15 @@ async fn upload_product_image(
         }
         if bytes.is_empty() {
             return Err(ApiError::BadRequest("uploaded image is empty".into()));
+        }
+        // Magic-byte check (2026-11-29 audit): the multipart
+        // Content-Type is attacker-controlled, so the bytes themselves
+        // must be a real image of the declared type — an HTML/script
+        // file labelled image/png is rejected here, not stored.
+        if image_extension_from_bytes(&bytes) != Some(ext) {
+            return Err(ApiError::BadRequest(
+                "uploaded file is not a valid image of the declared type".into(),
+            ));
         }
         found = Some((ext.to_string(), content_type, bytes));
         break;

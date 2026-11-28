@@ -410,6 +410,29 @@ pub struct CreateProductRequest {
     pub status: Option<String>,
 }
 
+/// A product image URL is safe to store and render: an `http(s)` URL,
+/// a site-relative `/uploads/...` (or `/market-assets/...`) path, or a
+/// `data:image/...` URL. Anything else — `javascript:`, `data:text/html`,
+/// quotes/control characters that could break out of an HTML attribute —
+/// is rejected (2026-11-29 audit, stored-XSS hardening).
+pub fn valid_product_image_url(url: &str) -> bool {
+    if url.is_empty() || url.chars().count() > 2048 {
+        return false;
+    }
+    if url
+        .chars()
+        .any(|c| c.is_control() || c == '"' || c == '\'' || c == '<' || c == '>' || c == ' ')
+    {
+        return false;
+    }
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("/uploads/")
+        || lower.starts_with("/market-assets/")
+        || lower.starts_with("data:image/")
+}
+
 pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
     if req.name.trim().is_empty() || req.name.len() > 120 {
         return Err(ApiError::BadRequest(
@@ -471,6 +494,63 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
             return Err(ApiError::BadRequest(
                 "status must be 'active' or 'draft'".into(),
             ));
+        }
+    }
+    // 2026-11-29 audit: description/brand/images/attributes were
+    // unbounded and image URLs were any string — a seller could store
+    // megabytes of text, or a `javascript:` / quote-breaking URL that
+    // the frontend renders into an <img src="..."> attribute (stored
+    // XSS via attribute breakout). Cap sizes and allow only safe URLs.
+    if let Some(d) = &req.description {
+        if d.chars().count() > 10_000 {
+            return Err(ApiError::BadRequest(
+                "description must be at most 10000 characters".into(),
+            ));
+        }
+    }
+    if let Some(b) = &req.brand {
+        if b.chars().count() > 80 {
+            return Err(ApiError::BadRequest(
+                "brand must be at most 80 characters".into(),
+            ));
+        }
+    }
+    if let Some(images) = &req.images {
+        if images.len() > 10 {
+            return Err(ApiError::BadRequest("at most 10 images".into()));
+        }
+        for url in images {
+            if !valid_product_image_url(url) {
+                return Err(ApiError::BadRequest(
+                    "image URL must be an http(s) URL or a site-relative /uploads/ path (max 2048 chars)".into(),
+                ));
+            }
+        }
+    }
+    if let Some(attrs) = &req.attributes {
+        let len = match attrs {
+            serde_json::Value::Object(map) => Some(map.len()),
+            serde_json::Value::Array(rows) => Some(rows.len()),
+            _ => None,
+        };
+        if len.is_some_and(|n| n > 50) {
+            return Err(ApiError::BadRequest("at most 50 attributes".into()));
+        }
+        if let serde_json::Value::Object(map) = attrs {
+            for (k, v) in map {
+                if k.chars().count() > 64 {
+                    return Err(ApiError::BadRequest(
+                        "attribute name must be at most 64 characters".into(),
+                    ));
+                }
+                if let Some(s) = v.as_str() {
+                    if s.chars().count() > 500 {
+                        return Err(ApiError::BadRequest(
+                            "attribute value must be at most 500 characters".into(),
+                        ));
+                    }
+                }
+            }
         }
     }
     if let Some(variants) = &req.variants {
@@ -1106,6 +1186,54 @@ mod tests {
             ..base.clone()
         };
         assert!(validate_product(&bad).is_err());
+        // 2026-11-29 audit: unbounded description / brand / images.
+        let bad = CreateProductRequest {
+            description: Some("x".repeat(10_001)),
+            ..base.clone()
+        };
+        assert!(validate_product(&bad).is_err());
+        let bad = CreateProductRequest {
+            brand: Some("b".repeat(81)),
+            ..base.clone()
+        };
+        assert!(validate_product(&bad).is_err());
+        let bad = CreateProductRequest {
+            images: Some(vec!["javascript:alert(1)".into()]),
+            ..base.clone()
+        };
+        assert!(validate_product(&bad).is_err());
+        let bad = CreateProductRequest {
+            images: Some(vec!["https://example.com/a\".jpg".into()]),
+            ..base.clone()
+        };
+        assert!(validate_product(&bad).is_err());
+        let ok = CreateProductRequest {
+            images: Some(vec![
+                "https://example.com/a.jpg".into(),
+                "/uploads/abc.png".into(),
+            ]),
+            ..base.clone()
+        };
+        assert!(validate_product(&ok).is_ok());
+    }
+
+    #[test]
+    fn product_image_url_rules() {
+        assert!(valid_product_image_url("https://cdn.example.com/x.jpg"));
+        assert!(valid_product_image_url("http://cdn.example.com/x.jpg"));
+        assert!(valid_product_image_url(
+            "/uploads/550e8400-e29b-41d4-a716-446655440000.png"
+        ));
+        assert!(valid_product_image_url("/market-assets/products/x.jpg"));
+        assert!(valid_product_image_url(
+            "data:image/png;base64,iVBORw0KGgo="
+        ));
+        assert!(!valid_product_image_url("javascript:alert(1)"));
+        assert!(!valid_product_image_url("data:text/html,<script>"));
+        assert!(!valid_product_image_url("x\" onerror=\"alert(1)"));
+        assert!(!valid_product_image_url("/etc/passwd"));
+        assert!(!valid_product_image_url(""));
+        assert!(!valid_product_image_url("https://example.com/a b.jpg"));
     }
 
     #[test]

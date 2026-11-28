@@ -51,8 +51,17 @@ function cacheControl(type) {
 }
 const baseHeaders = {
   "X-Content-Type-Options": "nosniff",
+  // 2026-11-29 audit: no framing — the shop must not be iframed by
+  // another site (clickjacking). SAMEORIGIN: no same-origin framing is
+  // used today, DENY would be equally safe; SAMEORIGIN is the
+  // conservative choice if an embed is ever added deliberately.
+  "X-Frame-Options": "SAMEORIGIN",
   "Referrer-Policy": "strict-origin-when-cross-origin",
 };
+// NOTE (2026-11-29 audit): no Content-Security-Policy here — the pages
+// run inline scripts/styles, so a strict CSP would break the app and a
+// loose one would add nothing. If the frontend is ever bundled with
+// nonces/hashes, add a real CSP then.
 const port = Number(process.env.PORT ?? 3000);
 
 async function sendNotFound(response, method) {

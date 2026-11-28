@@ -34,6 +34,27 @@ pub fn image_extension(content_type: &str) -> Option<&'static str> {
     }
 }
 
+/// Detect an image format from its MAGIC BYTES (2026-11-29 security
+/// audit). The multipart `Content-Type` is attacker-controlled, so it
+/// must never be the only check: a script/HTML file labelled
+/// `image/png` would otherwise be stored and served back.
+/// Returns the extension matching the actual bytes, or `None`.
+pub fn image_extension_from_bytes(bytes: &[u8]) -> Option<&'static str> {
+    // JPEG: FF D8 FF
+    if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
+        return Some("jpg");
+    }
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if bytes.len() >= 8 && bytes[..8] == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] {
+        return Some("png");
+    }
+    // WebP: RIFF xxxx WEBP
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("webp");
+    }
+    None
+}
+
 /// MIME type for a stored extension (inverse of [`image_extension`]).
 pub fn mime_for_extension(ext: &str) -> &'static str {
     match ext {
@@ -79,7 +100,15 @@ pub async fn serve_upload(Path(file): Path<String>) -> impl IntoResponse {
     match tokio::fs::read(upload_path(&file)).await {
         Ok(bytes) => (
             StatusCode::OK,
-            [(header::CONTENT_TYPE, mime_for_extension(ext))],
+            [
+                (header::CONTENT_TYPE, mime_for_extension(ext)),
+                // A stored file must never execute as a page/script even
+                // if its bytes were smuggled past validation: no sniffing,
+                // sandboxed if ever navigated to directly, inline only.
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                (header::CONTENT_SECURITY_POLICY, "sandbox"),
+                (header::CONTENT_DISPOSITION, "inline"),
+            ],
             Bytes::from(bytes),
         )
             .into_response(),
@@ -101,6 +130,34 @@ mod tests {
         assert_eq!(image_extension("text/plain"), None);
         assert_eq!(image_extension("IMAGE/PNG"), Some("png"));
         assert_eq!(image_extension(""), None);
+    }
+
+    #[test]
+    fn magic_bytes_detection() {
+        // Real signatures.
+        assert_eq!(
+            image_extension_from_bytes(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0]),
+            Some("jpg")
+        );
+        assert_eq!(
+            image_extension_from_bytes(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+            Some("png")
+        );
+        assert_eq!(
+            image_extension_from_bytes(b"RIFF\x24\x00\x00\x00WEBP"),
+            Some("webp")
+        );
+        // Attacker payloads labelled as images must NOT match.
+        assert_eq!(
+            image_extension_from_bytes(b"<script>alert(1)</script>"),
+            None
+        );
+        assert_eq!(image_extension_from_bytes(b"<!DOCTYPE html><html>"), None);
+        assert_eq!(image_extension_from_bytes(b"#!/bin/sh\necho hi"), None);
+        assert_eq!(image_extension_from_bytes(b"GIF89a"), None);
+        assert_eq!(image_extension_from_bytes(&[]), None);
+        // Truncated PNG signature is not a PNG.
+        assert_eq!(image_extension_from_bytes(&[0x89, 0x50, 0x4E]), None);
     }
 
     #[test]

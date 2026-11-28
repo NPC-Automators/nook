@@ -750,8 +750,10 @@ async function loadDiagnosis(ids) {
 }
 function productThumb(p) {
   const dataUrl = (p.photos ?? []).find((x) => String(x).startsWith("data:"));
-  if (dataUrl) return `<img src="${dataUrl}" alt="">`;
-  return image(p) ? `<img src="${image(p)}" alt="">` : "";
+  // 2026-11-29 audit: image URLs are seller-controlled — escape them
+  // so a `"` cannot break out of the src attribute (stored XSS).
+  if (dataUrl) return `<img src="${esc(dataUrl)}" alt="">`;
+  return image(p) ? `<img src="${esc(image(p))}" alt="">` : "";
 }
 function productsPage(params) {
   const q = (params.get("q") ?? "").toLowerCase();

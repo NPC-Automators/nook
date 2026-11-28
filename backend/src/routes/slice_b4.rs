@@ -36,6 +36,10 @@ use crate::error::{ApiError, Result};
 use crate::models::product::StoreSummary;
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::pricing::coupon_expired;
+use crate::ratelimit::{
+    check_rate,
+    limits::{AFFILIATE_PER_MIN, IPR_PER_MIN},
+};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -381,6 +385,8 @@ async fn create_ipr(
     auth: AuthUser,
     Json(body): Json<IprBody>,
 ) -> Result<(StatusCode, Json<ApiResponse<IprReport>>)> {
+    // Abuse cap (2026-11-29 audit): IPR reports had no rate limit.
+    check_rate("ipr", &auth.user_id, IPR_PER_MIN)?;
     let right_type = body.right_type.trim().to_ascii_lowercase();
     if !RIGHT_TYPES.contains(&right_type.as_str()) {
         return Err(ApiError::BadRequest(
@@ -575,6 +581,8 @@ async fn affiliate_signup(
     auth: AuthUser,
     Json(body): Json<AffiliateSignupBody>,
 ) -> Result<(StatusCode, Json<ApiResponse<AffiliateSignupResponse>>)> {
+    // Abuse cap (2026-11-29 audit): affiliate signup had no rate limit.
+    check_rate("affiliate", &auth.user_id, AFFILIATE_PER_MIN)?;
     let name = body.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 200 {
         return Err(ApiError::BadRequest(

@@ -277,14 +277,17 @@ Base: `http://127.0.0.1:3001`. All `/api/v1/*` unless noted.
 | POST | `/password-reset/confirm` | — | `{email, token, new_password}` → 200 `{ok: true}`; bad/expired/used token → 401; success revokes all sessions |
 | DELETE | `/account` | Bearer | `{password}` (current password, confirmation) → 200 `{deleted, orders_deleted, store_deleted}`. Blocked with 409 while the user's store has any non-cancelled order. See [Account deletion](#account-deletion) |
 
-### Password reset (slice B1, migration 009)
+### Password reset (slice B1, migration 009; token handling hardened 2026-11-29)
 
-No email/SMS service exists, so **no reset email is actually sent**.
-`POST /password-reset/request` returns the reset token in the response
-(dev/demo only) with `email_delivery: "not_configured …"`, and the
-message is neutral for unknown emails (an unstored random token is
-returned so the shape is identical). **Before production: remove
-`reset_token` from the response and deliver the token by email.**
+No email/SMS service exists, so **no reset email is actually sent and
+no reset token is ever returned** — `POST /password-reset/request`
+returns only `{message, expires_in_secs, email_delivery}`. (Before
+2026-11-29 the token WAS returned in the response, which let anyone
+who could call the endpoint take over any account; the 2026-11-29
+security audit removed it.) Until an email service exists, password
+reset is effectively unavailable to real users — that is the safe
+state, not a bug to work around by re-exposing the token. **Before
+production: add email delivery and send the token by email.**
 Tokens are 256-bit random (hex, 64 chars); **only an Argon2id hash is
 stored** — the raw token is never in the DB or logs. One active token
 per user (a new request replaces the old unused one), single-use
@@ -458,7 +461,7 @@ landing 007–009 do not collide). Router: `routes::slice_b4::router()`
 | GET/POST | `/products` | Own-store products; create accepts variants, attributes, images, optional coupon. Create 400s when `original < price`, when a supplied `discount` disagrees with price/original, or when `sub` is not a subcategory of `category` |
 | POST | `/products/bulk` | `{created, failed: [{index, error}]}` |
 | GET/PATCH/DELETE | `/products/:id` | PATCH validates the merged product (same rules as create, incl. variant bounds and `max_per_shopper` 1–99) before the transaction. Delete is soft (`deleted=1`); 409 if a non-cancelled order references it |
-| POST | `/products/:id/images` | **Product-image upload (W8):** multipart field `image`, jpg/png/webp only, ≤ 5 MB → 201 `{url, filename, size_bytes, content_type}`. Stored as `<uuid>.<ext>` under `backend/uploads/` (gitignored) and served at `GET /uploads/<file>`; the URL is appended to the product's `product_images` and becomes the thumbnail when the product has none. Seller role + own product only (other store → 403, unknown → 404); extension comes from the field's `Content-Type`, never the client filename; served filenames are restricted to safe `<uuid>.<ext>` names |
+| POST | `/products/:id/images` | **Product-image upload (W8):** multipart field `image`, jpg/png/webp only, ≤ 5 MB, **magic bytes verified against the declared type** (2026-11-29 audit — Content-Type alone is attacker-controlled) → 201 `{url, filename, size_bytes, content_type}`. Stored as `<uuid>.<ext>` under `backend/uploads/` (gitignored) and served at `GET /uploads/<file>` with `nosniff` + sandboxed CSP; the URL is appended to the product's `product_images` and becomes the thumbnail when the product has none. Seller role + own product only (other store → 403, unknown → 404); extension comes from the field's `Content-Type`, never the client filename; served filenames are restricted to safe `<uuid>.<ext>` names |
 | GET | `/inventory?low_stock_only=&page=&per_page=` | Paginated; variants fetched in one query |
 | PATCH | `/inventory/:product_id`, `/inventory/variants/:variant_id` | `{stock}` |
 | GET | `/orders?status=&search=&from=&to=&page=`, `/orders/:id` | Own-store orders; `search` matches order number / order id / product name / buyer name, `from`/`to` are `YYYY-MM-DD` placed-date bounds (slice B2, PK-E C-32). Buyer soft-deleted orders still appear here (deletion only hides them from the buyer) |
@@ -519,15 +522,21 @@ landing 007–009 do not collide). Router: `routes::slice_b4::router()`
 
 - **No real payments, email/SMS, carrier tracking, or live chat** — all
   payment methods are labelled demo; withdrawals are pending rows only.
-- **Password reset has no email delivery** (slice B1): the token is
-  returned in the API response (dev/demo only). Remove it from the
-  response and send it by email before any production use.
+- **Password reset has no email delivery** (slice B1).
+  **2026-11-29 audit — token leak CLOSED:** the token is no longer
+  returned in the API response; reset is unavailable until email
+  delivery exists (see [Password reset](#password-reset)).
 - **No dedicated rate-limit middleware yet** (slice B1 gap): login/
   register and the password-reset endpoints share one process-local
   in-memory counter (`AttemptTracker` in `routes::auth`, 5 failures /
   15 min per email+IP). It resets on restart and does not survive
   multiple processes. A `tower_governor`-style limiter would hook in
   at those handlers (and on checkout) and replace it.
+  **2026-11-29 audit — partly closed:** a dependency-free fixed-window
+  limiter (`src/ratelimit.rs`, per-user per-minute) now caps checkout
+  (30/min), review posts (20/min), coin exchange (10/min), IPR reports
+  (10/min) and affiliate signup (10/min). Auth/reset still use the
+  `AttemptTracker` lockout; the limiter is likewise process-local.
 - **No invoice PDF** — `/orders/:id/invoice` returns data JSON; a PDF
   renderer is a separate step. Multi-coupon invoices list codes with
   `amount: null` (single-coupon carries the amount); `discount_total` is
@@ -604,3 +613,51 @@ landing 007–009 do not collide). Router: `routes::slice_b4::router()`
   session is more than 30 days old, so a stolen token cannot be kept alive
   indefinitely. Password change revokes all sessions (B1-03).
 - **Check-in day is Asia/Dhaka** (round-2 B3-14/B5-03), matching the frontend.
+
+## Security audit 2026-11-29 (full audit, user-ordered "top-notch")
+
+Fixed in this round (see task report for severities):
+- **Critical — password-reset token in API response: REMOVED.** The
+  token is stored Argon2-hashed only and is never returned; reset is
+  unavailable until email delivery exists.
+- **High — upload type check was Content-Type only: magic bytes now
+  verified** (JPEG/PNG/WebP signatures) and must match the declared
+  type; uploads served with `nosniff` + sandboxed CSP.
+- **High — CORS accepted `*` origins: wildcard entries are dropped**
+  in `parse_cors_origins`; credentials stay disabled (Bearer auth, no
+  cookies — no CSRF surface).
+- **Medium — no security headers on API responses: added**
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy`, and a `default-src 'none'; sandbox` CSP via
+  response middleware; frontend `server.mjs` gained
+  `X-Frame-Options: SAMEORIGIN`.
+- **Medium — SQLite busy timeout was 0 (concurrent writers → 500):
+  now 5 s + WAL journal mode.**
+- **Medium — review text unbounded: title ≤ 200, body ≤ 5000 chars.**
+- **Medium — product create had unbounded description/brand/images/
+  attributes and accepted any image URL string: caps added; image
+  URLs restricted to http(s), `/uploads/`, `/market-assets/`,
+  `data:image/` (stored-XSS hardening). Frontend `productImage()`
+  and the seller/storefront logo/thumb renderers now `esc()` image URLs.
+- **Medium — no rate limits outside auth: per-user per-minute caps**
+  in `src/ratelimit.rs` on checkout (30), reviews (20), coin exchange
+  (10), IPR (10), affiliate signup (10).
+- **Low — NOOK_DEV dev-secret warning is now printed loudly at startup.**
+
+Verified still holding (round-2 P0s): no hardcoded JWT fallback
+(startup fails without ≥32-char secret unless `NOOK_DEV=1`); coupon
+single-use enforced in-tx + unique index; atomic double-cancel;
+seller-cancel restores stock/coins in-tx; review post/edit never
+recomputes catalogue ratings; seller drafts strip password-like keys,
+64 KB cap, 30-day TTL; full-refund dispute nets ৳0 (fee reverses,
+floored at 0). SQL is parameterised throughout (dynamic fragments are
+fixed strings; sort is a whitelist; LIKE terms are escaped). JWT
+`token_version` revocation is enforced by the `AuthUser` extractor on
+every authenticated route; refresh is capped at 30 days from `iat`.
+
+Residual risks (need a product decision, not code): no email service
+(password reset unavailable); seller registration drafts are keyed by
+email only (no out-of-band channel); no CSP on the static frontend
+(inline scripts would break under a strict policy); rate limiters are
+process-local (reset on restart, single-process only); admin is
+provisioned out-of-band with no audit log.

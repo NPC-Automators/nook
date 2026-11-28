@@ -37,6 +37,7 @@ use sqlx::{FromRow, SqlitePool};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
 use crate::models::{ApiResponse, Paginated, Pagination};
+use crate::ratelimit::{check_rate, limits::COIN_EXCHANGE_PER_MIN};
 use crate::state::AppState;
 
 use super::cart::{coins_balance as spendable_balance, expired_coins as expired_coins_sum};
@@ -477,6 +478,8 @@ async fn exchange_coins(
     auth: AuthUser,
     Json(req): Json<ExchangeRequest>,
 ) -> Result<Response> {
+    // Abuse cap (2026-11-29 audit): exchanges had no rate limit.
+    check_rate("coin-exchange", &auth.user_id, COIN_EXCHANGE_PER_MIN)?;
     if req.coins < EXCHANGE_COINS_PER_STEP || req.coins % EXCHANGE_COINS_PER_STEP != 0 {
         return Err(ApiError::BadRequest(format!(
             "coins must be a multiple of {EXCHANGE_COINS_PER_STEP}, at least {EXCHANGE_COINS_PER_STEP} (100 coins = ৳10 coupon)"

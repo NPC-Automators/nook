@@ -601,12 +601,13 @@ pub struct PasswordResetRequest {
 pub struct PasswordResetResponse {
     pub message: String,
     /// No email/SMS service exists yet, so no reset link is actually
-    /// sent. The token is returned in this response (dev/demo only) and
-    /// is only valid when an account exists for the email; the shape is
-    /// identical for unknown emails so the response never confirms
-    /// whether an account exists. BEFORE PRODUCTION: remove this field
-    /// and deliver the token by email instead (see BACKEND.md).
-    pub reset_token: String,
+    /// sent and NO token is returned here (2026-11-29 security audit:
+    /// returning the token in the response let anyone who can call the
+    /// endpoint take over any account). The token is stored hashed-only
+    /// and must be delivered by email once an email service exists.
+    /// Until then password reset is effectively unavailable to real
+    /// users — see BACKEND.md. The shape is identical for unknown
+    /// emails so the response never confirms whether an account exists.
     pub expires_in_secs: i64,
     pub email_delivery: String,
 }
@@ -668,15 +669,17 @@ pub async fn request_password_reset(
         .await?;
         tx.commit().await?;
     }
-    // The token returned here is only usable when the account exists;
-    // for unknown emails it is an unstored random value.
+    // The raw token is NEVER returned: it exists only in the caller's
+    // head (never stored, never logged) and must reach the user by
+    // email once an email service exists. Until then the endpoint
+    // stores a valid token nobody can retrieve — reset is unavailable
+    // to real users, by design, rather than account-takeover-able.
     Ok(Json(ApiResponse::new(PasswordResetResponse {
         message: "if an account exists for this email, a password reset link has been generated"
             .into(),
-        reset_token: token,
         expires_in_secs: RESET_TOKEN_TTL_SECS,
         email_delivery: "not_configured — no email service exists yet, so no reset email is sent; \
-             use the returned token (dev/demo only)"
+             password reset is unavailable until email delivery is added"
             .into(),
     })))
 }
@@ -1648,13 +1651,41 @@ mod tests {
         body.data
     }
 
+    /// Test-only helper: issue a reset token for a user the way the
+    /// endpoint does (hashed-only storage), and return the RAW token
+    /// so the test can confirm with it. The API response itself never
+    /// carries the token (2026-11-29 security audit), so tests must
+    /// not read it from there.
+    async fn issue_reset_token(state: &AppState, user_id: &str) -> String {
+        let token = generate_reset_token();
+        let token_hash = hash_password(&token).unwrap();
+        let expires_at =
+            (chrono::Utc::now() + chrono::Duration::seconds(RESET_TOKEN_TTL_SECS)).to_rfc3339();
+        sqlx::query(
+            "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) \
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(user_id)
+        .bind(&token_hash)
+        .bind(&expires_at)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        token
+    }
+
     #[tokio::test]
     async fn password_reset_request_confirm_and_single_use() {
         let state = test_state().await;
-        register_user(&state, "reset@nook.test", TEST_PASSWORD, "Reset").await;
+        let created = register_user(&state, "reset@nook.test", TEST_PASSWORD, "Reset").await;
         let resp = request_reset(&state, "reset@nook.test").await;
         assert_eq!(resp.expires_in_secs, 3600);
-        assert_eq!(resp.reset_token.len(), 64);
+        // The response carries NO token (account-takeover vector closed).
+        assert!(!serde_json::to_string(&resp)
+            .unwrap()
+            .contains("reset_token"));
+        let token = issue_reset_token(&state, &created.user.id).await;
         // Only a hash is stored — never the raw token.
         let stored: String = sqlx::query_scalar(
             "SELECT token_hash FROM password_reset_tokens \
@@ -1664,8 +1695,8 @@ mod tests {
         .await
         .unwrap();
         assert!(stored.starts_with("$argon2id$"));
-        assert_ne!(stored, resp.reset_token);
-        assert!(!stored.contains(&resp.reset_token));
+        assert_ne!(stored, token);
+        assert!(!stored.contains(&token));
 
         // Wrong token → 401.
         let err = confirm_password_reset(
@@ -1687,7 +1718,7 @@ mod tests {
             None,
             Json(PasswordResetConfirm {
                 email: "reset@nook.test".into(),
-                token: resp.reset_token.clone(),
+                token: token.clone(),
                 new_password: TEST_NEW_PASSWORD.into(),
             }),
         )
@@ -1721,7 +1752,7 @@ mod tests {
             None,
             Json(PasswordResetConfirm {
                 email: "reset@nook.test".into(),
-                token: resp.reset_token,
+                token,
                 new_password: "An0ther-Str0ng!".into(),
             }),
         )
@@ -1747,7 +1778,7 @@ mod tests {
             None,
             Json(PasswordResetConfirm {
                 email: "ghost@nook.test".into(),
-                token: resp.reset_token,
+                token: "ab".repeat(32),
                 new_password: TEST_NEW_PASSWORD.into(),
             }),
         )
@@ -1757,9 +1788,9 @@ mod tests {
             matches!(err, ApiError::Unauthorized(ref m) if m == "invalid or expired reset token")
         );
 
-        // Expired token: insert a token whose expiry is in the past.
+        // Expired token: issue one, then backdate its expiry.
         let created = register_user(&state, "exp@nook.test", TEST_PASSWORD, "Exp").await;
-        let resp = request_reset(&state, "exp@nook.test").await;
+        let token = issue_reset_token(&state, &created.user.id).await;
         sqlx::query(
             "UPDATE password_reset_tokens SET expires_at = '2000-01-01T00:00:00+00:00' \
              WHERE user_id = ?",
@@ -1773,7 +1804,7 @@ mod tests {
             None,
             Json(PasswordResetConfirm {
                 email: "exp@nook.test".into(),
-                token: resp.reset_token,
+                token,
                 new_password: TEST_NEW_PASSWORD.into(),
             }),
         )

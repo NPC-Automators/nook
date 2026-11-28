@@ -27,6 +27,7 @@ use crate::models::product::{
     PRODUCT_COLUMNS,
 };
 use crate::models::{ApiResponse, Paginated, Pagination};
+use crate::ratelimit::{check_rate, limits::REVIEW_PER_MIN};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -876,12 +877,38 @@ pub struct CreateReview {
     pub body: String,
 }
 
+/// Max review text sizes (2026-11-29 audit — previously unbounded,
+/// so a multi-MB body could be stored and re-served on every product
+/// page). Counts are in characters.
+pub const MAX_REVIEW_TITLE_CHARS: usize = 200;
+pub const MAX_REVIEW_BODY_CHARS: usize = 5000;
+
+fn validate_review_text(title: Option<&str>, body: Option<&str>) -> Result<()> {
+    if let Some(t) = title {
+        if t.chars().count() > MAX_REVIEW_TITLE_CHARS {
+            return Err(ApiError::BadRequest(
+                "review title must be at most 200 characters".into(),
+            ));
+        }
+    }
+    if let Some(b) = body {
+        if b.chars().count() > MAX_REVIEW_BODY_CHARS {
+            return Err(ApiError::BadRequest(
+                "review body must be at most 5000 characters".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 async fn create_review(
     State(state): State<AppState>,
     Path(product_id): Path<String>,
     auth: AuthUser,
     Json(body): Json<CreateReview>,
 ) -> Result<(StatusCode, Json<ApiResponse<Review>>)> {
+    // Abuse cap (2026-11-29 audit): review posts had no rate limit.
+    check_rate("review", &auth.user_id, REVIEW_PER_MIN)?;
     if !(1..=5).contains(&body.rating) {
         return Err(ApiError::BadRequest(
             "rating must be between 1 and 5".into(),
@@ -890,6 +917,7 @@ async fn create_review(
     if body.body.trim().is_empty() {
         return Err(ApiError::BadRequest("body must not be empty".into()));
     }
+    validate_review_text(body.title.as_deref(), Some(&body.body))?;
     product_row_or_404(&state.pool, &product_id).await?;
     let existing: Option<String> =
         sqlx::query_scalar("SELECT id FROM reviews WHERE product_id = ? AND user_id = ?")
@@ -947,6 +975,7 @@ async fn update_review(
             return Err(ApiError::BadRequest("body must not be empty".into()));
         }
     }
+    validate_review_text(body.title.as_deref(), body.body.as_deref())?;
     if body.rating.is_none() && body.title.is_none() && body.body.is_none() {
         return Err(ApiError::BadRequest(
             "nothing to update: provide rating, title or body".into(),

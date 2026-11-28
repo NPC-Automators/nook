@@ -10,7 +10,14 @@ use std::str::FromStr;
 
 /// Connect (creating the file if needed) and run all embedded migrations.
 pub async fn connect_and_migrate(database_url: &str) -> Result<SqlitePool, sqlx::Error> {
-    let options = SqliteConnectOptions::from_str(database_url)?.create_if_missing(true);
+    let options = SqliteConnectOptions::from_str(database_url)?
+        .create_if_missing(true)
+        // 2026-11-29 audit: the default busy timeout is 0, so any
+        // concurrent writer (two checkouts, check-in + checkout) failed
+        // instantly with SQLITE_BUSY → 500. Wait up to 5 s instead.
+        // WAL lets readers proceed while one writer holds the lock.
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
     let pool = SqlitePoolOptions::new()
         .max_connections(5)
         .connect_with(options)
