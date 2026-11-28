@@ -23,12 +23,15 @@ cd ~/workspace/nook/backend
 cargo run            # listens on 127.0.0.1:3001
 ```
 
-Environment (all optional):
+Environment:
 
 | Var | Default | Notes |
 |---|---|---|
 | `DATABASE_URL` | `sqlite://nook.db` | Migrations auto-run on start |
-| `JWT_SECRET` | dev-only default | **Change in production** (server warns on start) |
+| `JWT_SECRET` | **(required)** | ≥ 32 chars; startup fails without it unless `NOOK_DEV=1` (round-2 fix B1-01 — no default secret ships) |
+| `NOOK_DEV` | unset | `1` = dev-only escape: allows a missing/short `JWT_SECRET`. Never set outside local dev |
+| `NOOK_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS origins (B1-08) |
+| `SEED_DEMO_USERS` | unset | `1` = seed the demo accounts (B1-11); otherwise the demo users are skipped |
 | `PORT` | `3001` | |
 | `RUST_LOG` | `nook_backend=info,tower_http=info` | |
 
@@ -41,9 +44,10 @@ cargo run --bin seed            # migrates + seeds; safe to re-run (INSERT OR IG
 
 Seeded: **195 products** (91 base + 104 extra), **302 categories**
 (46 departments + 256 subcategories), **3 stores** (urban / Urban Thread Co.,
-forma, common), **29 coupons**, **370 reviews**, **2 demo users**.
+forma, common), **29 coupons**, **370 reviews**, **2 demo users** (only when
+`SEED_DEMO_USERS=1` — B1-11; otherwise the seed inserts no demo accounts).
 
-Demo accounts (password `Demo1234`):
+Demo accounts (password `Demo1234`, seeded only with `SEED_DEMO_USERS=1`):
 
 | Email | Role | Notes |
 |---|---|---|
@@ -55,7 +59,7 @@ Demo accounts (password `Demo1234`):
 ```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test            # 68 tests, all passing (2026-11-28)
+cargo test            # 102 tests, all passing (2026-11-28, final round-2 run; earlier in the day 98 passed / 4 failed while other workers' files were mid-edit)
 cargo build
 ```
 
@@ -103,14 +107,25 @@ backend/
 - **Pagination:** `?page=1&per_page=20` (page 1-based, per_page default 20, max 100).
 - **Auth:** `Authorization: Bearer <token>`. The `AuthUser` extractor verifies
   the signature **and** that the user still exists in the DB (live role wins
-  over the token's role claim). Roles: `buyer`, `seller`, `admin`.
+  over the token's role claim) **and** that the token's `ver` matches the live
+  `users.token_version` — bumping it (e.g. on password change) revokes all of
+  the user's sessions at once (B1-03). Tokens carry `iss: "nook"`,
+  `aud: "nook"`, `iat` (session start, preserved across refreshes), a fresh
+  `jti` per issue/refresh, and `ver` (B1-13). Refresh is bounded: once a
+  token's `iat` is more than 30 days old the refresh is rejected and the user
+  must log in again (B1-04). Passwords are 8–128 chars (counted in chars)
+  with a common-password denylist (B1-09). Login/register failures are
+  counted per email + per IP: 5 failures → 15-minute lockout (429) (B1-02);
+  register returns a neutral 409 that does not confirm whether the email has
+  an account (B1-06). Roles: `buyer`, `seller`, `admin` — see
+  [Admin](#admin) for provisioning.
 - **IDs:** UUID strings, except products/stores/categories which keep the
   frontend's string ids (`f9204`, `urban`, `footwear`, …) and order numbers
   `NK-YYYYMMDD-XXXX`.
 - **Status codes:** creates return **201** for auth-register, wishlist,
-  review, dispute. Address / payment-method / checkout / seller-register
-  creates return **200** (valid, just inconsistent — noted for a future
-  cleanup; do not rely on 201 for those four).
+  review, dispute, address and payment-method. Seller-register and
+  checkout creates return **200** (valid, just inconsistent — noted for
+  a future cleanup; do not rely on 201 for those two).
 
 ## Pricing rules (the frontend scan §1 bugs, NOT repeated)
 
@@ -118,7 +133,11 @@ Implemented in `src/pricing.rs` (canonical for checkout) and mirrored
 read-only by `POST /api/v1/coupons/validate`:
 
 - **Effective unit price:** a product bundle `{qty, unit}` applies when
-  `qty >= bundle.qty`, else the retail price. All totals use it.
+  `qty >= bundle.qty`, else the retail price. All totals use it. The API
+  exposes the bundle price as `bundle_unit_price` (only when a bundle
+  exists); `price` is always the qty-1 retail price (round-2 fix B2-03 —
+  the old `effective_price` field presented the bundle price as "the
+  price" even for a single unit).
 - **Percent coupons pay percent** of the *eligible* subtotal (baked flat `off`
   is ignored for percent codes). `10% of ৳14,400 = ৳1,440`.
 - **Scope:** product coupon requires that product in the cart; store coupon
@@ -133,7 +152,21 @@ read-only by `POST /api/v1/coupons/validate`:
   checkout (whole-cart subtotal) on the first store's order.
 - **Coins:** 100 coins = ৳10; discount = `floor(balance/100) × 10`, capped at
   the remaining total after coupons. Daily check-in **+20 coins** (once per
-  UTC calendar day). Coins are spent only via checkout.
+  Asia/Dhaka calendar day, round-2 B3-14/B5-03). Coins are spent only via
+  checkout. **Delivery grant +5 coins** (round-2 B5-14): issued when the
+  seller marks an order `delivered` — `routes::coins::grant_delivery_coins`
+  inserts one `coins_ledger` row (`delta +5, reason 'delivery'`, once per
+  order, guarded by an existing-grant check), called from the seller
+  `update_order_status` endpoint inside its transaction.
+- **Marketplace fee (decided policy, round-2 B4-03/B4-08 — user may
+  overrule):** 5% of an order's **goods total**
+  (`subtotal − discount_total − coins_discount`), **excluding shipping**.
+  On a refund the fee reverses on the refunded amount:
+  `net = (goods − refund) − 5% × (goods − refund)`, floored at 0 — so a
+  fully-refunded order nets exactly ৳0, never negative. Applies
+  identically in `compute_finances` and `models::seller::net_for`.
+  `GET /seller/finances` reports `gross_revenue` as the goods total and
+  `per_order[].total` as the per-order goods total (the fee base).
 - **Quantity clamp:** `min(99, max_per_shopper, stock)` on add, update and
   checkout.
 - **Coupons in the seed:** NOOK10 (sitewide, 10%, cap ৳500), URBAN5 (5%, min
@@ -145,8 +178,8 @@ Documented divergences from the frontend (in code comments):
 cart subtotal — they agree for sitewide codes); Economy fee when Standard
 isn't free follows the spec (60/120) while the frontend charges 40/80; the
 frontend's 1% Choice coins bonus is **not** in backend pricing (no bonus field
-in the spec — needs a product decision); check-in day is UTC, frontend uses
-Dhaka time (align during the frontend switch).
+in the spec — needs a product decision). Check-in day is Asia/Dhaka, matching
+the frontend (round-2 B3-14/B5-03).
 
 ## API reference
 
@@ -156,24 +189,34 @@ Base: `http://127.0.0.1:3001`. All `/api/v1/*` unless noted.
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| POST | `/register` | — | `{email, password ≥ 8, name, phone?}` → 201 `{user, token}`; role always `buyer`; dup email → 409 |
-| POST | `/login` | — | `{email, password}` → `{user, token}`; wrong creds → 401 (same message either way) |
-| POST | `/refresh` | Bearer | New token, same user |
+| POST | `/register` | — | `{email, password 8–128 chars, name, phone?}` → 201 `{user, token}`; role always `buyer`; dup email → 409 (neutral message, B1-06); 5 failures → 15-min lockout (B1-02) |
+| POST | `/login` | — | `{email, password}` → `{user, token}`; wrong creds → 401 (same message either way); 5 failures → 15-min lockout (B1-02) |
+| POST | `/refresh` | Bearer | New token, same user; fresh `jti`, session `iat` preserved; rejected once the session is > 30 days old (B1-04) |
 | GET | `/me` | Bearer | Current profile |
 | PATCH | `/me` | Bearer | `{name?, phone?}`; email change not allowed |
-| POST | `/change-password` | Bearer | `{current_password, new_password}`; wrong current → 401 |
+| POST | `/change-password` | Bearer | `{current_password, new_password}`; wrong current → 401; new must differ from current (B1-14); success revokes all existing sessions (B1-03) |
+
+### Admin
+
+There is deliberately no admin-creation endpoint, seed, or admin tooling
+(B1-15). An admin is provisioned **out of band by the operator** — a direct
+`INSERT INTO users … role='admin'` (or an `UPDATE` of an existing row) in the
+database. The `admin` bypasses in seller scoping are intentional: an admin
+row created this way can read/manage across stores. Keep admin rows to a
+minimum and record who created each one outside the app (there is no
+in-app audit log for this yet).
 
 ### Products, departments, stores, search
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| GET | `/products` | — | `q, category, sub, brand, store, min_price, max_price, min_rating, choice, free_shipping, in_stock, sort, page, per_page`. Sort: `best_match` (sold desc, default), `price_asc/desc`, `rating`, `newest`, `orders` (+ frontend aliases `low/high/best/new/featured`) |
-| GET | `/products/:id` | — | Detail: variants, attributes, images, applicable coupons, store, review summary |
-| GET | `/products/:id/related` | — | Same category+sub, excl. self, ≤ 12 |
+| GET | `/products` | — | `q, category, sub, brand, store, min_price, max_price, min_rating, choice, free_shipping, in_stock, sort, page, per_page`. Sort: `best_match` (sold desc, default), `price_asc/desc`, `rating`, `newest`, `orders` (+ frontend aliases `low/high/best/new/featured`); every sort ends with a deterministic `id` tiebreaker. Soft-deleted (`deleted=1`) and non-`active` products are never listed, and `sub` given as an id is scoped to its parent department |
+| GET | `/products/:id` | — | Detail: variants, attributes, images, applicable coupons, store, sample review summary (`sample_review_summary` — mean/count over the `reviews` table only; the catalogue `rating`/`reviews_count` on the product are the display figures and are never recomputed from reviews) |
+| GET | `/products/:id/related` | — | Same category+sub, excl. self, ≤ 12; soft-deleted/draft products excluded |
 | GET | `/departments` | — | Departments + subs with product counts (zero-count subs included) |
 | GET | `/departments/:id` | — | One department |
 | GET | `/search/suggestions?q=` | — | q ≥ 2 chars → ≤ 10 product/brand/subcategory suggestions |
-| GET | `/stores` | — | `{id, name, slug, rating, followers, product_count}` |
+| GET | `/stores` | — | `{id, name, slug, rating, followers, product_count}` — `active` stores only; product counts exclude soft-deleted/draft products |
 | GET | `/stores/:id` | — | Detail + paginated products; id or slug |
 | GET | `/stores/:id/products` | — | Paginated products of a store |
 
@@ -182,9 +225,9 @@ Base: `http://127.0.0.1:3001`. All `/api/v1/*` unless noted.
 | Method | Path | Auth | Notes |
 |---|---|---|---|
 | GET | `/products/:id/reviews` | — | Newest first, with reviewer name |
-| POST | `/products/:id/reviews` | Bearer | `{rating 1–5, title?, body}` → 201; one per user per product (dup → 409); recomputes product rating/count |
+| POST | `/products/:id/reviews` | Bearer | `{rating 1–5, title?, body}` → 201; one per user per product (dup → 409); posting/editing a review never touches the catalogue `rating`/`reviews_count` (round-2 fix B2-02 — the old recompute collapsed e.g. x1055's count 237 → 3) |
 | PATCH | `/reviews/:id` | Bearer | Own review only (seeded anonymous reviews belong to nobody → 403) |
-| POST | `/reviews/:id/helpful` | Bearer | Increments `helpful`, returns new count (no per-user tracking — see Limitations) |
+| POST | `/reviews/:id/helpful` | Bearer | One vote per user per review (recorded in `review_helpful`); repeat vote → 409; returns new count |
 
 ### Cart — `/api/v1/cart` (auth)
 
@@ -201,10 +244,10 @@ Base: `http://127.0.0.1:3001`. All `/api/v1/*` unless noted.
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/checkout/preview` | `{address_id?, city?, shipping_method?, coupon_codes[]?, use_coins?}` → full breakdown, **no writes**; unknown codes listed as non-applying |
-| POST | `/checkout` | `{address_id, phone, shipping_method, coupon_codes[]?, use_coins?, payment_method}` → **one order per store** (`NK-YYYYMMDD-XXXX`), single transaction: stock decremented, redemptions + coins-spend recorded, cart cleared, `placed` history. Stock change mid-checkout → 409, nothing created |
+| POST | `/checkout` | `{address_id, phone, shipping_method, coupon_codes[]?, use_coins?, payment_method}` → **one order per store** (`NK-YYYYMMDD-XXXX`), single transaction: stock decremented, redemptions + coins-spend recorded, cart cleared, `placed` history. Stock change mid-checkout → 409, nothing created. Buyer is notified (best-effort, after commit) |
 | GET | `/orders?status=&page=` | Own orders |
 | GET | `/orders/:id` | Items + status history + store (own only, else 404) |
-| POST | `/orders/:id/cancel` | Only `placed|confirmed` → `cancelled`; restores stock, refunds spent coins; second cancel → 409 |
+| POST | `/orders/:id/cancel` | Only `placed|confirmed` → `cancelled`; restores stock, refunds spent coins; second cancel → 409; store owner is notified (best-effort, after commit) |
 | GET | `/orders/:id/invoice` | Invoice **data JSON** (no PDF) |
 | GET | `/orders/:id/protection` | Buyer-protection coverage window + eligible actions |
 
@@ -216,7 +259,7 @@ Base: `http://127.0.0.1:3001`. All `/api/v1/*` unless noted.
 | POST | `/coupons/validate` | `{code, items: [{product_id, qty}]}` → `{valid, code, discount, eligible_subtotal, subtotal, reason?}`. Read-only mirror; **checkout is the pricing authority** |
 | GET | `/coupons/:code` | Single coupon |
 | GET | `/coins` | `{balance, ledger: recent 20}`; balance = `SUM(delta)` over the ledger |
-| POST | `/coins/check-in` | +20 once per UTC day; second → 409 `{already_checked_in: true}` |
+| POST | `/coins/check-in` | +20 once per Dhaka day; second → 409 `{already_checked_in: true}`; success is 201 |
 | GET | `/coins/ledger?page=` | Full ledger |
 
 ### Wishlist, addresses, payment methods, disputes, notifications (auth)
@@ -225,43 +268,48 @@ Base: `http://127.0.0.1:3001`. All `/api/v1/*` unless noted.
 |---|---|---|
 | GET/POST | `/wishlist` | Add → 201, duplicate → 409 |
 | DELETE | `/wishlist/:product_id` | → 204, absent → 404 |
-| GET/POST | `/addresses` | Create returns the address (first address auto-default) |
-| PATCH/DELETE | `/addresses/:id` | |
+| GET/POST | `/addresses` | Create → 201 (first address auto-default) |
+| PATCH/DELETE | `/addresses/:id` | PATCH re-validates the merged address (length caps, label ≤ 80, BD phone); unsetting the default promotes the oldest remaining address |
 | POST | `/addresses/:id/set-default` | Deleting the default promotes the oldest |
-| GET/POST | `/payment-methods` | **DEMO ONLY** — kind + label + last4, never a full number. Kinds: `bkash|nagad|card|cod` |
-| DELETE | `/payment-methods/:id` | |
-| POST | `/disputes` | `{order_id, type: return|refund|not_received|damaged, reason, evidence_urls?[]}` → 201 `{status: "open"}`; own orders in `placed|confirmed|shipped|delivered` only |
-| GET | `/disputes`, `/disputes/:id` | Own disputes (detail incl. `seller_reply` + order status history) |
-| GET | `/notifications?page=` | Own, newest first |
+| GET/POST | `/payment-methods` | Create → 201. **DEMO ONLY** — kind + label + last4, never a full number. Kinds: `bkash|nagad|card|cod` |
+| DELETE | `/payment-methods/:id` | Deleting the default promotes the oldest remaining method |
+| POST | `/payment-methods/:id/set-default` | Make an existing method the default |
+| POST | `/disputes` | `{order_id, type: return|refund|not_received|damaged, reason, evidence_urls?[]}` → 201 `{status: "open"}`; own orders in `placed|confirmed|shipped|delivered`, or `completed` inside the 7-day protection window; at most one open dispute per order (second → 409) |
+| GET | `/disputes`, `/disputes/:id` | Own disputes (detail incl. `seller_reply`, `resolution`, `resolution_note`, `refund_amount`, `resolved_at` + order status history) |
+| POST | `/disputes/:id/reply` | Buyer reply while `waiting_seller` (→ `open`) or `open`; stored in `dispute_messages`; resolved/closed → 409 |
+| GET | `/notifications?page=&read=` | Own, newest first; `?read=false` unread only, `?read=true` read only; items carry `order_id` + `target_url` when linked |
+| GET | `/notifications/unread-count` | `{unread_count}` for the badge |
 | POST | `/notifications/:id/read`, `/notifications/read-all` | Mark read |
 
 ### Seller — `/api/v1/seller` (role `seller` or `admin`; every query scoped to the seller's own store — cross-store access → 403)
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/register` | Validates **all 5 steps** server-side: account (name/email/password ≥ 8/BD phone), `store_type` direct\|marketplace, `agreement_accepted: true`, store (name, unique slug), payout (`method` = `bKash`/`Nagad`/`Bank transfer`, account). Creates user (role seller) + store (`pending`) in one transaction → `{user, store, token}` |
-| POST/GET | `/register/draft` | Per-step draft save/load (keyed by email, no auth — pre-registration flow) |
-| GET/PATCH | `/store` | Own store profile; slug immutable |
-| GET | `/dashboard` | Real aggregates: products, orders, revenue (gross − 5% fee − refunds), pending orders, low stock (≤ 5), recent orders |
-| GET/POST | `/products` | Own-store products; create accepts variants, attributes, images, optional coupon |
+| POST | `/register` | Validates **all 5 steps** server-side: account (name/email/password ≥ 8/BD phone), `store_type` direct\|marketplace, `agreement_accepted: true`, store (name, unique slug), payout (`method` = `bKash`/`Nagad`/`Bank transfer`, account). E-mail is normalised (trim + lowercase); email/slug conflicts share one neutral 409. Creates user (role seller) + store (`active` — no approval flow exists; see below) in one transaction → `{user, store, token}` |
+| POST/GET | `/register/draft` | Per-step draft save/load (keyed by email, no auth — pre-registration flow). Password-like keys are stripped server-side, payload capped at 64 KB/step, drafts older than 30 days purged on read/write. Residual risk: email-only keying, no out-of-band channel yet (no email service) — full magic-link auth is out of scope |
+| GET/PATCH | `/store` | Own store profile; slug immutable; PATCH re-validates payout method/account against the registration whitelist |
+| GET | `/dashboard` | Real aggregates: products, orders, revenue (goods − 5% fee − refunds), pending orders, low stock (≤ 5, active products only), recent orders |
+| GET/POST | `/products` | Own-store products; create accepts variants, attributes, images, optional coupon. Create 400s when `original < price`, when a supplied `discount` disagrees with price/original, or when `sub` is not a subcategory of `category` |
 | POST | `/products/bulk` | `{created, failed: [{index, error}]}` |
-| GET/PATCH/DELETE | `/products/:id` | Delete is soft (`deleted=1`); 409 if a non-cancelled order references it |
-| GET | `/inventory?low_stock_only=` | |
+| GET/PATCH/DELETE | `/products/:id` | PATCH validates the merged product (same rules as create, incl. variant bounds and `max_per_shopper` 1–99) before the transaction. Delete is soft (`deleted=1`); 409 if a non-cancelled order references it |
+| GET | `/inventory?low_stock_only=&page=&per_page=` | Paginated; variants fetched in one query |
 | PATCH | `/inventory/:product_id`, `/inventory/variants/:variant_id` | `{stock}` |
 | GET | `/orders?status=&page=`, `/orders/:id` | Own-store orders |
-| PATCH | `/orders/:id/status` | Transitions `placed→confirmed→shipped→delivered→completed`; `cancelled` any time before delivered; writes history, notifies buyer |
+| PATCH | `/orders/:id/status` | Transitions `placed→confirmed→shipped→delivered→completed`; `cancelled` any time before delivered (atomic in-tx status guard); seller-cancel restores stock + refunds coins in the same transaction, notifies buyer |
 | GET | `/disputes`, `/disputes/:id` | |
-| POST | `/disputes/:id/reply` | Appends `seller_reply`; open → `waiting_seller` |
-| POST | `/disputes/:id/resolve` | `{resolution: refund|replace|reject, note?, refund_amount?}`; refund defaults to full order total → `orders.refund_total` |
-| GET | `/finances` | `{gross_revenue, fee_5_percent, net_revenue, pending_payout, available_balance, per_order: [{order_id, total, fee, refunded, net}]}` — fee = 5% of order total, truncated |
-| POST | `/finances/withdraw` | Validates against available balance; writes a `pending` row in `seller_withdrawals` — **demo only, no real money moves** |
-| GET | `/analytics` | Sales by day (last 14 days, zero-filled), top products, orders by status |
-| GET/POST | `/coupons` | Create: code 3–20 chars `A–Z0–9-`, globally unique; percent coupons must have `off=0`, flat `off>0`; scope `product` (owned product required) or `store`; `sitewide` rejected |
+| POST | `/disputes/:id/reply` | Appends `seller_reply` + a `dispute_messages` row; open → `waiting_seller`; resolved/closed → 409; notifies buyer |
+| POST | `/disputes/:id/resolve` | `{resolution: refund|replace|reject, note?, refund_amount?}`; refund defaults to full order total → `orders.refund_total`. Rejects disputes on cancelled orders; refund/replace restores stock; refund returns spent coins (full refund → all, partial → pro-rata). Notifies buyer |
+| GET | `/finances` | `{gross_revenue, fee_5_percent, net_revenue, pending_payout, available_balance, per_order: [{order_id, total, fee, refunded, net}]}` — fee = 5% of goods total (excl. shipping), reversed on refunds; `total` is the goods total |
+| POST | `/finances/withdraw` | Balance check + insert in one transaction (balance re-read in-tx); method validated against the payout whitelist; writes a `pending` row in `seller_withdrawals` — **demo only, no real money moves** |
+| GET | `/analytics` | Sales by day (last 14 days, zero-filled, bucketed by Asia/Dhaka day), top products, orders by status. `sales_definition` labels the figure: "gross placed orders" (all non-cancelled, goods + shipping, before fees/refunds) — not finances net revenue |
+| GET/POST | `/coupons` | Create: code 3–20 chars `A–Z0–9-`, globally unique (duplicate → 409 "coupon code already exists"); percent coupons must have `off=0`, flat `off>0`; `max_discount ≥ 0`; `expires_at` must parse (RFC 3339 / `YYYY-MM-DD HH:MM:SS` / `YYYY-MM-DDTHH:MM:SS` / bare date) and be in the future; scope `product` (owned product required) or `store`; `sitewide` rejected |
+| PATCH/DELETE | `/coupons/:id` | PATCH percent/off/min_spend/max_discount/expires_at/active (kind immutable); DELETE deactivates (`active=0`, row kept) |
 
 ## Verification (2026-11-28, coordinator run)
 
 - `cargo fmt --check` ✓ · `cargo clippy --all-targets -- -D warnings` ✓ (0 warnings; 11 clippy errors fixed during integration: `from_str` renames, `too_many_arguments` allows on 3 helpers, loop-counter rewrite, range-contains, redundant `&`, 2 `let _ =` in tests)
 - `cargo test` ✓ **68 passed, 0 failed** (unit + integration on temp SQLite; real `nook.db` untouched)
+- Round-2 fix B2 (2026-11-28, FX-B2): 4 new products tests (catalogue-rating preservation, deleted/draft hiding, sub scoping, pending-store hiding) + `db.rs` migration test now asserts the 004/005 tables; live-verified on a scratch DB + server on port 3102 (x1055 keeps rating 5.0 / 237 after a review post; soft-deleted s46 → 404 everywhere; helpful repeat → 409; 005 indexes present, price-range query uses `idx_products_price`). See `scan2/workers/FX-B2-products.md`.
 - `cargo build` ✓
 - **Live curl sweep** against the server on 127.0.0.1:3001 with a scratch copy of the seeded DB: **59/63 checks passed**. The 4 apparent failures were the sweep's own wrong expectations, re-verified by hand: address/payment-method/checkout creates return **200** (not 201 — see Conventions); seller register returned 400 only because the sweep sent payout method `"bkash"` instead of `"bKash"` — with the correct value it returns 200 and the account logs in as role `seller`. Spot-checked live: products total 195, `f9204` price ৳3,594, NOOK10 validates to ৳359 off a ৳3,594 item, check-in +20 then 409 on repeat, cart clamps `f9204` qty 5 → 1 (maxPerShopper), checkout preview subtotal ৳8,200 − NOOK10 ৳500 (capped) − shipping ৳0 (≥ ৳1,500) = **৳7,700**, checkout creates per-store orders, cancel restores stock + refunds coins, second cancel → 409. Real `nook.db` still pristine (0 orders, 0 carts).
 
@@ -275,8 +323,9 @@ Base: `http://127.0.0.1:3001`. All `/api/v1/*` unless noted.
 3. Keep the frontend's pricing display logic as the fallback until the switch
    is verified end-to-end; align the check-in day (UTC vs Dhaka) and the
    Choice 1% bonus decision before switching coins.
-4. CORS is currently permissive (`allow_origin(Any)`) for local dev — restrict
-   to the real frontend origin before any public deployment.
+4. CORS is restricted to the origins in `NOOK_ALLOWED_ORIGINS` (default
+   `http://localhost:3000` only), with an explicit method/header allow-list
+   (B1-08). Set the real frontend origin before any public deployment.
 5. Payments stay **demo** until a real gateway (bKash/Nagad/SSLCommerz) is
    integrated — never collect real card numbers through `payment-methods`.
 
@@ -288,10 +337,30 @@ Base: `http://127.0.0.1:3001`. All `/api/v1/*` unless noted.
   renderer is a separate step. Multi-coupon invoices list codes with
   `amount: null` (single-coupon carries the amount); `discount_total` is
   authoritative (`coupons_redemptions` has no amount column).
-- **Review `helpful` has no per-user tracking** (one user can increment
-  repeatedly) — needs a `review_helpful(user_id, review_id)` table + migration.
+- **Review `helpful` is one vote per user** (round-2 fix B2-14):
+  `review_helpful(user_id, review_id)` (migration 005, PK on both
+  columns); a repeat vote returns 409 instead of incrementing again.
+- **Ratings — two populations, labelled (round-2 fixes B2-02/B2-04):**
+  `ProductSummary.rating` / `reviews_count` are the catalogue display
+  figures (up to 237 reviews per product) and are never recomputed from
+  the `reviews` table; `ProductDetail.sample_review_summary` is the
+  mean/count/histogram over the `reviews` table only (1–3 seeded sample
+  reviews per product + real user reviews). Clients must display the
+  catalogue pair and treat the sample pair as "from N sample reviews".
 - **Seller drafts are keyed by email with no auth** (pre-registration flow);
-  anyone knowing the email could read a draft.
+  anyone knowing the email could read a draft. Mitigations: password-like
+  keys stripped server-side, 64 KB/step cap, 30-day TTL purge on read/write.
+  Residual risk: no out-of-band channel exists (no email service), so a
+  magic-link flow is out of scope for now.
+- **New stores are created `active`, not `pending`.** No approval flow or
+  admin approve endpoint exists, and the frontend never shows a "pending
+  approval" state — `pending` was a dead fiction while pending stores could
+  already sell. If approval is wanted later, it needs a product decision
+  plus an approve endpoint and hiding pending stores' products.
+- **Notifications are best-effort after commit:** `notify()` is called
+  after the triggering transaction commits, and a failure is swallowed so
+  a placed order / status change never becomes a 500. A notification can
+  therefore rarely be lost while the action succeeds.
 - **No tracking-number column** on orders — tracking supplied on a status
   change is recorded in `order_status_history.note`.
 - **Variant stock restore on cancel** is best-effort by (product, variant
@@ -299,6 +368,13 @@ Base: `http://127.0.0.1:3001`. All `/api/v1/*` unless noted.
 - **Seeded data gaps (inherited from the frontend):** `product_variants` has
   0 rows (frontend generates variants dynamically); stores have
   `rating: null, followers: 0`; 104 products have no attributes; 0/195 videos.
-- **JWT refresh** accepts any still-valid token (a refresh within the same
-  second returns a byte-identical token — same claims, same `exp` second).
-- **Check-in day is UTC**, frontend uses Dhaka time — align during the switch.
+  Recorded decision (round-2 fix B2-12): **variants stay frontend-generated
+  until real variant data exists — no variant seed data is invented**;
+  store rating/followers likewise stay null/0 until real aggregates exist
+  (orders/reviews). `GET /products/:id` therefore returns `variants: []`
+  for every seeded product, by design.
+- **JWT refresh is bounded** (B1-04): each refresh mints a fresh `jti` and
+  preserves the session's original `iat`; refresh is rejected once the
+  session is more than 30 days old, so a stolen token cannot be kept alive
+  indefinitely. Password change revokes all sessions (B1-03).
+- **Check-in day is Asia/Dhaka** (round-2 B3-14/B5-03), matching the frontend.

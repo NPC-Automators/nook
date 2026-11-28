@@ -225,12 +225,17 @@ const querySynonyms = {
   cellphone: ["mobile"],
   mobile: ["cellphone"],
 };
-/* Query/haystack normalisation: lower-case, drop apostrophes (straight and
-   curly — taxonomy uses Women’s/Girls’/Children’s with U+2019) and hyphens,
-   so "men's" matches "mens", "t-shirt" matches "tshirt", "wi-fi" matches
-   "wifi". */
+/* Query/haystack normalisation: lower-case, accent-fold (NFD + strip
+   combining marks, so "décor" matches "decor" on both query and haystack),
+   drop apostrophes (straight and curly — taxonomy uses Women’s/Girls’/
+   Children’s with U+2019) and hyphens, so "men's" matches "mens",
+   "t-shirt" matches "tshirt", "wi-fi" matches "wifi". */
 const normText = (value) =>
-  String(value ?? "").toLowerCase().replace(/['’‘–—-]/g, "");
+  String(value ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/['’‘–—-]/g, "");
 /* Deep attribute facets (same attr_<key> convention as the suite search
    view): values are validated against the catalogue so a junk URL value
    can never produce a silent 0-result filter. */

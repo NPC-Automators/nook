@@ -8,7 +8,7 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqlitePool};
 
 use crate::auth::AuthUser;
@@ -19,8 +19,51 @@ use crate::state::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/notifications", get(list_notifications))
+        .route("/api/v1/notifications/unread-count", get(unread_count))
         .route("/api/v1/notifications/:id/read", post(mark_read))
         .route("/api/v1/notifications/read-all", post(mark_all_read))
+}
+
+/// Create a notification for a user. Other modules call this on the
+/// events they own (order placed/cancelled, dispute opened, seller
+/// reply, ...). `order_id` / `target_url` link the notification to the
+/// thing it is about (B5-19); pass `None` when there is nothing to link.
+/// Callers invoke this AFTER the triggering transaction commits, so a
+/// notification failure must never roll back the underlying action —
+/// callers treat a failure as best-effort (see call sites).
+pub(crate) async fn notify(
+    pool: &SqlitePool,
+    user_id: &str,
+    kind: &str,
+    title: &str,
+    body: &str,
+    order_id: Option<&str>,
+    target_url: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO notifications (id, user_id, kind, title, body, order_id, target_url)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(user_id)
+    .bind(kind)
+    .bind(title)
+    .bind(body)
+    .bind(order_id)
+    .bind(target_url)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Look up the owner of a store (for seller-facing notifications).
+/// Returns `None` when the store has no owner (should not happen).
+pub(crate) async fn store_owner_id(pool: &SqlitePool, store_id: &str) -> Result<Option<String>> {
+    let owner: Option<String> = sqlx::query_scalar("SELECT owner_user_id FROM stores WHERE id = ?")
+        .bind(store_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(owner)
 }
 
 // ---------------------------------------------------------------------------
@@ -34,6 +77,8 @@ struct NotificationRow {
     title: String,
     body: String,
     read: i64,
+    order_id: Option<String>,
+    target_url: Option<String>,
     created_at: String,
 }
 
@@ -44,7 +89,20 @@ pub struct NotificationView {
     pub title: String,
     pub body: String,
     pub read: bool,
+    pub order_id: Option<String>,
+    pub target_url: Option<String>,
     pub created_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UnreadCount {
+    pub unread_count: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct NotificationFilter {
+    #[serde(default)]
+    read: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -60,11 +118,13 @@ fn to_view(row: NotificationRow) -> NotificationView {
         title: row.title,
         body: row.body,
         read: row.read != 0,
+        order_id: row.order_id,
+        target_url: row.target_url,
         created_at: row.created_at,
     }
 }
 
-const NOTIF_COLS: &str = "id, kind, title, body, read, created_at";
+const NOTIF_COLS: &str = "id, kind, title, body, read, order_id, target_url, created_at";
 
 async fn fetch_notification(pool: &SqlitePool, user_id: &str, id: &str) -> Result<NotificationRow> {
     sqlx::query_as::<_, NotificationRow>(&format!(
@@ -82,18 +142,27 @@ async fn fetch_notification(pool: &SqlitePool, user_id: &str, id: &str) -> Resul
 // ---------------------------------------------------------------------------
 
 /// GET /api/v1/notifications?page= — own, newest first, paginated.
+/// `?read=false` lists unread only, `?read=true` read only (B5-19).
 async fn list_notifications(
     State(state): State<AppState>,
     auth: AuthUser,
     Query(pagination): Query<Pagination>,
+    Query(filter): Query<NotificationFilter>,
 ) -> Result<Json<Paginated<NotificationView>>> {
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ?")
-        .bind(&auth.user_id)
-        .fetch_one(&state.pool)
-        .await?;
+    let read_sql: &str = match filter.read {
+        Some(true) => "AND read = 1",
+        Some(false) => "AND read = 0",
+        None => "",
+    };
+    let total: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM notifications WHERE user_id = ? {read_sql}"
+    ))
+    .bind(&auth.user_id)
+    .fetch_one(&state.pool)
+    .await?;
     let rows = sqlx::query_as::<_, NotificationRow>(&format!(
-        "SELECT {NOTIF_COLS} FROM notifications WHERE user_id = ? \
-         ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?"
+        "SELECT {NOTIF_COLS} FROM notifications WHERE user_id = ? {read_sql} \
+         ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&auth.user_id)
     .bind(pagination.limit() as i64)
@@ -102,6 +171,19 @@ async fn list_notifications(
     .await?;
     let items = rows.into_iter().map(to_view).collect();
     Ok(Json(Paginated::new(items, total as u64, &pagination)))
+}
+
+/// GET /api/v1/notifications/unread-count — unread badge count (B5-19).
+async fn unread_count(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<UnreadCount>>> {
+    let n: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read = 0")
+            .bind(&auth.user_id)
+            .fetch_one(&state.pool)
+            .await?;
+    Ok(Json(ApiResponse::new(UnreadCount { unread_count: n })))
 }
 
 /// POST /api/v1/notifications/:id/read — marks this user's notification

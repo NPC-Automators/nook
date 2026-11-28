@@ -1,9 +1,19 @@
 //! Product / store / department / review response shapes (W3).
 //!
-//! Money is INTEGER BDT taka. `effective_price` is the bundle-aware unit
-//! price: `bundle_unit` when the product has a bundle (`bundle_qty` set),
-//! otherwise the plain `price`. The bundle itself is always exposed so
-//! clients can show "buy N at ৳X each".
+//! Money is INTEGER BDT taka. `price` is the qty-1 retail price a buyer
+//! pays for one unit. When the product has a bundle (`bundle_qty` set),
+//! `bundle_unit_price` is the per-unit price that applies only once
+//! `qty >= bundle_qty` (see `crate::pricing::effective_unit_price`);
+//! it is NOT the price of a single unit. The bundle itself is always
+//! exposed so clients can show "buy N at ৳X each".
+//!
+//! Ratings: `ProductSummary::rating` / `reviews_count` are the
+//! **catalogue display figures** (seeded from the catalogue, up to 237
+//! reviews per product). They are never recomputed from the `reviews`
+//! table, which holds only 1–3 seeded sample reviews per product plus
+//! real user reviews. The sample mean/count over that table is exposed
+//! separately as `ProductDetail::sample_review_summary` and must not be
+//! confused with the catalogue figures.
 
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -31,13 +41,22 @@ pub struct ProductSummary {
     pub price: i64,
     pub original: i64,
     pub discount: i64,
-    /// Bundle-aware unit price: `bundle_unit` if a bundle exists, else `price`.
-    pub effective_price: i64,
+    /// Bundle unit price: `bundle_unit` when a bundle exists, else
+    /// `None`. Applies only at `qty >= bundle.qty`; the qty-1 price is
+    /// always `price` (see module docs). Renamed from `effective_price`
+    /// (round-2 fix B2-03): the old name presented the bundle price as
+    /// "the price" even for a single unit.
+    pub bundle_unit_price: Option<i64>,
     pub bundle: Option<BundleInfo>,
+    /// Catalogue display rating (NOT recomputed from `reviews`).
     pub rating: f64,
+    /// Catalogue display review count (NOT recomputed from `reviews`).
     pub reviews_count: i64,
     pub sold: i64,
     pub stock: i64,
+    /// Per-shopper quantity cap (`min(99, max_per_shopper, stock)` is
+    /// the cart/checkout clamp); `None` = no per-shopper cap.
+    pub max_per_shopper: Option<i64>,
     pub brand: Option<String>,
     pub choice: bool,
     pub free_shipping: bool,
@@ -63,6 +82,7 @@ impl ProductSummary {
         reviews_count: i64,
         sold: i64,
         stock: i64,
+        max_per_shopper: Option<i64>,
         brand: Option<String>,
         choice: bool,
         free_shipping: bool,
@@ -80,7 +100,7 @@ impl ProductSummary {
             }),
             _ => None,
         };
-        let effective_price = bundle.as_ref().map(|b| b.unit).unwrap_or(price);
+        let bundle_unit_price = bundle.as_ref().map(|b| b.unit);
         Self {
             id,
             store_id,
@@ -92,12 +112,13 @@ impl ProductSummary {
             price,
             original,
             discount,
-            effective_price,
+            bundle_unit_price,
             bundle,
             rating,
             reviews_count,
             sold,
             stock,
+            max_per_shopper,
             brand,
             choice,
             free_shipping,
@@ -111,11 +132,11 @@ impl ProductSummary {
 /// store for `store_name`. The column order must match `PRODUCT_COLUMNS`.
 pub const PRODUCT_COLUMNS: &str = "p.id, p.store_id, s.name AS store_name, p.category, p.sub, \
     p.name, p.description, p.price, p.original, p.discount, p.rating, p.reviews_count, \
-    p.sold, p.stock, p.brand, p.choice, p.free_shipping, \
+    p.sold, p.stock, p.max_per_shopper, p.brand, p.choice, p.free_shipping, \
     p.bundle_qty, p.bundle_unit, p.bundle_percent, p.image_path, p.created_at";
 
 /// Row shape for `PRODUCT_COLUMNS` (bundle fields kept raw so
-/// `ProductSummary::from_row` can compute `effective_price` / `bundle`).
+/// `ProductSummary::from_row` can compute `bundle_unit_price` / `bundle`).
 #[derive(Debug, FromRow)]
 pub struct ProductRow {
     pub id: String,
@@ -132,6 +153,7 @@ pub struct ProductRow {
     pub reviews_count: i64,
     pub sold: i64,
     pub stock: i64,
+    pub max_per_shopper: Option<i64>,
     pub brand: Option<String>,
     pub choice: bool,
     pub free_shipping: bool,
@@ -159,6 +181,7 @@ impl From<ProductRow> for ProductSummary {
             r.reviews_count,
             r.sold,
             r.stock,
+            r.max_per_shopper,
             r.brand,
             r.choice,
             r.free_shipping,
@@ -234,8 +257,12 @@ pub struct ReviewHistogram {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ReviewSummary {
-    /// Mean of the `reviews` table for this product (recomputed live).
+    /// Mean of the `reviews` table for this product (seeded samples +
+    /// real user reviews, recomputed live). This is the SAMPLE mean, not
+    /// the catalogue rating — see `ProductDetail::sample_review_summary`.
     pub avg_rating: f64,
+    /// Number of rows in the `reviews` table for this product (sample
+    /// count, not the catalogue `reviews_count`).
     pub total: i64,
     pub histogram: ReviewHistogram,
 }
@@ -250,7 +277,11 @@ pub struct ProductDetail {
     pub images: Vec<ProductImage>,
     pub coupons: Vec<ProductCoupon>,
     pub store: StoreRef,
-    pub review_summary: ReviewSummary,
+    /// Sample-review summary (mean/count over the `reviews` table).
+    /// Deliberately named distinctly from the catalogue `rating` /
+    /// `reviews_count` on `product` (round-2 fixes B2-02/B2-04): the two
+    /// pairs describe different populations and usually disagree.
+    pub sample_review_summary: ReviewSummary,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]

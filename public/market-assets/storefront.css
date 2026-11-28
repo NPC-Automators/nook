@@ -137,7 +137,7 @@
   font-size: 14px;
   font-weight: 800;
 }
-.market-nav .all-categories-btn:hover { background: #ebebeb; color: #191919; }
+.market-nav .all-categories-btn:hover { background: var(--line); color: #191919; }
 .market-nav .all-categories-btn .glyph { width: 20px; height: 20px; }
 .market-nav .nav-superdeals { color: #fd384f; font-weight: 800; }
 .market-nav .nav-superdeals:hover { color: #fd384f; }
@@ -773,6 +773,13 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   color: #191919;
 }
 .search-suggest button:hover { background: #f5f5f5; }
+/* Roving keyboard highlight for search suggestions (F1-05): same fill as
+   hover so the highlighted option is visible without a mouse. */
+.search-suggest button.active,
+.search-suggest button[aria-selected="true"] { background: #f5f5f5; outline: 2px solid var(--ax-red); outline-offset: -2px; }
+/* One-line note under the header search (F1-06): explains image search is
+   filename-keyword only, or that a filename had no usable keywords. */
+.search-image-note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .search-suggest button .glyph { width: 16px; height: 16px; color: #606472; }
 .search-suggest button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-suggest button small { color: var(--ax-red); font-weight: 800; }

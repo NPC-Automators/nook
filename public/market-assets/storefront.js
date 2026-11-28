@@ -205,13 +205,35 @@ export function bindStorefrontHeader(container, onDelivery) {
   });
   /* Search by image (demo): no image recognition exists — the file name's
      words are used as a keyword search, and the choice is stated in the
-     search box. */
+     search box. Camera-style filenames (IMG_20261128, DSC_0042) carry no
+     meaningful words, so those are announced instead of running a silent
+     0-result search. */
   const imageInput = document.createElement("input");
   imageInput.type = "file";
   imageInput.accept = "image/*";
   imageInput.hidden = true;
   imageInput.setAttribute("aria-hidden", "true");
   document.body.append(imageInput);
+  /* One-line note under the search box (role=status so it is announced).
+     Shown immediately when a filename yields no keywords, and after the
+     next page load (via sessionStorage) when filename keywords were used. */
+  const imageNote = document.createElement("p");
+  imageNote.className = "search-image-note";
+  imageNote.setAttribute("role", "status");
+  imageNote.hidden = true;
+  container.querySelector("#search-form")?.after(imageNote);
+  const showImageNote = (text) => {
+    imageNote.textContent = text;
+    imageNote.hidden = false;
+  };
+  try {
+    const pending = sessionStorage.getItem("nook-image-search-note");
+    if (pending) {
+      sessionStorage.removeItem("nook-image-search-note");
+      showImageNote(pending);
+    }
+  } catch {}
+  const GENERIC_IMAGE_WORDS = new Set(["img", "dsc", "pxl", "image", "photo", "screenshot", "pic", "jpeg", "jpg", "whatsapp"]);
   imageInput.addEventListener("change", () => {
     const file = imageInput.files?.[0];
     if (!file) return;
@@ -219,28 +241,65 @@ export function bindStorefrontHeader(container, onDelivery) {
       .replace(/\.[^.]+$/, "")
       .split(/[^a-zA-Z0-9]+/)
       .filter((word) => word.length > 2)
+      .filter((word) => /[a-zA-Z]/.test(word) && !GENERIC_IMAGE_WORDS.has(word.toLowerCase()))
       .slice(0, 3);
     const search = container.querySelector("#search");
     if (search && words.length) {
       search.value = words.join(" ");
+      try {
+        sessionStorage.setItem(
+          "nook-image-search-note",
+          `Image search matched filename keywords only (“${words.join(" ")}”) — no image recognition.`,
+        );
+      } catch {}
       search.closest("form")?.requestSubmit();
     } else if (search) {
-      /* Filename had no usable words — focus the box so the shopper can
-         type instead of silently doing nothing. */
+      /* Filename had no usable words — say so instead of submitting a
+         silent 0-result search. */
+      showImageNote("Couldn't guess keywords from that filename — try typing instead.");
       search.focus();
     }
     imageInput.value = "";
   });
-  /* Search suggestions dropdown: product names, brands, departments. */
+  /* Search suggestions dropdown: product names, brands, departments.
+     Keyboard: ArrowUp/ArrowDown move a roving highlight, Enter picks the
+     highlighted suggestion, Escape closes. The listbox/option roles and
+     aria-expanded / aria-activedescendant keep screen readers in sync. */
   const searchInput = container.querySelector("#search");
   const suggestBox = container.querySelector("#search-suggest");
   const brands = [...new Set(products.map((item) => item.brand).filter(Boolean))];
-  const closeSuggest = () => { if (suggestBox) suggestBox.hidden = true; };
+  let suggestActive = -1;
+  const suggestOptions = () => suggestBox ? [...suggestBox.querySelectorAll("[data-suggest],[data-suggest-brand],[data-suggest-dept]")] : [];
+  const closeSuggest = () => {
+    if (suggestBox) suggestBox.hidden = true;
+    suggestActive = -1;
+    searchInput?.removeAttribute("aria-activedescendant");
+    searchInput?.setAttribute("aria-expanded", "false");
+  };
+  const highlightSuggest = (index) => {
+    const options = suggestOptions();
+    if (!options.length) return;
+    suggestActive = (index + options.length) % options.length;
+    options.forEach((option, i) => {
+      const on = i === suggestActive;
+      option.setAttribute("aria-selected", String(on));
+      option.classList.toggle("active", on);
+      if (on) searchInput?.setAttribute("aria-activedescendant", option.id);
+    });
+  };
   /* Suggest click must win over input blur: without this, the 150 ms
      blur timer can hide the dropdown before the click dispatches and the
      suggestion is lost. mousedown preventDefault keeps focus on the input. */
-  if (suggestBox) suggestBox.addEventListener("mousedown", (event) => event.preventDefault());
+  if (suggestBox) {
+    suggestBox.addEventListener("mousedown", (event) => event.preventDefault());
+    suggestBox.setAttribute("role", "listbox");
+    suggestBox.setAttribute("aria-label", label("Search suggestions"));
+  }
   if (searchInput && suggestBox) {
+    searchInput.setAttribute("role", "combobox");
+    searchInput.setAttribute("aria-controls", "search-suggest");
+    searchInput.setAttribute("aria-expanded", "false");
+    searchInput.setAttribute("aria-autocomplete", "list");
     searchInput.addEventListener("input", () => {
       const q = searchInput.value.trim().toLowerCase();
       if (q.length < 2) { closeSuggest(); return; }
@@ -253,16 +312,24 @@ export function bindStorefrontHeader(container, onDelivery) {
         .slice(0, 2);
       if (!nameHits.length && !brandHits.length && !deptHits.length) { closeSuggest(); return; }
       suggestBox.innerHTML =
-        nameHits.map((item) => `<button type="button" data-suggest="${esc(item.name)}">${icon("magnifying-glass")}<span>${esc(item.name)}</span><small>${cash(item.price)}</small></button>`).join("") +
-        brandHits.map((brand) => `<button type="button" data-suggest-brand="${esc(brand)}">${icon("storefront")}<span>Brand: ${esc(brand)}</span></button>`).join("") +
-        deptHits.map(([id, name]) => `<button type="button" data-suggest-dept="${id}">${icon("squares-four")}<span>${esc(departmentLabel(name, departments.findIndex(([key]) => key === id)))}</span></button>`).join("");
+        nameHits.map((item, i) => `<button type="button" role="option" id="suggest-opt-${i}" aria-selected="false" data-suggest="${esc(item.name)}">${icon("magnifying-glass")}<span>${esc(item.name)}</span><small>${cash(item.price)}</small></button>`).join("") +
+        brandHits.map((brand, i) => `<button type="button" role="option" id="suggest-opt-${nameHits.length + i}" aria-selected="false" data-suggest-brand="${esc(brand)}">${icon("storefront")}<span>Brand: ${esc(brand)}</span></button>`).join("") +
+        deptHits.map(([id, name], i) => `<button type="button" role="option" id="suggest-opt-${nameHits.length + brandHits.length + i}" aria-selected="false" data-suggest-dept="${id}">${icon("squares-four")}<span>${esc(departmentLabel(name, departments.findIndex(([key]) => key === id)))}</span></button>`).join("");
       suggestBox.hidden = false;
+      suggestActive = -1;
+      searchInput.setAttribute("aria-expanded", "true");
+      searchInput.removeAttribute("aria-activedescendant");
     });
     suggestBox.addEventListener("click", (event) => {
       const hit = event.target.closest("[data-suggest],[data-suggest-brand],[data-suggest-dept]");
       if (!hit) return;
       if (hit.dataset.suggest) {
+        /* A product suggestion is catalogue-wide, but the submit reads the
+           header department select — reset it to "all" so the pick never
+           lands on a 0-result page. */
         searchInput.value = hit.dataset.suggest;
+        const dept = container.querySelector("#search-department");
+        if (dept) dept.value = "all";
         searchInput.closest("form")?.requestSubmit();
       } else if (hit.dataset.suggestBrand) {
         location.href = `/?brand=${encodeURIComponent(hit.dataset.suggestBrand)}#catalogue`;
@@ -272,7 +339,17 @@ export function bindStorefrontHeader(container, onDelivery) {
     });
     searchInput.addEventListener("blur", () => setTimeout(closeSuggest, 150));
     searchInput.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") closeSuggest();
+      if (event.key === "Escape") { closeSuggest(); return; }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (suggestBox.hidden) return;
+        event.preventDefault();
+        highlightSuggest(suggestActive + (event.key === "ArrowDown" ? 1 : -1));
+        return;
+      }
+      if (event.key === "Enter" && suggestActive >= 0 && !suggestBox.hidden) {
+        event.preventDefault();
+        suggestOptions()[suggestActive]?.click();
+      }
     });
   }
   /* Category-strip overflow: links that do not fit move into the More menu. */

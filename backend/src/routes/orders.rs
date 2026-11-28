@@ -18,12 +18,13 @@
 //! per-order totals sum to the preview total.
 
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 use crate::auth::AuthUser;
@@ -34,12 +35,27 @@ use crate::models::order::{
 };
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::pricing::{
-    apply_coupons, coins_discount, coupon_discount_for, grand_total, shipping_fee_for, subtotal,
-    Coupon, PricedLine,
+    apply_coupons, clamp_qty, coins_discount, coupon_discount_for, grand_total, shipping_fee_for,
+    subtotal, Coupon, PricedLine,
 };
 use crate::state::AppState;
 
-use super::cart::{coins_balance, fetch_coupons, load_cart_lines, normalize_code, CartLineRow};
+use super::cart::{
+    coins_balance, fetch_coupons, load_cart_lines, load_cart_lines_with_unavailable,
+    normalize_code, CartLineRow,
+};
+use super::notifications::notify;
+
+/// True when a sqlx error is a UNIQUE-constraint violation (backstop
+/// for the 005 unique indexes). Callers map these to 400/409, never 500.
+fn is_unique_violation(e: &sqlx::Error) -> bool {
+    match e {
+        sqlx::Error::Database(db) => {
+            db.is_unique_violation() || db.message().contains("UNIQUE constraint failed")
+        }
+        _ => false,
+    }
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -90,12 +106,23 @@ struct CheckoutBreakdown {
     city: String,
     total: i64,
     item_count: i64,
+    /// False when a requested coupon would be rejected at checkout
+    /// (unknown/inactive/expired, inapplicable, or already redeemed) —
+    /// the preview total is shown, but the order cannot be placed as
+    /// requested (B3-10). Checkout itself never returns `placeable: false`
+    /// (it 400s instead).
+    placeable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    placeable_reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct CheckoutBody {
     address_id: String,
     phone: Option<String>,
+    /// Optional city override, same as the preview body (B3-05): when
+    /// given, checkout prices shipping from this city, not the address.
+    city: Option<String>,
     shipping_method: Option<String>,
     coupon_codes: Option<Vec<String>>,
     use_coins: Option<bool>,
@@ -169,7 +196,8 @@ fn distribute(amount: i64, weights: &[(usize, i64)]) -> Vec<i64> {
 }
 
 /// Resolve the checkout city: explicit `city`, else the saved address's
-/// city, else Dhaka.
+/// city, else Dhaka. An unknown `address_id` is a 404 (B3-21) — the
+/// preview must fail like checkout does, not silently price for Dhaka.
 async fn resolve_city(
     pool: &SqlitePool,
     user_id: &str,
@@ -186,11 +214,25 @@ async fn resolve_city(
                 .bind(user_id)
                 .fetch_optional(pool)
                 .await?;
-        if let Some(c) = city {
-            return Ok(c);
+        match city {
+            Some(c) => return Ok(c),
+            None => {
+                return Err(ApiError::NotFound(format!("address {aid} not found")));
+            }
         }
     }
     Ok("Dhaka".to_string())
+}
+
+/// Bangladeshi mobile shape, same rule as the frontend (B3-15):
+/// `01` + digit 3–9 + 8 more digits (11 digits total).
+fn valid_bd_phone(phone: &str) -> bool {
+    let b = phone.as_bytes();
+    b.len() == 11
+        && b[0] == b'0'
+        && b[1] == b'1'
+        && (b'3'..=b'9').contains(&b[2])
+        && b.iter().all(|c| c.is_ascii_digit())
 }
 
 /// Build a preview breakdown from cart lines (no writes, no stock checks
@@ -209,17 +251,37 @@ async fn build_breakdown(
     let priced: Vec<PricedLine> = lines.iter().map(|l| l.priced_line()).collect();
     let cart_subtotal = subtotal(&priced);
     let fetched = fetch_coupons(pool, codes).await?;
+    // Already-redeemed codes (B3-01): preview marks the order
+    // unplaceable for them, checkout 400s.
+    let redeemed_ids: HashSet<String> =
+        sqlx::query_scalar("SELECT coupon_id FROM coupons_redemptions WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_all(pool)
+            .await?
+            .into_iter()
+            .collect();
     let mut coupons: Vec<Coupon> = Vec::with_capacity(codes.len());
     let mut discounts = Vec::with_capacity(codes.len());
+    // B3-10: track whether checkout would accept every requested code.
+    let mut placeable = true;
+    let mut placeable_reason: Option<String> = None;
     for code in codes {
         match fetched.iter().find(|c| c.coupon.code == *code) {
-            Some(db) => coupons.push(db.coupon.clone()),
+            Some(db) => {
+                if redeemed_ids.contains(&db.id) {
+                    placeable = false;
+                    placeable_reason = Some(format!("coupon {code} was already redeemed"));
+                }
+                coupons.push(db.coupon.clone());
+            }
             None => {
                 if strict_coupons {
                     return Err(ApiError::BadRequest(format!(
                         "coupon {code} is unknown, inactive or expired"
                     )));
                 }
+                placeable = false;
+                placeable_reason = Some(format!("coupon {code} is unknown, inactive or expired"));
                 discounts.push(crate::pricing::CouponDiscount {
                     code: code.clone(),
                     amount: 0,
@@ -242,6 +304,21 @@ async fn build_breakdown(
                     coupon.code,
                     d.reason.clone().unwrap_or_default()
                 )));
+            }
+        }
+    } else if placeable {
+        // Preview: a known coupon that pays 0 would be rejected at
+        // checkout — mark the order unplaceable instead of showing a
+        // total the buyer cannot place (B3-10).
+        for (coupon, d) in coupons.iter().zip(breakdown.discounts.iter()) {
+            if coupon_discount_for(coupon, &priced, cart_subtotal) == 0 {
+                placeable = false;
+                placeable_reason = Some(format!(
+                    "coupon {} does not apply: {}",
+                    coupon.code,
+                    d.reason.clone().unwrap_or_default()
+                ));
+                break;
             }
         }
     }
@@ -270,6 +347,8 @@ async fn build_breakdown(
         city: city.to_string(),
         total,
         item_count: lines.iter().map(|l| l.qty).sum(),
+        placeable,
+        placeable_reason,
     })
 }
 
@@ -316,16 +395,135 @@ struct AddressRow {
     city: String,
 }
 
+/// Extract a non-empty `Idempotency-Key` header value (B3-06).
+fn idempotency_key(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("Idempotency-Key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+/// Order ids previously stored for a (user, key) pair, if any.
+async fn lookup_idempotency(
+    pool: &SqlitePool,
+    user_id: &str,
+    key: &str,
+) -> Result<Option<Vec<String>>> {
+    let raw: Option<String> =
+        sqlx::query_scalar("SELECT order_ids FROM idempotency_keys WHERE user_id = ? AND key = ?")
+            .bind(user_id)
+            .bind(key)
+            .fetch_optional(pool)
+            .await?;
+    match raw {
+        Some(s) => Ok(Some(
+            serde_json::from_str::<Vec<String>>(&s).unwrap_or_default(),
+        )),
+        None => Ok(None),
+    }
+}
+
+/// Load full order details for a replayed idempotency key (B3-06).
+async fn load_stored_orders(
+    pool: &SqlitePool,
+    user_id: &str,
+    ids: &[String],
+) -> Result<Vec<OrderDetail>> {
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        let order = load_own_order(pool, user_id, id).await?;
+        out.push(load_order_detail(pool, order).await?);
+    }
+    Ok(out)
+}
+
+/// Allocate the next order number for a day from the dedicated counter
+/// row (B3-13, migration 006): `UPDATE ... SET n = n + 1` is atomic
+/// under the checkout write lock, so concurrent checkouts never collide.
+async fn allocate_order_number(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    day: &str,
+) -> Result<String> {
+    sqlx::query(
+        "INSERT INTO order_number_counters (day, n) VALUES (?, 0) ON CONFLICT(day) DO NOTHING",
+    )
+    .bind(day)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("UPDATE order_number_counters SET n = n + 1 WHERE day = ?")
+        .bind(day)
+        .execute(&mut **tx)
+        .await?;
+    let n: i64 = sqlx::query_scalar("SELECT n FROM order_number_counters WHERE day = ?")
+        .bind(day)
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(format!("NK-{day}-{n:04}"))
+}
+
 async fn checkout(
     State(state): State<AppState>,
     auth: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<CheckoutBody>,
 ) -> Result<Json<ApiResponse<CheckoutResponse>>> {
     let codes = clean_coupon_codes(body.coupon_codes)?;
     let shipping_method = clean_shipping_method(body.shipping_method)?;
     let use_coins = body.use_coins.unwrap_or(false);
 
+    // B3-06: replay of a previous checkout with the same key returns the
+    // original orders instead of creating a second order.
+    let idem_key = idempotency_key(&headers);
+    if let Some(key) = &idem_key {
+        if let Some(ids) = lookup_idempotency(&state.pool, &auth.user_id, key).await? {
+            let orders = load_stored_orders(&state.pool, &auth.user_id, &ids).await?;
+            return Ok(Json(ApiResponse::new(CheckoutResponse { orders })));
+        }
+    }
+
     let mut tx = state.pool.begin().await?;
+
+    // Acquire the write lock FIRST, before any read (B3-06 family): a
+    // deferred tx that reads first and writes later fails with
+    // SQLITE_BUSY_SNAPSHOT when a concurrent checkout commits in
+    // between. This insert is the tx's first write, so the lock is held
+    // before the read snapshot is established; the counter row for
+    // today is ensured here (allocate_order_number only bumps it).
+    let counter_day = Utc::now().format("%Y%m%d").to_string();
+    sqlx::query(
+        "INSERT INTO order_number_counters (day, n) VALUES (?, 0) ON CONFLICT(day) DO NOTHING",
+    )
+    .bind(&counter_day)
+    .execute(&mut *tx)
+    .await?;
+
+    // Reserve the idempotency key inside this transaction (B3-06): a
+    // concurrent double-submit blocks on the write lock, then hits this
+    // unique violation and replays the winner's orders instead of 500ing.
+    if let Some(key) = &idem_key {
+        let reserved = sqlx::query(
+            "INSERT INTO idempotency_keys (user_id, key, order_ids) VALUES (?, ?, '[]')",
+        )
+        .bind(&auth.user_id)
+        .bind(key)
+        .execute(&mut *tx)
+        .await;
+        if let Err(e) = reserved {
+            if is_unique_violation(&e) {
+                tx.rollback().await?;
+                if let Some(ids) = lookup_idempotency(&state.pool, &auth.user_id, key).await? {
+                    let orders = load_stored_orders(&state.pool, &auth.user_id, &ids).await?;
+                    return Ok(Json(ApiResponse::new(CheckoutResponse { orders })));
+                }
+                return Err(ApiError::Conflict(
+                    "checkout with this Idempotency-Key is already in progress".into(),
+                ));
+            }
+            return Err(ApiError::from(e));
+        }
+    }
 
     // 1. Address must exist and belong to the buyer (404 otherwise).
     let addr_row = sqlx::query(
@@ -345,6 +543,17 @@ async fn checkout(
         address_line: addr.try_get("address_line")?,
         city: addr.try_get("city")?,
     };
+    // B3-05: the body's optional city override wins, exactly like the
+    // preview — checkout and preview price shipping from the same city.
+    let city = body
+        .city
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| address.city.clone());
+    // B3-15: a phone is required (body or address) and must be a valid
+    // Bangladeshi mobile number, same rule as the frontend.
     let phone = body
         .phone
         .as_deref()
@@ -353,6 +562,16 @@ async fn checkout(
         .map(str::to_string)
         .or(address.phone.clone())
         .unwrap_or_default();
+    if phone.is_empty() {
+        return Err(ApiError::BadRequest(
+            "a phone number is required for delivery".into(),
+        ));
+    }
+    if !valid_bd_phone(&phone) {
+        return Err(ApiError::BadRequest(
+            "phone must be a valid Bangladeshi mobile number (01XXXXXXXXX)".into(),
+        ));
+    }
 
     // 2. Payment method: a saved method id resolves to its label; else a
     // kind (bkash|nagad|card|cod) or a short free-form label is stored.
@@ -361,7 +580,16 @@ async fn checkout(
         resolve_payment_method(&mut tx, &auth.user_id, body.payment_method).await?;
 
     // 3. Cart lines + pricing (strict coupons: unknown/inapplicable → 400).
-    let lines = load_cart_lines(&mut *tx, &auth.user_id).await?;
+    // B3-07: a line whose product was deleted/drafted since it was added
+    // rejects the checkout instead of selling a delisted product.
+    let (lines, unavailable) = load_cart_lines_with_unavailable(&mut *tx, &auth.user_id).await?;
+    if !unavailable.is_empty() {
+        let ids: Vec<String> = unavailable.iter().map(|u| u.product_id.clone()).collect();
+        return Err(ApiError::BadRequest(format!(
+            "some items in your cart are no longer available: {}",
+            ids.join(", ")
+        )));
+    }
     if lines.is_empty() {
         return Err(ApiError::BadRequest("cart is empty".into()));
     }
@@ -369,7 +597,7 @@ async fn checkout(
         &mut tx,
         &auth.user_id,
         &lines,
-        &address.city,
+        &city,
         &shipping_method,
         &codes,
         use_coins,
@@ -377,8 +605,18 @@ async fn checkout(
     .await?;
 
     // 4. Stock check + decrement (409 if stock changed since the cart was
-    // built). Sold counts rise with the decrement.
+    // built). Sold counts rise with the decrement. B3-08: re-clamp every
+    // line inside the tx — a stored qty above the current cap is a 409,
+    // not a sale above the cap.
     for line in &lines {
+        let clamped = clamp_qty(line.qty, line.max_per_shopper, line.available_stock());
+        if clamped != line.qty {
+            return Err(ApiError::Conflict(format!(
+                "qty for {} exceeds the allowed maximum (max {} per shopper / stock)",
+                line.product_name,
+                clamped.max(0)
+            )));
+        }
         let updated = sqlx::query(
             "UPDATE products SET stock = stock - ?, sold = sold + ?
              WHERE id = ? AND stock >= ?",
@@ -477,21 +715,51 @@ async fn checkout(
         .collect();
     let store_coins = distribute(breakdown.coins_discount, &coin_weights);
 
-    // 6. Order numbers: NK-YYYYMMDD-XXXX, sequential per day.
+    // 6. Order numbers: NK-YYYYMMDD-XXXX, allocated from the counter row
+    // (B3-13) — never COUNT(*) + 1.
     let day = Utc::now().format("%Y%m%d").to_string();
-    let today_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE order_number LIKE ?")
-            .bind(format!("NK-{day}-%"))
-            .fetch_one(&mut *tx)
-            .await?;
     let mut created: Vec<OrderDetail> = Vec::with_capacity(store_order.len());
     let mut first_order_id: Option<String> = None;
+    // Per-coupon, per-store shares for the redemption rows (B3-09):
+    // (coupon_id, store index, taka attributed to that store's order).
+    let mut coupon_shares: Vec<(String, usize, i64)> = Vec::new();
+    for (coupon, d) in coupons.iter().zip(coupon_breakdown.discounts.iter()) {
+        if d.amount == 0 {
+            continue;
+        }
+        let weights: Vec<(usize, i64)> = store_order
+            .iter()
+            .enumerate()
+            .map(|(i, store_id)| {
+                let eligible: i64 = store_lines[store_id]
+                    .iter()
+                    .filter(|l| match coupon.scope {
+                        crate::pricing::CouponScope::Product => coupon
+                            .product_id
+                            .as_deref()
+                            .is_some_and(|p| p == l.product_id),
+                        crate::pricing::CouponScope::Store => {
+                            coupon.store_id.as_deref().is_some_and(|s| s == l.store_id)
+                        }
+                        crate::pricing::CouponScope::Sitewide => true,
+                    })
+                    .map(|l| l.line_total())
+                    .sum();
+                (i, eligible)
+            })
+            .collect();
+        for (i, share) in distribute(d.amount, &weights).iter().enumerate() {
+            if *share > 0 {
+                coupon_shares.push((coupon.code.clone(), i, *share));
+            }
+        }
+    }
     for (idx, store_id) in store_order.iter().enumerate() {
         let order_id = Uuid::new_v4().to_string();
         if first_order_id.is_none() {
             first_order_id = Some(order_id.clone());
         }
-        let order_number = format!("NK-{day}-{:04}", today_count + 1 + idx as i64);
+        let order_number = allocate_order_number(&mut tx, &day).await?;
         let order_subtotal: i64 = store_lines[store_id].iter().map(|l| l.line_total()).sum();
         let shipping_here = if idx == 0 { breakdown.shipping_fee } else { 0 };
         let order_total = grand_total(
@@ -502,7 +770,12 @@ async fn checkout(
         );
         // Coins spent are recorded per order in coin units (100 coins =
         // ৳10), pro-rata to the discount attributed to this order.
-        let coins_used_here = store_coins[idx] / 10 * 100;
+        // B3-04: coins = taka discount × 10 exactly — the old
+        // `discount / 10 * 100` truncated (a ৳35 discount recorded 300
+        // coins while the ledger spent 350), so a cancel refunded fewer
+        // coins than checkout spent. Per-order coins_used now sums
+        // exactly to the breakdown's coins_spent.
+        let coins_used_here = store_coins[idx] * 10;
         sqlx::query(
             "INSERT INTO orders (id, user_id, store_id, order_number, status,
                  subtotal, discount_total, shipping_fee, coins_used, coins_discount,
@@ -522,7 +795,7 @@ async fn checkout(
         .bind(&address.recipient)
         .bind(&phone)
         .bind(&address.address_line)
-        .bind(&address.city)
+        .bind(&city)
         .bind(&shipping_method)
         .bind(&payment_method)
         .execute(&mut *tx)
@@ -532,13 +805,14 @@ async fn checkout(
             let item_id = Uuid::new_v4().to_string();
             sqlx::query(
                 "INSERT INTO order_items (id, order_id, product_id, name, variant_name,
-                     unit_price, qty, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     variant_id, unit_price, qty, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&item_id)
             .bind(&order_id)
             .bind(&line.product_id)
             .bind(&line.product_name)
             .bind(&line.variant_name)
+            .bind(&line.variant_id)
             .bind(line.unit_price())
             .bind(line.qty)
             .bind(line.line_total())
@@ -550,6 +824,7 @@ async fn checkout(
                 product_id: Some(line.product_id.clone()),
                 name: line.product_name.clone(),
                 variant_name: line.variant_name.clone(),
+                variant_id: line.variant_id.clone(),
                 unit_price: line.unit_price(),
                 qty: line.qty,
                 line_total: line.line_total(),
@@ -588,7 +863,7 @@ async fn checkout(
                 recipient: Some(address.recipient.clone()),
                 phone: Some(phone.clone()),
                 address: Some(address.address_line.clone()),
-                city: Some(address.city.clone()),
+                city: Some(city.clone()),
                 shipping_method: shipping_method.clone(),
                 payment_method: Some(payment_method.clone()),
                 placed_at: placed_at.clone(),
@@ -606,39 +881,54 @@ async fn checkout(
         });
     }
 
-    // 7. Coupon redemptions: one row per coupon, on the first order it
-    // discounted (that order's store holds eligible lines).
-    for db in &fetched {
-        let target = created.iter().find(|o| {
-            let store_id = o.order.store_id.as_deref().unwrap_or("");
-            match db.coupon.scope {
-                crate::pricing::CouponScope::Product => store_lines[store_id]
-                    .iter()
-                    .any(|l| db.coupon.product_id.as_deref() == Some(l.product_id.as_str())),
-                crate::pricing::CouponScope::Store => {
-                    db.coupon.store_id.as_deref() == Some(store_id)
-                }
-                crate::pricing::CouponScope::Sitewide => true,
-            }
-        });
-        let order_id = target
+    // 7. Coupon redemptions: one row per (coupon, order it discounted),
+    // with the pro-rata taka amount persisted (B3-09) so the invoice
+    // reads real per-coupon amounts. B3-01: single-use is enforced in
+    // build_breakdown_in_tx, and the 005 UNIQUE(user_id, coupon_id)
+    // index is the backstop — a race that slips past the check maps to
+    // 400 here, never 500.
+    for (code, store_idx, amount) in &coupon_shares {
+        let Some(db) = fetched.iter().find(|c| c.coupon.code == *code) else {
+            continue;
+        };
+        let order_id = created
+            .get(*store_idx)
             .map(|o| o.order.id.clone())
             .or_else(|| first_order_id.clone());
-        sqlx::query(
-            "INSERT INTO coupons_redemptions (id, user_id, coupon_id, order_id)
-             VALUES (?, ?, ?, ?)",
+        let inserted = sqlx::query(
+            "INSERT INTO coupons_redemptions (id, user_id, coupon_id, order_id, amount)
+             VALUES (?, ?, ?, ?, ?)",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(&auth.user_id)
         .bind(&db.id)
         .bind(order_id)
+        .bind(amount)
         .execute(&mut *tx)
-        .await?;
+        .await;
+        if let Err(e) = inserted {
+            if is_unique_violation(&e) {
+                return Err(ApiError::BadRequest(format!(
+                    "coupon {code} was already redeemed"
+                )));
+            }
+            return Err(ApiError::from(e));
+        }
     }
 
     // 8. Coins spend ledger entry (only on the first order's id for traceability).
     if breakdown.coins_spent > 0 {
-        let balance_after = breakdown.coins_balance - breakdown.coins_spent;
+        // B5-20: re-check the balance inside the tx immediately before
+        // the spend insert — a concurrent spend that landed after the
+        // breakdown read must 409 here, not overdraw the wallet.
+        // (Caveat: a deferred tx reads from its snapshot, so this catches
+        // spends committed before this tx's first read; the write lock +
+        // idempotency key cover the concurrent double-submit case.)
+        let fresh_balance = coins_balance(&mut *tx, &auth.user_id).await?;
+        if fresh_balance < breakdown.coins_spent {
+            return Err(ApiError::Conflict("insufficient coins balance".into()));
+        }
+        let balance_after = fresh_balance - breakdown.coins_spent;
         sqlx::query(
             "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after)
              VALUES (?, ?, ?, 'redeem', ?, ?)",
@@ -658,7 +948,34 @@ async fn checkout(
         .execute(&mut *tx)
         .await?;
 
+    // B3-06: record the created orders against the idempotency key so a
+    // replay returns them (the row was reserved at the start of the tx).
+    if let Some(key) = &idem_key {
+        let ids: Vec<String> = created.iter().map(|o| o.order.id.clone()).collect();
+        sqlx::query("UPDATE idempotency_keys SET order_ids = ? WHERE user_id = ? AND key = ?")
+            .bind(serde_json::to_string(&ids).unwrap_or_else(|_| "[]".to_string()))
+            .bind(&auth.user_id)
+            .bind(key)
+            .execute(&mut *tx)
+            .await?;
+    }
+
     tx.commit().await?;
+    // B5-09 (FX-B4): notify the buyer that the order(s) were placed.
+    // Best-effort — the orders are already committed, so a notification
+    // failure must not turn a placed order into a 500.
+    for o in &created {
+        let _ = notify(
+            &state.pool,
+            &auth.user_id,
+            "order",
+            &format!("Order {} placed", o.order.order_number),
+            "",
+            Some(&o.order.id),
+            Some(&format!("/orders/{}", o.order.id)),
+        )
+        .await;
+    }
     Ok(Json(ApiResponse::new(CheckoutResponse { orders: created })))
 }
 
@@ -678,7 +995,24 @@ async fn build_breakdown_in_tx(
     let mut coupons: Vec<Coupon> = Vec::with_capacity(codes.len());
     for code in codes {
         match fetched.iter().find(|c| c.coupon.code == *code) {
-            Some(db) => coupons.push(db.coupon.clone()),
+            Some(db) => {
+                // B3-01 / B5-01: single-use, enforced inside the tx. The
+                // 005 unique index is the backstop for the race (see the
+                // redemption insert, which maps its conflict to 400).
+                let already: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM coupons_redemptions WHERE user_id = ? AND coupon_id = ?",
+                )
+                .bind(user_id)
+                .bind(&db.id)
+                .fetch_one(&mut **tx)
+                .await?;
+                if already > 0 {
+                    return Err(ApiError::BadRequest(format!(
+                        "coupon {code} was already redeemed"
+                    )));
+                }
+                coupons.push(db.coupon.clone());
+            }
             None => {
                 return Err(ApiError::BadRequest(format!(
                     "coupon {code} is unknown, inactive or expired"
@@ -720,6 +1054,8 @@ async fn build_breakdown_in_tx(
         city: city.to_string(),
         total,
         item_count: lines.iter().map(|l| l.qty).sum(),
+        placeable: true,
+        placeable_reason: None,
     })
 }
 
@@ -743,7 +1079,18 @@ async fn resolve_payment_method(
             .bind(user_id)
             .fetch_optional(&mut **tx)
             .await?;
-    Ok(label.unwrap_or_else(|| raw.to_string()))
+    if let Some(label) = label {
+        return Ok(label);
+    }
+    // B3-18: otherwise only the known kinds are accepted — free-form
+    // strings like "zzz" are a 400, not a stored payment method.
+    let kind = raw.to_ascii_lowercase();
+    match kind.as_str() {
+        "bkash" | "nagad" | "card" | "cod" => Ok(kind),
+        _ => Err(ApiError::BadRequest(format!(
+            "unknown payment_method '{raw}' (bkash|nagad|card|cod or a saved payment-method id)"
+        ))),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -808,7 +1155,7 @@ async fn list_orders(
     let rows = if let Some(status) = &q.status {
         sqlx::query(
             "SELECT * FROM orders WHERE user_id = ? AND status = ?
-             ORDER BY placed_at DESC, id DESC LIMIT ? OFFSET ?",
+             ORDER BY placed_at DESC, order_number DESC LIMIT ? OFFSET ?",
         )
         .bind(&auth.user_id)
         .bind(status)
@@ -819,7 +1166,7 @@ async fn list_orders(
     } else {
         sqlx::query(
             "SELECT * FROM orders WHERE user_id = ?
-             ORDER BY placed_at DESC, id DESC LIMIT ? OFFSET ?",
+             ORDER BY placed_at DESC, order_number DESC LIMIT ? OFFSET ?",
         )
         .bind(&auth.user_id)
         .bind(per_page as i64)
@@ -864,6 +1211,7 @@ async fn load_order_detail(pool: &SqlitePool, order: Order) -> Result<OrderDetai
             product_id: r.try_get("product_id")?,
             name: r.try_get("name")?,
             variant_name: r.try_get("variant_name")?,
+            variant_id: r.try_get("variant_id")?,
             unit_price: r.try_get("unit_price")?,
             qty: r.try_get("qty")?,
             line_total: r.try_get("line_total")?,
@@ -911,31 +1259,25 @@ async fn get_order(
     Ok(Json(ApiResponse::new(detail)))
 }
 
-async fn cancel_order(
-    State(state): State<AppState>,
-    auth: AuthUser,
-    Path(order_id): Path<String>,
-) -> Result<Json<ApiResponse<OrderDetail>>> {
-    let order = load_own_order(&state.pool, &auth.user_id, &order_id).await?;
-    if order.status != "placed" && order.status != "confirmed" {
-        return Err(ApiError::Conflict(format!(
-            "only placed or confirmed orders can be cancelled (status is {})",
-            order.status
-        )));
-    }
-    let mut tx = state.pool.begin().await?;
-    sqlx::query(
-        "UPDATE orders SET status = 'cancelled', updated_at = datetime('now') WHERE id = ?",
+/// Restore stock + refund coins for a cancelled order, inside the
+/// caller's transaction. Shared by the buyer cancel below and by the
+/// seller cancel in `routes::seller` (B3-03 / B4-02): FX-B4 calls this
+/// after its own atomic status flip, so both cancel paths restore the
+/// same way. Variant stock is restored by `variant_id` when stored
+/// (B3-11); the (product_id, name) match is only a fallback for legacy
+/// rows written before migration 005 added the column.
+pub(crate) async fn restore_cancelled_order(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    order_id: &str,
+    user_id: &str,
+    coins_used: i64,
+) -> Result<()> {
+    let items = sqlx::query(
+        "SELECT product_id, variant_id, variant_name, qty FROM order_items WHERE order_id = ?",
     )
-    .bind(&order_id)
-    .execute(&mut *tx)
+    .bind(order_id)
+    .fetch_all(&mut **tx)
     .await?;
-    // Restore stock for every item.
-    let items =
-        sqlx::query("SELECT product_id, variant_name, qty FROM order_items WHERE order_id = ?")
-            .bind(&order_id)
-            .fetch_all(&mut *tx)
-            .await?;
     for r in &items {
         let product_id: Option<String> = r.try_get("product_id")?;
         let qty: i64 = r.try_get("qty")?;
@@ -943,45 +1285,80 @@ async fn cancel_order(
         sqlx::query("UPDATE products SET stock = stock + ? WHERE id = ?")
             .bind(qty)
             .bind(&pid)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        // Variant stock: order_items keeps only the variant NAME, so the
-        // variant is matched best-effort by (product_id, name). If the
-        // variant was renamed/deleted, its stock is not restored — schema
-        // gap, recorded here for the parent.
-        let variant_name: Option<String> = r.try_get("variant_name")?;
-        if let Some(vname) = variant_name {
-            let variant_id: Option<String> = sqlx::query_scalar(
-                "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
-            )
-            .bind(&pid)
-            .bind(&vname)
-            .fetch_optional(&mut *tx)
-            .await?;
-            if let Some(vid) = variant_id {
-                sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
-                    .bind(qty)
-                    .bind(&vid)
-                    .execute(&mut *tx)
-                    .await?;
+        // Variant first by id, then by name (legacy fallback).
+        let variant_id: Option<String> = r.try_get("variant_id")?;
+        let vid = match variant_id {
+            Some(id) => Some(id),
+            None => {
+                let variant_name: Option<String> = r.try_get("variant_name")?;
+                match variant_name {
+                    Some(vname) => {
+                        sqlx::query_scalar(
+                            "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
+                        )
+                        .bind(&pid)
+                        .bind(&vname)
+                        .fetch_optional(&mut **tx)
+                        .await?
+                    }
+                    None => None,
+                }
             }
+        };
+        if let Some(vid) = vid {
+            sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
+                .bind(qty)
+                .bind(&vid)
+                .execute(&mut **tx)
+                .await?;
         }
     }
     // Refund coins spent on this order (recorded in coins_used, coin units).
-    if order.coins_used > 0 {
-        let balance = coins_balance(&mut *tx, &auth.user_id).await?;
+    if coins_used > 0 {
+        let balance = coins_balance(&mut **tx, user_id).await?;
         sqlx::query(
             "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after)
              VALUES (?, ?, ?, 'refund', ?, ?)",
         )
         .bind(Uuid::new_v4().to_string())
-        .bind(&auth.user_id)
-        .bind(order.coins_used)
-        .bind(&order_id)
-        .bind(balance + order.coins_used)
-        .execute(&mut *tx)
+        .bind(user_id)
+        .bind(coins_used)
+        .bind(order_id)
+        .bind(balance + coins_used)
+        .execute(&mut **tx)
         .await?;
     }
+    Ok(())
+}
+
+async fn cancel_order(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(order_id): Path<String>,
+) -> Result<Json<ApiResponse<OrderDetail>>> {
+    // Ownership first (foreign users' orders are 404, not 403).
+    let order = load_own_order(&state.pool, &auth.user_id, &order_id).await?;
+    let mut tx = state.pool.begin().await?;
+    // B3-02: the status flip is atomic — the UPDATE only succeeds from
+    // placed/confirmed, inside the tx. A concurrent double-cancel sees
+    // rows_affected == 0 and 409s instead of restoring stock (and
+    // refunding coins) twice.
+    let flipped = sqlx::query(
+        "UPDATE orders SET status = 'cancelled', updated_at = datetime('now')
+         WHERE id = ? AND status IN ('placed', 'confirmed')",
+    )
+    .bind(&order_id)
+    .execute(&mut *tx)
+    .await?;
+    if flipped.rows_affected() == 0 {
+        return Err(ApiError::Conflict(format!(
+            "only placed or confirmed orders can be cancelled (status is {})",
+            order.status
+        )));
+    }
+    restore_cancelled_order(&mut tx, &order_id, &auth.user_id, order.coins_used).await?;
     sqlx::query(
         "INSERT INTO order_status_history (id, order_id, status, note)
          VALUES (?, ?, 'cancelled', 'Cancelled by buyer')",
@@ -991,6 +1368,22 @@ async fn cancel_order(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // B5-09 (FX-B4): notify the store owner that the buyer cancelled.
+    // Best-effort — the cancel is already committed.
+    if let Some(store_id) = &order.store_id {
+        if let Ok(Some(owner)) = super::notifications::store_owner_id(&state.pool, store_id).await {
+            let _ = notify(
+                &state.pool,
+                &owner,
+                "order",
+                &format!("Order {} was cancelled by the buyer", order.order_number),
+                "",
+                Some(&order_id),
+                Some(&format!("/seller/orders/{order_id}")),
+            )
+            .await;
+        }
+    }
     let order = load_own_order(&state.pool, &auth.user_id, &order_id).await?;
     let detail = load_order_detail(&state.pool, order).await?;
     Ok(Json(ApiResponse::new(detail)))
@@ -1015,35 +1408,37 @@ async fn invoice(
         Some(r) => (r.try_get("name")?, r.try_get("email")?),
         None => (order.recipient.clone().unwrap_or_default(), None),
     };
-    // Coupon codes applied to this order (amounts are NOT persisted per
-    // coupon — see InvoiceDiscount; single-coupon orders carry the amount).
+    // Coupon codes applied to this order, with the per-coupon taka each
+    // contributed, persisted at checkout in coupons_redemptions.amount
+    // (B3-09) — no longer inferred from discount_total.
     let code_rows = sqlx::query(
-        "SELECT pc.code FROM coupons_redemptions cr
+        "SELECT pc.code, cr.amount FROM coupons_redemptions cr
          JOIN product_coupons pc ON pc.id = cr.coupon_id
-         WHERE cr.order_id = ?",
+         WHERE cr.order_id = ? ORDER BY cr.rowid",
     )
     .bind(&order.id)
     .fetch_all(&state.pool)
     .await?;
-    let codes: Vec<String> = code_rows
-        .iter()
-        .map(|r| r.try_get::<String, _>("code"))
-        .collect::<std::result::Result<_, _>>()?;
-    let discounts: Vec<InvoiceDiscount> = if codes.len() == 1 {
-        vec![InvoiceDiscount {
-            code: codes[0].clone(),
-            amount: Some(order.discount_total),
-        }]
-    } else {
-        codes
-            .into_iter()
-            .map(|code| InvoiceDiscount { code, amount: None })
-            .collect()
-    };
+    let mut discounts: Vec<InvoiceDiscount> = Vec::with_capacity(code_rows.len());
+    for r in &code_rows {
+        discounts.push(InvoiceDiscount {
+            code: r.try_get("code")?,
+            amount: r.try_get("amount")?,
+        });
+    }
+    let cancelled = order.status == "cancelled";
     Ok(Json(ApiResponse::new(InvoiceData {
         order_number: order.order_number.clone(),
         order_id: order.id.clone(),
         status: order.status.clone(),
+        cancelled,
+        note: if cancelled {
+            Some("This order was cancelled — do not pay this invoice.".to_string())
+        } else {
+            None
+        },
+        // B3-24: tax is 0 — no tax/VAT is computed or collected yet.
+        tax: 0,
         placed_at: order.placed_at.clone(),
         buyer: InvoiceBuyer {
             name: buyer_name,
@@ -1304,8 +1699,10 @@ mod tests {
         let placed = checkout(
             State(state.clone()),
             test_user(),
+            HeaderMap::new(),
             Json(CheckoutBody {
                 address_id: "a1".into(),
+                city: None,
                 phone: None,
                 shipping_method: Some("standard".into()),
                 coupon_codes: Some(vec!["NOOK10".into()]),
@@ -1398,8 +1795,10 @@ mod tests {
         let placed = checkout(
             State(state.clone()),
             test_user(),
+            HeaderMap::new(),
             Json(CheckoutBody {
                 address_id: "a1".into(),
+                city: None,
                 phone: Some("01800000000".into()),
                 shipping_method: Some("express".into()),
                 coupon_codes: None,
@@ -1436,8 +1835,10 @@ mod tests {
         let err = checkout(
             State(state.clone()),
             test_user(),
+            HeaderMap::new(),
             Json(CheckoutBody {
                 address_id: "a1".into(),
+                city: None,
                 phone: None,
                 shipping_method: None,
                 coupon_codes: None,
@@ -1477,11 +1878,16 @@ mod tests {
         .unwrap();
         assert_eq!(preview.data.discounts.len(), 1);
         assert!(!preview.data.discounts[0].applies);
+        // B3-10: the preview marks the order unplaceable for the bad code.
+        assert!(!preview.data.placeable);
+        assert!(preview.data.placeable_reason.is_some());
         let err = checkout(
             State(state.clone()),
             test_user(),
+            HeaderMap::new(),
             Json(CheckoutBody {
                 address_id: "a1".into(),
+                city: None,
                 phone: None,
                 shipping_method: None,
                 coupon_codes: Some(vec!["NOPE123".into()]),
@@ -1495,6 +1901,289 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn coupon_single_use_second_checkout_400s() {
+        // B3-01 / B5-01: NOOK10 discounts the first checkout and the
+        // second checkout with the same code is a 400, with exactly one
+        // redemption row.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let body = || CheckoutBody {
+            address_id: "a1".into(),
+            city: None,
+            phone: None,
+            shipping_method: Some("standard".into()),
+            coupon_codes: Some(vec!["NOOK10".into()]),
+            use_coins: None,
+            payment_method: Some("cod".into()),
+        };
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(body()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders.len(), 1);
+        assert_eq!(placed.data.orders[0].order.discount_total, 100);
+        // Second checkout, fresh cart, same code.
+        add_cart(&pool, "p1", 1).await;
+        let err = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(body()),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, ApiError::BadRequest(_)),
+            "second NOOK10 checkout must be 400, got {err:?}"
+        );
+        let redemptions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'c-nook10'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(redemptions, 1);
+        // Preview also marks the order unplaceable for the redeemed code.
+        let preview = checkout_preview(
+            State(state.clone()),
+            test_user(),
+            Json(CheckoutPreviewBody {
+                address_id: Some("a1".into()),
+                city: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: Some(vec!["NOOK10".into()]),
+                use_coins: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(!preview.data.placeable);
+        assert!(preview
+            .data
+            .placeable_reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("already redeemed"));
+    }
+
+    #[tokio::test]
+    async fn concurrent_double_cancel_restores_stock_once() {
+        // B3-02: two parallel cancels of one order: exactly one wins,
+        // the other 409s, and stock is restored exactly once.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let order_id = placed.data.orders[0].order.id.clone();
+        assert_eq!(product_stock(&pool, "p1").await, 9);
+        let (a, b) = tokio::join!(
+            cancel_order(State(state.clone()), test_user(), Path(order_id.clone())),
+            cancel_order(State(state.clone()), test_user(), Path(order_id.clone())),
+        );
+        assert!(
+            (a.is_ok() && matches!(b, Err(ApiError::Conflict(_))))
+                || (b.is_ok() && matches!(a, Err(ApiError::Conflict(_)))),
+            "exactly one cancel must win: {a:?} / {b:?}"
+        );
+        assert_eq!(product_stock(&pool, "p1").await, 10);
+    }
+
+    #[tokio::test]
+    async fn coins_used_is_exact_not_truncated() {
+        // B3-04: a ৳35 coins discount spends 350 coins (not 300), and a
+        // cancel refunds all 350.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock)
+             VALUES ('p35', 'urban', 'home', 'Cheap', 35, 35, 10)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        add_cart(&pool, "p35", 1).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: None,
+                use_coins: Some(true),
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let order = &placed.data.orders[0].order;
+        assert_eq!(order.coins_discount, 35);
+        assert_eq!(order.coins_used, 350);
+        let balance = coins_balance(&pool, "00000000-0000-4000-8000-000000000001")
+            .await
+            .unwrap();
+        assert_eq!(balance, 650);
+        let _ = cancel_order(State(state.clone()), test_user(), Path(order.id.clone()))
+            .await
+            .unwrap();
+        let balance = coins_balance(&pool, "00000000-0000-4000-8000-000000000001")
+            .await
+            .unwrap();
+        assert_eq!(balance, 1000);
+    }
+
+    #[tokio::test]
+    async fn idempotency_key_replay_returns_original_orders() {
+        // B3-06: same Idempotency-Key + same checkout returns the original
+        // orders and creates nothing new — even after the cart is empty.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let mut headers = HeaderMap::new();
+        headers.insert("Idempotency-Key", "key-1".parse().unwrap());
+        let body = CheckoutBody {
+            address_id: "a1".into(),
+            city: None,
+            phone: None,
+            shipping_method: Some("standard".into()),
+            coupon_codes: None,
+            use_coins: None,
+            payment_method: Some("cod".into()),
+        };
+        let first = checkout(
+            State(state.clone()),
+            test_user(),
+            headers.clone(),
+            Json(CheckoutBody {
+                address_id: body.address_id.clone(),
+                city: None,
+                phone: None,
+                shipping_method: body.shipping_method.clone(),
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: body.payment_method.clone(),
+            }),
+        )
+        .await
+        .unwrap();
+        let first_id = first.data.orders[0].order.id.clone();
+        // Cart is now empty; a replay must still return the original order.
+        let replay = checkout(
+            State(state.clone()),
+            test_user(),
+            headers,
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(replay.data.orders.len(), 1);
+        assert_eq!(replay.data.orders[0].order.id, first_id);
+        let orders: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(orders, 1);
+    }
+
+    #[tokio::test]
+    async fn order_numbers_unique_under_concurrent_checkouts() {
+        // B3-13: two concurrent checkouts for different buyers get
+        // distinct order numbers from the counter row (no COUNT(*) race).
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        // Second buyer with their own address + cart.
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role)
+             VALUES ('00000000-0000-4000-8000-000000000002', 'two@nook.test', 'x', 'Two', 'buyer')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO addresses (id, user_id, recipient, phone, address_line, city, is_default)
+             VALUES ('a2', '00000000-0000-4000-8000-000000000002', 'Two', '01800000000', '2 Test Road', 'Dhaka', 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        add_cart(&pool, "p1", 1).await;
+        sqlx::query(
+            "INSERT INTO carts (user_id, product_id, variant_id, qty)
+             VALUES ('00000000-0000-4000-8000-000000000002', 'p2', NULL, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let other = AuthUser {
+            user_id: "00000000-0000-4000-8000-000000000002".to_string(),
+            email: "two@nook.test".to_string(),
+            role: "buyer".to_string(),
+        };
+        let mk_body = |addr: &str| CheckoutBody {
+            address_id: addr.into(),
+            city: None,
+            phone: None,
+            shipping_method: Some("standard".into()),
+            coupon_codes: None,
+            use_coins: None,
+            payment_method: Some("cod".into()),
+        };
+        let (a, b) = tokio::join!(
+            checkout(
+                State(state.clone()),
+                test_user(),
+                HeaderMap::new(),
+                Json(mk_body("a1"))
+            ),
+            checkout(
+                State(state.clone()),
+                other,
+                HeaderMap::new(),
+                Json(mk_body("a2"))
+            ),
+        );
+        let a = a.unwrap();
+        let b = b.unwrap();
+        let n_a = &a.data.orders[0].order.order_number;
+        let n_b = &b.data.orders[0].order.order_number;
+        assert_ne!(
+            n_a, n_b,
+            "concurrent checkouts must not share an order number"
+        );
+        assert!(n_a.starts_with("NK-") && n_b.starts_with("NK-"));
+    }
+
+    #[tokio::test]
     async fn protection_window_rule() {
         let (pool, state) = test_pool().await;
         seed_shop(&pool).await;
@@ -1502,8 +2191,10 @@ mod tests {
         let placed = checkout(
             State(state.clone()),
             test_user(),
+            HeaderMap::new(),
             Json(CheckoutBody {
                 address_id: "a1".into(),
+                city: None,
                 phone: None,
                 shipping_method: None,
                 coupon_codes: None,

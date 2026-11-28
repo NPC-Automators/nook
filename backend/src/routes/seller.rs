@@ -10,12 +10,21 @@
 //! `stores.owner_user_id = <auth user>`; touching another store's record
 //! is 403, unknown ids are 404.
 //!
-//! Money is INTEGER BDT taka; the marketplace fee is 5% of an order total
-//! (see `crate::models::seller::fee_for`).
+//! Money is INTEGER BDT taka; the marketplace fee is 5% of an order's
+//! GOODS total (`subtotal − discounts − coins`, shipping excluded), and
+//! the fee reverses on refunded amounts (see
+//! `crate::models::seller::net_for` — decided policy, user may overrule).
 //!
 //! Known limitations (honest, by design):
 //! * Registration drafts are keyed by e-mail with no auth (pre-registration
-//!   flow); anyone who knows the e-mail could read a draft.
+//!   flow); anyone who knows the e-mail could read a draft. Mitigations
+//!   in place: password-like keys are stripped server-side, payloads are
+//!   capped at 64 KB, drafts older than 30 days are purged on read/write.
+//!   There is still no out-of-band channel (no email service), so a
+//!   magic-link flow is out of scope — residual risk, see BACKEND.md.
+//! * New stores are created `active` (no approval flow exists and the
+//!   frontend never shows a pending state — the `pending` fiction was
+//!   dropped in round-2 fixes, B4-06).
 //! * Withdrawals are DEMO ONLY — a `seller_withdrawals` row with status
 //!   `pending`; no real money moves.
 //! * Orders have no tracking-number column, so a tracking number supplied
@@ -37,6 +46,10 @@ use crate::error::{ApiError, Result};
 use crate::models::seller::*;
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::state::AppState;
+
+use super::cart::coins_balance;
+use super::coins::grant_delivery_coins;
+use super::notifications::notify;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -69,6 +82,7 @@ pub fn router() -> Router<AppState> {
         .route("/finances/withdraw", post(withdraw))
         .route("/analytics", get(get_analytics))
         .route("/coupons", get(list_coupons).post(create_coupon))
+        .route("/coupons/:id", patch(update_coupon).delete(delete_coupon))
 }
 
 // ---------------------------------------------------------------------------
@@ -129,26 +143,6 @@ fn check_store_ownership(
     }
 }
 
-async fn notify(
-    pool: &SqlitePool,
-    user_id: &str,
-    kind: &str,
-    title: &str,
-    body: &str,
-) -> Result<()> {
-    sqlx::query(
-        "INSERT INTO notifications (id, user_id, kind, title, body) VALUES (?, ?, ?, ?, ?)",
-    )
-    .bind(Uuid::new_v4().to_string())
-    .bind(user_id)
-    .bind(kind)
-    .bind(title)
-    .bind(body)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
 fn store_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoreView> {
     Ok(StoreView {
         id: row.try_get("id")?,
@@ -206,15 +200,19 @@ async fn register(
     Json(req): Json<RegisterRequest>,
 ) -> Result<Json<ApiResponse<RegisterResponse>>> {
     let slug = validate_register(&req)?;
-    // Email + slug uniqueness → 409 (checked explicitly for a clear message;
-    // the DB UNIQUE constraints are the backstop).
+    // B4-14: normalise the e-mail (trim + lowercase) before every use,
+    // so `Seller@x` and `seller@x` are one account. The LOWER(email)
+    // unique index in migration 005 is the backstop.
+    let email = normalize_email(&req.account.email);
+    // B1-06 (seller half): one neutral message for both conflicts, so
+    // registration does not leak whether the e-mail or the slug is taken.
     let email_taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email = ?")
-        .bind(&req.account.email)
+        .bind(&email)
         .fetch_one(&state.pool)
         .await?;
     if email_taken > 0 {
         return Err(ApiError::Conflict(
-            "an account with that email already exists".into(),
+            "an account with those details already exists".into(),
         ));
     }
     let slug_taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE slug = ?")
@@ -223,7 +221,7 @@ async fn register(
         .await?;
     if slug_taken > 0 {
         return Err(ApiError::Conflict(
-            "that store name/slug is already taken".into(),
+            "an account with those details already exists".into(),
         ));
     }
     let user_id = Uuid::new_v4().to_string();
@@ -233,7 +231,7 @@ async fn register(
         "INSERT INTO users (id, email, password_hash, name, phone, role) VALUES (?, ?, ?, ?, ?, 'seller')",
     )
     .bind(&user_id)
-    .bind(&req.account.email)
+    .bind(&email)
     .bind(&hash)
     .bind(req.account.name.trim())
     .bind(&req.account.phone)
@@ -241,9 +239,15 @@ async fn register(
     .await?;
     // Store id = slug (matches the frontend, where registered stores use
     // the slug as their id, e.g. "urban").
+    // B4-06: stores are created `active`. No approval flow exists, no
+    // admin approve endpoint exists, and the frontend
+    // (public/market-assets/seller.js) never shows a "pending approval"
+    // state to the seller — `pending` was a dead fiction while pending
+    // stores could already sell. Creating as `active` is the honest
+    // behaviour until an approval flow is built as a product decision.
     sqlx::query(
         "INSERT INTO stores (id, owner_user_id, name, slug, type, description, phone, address, payout_method, payout_account, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')",
     )
     .bind(&slug)
     .bind(&user_id)
@@ -260,27 +264,50 @@ async fn register(
     tx.commit().await?;
     // Drafts for this e-mail are spent once registration succeeds.
     sqlx::query("DELETE FROM seller_drafts WHERE email = ?")
-        .bind(&req.account.email)
+        .bind(&email)
         .execute(&state.pool)
         .await?;
     let store = fetch_store(&state.pool, &slug).await?;
-    let token = encode_token(
-        &user_id,
-        &req.account.email,
-        ROLE_SELLER,
-        &state.jwt_secret,
-        None,
-    )?;
+    let token = encode_token(&user_id, &email, ROLE_SELLER, &state.jwt_secret, None)?;
     Ok(Json(ApiResponse::new(RegisterResponse {
         user: UserView {
             id: user_id,
-            email: req.account.email,
+            email,
             name: req.account.name.trim().to_string(),
             role: ROLE_SELLER.to_string(),
         },
         store,
         token,
     })))
+}
+
+/// Draft payload cap (B4-01/B4-16): 64 KB of JSON per step.
+const DRAFT_MAX_BYTES: usize = 64 * 1024;
+/// Draft TTL (B4-01/B4-16): drafts older than 30 days are purged on
+/// every read/write.
+const DRAFT_TTL_SQL: &str = "datetime('now', '-30 days')";
+
+/// B4-01: strip password-like keys from draft data before it is stored.
+/// Anything the client sends is otherwise persisted verbatim, including
+/// a password. Deny-list (case-insensitive): `password` (any key
+/// containing it), `pass`, `pwd`, `account_password`.
+fn scrub_draft_data(data: &serde_json::Value) -> serde_json::Value {
+    let serde_json::Value::Object(map) = data else {
+        return data.clone();
+    };
+    let mut out = serde_json::Map::new();
+    for (k, v) in map {
+        let lower = k.to_lowercase();
+        if lower.contains("password")
+            || lower == "pass"
+            || lower == "pwd"
+            || lower == "account_password"
+        {
+            continue;
+        }
+        out.insert(k.clone(), v.clone());
+    }
+    serde_json::Value::Object(out)
 }
 
 async fn save_draft(
@@ -296,20 +323,33 @@ async fn save_draft(
     if !req.data.is_object() {
         return Err(ApiError::BadRequest("data must be a JSON object".into()));
     }
-    let data = serde_json::to_string(&req.data)
+    let email = normalize_email(&req.email);
+    // Purge stale drafts on write (B4-16 TTL).
+    sqlx::query(&format!(
+        "DELETE FROM seller_drafts WHERE updated_at < {DRAFT_TTL_SQL}"
+    ))
+    .execute(&state.pool)
+    .await?;
+    let scrubbed = scrub_draft_data(&req.data);
+    let data = serde_json::to_string(&scrubbed)
         .map_err(|e| ApiError::BadRequest(format!("invalid draft data: {e}")))?;
+    if data.len() > DRAFT_MAX_BYTES {
+        return Err(ApiError::BadRequest(
+            "draft data is too large (max 64 KB per step)".into(),
+        ));
+    }
     sqlx::query(
         "INSERT INTO seller_drafts (id, email, step, data, updated_at)
          VALUES (?, ?, ?, ?, datetime('now'))
          ON CONFLICT(email, step) DO UPDATE SET data = excluded.data, updated_at = datetime('now')",
     )
     .bind(Uuid::new_v4().to_string())
-    .bind(&req.email)
+    .bind(&email)
     .bind(req.step as i64)
     .bind(&data)
     .execute(&state.pool)
     .await?;
-    get_draft_inner(&state.pool, &req.email).await
+    get_draft_inner(&state.pool, &email).await
 }
 
 async fn get_draft(
@@ -320,7 +360,7 @@ async fn get_draft(
         .email
         .filter(|e| !e.trim().is_empty())
         .ok_or_else(|| ApiError::BadRequest("?email= is required".into()))?;
-    get_draft_inner(&state.pool, &email).await
+    get_draft_inner(&state.pool, &normalize_email(&email)).await
 }
 
 /// Merge all saved steps for an e-mail into one draft object.
@@ -328,6 +368,12 @@ async fn get_draft_inner(
     pool: &SqlitePool,
     email: &str,
 ) -> Result<Json<ApiResponse<DraftResponse>>> {
+    // Purge stale drafts on read (B4-16 TTL).
+    sqlx::query(&format!(
+        "DELETE FROM seller_drafts WHERE updated_at < {DRAFT_TTL_SQL}"
+    ))
+    .execute(pool)
+    .await?;
     let rows = sqlx::query(
         "SELECT step, data, updated_at FROM seller_drafts WHERE email = ? ORDER BY step",
     )
@@ -400,6 +446,21 @@ async fn update_store(
     }
     let store_id = require_own_store(&state.pool, &auth).await?;
     let current = fetch_store(&state.pool, &store_id).await?;
+    // B4-13: reuse the registration payout validation on update — the
+    // merged (current + patch) method/account must pass the whitelist
+    // and per-method account format checks.
+    let merged_method = req
+        .payout_method
+        .as_deref()
+        .or(current.payout_method.as_deref())
+        .unwrap_or("");
+    let merged_account = req
+        .payout_account
+        .as_deref()
+        .or(current.payout_account.as_deref());
+    if req.payout_method.is_some() || req.payout_account.is_some() {
+        validate_payout(merged_method, merged_account)?;
+    }
     sqlx::query(
         "UPDATE stores SET name = ?, description = ?, phone = ?, address = ?,
          payout_method = ?, payout_account = ? WHERE id = ?",
@@ -456,7 +517,7 @@ async fn get_dashboard(
     .fetch_one(&state.pool)
     .await?;
     let low_stock_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM products WHERE store_id = ? AND deleted = 0 AND stock <= ?",
+        "SELECT COUNT(*) FROM products WHERE store_id = ? AND deleted = 0 AND status = 'active' AND stock <= ?",
     )
     .bind(&store_id)
     .bind(LOW_STOCK_THRESHOLD)
@@ -586,7 +647,24 @@ async fn insert_product(
             req.category
         )));
     }
-    let original = req.original.unwrap_or(req.price).max(req.price);
+    // B4-15: `sub`, when supplied, must be a subcategory of the category.
+    if let Some(sub) = &req.sub {
+        let sub_ok: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM categories WHERE id = ? AND parent_id = ?")
+                .bind(sub)
+                .bind(&req.category)
+                .fetch_one(pool)
+                .await?;
+        if sub_ok == 0 {
+            return Err(ApiError::BadRequest(format!(
+                "unknown subcategory '{sub}' for category '{}'",
+                req.category
+            )));
+        }
+    }
+    // B4-15: validate_product already 400s when original < price, so no
+    // silent raise here any more.
+    let original = req.original.unwrap_or(req.price);
     let discount = req.discount.unwrap_or_else(|| {
         if original > req.price {
             (original - req.price) * 100 / original
@@ -960,7 +1038,68 @@ async fn update_product(
     }
     let current = fetch_product_detail(&state.pool, &id).await?;
     let price = req.price.unwrap_or(current.row.price);
-    let original = req.original.unwrap_or(current.row.original).max(price);
+    let original = req.original.unwrap_or(current.row.original);
+    // B4-07: run the same validation as create on the MERGED
+    // (current + patch) product — including variant bounds and
+    // max_per_shopper — and return 400s before the transaction starts.
+    // A discount the patch does not supply is recomputed from the merged
+    // price/original, so a price-only edit is not blocked by a stale
+    // inherited discount; a discount the patch DOES supply must agree
+    // with price/original (B4-15).
+    let merged_variants: Option<Vec<VariantInput>> = match &req.variants {
+        Some(v) => Some(v.clone()),
+        None => Some(
+            current
+                .variants
+                .iter()
+                .map(|v| VariantInput {
+                    name: v.name.clone(),
+                    price_delta: Some(v.price_delta),
+                    stock: Some(v.stock),
+                })
+                .collect(),
+        ),
+    };
+    validate_product(&CreateProductRequest {
+        category: req
+            .category
+            .clone()
+            .unwrap_or_else(|| current.row.category.clone()),
+        sub: req.sub.clone().or_else(|| current.row.sub.clone()),
+        name: req.name.clone().unwrap_or_else(|| current.row.name.clone()),
+        description: req
+            .description
+            .clone()
+            .or(Some(current.description.clone())),
+        price,
+        original: Some(original),
+        discount: req.discount,
+        stock: Some(req.stock.unwrap_or(current.row.stock)),
+        brand: req.brand.clone().or_else(|| current.row.brand.clone()),
+        choice: Some(req.choice.unwrap_or(current.row.choice)),
+        free_shipping: Some(req.free_shipping.unwrap_or(current.row.free_shipping)),
+        max_per_shopper: req.max_per_shopper.or(current.max_per_shopper),
+        attributes: req.attributes.clone(),
+        variants: merged_variants,
+        images: req.images.clone(),
+        coupon: None,
+        status: req.status.clone().or(Some(current.row.status.clone())),
+    })?;
+    // B4-15: `sub`, when supplied, must belong to the merged category.
+    if let Some(sub) = &req.sub {
+        let category = req.category.as_deref().unwrap_or(&current.row.category);
+        let sub_ok: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM categories WHERE id = ? AND parent_id = ?")
+                .bind(sub)
+                .bind(category)
+                .fetch_one(&state.pool)
+                .await?;
+        if sub_ok == 0 {
+            return Err(ApiError::BadRequest(format!(
+                "unknown subcategory '{sub}' for category '{category}'"
+            )));
+        }
+    }
     let discount = req.discount.unwrap_or_else(|| {
         if original > price {
             (original - price) * 100 / original
@@ -1090,33 +1229,65 @@ async fn delete_product(
 async fn list_inventory(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(pagination): Query<Pagination>,
     Query(filter): Query<InventoryFilter>,
-) -> Result<Json<ApiResponse<Vec<InventoryRow>>>> {
+) -> Result<Json<Paginated<InventoryRow>>> {
     require_seller(&auth)?;
     let store_id = require_own_store(&state.pool, &auth).await?;
-    let rows =
-        sqlx::query("SELECT * FROM products WHERE store_id = ? AND deleted = 0 ORDER BY name")
+    // B4-17: paginated (reuse Pagination); variants fetched in one
+    // `IN (...)` query instead of one query per product.
+    let total: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE store_id = ? AND deleted = 0")
             .bind(&store_id)
-            .fetch_all(&state.pool)
+            .fetch_one(&state.pool)
             .await?;
+    let rows = sqlx::query(
+        "SELECT * FROM products WHERE store_id = ? AND deleted = 0
+         ORDER BY name LIMIT ? OFFSET ?",
+    )
+    .bind(&store_id)
+    .bind(pagination.limit() as i64)
+    .bind(pagination.offset() as i64)
+    .fetch_all(&state.pool)
+    .await?;
+    let product_ids: Vec<String> = rows
+        .iter()
+        .map(|r| r.try_get::<String, _>("id"))
+        .collect::<std::result::Result<_, _>>()?;
+    let mut variants_by_product: std::collections::HashMap<String, Vec<VariantView>> =
+        std::collections::HashMap::new();
+    if !product_ids.is_empty() {
+        let placeholders = product_ids
+            .iter()
+            .map(|_| "?")
+            .collect::<Vec<_>>()
+            .join(",");
+        let sql = format!(
+            "SELECT * FROM product_variants WHERE product_id IN ({placeholders}) ORDER BY rowid"
+        );
+        let mut q = sqlx::query(&sql);
+        for pid in &product_ids {
+            q = q.bind(pid);
+        }
+        let variant_rows = q.fetch_all(&state.pool).await?;
+        for v in &variant_rows {
+            let pid: String = v.try_get("product_id")?;
+            variants_by_product
+                .entry(pid)
+                .or_default()
+                .push(VariantView {
+                    id: v.try_get("id")?,
+                    name: v.try_get("name")?,
+                    price_delta: v.try_get("price_delta")?,
+                    stock: v.try_get("stock")?,
+                });
+        }
+    }
     let mut out = Vec::new();
     for r in &rows {
         let product_id: String = r.try_get("id")?;
         let stock: i64 = r.try_get("stock")?;
-        let variant_rows =
-            sqlx::query("SELECT * FROM product_variants WHERE product_id = ? ORDER BY rowid")
-                .bind(&product_id)
-                .fetch_all(&state.pool)
-                .await?;
-        let mut variants = Vec::new();
-        for v in &variant_rows {
-            variants.push(VariantView {
-                id: v.try_get("id")?,
-                name: v.try_get("name")?,
-                price_delta: v.try_get("price_delta")?,
-                stock: v.try_get("stock")?,
-            });
-        }
+        let variants = variants_by_product.remove(&product_id).unwrap_or_default();
         let low_stock =
             stock <= LOW_STOCK_THRESHOLD || variants.iter().any(|v| v.stock <= LOW_STOCK_THRESHOLD);
         if filter.low_stock_only.unwrap_or(false) && !low_stock {
@@ -1131,7 +1302,7 @@ async fn list_inventory(
             variants,
         });
     }
-    Ok(Json(ApiResponse::new(out)))
+    Ok(Json(Paginated::new(out, total as u64, &pagination)))
 }
 
 async fn update_inventory(
@@ -1399,6 +1570,83 @@ async fn get_order(
     }
 }
 
+/// Restore product + variant stock for every item of an order, inside
+/// the caller's transaction (mirrors the buyer-cancel path in
+/// `orders.rs`). Variants are matched by `variant_id` when recorded
+/// (migration 005), else best-effort by variant name (B3-11).
+async fn restore_order_stock(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    order_id: &str,
+) -> Result<()> {
+    let items = sqlx::query(
+        "SELECT product_id, variant_id, variant_name, qty FROM order_items WHERE order_id = ?",
+    )
+    .bind(order_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for r in &items {
+        let product_id: Option<String> = r.try_get("product_id")?;
+        let qty: i64 = r.try_get("qty")?;
+        let Some(pid) = product_id else { continue };
+        sqlx::query("UPDATE products SET stock = stock + ? WHERE id = ?")
+            .bind(qty)
+            .bind(&pid)
+            .execute(&mut **tx)
+            .await?;
+        let variant_id: Option<String> = r.try_get("variant_id").unwrap_or(None);
+        let variant_id = match variant_id {
+            Some(vid) => Some(vid),
+            None => match r.try_get::<Option<String>, _>("variant_name")? {
+                Some(vname) => {
+                    sqlx::query_scalar(
+                        "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
+                    )
+                    .bind(&pid)
+                    .bind(&vname)
+                    .fetch_optional(&mut **tx)
+                    .await?
+                }
+                None => None,
+            },
+        };
+        if let Some(vid) = variant_id {
+            sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
+                .bind(qty)
+                .bind(&vid)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Refund `coins` (coin units) to a user inside the caller's
+/// transaction: a `coins_ledger` row (reason `refund`) with a
+/// recomputed `balance_after`. No-op when `coins <= 0`.
+async fn refund_coins_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: &str,
+    order_id: &str,
+    coins: i64,
+) -> Result<()> {
+    if coins <= 0 {
+        return Ok(());
+    }
+    let balance = coins_balance(&mut **tx, user_id).await?;
+    sqlx::query(
+        "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after)
+         VALUES (?, ?, ?, 'refund', ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(user_id)
+    .bind(coins)
+    .bind(order_id)
+    .bind(balance + coins)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 async fn update_order_status(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -1433,12 +1681,41 @@ async fn update_order_status(
         }
         note.push_str(&format!("tracking: {courier} {tracking}"));
     }
+    // B4-02: the status change is guarded inside the transaction
+    // (`WHERE status = <expected>`, same atomic pattern as the buyer
+    // cancel in orders.rs) so two concurrent cancels cannot both apply.
     let mut tx = state.pool.begin().await?;
-    sqlx::query("UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?")
-        .bind(&req.status)
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
+    let affected = sqlx::query(
+        "UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = ?",
+    )
+    .bind(&req.status)
+    .bind(&id)
+    .bind(&current.row.status)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if affected == 0 {
+        return Err(ApiError::Conflict(
+            "order status changed before this update; please reload and retry".into(),
+        ));
+    }
+    if req.status == "cancelled" {
+        // Seller-cancel mirrors buyer-cancel: restore product + variant
+        // stock and refund the buyer's spent coins, in the same tx.
+        let order_meta = sqlx::query("SELECT user_id, coins_used FROM orders WHERE id = ?")
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let buyer_id: String = order_meta.try_get("user_id")?;
+        let coins_used: i64 = order_meta.try_get("coins_used")?;
+        restore_order_stock(&mut tx, &id).await?;
+        refund_coins_in_tx(&mut tx, &buyer_id, &id, coins_used).await?;
+    }
+    if req.status == "delivered" {
+        // B5-14: +5 delivery grant to the order's buyer, once per order
+        // (guarded inside grant_delivery_coins); in the same tx.
+        grant_delivery_coins(&mut tx, &current.user_id, &id).await?;
+    }
     sqlx::query(
         "INSERT INTO order_status_history (id, order_id, status, note) VALUES (?, ?, ?, ?)",
     )
@@ -1449,15 +1726,17 @@ async fn update_order_status(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    // Notify the buyer.
-    notify(
+    // Notify the buyer (B5-09/B5-19: linked to the order).
+    let _ = notify(
         &state.pool,
         &current.user_id,
         "order",
         &format!("Order {} is now {}", current.row.order_number, req.status),
         "",
+        Some(&id),
+        Some(&format!("/orders/{id}")),
     )
-    .await?;
+    .await;
     Ok(Json(ApiResponse::new(
         fetch_order_detail(&state.pool, &id).await?,
     )))
@@ -1518,7 +1797,7 @@ async fn list_disputes(
     let total = count_q.fetch_one(&state.pool).await? as u64;
     let list_sql = format!(
         "SELECT d.* FROM disputes d WHERE 1 = 1 {store_sql} {status_sql}
-         ORDER BY d.created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY d.created_at DESC, d.rowid DESC LIMIT ? OFFSET ?"
     );
     let mut list_q = sqlx::query(&list_sql);
     if let Some(s) = &scope {
@@ -1585,6 +1864,10 @@ async fn reply_dispute(
     };
     check_store_ownership(&auth, &own, &store)?;
     let current = fetch_dispute(&state.pool, &id).await?;
+    // B4-09/B5-12: no replies to a resolved/closed dispute.
+    if current.status == "resolved" || current.status == "closed" {
+        return Err(ApiError::Conflict("dispute is already resolved".into()));
+    }
     let reply = match &current.seller_reply {
         Some(prev) if !prev.is_empty() => format!("{prev}\n{}", req.message.trim()),
         _ => req.message.trim().to_string(),
@@ -1596,14 +1879,41 @@ async fn reply_dispute(
     } else {
         current.status.as_str()
     };
+    // B5-12: the reply is also stored as a timestamped thread row in
+    // dispute_messages (005); seller_reply keeps the appended legacy
+    // string for existing readers.
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO dispute_messages (id, dispute_id, author_role, body) VALUES (?, ?, 'seller', ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&id)
+    .bind(req.message.trim())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(
         "UPDATE disputes SET seller_reply = ?, status = ?, updated_at = datetime('now') WHERE id = ?",
     )
     .bind(&reply)
     .bind(new_status)
     .bind(&id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
+    // B5-09: notify the buyer that the seller replied.
+    let _ = notify(
+        &state.pool,
+        &current.user_id,
+        "dispute",
+        &format!(
+            "Seller replied on your dispute for order {}",
+            current.order_id
+        ),
+        req.message.trim(),
+        Some(&current.order_id),
+        Some(&format!("/disputes/{id}")),
+    )
+    .await;
     Ok(Json(ApiResponse::new(
         fetch_dispute(&state.pool, &id).await?,
     )))
@@ -1632,8 +1942,20 @@ async fn resolve_dispute(
         return Err(ApiError::Conflict("dispute is already resolved".into()));
     }
     let order = fetch_order_detail(&state.pool, &current.order_id).await?;
+    // B4-10: a dispute on an already-cancelled order cannot be resolved
+    // with a refund — the buyer cancel already refunded its coins and
+    // restored its stock, so resolving here would double-count.
+    if order.row.status == "cancelled" {
+        return Err(ApiError::Conflict(
+            "cannot resolve a dispute for a cancelled order".into(),
+        ));
+    }
+    let coins_used: i64 = sqlx::query_scalar("SELECT coins_used FROM orders WHERE id = ?")
+        .bind(&current.order_id)
+        .fetch_one(&state.pool)
+        .await?;
     // A refund defaults to the full order total and is recorded on the
-    // order, so finances (net = total − fee − refunds) reflect it.
+    // order, so finances reflect it.
     let refund_amount = if req.resolution == "refund" {
         let amount = req.refund_amount.unwrap_or(order.row.total);
         if amount <= 0 || amount > order.row.total - order.row.refund_total {
@@ -1644,6 +1966,28 @@ async fn resolve_dispute(
         Some(amount)
     } else {
         None
+    };
+    // B4-10/B5-13: coins to return. A full refund returns all coins not
+    // already refunded; a partial refund returns a pro-rata share of
+    // the remaining coins.
+    let refund_coins = match refund_amount {
+        Some(amount) if coins_used > 0 => {
+            let already_refunded: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger
+                 WHERE order_id = ? AND reason = 'refund'",
+            )
+            .bind(&current.order_id)
+            .fetch_one(&state.pool)
+            .await?;
+            let remaining_coins = (coins_used - already_refunded).max(0);
+            let unrefunded = (order.row.total - order.row.refund_total).max(1);
+            if amount >= unrefunded {
+                remaining_coins
+            } else {
+                remaining_coins * amount / unrefunded
+            }
+        }
+        _ => 0,
     };
     let mut tx = state.pool.begin().await?;
     sqlx::query(
@@ -1663,8 +2007,13 @@ async fn resolve_dispute(
             .execute(&mut *tx)
             .await?;
     }
+    // B4-10: refund/replace resolutions return the item to inventory.
+    if req.resolution == "refund" || req.resolution == "replace" {
+        restore_order_stock(&mut tx, &current.order_id).await?;
+    }
+    refund_coins_in_tx(&mut tx, &order.user_id, &current.order_id, refund_coins).await?;
     tx.commit().await?;
-    notify(
+    let _ = notify(
         &state.pool,
         &current.user_id,
         "dispute",
@@ -1673,8 +2022,10 @@ async fn resolve_dispute(
             order.row.order_number, req.resolution
         ),
         req.note.as_deref().unwrap_or(""),
+        Some(&current.order_id),
+        Some(&format!("/disputes/{id}")),
     )
-    .await?;
+    .await;
     Ok(Json(ApiResponse::new(
         fetch_dispute(&state.pool, &id).await?,
     )))
@@ -1694,48 +2045,86 @@ struct FinanceTotals {
     per_order: Vec<FinanceOrderRow>,
 }
 
+/// Combine fetched finance rows into totals. Fee policy (B4-03/B4-08,
+/// decided): fee = 5% of the GOODS total (`subtotal − discount_total −
+/// coins_discount`, shipping excluded); on a refund the fee reverses on
+/// the refunded amount and the net is floored at 0, so
+/// `net_revenue = gross − fee − refunded` still reconciles exactly.
+fn combine_finances(
+    completed: Vec<(String, String, i64, i64, String)>,
+    pending: Vec<(i64, i64)>,
+    withdrawn: i64,
+    pending_withdrawals: i64,
+) -> FinanceTotals {
+    let mut gross = 0i64;
+    let mut fee = 0i64;
+    let mut refunded = 0i64;
+    let mut per_order = Vec::new();
+    for (order_id, order_number, goods, refund, status) in completed {
+        let f = fee_for(goods.saturating_sub(refund));
+        gross += goods;
+        fee += f;
+        refunded += refund;
+        per_order.push(FinanceOrderRow {
+            order_id,
+            order_number,
+            total: goods,
+            fee: f,
+            refunded: refund,
+            net: net_for(goods, refund),
+            status,
+        });
+    }
+    let mut pending_payout = 0i64;
+    for (goods, refund) in pending {
+        pending_payout += net_for(goods, refund);
+    }
+    let net_revenue = gross - fee - refunded;
+    FinanceTotals {
+        gross_revenue: gross,
+        fee_5_percent: fee,
+        net_revenue,
+        pending_payout,
+        available_balance: net_revenue - withdrawn,
+        pending_withdrawals,
+        per_order,
+    }
+}
+
 async fn compute_finances(pool: &SqlitePool, store_id: &str) -> Result<FinanceTotals> {
-    let completed = sqlx::query(
-        "SELECT id, order_number, total, refund_total, status FROM orders
+    let completed_rows = sqlx::query(
+        "SELECT id, order_number,
+                subtotal - discount_total - coins_discount AS goods,
+                refund_total, status FROM orders
          WHERE store_id = ? AND status = 'completed' ORDER BY placed_at",
     )
     .bind(store_id)
     .fetch_all(pool)
     .await?;
-    let mut gross = 0i64;
-    let mut fee = 0i64;
-    let mut refunded = 0i64;
-    let mut per_order = Vec::new();
-    for o in &completed {
-        let total: i64 = o.try_get("total")?;
-        let refund: i64 = o.try_get("refund_total").unwrap_or(0);
-        let f = fee_for(total);
-        gross += total;
-        fee += f;
-        refunded += refund;
-        per_order.push(FinanceOrderRow {
-            order_id: o.try_get("id")?,
-            order_number: o.try_get("order_number")?,
-            total,
-            fee: f,
-            refunded: refund,
-            net: net_for(total, refund),
-            status: o.try_get("status")?,
-        });
+    let mut completed = Vec::new();
+    for o in &completed_rows {
+        completed.push((
+            o.try_get::<String, _>("id")?,
+            o.try_get::<String, _>("order_number")?,
+            o.try_get::<i64, _>("goods")?.max(0),
+            o.try_get::<i64, _>("refund_total").unwrap_or(0),
+            o.try_get::<String, _>("status")?,
+        ));
     }
     // Pending payout: net value of orders not yet completed/cancelled.
     let pending_rows = sqlx::query(
-        "SELECT total, refund_total FROM orders
+        "SELECT subtotal - discount_total - coins_discount AS goods, refund_total FROM orders
          WHERE store_id = ? AND status IN ('placed', 'confirmed', 'shipped', 'delivered')",
     )
     .bind(store_id)
     .fetch_all(pool)
     .await?;
-    let mut pending_payout = 0i64;
+    let mut pending = Vec::new();
     for o in &pending_rows {
-        let total: i64 = o.try_get("total")?;
-        let refund: i64 = o.try_get("refund_total").unwrap_or(0);
-        pending_payout += net_for(total, refund);
+        pending.push((
+            o.try_get::<i64, _>("goods")?.max(0),
+            o.try_get::<i64, _>("refund_total").unwrap_or(0),
+        ));
     }
     let withdrawn: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(amount), 0) FROM seller_withdrawals
@@ -1751,16 +2140,73 @@ async fn compute_finances(pool: &SqlitePool, store_id: &str) -> Result<FinanceTo
     .bind(store_id)
     .fetch_one(pool)
     .await?;
-    let net_revenue = gross - fee - refunded;
-    Ok(FinanceTotals {
-        gross_revenue: gross,
-        fee_5_percent: fee,
-        net_revenue,
-        pending_payout,
-        available_balance: net_revenue - withdrawn,
+    Ok(combine_finances(
+        completed,
+        pending,
+        withdrawn,
         pending_withdrawals,
-        per_order,
-    })
+    ))
+}
+
+/// Same as `compute_finances`, but reading inside the caller's
+/// transaction (B4-04: the withdrawal check re-reads the balance in-tx).
+async fn compute_finances_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    store_id: &str,
+) -> Result<FinanceTotals> {
+    let completed_rows = sqlx::query(
+        "SELECT id, order_number,
+                subtotal - discount_total - coins_discount AS goods,
+                refund_total, status FROM orders
+         WHERE store_id = ? AND status = 'completed' ORDER BY placed_at",
+    )
+    .bind(store_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut completed = Vec::new();
+    for o in &completed_rows {
+        completed.push((
+            o.try_get::<String, _>("id")?,
+            o.try_get::<String, _>("order_number")?,
+            o.try_get::<i64, _>("goods")?.max(0),
+            o.try_get::<i64, _>("refund_total").unwrap_or(0),
+            o.try_get::<String, _>("status")?,
+        ));
+    }
+    let pending_rows = sqlx::query(
+        "SELECT subtotal - discount_total - coins_discount AS goods, refund_total FROM orders
+         WHERE store_id = ? AND status IN ('placed', 'confirmed', 'shipped', 'delivered')",
+    )
+    .bind(store_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut pending = Vec::new();
+    for o in &pending_rows {
+        pending.push((
+            o.try_get::<i64, _>("goods")?.max(0),
+            o.try_get::<i64, _>("refund_total").unwrap_or(0),
+        ));
+    }
+    let withdrawn: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount), 0) FROM seller_withdrawals
+         WHERE store_id = ? AND status IN ('pending', 'completed')",
+    )
+    .bind(store_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let pending_withdrawals: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount), 0) FROM seller_withdrawals
+         WHERE store_id = ? AND status = 'pending'",
+    )
+    .bind(store_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(combine_finances(
+        completed,
+        pending,
+        withdrawn,
+        pending_withdrawals,
+    ))
 }
 
 async fn get_finances(
@@ -1790,9 +2236,29 @@ async fn withdraw(
     if req.amount <= 0 {
         return Err(ApiError::BadRequest("amount must be > 0".into()));
     }
+    // B4-13: a method supplied on the request must pass the same
+    // whitelist as registration / store update.
+    if let Some(method) = &req.method {
+        if !valid_payout_method(method) {
+            return Err(ApiError::BadRequest(
+                "payout method must be bKash, Nagad or Bank transfer".into(),
+            ));
+        }
+    }
     let store_id = require_own_store(&state.pool, &auth).await?;
     let store = fetch_store(&state.pool, &store_id).await?;
-    let fin = compute_finances(&state.pool, &store_id).await?;
+    // B4-04: the balance check and the insert happen inside ONE
+    // transaction, and the balance is re-read inside that transaction.
+    // The no-op write first forces SQLite to take the write (RESERVED)
+    // lock before the balance is read, so a second concurrent withdrawal
+    // blocks on the lock instead of passing the same stale balance check
+    // (a deferred transaction alone would not serialize the check).
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("UPDATE seller_withdrawals SET status = status WHERE store_id = ?")
+        .bind(&store_id)
+        .execute(&mut *tx)
+        .await?;
+    let fin = compute_finances_in_tx(&mut tx, &store_id).await?;
     if req.amount > fin.available_balance {
         return Err(ApiError::BadRequest(format!(
             "amount exceeds available balance ৳{}",
@@ -1822,16 +2288,19 @@ async fn withdraw(
     .bind(req.amount)
     .bind(&method)
     .bind(&reference)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
-    notify(
+    tx.commit().await?;
+    let _ = notify(
         &state.pool,
         &auth.user_id,
         "payout",
         &format!("Payout requested: ৳{} via {method}", req.amount),
         "Demo only — no real money moves. Arrives in 1–2 working days (demo).",
+        None,
+        None,
     )
-    .await?;
+    .await;
     Ok(Json(ApiResponse::new(json!({
         "withdrawal": WithdrawalView {
             id,
@@ -1858,11 +2327,16 @@ async fn get_analytics(
 ) -> Result<Json<ApiResponse<AnalyticsView>>> {
     require_seller(&auth)?;
     let store_id = require_own_store(&state.pool, &auth).await?;
-    // Sales by day, last 14 days (zero-filled for days with no orders).
+    // B4-11: bucket by the DHAKA calendar day (`placed_at` is UTC, so
+    // shift +6h). The zero-fill loop keys off today's Dhaka date too.
+    // Sales here are GROSS PLACED ORDERS (all non-cancelled orders,
+    // goods + shipping, before fees/refunds) — labelled explicitly in
+    // the response, since finances reports net revenue on completed
+    // orders only and the two figures intentionally differ.
     let day_rows = sqlx::query(
-        "SELECT date(placed_at) AS d, COALESCE(SUM(total), 0) AS sales, COUNT(*) AS n
+        "SELECT date(placed_at, '+6 hours') AS d, COALESCE(SUM(total), 0) AS sales, COUNT(*) AS n
          FROM orders WHERE store_id = ? AND status <> 'cancelled'
-         AND date(placed_at) >= date('now', '-13 days')
+         AND date(placed_at, '+6 hours') >= date('now', '+6 hours', '-13 days')
          GROUP BY d ORDER BY d",
     )
     .bind(&store_id)
@@ -1876,7 +2350,7 @@ async fn get_analytics(
         let n: i64 = r.try_get("n")?;
         by_day.insert(d, (sales, n));
     }
-    let today = Utc::now().date_naive();
+    let today = (Utc::now() + chrono::Duration::hours(6)).date_naive();
     let mut sales_by_day = Vec::new();
     for i in (0..14).rev() {
         let date = today - chrono::Duration::days(i);
@@ -1921,6 +2395,8 @@ async fn get_analytics(
         });
     }
     Ok(Json(ApiResponse::new(AnalyticsView {
+        sales_definition: "gross placed orders (all non-cancelled orders, goods + shipping, before fees and refunds; bucketed by Asia/Dhaka day)"
+            .to_string(),
         sales_by_day,
         top_products,
         orders_by_status,
@@ -1989,6 +2465,16 @@ async fn create_coupon(
     };
     validate_coupon_input(&input, req.product_id.as_deref())?;
     let code = req.code.trim().to_uppercase();
+    // B4-12: pre-check code uniqueness for a clear 409 (the DB UNIQUE
+    // is the backstop; its generic message says nothing about the code).
+    let code_taken: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE UPPER(code) = UPPER(?)")
+            .bind(&code)
+            .fetch_one(&state.pool)
+            .await?;
+    if code_taken > 0 {
+        return Err(ApiError::Conflict("coupon code already exists".into()));
+    }
     let (scope, product_id) = match req.scope.as_str() {
         "store" => ("store", None),
         "product" => {
@@ -2031,6 +2517,107 @@ async fn create_coupon(
         .fetch_one(&state.pool)
         .await?;
     Ok(Json(ApiResponse::new(coupon_view_from_row(&row)?)))
+}
+
+/// Find a coupon the seller owns (store-scoped, or product-scoped via
+/// an owned product). Admins bypass. 404 when unknown, 403 when another
+/// store's.
+async fn own_coupon(pool: &SqlitePool, user: &AuthUser, coupon_id: &str) -> Result<CouponView> {
+    let row = sqlx::query("SELECT * FROM product_coupons WHERE id = ?")
+        .bind(coupon_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some(row) = row else {
+        return Err(ApiError::NotFound("coupon not found".into()));
+    };
+    let view = coupon_view_from_row(&row)?;
+    if is_admin(user) {
+        return Ok(view);
+    }
+    let own = own_store_id(pool, user).await?;
+    let owned = match (&view.store_id, &view.product_id) {
+        (Some(s), _) => own.as_deref() == Some(s.as_str()),
+        (None, Some(pid)) => {
+            matches!(product_store_id(pool, pid).await?, Some(s) if own.as_deref() == Some(s.as_str()))
+        }
+        (None, None) => false,
+    };
+    if !owned {
+        return Err(ApiError::Forbidden(
+            "this coupon belongs to another store".into(),
+        ));
+    }
+    Ok(view)
+}
+
+/// PATCH /seller/coupons/:id (B4-05) — percent/off/min_spend/
+/// max_discount/expires_at/active, ownership-scoped. `kind` is
+/// immutable: supplying a different kind is a 400.
+async fn update_coupon(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<UpdateCouponRequest>,
+) -> Result<Json<ApiResponse<CouponView>>> {
+    require_seller(&auth)?;
+    let current = own_coupon(&state.pool, &auth, &id).await?;
+    if let Some(kind) = &req.kind {
+        if kind != &current.kind {
+            return Err(ApiError::BadRequest(
+                "coupon kind is immutable (create a new coupon instead)".into(),
+            ));
+        }
+    }
+    let merged = CouponInput {
+        code: current.code.clone(),
+        kind: current.kind.clone(),
+        percent: Some(req.percent.unwrap_or(current.percent)),
+        off: Some(req.off.unwrap_or(current.off)),
+        min_spend: Some(req.min_spend.unwrap_or(current.min_spend)),
+        max_discount: req.max_discount.or(current.max_discount),
+        expires_at: req.expires_at.clone().or(current.expires_at.clone()),
+    };
+    validate_coupon_input(&merged, current.product_id.as_deref())?;
+    sqlx::query(
+        "UPDATE product_coupons SET percent = ?, off = ?, min_spend = ?,
+         max_discount = ?, expires_at = ?, active = ? WHERE id = ?",
+    )
+    .bind(merged.percent.unwrap_or(0))
+    .bind(merged.off.unwrap_or(0))
+    .bind(merged.min_spend.unwrap_or(0))
+    .bind(merged.max_discount)
+    .bind(merged.expires_at.as_deref())
+    .bind(req.active.unwrap_or(current.active) as i64)
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+    let row = sqlx::query("SELECT * FROM product_coupons WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(Json(ApiResponse::new(coupon_view_from_row(&row)?)))
+}
+
+/// DELETE /seller/coupons/:id (B4-05) — deactivates the coupon
+/// (ownership-scoped); the row is kept for redemption history.
+async fn delete_coupon(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<CouponView>>> {
+    require_seller(&auth)?;
+    own_coupon(&state.pool, &auth, &id).await?;
+    sqlx::query("UPDATE product_coupons SET active = 0 WHERE id = ?")
+        .bind(&id)
+        .execute(&state.pool)
+        .await?;
+    let row = sqlx::query("SELECT * FROM product_coupons WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
+    let mut view = coupon_view_from_row(&row)?;
+    view.active = false;
+    Ok(Json(ApiResponse::new(view)))
 }
 
 // ---------------------------------------------------------------------------
@@ -2346,6 +2933,471 @@ mod tests {
         assert_eq!(ok.data.row.status, "confirmed");
         assert_eq!(ok.data.history.len(), 1);
         assert_eq!(ok.data.history[0].status, "confirmed");
+    }
+
+    #[tokio::test]
+    async fn finances_fully_refunded_order_nets_zero() {
+        // B4-03: a fully-refunded order nets 0 (fee reverses), never −50.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "refund@nook.test", "refund-store").await;
+        let buyer_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, 'Buyer', 'buyer')",
+        )
+        .bind(&buyer_id)
+        .bind("buyer-refund@nook.test")
+        .bind("x")
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Goods ৳1,000 + ৳120 shipping, fully refunded (refund_total 1,000).
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal,
+             discount_total, shipping_fee, coins_discount, total, refund_total)
+             VALUES (?, ?, ?, 'NK-9003', 'completed', 1000, 0, 120, 0, 1120, 1000)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let fin = get_finances(
+            State(state.clone()),
+            auth(&seller_id, "refund@nook.test", "seller"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fin.data.gross_revenue, 1000); // goods only, shipping excluded
+        assert_eq!(fin.data.fee_5_percent, 0); // fee reversed on the refund
+        assert_eq!(fin.data.net_revenue, 0);
+        assert_eq!(fin.data.available_balance, 0);
+        assert_eq!(fin.data.per_order[0].net, 0);
+    }
+
+    #[tokio::test]
+    async fn withdraw_rereads_balance_and_validates_method() {
+        // B4-04: after withdrawing the full balance, a second withdrawal
+        // is rejected (balance re-read in-tx); B4-13: bad method is 400.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "wd@nook.test", "wd-store").await;
+        let buyer_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, 'Buyer', 'buyer')",
+        )
+        .bind(&buyer_id)
+        .bind("buyer-wd@nook.test")
+        .bind("x")
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total)
+             VALUES (?, ?, ?, 'NK-9004', 'completed', 1000, 1000)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let seller = auth(&seller_id, "wd@nook.test", "seller");
+        let err = withdraw(
+            State(state.clone()),
+            seller.clone(),
+            Json(WithdrawRequest {
+                amount: 100,
+                method: Some("CashApp".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        let _ = withdraw(
+            State(state.clone()),
+            seller.clone(),
+            Json(WithdrawRequest {
+                amount: 950,
+                method: Some("bKash".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let err = withdraw(
+            State(state.clone()),
+            seller.clone(),
+            Json(WithdrawRequest {
+                amount: 1,
+                method: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+    }
+
+    #[tokio::test]
+    async fn update_product_validates_merged_product() {
+        // B4-07: PATCH cannot store stock −5, a discount that disagrees
+        // with price/original, or an absurd variant price_delta.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "upd@nook.test", "upd-store").await;
+        let seller = auth(&seller_id, "upd@nook.test", "seller");
+        let created = create_product(
+            State(state.clone()),
+            seller.clone(),
+            Json(CreateProductRequest {
+                category: "women".into(),
+                sub: None,
+                name: "Kurta".into(),
+                description: None,
+                price: 1500,
+                original: None,
+                discount: None,
+                stock: Some(10),
+                brand: None,
+                choice: None,
+                free_shipping: None,
+                max_per_shopper: None,
+                attributes: None,
+                variants: None,
+                images: None,
+                coupon: None,
+                status: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let pid = created.data.id.clone();
+        let patch = |req: UpdateProductRequest| {
+            update_product(
+                State(state.clone()),
+                seller.clone(),
+                Path(pid.clone()),
+                Json(req),
+            )
+        };
+        let base = || UpdateProductRequest {
+            category: None,
+            sub: None,
+            name: None,
+            description: None,
+            price: None,
+            original: None,
+            discount: None,
+            stock: None,
+            brand: None,
+            choice: None,
+            free_shipping: None,
+            max_per_shopper: None,
+            status: None,
+            attributes: None,
+            variants: None,
+            images: None,
+        };
+        let mut bad = base();
+        bad.stock = Some(-5);
+        assert!(matches!(
+            patch(bad).await.unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        let mut bad = base();
+        bad.discount = Some(90); // price == original → implies 0%
+        assert!(matches!(
+            patch(bad).await.unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        let mut bad = base();
+        bad.variants = Some(vec![VariantInput {
+            name: "XL".into(),
+            price_delta: Some(-999_999),
+            stock: Some(5),
+        }]);
+        assert!(matches!(
+            patch(bad).await.unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        let mut bad = base();
+        bad.max_per_shopper = Some(0);
+        assert!(matches!(
+            patch(bad).await.unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        // A consistent patch succeeds and recomputes the discount.
+        let mut good = base();
+        good.price = Some(1200);
+        good.original = Some(2000);
+        let ok = patch(good).await.unwrap();
+        assert_eq!(ok.data.row.price, 1200);
+        assert_eq!(ok.data.row.discount, 40);
+    }
+
+    #[tokio::test]
+    async fn seller_cancel_restores_stock_and_coins() {
+        // B4-02: seller-cancel mirrors buyer-cancel in the same tx.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "sc@nook.test", "sc-store").await;
+        let buyer_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, 'Buyer', 'buyer')",
+        )
+        .bind(&buyer_id)
+        .bind("buyer-sc@nook.test")
+        .bind("x")
+        .execute(&pool)
+        .await
+        .unwrap();
+        let seller = auth(&seller_id, "sc@nook.test", "seller");
+        let created = create_product(
+            State(state.clone()),
+            seller.clone(),
+            Json(CreateProductRequest {
+                category: "women".into(),
+                sub: None,
+                name: "Scarf".into(),
+                description: None,
+                price: 500,
+                original: None,
+                discount: None,
+                stock: Some(10),
+                brand: None,
+                choice: None,
+                free_shipping: None,
+                max_per_shopper: None,
+                attributes: None,
+                variants: None,
+                images: None,
+                coupon: None,
+                status: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let pid = created.data.id.clone();
+        // Buyer holds 100 coins; order spent 50 and took 2 units of stock.
+        sqlx::query(
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, balance_after) VALUES (?, ?, 100, 'checkin', 100)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&buyer_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let order_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total, coins_used, coins_discount)
+             VALUES (?, ?, ?, 'NK-9005', 'placed', 1000, 950, 50, 50)",
+        )
+        .bind(&order_id)
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total)
+             VALUES (?, ?, ?, 'Scarf', 500, 2, 1000)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&order_id)
+        .bind(&pid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE products SET stock = 8 WHERE id = ?")
+            .bind(&pid)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let cancelled = update_order_status(
+            State(state.clone()),
+            seller.clone(),
+            Path(order_id.clone()),
+            Json(UpdateOrderStatusRequest {
+                status: "cancelled".into(),
+                note: None,
+                courier: None,
+                tracking_number: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(cancelled.data.row.status, "cancelled");
+        let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
+            .bind(&pid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stock, 10);
+        let balance: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger WHERE user_id = ?",
+        )
+        .bind(&buyer_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(balance, 150);
+        // Second cancel → 409 (atomic guard), no double restore.
+        let err = update_order_status(
+            State(state.clone()),
+            seller.clone(),
+            Path(order_id.clone()),
+            Json(UpdateOrderStatusRequest {
+                status: "cancelled".into(),
+                note: None,
+                courier: None,
+                tracking_number: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            ApiError::BadRequest(_) | ApiError::Conflict(_)
+        ));
+        let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
+            .bind(&pid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stock, 10);
+    }
+
+    #[tokio::test]
+    async fn coupon_patch_delete_and_duplicate_code() {
+        // B4-05 + B4-12: PATCH/DELETE are ownership-scoped; a duplicate
+        // code is a 409 that names the code.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "cp@nook.test", "cp-store").await;
+        let seller = auth(&seller_id, "cp@nook.test", "seller");
+        let created = create_coupon(
+            State(state.clone()),
+            seller.clone(),
+            Json(CreateCouponRequest {
+                code: "SAVE20".into(),
+                kind: "percent".into(),
+                percent: Some(20),
+                off: Some(0),
+                min_spend: Some(0),
+                scope: "store".into(),
+                product_id: None,
+                max_discount: None,
+                expires_at: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let cid = created.data.id.clone();
+        let err = create_coupon(
+            State(state.clone()),
+            seller.clone(),
+            Json(CreateCouponRequest {
+                code: "save20".into(),
+                kind: "percent".into(),
+                percent: Some(10),
+                off: Some(0),
+                min_spend: Some(0),
+                scope: "store".into(),
+                product_id: None,
+                max_discount: None,
+                expires_at: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        assert!(err.to_string().contains("coupon code already exists"));
+        let updated = update_coupon(
+            State(state.clone()),
+            seller.clone(),
+            Path(cid.clone()),
+            Json(UpdateCouponRequest {
+                percent: Some(15),
+                off: None,
+                min_spend: None,
+                max_discount: Some(300),
+                expires_at: None,
+                active: None,
+                kind: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated.data.percent, 15);
+        assert_eq!(updated.data.max_discount, Some(300));
+        let deleted = delete_coupon(State(state.clone()), seller.clone(), Path(cid.clone()))
+            .await
+            .unwrap();
+        assert!(!deleted.data.active);
+    }
+
+    #[tokio::test]
+    async fn draft_strips_password_keys_and_caps_size() {
+        // B4-01/B4-16: password-like keys never persist; >64 KB is 400.
+        let pool = test_pool().await;
+        let state = test_state(pool);
+        let _ = save_draft(
+            State(state.clone()),
+            Json(DraftRequest {
+                step: 1,
+                email: "Draft@nook.test".into(),
+                data: json!({"name": "Draft Seller", "password": "secret123", "account_password": "x"}),
+            }),
+        )
+        .await
+        .unwrap();
+        let got = get_draft(
+            State(state.clone()),
+            Query(DraftQuery {
+                email: Some("draft@nook.test".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(got.data.data["name"], "Draft Seller");
+        assert!(got.data.data.get("password").is_none());
+        assert!(got.data.data.get("account_password").is_none());
+        let big = "x".repeat(70 * 1024);
+        let err = save_draft(
+            State(state.clone()),
+            Json(DraftRequest {
+                step: 2,
+                email: "draft@nook.test".into(),
+                data: json!({"blob": big}),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+    }
+
+    #[tokio::test]
+    async fn register_normalizes_email_and_is_neutral_on_conflict() {
+        // B4-14/B1-06: `Dup@...` registers once, lowercased; the second
+        // attempt (either case) gets the same neutral 409.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let ok = register(
+            State(state.clone()),
+            Json(register_req("Dup@nook.test", "Case Store")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.user.email, "dup@nook.test");
+        assert_eq!(ok.data.store.status, "active");
+        let err = register(
+            State(state.clone()),
+            Json(register_req("DUP@nook.test", "Other Store")),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        assert!(err.to_string().contains("those details"));
     }
 
     #[tokio::test]

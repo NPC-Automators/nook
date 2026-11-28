@@ -12,13 +12,14 @@ use axum::extract::{Path, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use sqlx::{Row, SqlitePool};
+use sqlx::Row;
 
 use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
 use crate::models::ApiResponse;
 use crate::pricing::{
-    clamp_qty, effective_unit_price, subtotal, Coupon, CouponKind, CouponScope, PricedLine,
+    clamp_qty, coupon_expired, effective_unit_price, subtotal, Coupon, CouponKind, CouponScope,
+    PricedLine,
 };
 use crate::state::AppState;
 
@@ -88,9 +89,37 @@ impl CartLineRow {
     }
 }
 
+/// A cart line whose product can no longer be bought (B3-19): the
+/// product was deleted / drafted, or its store vanished. Surfaced
+/// explicitly in `GET /cart` instead of silently dropping the line.
+#[derive(Debug, Clone, Serialize)]
+pub struct UnavailableLine {
+    pub product_id: String,
+    pub variant_id: Option<String>,
+    pub qty: i64,
+    pub reason: String,
+}
+
 /// Load the user's cart lines with product/variant/store data.
 /// Generic over the executor so checkout can run it inside its transaction.
+///
+/// Only sellable lines are returned: products with `deleted = 1` or
+/// `status != 'active'` are filtered out here (B3-07) and reported via
+/// [`load_cart_lines_with_unavailable`] instead of being silently dropped
+/// (B3-19). Checkout rejects when any line is unavailable; preview and
+/// cart GET just filter them.
 pub(crate) async fn load_cart_lines<'e, E>(executor: E, user_id: &str) -> Result<Vec<CartLineRow>>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    let (lines, _) = load_cart_lines_with_unavailable(executor, user_id).await?;
+    Ok(lines)
+}
+
+pub(crate) async fn load_cart_lines_with_unavailable<'e, E>(
+    executor: E,
+    user_id: &str,
+) -> Result<(Vec<CartLineRow>, Vec<UnavailableLine>)>
 where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
 {
@@ -99,10 +128,11 @@ where
                 p.store_id, s.name AS store_name, p.name AS product_name,
                 p.image_path, p.price, p.bundle_qty, p.bundle_unit,
                 p.stock, p.max_per_shopper, p.free_shipping, p.choice,
+                p.deleted, p.status,
                 v.name AS variant_name, v.price_delta, v.stock AS variant_stock
          FROM carts c
-         JOIN products p ON p.id = c.product_id
-         JOIN stores s ON s.id = p.store_id
+         LEFT JOIN products p ON p.id = c.product_id
+         LEFT JOIN stores s ON s.id = p.store_id
          LEFT JOIN product_variants v ON v.id = c.variant_id
          WHERE c.user_id = ?
          ORDER BY s.name, p.name",
@@ -111,28 +141,57 @@ where
     .fetch_all(executor)
     .await?;
     let mut out = Vec::with_capacity(rows.len());
+    let mut unavailable = Vec::new();
     for r in rows {
+        let product_id: String = r.try_get("product_id")?;
+        let variant_id: Option<String> = r.try_get("variant_id")?;
+        let qty: i64 = r.try_get("qty")?;
+        let store_id: Option<String> = r.try_get("store_id")?;
+        let deleted: Option<i64> = r.try_get("deleted")?;
+        let status: Option<String> = r.try_get("status")?;
+        let reason = if store_id.is_none() {
+            Some("product no longer exists".to_string())
+        } else if deleted.unwrap_or(0) != 0 {
+            Some("product was removed by the seller".to_string())
+        } else if status.as_deref() != Some("active") {
+            Some("product is no longer available".to_string())
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            unavailable.push(UnavailableLine {
+                product_id,
+                variant_id,
+                qty,
+                reason,
+            });
+            continue;
+        }
         out.push(CartLineRow {
-            product_id: r.try_get("product_id")?,
-            store_id: r.try_get("store_id")?,
-            store_name: r.try_get("store_name")?,
-            product_name: r.try_get("product_name")?,
+            product_id,
+            store_id: store_id.unwrap_or_default(),
+            store_name: r
+                .try_get::<Option<String>, _>("store_name")?
+                .unwrap_or_default(),
+            product_name: r
+                .try_get::<Option<String>, _>("product_name")?
+                .unwrap_or_default(),
             image_path: r.try_get("image_path")?,
-            variant_id: r.try_get("variant_id")?,
+            variant_id,
             variant_name: r.try_get("variant_name")?,
             price_delta: r.try_get::<Option<i64>, _>("price_delta")?.unwrap_or(0),
-            qty: r.try_get("qty")?,
+            qty,
             price: r.try_get("price")?,
             bundle_qty: r.try_get("bundle_qty")?,
             bundle_unit: r.try_get("bundle_unit")?,
             stock: r.try_get("stock")?,
             variant_stock: r.try_get("variant_stock")?,
             max_per_shopper: r.try_get("max_per_shopper")?,
-            free_shipping: r.try_get::<i64, _>("free_shipping")? != 0,
-            choice: r.try_get::<i64, _>("choice")? != 0,
+            free_shipping: r.try_get::<Option<i64>, _>("free_shipping")?.unwrap_or(0) != 0,
+            choice: r.try_get::<Option<i64>, _>("choice")?.unwrap_or(0) != 0,
         });
     }
-    Ok(out)
+    Ok((out, unavailable))
 }
 
 /// Current coins balance = sum of the user's `coins_ledger` deltas.
@@ -200,7 +259,9 @@ where
             continue;
         }
         if let Some(exp) = r.try_get::<Option<String>, _>("expires_at")? {
-            if coupon_expired(&exp) {
+            // Shared parser (pricing::coupon_expired, B5-02): unparsable
+            // expiry fails CLOSED, so checkout and validate agree.
+            if coupon_expired(Some(exp.as_str())) {
                 continue;
             }
         }
@@ -222,19 +283,9 @@ where
     Ok(out)
 }
 
-/// `expires_at` is stored as SQLite `datetime('now')` text
-/// (`YYYY-MM-DD HH:MM:SS`, UTC) or ISO-8601. True when it is in the past.
-fn coupon_expired(expires_at: &str) -> bool {
-    use chrono::{NaiveDateTime, TimeZone, Utc};
-    let parsed = NaiveDateTime::parse_from_str(expires_at, "%Y-%m-%d %H:%M:%S")
-        .or_else(|_| NaiveDateTime::parse_from_str(expires_at, "%Y-%m-%dT%H:%M:%S"))
-        .ok()
-        .map(|ndt| Utc.from_utc_datetime(&ndt));
-    match parsed {
-        Some(t) => t <= Utc::now(),
-        None => false, // unparseable expiry: do not silently kill the coupon
-    }
-}
+/// (Removed: coupon expiry now uses the shared `pricing::coupon_expired`
+/// parser — B5-02. The old local parser treated unparsable expiries as
+/// never-expiring, which validate rejected but checkout honoured.)
 
 // ---------------------------------------------------------------------------
 // Response shapes
@@ -267,9 +318,21 @@ pub struct CartResponse {
     pub stores: Vec<CartStoreGroup>,
     pub subtotal: i64,
     pub item_count: i64,
+    /// Lines that could not be priced because their product was removed
+    /// or drafted (B3-19). They are NOT in `stores`; the buyer sees why
+    /// an item vanished instead of it silently disappearing.
+    #[serde(default)]
+    pub unavailable: Vec<UnavailableLine>,
 }
 
 fn cart_response(lines: &[CartLineRow]) -> CartResponse {
+    cart_response_with_unavailable(lines, vec![])
+}
+
+fn cart_response_with_unavailable(
+    lines: &[CartLineRow],
+    unavailable: Vec<UnavailableLine>,
+) -> CartResponse {
     let mut groups: Vec<CartStoreGroup> = Vec::new();
     for line in lines {
         let resp = CartLineResponse {
@@ -305,6 +368,7 @@ fn cart_response(lines: &[CartLineRow]) -> CartResponse {
         stores: groups,
         subtotal: subtotal(&priced),
         item_count: lines.iter().map(|l| l.qty).sum(),
+        unavailable,
     }
 }
 
@@ -316,8 +380,11 @@ async fn get_cart(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<CartResponse>>> {
-    let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
-    Ok(Json(ApiResponse::new(cart_response(&lines))))
+    let (lines, unavailable) = load_cart_lines_with_unavailable(&state.pool, &auth.user_id).await?;
+    Ok(Json(ApiResponse::new(cart_response_with_unavailable(
+        &lines,
+        unavailable,
+    ))))
 }
 
 #[derive(Debug, Deserialize)]
@@ -336,12 +403,24 @@ async fn add_to_cart(
     if requested <= 0 {
         return Err(ApiError::BadRequest("qty must be at least 1".into()));
     }
-    // Product must exist; variant (if given) must belong to it.
-    let product = sqlx::query("SELECT price, stock, max_per_shopper FROM products WHERE id = ?")
-        .bind(&body.product_id)
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or_else(|| ApiError::NotFound(format!("product {} not found", body.product_id)))?;
+    // B3-23: the whole read-modify-write runs in one transaction so
+    // concurrent adds of the same product cannot lost-update or hit a
+    // PK violation. B3-07: deleted / draft products are rejected here.
+    let mut tx = state.pool.begin().await?;
+    // Product must exist and be sellable; variant (if given) must belong to it.
+    let product = sqlx::query(
+        "SELECT price, stock, max_per_shopper FROM products
+         WHERE id = ? AND deleted = 0 AND status = 'active'",
+    )
+    .bind(&body.product_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| {
+        ApiError::NotFound(format!(
+            "product {} not found or no longer available",
+            body.product_id
+        ))
+    })?;
     let (stock, max_per_shopper): (i64, Option<i64>) = (
         product.try_get("stock")?,
         product.try_get("max_per_shopper")?,
@@ -352,7 +431,7 @@ async fn add_to_cart(
             sqlx::query("SELECT stock FROM product_variants WHERE id = ? AND product_id = ?")
                 .bind(variant_id)
                 .bind(&body.product_id)
-                .fetch_optional(&state.pool)
+                .fetch_optional(&mut *tx)
                 .await?
                 .ok_or_else(|| {
                     ApiError::BadRequest(format!(
@@ -371,7 +450,7 @@ async fn add_to_cart(
         .bind(&auth.user_id)
         .bind(&body.product_id)
         .bind(variant_id)
-        .fetch_optional(&state.pool)
+        .fetch_optional(&mut *tx)
         .await?
     } else {
         sqlx::query_scalar(
@@ -379,7 +458,7 @@ async fn add_to_cart(
         )
         .bind(&auth.user_id)
         .bind(&body.product_id)
-        .fetch_optional(&state.pool)
+        .fetch_optional(&mut *tx)
         .await?
     };
     let merged = clamp_qty(
@@ -399,7 +478,7 @@ async fn add_to_cart(
             .bind(&auth.user_id)
             .bind(&body.product_id)
             .bind(variant_id)
-            .execute(&state.pool)
+            .execute(&mut *tx)
             .await?;
         } else {
             sqlx::query(
@@ -408,7 +487,7 @@ async fn add_to_cart(
             .bind(merged)
             .bind(&auth.user_id)
             .bind(&body.product_id)
-            .execute(&state.pool)
+            .execute(&mut *tx)
             .await?;
         }
     } else {
@@ -417,9 +496,10 @@ async fn add_to_cart(
             .bind(&body.product_id)
             .bind(&body.variant_id)
             .bind(merged)
-            .execute(&state.pool)
+            .execute(&mut *tx)
             .await?;
     }
+    tx.commit().await?;
     let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
     Ok(Json(ApiResponse::new(cart_response(&lines))))
 }
@@ -431,8 +511,9 @@ struct UpdateCartBody {
 }
 
 /// Find a cart line's current qty + product caps, or 404.
+/// Takes the caller's transaction so the update can run atomically (B3-23).
 async fn find_cart_line(
-    pool: &SqlitePool,
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     user_id: &str,
     product_id: &str,
     variant_id: Option<&str>,
@@ -446,7 +527,7 @@ async fn find_cart_line(
         .bind(user_id)
         .bind(product_id)
         .bind(v)
-        .fetch_optional(pool)
+        .fetch_optional(&mut **tx)
         .await?
     } else {
         sqlx::query(
@@ -456,7 +537,7 @@ async fn find_cart_line(
         )
         .bind(user_id)
         .bind(product_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut **tx)
         .await?
     };
     let Some(r) = row else {
@@ -466,7 +547,7 @@ async fn find_cart_line(
     let stock: i64 = if let Some(v) = variant_id {
         let vrow = sqlx::query("SELECT stock FROM product_variants WHERE id = ?")
             .bind(v)
-            .fetch_optional(pool)
+            .fetch_optional(&mut **tx)
             .await?;
         match vrow {
             Some(vr) => vr.try_get("stock")?,
@@ -479,7 +560,7 @@ async fn find_cart_line(
 }
 
 async fn delete_line(
-    pool: &SqlitePool,
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     user_id: &str,
     product_id: &str,
     variant_id: Option<&str>,
@@ -489,7 +570,7 @@ async fn delete_line(
             .bind(user_id)
             .bind(product_id)
             .bind(v)
-            .execute(pool)
+            .execute(&mut **tx)
             .await?;
     } else {
         sqlx::query(
@@ -497,7 +578,7 @@ async fn delete_line(
         )
         .bind(user_id)
         .bind(product_id)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
     }
     Ok(())
@@ -509,8 +590,10 @@ async fn update_cart_item(
     Path(product_id): Path<String>,
     Json(body): Json<UpdateCartBody>,
 ) -> Result<Json<ApiResponse<CartResponse>>> {
+    // B3-23: read + write inside one transaction.
+    let mut tx = state.pool.begin().await?;
     let (_current, stock, max_per_shopper) = find_cart_line(
-        &state.pool,
+        &mut tx,
         &auth.user_id,
         &product_id,
         body.variant_id.as_deref(),
@@ -519,7 +602,7 @@ async fn update_cart_item(
     if body.qty <= 0 {
         // qty 0 removes the line.
         delete_line(
-            &state.pool,
+            &mut tx,
             &auth.user_id,
             &product_id,
             body.variant_id.as_deref(),
@@ -538,7 +621,7 @@ async fn update_cart_item(
             .bind(&auth.user_id)
             .bind(&product_id)
             .bind(v)
-            .execute(&state.pool)
+            .execute(&mut *tx)
             .await?;
         } else {
             sqlx::query(
@@ -547,10 +630,11 @@ async fn update_cart_item(
             .bind(clamped)
             .bind(&auth.user_id)
             .bind(&product_id)
-            .execute(&state.pool)
+            .execute(&mut *tx)
             .await?;
         }
     }
+    tx.commit().await?;
     let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
     Ok(Json(ApiResponse::new(cart_response(&lines))))
 }
@@ -568,20 +652,10 @@ async fn delete_cart_item(
 ) -> Result<Json<ApiResponse<CartResponse>>> {
     // Without ?variant_id=, this deletes the no-variant line; with it, that
     // variant line. (A product's variant lines are distinct cart lines.)
-    let _ = find_cart_line(
-        &state.pool,
-        &auth.user_id,
-        &product_id,
-        q.variant_id.as_deref(),
-    )
-    .await?;
-    delete_line(
-        &state.pool,
-        &auth.user_id,
-        &product_id,
-        q.variant_id.as_deref(),
-    )
-    .await?;
+    let mut tx = state.pool.begin().await?;
+    let _ = find_cart_line(&mut tx, &auth.user_id, &product_id, q.variant_id.as_deref()).await?;
+    delete_line(&mut tx, &auth.user_id, &product_id, q.variant_id.as_deref()).await?;
+    tx.commit().await?;
     let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
     Ok(Json(ApiResponse::new(cart_response(&lines))))
 }
@@ -598,5 +672,6 @@ async fn clear_cart(
         stores: vec![],
         subtotal: 0,
         item_count: 0,
+        unavailable: vec![],
     })))
 }

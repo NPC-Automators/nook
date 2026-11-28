@@ -46,6 +46,7 @@ pub const COINS_PER_STEP: i64 = 100;
 /// Taka off per [`COINS_PER_STEP`] coins.
 pub const COINS_DISCOUNT_PER_STEP: i64 = 10;
 
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::Serialize;
 
 /// A coupon, in the shape stored in `product_coupons`.
@@ -127,6 +128,40 @@ pub struct CouponBreakdown {
 pub struct CoinsOutcome {
     pub discount: i64,
     pub coins_spent: i64,
+}
+
+/// Shared coupon-expiry parser (B5-02): ONE parser used by checkout
+/// (`cart::fetch_coupons`) and `POST /coupons/validate`, so the two can
+/// never disagree again. Accepts RFC 3339, `YYYY-MM-DD HH:MM:SS`,
+/// `YYYY-MM-DDTHH:MM:SS` and bare dates (end of that day, 23:59:59 UTC).
+/// Returns `None` when the stored value is unparsable.
+pub fn parse_expires_at(s: &str) -> Option<DateTime<Utc>> {
+    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+        return Some(dt.with_timezone(&Utc));
+    }
+    for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"] {
+        if let Ok(ndt) = NaiveDateTime::parse_from_str(s, fmt) {
+            return Some(DateTime::from_naive_utc_and_offset(ndt, Utc));
+        }
+    }
+    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+        let ndt = d.and_hms_opt(23, 59, 59)?;
+        return Some(DateTime::from_naive_utc_and_offset(ndt, Utc));
+    }
+    None
+}
+
+/// Is this stored `expires_at` value already past? FAILS CLOSED (B5-02 /
+/// B5-18): an unparsable stored expiry is treated as expired, never as
+/// "never expires". `None` (no expiry set) never expires.
+pub fn coupon_expired(expires_at: Option<&str>) -> bool {
+    match expires_at {
+        None => false,
+        Some(s) => match parse_expires_at(s) {
+            Some(exp) => exp <= Utc::now(),
+            None => true,
+        },
+    }
 }
 
 /// Unit price actually charged for one unit of a product at `qty`.

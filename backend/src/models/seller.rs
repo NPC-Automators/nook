@@ -1,23 +1,39 @@
 //! Seller API types + pure validation / money helpers.
 //!
-//! Money is INTEGER BDT taka. Marketplace fee is 5% of an order total
-//! (integer division, truncated: `total * 5 / 100`).
+//! Money is INTEGER BDT taka. Fee policy (decided in round-2 fixes,
+//! B4-03/B4-08 — user may overrule): the marketplace fee is 5% of the
+//! GOODS total of an order, i.e. `subtotal − discount_total −
+//! coins_discount`, EXCLUDING shipping. On a refund the fee reverses on
+//! the refunded amount: `net = (goods − refund) − fee(goods − refund)`,
+//! floored at 0 — so a fully-refunded order nets exactly 0, never
+//! negative.
 //!
 //! This module holds no handlers and no SQL — see `crate::routes::seller`.
 
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
 
-/// 5% marketplace fee on an order total (integer taka, truncated).
+/// 5% marketplace fee on a goods total (integer taka, truncated).
 pub fn fee_for(total: i64) -> i64 {
     total * 5 / 100
 }
 
-/// Net amount the seller keeps from a completed order total,
-/// after the 5% fee and any refund already recorded on the order.
-pub fn net_for(total: i64, refund_total: i64) -> i64 {
-    total - fee_for(total) - refund_total
+/// Goods total of an order: subtotal minus coupon discounts minus the
+/// coins discount. Shipping is NOT part of the fee base (B4-08).
+pub fn goods_total(subtotal: i64, discount_total: i64, coins_discount: i64) -> i64 {
+    (subtotal - discount_total - coins_discount).max(0)
+}
+
+/// Net amount the seller keeps from a completed order, after the 5% fee
+/// (on the goods total excluding shipping) and any refund already
+/// recorded on the order. The fee reverses on refunded amounts and the
+/// result is floored at 0 (B4-03): a fully-refunded order nets 0.
+/// `goods_total` here is the goods total, NOT the order total.
+pub fn net_for(goods_total: i64, refund_total: i64) -> i64 {
+    let remaining = (goods_total - refund_total).max(0);
+    (remaining - fee_for(remaining)).max(0)
 }
 
 /// Low-stock threshold (SELLER-SPEC §7 default).
@@ -48,7 +64,59 @@ pub const ORDER_STATUSES: [&str; 6] = [
     "cancelled",
 ];
 
-/// Lowercase, hyphenate, collapse runs of non-alphanumerics, trim hyphens.
+/// Normalise an e-mail for storage/lookup: trim + lowercase (B4-14).
+/// The `LOWER(email)` unique index in migration 005 is the backstop.
+pub fn normalize_email(email: &str) -> String {
+    email.trim().to_lowercase()
+}
+
+/// Payout methods accepted at registration and on store update /
+/// withdrawal (B4-13). `bank` is the legacy alias for `Bank transfer`.
+pub fn valid_payout_method(method: &str) -> bool {
+    matches!(method, "bKash" | "Nagad" | "Bank transfer" | "bank")
+}
+
+/// Shared payout validation (registration whitelist, reused by
+/// `PATCH /store` and withdrawals — B4-13). The account must be
+/// non-empty; bKash/Nagad accounts must be a BD mobile number, a bank
+/// account 10–17 digits.
+pub fn validate_payout(method: &str, account: Option<&str>) -> Result<(), ApiError> {
+    if method.trim().is_empty() {
+        return Err(ApiError::BadRequest("payout method is required".into()));
+    }
+    if !valid_payout_method(method) {
+        return Err(ApiError::BadRequest(
+            "payout method must be bKash, Nagad or Bank transfer".into(),
+        ));
+    }
+    let account = match account {
+        Some(a) if !a.trim().is_empty() => a.trim(),
+        _ => {
+            return Err(ApiError::BadRequest(
+                "payout account is required (mobile number or bank account)".into(),
+            ));
+        }
+    };
+    match method {
+        "bKash" | "Nagad" => {
+            if !valid_bd_phone(account) {
+                return Err(ApiError::BadRequest(
+                    "payout account for bKash/Nagad must be a BD mobile number (01XXXXXXXXX)"
+                        .into(),
+                ));
+            }
+        }
+        _ => {
+            let digits_only = account.chars().all(|c| c.is_ascii_digit());
+            if !digits_only || !(10..=17).contains(&account.len()) {
+                return Err(ApiError::BadRequest(
+                    "bank payout account must be 10–17 digits".into(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
 pub fn slugify(name: &str) -> String {
     let mut out = String::new();
     let mut last_dash = true; // trims leading hyphens
@@ -200,25 +268,7 @@ pub fn validate_register(req: &RegisterRequest) -> Result<String, ApiError> {
             ));
         }
     }
-    if req.payout.method.trim().is_empty() {
-        return Err(ApiError::BadRequest("payout method is required".into()));
-    }
-    if !matches!(
-        req.payout.method.as_str(),
-        "bKash" | "Nagad" | "Bank transfer" | "bank"
-    ) {
-        return Err(ApiError::BadRequest(
-            "payout method must be bKash, Nagad or Bank transfer".into(),
-        ));
-    }
-    match &req.payout.account {
-        Some(a) if !a.trim().is_empty() => {}
-        _ => {
-            return Err(ApiError::BadRequest(
-                "payout account is required (mobile number or bank account)".into(),
-            ));
-        }
-    }
+    validate_payout(&req.payout.method, req.payout.account.as_deref())?;
     Ok(slug)
 }
 
@@ -374,8 +424,30 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
         if original < 0 {
             return Err(ApiError::BadRequest("original price must be >= 0".into()));
         }
-    }
-    if let Some(d) = req.discount {
+        // B4-15: an original below the price is a 400, not a silent fix.
+        if original < req.price {
+            return Err(ApiError::BadRequest(
+                "original price must be >= price".into(),
+            ));
+        }
+        if let Some(d) = req.discount {
+            if !(0..=100).contains(&d) {
+                return Err(ApiError::BadRequest("discount must be 0–100".into()));
+            }
+            // B4-15: a supplied discount must agree with price/original
+            // (within 1 point for integer-division rounding).
+            let expected = if original > req.price {
+                (original - req.price) * 100 / original
+            } else {
+                0
+            };
+            if (d - expected).abs() > 1 {
+                return Err(ApiError::BadRequest(format!(
+                    "discount {d}% disagrees with price/original (implies {expected}%)"
+                )));
+            }
+        }
+    } else if let Some(d) = req.discount {
         if !(0..=100).contains(&d) {
             return Err(ApiError::BadRequest("discount must be 0–100".into()));
         }
@@ -383,6 +455,11 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
     if let Some(stock) = req.stock {
         if !(0..=999_999).contains(&stock) {
             return Err(ApiError::BadRequest("stock must be 0–999,999".into()));
+        }
+    }
+    if let Some(m) = req.max_per_shopper {
+        if !(1..=99).contains(&m) {
+            return Err(ApiError::BadRequest("max_per_shopper must be 1–99".into()));
         }
     }
     if let Some(status) = &req.status {
@@ -400,9 +477,33 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
             if v.name.trim().is_empty() {
                 return Err(ApiError::BadRequest("variant name is required".into()));
             }
+            if v.name.len() > 80 {
+                return Err(ApiError::BadRequest(
+                    "variant name must be at most 80 characters".into(),
+                ));
+            }
+            if let Some(d) = v.price_delta {
+                if !(-1_000_000..=1_000_000).contains(&d) {
+                    return Err(ApiError::BadRequest(
+                        "variant price_delta must be between -1,000,000 and 1,000,000".into(),
+                    ));
+                }
+                // The variant's effective price (price + delta) must stay
+                // a valid product price — a −999,999 delta on a ৳1,000
+                // product is not a real variant (B4-07).
+                let effective = req.price + d;
+                if !(1..=1_000_000).contains(&effective) {
+                    return Err(ApiError::BadRequest(
+                        "variant price (price + price_delta) must be between 1 and 1,000,000"
+                            .into(),
+                    ));
+                }
+            }
             if let Some(s) = v.stock {
-                if s < 0 {
-                    return Err(ApiError::BadRequest("variant stock must be >= 0".into()));
+                if !(0..=999_999).contains(&s) {
+                    return Err(ApiError::BadRequest(
+                        "variant stock must be 0–999,999".into(),
+                    ));
                 }
             }
         }
@@ -411,6 +512,28 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
         validate_coupon_input(c, None)?;
     }
     Ok(())
+}
+
+/// Parse a coupon `expires_at` value. Accepts exactly the formats the
+/// shared checkout parser handles (B5-18): RFC 3339, `YYYY-MM-DD
+/// HH:MM:SS`, `YYYY-MM-DDTHH:MM:SS`, and bare dates (end of that day).
+/// Returns `None` when the value is unparsable. (The shared parser
+/// itself lives in `pricing.rs` — FX-B3 owns it; this mirrors its
+/// accepted formats so creation and checkout agree.)
+pub fn parse_coupon_expires(s: &str) -> Option<DateTime<Utc>> {
+    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+        return Some(dt.with_timezone(&Utc));
+    }
+    for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"] {
+        if let Ok(ndt) = NaiveDateTime::parse_from_str(s, fmt) {
+            return Some(DateTime::from_naive_utc_and_offset(ndt, Utc));
+        }
+    }
+    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+        let ndt = d.and_hms_opt(23, 59, 59)?;
+        return Some(DateTime::from_naive_utc_and_offset(ndt, Utc));
+    }
+    None
 }
 
 /// Validate a seller coupon payload. `product_id` is the owning product
@@ -456,6 +579,29 @@ pub fn validate_coupon_input(c: &CouponInput, _product_id: Option<&str>) -> Resu
     }
     if c.min_spend.unwrap_or(0) < 0 {
         return Err(ApiError::BadRequest("min_spend must be >= 0".into()));
+    }
+    // B4-12 / B5-18: max_discount and expires_at are validated at
+    // creation — a negative cap or an unparsable/past expiry is a 400,
+    // never a stored value checkout then treats as "never expires".
+    if let Some(m) = c.max_discount {
+        if m < 0 {
+            return Err(ApiError::BadRequest("max_discount must be >= 0".into()));
+        }
+    }
+    if let Some(exp) = &c.expires_at {
+        match parse_coupon_expires(exp.trim()) {
+            None => {
+                return Err(ApiError::BadRequest(
+                    "expires_at must be RFC 3339, YYYY-MM-DD HH:MM:SS, YYYY-MM-DDTHH:MM:SS or a bare date (YYYY-MM-DD)".into(),
+                ));
+            }
+            Some(dt) if dt <= Utc::now() => {
+                return Err(ApiError::BadRequest(
+                    "expires_at must be in the future".into(),
+                ));
+            }
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -739,6 +885,11 @@ pub struct StatusCount {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AnalyticsView {
+    /// What `sales_by_day[].sales` counts (B4-11): gross placed orders
+    /// — all non-cancelled orders, goods + shipping, before fees and
+    /// refunds. This is NOT the same figure as finances net revenue
+    /// (completed orders only, net of the 5% fee and refunds).
+    pub sales_definition: String,
     pub sales_by_day: Vec<SalesDay>,
     pub top_products: Vec<TopProduct>,
     pub orders_by_status: Vec<StatusCount>,
@@ -758,6 +909,26 @@ pub struct CouponView {
     pub max_discount: Option<i64>,
     pub expires_at: Option<String>,
     pub active: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateCouponRequest {
+    #[serde(default)]
+    pub percent: Option<i64>,
+    #[serde(default)]
+    pub off: Option<i64>,
+    #[serde(default)]
+    pub min_spend: Option<i64>,
+    #[serde(default)]
+    pub max_discount: Option<i64>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub active: Option<bool>,
+    /// `kind` is immutable (percent ↔ flat would change the meaning of
+    /// the stored percent/off pair); supplying a different kind is a 400.
+    #[serde(default)]
+    pub kind: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -789,8 +960,109 @@ mod tests {
         assert_eq!(fee_for(0), 0);
         assert_eq!(fee_for(199), 9); // truncated 5%
         assert_eq!(fee_for(14_380), 719);
+        // Fee is on the goods total, reverses on refunds, floored at 0.
+        assert_eq!(goods_total(1000, 0, 0), 1000);
+        assert_eq!(goods_total(1000, 100, 50), 850); // shipping excluded
         assert_eq!(net_for(1000, 0), 950);
-        assert_eq!(net_for(1000, 200), 750);
+        assert_eq!(net_for(1000, 200), 760); // (800) − 5% of 800
+        assert_eq!(net_for(1000, 1000), 0); // fully refunded → 0, never negative
+        assert_eq!(net_for(1000, 1500), 0); // over-refund is floored, not negative
+    }
+
+    #[test]
+    fn coupon_expiry_and_max_discount_validation() {
+        let base = CouponInput {
+            code: "SAVE10".into(),
+            kind: "percent".into(),
+            percent: Some(10),
+            off: Some(0),
+            min_spend: None,
+            max_discount: None,
+            expires_at: None,
+        };
+        assert!(validate_coupon_input(&base, None).is_ok());
+        // Negative cap → 400.
+        let bad = CouponInput {
+            max_discount: Some(-5),
+            ..base.clone()
+        };
+        assert!(validate_coupon_input(&bad, None).is_err());
+        // Garbage expiry → 400; past expiry → 400.
+        let bad = CouponInput {
+            expires_at: Some("tomorrow-ish".into()),
+            ..base.clone()
+        };
+        assert!(validate_coupon_input(&bad, None).is_err());
+        let bad = CouponInput {
+            expires_at: Some("2020-01-01".into()),
+            ..base.clone()
+        };
+        assert!(validate_coupon_input(&bad, None).is_err());
+        // Accepted formats, all in the future.
+        for exp in [
+            "2999-01-01T00:00:00Z",
+            "2999-01-01 00:00:00",
+            "2999-01-01T00:00:00",
+            "2999-01-01",
+        ] {
+            let ok = CouponInput {
+                expires_at: Some(exp.into()),
+                ..base.clone()
+            };
+            assert!(validate_coupon_input(&ok, None).is_ok(), "{exp}");
+        }
+    }
+
+    #[test]
+    fn product_pricing_validation() {
+        let base = CreateProductRequest {
+            category: "women".into(),
+            sub: None,
+            name: "Kurta".into(),
+            description: None,
+            price: 1000,
+            original: Some(2000),
+            discount: Some(50),
+            stock: Some(10),
+            brand: None,
+            choice: None,
+            free_shipping: None,
+            max_per_shopper: Some(5),
+            attributes: None,
+            variants: None,
+            images: None,
+            coupon: None,
+            status: None,
+        };
+        assert!(validate_product(&base).is_ok());
+        // original < price → 400.
+        let bad = CreateProductRequest {
+            original: Some(500),
+            ..base.clone()
+        };
+        assert!(validate_product(&bad).is_err());
+        // discount disagreeing with price/original → 400.
+        let bad = CreateProductRequest {
+            discount: Some(90),
+            ..base.clone()
+        };
+        assert!(validate_product(&bad).is_err());
+        // max_per_shopper out of range → 400.
+        let bad = CreateProductRequest {
+            max_per_shopper: Some(0),
+            ..base.clone()
+        };
+        assert!(validate_product(&bad).is_err());
+        // Absurd variant price_delta → 400.
+        let bad = CreateProductRequest {
+            variants: Some(vec![VariantInput {
+                name: "XL".into(),
+                price_delta: Some(-999_999),
+                stock: Some(5),
+            }]),
+            ..base.clone()
+        };
+        assert!(validate_product(&bad).is_err());
     }
 
     #[test]

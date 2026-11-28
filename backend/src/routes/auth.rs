@@ -1,28 +1,48 @@
 //! Auth routes, mounted at `/api/v1/auth` (see [`router`]).
 //!
 //! - `POST /register` — create a buyer account, returns user + JWT (201).
+//!   Duplicate email → 409 with a neutral message that does not confirm
+//!   whether the email has an account (B1-06).
 //! - `POST /login` — email + password, returns user + JWT (200).
-//! - `POST /refresh` — authenticated; issues a fresh token, same user.
+//! - `POST /refresh` — authenticated; issues a fresh token, same user,
+//!   with a fresh `jti` and the session's original `iat` preserved, so
+//!   the 30-day absolute session cap (B1-04) is measured from login.
 //!   Tokens live 30 days (`crate::config::JWT_TTL_SECS`).
 //! - `GET /me` — authenticated; current user profile.
 //! - `PATCH /me` — authenticated; update `name` / `phone` only.
 //!   Email change is NOT allowed here.
 //! - `POST /change-password` — authenticated; verify current password,
-//!   set a new one (min 8 chars).
+//!   set a new one (8–128 chars, common passwords rejected, must differ
+//!   from the current one — B1-09, B1-14). Bumps `users.token_version`,
+//!   revoking all existing sessions (B1-03).
+//!
+//! Brute-force protection (B1-02): login/register failures are counted
+//! per email and per IP (when the server supplies connect info); 5
+//! failures → 15-minute lockout (429). Unknown-email logins pay a dummy
+//! Argon2 verify so their timing matches the wrong-password path (B1-12).
 //!
 //! All success bodies use the `{"data": ...}` envelope
 //! (`crate::models::ApiResponse`). Passwords use the helpers in
 //! `crate::auth` (`hash_password` / `verify_password` / `encode_token`);
 //! `password_hash` is never returned in any response.
 
-use axum::extract::State;
-use axum::http::StatusCode;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::extract::{ConnectInfo, State};
+use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::auth::{encode_token, hash_password, verify_password, AuthUser, ROLE_BUYER};
+use crate::auth::{
+    decode_token, encode_token_full, hash_password, validate_password, verify_password, AuthUser,
+    ROLE_BUYER,
+};
+use crate::config::JWT_MAX_SESSION_SECS;
 use crate::error::{ApiError, Result};
 use crate::models::user::{
     AuthResponse, ChangePasswordRequest, ChangePasswordResponse, LoginRequest, RegisterRequest,
@@ -66,17 +86,9 @@ pub fn is_valid_email(email: &str) -> bool {
 
 /// Normalize for storage/lookup: trimmed + lowercased, so
 /// `Alice@Example.com` and `alice@example.com` are the same account.
+/// (B1-07 buyer side; the seller side is FX-B4's file.)
 fn normalize_email(email: &str) -> String {
     email.trim().to_lowercase()
-}
-
-fn validate_password(password: &str) -> Result<()> {
-    if password.len() < 8 {
-        return Err(ApiError::BadRequest(
-            "password must be at least 8 characters".into(),
-        ));
-    }
-    Ok(())
 }
 
 fn validate_name(name: &str) -> Result<String> {
@@ -88,12 +100,148 @@ fn validate_name(name: &str) -> Result<String> {
 }
 
 // ---------------------------------------------------------------------------
+// Brute-force protection (B1-02): in-memory per-email + per-IP counters
+// ---------------------------------------------------------------------------
+
+/// Failures before lockout, and how long the lockout lasts.
+const MAX_AUTH_FAILURES: u32 = 5;
+const AUTH_LOCKOUT: Duration = Duration::from_secs(15 * 60);
+/// Bound on tracked keys so a flood of distinct emails cannot grow the
+/// map without limit; when full, expired entries are pruned.
+const MAX_TRACKED_KEYS: usize = 10_000;
+
+#[derive(Debug, Clone, Copy)]
+struct AttemptRecord {
+    failures: u32,
+    locked_until: Option<Instant>,
+}
+
+/// Failure counter with lockout. Pure logic (no globals) so it is
+/// unit-testable; the live handlers share one process-global instance
+/// below (`AUTH_ATTEMPTS`).
+#[derive(Debug)]
+pub struct AttemptTracker {
+    records: HashMap<String, AttemptRecord>,
+    max_failures: u32,
+    lockout: Duration,
+}
+
+impl AttemptTracker {
+    pub fn new() -> Self {
+        Self::with_limits(MAX_AUTH_FAILURES, AUTH_LOCKOUT)
+    }
+
+    pub fn with_limits(max_failures: u32, lockout: Duration) -> Self {
+        Self {
+            records: HashMap::new(),
+            max_failures,
+            lockout,
+        }
+    }
+
+    /// Record a failure for `key`. Returns true if this failure trips (or
+    /// re-trips) the lockout. A failure after an expired lockout restarts
+    /// the counter from zero.
+    pub fn record_failure(&mut self, key: &str) -> bool {
+        if self.records.len() >= MAX_TRACKED_KEYS {
+            let now = Instant::now();
+            self.records
+                .retain(|_, r| r.locked_until.is_some_and(|u| u > now));
+        }
+        let now = Instant::now();
+        let rec = self
+            .records
+            .entry(key.to_string())
+            .or_insert(AttemptRecord {
+                failures: 0,
+                locked_until: None,
+            });
+        if let Some(until) = rec.locked_until {
+            if until <= now {
+                rec.failures = 0;
+                rec.locked_until = None;
+            }
+        }
+        rec.failures += 1;
+        if rec.failures >= self.max_failures {
+            rec.locked_until = Some(now + self.lockout);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn is_locked(&self, key: &str) -> bool {
+        self.records
+            .get(key)
+            .is_some_and(|r| r.locked_until.is_some_and(|u| u > Instant::now()))
+    }
+
+    pub fn clear(&mut self, key: &str) {
+        self.records.remove(key);
+    }
+}
+
+impl Default for AttemptTracker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+static AUTH_ATTEMPTS: LazyLock<Mutex<AttemptTracker>> =
+    LazyLock::new(|| Mutex::new(AttemptTracker::new()));
+
+fn auth_key(prefix: &str, value: &str) -> String {
+    format!("{prefix}:{value}")
+}
+
+fn lock_tracker() -> std::sync::MutexGuard<'static, AttemptTracker> {
+    AUTH_ATTEMPTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 429 when the per-email or the per-IP counter is locked.
+fn check_auth_lockout(ip: Option<&str>, email: &str) -> Result<()> {
+    const LOCKED_MSG: &str = "too many failed attempts; try again later";
+    let tracker = lock_tracker();
+    if tracker.is_locked(&auth_key("email", email)) {
+        return Err(ApiError::TooManyRequests(LOCKED_MSG.into()));
+    }
+    if let Some(ip) = ip {
+        if tracker.is_locked(&auth_key("ip", ip)) {
+            return Err(ApiError::TooManyRequests(LOCKED_MSG.into()));
+        }
+    }
+    Ok(())
+}
+
+fn record_auth_failure(ip: Option<&str>, email: &str) {
+    let mut tracker = lock_tracker();
+    tracker.record_failure(&auth_key("email", email));
+    if let Some(ip) = ip {
+        tracker.record_failure(&auth_key("ip", ip));
+    }
+}
+
+fn clear_auth_failures(email: &str) {
+    lock_tracker().clear(&auth_key("email", email));
+}
+
+/// Fixed dummy Argon2 hash for the unknown-email login path (B1-12).
+/// Generated once per process; its plaintext is never a real password.
+static DUMMY_PASSWORD_HASH: LazyLock<String> =
+    LazyLock::new(|| hash_password("nook-dummy-password-never-used").expect("dummy hash"));
+
+fn dummy_password_hash() -> &'static str {
+    &DUMMY_PASSWORD_HASH
+}
+
+// ---------------------------------------------------------------------------
 // DB helpers
 // ---------------------------------------------------------------------------
 
 async fn fetch_user_by_id(pool: &sqlx::SqlitePool, user_id: &str) -> Result<User> {
     let user = sqlx::query_as::<_, User>(
-        "SELECT id, email, name, phone, role, created_at FROM users WHERE id = ?",
+        "SELECT id, email, name, phone, role, created_at, token_version FROM users WHERE id = ?",
     )
     .bind(user_id)
     .fetch_optional(pool)
@@ -112,6 +260,7 @@ struct LoginRow {
     phone: Option<String>,
     role: String,
     created_at: String,
+    token_version: i64,
     password_hash: String,
 }
 
@@ -124,12 +273,36 @@ impl From<LoginRow> for User {
             phone: r.phone,
             role: r.role,
             created_at: r.created_at,
+            token_version: r.token_version,
         }
     }
 }
 
 fn issue_token(state: &AppState, user: &User) -> Result<String> {
-    encode_token(&user.id, &user.email, &user.role, &state.jwt_secret, None)
+    encode_token_full(
+        &user.id,
+        &user.email,
+        &user.role,
+        &state.jwt_secret,
+        None,
+        user.token_version,
+        None,
+    )
+}
+
+/// Refresh issue (B1-04): fresh `jti`, fresh expiry, but the session's
+/// original `iat` is preserved so the absolute session cap keeps being
+/// measured from the original login.
+fn issue_refresh_token(state: &AppState, user: &User, session_iat: i64) -> Result<String> {
+    encode_token_full(
+        &user.id,
+        &user.email,
+        &user.role,
+        &state.jwt_secret,
+        None,
+        user.token_version,
+        Some(session_iat),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -140,10 +313,30 @@ fn issue_token(state: &AppState, user: &User) -> Result<String> {
 /// Role is ALWAYS `buyer` here.
 pub async fn register(
     State(state): State<AppState>,
+    ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<RegisterRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<AuthResponse>>)> {
+    let ip_str = ip.as_ref().map(|c| c.0.to_string());
     let email = normalize_email(&req.email);
-    if !is_valid_email(&email) {
+    check_auth_lockout(ip_str.as_deref(), &email)?;
+    match register_inner(&state, req, &email).await {
+        Ok(ok) => {
+            clear_auth_failures(&email);
+            Ok(ok)
+        }
+        Err(err) => {
+            record_auth_failure(ip_str.as_deref(), &email);
+            Err(err)
+        }
+    }
+}
+
+async fn register_inner(
+    state: &AppState,
+    req: RegisterRequest,
+    email: &str,
+) -> Result<(StatusCode, Json<ApiResponse<AuthResponse>>)> {
+    if !is_valid_email(email) {
         return Err(ApiError::BadRequest("invalid email address".into()));
     }
     validate_password(&req.password)?;
@@ -156,13 +349,15 @@ pub async fn register(
 
     // Duplicate check first, for a clear 409 (the UNIQUE constraint is the
     // backstop — its violation also maps to Conflict via ApiError::from).
+    // B1-06: the message is neutral — it must not confirm whether an
+    // account with this email already exists.
     let existing: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
-        .bind(&email)
+        .bind(email)
         .fetch_optional(&state.pool)
         .await?;
     if existing.is_some() {
         return Err(ApiError::Conflict(
-            "an account with that email already exists".into(),
+            "could not create an account with this email address".into(),
         ));
     }
 
@@ -173,7 +368,7 @@ pub async fn register(
          VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
-    .bind(&email)
+    .bind(email)
     .bind(&password_hash)
     .bind(&name)
     .bind(phone)
@@ -182,7 +377,7 @@ pub async fn register(
     .await?;
 
     let user = fetch_user_by_id(&state.pool, &id).await?;
-    let token = issue_token(&state, &user)?;
+    let token = issue_token(state, &user)?;
     Ok((
         StatusCode::CREATED,
         Json(ApiResponse::new(AuthResponse { user, token })),
@@ -194,11 +389,14 @@ pub async fn register(
 /// caller cannot probe which emails have accounts.
 pub async fn login(
     State(state): State<AppState>,
+    ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<ApiResponse<AuthResponse>>> {
+    let ip_str = ip.as_ref().map(|c| c.0.to_string());
     let email = normalize_email(&req.email);
+    check_auth_lockout(ip_str.as_deref(), &email)?;
     let row = sqlx::query_as::<_, LoginRow>(
-        "SELECT id, email, name, phone, role, created_at, password_hash \
+        "SELECT id, email, name, phone, role, created_at, token_version, password_hash \
          FROM users WHERE email = ?",
     )
     .bind(&email)
@@ -208,26 +406,50 @@ pub async fn login(
     const BAD_CREDENTIALS: &str = "invalid email or password";
     let row = match row {
         Some(row) => row,
-        None => return Err(ApiError::Unauthorized(BAD_CREDENTIALS.into())),
+        None => {
+            // B1-12: dummy Argon2 verify so the unknown-email path costs
+            // the same as the wrong-password path (no timing oracle for
+            // the enumeration the generic 401 prevents).
+            let _ = verify_password(&req.password, dummy_password_hash());
+            record_auth_failure(ip_str.as_deref(), &email);
+            return Err(ApiError::Unauthorized(BAD_CREDENTIALS.into()));
+        }
     };
     if !verify_password(&req.password, &row.password_hash)? {
+        record_auth_failure(ip_str.as_deref(), &email);
         return Err(ApiError::Unauthorized(BAD_CREDENTIALS.into()));
     }
+    clear_auth_failures(&email);
     let user: User = row.into();
     let token = issue_token(&state, &user)?;
     Ok(Json(ApiResponse::new(AuthResponse { user, token })))
 }
 
 /// POST /refresh (AuthUser) → 200 `{data: {user, token}}`.
-/// Issues a fresh token (30-day TTL from now) for the same user.
+/// Issues a fresh token (30-day TTL from now, fresh `jti`) for the same
+/// user, preserving the session's original `iat`. The absolute session
+/// cap (B1-04): once the token's `iat` is more than 30 days old the
+/// refresh is rejected and the user must log in again — a stolen token
+/// can no longer be kept alive forever by refreshing it.
 /// The `AuthUser` extractor already verified the token and that the user
 /// still exists; the profile is re-read so the token carries the live role.
 pub async fn refresh(
     auth: AuthUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
 ) -> Result<Json<ApiResponse<AuthResponse>>> {
+    let token = headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .ok_or_else(|| ApiError::Unauthorized("invalid token".into()))?;
+    let claims = decode_token(token, &state.jwt_secret)?;
+    let age_secs = chrono::Utc::now().timestamp() - claims.iat as i64;
+    if age_secs > JWT_MAX_SESSION_SECS {
+        return Err(ApiError::Unauthorized("invalid token".into()));
+    }
     let user = fetch_user_by_id(&state.pool, &auth.user_id).await?;
-    let token = issue_token(&state, &user)?;
+    let token = issue_refresh_token(&state, &user, claims.iat as i64)?;
     Ok(Json(ApiResponse::new(AuthResponse { user, token })))
 }
 
@@ -281,7 +503,10 @@ pub async fn update_me(
 }
 
 /// POST /change-password (AuthUser) → 200 `{data: {ok: true}}`.
-/// Wrong current password → 401; new password must be min 8 chars.
+/// Wrong current password → 401; new password must be 8–128 chars, not a
+/// common password, and different from the current one (B1-14).
+/// On success `users.token_version` is bumped, revoking every existing
+/// session token for this user (B1-03).
 pub async fn change_password(
     auth: AuthUser,
     State(state): State<AppState>,
@@ -299,12 +524,19 @@ pub async fn change_password(
             "current password is incorrect".into(),
         ));
     }
+    if req.new_password == req.current_password {
+        return Err(ApiError::BadRequest(
+            "new password must be different from the current password".into(),
+        ));
+    }
     let new_hash = hash_password(&req.new_password)?;
-    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
-        .bind(&new_hash)
-        .bind(&auth.user_id)
-        .execute(&state.pool)
-        .await?;
+    sqlx::query(
+        "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
+    )
+    .bind(&new_hash)
+    .bind(&auth.user_id)
+    .execute(&state.pool)
+    .await?;
     Ok(Json(ApiResponse::new(ChangePasswordResponse { ok: true })))
 }
 
@@ -321,6 +553,11 @@ mod tests {
     use crate::db::connect_and_migrate;
     use axum::extract::FromRequestParts;
     use axum::http::Request;
+
+    /// Password used by most tests here. Must pass `validate_password`
+    /// (8–128 chars, not on the common-password denylist).
+    const TEST_PASSWORD: &str = "Str0ng-Passw0rd!";
+    const TEST_NEW_PASSWORD: &str = "N3w-Str0ng-Pass!";
 
     async fn test_state() -> AppState {
         let dir = std::env::temp_dir().join(format!("nook-auth-test-{}", Uuid::new_v4()));
@@ -339,6 +576,12 @@ mod tests {
         State(state.clone())
     }
 
+    fn bearer_headers(token: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+        headers
+    }
+
     async fn register_user(
         state: &AppState,
         email: &str,
@@ -347,6 +590,7 @@ mod tests {
     ) -> AuthResponse {
         let (status, Json(body)) = register(
             state_arg(state),
+            None,
             Json(RegisterRequest {
                 email: email.to_string(),
                 password: password.to_string(),
@@ -373,15 +617,37 @@ mod tests {
         assert!(!is_valid_email(""));
     }
 
+    #[test]
+    fn attempt_tracker_lockout_and_expiry() {
+        let mut tracker = AttemptTracker::with_limits(3, Duration::from_millis(50));
+        assert!(!tracker.is_locked("a@b.co"));
+        assert!(!tracker.record_failure("a@b.co"));
+        assert!(!tracker.record_failure("a@b.co"));
+        assert!(tracker.record_failure("a@b.co")); // 3rd trips the lockout
+        assert!(tracker.is_locked("a@b.co"));
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(!tracker.is_locked("a@b.co"));
+        // A failure after an expired lockout restarts the counter.
+        assert!(!tracker.record_failure("a@b.co"));
+        assert!(!tracker.is_locked("a@b.co"));
+        // Clearing resets the counter.
+        tracker.record_failure("a@b.co");
+        tracker.record_failure("a@b.co");
+        tracker.clear("a@b.co");
+        assert!(!tracker.record_failure("a@b.co"));
+        assert!(!tracker.is_locked("a@b.co"));
+    }
+
     #[tokio::test]
     async fn register_validation_failures() {
         let state = test_state().await;
         // Bad email.
         let err = register(
             state_arg(&state),
+            None,
             Json(RegisterRequest {
                 email: "not-an-email".into(),
-                password: "password123".into(),
+                password: TEST_PASSWORD.into(),
                 name: "Test".into(),
                 phone: None,
             }),
@@ -392,6 +658,7 @@ mod tests {
         // Short password.
         let err = register(
             state_arg(&state),
+            None,
             Json(RegisterRequest {
                 email: "a@b.co".into(),
                 password: "short".into(),
@@ -402,12 +669,41 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)));
-        // Empty name.
+        // Common password → 400 (B1-09).
         let err = register(
             state_arg(&state),
+            None,
             Json(RegisterRequest {
                 email: "a@b.co".into(),
                 password: "password123".into(),
+                name: "Test".into(),
+                phone: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // Over-long password (129 chars) → 400 (B1-09).
+        let err = register(
+            state_arg(&state),
+            None,
+            Json(RegisterRequest {
+                email: "a@b.co".into(),
+                password: "a".repeat(129),
+                name: "Test".into(),
+                phone: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // Empty name.
+        let err = register(
+            state_arg(&state),
+            None,
+            Json(RegisterRequest {
+                email: "a@b.co".into(),
+                password: TEST_PASSWORD.into(),
                 name: "   ".into(),
                 phone: None,
             }),
@@ -426,13 +722,50 @@ mod tests {
     #[tokio::test]
     async fn register_duplicate_email_conflicts() {
         let state = test_state().await;
-        register_user(&state, "dup@nook.test", "password123", "Dup").await;
+        register_user(&state, "dup@nook.test", TEST_PASSWORD, "Dup").await;
         let err = register(
             state_arg(&state),
+            None,
             Json(RegisterRequest {
                 email: "DUP@nook.test".into(), // case-insensitive duplicate
-                password: "password123".into(),
+                password: TEST_PASSWORD.into(),
                 name: "Dup 2".into(),
+                phone: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        // B1-06: still a 409, but the message must not confirm that an
+        // account with this email already exists.
+        assert!(matches!(err, ApiError::Conflict(ref m) if !m.contains("already exists")));
+    }
+
+    #[tokio::test]
+    async fn email_normalization_register_and_login() {
+        // B1-07 (buyer side): trim + lowercase on register AND login.
+        let state = test_state().await;
+        let auth = register_user(&state, "  Alice@Example.COM ", TEST_PASSWORD, "Alice").await;
+        assert_eq!(auth.user.email, "alice@example.com");
+        // Login with a different case and surrounding spaces works.
+        let Json(body) = login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "  ALICE@EXAMPLE.COM".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .expect("normalized login must succeed");
+        assert_eq!(body.data.user.id, auth.user.id);
+        // The normalized duplicate is a conflict.
+        let err = register(
+            state_arg(&state),
+            None,
+            Json(RegisterRequest {
+                email: "alice@example.com".into(),
+                password: TEST_PASSWORD.into(),
+                name: "Alice 2".into(),
                 phone: None,
             }),
         )
@@ -444,7 +777,7 @@ mod tests {
     #[tokio::test]
     async fn register_always_creates_buyer_and_returns_token() {
         let state = test_state().await;
-        let auth = register_user(&state, "buyer@nook.test", "password123", "Buyer").await;
+        let auth = register_user(&state, "buyer@nook.test", TEST_PASSWORD, "Buyer").await;
         assert_eq!(auth.user.role, "buyer");
         assert_eq!(auth.user.email, "buyer@nook.test");
         // Token decodes to the same user; password_hash is never in the JSON.
@@ -454,19 +787,21 @@ mod tests {
         let json = serde_json::to_string(&auth.user).unwrap();
         assert!(!json.contains("password"));
         assert!(!json.contains("hash"));
+        assert!(!json.contains("token_version"));
     }
 
     #[tokio::test]
     async fn login_success_and_failure() {
         let state = test_state().await;
-        register_user(&state, "login@nook.test", "password123", "Login").await;
+        register_user(&state, "login@nook.test", TEST_PASSWORD, "Login").await;
 
         // Success.
         let Json(body) = login(
             state_arg(&state),
+            None,
             Json(LoginRequest {
                 email: "login@nook.test".into(),
-                password: "password123".into(),
+                password: TEST_PASSWORD.into(),
             }),
         )
         .await
@@ -477,6 +812,7 @@ mod tests {
         // Wrong password → 401, generic message.
         let err = login(
             state_arg(&state),
+            None,
             Json(LoginRequest {
                 email: "login@nook.test".into(),
                 password: "wrongpassword".into(),
@@ -487,8 +823,10 @@ mod tests {
         assert!(matches!(err, ApiError::Unauthorized(ref m) if m == "invalid email or password"));
 
         // Unknown email → 401 with the IDENTICAL message (no user probing).
+        // (B1-12: this path pays a dummy Argon2 verify first.)
         let err = login(
             state_arg(&state),
+            None,
             Json(LoginRequest {
                 email: "nobody@nook.test".into(),
                 password: "wrongpassword".into(),
@@ -500,23 +838,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn login_lockout_after_repeated_failures() {
+        // B1-02: 5 failures lock the email out; the 6th attempt — even
+        // with the right password — is a 429.
+        let state = test_state().await;
+        register_user(&state, "lockout@nook.test", TEST_PASSWORD, "Lockout").await;
+        for _ in 0..5 {
+            let err = login(
+                state_arg(&state),
+                None,
+                Json(LoginRequest {
+                    email: "lockout@nook.test".into(),
+                    password: "wrongpassword".into(),
+                }),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::Unauthorized(_)));
+        }
+        let err = login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "lockout@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        // A different email is unaffected (per-email scoping).
+        register_user(&state, "other@nook.test", TEST_PASSWORD, "Other").await;
+        assert!(login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "other@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .is_ok());
+    }
+
+    #[tokio::test]
     async fn token_roundtrip_via_login() {
         let state = test_state().await;
-        let created = register_user(&state, "tok@nook.test", "password123", "Tok").await;
+        let created = register_user(&state, "tok@nook.test", TEST_PASSWORD, "Tok").await;
         let claims = decode_token(&created.token, &state.jwt_secret).unwrap();
         assert_eq!(claims.sub, created.user.id);
         assert_eq!(claims.email, "tok@nook.test");
+        // B1-13: issuer, audience, issued-at, token id, token version.
+        assert_eq!(claims.iss, "nook");
+        assert_eq!(claims.aud, "nook");
+        assert_eq!(claims.ver, 0);
+        assert!(!claims.jti.is_empty());
         // 30-day TTL (within a minute of tolerance).
         let now = chrono::Utc::now().timestamp() as usize;
         assert!(claims.exp > now + 29 * 24 * 3600);
         assert!(claims.exp <= now + 30 * 24 * 3600 + 60);
+        assert!(claims.iat <= now && claims.iat >= now - 60);
         assert!(decode_token(&created.token, "wrong-secret").is_err());
     }
 
     #[tokio::test]
     async fn me_requires_auth_and_refresh_issues_new_token() {
         let state = test_state().await;
-        let created = register_user(&state, "me@nook.test", "password123", "Me").await;
+        let created = register_user(&state, "me@nook.test", TEST_PASSWORD, "Me").await;
 
         // No Authorization header → AuthUser extractor rejects with 401.
         let req = Request::builder().uri("/me").body(()).unwrap();
@@ -554,22 +942,118 @@ mod tests {
         assert_eq!(me.data.email, "me@nook.test");
         assert_eq!(me.data.role, "buyer");
 
-        let Json(refreshed) = refresh(auth, state_arg(&state)).await.unwrap();
+        let Json(refreshed) = refresh(auth, state_arg(&state), bearer_headers(&created.token))
+            .await
+            .unwrap();
         assert_eq!(refreshed.data.user.id, created.user.id);
-        // A refresh issued in the same second is byte-identical (same claims,
-        // same exp) — that is correct, not a bug. What matters is it decodes
-        // to the same user with a fresh 30-day expiry.
+        // B1-04: a refresh mints a fresh jti, so the new token is never
+        // byte-identical to the old one; the session iat is preserved.
+        let old_claims = decode_token(&created.token, &state.jwt_secret).unwrap();
         let refreshed_claims = decode_token(&refreshed.data.token, &state.jwt_secret).unwrap();
         assert_eq!(refreshed_claims.sub, created.user.id);
-        assert!(
-            refreshed_claims.exp >= decode_token(&created.token, &state.jwt_secret).unwrap().exp
-        );
+        assert_ne!(refreshed_claims.jti, old_claims.jti);
+        assert_eq!(refreshed_claims.iat, old_claims.iat);
+        assert!(refreshed_claims.exp >= old_claims.exp);
+    }
+
+    #[tokio::test]
+    async fn refresh_rejects_session_past_absolute_cap() {
+        // B1-04: a token whose iat is > 30 days old cannot be refreshed,
+        // even though its expiry is still in the future.
+        let state = test_state().await;
+        let created = register_user(&state, "cap@nook.test", TEST_PASSWORD, "Cap").await;
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        let old_iat = chrono::Utc::now().timestamp() - 31 * 24 * 3600;
+        let stale = encode_token_full(
+            &created.user.id,
+            &created.user.email,
+            "buyer",
+            &state.jwt_secret,
+            Some(60 * 24 * 3600), // still valid for ~29 more days
+            0,
+            Some(old_iat),
+        )
+        .unwrap();
+        // Sanity: the stale token itself still decodes (expiry is fine).
+        assert!(decode_token(&stale, &state.jwt_secret).is_ok());
+        let err = refresh(auth, state_arg(&state), bearer_headers(&stale))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Unauthorized(ref m) if m == "invalid token"));
+    }
+
+    #[tokio::test]
+    async fn password_change_revokes_old_token() {
+        // B1-03: after a password change, the pre-change token is
+        // rejected by the extractor; a fresh login token works.
+        let state = test_state().await;
+        let created = register_user(&state, "revoke@nook.test", TEST_PASSWORD, "Revoke").await;
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        let Json(ok) = change_password(
+            auth.clone(),
+            state_arg(&state),
+            Json(ChangePasswordRequest {
+                current_password: TEST_PASSWORD.into(),
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(ok.data.ok);
+        // token_version was bumped in the DB.
+        let ver: i64 = sqlx::query_scalar("SELECT token_version FROM users WHERE id = ?")
+            .bind(&created.user.id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(ver, 1);
+        // Old token → extractor rejects (ver mismatch).
+        let req = Request::builder()
+            .uri("/me")
+            .header("authorization", format!("Bearer {}", created.token))
+            .body(())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        let err = AuthUser::from_request_parts(&mut parts, &state)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Unauthorized(ref m) if m == "invalid token"));
+        // Fresh login works and its token extracts fine.
+        let Json(body) = login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "revoke@nook.test".into(),
+                password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let claims = decode_token(&body.data.token, &state.jwt_secret).unwrap();
+        assert_eq!(claims.ver, 1);
+        let req = Request::builder()
+            .uri("/me")
+            .header("authorization", format!("Bearer {}", body.data.token))
+            .body(())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        assert!(AuthUser::from_request_parts(&mut parts, &state)
+            .await
+            .is_ok());
     }
 
     #[tokio::test]
     async fn update_me_and_change_password() {
         let state = test_state().await;
-        let created = register_user(&state, "upd@nook.test", "password123", "Old Name").await;
+        let created = register_user(&state, "upd@nook.test", TEST_PASSWORD, "Old Name").await;
         let auth = AuthUser {
             user_id: created.user.id.clone(),
             email: created.user.email.clone(),
@@ -619,7 +1103,7 @@ mod tests {
             state_arg(&state),
             Json(ChangePasswordRequest {
                 current_password: "nope-nope-nope".into(),
-                new_password: "newpassword123".into(),
+                new_password: TEST_NEW_PASSWORD.into(),
             }),
         )
         .await
@@ -631,7 +1115,7 @@ mod tests {
             auth.clone(),
             state_arg(&state),
             Json(ChangePasswordRequest {
-                current_password: "password123".into(),
+                current_password: TEST_PASSWORD.into(),
                 new_password: "short".into(),
             }),
         )
@@ -639,13 +1123,26 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)));
 
+        // New password equal to the current one → 400 (B1-14).
+        let err = change_password(
+            auth.clone(),
+            state_arg(&state),
+            Json(ChangePasswordRequest {
+                current_password: TEST_PASSWORD.into(),
+                new_password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(ref m) if m.contains("different")));
+
         // Success → old password stops working, new one works.
         let Json(ok) = change_password(
             auth.clone(),
             state_arg(&state),
             Json(ChangePasswordRequest {
-                current_password: "password123".into(),
-                new_password: "newpassword123".into(),
+                current_password: TEST_PASSWORD.into(),
+                new_password: TEST_NEW_PASSWORD.into(),
             }),
         )
         .await
@@ -653,18 +1150,20 @@ mod tests {
         assert!(ok.data.ok);
         assert!(login(
             state_arg(&state),
+            None,
             Json(LoginRequest {
                 email: "upd@nook.test".into(),
-                password: "password123".into()
+                password: TEST_PASSWORD.into()
             }),
         )
         .await
         .is_err());
         assert!(login(
             state_arg(&state),
+            None,
             Json(LoginRequest {
                 email: "upd@nook.test".into(),
-                password: "newpassword123".into()
+                password: TEST_NEW_PASSWORD.into()
             }),
         )
         .await

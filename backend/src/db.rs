@@ -56,6 +56,13 @@ mod tests {
             "coupons_redemptions",
             "coins_ledger",
             "reviews",
+            // 004 (seller) + 005 (round-2 fixes) tables (B5-25): the
+            // test used to omit them, so a migration that silently
+            // failed to create one would pass unnoticed.
+            "seller_drafts",
+            "seller_withdrawals",
+            "review_helpful",
+            "dispute_messages",
             "disputes",
             "wishlists",
             "notifications",

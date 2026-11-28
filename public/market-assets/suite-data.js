@@ -37,7 +37,14 @@ const baseStores = [
 ];
 export const sellerStoreId = "urban";
 const storefront = read("seller-online-store", [])[0];
-export const stores = baseStores.map((store) =>
+/* F4-01: the registry is base stores + stores registered in Seller Center
+   (nook-market-seller-registered-stores), so storeFor() / the store page /
+   Suppliers / PDP "Sold by" all resolve a registered store's own products
+   to that store instead of falling through to Urban Thread Co. */
+const registeredStores = read("seller-registered-stores", []).filter(
+  (store) => store && (store.id ?? store.slug) && !baseStores.some((b) => b.id === (store.id ?? store.slug)),
+).map((store) => ({ ...store, id: store.id ?? store.slug }));
+export const stores = [...baseStores, ...registeredStores].map((store) =>
   store.id === sellerStoreId && storefront
     ? {
         ...store,
@@ -142,11 +149,36 @@ export function superDealBadge(entry) {
     ? `<span class="superdeals-badge">SuperDeals</span>`
     : "";
 }
+/* The bundle a shopper can unlock on this product: a seller-promotion
+   bundle first, then the product's own bundle. Unit is the price paid
+   per item once the bundle quantity is reached. */
+export function activeBundle(entry) {
+  if (!entry) return null;
+  const sellerBundle = bundleFor(entry);
+  if (sellerBundle)
+    return { qty: sellerBundle.qty || 1, unit: bundleUnitPrice(entry, sellerBundle) };
+  if (entry.bundle)
+    return { qty: entry.bundle.qty || 1, unit: entry.bundle.unit };
+  return null;
+}
 export function bundleTag(entry) {
   const bundle = bundleFor(entry);
-  if (!bundle) return "";
-  return `<p class="bundle-tag">Bundle: buy ${bundle.qty} for ${cash(bundleUnitPrice(entry, bundle))} each (${bundle.off}% off)</p>`;
+  if (bundle)
+    return `<p class="bundle-tag">Bundle: buy ${bundle.qty} for ${cash(bundleUnitPrice(entry, bundle))} each (${bundle.off}% off)</p>`;
+  if (entry?.bundle)
+    return `<p class="bundle-tag">Bundle: buy ${entry.bundle.qty} for ${cash(entry.bundle.unit)} each</p>`;
+  return "";
 }
+/* F2-04: "N more to unlock bundle price" while the held qty is below the
+   bundle threshold; empty once the bundle price already applies. */
+export function bundleUnlockLine(entry, qty = 0) {
+  const bundle = activeBundle(entry);
+  if (!bundle || qty >= bundle.qty) return "";
+  return `<p class="bundle-tag">Add ${bundle.qty - qty} more to unlock bundle price (${cash(bundle.unit)} each)</p>`;
+}
+/* F2-09: one shared low-stock rule (stock ≤ 5, regardless of discount)
+   for grid and strip cards — callers pass the stock they already computed. */
+export const isLowStock = (stock) => stock > 0 && stock <= 5;
 export function promoTags(entry) {
   const badge = superDealBadge(entry);
   const tag = bundleTag(entry);
@@ -212,6 +244,26 @@ export const validPromoCode = (code) => /^[A-Z0-9-]{3,20}$/.test(code);
    null instead of a half-filled record (a NaN percent used to flow into
    checkout totals as ৳NaN). Store coupons (URBAN5/FORMA8/COMMON5) live in
    suite.js and are intentionally not duplicated here. */
+/* F4-02: a seller discount only pays inside its date window and below its
+   usage limit. Date-only ends are inclusive through that day; blank
+   start/end means no bound; a missing limit means unlimited. */
+export function sellerDiscountValid(record, now = Date.now()) {
+  if (!record?.active) return false;
+  if (record.start) {
+    const start = Date.parse(record.start);
+    if (Number.isFinite(start) && now < start) return false;
+  }
+  if (record.end) {
+    let end = Date.parse(record.end);
+    if (Number.isFinite(end)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(record.end).trim())) end += 864e5 - 1;
+      if (now > end) return false;
+    }
+  }
+  const limit = Number(record.limit);
+  if (Number.isFinite(limit) && limit >= 0 && (Number(record.used) || 0) >= limit) return false;
+  return true;
+}
 export function promoFor(code) {
   const normalized = normalizePromoCode(code);
   if (!validPromoCode(normalized)) return null;
@@ -231,9 +283,9 @@ export function promoFor(code) {
       source: product.name,
     };
   const record = read("seller-discounts", []).find(
-    (entry) => entry.active && normalizePromoCode(entry.f0) === normalized,
+    (entry) => normalizePromoCode(entry.f0) === normalized,
   );
-  if (!record) return null;
+  if (!record || !sellerDiscountValid(record)) return null;
   const percent = Number(record.f1);
   const minimum = Number(record.f2 || 0);
   if (!Number.isFinite(percent) || percent <= 0) return null;
@@ -245,6 +297,10 @@ export function promoFor(code) {
     minimum: Number.isFinite(minimum) ? minimum : 0,
     cap: Infinity,
     source: "Seller discount",
+    /* F3-09: scoped to the store that created the code (r.store, written
+       by Seller Center); legacy records without one fall back to the
+       currently active store. */
+    store: record.store ?? read("seller-active-store", "urban"),
   };
 }
 
@@ -1730,4 +1786,34 @@ export function validCartKey(key) {
       cartVariant(key) &&
       cartKey(cartItem(key), cartVariant(key)) === key,
   );
+}
+
+/* F2-01/F3-01: one central quantity cap — at most 99, at most the
+   per-shopper limit, at most the stock. Stock is computed here with the
+   same rule as discovery.js stockFor() (seller-stock override, then
+   units/stock, then the catalogue default); suite-data.js cannot import
+   stockFor() because discovery.js imports suite-data.js (circular). */
+const stockValue = (item) => {
+  if (!item) return 0;
+  const overrides = read("seller-stock", {});
+  return (
+    overrides[item.id] ??
+    item.units ??
+    item.stock ??
+    (Number(String(item.id).slice(-2)) % 8 === 0 ? 0 : 32)
+  );
+};
+export function qtyCap(item) {
+  if (!item) return 0;
+  return Math.max(0, Math.min(99, item.maxPerShopper ?? 99, stockValue(item)));
+}
+/* Total units of one product held across all its variants, for the
+   cross-variant cap. `entries` is any iterable of [cartKey, qty] pairs
+   (suite.js's cart object entries or market.js's cart Map). */
+export function cartProductTotal(item, entries) {
+  if (!item) return 0;
+  let total = 0;
+  for (const [key, qty] of entries ?? [])
+    if (cartItem(key) === item) total += qty;
+  return total;
 }

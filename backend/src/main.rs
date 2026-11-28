@@ -12,17 +12,14 @@ use nook_backend::config::Config;
 use nook_backend::db;
 use nook_backend::state::AppState;
 use serde_json::json;
-use tower_http::cors::{Any, CorsLayer};
+use std::net::SocketAddr;
 
 async fn health() -> Json<serde_json::Value> {
     Json(json!({ "status": "ok" }))
 }
 
-fn build_router(state: AppState) -> Router {
-    let cors = CorsLayer::new()
-        .allow_origin(Any) // dev only: frontend on localhost:3000/3001
-        .allow_methods(Any)
-        .allow_headers(Any);
+fn build_router(state: AppState, config: &Config) -> Router {
+    let cors = config.cors_layer();
     Router::new()
         .route("/health", get(health))
         // Nest-style routers (relative paths inside).
@@ -54,12 +51,17 @@ async fn main() -> anyhow::Result<()> {
     let pool = db::connect_and_migrate(&config.database_url).await?;
     let state = AppState {
         pool,
-        jwt_secret: config.jwt_secret,
+        jwt_secret: config.jwt_secret.clone(),
     };
-    let app = build_router(state);
+    let app = build_router(state, &config);
     let addr = format!("127.0.0.1:{}", config.port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!("nook-backend listening on http://{addr}");
-    axum::serve(listener, app).await?;
+    // ConnectInfo so the auth rate limiter (B1-02) sees the real peer IP.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }

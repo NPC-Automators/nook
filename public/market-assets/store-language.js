@@ -3,12 +3,17 @@ let current = "en";
 try {
   current = localStorage.getItem(key) === "bn" ? "bn" : "en";
 } catch {}
+/* The document language must track the shopping language (F5-04), on load
+   as well as on toggle — screen readers otherwise pronounce Bangla copy
+   with English rules. */
+if (typeof document !== "undefined") document.documentElement.lang = current;
 export const storeLanguage = () => current;
 export function updateLanguage(value) {
   current = value === "bn" ? "bn" : "en";
   try {
     localStorage.setItem(key, current);
   } catch {}
+  if (typeof document !== "undefined") document.documentElement.lang = current;
 }
 export const t = (english, bangla) => current === "bn" ? bangla : english;
 const numberFormatter = new Intl.NumberFormat(t("en-BD", "bn-BD"));

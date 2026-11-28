@@ -99,6 +99,11 @@ struct ListFilters {
     q: Option<String>,
     category: Option<String>,
     sub_name: Option<String>,
+    /// Parent department id of the resolved subcategory, set only when
+    /// `sub` was given as a subcategory id (round-2 fix B2-13): the
+    /// sub filter is then scoped to its own department, so a sub name
+    /// shared by several departments cannot leak across departments.
+    sub_parent: Option<String>,
     brand: Option<String>,
     store_id: Option<String>,
     min_price: Option<i64>,
@@ -130,13 +135,16 @@ fn escape_like(s: &str) -> String {
 }
 
 fn sort_sql(sort: &str) -> &'static str {
+    // Every arm ends with `p.id ASC`: without a deterministic
+    // tiebreaker, LIMIT/OFFSET paging can duplicate/skip rows tied on
+    // the sort keys (round-2 fix B2-06).
     match sort {
-        "price_asc" | "low" => "p.price ASC, p.sold DESC",
-        "price_desc" | "high" => "p.price DESC, p.sold DESC",
-        "rating" => "p.rating DESC, p.sold DESC",
+        "price_asc" | "low" => "p.price ASC, p.sold DESC, p.id ASC",
+        "price_desc" | "high" => "p.price DESC, p.sold DESC, p.id ASC",
+        "rating" => "p.rating DESC, p.sold DESC, p.id ASC",
         "newest" | "new" => "p.created_at DESC, p.id ASC",
-        "orders" | "best" => "p.sold DESC, p.rating DESC",
-        _ => "p.sold DESC, p.rating DESC", // best_match / featured / default
+        "orders" | "best" => "p.sold DESC, p.rating DESC, p.id ASC",
+        _ => "p.sold DESC, p.rating DESC, p.id ASC", // best_match / featured / default
     }
 }
 
@@ -162,6 +170,10 @@ fn apply_filters<'a>(
         qb.push(" AND LOWER(p.sub) = LOWER(");
         qb.push_bind(s.clone());
         qb.push(")");
+    }
+    if let Some(parent) = &f.sub_parent {
+        qb.push(" AND p.category = ");
+        qb.push_bind(parent.clone());
     }
     if let Some(b) = &f.brand {
         qb.push(" AND LOWER(p.brand) = LOWER(");
@@ -199,18 +211,30 @@ fn apply_filters<'a>(
 async fn resolve_filters(pool: &sqlx::SqlitePool, q: &ProductListQuery) -> Result<ListFilters> {
     // `sub` may be a subcategory id ("footwear-sneakers") or its name
     // ("Sneakers"); products store the name, so resolve ids to names.
-    let sub_name = match &q.sub {
+    // An id match also yields the parent department, which scopes the
+    // filter (B2-13). A bare-name match cannot be scoped: the same name
+    // exists under several departments, so no parent is recorded.
+    let (sub_name, sub_parent) = match &q.sub {
         Some(s) => {
-            let name: Option<String> = sqlx::query_scalar(
-                "SELECT name FROM categories WHERE id = ? OR LOWER(name) = LOWER(?)",
-            )
-            .bind(s)
-            .bind(s)
-            .fetch_optional(pool)
-            .await?;
-            Some(name.unwrap_or_else(|| s.clone()))
+            let by_id: Option<(String, Option<String>)> =
+                sqlx::query_as("SELECT name, parent_id FROM categories WHERE id = ?")
+                    .bind(s)
+                    .fetch_optional(pool)
+                    .await?;
+            match by_id {
+                Some((name, parent)) => (Some(name), parent),
+                None => {
+                    let name: Option<String> = sqlx::query_scalar(
+                        "SELECT name FROM categories WHERE LOWER(name) = LOWER(?)",
+                    )
+                    .bind(s)
+                    .fetch_optional(pool)
+                    .await?;
+                    (Some(name.unwrap_or_else(|| s.clone())), None)
+                }
+            }
         }
-        None => None,
+        None => (None, None),
     };
     // `store` may be a store id or slug.
     let store_id = match &q.store {
@@ -234,6 +258,7 @@ async fn resolve_filters(pool: &sqlx::SqlitePool, q: &ProductListQuery) -> Resul
             .filter(|s| !s.is_empty()),
         category: q.category.clone(),
         sub_name,
+        sub_parent,
         brand: q.brand.clone(),
         store_id,
         min_price: q.min_price,
@@ -246,15 +271,22 @@ async fn resolve_filters(pool: &sqlx::SqlitePool, q: &ProductListQuery) -> Resul
     })
 }
 
+/// Public visibility predicate for products (round-2 fix B2-01):
+/// soft-deleted (`deleted = 1`, set by seller DELETE) and non-active
+/// (`status != 'active'`, e.g. drafts) products are never served by any
+/// public endpoint. The seller side already filters its own lists the
+/// same way; the public side must match.
+const PUBLIC_PRODUCT: &str = "p.deleted = 0 AND p.status = 'active'";
+
 async fn list_products_page(
     pool: &sqlx::SqlitePool,
     filters: &ListFilters,
     pagination: &Pagination,
 ) -> Result<Paginated<ProductSummary>> {
     let total: i64 = apply_filters(
-        QueryBuilder::new(
-            "SELECT COUNT(*) FROM products p JOIN stores s ON s.id = p.store_id WHERE 1 = 1",
-        ),
+        QueryBuilder::new(format!(
+            "SELECT COUNT(*) FROM products p JOIN stores s ON s.id = p.store_id WHERE {PUBLIC_PRODUCT}"
+        )),
         filters,
     )
     .build_query_scalar()
@@ -263,7 +295,7 @@ async fn list_products_page(
     let (page, per_page) = pagination.normalized();
     let mut qb = apply_filters(
         QueryBuilder::new(format!(
-            "SELECT {PRODUCT_COLUMNS} FROM products p JOIN stores s ON s.id = p.store_id WHERE 1 = 1"
+            "SELECT {PRODUCT_COLUMNS} FROM products p JOIN stores s ON s.id = p.store_id WHERE {PUBLIC_PRODUCT}"
         )),
         filters,
     );
@@ -295,7 +327,7 @@ async fn list_products(
 
 async fn product_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<ProductRow> {
     sqlx::query_as::<_, ProductRow>(&format!(
-        "SELECT {PRODUCT_COLUMNS} FROM products p JOIN stores s ON s.id = p.store_id WHERE p.id = ?"
+        "SELECT {PRODUCT_COLUMNS} FROM products p JOIN stores s ON s.id = p.store_id WHERE {PUBLIC_PRODUCT} AND p.id = ?"
     ))
     .bind(id)
     .fetch_optional(pool)
@@ -397,7 +429,7 @@ async fn get_product(
         images,
         coupons,
         store,
-        review_summary: summary_review,
+        sample_review_summary: summary_review,
     })))
 }
 
@@ -406,17 +438,23 @@ async fn related_products(
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<Vec<ProductSummary>>>> {
     let row = product_row_or_404(&state.pool, &id).await?;
-    let rows: Vec<ProductRow> = sqlx::query_as(&format!(
+    // Same category, and same sub when the product has one; a NULL sub
+    // used to match every sub in the category (`? IS NULL OR p.sub = ?`)
+    // — now it falls back to plain same-category ordering (B2-13).
+    // Only public products, same as the list (B2-01).
+    let mut qb = QueryBuilder::new(format!(
         "SELECT {PRODUCT_COLUMNS} FROM products p JOIN stores s ON s.id = p.store_id \
-         WHERE p.category = ? AND (? IS NULL OR p.sub = ?) AND p.id != ? \
-         ORDER BY p.sold DESC LIMIT 12"
-    ))
-    .bind(&row.category)
-    .bind(&row.sub)
-    .bind(&row.sub)
-    .bind(&id)
-    .fetch_all(&state.pool)
-    .await?;
+         WHERE {PUBLIC_PRODUCT} AND p.category = "
+    ));
+    qb.push_bind(&row.category);
+    if let Some(sub) = &row.sub {
+        qb.push(" AND p.sub = ");
+        qb.push_bind(sub);
+    }
+    qb.push(" AND p.id != ");
+    qb.push_bind(&id);
+    qb.push(" ORDER BY p.sold DESC, p.id ASC LIMIT 12");
+    let rows: Vec<ProductRow> = qb.build_query_as().fetch_all(&state.pool).await?;
     Ok(Json(ApiResponse::new(
         rows.into_iter().map(ProductSummary::from).collect(),
     )))
@@ -435,6 +473,7 @@ async fn department_with_subs(pool: &sqlx::SqlitePool, dept_id: &str) -> Result<
     let subs: Vec<Subcategory> = sqlx::query_as(
         "SELECT c.id, c.name, COUNT(p.id) AS product_count FROM categories c \
          LEFT JOIN products p ON p.category = c.parent_id AND p.sub = c.name \
+         AND p.deleted = 0 AND p.status = 'active' \
          WHERE c.parent_id = ? GROUP BY c.id, c.name ORDER BY c.name",
     )
     .bind(dept_id)
@@ -447,16 +486,51 @@ async fn department_with_subs(pool: &sqlx::SqlitePool, dept_id: &str) -> Result<
     })
 }
 
+/// One row of the all-subcategories query used by `list_departments`.
+#[derive(Debug, sqlx::FromRow)]
+struct SubcategoryRow {
+    dept_id: String,
+    id: String,
+    name: String,
+    product_count: i64,
+}
+
 async fn list_departments(
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<Department>>>> {
-    let ids: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM categories WHERE parent_id IS NULL ORDER BY name")
+    // Two queries total, assembled in memory (round-2 fix B2-05): the
+    // old loop ran `department_with_subs` per department (~93 sequential
+    // queries for 46 departments). Counts exclude soft-deleted / draft
+    // products, same as the single-department path (B2-01).
+    let depts: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, name FROM categories WHERE parent_id IS NULL ORDER BY name")
             .fetch_all(&state.pool)
             .await?;
-    let mut out = Vec::with_capacity(ids.len());
-    for id in ids {
-        out.push(department_with_subs(&state.pool, &id).await?);
+    let subs: Vec<SubcategoryRow> = sqlx::query_as(
+        "SELECT c.parent_id AS dept_id, c.id, c.name, COUNT(p.id) AS product_count \
+         FROM categories c LEFT JOIN products p ON p.category = c.parent_id AND p.sub = c.name \
+         AND p.deleted = 0 AND p.status = 'active' \
+         WHERE c.parent_id IS NOT NULL GROUP BY c.parent_id, c.id, c.name \
+         ORDER BY c.parent_id, c.name",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let mut out: Vec<Department> = depts
+        .into_iter()
+        .map(|(id, name)| Department {
+            id,
+            name,
+            subcategories: Vec::new(),
+        })
+        .collect();
+    for sub in subs {
+        if let Some(dept) = out.iter_mut().find(|d| d.id == sub.dept_id) {
+            dept.subcategories.push(Subcategory {
+                id: sub.id,
+                name: sub.name,
+                product_count: sub.product_count,
+            });
+        }
     }
     Ok(Json(ApiResponse::new(out)))
 }
@@ -503,7 +577,8 @@ async fn search_suggestions(
         }
     };
     let products: Vec<String> = sqlx::query_scalar(
-        "SELECT name FROM products WHERE name LIKE ? ESCAPE '\\' ORDER BY sold DESC LIMIT 5",
+        "SELECT name FROM products WHERE deleted = 0 AND status = 'active' \
+         AND name LIKE ? ESCAPE '\\' ORDER BY sold DESC LIMIT 5",
     )
     .bind(&pat)
     .fetch_all(&state.pool)
@@ -512,7 +587,8 @@ async fn search_suggestions(
         push("product", p);
     }
     let brands: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT brand FROM products WHERE brand IS NOT NULL \
+        "SELECT DISTINCT brand FROM products WHERE deleted = 0 AND status = 'active' \
+         AND brand IS NOT NULL \
          AND brand LIKE ? ESCAPE '\\' ORDER BY brand LIMIT 5",
     )
     .bind(&pat)
@@ -540,7 +616,11 @@ async fn search_suggestions(
 // ---------------------------------------------------------------------------
 
 async fn store_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<sqlx::sqlite::SqliteRow> {
-    sqlx::query("SELECT id, name, slug, description, rating, followers FROM stores WHERE id = ? OR slug = ?")
+    // Public store endpoints serve active stores only (round-2 fix
+    // B2-11): pending/suspended stores are not listed and their detail
+    // / products are not publicly reachable. The pending-store approval
+    // decision itself belongs to FX-B4 (seller.rs).
+    sqlx::query("SELECT id, name, slug, description, rating, followers FROM stores WHERE status = 'active' AND (id = ? OR slug = ?)")
         .bind(id)
         .bind(id)
         .fetch_optional(pool)
@@ -552,13 +632,15 @@ async fn list_stores(
     State(state): State<AppState>,
     Query(pagination): Query<Pagination>,
 ) -> Result<Json<Paginated<StoreSummary>>> {
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores")
+    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE status = 'active'")
         .fetch_one(&state.pool)
         .await?;
     let (page, per_page) = pagination.normalized();
     let items: Vec<StoreSummary> = sqlx::query_as(
         "SELECT s.id, s.name, s.slug, s.rating, s.followers, COUNT(p.id) AS product_count \
          FROM stores s LEFT JOIN products p ON p.store_id = s.id \
+         AND p.deleted = 0 AND p.status = 'active' \
+         WHERE s.status = 'active' \
          GROUP BY s.id ORDER BY s.name LIMIT ? OFFSET ?",
     )
     .bind(per_page as i64)
@@ -626,21 +708,15 @@ async fn review_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<Review> 
     .ok_or_else(|| ApiError::NotFound(format!("review {id} not found")))
 }
 
-/// Recompute a product's cached `rating` / `reviews_count` from the
-/// `reviews` table (mean + count over all reviews, seeded + real).
-async fn recompute_product_rating(pool: &sqlx::SqlitePool, product_id: &str) -> Result<()> {
-    sqlx::query(
-        "UPDATE products SET rating = COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = ?), 0), \
-         reviews_count = (SELECT COUNT(*) FROM reviews WHERE product_id = ?) WHERE id = ?",
-    )
-    .bind(product_id)
-    .bind(product_id)
-    .bind(product_id)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
+// NOTE (round-2 fix B2-02): there is deliberately NO
+// `recompute_product_rating` any more. The old helper overwrote the
+// catalogue `products.rating` / `reviews_count` (up to 237 reviews)
+// with the mean/count of the `reviews` table, which holds only 1–3
+// seeded sample reviews per product plus real user reviews — one
+// genuine 5★ review collapsed x1055's count 237 → 3, irreversibly.
+// Catalogue figures are display data and are never recomputed from
+// the sample table; the sample mean/count is served separately as
+// `ProductDetail::sample_review_summary`.
 async fn list_reviews(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -718,7 +794,8 @@ async fn create_review(
     .bind(body.body.trim())
     .execute(&state.pool)
     .await?;
-    recompute_product_rating(&state.pool, &product_id).await?;
+    // No rating recompute here (B2-02): posting a review must not touch
+    // the catalogue rating/reviews_count.
     let review = review_row_or_404(&state.pool, &id).await?;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(review))))
 }
@@ -773,7 +850,7 @@ async fn update_review(
     .bind(&id)
     .execute(&state.pool)
     .await?;
-    recompute_product_rating(&state.pool, &review.product_id).await?;
+    // No rating recompute here either (B2-02).
     Ok(Json(ApiResponse::new(
         review_row_or_404(&state.pool, &id).await?,
     )))
@@ -788,19 +865,34 @@ pub struct HelpfulResponse {
 async fn mark_helpful(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    _auth: AuthUser,
+    auth: AuthUser,
 ) -> Result<Json<ApiResponse<HelpfulResponse>>> {
-    // NOTE: no per-user helpful tracking table exists, so the same user
-    // can increment a review's helpful count more than once. A
-    // `review_helpful(user_id, review_id)` table would fix this.
-    let res: SqliteQueryResult =
-        sqlx::query("UPDATE reviews SET helpful = helpful + 1 WHERE id = ?")
+    // One vote per user per review (round-2 fix B2-14): the vote is
+    // recorded in `review_helpful` (migration 005, PK (user_id,
+    // review_id)); `INSERT OR IGNORE` turns a repeat vote into a 409
+    // instead of another increment, even under a race.
+    let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM reviews WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&state.pool)
+        .await?;
+    if exists.is_none() {
+        return Err(ApiError::NotFound(format!("review {id} not found")));
+    }
+    let voted: SqliteQueryResult =
+        sqlx::query("INSERT OR IGNORE INTO review_helpful (user_id, review_id) VALUES (?, ?)")
+            .bind(&auth.user_id)
             .bind(&id)
             .execute(&state.pool)
             .await?;
-    if res.rows_affected() == 0 {
-        return Err(ApiError::NotFound(format!("review {id} not found")));
+    if voted.rows_affected() == 0 {
+        return Err(ApiError::Conflict(
+            "you already marked this review helpful".into(),
+        ));
     }
+    sqlx::query("UPDATE reviews SET helpful = helpful + 1 WHERE id = ?")
+        .bind(&id)
+        .execute(&state.pool)
+        .await?;
     let helpful: i64 = sqlx::query_scalar("SELECT helpful FROM reviews WHERE id = ?")
         .bind(&id)
         .fetch_one(&state.pool)
@@ -883,6 +975,17 @@ mod tests {
         // 'home' department was inserted above, before the products.
         sqlx::query("INSERT INTO reviews (id, product_id, user_id, reviewer_name, rating, title, body, created_at) VALUES ('r-seed', 'f9204', NULL, 'Tanvir Hasan', 5, 'Great', 'Loved it', '2026-09-18')")
             .execute(pool).await.unwrap();
+        // f9204 is capped at 1 per shopper (B2-10 fixture value).
+        sqlx::query("UPDATE products SET max_per_shopper = 1 WHERE id = 'f9204'")
+            .execute(pool)
+            .await
+            .unwrap();
+        // x1055 mirrors the scan's B2-02 live case: catalogue rating 5.0
+        // with 237 catalogue reviews, but only 2 seeded sample reviews.
+        sqlx::query("INSERT INTO products (id, store_id, category, sub, name, description, price, original, discount, rating, reviews_count, sold, stock, brand, choice, free_shipping, bundle_qty, bundle_unit, image_path, created_at) VALUES ('x1055', 'urban', 'home', 'Tableware', 'Catalogue favourite mug', 'd', 5000, 5000, 0, 5.0, 237, 10, 5, 'TestBrand', 0, 0, NULL, NULL, '/img.webp', '2026-01-01')")
+            .execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO reviews (id, product_id, user_id, reviewer_name, rating, title, body, created_at) VALUES ('r-x1', 'x1055', NULL, 'Sample One', 5, 'Great', 'Loved it', '2026-09-18'), ('r-x2', 'x1055', NULL, 'Sample Two', 5, 'Great', 'Loved it', '2026-09-18')")
+            .execute(pool).await.unwrap();
     }
 
     fn state(pool: sqlx::SqlitePool) -> AppState {
@@ -943,14 +1046,23 @@ mod tests {
             assert_eq!(page.items[0].id, "f9204");
         }
 
-        // Bundle-aware effective price: bundle_unit wins over price.
+        // Bundle unit price is exposed separately (B2-03): the qty-1
+        // retail price stays `price` (999); `bundle_unit_price` is the
+        // price that applies only at qty >= bundle qty (2).
         let mut q = list_q();
         q.q = Some("coaster".into());
         let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].price, 999);
-        assert_eq!(page.items[0].effective_price, 499);
+        assert_eq!(page.items[0].bundle_unit_price, Some(499));
         assert_eq!(page.items[0].bundle.as_ref().unwrap().qty, 2);
+
+        // max_per_shopper is exposed (B2-10): f9204 is capped at 1.
+        let mut q = list_q();
+        q.q = Some("Puma Future".into());
+        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].max_per_shopper, Some(1));
 
         // Unknown category yields an empty page, not an error.
         let mut q = list_q();
@@ -1059,16 +1171,20 @@ mod tests {
         assert_eq!(created.0, StatusCode::CREATED);
         let review = created.1 .0.data;
         assert_eq!(review.reviewer_name, "Buyer One");
-        // Product rating recomputed: seeded 5 + new 4 = 4.5, count 2.
+        // Sample summary reflects the reviews table only (seeded 5 + new
+        // 4 = 4.5, count 2) — and the catalogue figures are untouched
+        // by the review (B2-02/B2-04): f9204 keeps rating 4.0, count 0.
         let detail = get_product(State(st.clone()), Path("f9204".into()))
             .await
             .unwrap()
             .0
             .data;
-        assert_eq!(detail.review_summary.total, 2);
-        assert!((detail.review_summary.avg_rating - 4.5).abs() < 1e-9);
-        assert_eq!(detail.review_summary.histogram.five, 1);
-        assert_eq!(detail.review_summary.histogram.four, 1);
+        assert_eq!(detail.product.rating, 4.0);
+        assert_eq!(detail.product.reviews_count, 0);
+        assert_eq!(detail.sample_review_summary.total, 2);
+        assert!((detail.sample_review_summary.avg_rating - 4.5).abs() < 1e-9);
+        assert_eq!(detail.sample_review_summary.histogram.five, 1);
+        assert_eq!(detail.sample_review_summary.histogram.four, 1);
         // Second POST by same user -> 409 suggesting PATCH.
         let err = create_review(
             State(st.clone()),
@@ -1108,7 +1224,7 @@ mod tests {
         let err = update_review(
             State(st.clone()),
             Path(review.id.clone()),
-            other,
+            other.clone(),
             Json(UpdateReview {
                 rating: Some(1),
                 title: None,
@@ -1118,13 +1234,24 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::Forbidden(_)));
-        // Helpful increments.
+        // Helpful increments once per user (B2-14); a repeat vote 409s.
         let h = mark_helpful(State(st.clone()), Path(review.id.clone()), buyer())
             .await
             .unwrap()
             .0
             .data;
         assert_eq!(h.helpful, 1);
+        let err = mark_helpful(State(st.clone()), Path(review.id.clone()), buyer())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        // A different user can still vote: count goes to 2.
+        let h = mark_helpful(State(st.clone()), Path(review.id.clone()), other)
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(h.helpful, 2);
         // Invalid rating is a 400.
         let err = create_review(
             State(st.clone()),
@@ -1139,6 +1266,133 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn review_post_keeps_catalogue_rating() {
+        // B2-02 (P0): the scan's live case — x1055 has catalogue rating
+        // 5.0 / reviews_count 237 with only 2 seeded sample reviews.
+        // Posting a genuine review must NOT shrink those figures.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        let created = create_review(
+            State(st.clone()),
+            Path("x1055".into()),
+            buyer(),
+            Json(CreateReview {
+                rating: 4,
+                title: Some("Good".into()),
+                body: "Solid mug".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(created.0, StatusCode::CREATED);
+        let detail = get_product(State(st.clone()), Path("x1055".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(detail.product.rating, 5.0, "catalogue rating untouched");
+        assert_eq!(
+            detail.product.reviews_count, 237,
+            "catalogue count must stay 237, not drop to the sample count"
+        );
+        assert_eq!(detail.sample_review_summary.total, 3);
+        assert!((detail.sample_review_summary.avg_rating - 14.0 / 3.0).abs() < 1e-9);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn deleted_and_draft_products_hidden() {
+        // B2-01: soft-deleted / draft products vanish from list, detail,
+        // related, and department counts.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        sqlx::query("UPDATE products SET deleted = 1, status = 'draft' WHERE id = 'x1'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let mut q = list_q();
+        q.q = Some("coaster".into());
+        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        assert_eq!(page.total, 0, "deleted product must not be listed");
+        let err = get_product(State(st.clone()), Path("x1".into()))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        let depts = list_departments(State(st.clone())).await.unwrap().0.data;
+        let home = depts.iter().find(|d| d.id == "home").expect("home dept");
+        let tableware = home
+            .subcategories
+            .iter()
+            .find(|s| s.name == "Tableware")
+            .unwrap();
+        assert_eq!(
+            tableware.product_count, 1,
+            "only x1055 still counts in Tableware"
+        );
+        // x1 was x1055's only same-sub sibling: related is now empty.
+        let rel = related_products(State(st.clone()), Path("x1055".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(rel.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn sub_filter_scoped_to_parent_department() {
+        // B2-13: `sub` given as an id is scoped to its parent
+        // department, so combining it with a different department
+        // yields nothing instead of leaking across departments.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        let mut q = list_q();
+        q.sub = Some("footwear-sneakers".into());
+        q.category = Some("men".into());
+        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        assert_eq!(page.total, 0, "Sneakers belong to footwear, not men");
+        let mut q = list_q();
+        q.sub = Some("footwear-sneakers".into());
+        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "f9204");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn pending_store_hidden_from_public_endpoints() {
+        // B2-11: pending stores are not listed and their detail 404s.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        sqlx::query(
+            "INSERT INTO stores (id, name, slug, status, rating, followers) \
+             VALUES ('pending-co', 'Pending Co.', 'pending-co', 'pending', NULL, 0)",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let page = list_stores(State(st.clone()), Query(Pagination::default()))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 1, "only the active store is listed");
+        assert_eq!(page.items[0].id, "urban");
+        let err = get_store(
+            State(st.clone()),
+            Path("pending-co".into()),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

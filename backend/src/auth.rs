@@ -7,11 +7,19 @@
 //! ## JWT claims
 //! ```json
 //! { "sub": "<user id, uuid>", "email": "...", "role": "buyer|seller|admin",
-//!   "exp": <unix seconds, issued + 30 days> }
+//!   "exp": <unix seconds, issued + 30 days>, "iss": "nook", "aud": "nook",
+//!   "iat": <unix seconds, session start — preserved across refreshes>,
+//!   "jti": "<random uuid, fresh on every issue/refresh>",
+//!   "ver": <users.token_version at issue time> }
 //! ```
 //! `Authorization: Bearer <token>` → [`AuthUser`] extractor. The extractor
 //! verifies the signature AND checks the user still exists in the DB
-//! (a deleted user loses access immediately).
+//! (a deleted user loses access immediately) AND that the token's `ver`
+//! matches the live `users.token_version` — bumping it (e.g. on password
+//! change) revokes all of the user's sessions at once (B1-03). `iss`/`aud`
+//! are validated on decode (B1-13); `iat` is the session's original login
+//! time and is preserved across refreshes so the 30-day absolute session
+//! cap (B1-04) is measured from login, not from the last refresh.
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
@@ -23,10 +31,11 @@ use axum_extra::headers::authorization::Bearer;
 use axum_extra::headers::Authorization;
 use axum_extra::TypedHeader;
 use chrono::{Duration, Utc};
-use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use rand_core::OsRng;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
+use uuid::Uuid;
 
 use crate::config::JWT_TTL_SECS;
 use crate::error::ApiError;
@@ -37,16 +46,38 @@ pub const ROLE_BUYER: &str = "buyer";
 pub const ROLE_SELLER: &str = "seller";
 pub const ROLE_ADMIN: &str = "admin";
 
+/// JWT issuer and audience (B1-13). Tokens minted by any other service —
+/// even one sharing the secret — are rejected unless they carry these.
+pub const TOKEN_ISSUER: &str = "nook";
+pub const TOKEN_AUDIENCE: &str = "nook";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
     pub sub: String, // user id (uuid string)
     pub email: String,
     pub role: String,
     pub exp: usize,
+    pub iss: String,
+    pub aud: String,
+    /// Session start (unix seconds). Set at login and PRESERVED across
+    /// refreshes (B1-04), so the absolute session cap is measured from
+    /// the original login, not from the last refresh.
+    pub iat: usize,
+    /// Random per token; a fresh `jti` is minted on every issue/refresh,
+    /// so two tokens are never byte-identical (B1-04).
+    pub jti: String,
+    /// `users.token_version` at issue time (B1-03). The [`AuthUser`]
+    /// extractor rejects tokens whose `ver` != the live value.
+    pub ver: i64,
 }
 
 /// Issue a JWT for a user. `ttl_secs` defaults to [`JWT_TTL_SECS`] (30 days)
 /// when `None` is passed.
+///
+/// Kept with this signature for existing callers that create a brand-new
+/// user (e.g. seller registration), whose `token_version` is 0. Callers
+/// issuing tokens for an existing user must use [`encode_token_full`] with
+/// the live `token_version` so session revocation works.
 pub fn encode_token(
     user_id: &str,
     email: &str,
@@ -54,12 +85,33 @@ pub fn encode_token(
     secret: &str,
     ttl_secs: Option<i64>,
 ) -> Result<String, ApiError> {
+    encode_token_full(user_id, email, role, secret, ttl_secs, 0, None)
+}
+
+/// Full token issuer: explicit `token_version`, and an optional
+/// `iat_override` (unix seconds) for refresh, which preserves the
+/// session's original login time instead of resetting it (B1-04).
+pub fn encode_token_full(
+    user_id: &str,
+    email: &str,
+    role: &str,
+    secret: &str,
+    ttl_secs: Option<i64>,
+    token_version: i64,
+    iat_override: Option<i64>,
+) -> Result<String, ApiError> {
+    let now = Utc::now().timestamp();
     let exp = Utc::now() + Duration::seconds(ttl_secs.unwrap_or(JWT_TTL_SECS));
     let claims = Claims {
         sub: user_id.to_string(),
         email: email.to_string(),
         role: role.to_string(),
         exp: exp.timestamp() as usize,
+        iss: TOKEN_ISSUER.to_string(),
+        aud: TOKEN_AUDIENCE.to_string(),
+        iat: iat_override.unwrap_or(now) as usize,
+        jti: Uuid::new_v4().to_string(),
+        ver: token_version,
     };
     encode(
         &Header::default(),
@@ -69,12 +121,19 @@ pub fn encode_token(
     .map_err(ApiError::from)
 }
 
-/// Verify a token's signature + expiry and return its claims.
+/// Verify a token's signature + expiry + issuer/audience and return its
+/// claims. Failures map to a fixed `"invalid token"` (see `error.rs`,
+/// B1-10) — callers never learn whether a token was expired, forged, or
+/// minted for another issuer/audience.
 pub fn decode_token(token: &str, secret: &str) -> Result<Claims, ApiError> {
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.set_issuer(&[TOKEN_ISSUER]);
+    validation.set_audience(&[TOKEN_AUDIENCE]);
+    validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
     let data = decode::<Claims>(
         token,
         &DecodingKey::from_secret(secret.as_bytes()),
-        &Validation::default(),
+        &validation,
     )
     .map_err(ApiError::from)?;
     Ok(data.claims)
@@ -114,16 +173,25 @@ impl FromRequestParts<AppState> for AuthUser {
         let claims = decode_token(bearer.token(), &state.jwt_secret)?;
         // User must still exist; use the live role from the DB, not the token.
         // Runtime query (not query!): builds must not need a live DB.
-        let row = sqlx::query("SELECT id, email, role FROM users WHERE id = ?")
+        let row = sqlx::query("SELECT id, email, role, token_version FROM users WHERE id = ?")
             .bind(&claims.sub)
             .fetch_optional(&state.pool)
             .await?;
         match row {
-            Some(row) => Ok(AuthUser {
-                user_id: row.try_get("id")?,
-                email: row.try_get("email")?,
-                role: row.try_get("role")?,
-            }),
+            Some(row) => {
+                // B1-03: a token issued before the latest password change
+                // (or any other token_version bump) is revoked, even
+                // though its signature and expiry are still valid.
+                let token_version: i64 = row.try_get("token_version")?;
+                if token_version != claims.ver {
+                    return Err(ApiError::Unauthorized("invalid token".into()));
+                }
+                Ok(AuthUser {
+                    user_id: row.try_get("id")?,
+                    email: row.try_get("email")?,
+                    role: row.try_get("role")?,
+                })
+            }
             None => Err(ApiError::Unauthorized("user no longer exists".into())),
         }
     }
@@ -140,6 +208,58 @@ pub fn require_role(user: &AuthUser, roles: &[&str]) -> Result<(), ApiError> {
             roles.join(", ")
         )))
     }
+}
+
+/// Maximum password length, in characters (B1-09). Length is measured in
+/// `chars()`, not bytes, so the limit means the same thing for multibyte
+/// input.
+pub const MAX_PASSWORD_CHARS: usize = 128;
+
+/// Small built-in denylist of the most common passwords (B1-09). Compared
+/// case-insensitively. This is a floor, not a breach database — a password
+/// not on this list can still be weak.
+const COMMON_PASSWORDS: &[&str] = &[
+    "password",
+    "password123",
+    "12345678",
+    "123456789",
+    "1234567890",
+    "1234567",
+    "qwerty123",
+    "qwertyuiop",
+    "letmein1",
+    "welcome1",
+    "admin123",
+    "nook1234",
+    "demo1234",
+    "11111111",
+    "aaaaaaaa",
+    "abc12345",
+    "iloveyou1",
+    "monkey123",
+];
+
+/// Shared password policy (B1-09) for the buyer path here and — via FX-B4 —
+/// seller registration: 8–128 characters, and the most common passwords
+/// are rejected.
+pub fn validate_password(password: &str) -> Result<(), ApiError> {
+    let len = password.chars().count();
+    if len < 8 {
+        return Err(ApiError::BadRequest(
+            "password must be at least 8 characters".into(),
+        ));
+    }
+    if len > MAX_PASSWORD_CHARS {
+        return Err(ApiError::BadRequest(
+            "password must be at most 128 characters".into(),
+        ));
+    }
+    if COMMON_PASSWORDS.contains(&password.to_lowercase().as_str()) {
+        return Err(ApiError::BadRequest(
+            "password is too common; choose a less predictable password".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Hash a plaintext password with Argon2id (argon2 crate defaults:
@@ -183,9 +303,90 @@ mod tests {
         assert_eq!(claims.sub, "user-1");
         assert_eq!(claims.email, "a@b.test");
         assert_eq!(claims.role, ROLE_BUYER);
+        // B1-13: issuer, audience, issued-at, token id, token version.
+        assert_eq!(claims.iss, TOKEN_ISSUER);
+        assert_eq!(claims.aud, TOKEN_AUDIENCE);
+        assert_eq!(claims.ver, 0);
+        assert!(!claims.jti.is_empty());
+        let now = Utc::now().timestamp() as usize;
+        assert!(claims.iat <= now && claims.iat >= now - 60);
         assert!(decode_token(&token, "wrong-secret").is_err());
+        // Two tokens minted back-to-back are never identical (fresh jti).
+        let token2 = encode_token("user-1", "a@b.test", ROLE_BUYER, secret, Some(3600)).unwrap();
+        assert_ne!(token, token2);
         // Already-expired token must be rejected (well past the 60s leeway).
         let expired = encode_token("user-1", "a@b.test", ROLE_BUYER, secret, Some(-3600)).unwrap();
         assert!(decode_token(&expired, secret).is_err());
+    }
+
+    #[test]
+    fn jwt_rejects_wrong_issuer_audience_and_missing_claims() {
+        let secret = "test-secret";
+        let now = Utc::now().timestamp();
+        let mut claims = Claims {
+            sub: "user-1".to_string(),
+            email: "a@b.test".to_string(),
+            role: ROLE_BUYER.to_string(),
+            exp: (now + 3600) as usize,
+            iss: TOKEN_ISSUER.to_string(),
+            aud: TOKEN_AUDIENCE.to_string(),
+            iat: now as usize,
+            jti: Uuid::new_v4().to_string(),
+            ver: 0,
+        };
+        let mint = |c: &Claims| {
+            encode(
+                &Header::default(),
+                c,
+                &EncodingKey::from_secret(secret.as_bytes()),
+            )
+            .unwrap()
+        };
+        assert!(decode_token(&mint(&claims), secret).is_ok());
+        // Wrong issuer / audience → rejected.
+        claims.iss = "evil".to_string();
+        assert!(decode_token(&mint(&claims), secret).is_err());
+        claims.iss = TOKEN_ISSUER.to_string();
+        claims.aud = "other-service".to_string();
+        assert!(decode_token(&mint(&claims), secret).is_err());
+        claims.aud = TOKEN_AUDIENCE.to_string();
+        // Token without the new claims at all (pre-fix shape) → rejected.
+        let legacy = serde_json::json!({
+            "sub": "user-1", "email": "a@b.test", "role": "buyer",
+            "exp": now + 3600,
+        });
+        let legacy_token = encode(
+            &Header::default(),
+            &legacy,
+            &EncodingKey::from_secret(secret.as_bytes()),
+        )
+        .unwrap();
+        assert!(decode_token(&legacy_token, secret).is_err());
+    }
+
+    #[test]
+    fn password_policy() {
+        // Too short / too long (chars, not bytes).
+        assert!(validate_password("short").is_err());
+        assert!(validate_password(&"a".repeat(129)).is_err());
+        assert!(validate_password(&"a".repeat(128)).is_ok());
+        assert!(validate_password(&"é".repeat(129)).is_err());
+        assert!(validate_password(&"é".repeat(128)).is_ok());
+        // Most common passwords, case-insensitively.
+        for common in [
+            "password",
+            "12345678",
+            "qwerty123",
+            "nook1234",
+            "Password123",
+            "DEMO1234",
+        ] {
+            assert!(
+                validate_password(common).is_err(),
+                "{common} must be rejected"
+            );
+        }
+        // A normal strong password passes.
+        assert!(validate_password("Str0ng-Passw0rd!").is_ok());
     }
 }

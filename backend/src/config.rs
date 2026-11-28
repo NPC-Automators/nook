@@ -1,41 +1,228 @@
 //! Runtime configuration, read from the environment.
 //!
-//! | Variable      | Default                         | Notes                          |
-//! |---------------|---------------------------------|--------------------------------|
-//! | `DATABASE_URL`| `sqlite://nook.db`              | Relative to the backend dir    |
-//! | `JWT_SECRET`  | `dev-secret-change-me`          | Set a long random value in prod|
-//! | `PORT`        | `3001`                          | Listens on 127.0.0.1           |
+//! | Variable               | Default                 | Notes                          |
+//! |------------------------|-------------------------|--------------------------------|
+//! | `DATABASE_URL`         | `sqlite://nook.db`      | Relative to the backend dir    |
+//! | `JWT_SECRET`           | **(required)**          | ≥ 32 chars; startup fails without it unless `NOOK_DEV=1` (B1-01) |
+//! | `NOOK_DEV`             | unset                   | `1` = dev-only escape: allows a missing/short `JWT_SECRET` |
+//! | `NOOK_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS origins (B1-08) |
+//! | `SEED_DEMO_USERS`      | unset                   | `1` = seed the demo accounts (B1-11); otherwise skipped |
+//! | `PORT`                 | `3001`                  | Listens on 127.0.0.1           |
 
 use std::env;
 
+use axum::http::{header, HeaderValue, Method};
+use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
+
 /// JWT lifetime for freshly issued tokens: 30 days.
 pub const JWT_TTL_SECS: i64 = 30 * 24 * 60 * 60;
+
+/// Absolute session cap (B1-04): a refresh is rejected once the token's
+/// `iat` — the session's original login time, preserved across refreshes —
+/// is older than this. Also 30 days.
+pub const JWT_MAX_SESSION_SECS: i64 = 30 * 24 * 60 * 60;
+
+/// Minimum JWT secret length, in characters (B1-01).
+pub const JWT_MIN_SECRET_LEN: usize = 32;
+
+/// Default CORS origin (local frontend).
+pub const DEFAULT_CORS_ORIGIN: &str = "http://localhost:3000";
 
 #[derive(Debug, Clone)]
 pub struct Config {
     pub database_url: String,
     pub jwt_secret: String,
     pub port: u16,
+    pub cors_origins: Vec<String>,
 }
 
 impl Config {
     pub fn from_env() -> Self {
         let database_url =
             env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite://nook.db".to_string());
-        let jwt_secret = env::var("JWT_SECRET").unwrap_or_else(|_| {
-            tracing::warn!(
-                "JWT_SECRET not set — using insecure dev default. Set JWT_SECRET before deploying."
-            );
-            "dev-secret-change-me".to_string()
-        });
+        // B1-01: no default secret. Startup fails (non-zero exit) when the
+        // secret is unset or too short, unless NOOK_DEV=1 (dev-only escape).
+        let jwt_secret =
+            match validate_jwt_secret(env::var("JWT_SECRET").ok().as_deref(), dev_mode()) {
+                Ok(secret) => secret,
+                Err(msg) => {
+                    eprintln!("FATAL: {msg}");
+                    std::process::exit(1);
+                }
+            };
         let port = env::var("PORT")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(3001);
+        let cors_origins = cors_origins_from_env();
         Self {
             database_url,
             jwt_secret,
             port,
+            cors_origins,
         }
+    }
+
+    /// Restrictive CORS layer (B1-08): only the configured origins, only
+    /// the methods/headers the API uses. Credentials stay disabled (the
+    /// API uses `Authorization: Bearer` headers, not cookies).
+    ///
+    /// Wiring note: `main.rs` must call this instead of building an
+    /// `allow_origin(Any)` layer (one-line change, outside this worker's
+    /// files — see `scan2/workers/FX-B1-auth.md`).
+    pub fn cors_layer(&self) -> CorsLayer {
+        let origins: Vec<HeaderValue> = self
+            .cors_origins
+            .iter()
+            .filter_map(|o| o.parse().ok())
+            .collect();
+        CorsLayer::new()
+            .allow_origin(AllowOrigin::list(origins))
+            .allow_methods(AllowMethods::list([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::DELETE,
+            ]))
+            .allow_headers(AllowHeaders::list([
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                header::ACCEPT,
+            ]))
+    }
+}
+
+/// Dev-mode escape hatch (B1-01): `NOOK_DEV=1` only. Never set in any
+/// shared/staging/production environment.
+pub fn dev_mode() -> bool {
+    env::var("NOOK_DEV").map(|v| v == "1").unwrap_or(false)
+}
+
+/// Demo-user seeding gate (B1-11): demo accounts are seeded ONLY when
+/// `SEED_DEMO_USERS=1` is set. Wiring note: `seed.rs` must check this
+/// before inserting the demo users (outside this worker's files — see
+/// `scan2/workers/FX-B1-auth.md`).
+pub fn seed_demo_users_enabled() -> bool {
+    env::var("SEED_DEMO_USERS")
+        .map(|v| v == "1")
+        .unwrap_or(false)
+}
+
+/// CORS origins from `NOOK_ALLOWED_ORIGINS` (comma-separated); default is
+/// the local frontend only.
+pub fn cors_origins_from_env() -> Vec<String> {
+    parse_cors_origins(env::var("NOOK_ALLOWED_ORIGINS").ok().as_deref())
+}
+
+/// Split a comma-separated origin list; empty input → default origin only.
+pub fn parse_cors_origins(raw: Option<&str>) -> Vec<String> {
+    let origins: Vec<String> = raw
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    if origins.is_empty() {
+        vec![DEFAULT_CORS_ORIGIN.to_string()]
+    } else {
+        origins
+    }
+}
+
+/// Validate a JWT secret candidate (B1-01). Pure function so it is
+/// unit-testable; [`Config::from_env`] exits the process on `Err`.
+///
+/// - `Some(secret)` with ≥ 32 chars → accepted as-is.
+/// - `Some(short)` → accepted only in dev mode (with a warning).
+/// - `None` → accepted only in dev mode, falling back to the dev default
+///   (with a warning); otherwise startup must fail.
+pub fn validate_jwt_secret(secret: Option<&str>, dev: bool) -> Result<String, String> {
+    match secret {
+        Some(s) if s.chars().count() >= JWT_MIN_SECRET_LEN => Ok(s.to_string()),
+        Some(s) => {
+            if dev {
+                tracing::warn!(
+                    "JWT_SECRET is only {} chars (min {JWT_MIN_SECRET_LEN}) — \
+                     accepted only because NOOK_DEV=1. Never use a short secret outside local dev.",
+                    s.chars().count()
+                );
+                Ok(s.to_string())
+            } else {
+                Err(format!(
+                    "JWT_SECRET is set but shorter than {JWT_MIN_SECRET_LEN} characters. \
+                     Set a long random value (at least {JWT_MIN_SECRET_LEN} characters) \
+                     or run with NOOK_DEV=1 for local dev only."
+                ))
+            }
+        }
+        None => {
+            if dev {
+                tracing::warn!(
+                    "JWT_SECRET not set — using insecure dev default. \
+                     Accepted only because NOOK_DEV=1. Set JWT_SECRET before deploying."
+                );
+                Ok("dev-secret-change-me".to_string())
+            } else {
+                Err(format!(
+                    "JWT_SECRET is not set. Refusing to start: the server must never sign \
+                     tokens with a default secret. Set JWT_SECRET to a long random value \
+                     (at least {JWT_MIN_SECRET_LEN} characters) or run with NOOK_DEV=1 \
+                     for local dev only."
+                ))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jwt_secret_validation() {
+        // Long secret accepted in both modes.
+        let long = "a".repeat(32);
+        assert_eq!(validate_jwt_secret(Some(&long), false).unwrap(), long);
+        assert!(validate_jwt_secret(Some(&"b".repeat(64)), true).is_ok());
+        // 31 chars is too short.
+        assert!(validate_jwt_secret(Some(&"c".repeat(31)), false).is_err());
+        // Multibyte chars count as chars, not bytes.
+        assert!(validate_jwt_secret(Some(&"é".repeat(32)), false).is_ok());
+        assert!(validate_jwt_secret(Some(&"é".repeat(31)), false).is_err());
+        // Missing secret: fails unless dev mode.
+        assert!(validate_jwt_secret(None, false).is_err());
+        assert_eq!(
+            validate_jwt_secret(None, true).unwrap(),
+            "dev-secret-change-me"
+        );
+        // Short secret: fails unless dev mode.
+        assert!(validate_jwt_secret(Some("short"), false).is_err());
+        assert_eq!(validate_jwt_secret(Some("short"), true).unwrap(), "short");
+    }
+
+    #[test]
+    fn cors_origins_default_and_parsing() {
+        assert_eq!(
+            parse_cors_origins(None),
+            vec!["http://localhost:3000".to_string()]
+        );
+        assert_eq!(
+            parse_cors_origins(Some("")),
+            vec!["http://localhost:3000".to_string()]
+        );
+        assert_eq!(
+            parse_cors_origins(Some("https://nook.example.com, http://localhost:3000 ")),
+            vec![
+                "https://nook.example.com".to_string(),
+                "http://localhost:3000".to_string(),
+            ]
+        );
+        // Empty entries are dropped, never become an origin.
+        assert_eq!(
+            parse_cors_origins(Some("https://a.example.com,, ")),
+            vec!["https://a.example.com".to_string()]
+        );
     }
 }

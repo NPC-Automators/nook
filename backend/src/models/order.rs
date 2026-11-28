@@ -36,6 +36,10 @@ pub struct OrderItem {
     pub product_id: Option<String>,
     pub name: String,
     pub variant_name: Option<String>,
+    /// The variant this line was bought from, when one was chosen
+    /// (B3-11). Cancel restores variant stock by this id; the name
+    /// match is only a fallback when it is NULL (pre-006 orders).
+    pub variant_id: Option<String>,
     pub unit_price: i64,
     pub qty: i64,
     pub line_total: i64,
@@ -69,6 +73,18 @@ pub struct InvoiceData {
     pub order_number: String,
     pub order_id: String,
     pub status: String,
+    /// True when the order was cancelled — a cancelled invoice is not
+    /// payable (B3-24). The `status` field also carries this; this flag
+    /// exists so clients cannot miss it.
+    pub cancelled: bool,
+    /// Plain-language note, set for cancelled orders (B3-24).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Tax/VAT charged on this order. Always 0 for now: no tax is
+    /// computed or collected (demo only, no real payments yet) — the
+    /// field exists so a future tax step has a place to land, and no
+    /// tax number is invented here (B3-24).
+    pub tax: i64,
     pub placed_at: String,
     pub buyer: InvoiceBuyer,
     pub store: InvoiceStore,
@@ -103,10 +119,10 @@ pub struct InvoiceStore {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InvoiceDiscount {
     pub code: String,
-    /// Taka this code contributed to THIS order. `None` when the order
-    /// used several coupons: `coupons_redemptions` stores no per-coupon
-    /// amount, so only the single-coupon case (amount = discount_total)
-    /// is exact; `discount_total` on the invoice is authoritative.
+    /// Taka this code contributed to THIS order, persisted per order
+    /// per coupon in `coupons_redemptions.amount` (B3-09). Always
+    /// `Some` for redemptions written by checkout; `None` only for
+    /// legacy rows written before migration 005 added the column.
     pub amount: Option<i64>,
 }
 

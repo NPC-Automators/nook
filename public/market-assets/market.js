@@ -1,4 +1,4 @@
-import { productImage, products, bulkUnitPrice, esc, storeFor, cartItem, cartVariant, validCartKey, superDealBadge, bundleFor, bundleTag, effectiveUnitPrice, read, write, NOOK10_CAP, SALE_END, isSaleLive, maxDiscount } from "./suite-data.js";
+import { productImage, products, bulkUnitPrice, esc, storeFor, cartItem, cartVariant, validCartKey, superDealBadge, bundleFor, bundleTag, activeBundle, isLowStock, qtyCap, cartProductTotal, effectiveUnitPrice, read, write, NOOK10_CAP, SALE_END, isSaleLive, maxDiscount } from "./suite-data.js";
 import {
   searchState,
   urlState,
@@ -64,17 +64,28 @@ const bestPriceIds = new Set(
 /* Unique threshold coupons from the catalogue, best saving first. Percent
    codes pay their percent at checkout — the baked flat `off` in the data is
    forced to 0 here (and in suite.js allCoupons) so the tile can't promise a
-   flat amount checkout won't pay. */
+   flat amount checkout won't pay. F1-03: the product scope is carried on
+   each code (product + productName) so tiles label it honestly. */
 const couponCodes = [
   { code: "NOOK10", off: 0, percent: 10, min: 0, cap: NOOK10_CAP },
   ...[
     ...new Map(
       products
         .filter((item) => item.coupon?.code)
-        .map((item) => [item.coupon.code, { ...item.coupon, off: item.coupon.percent ? 0 : item.coupon.off ?? 0 }]),
+        .map((item) => [item.coupon.code, { ...item.coupon, off: item.coupon.percent ? 0 : item.coupon.off ?? 0, product: item.id, productName: item.name }]),
     ).values(),
   ].sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0)),
 ].slice(0, 6);
+/* F1-03: honest coupon scope label — a single-product code says which
+   product it works on, never "on any order". */
+const couponScopeLabel = (coupon) =>
+  coupon.product
+    ? `on ${coupon.productName}${coupon.min ? ` · over ${price(coupon.min)}` : ""}`
+    : coupon.min
+      ? `on orders over ${price(coupon.min)}`
+      : coupon.cap
+        ? `on any order · max ${price(coupon.cap)} off`
+        : "on any order";
 let choiceOnly = false;
 let dealDept = "all";
 function copyCode(code, button) {
@@ -112,21 +123,15 @@ const saved = new Set(
   Array.isArray(savedStorage) ? savedStorage.filter((id) => byId.has(id)) : [],
 );
 /* PDP/cart parity with suite.js: one shopper may not hold more of a product
-   than its max-per-shopper limit or its stock, counted across variants. */
-const cartCap = (item) =>
-  Math.max(0, Math.min(item.maxPerShopper ?? 99, stockFor(item)));
-const cartProductTotal = (item) => {
-  let total = 0;
-  for (const [key, qty] of cart) if (cartItem(key) === item) total += qty;
-  return total;
-};
+   than its max-per-shopper limit or its stock, counted across variants.
+   qtyCap()/cartProductTotal() live in suite-data.js (shared with suite.js). */
 const cart = new Map(
   Object.entries(read("cart", {}))
     .filter(
       ([id, quantity]) =>
         validCartKey(id) && Number.isInteger(quantity) && quantity > 0,
     )
-    .map(([id, quantity]) => [id, Math.min(quantity, 99, cartCap(cartItem(id)))])
+    .map(([id, quantity]) => [id, Math.min(quantity, 99, qtyCap(cartItem(id)))])
     .filter(([, quantity]) => quantity > 0),
 );
 const panel = get("panel");
@@ -223,7 +228,7 @@ get("coupon-tiles").innerHTML = couponCodes
   .map(
     (coupon) => `
   <article class="coupon-tile">
-    <div><strong>${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}</strong><small>${coupon.min ? `on orders over ${price(coupon.min)}` : coupon.cap ? `on any order · max ${price(coupon.cap)} off` : "on any order"}</small><code>${esc(coupon.code)}</code></div>
+    <div><strong>${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}</strong><small>${couponScopeLabel(coupon)}</small><code>${esc(coupon.code)}</code></div>
     <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">Copy</button>
   </article>`,
   )
@@ -244,15 +249,19 @@ get("trending-chips").innerHTML = [
 function stripCard(item, action) {
   const save = item.original > item.price ? item.original - item.price : 0;
   const stock = stockFor(item);
+  /* F2-05: on a bundle item the bundle unit is the headline price (retail
+     struck through) — the rail sells the bundle, not the retail price. */
+  const bundle = activeBundle(item);
+  const headline = bundle ? bundle.unit : item.price;
   return `<article class="strip-card">
     <a class="strip-photo" href="/commerce.html?view=product&id=${item.id}">${photo(item)}</a>
     <h3><a href="/commerce.html?view=product&id=${item.id}">${esc(item.name)}</a></h3>
     <p class="strip-badges">${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}${item.discount >= 25 ? `<span class="superdeals-badge">SuperDeals</span>` : superDealBadge(item)}${item.choice ? `<span class="choice-badge">Choice</span>` : ""}</p>
-    <p class="strip-price"><span class="money sale">${price(item.price)}</span>${save ? `<s>${price(item.original)}</s>` : ""}</p>
+    <p class="strip-price"><span class="money sale">${price(headline)}</span>${bundle ? `<s>${price(item.price)}</s>` : save ? `<s>${price(item.original)}</s>` : ""}</p>
     ${save ? `<p class="save-line">Save ${price(save)}</p>` : ""}
     ${item.bundle ? `<p class="bundle-tag">Bundle: buy ${item.bundle.qty} for ${price(item.bundle.unit)} each</p>` : bundleTag(item)}
     ${item.seller && typeof item.rating !== "number" ? "" : `<p class="strip-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingFor(item).toFixed(1)}</p>`}
-    ${stock > 0 && stock <= 5 ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
+    ${stock === 0 ? `<p class="urgency-line">Out of stock</p>` : isLowStock(stock) ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
     ${action === "buy-again"
       ? `<button type="button" class="solid strip-buy" data-add="${item.id}">Buy again</button>`
       : ""}
@@ -270,12 +279,15 @@ function renderHomeStrips() {
       .map((item) => stripCard(item))
       .join("");
   /* G8 — Buy Again row from mock order history (localStorage
-     nook-market-orders, written by the demo checkout). */
+     nook-market-orders, written by the demo checkout). F3-13: only
+     non-cancelled orders, and only items still available. */
   const bought = [];
+  const statuses = read("seller-order-status", {});
   for (const order of read("orders", [])) {
+    if ((statuses[order.id] ?? "Order placed") === "Cancelled") continue;
     for (const [key] of order.items ?? []) {
       const item = cartItem(key);
-      if (item && !bought.some((x) => x.id === item.id)) bought.push(item);
+      if (item && available(item) && !bought.some((x) => x.id === item.id)) bought.push(item);
     }
   }
   const buySection = get("buy-again");
@@ -316,12 +328,12 @@ function renderDealsView() {
       ${isSaleLive() ? `<p>Sale Ends: ${SALE_END.label}</p>` : ""}
     </header>
     <div class="coupon-carousel" aria-label="Deal coupons">
-      ${couponCodes.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}${coupon.min ? ` · over ${price(coupon.min)}` : coupon.cap ? ` · max ${price(coupon.cap)} off` : ""} <button type="button" data-copy="${esc(coupon.code)}">Copy</button></span>`).join("")}
+      ${couponCodes.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}${coupon.product ? ` · on ${esc(coupon.productName)}` : coupon.min ? ` · over ${price(coupon.min)}` : coupon.cap ? ` · max ${price(coupon.cap)} off` : ""} <button type="button" data-copy="${esc(coupon.code)}">Copy</button></span>`).join("")}
     </div>
     <div class="deal-pills" role="group" aria-label="Deal categories">${dealPills()}</div>
     <h3 class="deals-subhead">Today's deals</h3>
     <div class="deals-carousel">${shown.map((item) => stripCard(item)).join("") || `<p class="empty">No deals in this category right now.</p>`}</div>
-    ${bundles.length ? `<h3 class="deals-subhead">Bundle deals</h3><div class="deals-carousel">${bundles.slice(0, 12).map((item) => stripCard(item)).join("")}</div>` : ""}`;
+    ${bundles.length ? `<h3 class="deals-subhead">Bundle deals</h3><div class="deals-carousel">${bundles.map((item) => stripCard(item)).join("")}</div>` : ""}`;
 }
 let rotationPaused = false;
 dealMotion.addEventListener("click", () => {
@@ -358,6 +370,11 @@ function markSaved() {
 }
 function render() {
   let source = choiceOnly ? products.filter((item) => item.choice) : products;
+  /* F2-02: the deals scope lives in discovery.js findResults() (not my
+     file), so the Recommended grid is filtered here at the render call
+     site, mirroring the Today's-deals carousel filter — sold-out items
+     are never advertised as deals. */
+  if (state.category === "deals") source = source.filter((item) => stockFor(item) > 0);
   if (state.category === "deals" && dealDept !== "all")
     source = source.filter((item) => item.category === dealDept);
   const {
@@ -428,12 +445,14 @@ function render() {
          flame "Only X left" urgency on low-stock deal cards. */
       const save = item.discount && item.original > item.price ? item.original - item.price : 0;
       const stock = stockFor(item);
-      const lowStock = item.discount >= 25 && stock > 0 && stock <= 5;
+      /* F2-09: the shared low-stock rule (stock ≤ 5, regardless of
+         discount) — same as stripCard. F2-02: sold-out cards say so. */
+      const lowStock = isLowStock(stock);
       return `
     <article class="product-card">
       <div class="product-visual">
         <button class="product-photo" type="button" data-product="${item.id}" aria-label="View ${esc(item.name)}">${photo(item)}</button>
-        <span class="card-badges">${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}${item.choice ? `<span class="choice-badge">Choice</span>` : ""}${superDealBadge(item)}${topSellingIds.has(item.id) ? `<span class="card-label">Top selling</span>` : ""}${bestPriceIds.has(item.id) ? `<span class="card-label">Best price</span>` : ""}</span>
+        <span class="card-badges">${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}${item.choice ? `<span class="choice-badge">Choice</span>` : ""}${item.discount >= 25 ? `<span class="superdeals-badge">SuperDeals</span>` : superDealBadge(item)}${topSellingIds.has(item.id) ? `<span class="card-label">Top selling</span>` : ""}${bestPriceIds.has(item.id) ? `<span class="card-label">Best price</span>` : ""}</span>
         <button class="icon-button save" type="button" data-save="${item.id}">${visual("heart")}</button>
       </div>
       <div class="product-info"><p class="product-category">${esc(departmentLabel(categories[item.category]?.[0] || departmentMap[item.category]?.name || "Other", departments.findIndex(([id]) => id === item.category)))}</p>
@@ -443,7 +462,7 @@ function render() {
         ${!state.bulk && save ? `<p class="save-line">Save ${price(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + price(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
         ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
         ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
-        ${lowStock ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
+        ${stock === 0 ? `<p class="urgency-line">Out of stock</p>` : lowStock ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
         <p class="listing-seller">${t("Sold by", "বিক্রেতা")} ${esc(storeFor(item).name)}</p>
         <button class="result-action${state.bulk ? " result-bulk" : available(item) ? " result-cart" : ""}" type="button" ${state.bulk
           ? `data-product="${item.id}">${local("See wholesale pricing")}`
@@ -487,15 +506,18 @@ function renderCart() {
     [...cart]
       .map(([key, quantity]) => {
         const item = cartItem(key);
+        /* F3-08: unavailable rows are marked, like the commerce cart —
+           their ৳0 contribution to the subtotal is explained, not silent. */
+        const avail = available(item);
         return row(
           item,
-          `<small>${cartVariant(key)}</small><div class="quantity"><button type="button" data-minus="${key}" aria-label="Decrease ${esc(item.name)} quantity">−</button><span>${quantity}</span><button type="button" data-add="${key}" aria-label="Increase ${esc(item.name)} quantity">+</button></div>`,
-          `<span class="money">${price(effectiveUnitPrice(item, quantity) * quantity)}</span>`,
+          `<small>${cartVariant(key)}</small>${avail ? "" : `<small> · Unavailable — not included in the subtotal</small>`}<div class="quantity"><button type="button" data-minus="${key}" aria-label="Decrease ${esc(item.name)} quantity">−</button><span>${quantity}</span><button type="button" data-add="${key}" aria-label="Increase ${esc(item.name)} quantity">+</button></div>`,
+          `<span class="money">${price(avail ? effectiveUnitPrice(item, quantity) * quantity : 0)}</span>`,
           effectiveUnitPrice(item, quantity),
         );
       })
       .join("") +
-    `<div class="panel-total"><span>${local("Subtotal")}</span><span>${price([...cart].reduce((total, [key, quantity]) => total + (available(cartItem(key)) ? effectiveUnitPrice(cartItem(key), quantity) * quantity : 0), 0))}</span></div><p class="panel-note">${t("Checkout uses demo payments.", "চেকআউটে নমুনা পেমেন্ট ব্যবহার করা হয়।")}</p><a class="solid" href="/commerce.html?view=cart">${esc(local("View cart & checkout"))}</a>`;
+    `<div class="panel-total"><span>${local("Subtotal")}</span><span>${price([...cart].reduce((total, [key, quantity]) => total + (available(cartItem(key)) ? effectiveUnitPrice(cartItem(key), quantity) * quantity : 0), 0))}</span></div>${[...cart].some(([key]) => !available(cartItem(key))) ? `<p class="panel-note">${t("Unavailable items are not included in the subtotal.", "অনুপলব্ধ পণ্য উপমোটে অন্তর্ভুক্ত নয়।")}</p>` : ""}<p class="panel-note">${t("Checkout uses demo payments.", "চেকআউটে নমুনা পেমেন্ট ব্যবহার করা হয়।")}</p><a class="solid" href="/commerce.html?view=cart">${esc(local("View cart & checkout"))}</a>`;
 }
 function renderSaved() {
   body.innerHTML = saved.size
@@ -574,7 +596,7 @@ document.addEventListener("click", (event) => {
       /* Enforce the same per-shopper / stock cap suite.js enforces on the
          PDP: total held of one product, across variants, may not exceed
          min(maxPerShopper, stock). */
-      const headroom = cartCap(item) - cartProductTotal(item);
+      const headroom = qtyCap(item) - cartProductTotal(item, cart);
       quantity = Math.min(quantity, previous + Math.max(0, headroom));
     }
     quantity = Math.max(0, Math.min(99, quantity));

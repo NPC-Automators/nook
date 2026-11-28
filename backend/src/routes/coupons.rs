@@ -38,13 +38,17 @@
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, SqlitePool};
+use std::collections::{HashMap, HashSet};
 
 use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
 use crate::models::ApiResponse;
+use crate::pricing::{
+    clamp_qty, coupon_discount_for, coupon_expired, effective_unit_price, Coupon as PricingCoupon,
+    CouponKind as PricingKind, CouponScope as PricingScope, PricedLine,
+};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -133,32 +137,13 @@ pub struct ValidateResult {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// Parse an `expires_at` value. Accepts RFC 3339, `YYYY-MM-DD HH:MM:SS`,
-/// `YYYY-MM-DDTHH:MM:SS` and bare dates. Unparsable values fail open
-/// (treated as never expiring) — seeded coupons carry NULL expiry.
-fn parse_expires(s: &str) -> Option<DateTime<Utc>> {
-    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
-        return Some(dt.with_timezone(&Utc));
-    }
-    for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"] {
-        if let Ok(ndt) = NaiveDateTime::parse_from_str(s, fmt) {
-            return Some(DateTime::from_naive_utc_and_offset(ndt, Utc));
-        }
-    }
-    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-        let ndt = d.and_hms_opt(23, 59, 59)?;
-        return Some(DateTime::from_naive_utc_and_offset(ndt, Utc));
-    }
-    None
-}
-
+/// Shared expiry parser lives in `pricing` (B5-02): one parser for
+/// validate and checkout. Unparsable stored expiry fails CLOSED
+/// (treated as expired) — see `pricing::coupon_expired`.
 fn is_expired(coupon: &CouponRow) -> bool {
     match &coupon.expires_at {
         None => false,
-        Some(s) => match parse_expires(s) {
-            Some(exp) => exp < Utc::now(),
-            None => false,
-        },
+        Some(s) => coupon_expired(Some(s.as_str())),
     }
 }
 
@@ -203,11 +188,16 @@ fn to_view(row: &CouponRow, redeemed: bool) -> CouponView {
     }
 }
 
-/// Resolve cart items to priced lines. Unknown product or qty < 1 is a
-/// 400. Unit price is the frontend `effectiveUnitPrice`: the product bundle
-/// unit when the line qty reaches the bundle threshold, else retail price.
+/// Resolve cart items to priced lines. Duplicate lines for the same
+/// product are summed first, qty is clamped with `clamp_qty()` against
+/// stock / `max_per_shopper`, and deleted / draft products are filtered
+/// out (B5-10) — so validate prices only carts checkout would accept.
+/// Unit price uses the shared `effective_unit_price` helper (B3-16),
+/// never a re-implemented bundle rule. Unknown product or qty < 1 is a 400.
 async fn price_items(pool: &SqlitePool, items: &[ValidateItem]) -> Result<Vec<PricedItem>> {
-    let mut out = Vec::with_capacity(items.len());
+    // Dedupe by product (sum qty), preserving first-seen order.
+    let mut order: Vec<String> = Vec::new();
+    let mut qty_by_product: HashMap<String, i64> = HashMap::new();
     for item in items {
         if item.qty < 1 {
             return Err(ApiError::BadRequest(format!(
@@ -215,36 +205,52 @@ async fn price_items(pool: &SqlitePool, items: &[ValidateItem]) -> Result<Vec<Pr
                 item.product_id
             )));
         }
+        if !qty_by_product.contains_key(&item.product_id) {
+            order.push(item.product_id.clone());
+        }
+        *qty_by_product.entry(item.product_id.clone()).or_insert(0) += item.qty;
+    }
+    let mut out = Vec::with_capacity(order.len());
+    for product_id in order {
+        let qty = qty_by_product[&product_id];
         let row = sqlx::query(
-            "SELECT id, store_id, price, bundle_qty, bundle_unit \
-             FROM products WHERE id = ?",
+            "SELECT id, store_id, price, bundle_qty, bundle_unit, stock, max_per_shopper \
+             FROM products WHERE id = ? AND deleted = 0 AND status = 'active'",
         )
-        .bind(&item.product_id)
+        .bind(&product_id)
         .fetch_optional(pool)
         .await?;
         let row = match row {
             Some(r) => r,
             None => {
-                return Err(ApiError::BadRequest(format!(
-                    "unknown product: {}",
-                    item.product_id
-                )))
+                // Unknown product is a 400; a deleted/draft product is
+                // filtered out (it contributes nothing to the subtotal).
+                let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE id = ?")
+                    .bind(&product_id)
+                    .fetch_one(pool)
+                    .await?;
+                if exists == 0 {
+                    return Err(ApiError::BadRequest(format!(
+                        "unknown product: {product_id}"
+                    )));
+                }
+                continue;
             }
         };
         let price: i64 = row.try_get("price")?;
         let bundle_qty: Option<i64> = row.try_get("bundle_qty")?;
         let bundle_unit: Option<i64> = row.try_get("bundle_unit")?;
-        let mut unit = price;
-        if let (Some(bq), Some(bu)) = (bundle_qty, bundle_unit) {
-            if item.qty >= bq {
-                unit = unit.min(bu);
-            }
+        let stock: i64 = row.try_get("stock")?;
+        let max_per_shopper: Option<i64> = row.try_get("max_per_shopper")?;
+        let clamped = clamp_qty(qty, max_per_shopper, stock);
+        if clamped <= 0 {
+            continue; // out of stock: contributes nothing
         }
         out.push(PricedItem {
-            product_id: item.product_id.clone(),
+            product_id: product_id.clone(),
             store_id: row.try_get("store_id")?,
-            unit_price: unit,
-            qty: item.qty,
+            unit_price: effective_unit_price(price, bundle_qty, bundle_unit, clamped),
+            qty: clamped,
         });
     }
     Ok(out)
@@ -303,20 +309,28 @@ fn compute_discount(
             )),
         );
     }
-    // Amount. Percent codes pay percent of the ELIGIBLE subtotal with the
-    // baked flat `off` forced to 0 (scan §1.4); flat codes pay
-    // min(off, eligible subtotal). Either way the discount never exceeds
-    // the eligible subtotal (scan §1.2).
-    let discount = if coupon.kind == "percent" {
-        let raw = eligible.saturating_mul(coupon.percent) / 100;
-        let capped = match coupon.max_discount {
-            Some(cap) => raw.min(cap),
-            None => raw,
-        };
-        capped.min(eligible)
-    } else {
-        coupon.off.min(eligible)
+    // Amount via the shared pricing function (B3-16): percent is clamped
+    // 0–100 and the bundle/scope math is checkout's, not a re-implementation.
+    let pricing_coupon = PricingCoupon {
+        code: coupon.code.clone(),
+        kind: PricingKind::parse(&coupon.kind),
+        percent: coupon.percent,
+        off: coupon.off,
+        min_spend: coupon.min_spend,
+        scope: PricingScope::parse(&coupon.scope),
+        max_discount: coupon.max_discount,
+        product_id: coupon.product_id.clone(),
+        store_id: coupon.store_id.clone(),
     };
+    let priced_lines: Vec<PricedLine> = items
+        .iter()
+        .map(|it| PricedLine {
+            product_id: it.product_id.clone(),
+            store_id: it.store_id.clone(),
+            line_total: it.line_total(),
+        })
+        .collect();
+    let discount = coupon_discount_for(&pricing_coupon, &priced_lines, subtotal);
     (true, discount.max(0), None)
 }
 
@@ -337,13 +351,20 @@ async fn list_coupons(
     )
     .fetch_all(&state.pool)
     .await?;
+    // B5-21: ONE query for the redeemed set, in-memory lookup — no N+1.
+    let redeemed_ids: HashSet<String> =
+        sqlx::query_scalar("SELECT coupon_id FROM coupons_redemptions WHERE user_id = ?")
+            .bind(&auth.user_id)
+            .fetch_all(&state.pool)
+            .await?
+            .into_iter()
+            .collect();
     let mut out = Vec::new();
     for row in &rows {
         if is_expired(row) {
             continue;
         }
-        let redeemed = already_redeemed(&state.pool, &auth.user_id, &row.id).await?;
-        out.push(to_view(row, redeemed));
+        out.push(to_view(row, redeemed_ids.contains(&row.id)));
     }
     Ok(Json(ApiResponse::new(out)))
 }
@@ -578,7 +599,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO products (id, store_id, category, name, price, original) VALUES ('p1','s1','c1','P1',10000,10000), ('p2','s1','c1','P2',4400,4400)")
+        sqlx::query("INSERT INTO products (id, store_id, category, name, price, original, stock) VALUES ('p1','s1','c1','P1',10000,10000,100), ('p2','s1','c1','P2',4400,4400,100)")
             .execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, max_discount, active) VALUES ('c-nook','NOOK10','percent',10,0,0,'sitewide',500,1), ('c-prod','NOTE500','flat',0,500,0,'product',NULL,1)")
             .execute(&pool).await.unwrap();

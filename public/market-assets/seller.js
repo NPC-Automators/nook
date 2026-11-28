@@ -28,9 +28,24 @@ import {
 
 const BD_PHONE = /^01[3-9]\d{8}$/;
 const SLUG_RE = /^[a-z0-9-]+$/;
+const PAYOUT_METHODS = ["bKash", "Nagad", "Bank transfer"];
 const CITIES = ["Dhaka", "Chattogram", "Sylhet", "Rajshahi", "Khulna", "Barishal", "Rangpur", "Mymensingh", "Other district"];
 const COURIERS = ["Pathao", "Steadfast", "RedX"];
 const ORDER_STATUSES = ["Awaiting payment", "Unfulfilled", "Processing", "Shipped", "Delivered", "Completed", "Cancelled", "Refund requested", "Returned"];
+/* Order state machine (F4-03): only these transitions are legal. Terminal
+   states (Completed, Cancelled, Returned) accept nothing. */
+const ORDER_TRANSITIONS = {
+  "Awaiting payment": ["Unfulfilled", "Cancelled"],
+  Unfulfilled: ["Processing", "Shipped", "Cancelled"],
+  Processing: ["Shipped", "Cancelled"],
+  Shipped: ["Delivered"],
+  Delivered: ["Completed", "Refund requested"],
+  Completed: [],
+  Cancelled: [],
+  "Refund requested": ["Returned", "Completed"],
+  Returned: [],
+};
+const orderTransitionsFrom = (status) => [status, ...(ORDER_TRANSITIONS[status] ?? [])];
 const FULFILLMENT = ["Unfulfilled", "Processing", "Shipped", "Delivered"];
 const BUYERS = [
   ["Tanvir H.", "Dhaka"],
@@ -172,8 +187,45 @@ const activeStore = () => {
 };
 const storeInitials = (name) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "NK";
+/* Per-store payout/contact details (F4-05): a registered store carries its
+   own payout method, payout detail, email and phone on its record. The
+   legacy single global "seller-profile" is only the fallback for the
+   default Urban store. */
+const storeProfile = (storeId) => {
+  const reg = registeredStores().find((s) => s.id === storeId);
+  if (reg) return { payoutMethod: reg.payoutMethod, payoutDetail: reg.payoutDetail, email: reg.email, phone: reg.phone };
+  return read("seller-profile", null);
+};
+/* Demo store reputation, stable per store — same formula as suite.js
+   storeRating/storeStats, so the profile card matches the PDP store card. */
+const hashStr = (s) => {
+  let h = 0;
+  for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h;
+};
+const storeStats = (store) => {
+  const h = hashStr(store.id);
+  return { feedback: 82 + (h % 17), followers: 120 + (h % 2300) };
+};
+const storeRating = (store) => (storeStats(store).feedback / 20).toFixed(1);
+const stars = (rating) =>
+  "★".repeat(Math.round(rating)) + "☆".repeat(Math.max(0, 5 - Math.round(rating)));
+/* Seller dispute response window (F4-07): 3 days from when the dispute
+   was opened. */
+const disputeDeadline = (d) => {
+  const at = Date.parse(d.at ?? d.messages?.[0]?.at ?? "");
+  return Number.isFinite(at) ? new Date(at + 3 * 864e5) : null;
+};
+/* All catalogue product coupon codes — seller codes may not collide with
+   them (F3-09). */
+const productCouponCodes = () =>
+  new Set(catalogProducts.filter((p) => p.coupon?.code).map((p) => normalizePromoCode(p.coupon.code)));
+/* A name with no Latin letters (e.g. Bangla-only) has no slug to derive —
+   fall back to a unique generated slug instead of the shared literal
+   "my-store", which blocked every second such store. */
 const slugify = (name) =>
-  name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "my-store";
+  name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) ||
+  "store-" + Math.random().toString(36).slice(2, 8);
 /* A slug is the store's id in every lookup (storefront, switcher, sidebar),
    so it must be unique against base-store ids/slugs as well as registered
    stores — not just the display name. */
@@ -289,8 +341,8 @@ function seedAll() {
     { name: "Chittagong Crafts", at: daysAgo(2), status: "Signed up" } ] });
   if (!read("seller-discounts", []).length)
     write("seller-discounts", [
-      { id: "REC-WELCOME", f0: "WELCOME10", f1: 10, f2: 1000, active: true, used: 14, start: daysAgo(20), end: daysAgo(-10), limit: 100, scope: "Store coupon" },
-      { id: "REC-EID", f0: "EID20", f1: 20, f2: 3000, active: true, used: 6, start: daysAgo(15), end: daysAgo(-20), limit: 50, scope: "Store coupon" },
+      { id: "REC-WELCOME", f0: "WELCOME10", f1: 10, f2: 1000, active: true, used: 14, start: daysAgo(20), end: daysAgo(-10), limit: 100, scope: "Store coupon", store: sellerStoreId },
+      { id: "REC-EID", f0: "EID20", f1: 20, f2: 3000, active: true, used: 6, start: daysAgo(15), end: daysAgo(-20), limit: 50, scope: "Store coupon", store: sellerStoreId },
     ]);
   write("seller-promotions", { sales: [], bundles: [{ id: "BND-1", name: "Buy 2 get 10% off", qty: 2, off: 10, products: [] }], campaigns: [] });
   write("seller-store", read("seller-store", { logo: "", logoColor: "#181818", banner: "black", announcement: "Eid Sale — up to 40% off storewide", announcementUntil: daysAgo(-7), featured: [], storeCategories: [{ id: "CAT-NEW", name: "New In", products: [] }, { id: "CAT-U1000", name: "Under ৳1,000", products: [] }], vacationUntil: "" }));
@@ -412,7 +464,10 @@ export function sellerRegisterPage(params) {
   const draft = read("seller-register-draft", {});
   const steps = ["Account", "Store type", "Agreement", "Store info", "Payout & setup"];
   const pill = `<div class="seller-steps" role="list">${steps.map((s, i) => `<span role="listitem" class="${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}">${i + 1}. ${s}</span>`).join("")}</div>`;
-  const back = step > 1 ? `<a class="quiet" href="${url("seller-register", { step: step - 1 })}">← Back</a>` : "";
+  /* Back submits the current step's form with intent=back (formNoValidate,
+     so empty required fields don't block it) — the submit handler saves
+     the draft before navigating, so typed data is never lost. */
+  const back = step > 1 ? `<button type="button" class="quiet" onclick="var f=this.closest('section').querySelector('form');var b=document.createElement('button');b.type='submit';b.name='intent';b.value='back';b.formNoValidate=true;b.style.display='none';f.append(b);b.click()">← Back</button>` : "";
   let body = "";
   if (step === 1) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="1">
     <label>Full name<input name="name" required maxlength="80" value="${esc(draft.name ?? "")}"></label>
@@ -453,7 +508,7 @@ export function sellerRegisterPage(params) {
     <h3>Shop setup checklist</h3>
     <label class="facet-check"><input type="checkbox" name="firstCoupon" ${draft.firstCoupon ? "checked" : ""}> Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)</label>
     <label class="facet-check"><input type="checkbox" name="choiceOn" ${draft.choiceOn ? "checked" : ""}> Turn on Nook Choice for eligible products</label>
-    <label>Shipping template<select name="shippingTemplate">${templates.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select></label>
+    <label>Shipping template<select name="shippingTemplate">${templates.map((t) => `<option value="${esc(t.id)}" ${t.id === draft.shippingTemplate ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
     <p class="muted">You can publish your first product from the Seller Center after your store opens.</p>
     <button class="solid">Open my store</button></form>`;
   }
@@ -621,7 +676,9 @@ function ordersPage(params) {
   <label>Payment<select name="pay"><option value="">All payments</option>${["bKash", "Nagad", "Cash on delivery", "Card"].map((m) => `<option ${m === pay ? "selected" : ""}>${m}</option>`).join("")}</select></label>
   <button class="solid" type="submit">Apply filters</button><a class="quiet" href="${route("orders")}">Clear</a></form>
   <form class="suite-form" data-form="seller-orders-bulk"><input type="hidden" name="action" id="obulk-action" value=""><input type="hidden" name="ids" id="obulk-ids" value="">
-  <div class="seller-bulkbar"><button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=osel]:checked')].map(x=>x.value);if(!ids.length){alert('Select at least one order.');return}document.getElementById('obulk-ids').value=ids.join(',');document.getElementById('obulk-action').value='ship';this.closest('form').requestSubmit()">Mark shipped</button>
+  <div class="seller-bulkbar"><label>Courier <select name="courier"><option value="">—</option>${COURIERS.map((c) => `<option>${c}</option>`).join("")}</select></label>
+  <label>Tracking number <input name="tracking" maxlength="40" placeholder="Shared tracking no. for selected orders"></label>
+  <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=osel]:checked')].map(x=>x.value);if(!ids.length){alert('Select at least one order.');return}document.getElementById('obulk-ids').value=ids.join(',');document.getElementById('obulk-action').value='ship';this.closest('form').requestSubmit()">Mark shipped</button>
   <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=osel]:checked')].map(x=>x.value);if(!ids.length){alert('Select at least one order.');return}document.getElementById('obulk-ids').value=ids.join(',');document.getElementById('obulk-action').value='export';this.closest('form').requestSubmit()">Export CSV</button></div>
   ${entries.length ? table(["", "Order", "Buyer", "Items", "Total", "Payment", "Status", "Action"], entries.map((x) => {
     const st = orderStatus(x, statuses);
@@ -646,7 +703,7 @@ function orderDetailHTML(order) {
   const shipFee = order.city === "Dhaka" ? 60 : 120;
   const steps = ["Placed", "Confirmed", "Shipped", "Delivered"];
   const idx = { "Awaiting payment": 0, Unfulfilled: 1, Processing: 1, Shipped: 2, Delivered: 3, Completed: 3, Cancelled: -1, "Refund requested": -1, Returned: -1 }[st] ?? 0;
-  return `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(order.buyer ?? "Demo buyer")} · ${esc(order.phone ?? "—")}</dd></div><div><dt>Address</dt><dd>${esc(order.address ?? order.city)}</dd></div><div><dt>Status</dt><dd>${esc(st)}</dd></div><div><dt>Payment</dt><dd>${esc(order.payment ?? "—")}</dd></div><div><dt>Tracking</dt><dd>${tracking ? esc(tracking.courier + " — " + tracking.tracking) : "Not shipped yet"}</dd></div></dl>
+  return `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(order.buyer ?? "Demo buyer")} · ${esc(order.phone ?? "—")}</dd></div><div><dt>Address</dt><dd>${esc(order.address ?? order.city)}</dd></div><div><dt>Status</dt><dd>${esc(st)}</dd></div><div><dt>Payment</dt><dd>${esc(order.payment ?? "—")}</dd></div><div><dt>Tracking</dt><dd>${tracking ? esc(tracking.courier + " — " + tracking.tracking) : ["Shipped", "Delivered", "Completed"].includes(st) ? "Shipped — no tracking number recorded" : "Not shipped yet"}</dd></div></dl>
   <ul>${lines}</ul><p>Shipping ${cash(shipFee)} · Total <strong>${cash(order.total)}</strong></p>
   <ol class="timeline">${steps.map((s, i) => `<li>${i <= idx ? `<strong>${s}</strong>` : s}</li>`).join("")}</ol>
   <div class="pdp-shortcuts"><button class="quiet" type="button" data-do="seller-ship" data-value="${esc(order.id)}">Mark shipped</button><button class="quiet" type="button" data-do="seller-deliver" data-value="${esc(order.id)}">Mark delivered</button><button class="quiet" type="button" data-do="seller-message-buyer" data-value="${esc(order.id)}">Message buyer</button><button class="quiet" type="button" data-do="seller-print-slip" data-value="${esc(order.id)}">Print packing slip</button><button class="quiet" type="button" data-do="seller-cancel-order" data-value="${esc(order.id)}">Cancel order</button><button class="quiet" type="button" data-do="seller-refund-order" data-value="${esc(order.id)}">Issue refund</button></div>`;
@@ -721,6 +778,8 @@ function promotionsPage(params) {
 function storeProfilePage() {
   const extras = read("seller-store", {});
   const store = activeStore();
+  const stats = storeStats(store);
+  const rating = storeRating(store);
   const banners = [["black", "Black"], ["red", "Nook red"], ["grey", "Dark grey"]];
   return `<section class="surface pad"><div class="small-heading"><h2>Store profile</h2><a class="quiet" href="${url("store", { id: store.id })}">Preview storefront ↗</a></div>
   ${extras.banner && extras.banner.startsWith("data:") ? `<img class="seller-banner" src="${extras.banner}" alt="Store banner preview">` : `<div class="seller-banner seller-banner-${extras.banner || "black"}">${esc(store.name)}</div>`}
@@ -739,7 +798,7 @@ function storeProfilePage() {
   <label>Announcement bar<input name="announcement" maxlength="120" value="${esc(extras.announcement ?? "")}"></label>
   <label>Announcement until<input name="announcementUntil" type="date" value="${esc((extras.announcementUntil ?? "").slice(0, 10))}"></label>
   <label class="facet-check"><input type="checkbox" name="announcementOn" ${extras.announcement ? "checked" : ""}> Show announcement on storefront</label>
-  <div class="seller-rating-card"><span class="stars">★★★★★</span><strong>4.8</strong><span class="muted">· 1,240 followers · 98% positive feedback</span></div>
+  <div class="seller-rating-card"><span class="stars">${stars(rating)}</span><strong>${rating}</strong><span class="muted">· ${stats.followers.toLocaleString("en-BD")} followers · ${stats.feedback}% positive feedback</span></div>
   <fieldset><legend>Featured products (up to 4)</legend>${sellerListings().slice(0, 12).map((p) => `<label class="facet-check"><input type="checkbox" name="feat_${esc(p.id)}" ${(extras.featured ?? []).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}<small class="muted">Featured listings show first in “Top picks”.</small></fieldset>
   <button class="solid">Save store profile</button></form></section>`;
 }
@@ -829,7 +888,9 @@ function financesPage() {
   const payouts = read("seller-payouts", []);
   const monthSales = read("seller-analytics", { days: [] }).days.slice(-30).reduce((s, d) => s + d.sales, 0);
   const fee = Math.round(monthSales * 0.05);
-  const profile = read("seller-profile", null);
+  /* Payout details belong to the active store (F4-05); the legacy global
+     profile is only the fallback for the default Urban store. */
+  const profile = storeProfile(activeStoreId());
   return `<div class="metric-grid">${[["Available balance", cash(balance.available)], ["Pending balance", cash(balance.pending)], ["This month's sales", cash(monthSales)], ["Nook fee this month (5%)", cash(fee)]].map(([n, v]) => `<article class="surface metric"><span>${n}</span><strong>${v}</strong><small>Demo figures</small></article>`).join("")}</div>
   <p class="muted">Nook charges a 5% marketplace fee on completed orders. No listing fee.</p>
   <section class="surface pad"><div class="small-heading"><h2>Payouts</h2><div class="pdp-shortcuts"><span class="muted">Payout method: ${esc(profile ? profile.payoutMethod + " · " + (profile.payoutDetail ?? "") : "bKash (demo)")}</span>${btn("Withdraw", "seller-withdraw", "")}</div></div>
@@ -922,7 +983,7 @@ function settingsPage() {
   const store = activeStore();
   return `<section class="surface pad"><h2>Settings</h2><form class="suite-form" data-form="seller-settings">
   <label>Store name<input name="name" required maxlength="40" value="${esc(store.name)}"></label>
-  <label>Contact email<input name="email" type="email" maxlength="120" value="${esc(read("seller-profile", {}).email ?? "")}"></label>
+  <label>Contact email<input name="email" type="email" maxlength="120" value="${esc(storeProfile(activeStoreId())?.email ?? "")}"></label>
   <label>Currency<input value="BDT (৳) — fixed" disabled></label>
   <label>Language<select name="language"><option>English</option><option>বাংলা</option></select></label>
   <fieldset><legend>Notification preferences</legend>
@@ -947,7 +1008,7 @@ function domainsPage() {
 }
 function paymentsPage() {
   const methods = list("payments");
-  const profile = read("seller-profile", null);
+  const profile = storeProfile(activeStoreId());
   return `<section class="surface pad"><div class="small-heading"><h2>Payments</h2>${btn("Add payment method", "seller-payment-new", "")}</div>
   <p class="muted">Payout method: ${esc(profile ? profile.payoutMethod + " · " + (profile.payoutDetail ?? "") : "bKash (demo)")}</p>
   <p class="muted">Nook fee: 5% of completed orders. No listing fee.</p>
@@ -1103,6 +1164,27 @@ const buyerDisputeById = (id) => {
     messages: [{ from: "buyer", text: raw.details || raw.reason, at: raw.at }],
     sellerReply: raw.sellerReply || "", refundOffered: raw.refundOffered || 0 };
 };
+const disputeById = (id) =>
+  read("seller-disputes", []).find((x) => x.id === id) ?? buyerDisputeById(id);
+/* Mirror a seller dispute decision back to the buyer's dispute record
+   (F4-07): the buyer side renders d.status as a badge, so "Resolved" /
+   "Rejected" flow through unchanged. */
+function applyDisputeDecision(id, patch, note) {
+  if (String(id).startsWith("DSP-B-")) {
+    const ds = read("disputes", []);
+    const i = ds.findIndex((x) => "DSP-B-" + x.order === id);
+    if (i < 0) return false;
+    ds[i] = { ...ds[i], ...patch, ...(note ? { sellerReply: note } : {}) };
+    write("disputes", ds);
+    return true;
+  }
+  const ds = read("seller-disputes", []);
+  const i = ds.findIndex((x) => x.id === id);
+  if (i < 0) return false;
+  ds[i] = { ...ds[i], ...patch, messages: note ? [...ds[i].messages, { from: "seller", text: note, at: new Date().toISOString() }] : ds[i].messages };
+  write("seller-disputes", ds);
+  return true;
+}
 
 /* ---------- events ---------- */
 function editFields(fields, values) {
@@ -1180,11 +1262,17 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   } else if (action === "seller-dispute") {
     const d = read("seller-disputes", []).find((x) => x.id === value) ?? buyerDisputeById(value);
     if (!d) return false;
-    modal("Dispute — " + d.orderId, `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(d.buyer)}</dd></div><div><dt>Reason</dt><dd>${esc(d.reason)}</dd></div><div><dt>Status</dt><dd>${esc(d.status)}</dd></div></dl>${d.messages.map((m) => `<p class="seller-bubble ${m.from === "seller" ? "mine" : ""}">${esc(m.text)}</p>`).join("")}
+    const total = allOrders().find((o) => o.id === d.orderId)?.total ?? 0;
+    const deadline = disputeDeadline(d);
+    const open = ["Open", "Opened", "Under review"].includes(d.status);
+    modal("Dispute — " + d.orderId, `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(d.buyer)}</dd></div><div><dt>Reason</dt><dd>${esc(d.reason)}</dd></div><div><dt>Status</dt><dd>${esc(d.status)}</dd></div>${deadline ? `<div><dt>Respond by</dt><dd>${fmtDate(deadline.toISOString())} (3-day response window)</dd></div>` : ""}${total ? `<div><dt>Order total</dt><dd>${cash(total)}</dd></div>` : ""}</dl>${d.messages.map((m) => `<p class="seller-bubble ${m.from === "seller" ? "mine" : ""}">${esc(m.text)}</p>`).join("")}
     ${d.sellerReply ? `<p class="seller-reply"><strong>Seller reply:</strong> ${esc(d.sellerReply)}</p>` : ""}${d.refundOffered ? `<p><strong>Refund offered:</strong> ${cash(d.refundOffered)}</p>` : ""}
-    <form class="suite-form" data-form="seller-dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reply to buyer<textarea name="text" rows="3" required maxlength="500"></textarea></label><button class="solid">Send reply</button></form>
+    ${open ? `<form class="suite-form" data-form="seller-dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reply to buyer<textarea name="text" rows="3" required maxlength="500"></textarea></label><button class="solid">Send reply</button></form>
     <form class="suite-form" data-form="seller-dispute-refund"><input type="hidden" name="id" value="${esc(d.id)}"><label>Offer partial refund (BDT)<input name="amount" type="number" min="1" max="1000000" required></label><button class="quiet">Offer partial refund</button></form>
-    <button class="quiet" type="button" data-do="seller-dispute-escalate" data-value="${esc(d.id)}">Escalate to Nook</button>`);
+    <form class="suite-form" data-form="seller-dispute-accept"><input type="hidden" name="id" value="${esc(d.id)}"><p class="muted">Accept the dispute and refund the full order total${total ? ` (${cash(total)})` : ""}.</p><button class="solid">Accept — full refund</button></form>
+    <form class="suite-form" data-form="seller-dispute-reject"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reject reason<input name="reason" required maxlength="200" placeholder="Why is this dispute not valid?"></label><button class="quiet">Reject dispute</button></form>
+    <form class="suite-form" data-form="seller-dispute-resolve"><input type="hidden" name="id" value="${esc(d.id)}"><button class="quiet">Mark resolved</button></form>
+    <button class="quiet" type="button" data-do="seller-dispute-escalate" data-value="${esc(d.id)}">Escalate to Nook</button>` : `<p class="muted">This dispute is ${esc(d.status.toLowerCase())} — no further action is needed.</p>`}`);
   } else if (action === "seller-dispute-escalate") {
     if (String(value).startsWith("DSP-B-")) {
       const ds = read("disputes", []);
@@ -1251,7 +1339,10 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     if (!order) return false;
     const statuses = read("seller-order-status", {});
     const tracking = read("seller-order-tracking", {})[value];
-    modal("Manage " + value, orderDetailHTML(order) + `<form class="suite-form" data-form="seller-order"><input type="hidden" name="id" value="${esc(value)}"><label>Order status<select name="status">${ORDER_STATUSES.map((s) => `<option ${orderStatus(order, statuses) === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label>Courier<select name="courier"><option value="">—</option>${COURIERS.map((c) => `<option ${c === tracking?.courier ? "selected" : ""}>${c}</option>`).join("")}</select></label><label>Tracking number<input name="tracking" maxlength="40" value="${esc(tracking?.tracking ?? "")}"></label><button class="solid">Save status</button></form>`);
+    /* The select offers only the transitions legal from the current status
+       (F4-03) — terminal states show just themselves. */
+    const allowed = orderTransitionsFrom(orderStatus(order, statuses));
+    modal("Manage " + value, orderDetailHTML(order) + `<form class="suite-form" data-form="seller-order"><input type="hidden" name="id" value="${esc(value)}"><label>Order status<select name="status">${allowed.map((s) => `<option ${orderStatus(order, statuses) === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label>Courier<select name="courier"><option value="">—</option>${COURIERS.map((c) => `<option ${c === tracking?.courier ? "selected" : ""}>${c}</option>`).join("")}</select></label><label>Tracking number<input name="tracking" maxlength="40" value="${esc(tracking?.tracking ?? "")}"></label><button class="solid">Save status</button></form>`);
   } else if (action === "seller-ship") {
     modal("Mark shipped — " + value, `<form class="suite-form" data-form="seller-ship"><input type="hidden" name="id" value="${esc(value)}"><label>Courier<select name="courier" required>${COURIERS.map((c) => `<option>${c}</option>`).join("")}</select></label><label>Tracking number<input name="tracking" required maxlength="40" placeholder="e.g. TRK88412093"></label><button class="solid">Mark shipped</button></form>`);
   } else if (action === "seller-deliver") {
@@ -1364,7 +1455,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     paint();
   } else if (action === "seller-withdraw") {
     const balance = read("seller-balance", { available: 0, pending: 0 });
-    const profile = read("seller-profile", null);
+    const profile = storeProfile(activeStoreId());
     modal("Request payout", `<form class="suite-form" data-form="seller-payout"><label>Amount (BDT) — available ${cash(balance.available)}<input name="amount" type="number" min="1" max="${balance.available}" required></label><label>Payout method<select name="method"><option ${profile?.payoutMethod === "bKash" ? "selected" : ""}>bKash</option><option ${profile?.payoutMethod === "Nagad" ? "selected" : ""}>Nagad</option><option ${profile?.payoutMethod === "Bank transfer" ? "selected" : ""}>Bank transfer</option></select></label><p class="muted">Arrives in 1–2 working days (demo).</p><button class="solid">Request payout</button></form>`);
   } else if (action === "seller-template-new" || action === "seller-template-edit") {
     const t = action === "seller-template-edit" ? read("seller-shipping-templates", []).find((x) => x.id === value) : null;
@@ -1452,6 +1543,14 @@ export function sellerSubmit(type, data, { paint, notify }) {
     const step = Number(data.step || 1);
     const draft = { ...read("seller-register-draft", {}), ...data };
     delete draft.step;
+    /* Back navigation (F4-06): save the current step's fields to the draft
+       first, then go back — validation is skipped for this intent. */
+    if (data.intent === "back") {
+      delete draft.intent;
+      write("seller-register-draft", draft);
+      if (step > 1) location.href = url("seller-register", { step: step - 1 });
+      return true;
+    }
     if (step === 1) {
       if (!draft.name?.trim() || !/^\S+@\S+\.\S+$/.test(draft.email || "") || !BD_PHONE.test(draft.phone || "") || (draft.password || "").length < 8) {
         notify("Check the account details: valid email, BD phone 01XXXXXXXXX, password of 8+ characters.");
@@ -1470,15 +1569,38 @@ export function sellerSubmit(type, data, { paint, notify }) {
       draft.agreed = true;
     } else if (step === 4) {
       const name = (draft.storeName || "").trim();
-      const slug = (draft.slug || slugify(name)).toLowerCase();
+      const typedSlug = (draft.slug || "").trim().toLowerCase();
+      /* Slug derived from the name itself — empty for a non-Latin name. */
+      const nameSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
       const taken = [...baseStores.map((s) => s.name.toLowerCase()), ...registeredStores().map((s) => s.name.toLowerCase())];
       if (name.length < 3 || name.length > 40) { notify("Store name must be 3–40 characters."); return false; }
-      if (!SLUG_RE.test(slug)) { notify("Store slug may only use lowercase letters, numbers and hyphens."); return false; }
       if (taken.includes(name.toLowerCase())) { notify("That store name is already taken."); return false; }
-      if (slugIsTaken(slug)) { notify("That store URL is already taken — try a different store name or slug."); return false; }
+      let slug;
+      if (typedSlug) {
+        slug = typedSlug;
+        if (!SLUG_RE.test(slug)) { notify("Store slug may only use lowercase letters, numbers and hyphens."); return false; }
+        if (slugIsTaken(slug)) { notify("That store URL is already taken — try a different store name or slug."); return false; }
+      } else if (nameSlug) {
+        slug = nameSlug;
+        if (slugIsTaken(slug)) { notify("That store URL is already taken — try a different store name or slug."); return false; }
+      } else {
+        /* Non-Latin name (F4-08): generate a unique slug and surface it
+           for editing — stay on step 4 once so the seller sees it. */
+        slug = draft.slugAutoShown && draft.slug ? draft.slug.toLowerCase() : slugify(name);
+        if (!draft.slugAutoShown) {
+          draft.slug = slug;
+          draft.slugAutoShown = true;
+          write("seller-register-draft", draft);
+          notify("Your store name has no Latin letters, so we generated the URL slug “" + slug + "” — edit it below if you like, then continue.");
+          location.href = url("seller-register", { step: 4 });
+          return true;
+        }
+        if (slugIsTaken(slug)) { notify("That store URL is already taken — try a different store name or slug."); return false; }
+      }
       if (!CITIES.includes(draft.city)) { notify("Choose a city."); return false; }
       draft.storeName = name;
       draft.slug = slug;
+      draft.slugAutoShown = false;
       draft.description = (draft.description || "").slice(0, 200);
     } else if (step === 5) {
       /* Guard against deep-linking straight to step 5: the store must not be
@@ -1493,6 +1615,13 @@ export function sellerSubmit(type, data, { paint, notify }) {
          an earlier draft visit would otherwise survive. */
       draft.firstCoupon = data.firstCoupon === "on";
       draft.choiceOn = data.choiceOn === "on";
+      /* Allow-list the payout method before the branch (F4-09): a tampered
+         draft could otherwise store an unsupported method verbatim. */
+      draft.payoutMethod = draft.payoutMethod || "bKash";
+      if (!PAYOUT_METHODS.includes(draft.payoutMethod)) {
+        notify("Choose a payout method: bKash, Nagad or Bank transfer.");
+        return false;
+      }
       if (draft.payoutMethod === "Bank transfer") {
         if (!/^\d{10,17}$/.test(draft.accountNumber || "") || !draft.bankName?.trim() || !draft.accountName?.trim()) {
           notify("Bank payout needs a bank name, account name, and a 10–17 digit account number.");
@@ -1506,7 +1635,6 @@ export function sellerSubmit(type, data, { paint, notify }) {
         }
         draft.payoutDetail = draft.payoutMobile;
       }
-      draft.payoutMethod = draft.payoutMethod || "bKash";
       const profile = {
         name: draft.name, email: draft.email, phone: draft.phone, type: draft.sellerType,
         storeType: draft.storeType, storeName: draft.storeName, slug: draft.slug,
@@ -1520,13 +1648,17 @@ export function sellerSubmit(type, data, { paint, notify }) {
         focus: departmentMap[draft.department]?.name ?? "General", categories: [draft.department],
         since: String(new Date().getFullYear()), reply: "Within 6 hours",
         initial: storeInitials(draft.storeName), type: draft.storeType,
+        /* Payout/contact details live on the store record (F4-05), so a
+           second store never overwrites the first store's payout. */
+        payoutMethod: draft.payoutMethod, payoutDetail: draft.payoutDetail,
+        email: draft.email, phone: draft.phone,
       };
       write("seller-registered-stores", [...registeredStores(), store]);
       write("seller-active-store", store.id);
       write("seller-register-draft", {});
       write("seller-welcome", true);
       if (draft.firstCoupon && !list("discounts").some((d) => d.f0 === "WELCOME10"))
-        write("seller-discounts", [{ id: "REC-WELCOME", f0: "WELCOME10", f1: 10, f2: 1000, active: true, used: 0, start: daysAgo(0), end: daysAgo(-30), limit: 100, scope: "Store coupon" }, ...list("discounts")]);
+        write("seller-discounts", [{ id: "REC-WELCOME", f0: "WELCOME10", f1: 10, f2: 1000, active: true, used: 0, start: daysAgo(0), end: daysAgo(-30), limit: 100, scope: "Store coupon", store: store.id }, ...list("discounts")]);
       seedAll();
       /* The shipping template picked in step 5 becomes the store default;
          before this fix the choice was discarded and Standard stayed default. */
@@ -1592,6 +1724,19 @@ export function sellerSubmit(type, data, { paint, notify }) {
       write("seller-disputes", ds);
       notify("Partial refund of " + cash(amount) + " offered.");
     }
+  } else if (type === "seller-dispute-accept") {
+    const d = disputeById(data.id);
+    const total = allOrders().find((o) => o.id === d?.orderId)?.total ?? 0;
+    if (!d || total < 1) return false;
+    if (!applyDisputeDecision(data.id, { status: "Resolved", refundOffered: total }, "Accepted the dispute — full refund of " + cash(total) + " issued.")) return false;
+    notify("Dispute accepted — full refund of " + cash(total) + " issued.");
+  } else if (type === "seller-dispute-reject") {
+    if (!data.reason?.trim()) return false;
+    if (!applyDisputeDecision(data.id, { status: "Rejected" }, "Rejected the dispute: " + data.reason.trim())) return false;
+    notify("Dispute rejected.");
+  } else if (type === "seller-dispute-resolve") {
+    if (!applyDisputeDecision(data.id, { status: "Resolved" }, "Marked the dispute resolved.")) return false;
+    notify("Dispute resolved.");
   } else if (type === "seller-record") {
     if (!Object.hasOwn(configurations, data.tab)) return false;
     const { tab, id, ...fields } = data;
@@ -1674,10 +1819,21 @@ export function sellerSubmit(type, data, { paint, notify }) {
     const ids = String(data.ids || "").split(",").filter(Boolean);
     if (!ids.length) return false;
     if (data.action === "ship") {
+      /* Bulk ship needs a courier + tracking number (F4-04), like the
+         single-order flow — one shared entry is written per order. */
+      if (!COURIERS.includes(data.courier) || !data.tracking?.trim()) {
+        notify("Add a courier and tracking number to mark orders shipped.");
+        return false;
+      }
       const statuses = { ...read("seller-order-status", {}) };
-      ids.forEach((id) => { statuses[id] = "Shipped"; });
+      const tracking = { ...read("seller-order-tracking", {}) };
+      ids.forEach((id) => {
+        statuses[id] = "Shipped";
+        tracking[id] = { courier: data.courier, tracking: data.tracking.trim(), shippedAt: new Date().toISOString() };
+      });
       write("seller-order-status", statuses);
-      notify(ids.length + " order" + (ids.length === 1 ? "" : "s") + " marked shipped. Add tracking numbers from Manage.");
+      write("seller-order-tracking", tracking);
+      notify(ids.length + " order" + (ids.length === 1 ? "" : "s") + " marked shipped (" + data.courier + " " + data.tracking.trim() + ").");
     } else if (data.action === "export") {
       const rows = [["order", "buyer", "city", "total", "payment", "status"].join(",")];
       allOrders().filter((o) => ids.includes(o.id)).forEach((o) => rows.push([o.id, `"${o.buyer ?? ""}"`, o.city, o.total, o.payment ?? "", orderStatus(o, read("seller-order-status", {}))].join(",")));
@@ -1697,6 +1853,13 @@ export function sellerSubmit(type, data, { paint, notify }) {
     write("seller-stock-thresholds", { ...read("seller-stock-thresholds", {}), [data.id]: n });
   } else if (type === "seller-order") {
     if (!ORDER_STATUSES.includes(data.status)) return false;
+    /* Enforce the state machine (F4-03): only a listed transition from the
+       current status is legal; staying on the same status is a no-op save. */
+    const current = orderStatus(allOrders().find((o) => o.id === data.id) ?? {}, read("seller-order-status", {}));
+    if (data.status !== current && !(ORDER_TRANSITIONS[current] ?? []).includes(data.status)) {
+      notify("Can't move an order from " + current + " to " + data.status + ".");
+      return false;
+    }
     write("seller-order-status", { ...read("seller-order-status", {}), [data.id]: data.status });
     if (data.tracking?.trim()) {
       write("seller-order-tracking", { ...read("seller-order-tracking", {}), [data.id]: { courier: data.courier || "Pathao", tracking: data.tracking.trim(), shippedAt: new Date().toISOString() } });
@@ -1738,11 +1901,16 @@ export function sellerSubmit(type, data, { paint, notify }) {
       notify("Enter a valid code, percentage and minimum subtotal.");
       return false;
     }
-    if (code === "NOOK10" || list("discounts").some((entry) => entry.id !== data.id && normalizePromoCode(entry.f0) === code)) {
-      notify("This code is already in use.");
+    if (code === "NOOK10" || productCouponCodes().has(code) || list("discounts").some((entry) => entry.id !== data.id && normalizePromoCode(entry.f0) === code)) {
+      notify("This code is already in use — pick a different code.");
       return false;
     }
-    const rec = { id: data.id || recordId("REC"), f0: code, f1: percentage, f2: minimum, active: data.active === "on", start: data.start || "", end: data.end || "", limit: Number(data.limit) || 100, used: list("discounts").find((x) => x.id === data.id)?.used ?? 0, scope: data.scope || "Store coupon" };
+    /* Same date check as store sales (F4-02): end must not precede start. */
+    if (data.start && data.end && data.end < data.start) {
+      notify("Coupon end date must be on or after the start date.");
+      return false;
+    }
+    const rec = { id: data.id || recordId("REC"), f0: code, f1: percentage, f2: minimum, active: data.active === "on", start: data.start || "", end: data.end || "", limit: Number(data.limit) || 100, used: list("discounts").find((x) => x.id === data.id)?.used ?? 0, scope: data.scope || "Store coupon", store: list("discounts").find((x) => x.id === data.id)?.store ?? activeStoreId() };
     write("seller-discounts", [rec, ...list("discounts").filter((x) => x.id !== data.id)]);
   } else if (type === "seller-sale") {
     const p = read("seller-promotions", { sales: [], bundles: [], campaigns: [] });
@@ -1877,6 +2045,18 @@ export function sellerSubmit(type, data, { paint, notify }) {
     write("seller-notifications-prefs", prefs);
     const extras = read("seller-store", {});
     write("seller-store", { ...extras, vacationUntil: data.vacation === "on" ? (data.vacationUntil || daysAgo(-7)) : "" });
+    /* Contact email lives on the active store's record (F4-05); the global
+       profile only holds it for the default Urban store. */
+    if (data.email?.trim()) {
+      const regs = registeredStores();
+      const i = regs.findIndex((s) => s.id === activeStoreId());
+      if (i >= 0) {
+        regs[i] = { ...regs[i], email: data.email.trim() };
+        write("seller-registered-stores", regs);
+      } else {
+        write("seller-profile", { ...read("seller-profile", {}), email: data.email.trim() });
+      }
+    }
     const rec = list("online-store")[0];
     if (data.name?.trim())
       write("seller-online-store", [{ id: rec?.id ?? recordId("REC"), f0: data.name.trim(), f1: rec?.f1 ?? "", f2: rec?.f2 ?? "" }, ...list("online-store").filter((x) => x.id !== (rec?.id ?? ""))]);

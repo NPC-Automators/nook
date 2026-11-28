@@ -18,6 +18,7 @@ use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::auth::hash_password;
+use crate::config::seed_demo_users_enabled;
 use crate::error::Result;
 
 #[derive(Debug, Deserialize)]
@@ -121,43 +122,48 @@ pub async fn seed_from_json(pool: &SqlitePool, json: &str) -> Result<SeedCounts>
     let mut counts = SeedCounts::default();
 
     // --- demo users (idempotent: same fixed ids, INSERT OR IGNORE).
+    // B1-11: seeded ONLY when SEED_DEMO_USERS=1 (else skipped entirely).
     let buyer_id = "00000000-0000-4000-8000-000000000001";
     let seller_id = "00000000-0000-4000-8000-000000000002";
-    let buyer_hash = hash_password("Demo1234")?;
-    let seller_hash = hash_password("Demo1234")?;
-    for (id, email, name, role, hash) in [
-        (
-            buyer_id,
-            "demo@nook.test",
-            "Demo Buyer",
-            "buyer",
-            &buyer_hash,
-        ),
-        (
-            seller_id,
-            "demo-seller@nook.test",
-            "Demo Seller",
-            "seller",
-            &seller_hash,
-        ),
-    ] {
-        let r = sqlx::query(
-            "INSERT OR IGNORE INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(id)
-        .bind(email)
-        .bind(hash.as_str())
-        .bind(name)
-        .bind(role)
-        .execute(&mut *tx)
-        .await?;
-        counts.users += r.rows_affected();
+    if seed_demo_users_enabled() {
+        let buyer_hash = hash_password("Demo1234")?;
+        let seller_hash = hash_password("Demo1234")?;
+        for (id, email, name, role, hash) in [
+            (
+                buyer_id,
+                "demo@nook.test",
+                "Demo Buyer",
+                "buyer",
+                &buyer_hash,
+            ),
+            (
+                seller_id,
+                "demo-seller@nook.test",
+                "Demo Seller",
+                "seller",
+                &seller_hash,
+            ),
+        ] {
+            let r = sqlx::query(
+                "INSERT OR IGNORE INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(email)
+            .bind(hash.as_str())
+            .bind(name)
+            .bind(role)
+            .execute(&mut *tx)
+            .await?;
+            counts.users += r.rows_affected();
+        }
     }
 
     // --- stores (owner resolved by e-mail: urban -> demo seller).
+    // When demo users are skipped (B1-11), the urban store has no owner
+    // row to point at, so it stays ownerless instead of violating the FK.
     for s in &data.stores {
         let owner: Option<&str> = match s.owner_email.as_deref() {
-            Some("demo-seller@nook.test") => Some(seller_id),
+            Some("demo-seller@nook.test") if seed_demo_users_enabled() => Some(seller_id),
             _ => None,
         };
         let r = sqlx::query(

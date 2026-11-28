@@ -1,8 +1,9 @@
 //! Wishlist (W6).
 //!
-//! `wishlists` is a bare `(user_id, product_id)` pair table (no timestamp),
-//! so list order is by product name. All endpoints are auth-required and
-//! scoped to the calling user.
+//! `wishlists` is a `(user_id, product_id, created_at)` table, so list
+//! order is most-recently-saved first. Only live products can be saved
+//! or listed (`deleted = 0 AND status = 'active'`). All endpoints are
+//! auth-required and scoped to the calling user.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -52,17 +53,21 @@ pub struct AddWishlistRequest {
 // ---------------------------------------------------------------------------
 
 async fn product_exists(pool: &SqlitePool, product_id: &str) -> Result<bool> {
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE id = ?")
-        .bind(product_id)
-        .fetch_one(pool)
-        .await?;
+    // B5-11: soft-deleted / draft products are not saveable.
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM products WHERE id = ? AND deleted = 0 AND status = 'active'",
+    )
+    .bind(product_id)
+    .fetch_one(pool)
+    .await?;
     Ok(n > 0)
 }
 
 async fn fetch_item(pool: &SqlitePool, product_id: &str) -> Result<WishlistItem> {
     let row = sqlx::query(
         "SELECT id, store_id, category, name, price, original, discount, rating, \
-         image_path, choice, free_shipping, stock FROM products WHERE id = ?",
+         image_path, choice, free_shipping, stock FROM products
+         WHERE id = ? AND deleted = 0 AND status = 'active'",
     )
     .bind(product_id)
     .fetch_optional(pool)
@@ -129,21 +134,27 @@ async fn remove_item(pool: &SqlitePool, user_id: &str, product_id: &str) -> Resu
 // Handlers (all auth required via `AuthUser`)
 // ---------------------------------------------------------------------------
 
-/// GET /api/v1/wishlist — paginated products, by product name.
+/// GET /api/v1/wishlist — paginated products, most-recently-saved
+/// first (B5-26; `wishlists.created_at` from migration 005). Deleted /
+/// draft products are excluded (B5-11).
 async fn list_wishlist(
     State(state): State<AppState>,
     auth: AuthUser,
     Query(pagination): Query<Pagination>,
 ) -> Result<Json<Paginated<WishlistItem>>> {
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wishlists WHERE user_id = ?")
-        .bind(&auth.user_id)
-        .fetch_one(&state.pool)
-        .await?;
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM wishlists w JOIN products p ON p.id = w.product_id
+         WHERE w.user_id = ? AND p.deleted = 0 AND p.status = 'active'",
+    )
+    .bind(&auth.user_id)
+    .fetch_one(&state.pool)
+    .await?;
     let rows = sqlx::query(
         "SELECT p.id, p.store_id, p.category, p.name, p.price, p.original, \
          p.discount, p.rating, p.image_path, p.choice, p.free_shipping, p.stock \
          FROM wishlists w JOIN products p ON p.id = w.product_id \
-         WHERE w.user_id = ? ORDER BY p.name LIMIT ? OFFSET ?",
+         WHERE w.user_id = ? AND p.deleted = 0 AND p.status = 'active' \
+         ORDER BY w.created_at DESC, w.rowid DESC LIMIT ? OFFSET ?",
     )
     .bind(&auth.user_id)
     .bind(pagination.limit() as i64)
@@ -243,6 +254,27 @@ mod tests {
         remove_item(&pool, "u1", "p2").await.unwrap();
         assert!(matches!(
             remove_item(&pool, "u1", "p2").await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn deleted_or_draft_product_cannot_be_saved() {
+        let pool = test_pool().await;
+        sqlx::query("UPDATE products SET deleted = 1 WHERE id = 'p1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            add_item(&pool, "u1", "p1").await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        sqlx::query("UPDATE products SET deleted = 0, status = 'draft' WHERE id = 'p2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            add_item(&pool, "u1", "p2").await.unwrap_err(),
             ApiError::NotFound(_)
         ));
     }

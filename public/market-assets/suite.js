@@ -32,6 +32,11 @@ import {
   bulkUnitPrice,
   normalizePromoCode,
   promoFor,
+  sellerDiscountValid,
+  qtyCap,
+  cartProductTotal,
+  activeBundle,
+  bundleUnlockLine,
   superDealBadge,
   bundleTag,
   promoTags,
@@ -61,11 +66,23 @@ const merchant = stores.find((store) => store.id === p.get("id"))
   );
 let selectedSuppliers = new Set(read("compared-suppliers", [])
   .filter((id) => stores.some((store) => store.id === id)).slice(0, 3));
-let cart = Object.fromEntries(
-  Object.entries(read("cart", {})).filter(
-    ([id, n]) => validCartKey(id) && Number.isInteger(n) && n > 0 && n <= 99,
-  ),
-);
+/* F2-01/F3-01: cart load re-clamps every saved line to qtyCap() and to the
+   cross-variant total — a qty that became over-stock (or over the
+   per-shopper cap) is dropped/clamped instead of loading as-is. */
+let cart = (() => {
+  const out = {};
+  const held = new Map();
+  for (const [id, n] of Object.entries(read("cart", {}))) {
+    if (!validCartKey(id) || !Number.isInteger(n) || n <= 0) continue;
+    const it = cartItem(id);
+    const cap = qtyCap(it);
+    const already = held.get(it.id) ?? 0;
+    const q = Math.max(0, Math.min(n, cap - already));
+    held.set(it.id, already + q);
+    if (q > 0) out[id] = q;
+  }
+  return out;
+})();
 let saved = new Set(read("saved", []).filter((id) => byId.has(id)));
 let compared = new Set(
   read("compare", [])
@@ -117,6 +134,11 @@ function fmtDay(d) {
   /* Dhaka calendar day: delivery dates must not depend on the server's
      local timezone (the old code used VM-local dates). */
   return d.toLocaleDateString("en-US", { month: "short", day: "2-digit", timeZone: "Asia/Dhaka" });
+}
+/* F3-11: order history shows year + time (fmtDay stays month/day only —
+   delivery ranges must not gain a time). */
+function fmtOrderDate(d) {
+  return d.toLocaleString("en-US", { month: "short", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Dhaka" });
 }
 function deliveryRange(city) {
   const base = city === "Dhaka" ? 3 : 5;
@@ -174,7 +196,10 @@ function addCoins(amount, labelText) {
 }
 function coinsDiscount(sub) {
   if (!useCoins) return 0;
-  return Math.min(Math.floor((coinsData().balance || 0) / 100) * 10, Math.floor(sub * 0.5));
+  /* F3-02: floored at 0 on both the result and the input — a negative
+     remainder (full-subtotal coupon stack + Choice bonus) used to return
+     a negative discount that inflated the total. */
+  return Math.max(0, Math.min(Math.floor((coinsData().balance || 0) / 100) * 10, Math.floor(Math.max(0, sub) * 0.5)));
 }
 /* Choice bonus: 1% off Choice items when paying with coins (balance ≥ 100).
    This makes the "Pay with coins at checkout" note on Choice cards real. It is
@@ -214,7 +239,11 @@ function allCoupons() {
       map[x.coupon.code] = { ...x.coupon, off: x.coupon.percent ? 0 : x.coupon.off ?? 0, source: x.name, product: x.id };
   for (const [storeId, s] of Object.entries(STORE_COUPONS)) map[s.code] = { ...s, off: 0, source: s.source + " store coupon", store: storeId };
   for (const r of read("seller-discounts", []))
-    if (r.active) map[normalizePromoCode(r.f0)] = { code: normalizePromoCode(r.f0), percent: Number(r.f1), off: 0, min: Number(r.f2 || 0), cap: Infinity, source: "Seller discount", store: read("seller-active-store", "urban") };
+    /* F3-09: scoped to the store that created the code (r.store, written
+       by Seller Center); legacy records without one fall back to the
+       currently active store. F4-02: expired / over-limit codes never
+       enter the map, so they can't be applied or stack. */
+    if (sellerDiscountValid(r)) map[normalizePromoCode(r.f0)] = { code: normalizePromoCode(r.f0), percent: Number(r.f1), off: 0, min: Number(r.f2 || 0), cap: Infinity, source: "Seller discount", store: r.store ?? read("seller-active-store", "urban") };
   return map;
 }
 function couponDiscountFor(code, sub, entries = []) {
@@ -231,6 +260,30 @@ function appliedDiscount(sub, entries = []) {
   /* Stacked coupons can never take more than the subtotal: without the cap
      three flat codes drove the order total negative. */
   return Math.min(sub, appliedCoupons.reduce((total, code) => total + couponDiscountFor(code, sub, entries), 0));
+}
+/* F3-06: shared coupon validation for both apply paths (wallet "Apply"
+   and the checkout promo form). Returns "" when the code pays, otherwise
+   the reason it must be refused — never add a ৳0 code. */
+function couponRefusal(code, sub, entries = []) {
+  const c = allCoupons()[code];
+  if (!c) return code + " is no longer available.";
+  if (sub < (c.min || 0)) return "This code requires a subtotal of " + cash(c.min) + ".";
+  if (couponDiscountFor(code, sub, entries) === 0) return code + " doesn't apply to this cart.";
+  return "";
+}
+/* F4-02: a checkout that actually discounts with a seller code consumes
+   one use of it (used < limit is enforced by sellerDiscountValid()). */
+function bumpSellerCouponUsage(codes, sub, entries = []) {
+  const discounts = read("seller-discounts", []);
+  let changed = false;
+  for (const code of codes) {
+    if (couponDiscountFor(code, sub, entries) <= 0) continue;
+    const rec = discounts.find((r) => normalizePromoCode(r.f0) === code);
+    if (!rec) continue;
+    rec.used = (Number(rec.used) || 0) + 1;
+    changed = true;
+  }
+  if (changed) write("seller-discounts", discounts);
 }
 function clippedCoupons() {
   return read("clipped-coupons", []);
@@ -450,7 +503,7 @@ function productPage() {
     `
   <div class="pdp">
     <div class="pdp-media">
-      ${image(item) ? `<div class="pdp-thumbs" aria-label="Product gallery"><button type="button" class="pdp-thumb" data-do="gallery" data-value="0" aria-label="Product image" aria-pressed="true">${productImage(item, "")}</button>${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="Product video" aria-pressed="false"><span class="video-thumb-label">▶ Video</span></button>` : ""}</div>
+      ${image(item) ? `<div class="pdp-thumbs" aria-label="Product gallery"><button type="button" class="pdp-thumb" data-do="gallery" data-value="0" aria-label="Product image 1 of 1 — ${esc(item.name)}" aria-pressed="true">${productImage(item, "")}</button>${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="Product video" aria-pressed="false"><span class="video-thumb-label">▶ Video</span></button>` : ""}</div>
       <div id="pdp-main-media">${mainMediaHTML(item)}</div>` : `<div class="pdp-photo pdp-no-photo">${productImage(item)}</div>`}
     </div>
     <div class="pdp-info">
@@ -555,10 +608,13 @@ function buyContent() {
   if (!available(item))
     return `<p class="purchase-price">${money(item.price)}</p><p class="muted">${local("Currently unavailable for retail.")}</p>${button("Contact supplier", "message", storeFor(item).id, "quiet block")}`;
   const stock = stockFor(item);
-  return `<p class="purchase-price">${money(item.price)}</p><p class="in-stock">${local("In stock · Demo availability")}</p>${stock > 0 && stock <= 5 ? `<p class="low-stock">Only ${stock} left — order soon</p>` : ""}${item.maxPerShopper ? `<p class="muted">Max ${item.maxPerShopper} pc/shopper at this price</p>` : ""}${shipOptionsHTML(item)}${quantity()}${button("Add to cart", "add-detail", "", "solid block")}${button("Buy now", "buy-now", "", "quiet block")}`;
+  /* F2-04: live subtotal at the effective (bundle-aware) unit price —
+     re-rendered from updateAmount() as the qty crosses the bundle
+     threshold. */
+  return `<p class="purchase-price">${money(item.price)}</p><p class="in-stock">${local("In stock · Demo availability")}</p>${stock > 0 && stock <= 5 ? `<p class="low-stock">Only ${stock} left — order soon</p>` : ""}${item.maxPerShopper ? `<p class="muted">Max ${item.maxPerShopper} pc/shopper at this price</p>` : ""}${activeBundle(item) ? `<p class="bundle-tag">Bundle: buy ${activeBundle(item).qty} for ${cash(activeBundle(item).unit)} each${amount >= activeBundle(item).qty ? " — bundle price applied" : ` — add ${activeBundle(item).qty - amount} more to unlock`}</p>` : ""}${shipOptionsHTML(item)}${quantity()}<p class="muted" id="buy-subtotal">${t("Subtotal: ", "উপমোট: ")}${cash(effectiveUnitPrice(item, amount) * amount)}</p>${button("Add to cart", "add-detail", "", "solid block")}${button("Buy now", "buy-now", "", "quiet block")}`;
 }
 function quantity() {
-  const max = buyMode === "bulk" ? 9999 : item.maxPerShopper ?? 99;
+  const max = buyMode === "bulk" ? 9999 : qtyCap(item);
   return `<label class="quantity-label">${local("Quantity")} <input type="number" id="purchase-qty" min="${buyMode === "bulk" ? 20 : 1}" max="${max}" value="${amount}"></label>`;
 }
 function shipOptionsHTML(entry) {
@@ -876,7 +932,7 @@ function cartPage() {
       ? `<div class="free-ship-bar"><p>${remaining > 0 ? `Add ${cash(remaining)} more for free shipping` : "You’ve unlocked free shipping on this order"}</p><div class="free-ship-track"><span style="width:${pct}%"></span></div><small>Free shipping on orders over ${cash(FREE_SHIP_THRESHOLD)} (demo)</small></div>
       <div class="split summary-split"><div>${[...groups.values()].map(({ store, lines }) => `<section class="surface pad cart-store"><div class="small-heading"><h2>${esc(store.name)}</h2><span class="muted">${money(lines.reduce((t, [key, qty]) => { const x = cartItem(key); return t + (x && available(x) ? effectiveUnitPrice(x, qty) * qty : 0); }, 0))} · ${lines.length} item${lines.length === 1 ? "" : "s"}</span></div>${lines.map(([id, qty]) => {
             const x = cartItem(id);
-            return `<article class="cart-line">${productImage(x)}<div>${link(x.name, url("product", { id: x.id }))}<small>${esc(store.name)} · ${esc(cartVariant(id))}${available(x) ? "" : " · Unavailable"}</small>${superDealBadge(x)}${bundleTag(x)}<div class="pdp-shortcuts">${button("Save for later", "save-later", id)}${button("Remove", "cart-remove", id)}</div></div><label>Qty <input type="number" min="1" max="${Math.min(x.maxPerShopper ?? 99, stockFor(x))}" value="${qty}" data-cart-qty="${id}"></label>${money(effectiveUnitPrice(x, qty) * qty)}</article>`;
+            return `<article class="cart-line">${productImage(x)}<div>${link(x.name, url("product", { id: x.id }))}<small>${esc(store.name)} · ${esc(cartVariant(id))}${available(x) ? "" : " · Unavailable"}</small>${superDealBadge(x)}${bundleTag(x)}${bundleUnlockLine(x, qty)}<div class="pdp-shortcuts">${button("Save for later", "save-later", id)}${button("Remove", "cart-remove", id)}</div></div><label>Qty <input type="number" min="1" max="${qtyCap(x)}" value="${qty}" data-cart-qty="${id}"></label>${money(effectiveUnitPrice(x, qty) * qty)}</article>`;
           }).join("")}</section>`).join("")}
       ${saveLater.length ? `<section class="surface pad save-later-box"><h2>Saved for later</h2>${saveLater.map((key) => {
             const x = cartItem(key);
@@ -913,7 +969,7 @@ function recordCheckoutPreview(entries) {
   const sub = subtotal(entries);
   const discount = couponValue(sub, entries);
   const bonus = choiceBonus(entries);
-  const coins = coinsDiscount(sub - discount - bonus);
+  const coins = coinsDiscount(Math.max(0, sub - discount - bonus));
   write("checkout-preview", {
     id: preview?.signature === signature ? preview.id : recordId("CHK"),
     signature,
@@ -968,7 +1024,7 @@ function checkoutPage() {
           /* A crafted ?variant= that isn't one of this product's variants
              used to silently drop the variant; fall back to the first one. */
           cartKey(item, variantsFor(item).includes(p.get("variant")) ? p.get("variant") : variantsFor(item)[0]),
-          Math.max(1, Math.min(99, item.maxPerShopper ?? 99, stockFor(item), Math.trunc(Number(p.get("qty"))) || 1)),
+          Math.min(qtyCap(item), Math.trunc(Number(p.get("qty"))) || 1),
         ],
       ]
     : Object.entries(cart);
@@ -992,13 +1048,16 @@ function checkoutPage() {
   const sub = subtotal(entries);
   const discount = couponValue(sub, entries);
   const bonus = choiceBonus(entries);
-  const coins = coinsDiscount(sub - discount - bonus);
-  /* The default saved address (if any) pre-fills the form. */
+  const coins = coinsDiscount(Math.max(0, sub - discount - bonus));
+  /* The default saved address (if any) pre-fills the form. F3-03: the
+     city select defaults to that address's city (not the header delivery
+     city), and the ship options/fees are computed from it. */
   const defaultAddr = (read("addresses", []).find((a) => a.default) ?? read("addresses", [])[0]) ?? null;
+  const checkoutCity = defaultAddr?.city && deliveryCities.includes(defaultAddr.city) ? defaultAddr.city : deliveryCity();
   return (
     crumb(["Cart", url("cart")], "Checkout") +
     heading("Checkout", "Preview delivery and review your order.") +
-    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout" data-direct="${direct ? entries[0][0] : ""}" data-qty="${direct ? entries[0][1] : ""}">${note("Use sample details. This stores the demo order locally and makes no payment.")}${field("Recipient name", "recipient", `required maxlength="80" autocomplete="off" value="${esc(defaultAddr?.recipient ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" autocomplete="off" value="${esc(defaultAddr?.phone ?? "")}"`)}<label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === deliveryCity() ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("Delivery address", "address", `required maxlength="160" autocomplete="off" value="${esc(defaultAddr?.address ?? "")}"`)}<fieldset class="ship-options-field" id="ship-options-field"><legend>Delivery options</legend>${checkoutShipOptions(deliveryCity(), entries).map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${o.name}</strong> — ${o.fee ? cash(o.fee) : "Free"} · ${o.eta} · Get it by ${o.range}</span></label>`).join("")}</fieldset>${entries.map(([id, n]) => `<label>Note to ${esc(storeFor(cartItem(id)).name)} for “${esc(cartItem(id).name)}”<textarea name="note-${esc(id)}" rows="2" maxlength="200" placeholder="Optional message to the seller"></textarea></label>`).join("")}<label>${local("Payment method")}<select name="payment"><option value="Cash on delivery (demo)">${local("Cash on delivery (demo)")}</option><option value="Card (simulation)">${local("Card (simulation)")}</option><option value="Mobile wallet (simulation)">${local("Mobile wallet (simulation)")}</option></select></label><button class="solid">${local("Place demo order")}</button></form></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${entries.map(([id, n]) => `<p><span>${esc(cartItem(id).name)} · ${esc(cartVariant(id))} × ${n}</span>${money(effectiveUnitPrice(cartItem(id), n) * n)}</p>`).join("")}<p><span>${local("Subtotal")}</span><strong>${money(sub)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${cash(checkoutShipFee(deliveryCity(), entries))}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${discount ? "−" + cash(discount) : cash(0)}</strong></p><p><span>Coins (${coinsData().balance} available · 100 = ৳10)</span><strong id="checkout-coins">${coins ? "−" + cash(coins) : cash(0)}</strong></p><p><span>Choice coins bonus (extra 1% off Choice items)</span><strong id="checkout-bonus">${bonus ? "−" + cash(bonus) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> Use my coins at checkout</label><p><strong>${local("Total")}</strong><strong id="checkout-total" data-subtotal="${sub}">${cash(Math.max(0, sub + checkoutShipFee(deliveryCity(), entries) - discount - coins - bonus))}</strong></p><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form><div id="applied-coupons">${appliedCouponsHTML(sub, entries)}</div>${clippedCoupons().some((code) => allCoupons()[code]) ? `<div class="clipped-chips"><small>Your clipped coupons:</small>${clippedCoupons().filter((code) => allCoupons()[code]).map((code) => `<button type="button" class="quiet" data-do="apply-coupon" data-value="${esc(code)}">${esc(code)}</button>`).join("")}</div>` : ""}${protectionBox()}</aside></div>`
+    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout" data-direct="${direct ? entries[0][0] : ""}" data-qty="${direct ? entries[0][1] : ""}">${note("Use sample details. This stores the demo order locally and makes no payment.")}${field("Recipient name", "recipient", `required maxlength="80" autocomplete="off" value="${esc(defaultAddr?.recipient ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" autocomplete="off" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678" value="${esc(defaultAddr?.phone ?? "")}"`)}<label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("Delivery address", "address", `required maxlength="160" autocomplete="off" value="${esc(defaultAddr?.address ?? "")}"`)}<fieldset class="ship-options-field" id="ship-options-field"><legend>Delivery options</legend>${checkoutShipOptions(checkoutCity, entries).map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${o.name}</strong> — ${o.fee ? cash(o.fee) : "Free"} · ${o.eta} · Get it by ${o.range}</span></label>`).join("")}</fieldset>${entries.map(([id, n]) => `<label>Note to ${esc(storeFor(cartItem(id)).name)} for “${esc(cartItem(id).name)}”<textarea name="note-${esc(id)}" rows="2" maxlength="200" placeholder="Optional message to the seller"></textarea></label>`).join("")}<label>${local("Payment method")}<select name="payment"><option value="Cash on delivery (demo)">${local("Cash on delivery (demo)")}</option><option value="Card (simulation)">${local("Card (simulation)")}</option><option value="Mobile wallet (simulation)">${local("Mobile wallet (simulation)")}</option></select></label><button class="solid">${local("Place demo order")}</button></form></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${entries.map(([id, n]) => `<p><span>${esc(cartItem(id).name)} · ${esc(cartVariant(id))} × ${n}</span>${money(effectiveUnitPrice(cartItem(id), n) * n)}</p>`).join("")}<p><span>${local("Subtotal")}</span><strong>${money(sub)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${cash(checkoutShipFee(checkoutCity, entries))}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${discount ? "−" + cash(discount) : cash(0)}</strong></p><p><span>Coins (${coinsData().balance} available · 100 = ৳10)</span><strong id="checkout-coins">${coins ? "−" + cash(coins) : cash(0)}</strong></p><p><span>Choice coins bonus (extra 1% off Choice items)</span><strong id="checkout-bonus">${bonus ? "−" + cash(bonus) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> Use my coins at checkout</label><p><strong>${local("Total")}</strong><strong id="checkout-total" data-subtotal="${sub}">${cash(Math.max(0, sub + checkoutShipFee(checkoutCity, entries) - discount - coins - bonus))}</strong></p><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form><div id="applied-coupons">${appliedCouponsHTML(sub, entries)}</div>${clippedCoupons().some((code) => allCoupons()[code]) ? `<div class="clipped-chips"><small>Your clipped coupons:</small>${clippedCoupons().filter((code) => allCoupons()[code]).map((code) => `<button type="button" class="quiet" data-do="apply-coupon" data-value="${esc(code)}">${esc(code)}</button>`).join("")}</div>` : ""}${protectionBox()}</aside></div>`
   );
 }
 function justPlacedBanner() {
@@ -1039,9 +1098,14 @@ function orderPage() {
              "Order placed". */
           const displayStatus = status === "Unfulfilled" ? "Order placed" : status;
           const isDelivered = status === "Delivered" || status === "Completed";
+          /* F3-05: disputes open once the order has shipped — never on a
+             cancelled or not-yet-shipped order. */
+          const canDispute = ["Shipped", "Delivered", "Completed"].includes(status);
           const dispute = disputes.find((d) => d.order === o.id);
           const hasReturn = returns.some((entry) => entry.order === o.id);
-          return `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.id)}</h2><p class="muted">${o.createdAt ? fmtDay(new Date(o.createdAt)) + " · " : ""}${esc(o.city)} · ${esc(o.payment)}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.coupon ? ` · Coupon: ${esc(o.coupon)}` : ""}${o.coinsUsed ? ` · Coins used: −${cash(o.coinsUsed)}` : ""}${o.choiceBonus ? ` · Choice bonus: −${cash(o.choiceBonus)}` : ""}</p></div>${badge(displayStatus, status === "Cancelled" ? "red" : "")}</div>${o.items.map(([id, n]) => { const x = cartItem(id); return `<p>${esc(x?.name ?? id)} · ${esc(cartVariant(id))} × ${n} — ${money(x ? effectiveUnitPrice(x, n) * n : 0)}${o.notes?.[id] ? ` <small class="muted">Note to seller: ${esc(o.notes[id])}</small>` : ""}${isDelivered ? ` ${link("Review", url("product", { id: x?.id ?? "" }), "quiet")}` : ""}</p>`; }).join("")}${o.recipient || o.address ? `<p class="muted"><small>Deliver to ${esc(o.recipient ?? "")}${o.address ? " — " + esc(o.address) : ""}, ${esc(o.city)}</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${isDelivered ? (confirmed[o.id] ? badge("Delivery confirmed") : button("Confirm delivery", "confirm-delivery", o.id, "solid")) : ""}${dispute ? badge("Dispute: " + (dispute.status || "Opened"), "red") : button("Open dispute", "dispute", o.id)}${hasReturn
+          /* F3-10: the delivery method (+ ETA) the buyer paid for. */
+          const ship = shipOptionsFor(o.city, null).find((s) => s.id === (o.shipOption || "standard"));
+          return `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.id)}</h2><p class="muted">${o.createdAt ? fmtOrderDate(new Date(o.createdAt)) + " · " : ""}${esc(o.city)} · ${esc(o.payment)}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.coupon ? ` · Coupon: ${esc(o.coupon)}` : ""}${o.coinsUsed ? ` · Coins used: −${cash(o.coinsUsed)}` : ""}${o.choiceBonus ? ` · Choice bonus: −${cash(o.choiceBonus)}` : ""}</p></div>${badge(displayStatus, status === "Cancelled" ? "red" : "")}</div>${o.items.map(([id, n]) => { const x = cartItem(id); /* F3-07: render the snapshot line total taken at submit time, not a live recomputation (bundle/promotion changes must not rewrite history). */ const line = (o.lines ?? []).find((l) => l.id === id); const lineTotal = line ? line.total : (x ? effectiveUnitPrice(x, n) * n : 0); const unit = line ? line.unit : (x ? effectiveUnitPrice(x, n) : 0); return `<p>${esc(x?.name ?? id)} · ${esc(cartVariant(id))} × ${n} — ${money(lineTotal)}${unit ? ` <small class="muted">(${cash(unit)} each)</small>` : ""}${o.notes?.[id] ? ` <small class="muted">Note to seller: ${esc(o.notes[id])}</small>` : ""}${isDelivered ? ` ${link("Review", url("product", { id: x?.id ?? "" }), "quiet")}` : ""}</p>`; }).join("")}${o.recipient || o.address ? `<p class="muted"><small>Deliver to ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}, ${esc(o.city)}</small></p>` : ""}${ship ? `<p class="muted"><small>Delivery: ${esc(ship.name)} · ${esc(ship.eta)}</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${isDelivered ? (confirmed[o.id] ? badge("Delivery confirmed") : button("Confirm delivery", "confirm-delivery", o.id, "solid")) : ""}${dispute ? badge("Dispute: " + (dispute.status || "Opened"), "red") : canDispute ? button("Open dispute", "dispute", o.id) : ""}${hasReturn
             ? link("View return status", url("orders", { tab: "returns" }), "quiet")
             : isDelivered ? button("Request a return", "return", o.id) : ""}</div></article>`;
         }).join("")}</div>`
@@ -1108,7 +1172,7 @@ function paymentTab() {
 }
 function addressesTab() {
   const list = read("addresses", []);
-  return `<section class="surface pad"><h2>Saved addresses</h2>${note("Saved on this device only. The default address pre-fills the checkout form.")}${list.length ? `<ul class="wallet-list">${list.map((a) => `<li><div><strong>${esc(a.label)}</strong><small>${esc(a.recipient)} · ${esc(a.address)}, ${esc(a.city)}${a.phone ? " · " + esc(a.phone) : ""}</small></div><div class="pdp-shortcuts">${a.default ? badge("Default") : button("Set default", "default-address", a.id)}${button("Remove", "remove-address", a.id)}</div></li>`).join("")}</ul>` : `<p class="muted">No addresses saved yet.</p>`}<h3>Add an address</h3><form class="suite-form" data-form="address">${field("Label (e.g. Home)", "label", 'required maxlength="40"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone (optional)", "phone", 'type="tel" maxlength="20"')}<label>City<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Address", "address", 'required maxlength="160"')}<button class="solid">Save address</button></form></section>`;
+  return `<section class="surface pad"><h2>Saved addresses</h2>${note("Saved on this device only. The default address pre-fills the checkout form.")}${list.length ? `<ul class="wallet-list">${list.map((a) => `<li><div><strong>${esc(a.label)}</strong><small>${esc(a.recipient)} · ${esc(a.address)}${a.postal ? ", " + esc(a.postal) : ""}, ${esc(a.city)}${a.phone ? " · " + esc(a.phone) : ""}</small></div><div class="pdp-shortcuts">${a.default ? badge("Default") : button("Set default", "default-address", a.id)}${button("Edit", "edit-address", a.id)}${button("Remove", "remove-address", a.id)}</div></li>`).join("")}</ul>` : `<p class="muted">No addresses saved yet.</p>`}<h3>Add an address</h3><form class="suite-form" data-form="address">${field("Label (e.g. Home)", "label", 'required maxlength="40"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone (optional)", "phone", 'type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678"')}<label>City<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Address", "address", 'required maxlength="160"')}${field("Postal code", "postal", 'maxlength="10" inputmode="numeric"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> Make this my default address</label><button class="solid">Save address</button></form></section>`;
 }
 function accountPage() {
   const tabs = [
@@ -1311,12 +1375,14 @@ function downloadGuide(entry, specsheet = false) {
 }
 function addCart() {
   const key = cartKey(item, chosen);
-  const max = item.maxPerShopper ?? 99;
-  if ((cart[key] ?? 0) + amount > max) {
-    notify(`Max ${max} pc/shopper at this price`);
+  /* F2-01/F3-01: the cap is per product across variants, not per variant
+     key — a 1-pc-capped product can't be added once per size. */
+  const cap = qtyCap(item);
+  if (cartProductTotal(item, Object.entries(cart)) + amount > cap) {
+    notify(`Max ${cap} pc/shopper at this price`);
     return;
   }
-  const next = Math.min(max, (cart[key] ?? 0) + amount);
+  const next = Math.min(cap, (cart[key] ?? 0) + amount);
   if (!available(item)) {
     notify("This item is unavailable.");
     return;
@@ -1329,7 +1395,7 @@ function addCart() {
 function updateAmount(input) {
   const raw = Number(input.value);
   const min = buyMode === "bulk" ? 20 : 1,
-    max = buyMode === "bulk" ? 9999 : item.maxPerShopper ?? 99;
+    max = buyMode === "bulk" ? 9999 : qtyCap(item);
   amount = Math.max(min, Math.min(max, Math.trunc(raw) || min));
   input.value = amount;
   if ($("buy-estimate")) {
@@ -1337,6 +1403,14 @@ function updateAmount(input) {
       t("Estimated subtotal: ", "আনুমানিক উপমোট: ") + cash(bulkUnitPrice(item, amount) * amount);
     document.querySelector(".purchase-price .money").textContent = cash(
       bulkUnitPrice(item, amount),
+    );
+  }
+  /* F2-04: retail live subtotal + unit price follow the bundle threshold. */
+  if ($("buy-subtotal")) {
+    $("buy-subtotal").textContent =
+      t("Subtotal: ", "উপমোট: ") + cash(effectiveUnitPrice(item, amount) * amount);
+    document.querySelector(".purchase-price .money").textContent = cash(
+      effectiveUnitPrice(item, amount),
     );
   }
 }
@@ -1402,6 +1476,15 @@ function showForm(action, value) {
     );
     return;
   }
+  if (action === "edit-address") {
+    const a = read("addresses", []).find((x) => x.id === value);
+    if (!a) return;
+    modal(
+      "Edit address",
+      `<form class="suite-form" data-form="address"><input type="hidden" name="id" value="${esc(a.id)}">${field("Label (e.g. Home)", "label", `required maxlength="40" value="${esc(a.label ?? "")}"`)}${field("Recipient name", "recipient", `required maxlength="80" value="${esc(a.recipient ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678" value="${esc(a.phone ?? "")}"`)}<label>City<select name="city">${deliveryCities.map((city) => `<option ${city === a.city ? "selected" : ""}>${city}</option>`).join("")}</select></label>${field("Address", "address", `required maxlength="160" value="${esc(a.address ?? "")}"`)}${field("Postal code", "postal", `maxlength="10" inputmode="numeric" value="${esc(a.postal ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${a.default ? "checked" : ""}> Make this my default address</label><button class="solid">Save address</button></form>`,
+    );
+    return;
+  }
   if (action === "delivery") {
     modal(
       "Delivery location",
@@ -1445,6 +1528,11 @@ document.addEventListener("click", (event) => {
     if (!allCoupons()[value]) { notify(value + " is no longer available"); return; }
     if (appliedCoupons.includes(value)) { notify(value + " is already applied"); return; }
     if (appliedCoupons.length >= 3) { notify("You can stack up to 3 coupons in this demo"); return; }
+    /* F3-06: same min + scope validation as the checkout promo form —
+       refuse a ৳0 code with the reason instead of adding it. */
+    const entries = Object.entries(cart);
+    const refusal = couponRefusal(value, subtotal(entries), entries);
+    if (refusal) { notify(refusal); return; }
     appliedCoupons = [...appliedCoupons, value];
     write("applied-coupons", appliedCoupons);
     /* On the checkout page itself, navigating away reloads the page and
@@ -1486,7 +1574,7 @@ document.addEventListener("click", (event) => {
     }
     saveLater = saveLater.filter((k) => k !== value);
     write("save-later", saveLater);
-    cart[value] = Math.min(x.maxPerShopper ?? 99, 1);
+    cart[value] = Math.min(qtyCap(x), 1);
     write("cart", cart);
     paintHeader();
     paint();
@@ -1524,15 +1612,15 @@ document.addEventListener("click", (event) => {
     const feeLine = $("pdp-ship-fee");
     if (feeLine && item) {
       const picked = shipOptionsFor(deliveryCity(), item).find((o) => o.id === value);
-      feeLine.textContent = `Shipping ${picked && picked.fee ? "from " + cash(picked.fee) : "Free"} · Get it by ${deliveryRange(deliveryCity()).label}`;
+      feeLine.textContent = `Shipping ${picked && picked.fee ? "from " + cash(picked.fee) : "Free"} · Get it by ${picked?.range ?? deliveryRange(deliveryCity()).label}`;
     }
   } else if (action === "add-quick") {
     const entry = byId.get(value);
     if (!entry || !available(entry)) { notify("This item is unavailable."); return; }
     const key = cartKey(entry, variantsFor(entry)[0]);
-    const max = entry.maxPerShopper ?? 99;
-    if ((cart[key] ?? 0) >= max) { notify(`Max ${max} pc/shopper at this price`); return; }
-    cart[key] = Math.min(max, (cart[key] ?? 0) + 1);
+    const cap = qtyCap(entry);
+    if (cartProductTotal(entry, Object.entries(cart)) >= cap) { notify(`Max ${cap} pc/shopper at this price`); return; }
+    cart[key] = Math.min(cap - (cartProductTotal(entry, Object.entries(cart)) - (cart[key] ?? 0)), (cart[key] ?? 0) + 1);
     write("cart", cart);
     paintHeader();
     notify("Added to your cart");
@@ -1656,9 +1744,10 @@ document.addEventListener("click", (event) => {
         modal("Track " + value, `<p>This demo order was cancelled.</p>`);
       } else {
         const current = status === "Completed" ? steps.length - 1 : Math.max(0, steps.indexOf(status));
+        const ship = shipOptionsFor(found.city, null).find((s) => s.id === (found.shipOption || "standard"));
         modal(
           "Track " + value,
-          `<ol class="timeline">${steps.map((step, i) => `<li class="${i < current ? "done" : i === current ? "current" : ""}">${i === current ? `<strong>${step}</strong><small>Current demo status${status === "Completed" ? " · Completed" : ""}</small>` : step}</li>`).join("")}</ol>`,
+          `${ship ? `<p class="muted">Delivery: ${esc(ship.name)} · ${esc(ship.eta)}${found.phone ? ` · ${esc(found.phone)}` : ""}</p>` : ""}<ol class="timeline">${steps.map((step, i) => `<li class="${i < current ? "done" : i === current ? "current" : ""}">${i === current ? `<strong>${step}</strong><small>Current demo status${status === "Completed" ? " · Completed" : ""}</small>` : step}</li>`).join("")}</ol>`,
         );
       }
     }
@@ -1693,8 +1782,10 @@ document.addEventListener("change", (event) => {
   if (target.dataset.cartQty) {
     const id = target.dataset.cartQty;
     const x = cartItem(id);
-    const cap = x ? Math.max(0, Math.min(99, x.maxPerShopper ?? 99, stockFor(x))) : 99;
-    cart[id] = Math.max(1, Math.min(cap, Math.trunc(Number(target.value)) || 1));
+    const cap = qtyCap(x);
+    /* F3-14: a 0-stock line is removed instead of snapping back to qty 1. */
+    if (cap === 0) delete cart[id];
+    else cart[id] = Math.max(1, Math.min(cap, Math.trunc(Number(target.value)) || 1));
     write("cart", cart);
     paint();
   }
@@ -1726,7 +1817,7 @@ function refreshCheckoutTotal() {
     fee = checkoutShipFee($("checkout-city").value, entries),
     discount = couponValue(sub, entries),
     bonus = choiceBonus(entries),
-    coins = coinsDiscount(sub - discount - bonus);
+    coins = coinsDiscount(Math.max(0, sub - discount - bonus));
   $("checkout-shipping").textContent = cash(fee);
   $("checkout-discount").textContent = discount
     ? "−" + cash(discount)
@@ -1752,11 +1843,15 @@ document.addEventListener("submit", (event) => {
     const code = normalizePromoCode(value.code);
     const known = allCoupons()[code];
     const sub = Number($("checkout-total").dataset.subtotal);
+    const entries = checkoutEntries(form);
     let msg;
     if (!known) msg = "Code not found. Try NOOK10.";
     else if (appliedCoupons.includes(code)) msg = code + " is already applied.";
     else if (appliedCoupons.length >= 3) msg = "You can stack up to 3 coupons in this demo.";
     else if (sub < (known.min || 0)) msg = "This code requires a subtotal of " + cash(known.min) + ".";
+    /* F3-06: scope is checked too — a code for a product/store not in
+       this cart is refused with the reason, not "applied" at ৳0. */
+    else if (couponRefusal(code, sub, entries)) msg = couponRefusal(code, sub, entries);
     else {
       appliedCoupons = [...appliedCoupons, code];
       write("applied-coupons", appliedCoupons);
@@ -1767,6 +1862,14 @@ document.addEventListener("submit", (event) => {
     return;
   }
   if (type === "dispute") {
+    /* F3-05: submit-side gate matching the order-card button — disputes
+       open only once the order has shipped. */
+    const orderStatus = read("seller-order-status", {})[value.order] ?? "Order placed";
+    if (!["Shipped", "Delivered", "Completed"].includes(orderStatus)) {
+      notify("Disputes open once the order has shipped (demo).");
+      if (dialog.open) dialog.close();
+      return;
+    }
     const disputes = read("disputes", []);
     if (!disputes.some((d) => d.order === value.order))
       write("disputes", [{ order: value.order, reason: value.reason, details: value.details || "", at: todayStr(), status: "Opened" }, ...disputes]);
@@ -1812,12 +1915,26 @@ document.addEventListener("submit", (event) => {
       notify("Enter the last 4 digits.");
       return;
     }
+    /* F3-15: dedupe on (kind + last4) — the same card can't be saved twice. */
+    if (read("payments", []).some((m) => m.kind === value.kind && m.last4 === value.last4)) {
+      notify("That payment method is already saved.");
+      return;
+    }
     write("payments", [{ ...value, id: recordId("PAY") }, ...read("payments", [])]);
     status = "Payment method saved (demo)";
     paint();
   } else if (type === "address") {
     const list = read("addresses", []);
-    write("addresses", [{ ...value, id: recordId("ADR"), default: !list.length }, ...list]);
+    const makeDefault = value.makeDefault === "on";
+    /* F3-15: edit keeps the record id (and its default unless the box
+       says otherwise); a new address can be made default at creation. */
+    if (value.id && list.some((a) => a.id === value.id)) {
+      write("addresses", list.map((a) => a.id === value.id
+        ? { ...a, ...value, default: makeDefault ? true : a.default }
+        : { ...a, default: makeDefault ? false : a.default }));
+    } else {
+      write("addresses", [{ ...value, id: recordId("ADR"), default: makeDefault || !list.length }, ...list.map((a) => ({ ...a, default: makeDefault ? false : a.default }))]);
+    }
     status = "Address saved";
     paint();
   } else if (type === "profile") {
@@ -1841,6 +1958,17 @@ document.addEventListener("submit", (event) => {
   } else if (type === "checkout") {
     const entries = checkoutEntries(form);
     if (!entries.length) return;
+    /* F3-12: HTML `required` treats whitespace-only input as filled —
+       reject blank-after-trim recipient/address, and a non-empty phone
+       that isn't a Bangladeshi mobile number. */
+    if (!(value.recipient || "").trim() || !(value.address || "").trim()) {
+      notify("Enter a recipient name and delivery address.");
+      return;
+    }
+    if (value.phone && !/^01[3-9]\d{8}$/.test(String(value.phone).trim())) {
+      notify("Enter a Bangladeshi mobile number, e.g. 01712345678.");
+      return;
+    }
     const issue = checkoutStockIssue(entries);
     if (issue) {
       notify(issue);
@@ -1851,16 +1979,25 @@ document.addEventListener("submit", (event) => {
       if (key.startsWith("note-") && String(val).trim()) notes[key.slice(5)] = String(val).trim();
     const sub = subtotal(entries);
     const bonus = choiceBonus(entries);
-    const coinsUsed = coinsDiscount(sub - couponValue(sub, entries) - bonus);
+    const coinsUsed = coinsDiscount(Math.max(0, sub - couponValue(sub, entries) - bonus));
     if (coinsUsed > 0) {
       const d = coinsData();
       d.balance = Math.max(0, (d.balance || 0) - coinsUsed * 10);
       d.history = [{ label: "Spent at checkout", amount: -coinsUsed * 10, at: todayStr() }, ...(d.history || [])].slice(0, 20);
       write("coins", d);
     }
+    /* F4-02: a seller code that discounted this order consumes one use. */
+    bumpSellerCouponUsage(appliedCoupons, sub, entries);
     const order = {
       id: recordId("NK"),
       items: entries,
+      /* F3-07: snapshot per-line unit price + line total at submit time so
+         order history never drifts when bundles/promotions change. */
+      lines: entries.map(([id, n]) => {
+        const x = cartItem(id);
+        const unit = x ? effectiveUnitPrice(x, n) : 0;
+        return { id, qty: n, unit, total: unit * n };
+      }),
       createdAt: new Date().toISOString(),
       recipient: (value.recipient || "").trim(),
       address: (value.address || "").trim(),

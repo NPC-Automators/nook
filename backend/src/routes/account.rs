@@ -11,6 +11,7 @@
 //! must be exactly 4 digits; anything longer is rejected.
 
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ use uuid::Uuid;
 
 use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
+use crate::models::seller::valid_bd_phone;
 use crate::models::ApiResponse;
 use crate::state::AppState;
 
@@ -41,6 +43,10 @@ pub fn router() -> Router<AppState> {
             get(list_payment_methods).post(create_payment_method),
         )
         .route("/api/v1/payment-methods/:id", delete(delete_payment_method))
+        .route(
+            "/api/v1/payment-methods/:id/set-default",
+            post(set_default_payment_method),
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -109,6 +115,27 @@ fn validate_address(body: &AddressBody) -> Result<()> {
     if body.recipient.len() > 80 || body.address_line.len() > 160 || body.city.len() > 80 {
         return Err(ApiError::BadRequest("an address field is too long".into()));
     }
+    // B5-24: label max 80 (matching payment-method labels); phone, when
+    // given, must be a BD mobile number.
+    if let Some(label) = &body.label {
+        if label.len() > 80 {
+            return Err(ApiError::BadRequest(
+                "label must be at most 80 characters".into(),
+            ));
+        }
+    }
+    if let Some(phone) = body
+        .phone
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if !valid_bd_phone(phone) {
+            return Err(ApiError::BadRequest(
+                "phone must be a BD mobile number (01XXXXXXXXX)".into(),
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -116,7 +143,7 @@ async fn create_address(
     State(state): State<AppState>,
     auth: AuthUser,
     Json(body): Json<AddressBody>,
-) -> Result<Json<ApiResponse<AddressResponse>>> {
+) -> Result<(StatusCode, Json<ApiResponse<AddressResponse>>)> {
     validate_address(&body)?;
     let mut tx = state.pool.begin().await?;
     let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM addresses WHERE user_id = ?")
@@ -151,7 +178,10 @@ async fn create_address(
         .bind(&id)
         .fetch_one(&state.pool)
         .await?;
-    Ok(Json(ApiResponse::new(address_from_row(&row)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(address_from_row(&row)?)),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -171,29 +201,41 @@ async fn update_address(
     Json(body): Json<AddressPatch>,
 ) -> Result<Json<ApiResponse<AddressResponse>>> {
     let mut tx = state.pool.begin().await?;
-    let exists: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM addresses WHERE id = ? AND user_id = ?")
-            .bind(&id)
-            .bind(&auth.user_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    if exists.is_none() {
+    let current = sqlx::query("SELECT * FROM addresses WHERE id = ? AND user_id = ?")
+        .bind(&id)
+        .bind(&auth.user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some(current) = current else {
         return Err(ApiError::NotFound("address not found".into()));
-    }
-    if body
-        .recipient
-        .as_deref()
-        .is_some_and(|s| s.trim().is_empty())
-        || body
+    };
+    let was_default: bool = current.try_get::<i64, _>("is_default")? != 0;
+    // B5-15: reuse the create-time validation on the merged address
+    // (length caps, label cap, BD phone) instead of only non-empty checks.
+    let merged = AddressBody {
+        label: body
+            .label
+            .clone()
+            .or_else(|| current.try_get("label").ok().flatten()),
+        recipient: body
+            .recipient
+            .clone()
+            .unwrap_or_else(|| current.try_get("recipient").unwrap_or_default()),
+        phone: body
+            .phone
+            .clone()
+            .or_else(|| current.try_get("phone").ok().flatten()),
+        address_line: body
             .address_line
-            .as_deref()
-            .is_some_and(|s| s.trim().is_empty())
-        || body.city.as_deref().is_some_and(|s| s.trim().is_empty())
-    {
-        return Err(ApiError::BadRequest(
-            "address fields must not be empty".into(),
-        ));
-    }
+            .clone()
+            .unwrap_or_else(|| current.try_get("address_line").unwrap_or_default()),
+        city: body
+            .city
+            .clone()
+            .unwrap_or_else(|| current.try_get("city").unwrap_or_default()),
+        is_default: body.is_default,
+    };
+    validate_address(&merged)?;
     if body.is_default == Some(true) {
         sqlx::query("UPDATE addresses SET is_default = 0 WHERE user_id = ?")
             .bind(&auth.user_id)
@@ -245,6 +287,19 @@ async fn update_address(
             q = q.bind(v as i64);
         }
         q.bind(&id).bind(&auth.user_id).execute(&mut *tx).await?;
+    }
+    // B5-15: unsetting the default promotes the oldest remaining
+    // address, so the user never ends up with zero defaults.
+    if body.is_default == Some(false) && was_default {
+        sqlx::query(
+            "UPDATE addresses SET is_default = 1 WHERE id = (
+                 SELECT id FROM addresses WHERE user_id = ? AND id <> ? ORDER BY rowid LIMIT 1
+             )",
+        )
+        .bind(&auth.user_id)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     let row = sqlx::query("SELECT * FROM addresses WHERE id = ? AND user_id = ?")
@@ -377,7 +432,7 @@ async fn create_payment_method(
     State(state): State<AppState>,
     auth: AuthUser,
     Json(body): Json<PaymentMethodBody>,
-) -> Result<Json<ApiResponse<PaymentMethodResponse>>> {
+) -> Result<(StatusCode, Json<ApiResponse<PaymentMethodResponse>>)> {
     let kind = body.kind.trim().to_ascii_lowercase();
     if !["bkash", "nagad", "card", "cod"].contains(&kind.as_str()) {
         return Err(ApiError::BadRequest(
@@ -439,7 +494,10 @@ async fn create_payment_method(
         .bind(&id)
         .fetch_one(&state.pool)
         .await?;
-    Ok(Json(ApiResponse::new(payment_method_from_row(&row)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(payment_method_from_row(&row)?)),
+    ))
 }
 
 async fn delete_payment_method(
@@ -447,15 +505,70 @@ async fn delete_payment_method(
     auth: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    let deleted = sqlx::query("DELETE FROM payment_methods WHERE id = ? AND user_id = ?")
+    // B5-16: deleting the default promotes the oldest remaining method,
+    // mirroring delete_address.
+    let mut tx = state.pool.begin().await?;
+    let row = sqlx::query("SELECT is_default FROM payment_methods WHERE id = ? AND user_id = ?")
         .bind(&id)
         .bind(&auth.user_id)
-        .execute(&state.pool)
+        .fetch_optional(&mut *tx)
         .await?;
-    if deleted.rows_affected() == 0 {
+    let Some(r) = row else {
         return Err(ApiError::NotFound("payment method not found".into()));
+    };
+    let was_default: i64 = r.try_get("is_default")?;
+    sqlx::query("DELETE FROM payment_methods WHERE id = ? AND user_id = ?")
+        .bind(&id)
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    if was_default != 0 {
+        sqlx::query(
+            "UPDATE payment_methods SET is_default = 1 WHERE id = (
+                 SELECT id FROM payment_methods WHERE user_id = ? ORDER BY rowid LIMIT 1
+             )",
+        )
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
     }
+    tx.commit().await?;
     Ok(Json(ApiResponse::new(
         serde_json::json!({ "deleted": true }),
     )))
+}
+
+/// POST /api/v1/payment-methods/:id/set-default (B5-23) — mirrors
+/// `set_default_address`.
+async fn set_default_payment_method(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<PaymentMethodResponse>>> {
+    let mut tx = state.pool.begin().await?;
+    let exists: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM payment_methods WHERE id = ? AND user_id = ?")
+            .bind(&id)
+            .bind(&auth.user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if exists.is_none() {
+        return Err(ApiError::NotFound("payment method not found".into()));
+    }
+    sqlx::query("UPDATE payment_methods SET is_default = 0 WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE payment_methods SET is_default = 1 WHERE id = ? AND user_id = ?")
+        .bind(&id)
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let row = sqlx::query("SELECT * FROM payment_methods WHERE id = ? AND user_id = ?")
+        .bind(&id)
+        .bind(&auth.user_id)
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(Json(ApiResponse::new(payment_method_from_row(&row)?)))
 }

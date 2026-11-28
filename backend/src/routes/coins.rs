@@ -12,29 +12,37 @@
 //! column). There is no balance column anywhere.
 //!
 //! # Check-in day
-//! Once per CALENDAR DAY IN UTC (`date(at) = date('now')` — SQLite
-//! `datetime('now')` is UTC). This deliberately differs from the
-//! frontend, which uses the Dhaka calendar day (UTC+6); the backend
-//! contract is UTC and is documented here so the frontend can be aligned
-//! later. A second check-in on the same UTC day returns
-//! 409 `{"already_checked_in": true, ...}`.
+//! Once per CALENDAR DAY IN ASIA/DHAKA (`date(at, '+6 hours')` — SQLite
+//! shifts the stored UTC timestamp to Dhaka, UTC+6), matching the
+//! frontend (B3-14 / B5-03 / B5-04). The rule is backed by the unique
+//! index `idx_coins_checkin_dhaka_day` (migration 005), so a concurrent
+//! double check-in is a 409, never a 500. A second check-in on the same
+//! Dhaka day returns 409 `{"already_checked_in": true, ...}`.
+//!
+//! # Delivery grant
+//! Confirm-delivery grants +5 (`DELIVERY_AMOUNT`). The trigger is the
+//! seller marking an order `delivered` — see
+//! [`grant_delivery_coins`], called from the seller status endpoint
+//! (FX-B4). It is once per order, guarded by an existing-grant check.
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::Utc;
+use chrono::{Duration, Utc};
 use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
 
 use crate::auth::AuthUser;
-use crate::error::Result;
+use crate::error::{ApiError, Result};
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::state::AppState;
 
 /// Daily check-in grant (frontend rule): +20 coins.
 pub const CHECKIN_AMOUNT: i64 = 20;
+/// Delivery-confirmation grant (frontend rule): +5 coins, once per order.
+pub const DELIVERY_AMOUNT: i64 = 5;
 /// Recent ledger entries returned by `GET /api/v1/coins`.
 const RECENT_LIMIT: i64 = 20;
 
@@ -69,7 +77,7 @@ pub struct CoinsSummary {
 pub struct CheckinResult {
     pub checked_in: bool,
     pub amount: i64,
-    /// UTC calendar date of the check-in (`YYYY-MM-DD`).
+    /// Dhaka calendar date of the check-in (`YYYY-MM-DD`).
     pub date: String,
     pub balance: i64,
 }
@@ -97,7 +105,7 @@ async fn balance(pool: &SqlitePool, user_id: &str) -> Result<i64> {
 async fn recent_ledger(pool: &SqlitePool, user_id: &str, limit: i64) -> Result<Vec<LedgerEntry>> {
     let rows = sqlx::query_as::<_, LedgerEntry>(
         "SELECT id, delta, reason, order_id, balance_after, at \
-         FROM coins_ledger WHERE user_id = ? ORDER BY at DESC, id DESC LIMIT ?",
+         FROM coins_ledger WHERE user_id = ? ORDER BY at DESC, rowid DESC LIMIT ?",
     )
     .bind(user_id)
     .bind(limit)
@@ -107,12 +115,45 @@ async fn recent_ledger(pool: &SqlitePool, user_id: &str, limit: i64) -> Result<V
 }
 
 /// One check-in grant, inside a transaction so two concurrent calls cannot
-/// both pay out. Day boundary is UTC (see module docs).
+/// both pay out. Day boundary is Asia/Dhaka (B3-14 / B5-03): the stored
+/// UTC `at` is shifted +6h before taking the date, and the 005 unique
+/// index on `(user_id, date(at, '+6 hours')) WHERE reason='checkin'`
+/// turns any race into a 409 instead of a 500.
+/// A busy/snapshot error (a concurrent check-in committing first) is
+/// retried, not surfaced as a 500: after the retry the re-read sees the
+/// winner's row and returns AlreadyCheckedIn.
 async fn do_check_in(pool: &SqlitePool, user_id: &str) -> Result<CheckinOutcome> {
+    for _ in 0..3 {
+        match do_check_in_once(pool, user_id).await {
+            Ok(outcome) => return Ok(outcome),
+            Err(e) if is_busy_error(&e) => continue,
+            Err(e) => return Err(ApiError::from(e)),
+        }
+    }
+    // Still contended after retries: report as already-checked-in rather
+    // than a 500 — the contending writer is a check-in for the same day.
+    let balance = balance(pool, user_id).await?;
+    Ok(CheckinOutcome::AlreadyCheckedIn { balance })
+}
+
+fn is_busy_error(e: &sqlx::Error) -> bool {
+    match e {
+        sqlx::Error::Database(db) => {
+            let m = db.message().to_ascii_lowercase();
+            m.contains("locked") || m.contains("busy") || m.contains("snapshot")
+        }
+        _ => false,
+    }
+}
+
+async fn do_check_in_once(
+    pool: &SqlitePool,
+    user_id: &str,
+) -> std::result::Result<CheckinOutcome, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let today: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM coins_ledger \
-         WHERE user_id = ? AND reason = 'checkin' AND date(at) = date('now')",
+         WHERE user_id = ? AND reason = 'checkin' AND date(at, '+6 hours') = date('now', '+6 hours')",
     )
     .bind(user_id)
     .fetch_one(&mut *tx)
@@ -131,7 +172,7 @@ async fn do_check_in(pool: &SqlitePool, user_id: &str) -> Result<CheckinOutcome>
         return Ok(CheckinOutcome::AlreadyCheckedIn { balance: current });
     }
     let new_balance = current + CHECKIN_AMOUNT;
-    sqlx::query(
+    let inserted = sqlx::query(
         "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after) \
          VALUES (?, ?, ?, 'checkin', NULL, ?)",
     )
@@ -140,11 +181,71 @@ async fn do_check_in(pool: &SqlitePool, user_id: &str) -> Result<CheckinOutcome>
     .bind(CHECKIN_AMOUNT)
     .bind(new_balance)
     .execute(&mut *tx)
-    .await?;
+    .await;
+    match inserted {
+        Ok(_) => {}
+        Err(e) if is_unique_violation(&e) => {
+            // Lost the race to a concurrent check-in for the same Dhaka
+            // day (005 unique index): already checked in, not a 500.
+            tx.rollback().await?;
+            return Ok(CheckinOutcome::AlreadyCheckedIn { balance: current });
+        }
+        Err(e) => return Err(e),
+    }
     tx.commit().await?;
     Ok(CheckinOutcome::CheckedIn {
         balance: new_balance,
     })
+}
+
+fn is_unique_violation(e: &sqlx::Error) -> bool {
+    match e {
+        sqlx::Error::Database(db) => {
+            db.is_unique_violation() || db.message().contains("UNIQUE constraint failed")
+        }
+        _ => false,
+    }
+}
+
+/// +5 delivery grant, once per order (B5-14). Called by the seller
+/// `update_order_status` endpoint when an order transitions to
+/// `delivered`, inside the seller's transaction, with the ORDER'S BUYER
+/// as `user_id`. Returns `true` when a grant was inserted.
+/// The existing-grant check + the caller's status transition make the
+/// grant once-per-order; a duplicate call is a no-op.
+pub(crate) async fn grant_delivery_coins(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: &str,
+    order_id: &str,
+) -> Result<bool> {
+    let existing: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM coins_ledger \
+         WHERE user_id = ? AND order_id = ? AND reason = 'delivery'",
+    )
+    .bind(user_id)
+    .bind(order_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if existing > 0 {
+        return Ok(false);
+    }
+    let balance: i64 =
+        sqlx::query_scalar("SELECT COALESCE(SUM(delta), 0) FROM coins_ledger WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_one(&mut **tx)
+            .await?;
+    sqlx::query(
+        "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after) \
+         VALUES (?, ?, ?, 'delivery', ?, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(user_id)
+    .bind(DELIVERY_AMOUNT)
+    .bind(order_id)
+    .bind(balance + DELIVERY_AMOUNT)
+    .execute(&mut **tx)
+    .await?;
+    Ok(true)
 }
 
 // ---------------------------------------------------------------------------
@@ -176,7 +277,7 @@ async fn get_ledger(
         .await?;
     let rows = sqlx::query_as::<_, LedgerEntry>(
         "SELECT id, delta, reason, order_id, balance_after, at \
-         FROM coins_ledger WHERE user_id = ? ORDER BY at DESC, id DESC LIMIT ? OFFSET ?",
+         FROM coins_ledger WHERE user_id = ? ORDER BY at DESC, rowid DESC LIMIT ? OFFSET ?",
     )
     .bind(&auth.user_id)
     .bind(pagination.limit() as i64)
@@ -186,13 +287,17 @@ async fn get_ledger(
     Ok(Json(Paginated::new(rows, total as u64, &pagination)))
 }
 
-/// POST /api/v1/coins/check-in — +20 once per UTC calendar day.
+/// POST /api/v1/coins/check-in — +20 once per Dhaka calendar day.
 /// Second check-in the same day: 409 with `already_checked_in: true`.
+/// A successful check-in is a creation: 201 (B5-17).
 async fn check_in(State(state): State<AppState>, auth: AuthUser) -> Result<Response> {
-    let today = Utc::now().format("%Y-%m-%d").to_string();
+    // Dhaka calendar date (UTC+6) — the same day boundary as do_check_in.
+    let today = (Utc::now() + Duration::hours(6))
+        .format("%Y-%m-%d")
+        .to_string();
     match do_check_in(&state.pool, &auth.user_id).await? {
         CheckinOutcome::CheckedIn { balance } => Ok((
-            StatusCode::OK,
+            StatusCode::CREATED,
             Json(ApiResponse::new(CheckinResult {
                 checked_in: true,
                 amount: CHECKIN_AMOUNT,

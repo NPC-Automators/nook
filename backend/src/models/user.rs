@@ -16,6 +16,11 @@ pub struct User {
     pub phone: Option<String>,
     pub role: String,
     pub created_at: String,
+    /// Session revocation counter (migration 005, B1-03). Bumped on
+    /// password change; tokens carrying an older `ver` are rejected by
+    /// the `AuthUser` extractor. Internal only — never serialized.
+    #[serde(skip)]
+    pub token_version: i64,
 }
 
 /// Auth success payload: `{ "user": {...}, "token": "<jwt>" }`.
