@@ -37,6 +37,7 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::wishlist::router())
         .merge(nook_backend::routes::disputes::router())
         .merge(nook_backend::routes::notifications::router())
+        .merge(nook_backend::routes::slice_b4::router())
         .layer(cors)
         .with_state(state)
 }

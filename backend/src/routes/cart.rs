@@ -194,17 +194,92 @@ where
     Ok((out, unavailable))
 }
 
-/// Current coins balance = sum of the user's `coins_ledger` deltas.
-pub(crate) async fn coins_balance<'e, E>(executor: E, user_id: &str) -> Result<i64>
+/// Current SPENDABLE coins balance = sum of the user's `coins_ledger`
+/// deltas, excluding expired earnings (migration 007).
+///
+/// A row counts when it is a spend/refund (delta <= 0 rows are spends;
+/// positive refund rows are non-expiring restorations) or when it is
+/// an earning that has not expired: `expires_at IS NULL` (grandfathered
+/// pre-007 earnings, which carry no expiry) or still in the future.
+/// Expired positive earnings are simply not spendable — they are never
+/// deleted, so the ledger stays a complete audit trail.
+/// Shared by checkout, cancel-refunds and the coins wallet.
+///
+/// Returns `sqlx::Error` (not `ApiError`) on purpose: callers in
+/// `sqlx::Error`-typed transaction helpers (`do_check_in_once`,
+/// `do_exchange_once`) use it with `?` directly, and callers in
+/// `ApiError`-typed handlers convert via the blanket `From` impl.
+pub(crate) async fn coins_balance<'e, E>(
+    executor: E,
+    user_id: &str,
+) -> std::result::Result<i64, sqlx::Error>
 where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
 {
-    let bal: Option<i64> =
-        sqlx::query_scalar("SELECT COALESCE(SUM(delta), 0) FROM coins_ledger WHERE user_id = ?")
-            .bind(user_id)
-            .fetch_one(executor)
-            .await?;
+    let bal: Option<i64> = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger WHERE user_id = ? \
+         AND (delta <= 0 OR expires_at IS NULL OR expires_at > datetime('now'))",
+    )
+    .bind(user_id)
+    .fetch_one(executor)
+    .await?;
     Ok(bal.unwrap_or(0))
+}
+
+/// Coins earned but now expired (positive deltas whose `expires_at` is
+/// past). Reported by `GET /coins` for transparency; these coins are
+/// already excluded from [`coins_balance`]. `sqlx::Error` return type
+/// for the same reason as [`coins_balance`].
+pub(crate) async fn expired_coins<'e, E>(
+    executor: E,
+    user_id: &str,
+) -> std::result::Result<i64, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    let expired: Option<i64> = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger WHERE user_id = ? \
+         AND delta > 0 AND expires_at IS NOT NULL AND expires_at <= datetime('now')",
+    )
+    .bind(user_id)
+    .fetch_one(executor)
+    .await?;
+    Ok(expired.unwrap_or(0))
+}
+
+/// Owners of user-bound coupons (migration 007 `user_coupons`): maps
+/// coupon_id -> owning user_id for the given coupon ids. A coupon with
+/// no row here is a public coupon any user may redeem (once); a coupon
+/// WITH a row may only be used by its owner — checkout and validate
+/// treat it as unknown for everyone else.
+pub(crate) async fn coupon_owners<'e, E>(
+    executor: E,
+    coupon_ids: &[String],
+) -> Result<std::collections::HashMap<String, String>>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    use std::collections::HashMap;
+    if coupon_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut qb =
+        sqlx::QueryBuilder::new("SELECT coupon_id, user_id FROM user_coupons WHERE coupon_id IN (");
+    {
+        let mut separated = qb.separated(", ");
+        for id in coupon_ids {
+            separated.push_bind(id);
+        }
+    }
+    qb.push(")");
+    let rows = qb.build().fetch_all(executor).await?;
+    let mut out = HashMap::new();
+    for r in &rows {
+        let coupon_id: String = r.try_get("coupon_id")?;
+        let user_id: String = r.try_get("user_id")?;
+        out.insert(coupon_id, user_id);
+    }
+    Ok(out)
 }
 
 /// A coupon row from `product_coupons` (only active, unexpired ones are
@@ -234,7 +309,7 @@ where
     }
     let mut qb = sqlx::QueryBuilder::new(
         "SELECT id, code, kind, percent, off, min_spend, scope, max_discount,
-                product_id, store_id, expires_at, active
+                product_id, store_id, expires_at, active, is_select
          FROM product_coupons WHERE code IN (",
     );
     {
@@ -277,6 +352,7 @@ where
                 max_discount: r.try_get("max_discount")?,
                 product_id: r.try_get("product_id")?,
                 store_id: r.try_get("store_id")?,
+                is_select: r.try_get::<i64, _>("is_select")? != 0,
             },
         });
     }

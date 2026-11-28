@@ -46,10 +46,12 @@ use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
 use crate::models::ApiResponse;
 use crate::pricing::{
-    clamp_qty, coupon_discount_for, coupon_expired, effective_unit_price, Coupon as PricingCoupon,
-    CouponKind as PricingKind, CouponScope as PricingScope, PricedLine,
+    clamp_qty, coupon_discount_for, coupon_expired, effective_unit_price, stacking_bucket,
+    Coupon as PricingCoupon, CouponKind as PricingKind, CouponScope as PricingScope, PricedLine,
 };
 use crate::state::AppState;
+
+use super::cart::coupon_owners;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -76,6 +78,9 @@ struct CouponRow {
     max_discount: Option<i64>,
     expires_at: Option<String>,
     active: i64,
+    /// Select / category-scoped flag (migration 007). No existing
+    /// coupon carries it yet — the type exists, the flag is unset.
+    is_select: i64,
 }
 
 /// One priced cart line, resolved against `products`.
@@ -107,6 +112,12 @@ pub struct CouponView {
     pub expires_at: Option<String>,
     pub active: bool,
     pub already_redeemed: bool,
+    /// Select / category-scoped flag (migration 007).
+    pub is_select: bool,
+    /// Stacking bucket for the 1+1+1 rule: "platform" | "store" |
+    /// "select", derived from scope + `is_select` (see
+    /// `pricing::stacking_bucket`).
+    pub stacking_type: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -150,13 +161,21 @@ fn is_expired(coupon: &CouponRow) -> bool {
 async fn load_coupon(pool: &SqlitePool, code: &str) -> Result<Option<CouponRow>> {
     let row = sqlx::query_as::<_, CouponRow>(
         "SELECT id, product_id, store_id, code, kind, percent, off, min_spend, \
-         scope, max_discount, expires_at, active \
+         scope, max_discount, expires_at, active, is_select \
          FROM product_coupons WHERE UPPER(code) = UPPER(?)",
     )
     .bind(code)
     .fetch_optional(pool)
     .await?;
     Ok(row)
+}
+
+/// Is this coupon bound to a different user (migration 007
+/// `user_coupons`)? Bound coupons are invisible to everyone else:
+/// callers treat them as not-found, never leaking that the code exists.
+async fn bound_to_other_user(pool: &SqlitePool, coupon_id: &str, user_id: &str) -> Result<bool> {
+    let owners = coupon_owners(pool, std::slice::from_ref(&coupon_id.to_string())).await?;
+    Ok(owners.get(coupon_id).is_some_and(|owner| owner != user_id))
 }
 
 async fn already_redeemed(pool: &SqlitePool, user_id: &str, coupon_id: &str) -> Result<bool> {
@@ -171,6 +190,21 @@ async fn already_redeemed(pool: &SqlitePool, user_id: &str, coupon_id: &str) -> 
 }
 
 fn to_view(row: &CouponRow, redeemed: bool) -> CouponView {
+    let is_select = row.is_select != 0;
+    let stacking_type = stacking_bucket(&PricingCoupon {
+        code: row.code.clone(),
+        kind: PricingKind::parse(&row.kind),
+        percent: row.percent,
+        off: row.off,
+        min_spend: row.min_spend,
+        scope: PricingScope::parse(&row.scope),
+        max_discount: row.max_discount,
+        product_id: row.product_id.clone(),
+        store_id: row.store_id.clone(),
+        is_select,
+    })
+    .name()
+    .to_string();
     CouponView {
         code: row.code.clone(),
         kind: row.kind.clone(),
@@ -185,6 +219,8 @@ fn to_view(row: &CouponRow, redeemed: bool) -> CouponView {
         expires_at: row.expires_at.clone(),
         active: row.active != 0,
         already_redeemed: redeemed,
+        is_select,
+        stacking_type,
     }
 }
 
@@ -321,6 +357,7 @@ fn compute_discount(
         max_discount: coupon.max_discount,
         product_id: coupon.product_id.clone(),
         store_id: coupon.store_id.clone(),
+        is_select: coupon.is_select != 0,
     };
     let priced_lines: Vec<PricedLine> = items
         .iter()
@@ -346,7 +383,7 @@ async fn list_coupons(
 ) -> Result<Json<ApiResponse<Vec<CouponView>>>> {
     let rows = sqlx::query_as::<_, CouponRow>(
         "SELECT id, product_id, store_id, code, kind, percent, off, min_spend, \
-         scope, max_discount, expires_at, active \
+         scope, max_discount, expires_at, active, is_select \
          FROM product_coupons WHERE active = 1 ORDER BY code",
     )
     .fetch_all(&state.pool)
@@ -359,9 +396,22 @@ async fn list_coupons(
             .await?
             .into_iter()
             .collect();
+    // Coupons bound to another user (coins-exchange issues, migration
+    // 007) are not in this user's wallet — skip them, never leak them.
+    let owners = coupon_owners(
+        &state.pool,
+        &rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>(),
+    )
+    .await?;
     let mut out = Vec::new();
     for row in &rows {
         if is_expired(row) {
+            continue;
+        }
+        if owners
+            .get(&row.id)
+            .is_some_and(|owner| owner != &auth.user_id)
+        {
             continue;
         }
         out.push(to_view(row, redeemed_ids.contains(&row.id)));
@@ -379,6 +429,9 @@ async fn get_coupon(
     let row = load_coupon(&state.pool, &code)
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("coupon not found: {code}")))?;
+    if bound_to_other_user(&state.pool, &row.id, &auth.user_id).await? {
+        return Err(ApiError::NotFound(format!("coupon not found: {code}")));
+    }
     let redeemed = already_redeemed(&state.pool, &auth.user_id, &row.id).await?;
     Ok(Json(ApiResponse::new(to_view(&row, redeemed))))
 }
@@ -412,6 +465,11 @@ async fn validate_coupon(
         Some(c) => c,
         None => return Ok(invalid("coupon not found")),
     };
+    // A coupon bound to another user (coins-exchange issue) is
+    // indistinguishable from unknown for this user.
+    if bound_to_other_user(&state.pool, &coupon.id, &_auth.user_id).await? {
+        return Ok(invalid("coupon not found"));
+    }
     if coupon.active == 0 {
         return Ok(invalid("coupon is inactive"));
     }
@@ -476,6 +534,7 @@ mod tests {
             max_discount,
             expires_at: None,
             active: 1,
+            is_select: 0,
         }
     }
 

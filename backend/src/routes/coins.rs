@@ -31,7 +31,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{Duration, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqlitePool};
 
 use crate::auth::AuthUser;
@@ -39,10 +39,21 @@ use crate::error::{ApiError, Result};
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::state::AppState;
 
+use super::cart::{coins_balance as spendable_balance, expired_coins as expired_coins_sum};
+
 /// Daily check-in grant (frontend rule): +20 coins.
 pub const CHECKIN_AMOUNT: i64 = 20;
 /// Delivery-confirmation grant (frontend rule): +5 coins, once per order.
 pub const DELIVERY_AMOUNT: i64 = 5;
+/// Coins earned expire this long after they are granted (migration 007;
+/// see the "Coin expiry policy" section in BACKEND.md).
+pub const COIN_EXPIRY_MONTHS: i64 = 12;
+/// Coins -> coupon exchange rate (frontend rule, confirmed in
+/// `suite.js` and `pricing::COINS_PER_STEP`): 100 coins = ৳10 coupon.
+pub const EXCHANGE_COINS_PER_STEP: i64 = 100;
+pub const EXCHANGE_VALUE_PER_STEP: i64 = 10;
+/// An exchanged coupon is valid this long after issue.
+pub const EXCHANGE_COUPON_VALID_DAYS: i64 = 30;
 /// Recent ledger entries returned by `GET /api/v1/coins`.
 const RECENT_LIMIT: i64 = 20;
 
@@ -50,6 +61,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/coins", get(get_coins))
         .route("/api/v1/coins/check-in", post(check_in))
+        .route("/api/v1/coins/exchange", post(exchange_coins))
         .route("/api/v1/coins/ledger", get(get_ledger))
 }
 
@@ -65,11 +77,18 @@ pub struct LedgerEntry {
     pub order_id: Option<String>,
     pub balance_after: i64,
     pub at: String,
+    /// When these coins expire (NULL = never; grandfathered pre-007
+    /// earnings and spend/refund rows carry NULL).
+    pub expires_at: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct CoinsSummary {
+    /// Spendable balance: expired earnings excluded (see
+    /// `super::cart::coins_balance`).
     pub balance: i64,
+    /// Coins earned but expired — already excluded from `balance`.
+    pub expired_coins: i64,
     pub ledger: Vec<LedgerEntry>,
 }
 
@@ -91,20 +110,19 @@ pub enum CheckinOutcome {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// Balance = SUM(delta) over the ledger. Never trust a cached column
-/// (there is none — `balance_after` is only a per-row audit snapshot).
+/// Balance = SPENDABLE sum of the user's `coins_ledger` deltas
+/// (migration 007): expired earnings are excluded, pre-007 earnings
+/// without an `expires_at` are grandfathered in. Never trust a cached
+/// column (there is none — `balance_after` is only a per-row audit
+/// snapshot). The SQL lives in `super::cart::coins_balance`, shared
+/// with checkout and cancel-refunds so every spender agrees.
 async fn balance(pool: &SqlitePool, user_id: &str) -> Result<i64> {
-    let b: i64 =
-        sqlx::query_scalar("SELECT COALESCE(SUM(delta), 0) FROM coins_ledger WHERE user_id = ?")
-            .bind(user_id)
-            .fetch_one(pool)
-            .await?;
-    Ok(b)
+    Ok(spendable_balance(pool, user_id).await?)
 }
 
 async fn recent_ledger(pool: &SqlitePool, user_id: &str, limit: i64) -> Result<Vec<LedgerEntry>> {
     let rows = sqlx::query_as::<_, LedgerEntry>(
-        "SELECT id, delta, reason, order_id, balance_after, at \
+        "SELECT id, delta, reason, order_id, balance_after, at, expires_at \
          FROM coins_ledger WHERE user_id = ? ORDER BY at DESC, rowid DESC LIMIT ?",
     )
     .bind(user_id)
@@ -158,23 +176,15 @@ async fn do_check_in_once(
     .bind(user_id)
     .fetch_one(&mut *tx)
     .await?;
-    let current = {
-        let b: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger WHERE user_id = ?",
-        )
-        .bind(user_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        b
-    };
+    let current = spendable_balance(&mut *tx, user_id).await?;
     if today > 0 {
         tx.rollback().await?;
         return Ok(CheckinOutcome::AlreadyCheckedIn { balance: current });
     }
     let new_balance = current + CHECKIN_AMOUNT;
     let inserted = sqlx::query(
-        "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after) \
-         VALUES (?, ?, ?, 'checkin', NULL, ?)",
+        "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after, expires_at) \
+         VALUES (?, ?, ?, 'checkin', NULL, ?, datetime('now', '+12 months'))",
     )
     .bind(uuid::Uuid::new_v4().to_string())
     .bind(user_id)
@@ -229,14 +239,10 @@ pub(crate) async fn grant_delivery_coins(
     if existing > 0 {
         return Ok(false);
     }
-    let balance: i64 =
-        sqlx::query_scalar("SELECT COALESCE(SUM(delta), 0) FROM coins_ledger WHERE user_id = ?")
-            .bind(user_id)
-            .fetch_one(&mut **tx)
-            .await?;
+    let balance: i64 = spendable_balance(&mut **tx, user_id).await?;
     sqlx::query(
-        "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after) \
-         VALUES (?, ?, ?, 'delivery', ?, ?)",
+        "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after, expires_at) \
+         VALUES (?, ?, ?, 'delivery', ?, ?, datetime('now', '+12 months'))",
     )
     .bind(uuid::Uuid::new_v4().to_string())
     .bind(user_id)
@@ -252,15 +258,18 @@ pub(crate) async fn grant_delivery_coins(
 // Handlers (all auth required via `AuthUser`)
 // ---------------------------------------------------------------------------
 
-/// GET /api/v1/coins — `{balance, ledger: recent entries}`.
+/// GET /api/v1/coins — `{balance, expired_coins, ledger: recent entries}`.
+/// `balance` is spendable only; `expired_coins` is what expiry removed.
 async fn get_coins(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<CoinsSummary>>> {
     let bal = balance(&state.pool, &auth.user_id).await?;
+    let expired = expired_coins_sum(&state.pool, &auth.user_id).await?;
     let ledger = recent_ledger(&state.pool, &auth.user_id, RECENT_LIMIT).await?;
     Ok(Json(ApiResponse::new(CoinsSummary {
         balance: bal,
+        expired_coins: expired,
         ledger,
     })))
 }
@@ -276,7 +285,7 @@ async fn get_ledger(
         .fetch_one(&state.pool)
         .await?;
     let rows = sqlx::query_as::<_, LedgerEntry>(
-        "SELECT id, delta, reason, order_id, balance_after, at \
+        "SELECT id, delta, reason, order_id, balance_after, at, expires_at \
          FROM coins_ledger WHERE user_id = ? ORDER BY at DESC, rowid DESC LIMIT ? OFFSET ?",
     )
     .bind(&auth.user_id)
@@ -319,6 +328,164 @@ async fn check_in(State(state): State<AppState>, auth: AuthUser) -> Result<Respo
     }
 }
 
+/// POST /api/v1/coins/exchange — exchange coins for a coupon.
+/// Rate (frontend rule, confirmed): 100 coins = ৳10 coupon value.
+/// `coins` must be a multiple of 100, at least 100. The issued coupon
+/// is a flat sitewide coupon (`EXCH-<8 hex>`, valid 30 days), bound to
+/// exactly this user via `user_coupons` — nobody else can redeem it —
+/// and the exchange is recorded in `coin_exchanges`.
+///
+/// Atomicity: the whole exchange runs in ONE transaction, and the
+/// coupon row is inserted FIRST so the transaction holds the SQLite
+/// write lock before the balance is read (same write-first pattern as
+/// checkout's idempotency reservation, B3-06). A concurrent exchange
+/// therefore blocks, then re-reads the post-commit balance and 409s
+/// instead of double-spending; a busy/snapshot error is retried.
+#[derive(Debug, Deserialize)]
+pub struct ExchangeRequest {
+    pub coins: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExchangeResult {
+    pub exchange_id: String,
+    pub coins_spent: i64,
+    pub coupon_code: String,
+    pub coupon_value: i64,
+    pub coupon_expires_at: String,
+    pub balance: i64,
+}
+
+enum ExchangeAttempt {
+    Done(ExchangeResult),
+    Rejected(ApiError),
+}
+
+async fn do_exchange(pool: &SqlitePool, user_id: &str, coins: i64) -> Result<ExchangeResult> {
+    for _ in 0..3 {
+        match do_exchange_once(pool, user_id, coins).await {
+            Ok(ExchangeAttempt::Done(result)) => return Ok(result),
+            Ok(ExchangeAttempt::Rejected(err)) => return Err(err),
+            Err(e) if is_busy_error(&e) => continue,
+            Err(e) => return Err(ApiError::from(e)),
+        }
+    }
+    Err(ApiError::Conflict(
+        "coins exchange is contended, please try again".into(),
+    ))
+}
+
+async fn do_exchange_once(
+    pool: &SqlitePool,
+    user_id: &str,
+    coins: i64,
+) -> std::result::Result<ExchangeAttempt, sqlx::Error> {
+    let value = coins / EXCHANGE_COINS_PER_STEP * EXCHANGE_VALUE_PER_STEP;
+    let coupon_expires_at = (Utc::now() + Duration::days(EXCHANGE_COUPON_VALID_DAYS))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    let mut tx = pool.begin().await?;
+    // Write FIRST (coupon row) so this tx holds the write lock before
+    // the balance read — a concurrent exchange cannot slip a second
+    // spend past the check. Retries on the (negligible) code collision.
+    let coupon_id = uuid::Uuid::new_v4().to_string();
+    let mut code = String::new();
+    let mut inserted = false;
+    for _ in 0..3 {
+        code = format!(
+            "EXCH-{}",
+            uuid::Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase()
+        );
+        let attempt = sqlx::query(
+            "INSERT INTO product_coupons
+             (id, product_id, store_id, code, kind, percent, off, min_spend, scope,
+              max_discount, expires_at, active, is_select)
+             VALUES (?, NULL, NULL, ?, 'flat', 0, ?, 0, 'sitewide', NULL, ?, 1, 0)",
+        )
+        .bind(&coupon_id)
+        .bind(&code)
+        .bind(value)
+        .bind(&coupon_expires_at)
+        .execute(&mut *tx)
+        .await;
+        match attempt {
+            Ok(_) => {
+                inserted = true;
+                break;
+            }
+            Err(e) if is_unique_violation(&e) => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    if !inserted {
+        tx.rollback().await?;
+        return Ok(ExchangeAttempt::Rejected(ApiError::Internal(
+            "could not issue an exchange coupon".into(),
+        )));
+    }
+    let current = spendable_balance(&mut *tx, user_id).await?;
+    if current < coins {
+        tx.rollback().await?;
+        return Ok(ExchangeAttempt::Rejected(ApiError::Conflict(format!(
+            "insufficient coins balance (have {current}, need {coins})"
+        ))));
+    }
+    let new_balance = current - coins;
+    // Spend leg: reason 'redeem' (the ledger's CHECK allows
+    // checkin/order/delivery/redeem/refund/bonus); the exchange itself
+    // is recorded in `coin_exchanges`, not by inventing a new reason.
+    sqlx::query(
+        "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after, expires_at) \
+         VALUES (?, ?, ?, 'redeem', NULL, ?, NULL)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(user_id)
+    .bind(-coins)
+    .bind(new_balance)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO user_coupons (user_id, coupon_id) VALUES (?, ?)")
+        .bind(user_id)
+        .bind(&coupon_id)
+        .execute(&mut *tx)
+        .await?;
+    let exchange_id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO coin_exchanges (id, user_id, coupon_id, coins_spent, coupon_value) \
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&exchange_id)
+    .bind(user_id)
+    .bind(&coupon_id)
+    .bind(coins)
+    .bind(value)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(ExchangeAttempt::Done(ExchangeResult {
+        exchange_id,
+        coins_spent: coins,
+        coupon_code: code,
+        coupon_value: value,
+        coupon_expires_at,
+        balance: new_balance,
+    }))
+}
+
+async fn exchange_coins(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<ExchangeRequest>,
+) -> Result<Response> {
+    if req.coins < EXCHANGE_COINS_PER_STEP || req.coins % EXCHANGE_COINS_PER_STEP != 0 {
+        return Err(ApiError::BadRequest(format!(
+            "coins must be a multiple of {EXCHANGE_COINS_PER_STEP}, at least {EXCHANGE_COINS_PER_STEP} (100 coins = ৳10 coupon)"
+        )));
+    }
+    let result = do_exchange(&state.pool, &auth.user_id, req.coins).await?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(result))).into_response())
+}
+
 // ---------------------------------------------------------------------------
 // Tests (temp SQLite via migrations — never the real nook.db)
 // ---------------------------------------------------------------------------
@@ -327,6 +494,7 @@ async fn check_in(State(state): State<AppState>, auth: AuthUser) -> Result<Respo
 mod tests {
     use super::*;
     use crate::db::connect_and_migrate;
+    use sqlx::Row;
 
     async fn test_pool() -> SqlitePool {
         let dir = std::env::temp_dir().join(format!("nook-w6-coins-{}", uuid::Uuid::new_v4()));
@@ -384,5 +552,190 @@ mod tests {
         assert_eq!(balance(&pool, "u1").await.unwrap(), -75);
         let recent = recent_ledger(&pool, "u1", 20).await.unwrap();
         assert_eq!(recent.len(), 3);
+    }
+
+    /// Seed `amount` spendable coins for u1 (a grandfathered grant:
+    /// no expires_at, so it never expires). Reason 'bonus' — not
+    /// 'checkin', so it never collides with the one-check-in-per-day
+    /// unique index when a test also inserts a check-in row.
+    async fn seed_coins(pool: &SqlitePool, amount: i64) {
+        sqlx::query(
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after, expires_at) \
+             VALUES (?, 'u1', ?, 'bonus', NULL, ?, NULL)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(amount)
+        .bind(amount)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    fn test_state(pool: SqlitePool) -> (AppState, AuthUser) {
+        (
+            AppState {
+                pool,
+                jwt_secret: "test-secret".into(),
+            },
+            AuthUser {
+                user_id: "u1".into(),
+                email: "a@t".into(),
+                role: "buyer".into(),
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn exchange_100_coins_issues_10_taka_user_bound_coupon() {
+        let pool = test_pool().await;
+        seed_coins(&pool, 250).await;
+        let (state, auth) = test_state(pool.clone());
+        let res = exchange_coins(
+            State(state.clone()),
+            auth.clone(),
+            Json(ExchangeRequest { coins: 200 }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 50);
+        // The coupon row: flat ৳20, sitewide, valid 30 days.
+        let row = sqlx::query(
+            "SELECT kind, off, scope, active FROM product_coupons WHERE code LIKE 'EXCH-%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let kind: String = row.try_get("kind").unwrap();
+        let off: i64 = row.try_get("off").unwrap();
+        let scope: String = row.try_get("scope").unwrap();
+        assert_eq!(kind, "flat");
+        assert_eq!(off, 20);
+        assert_eq!(scope, "sitewide");
+        // Bound to u1 only, and the exchange is recorded.
+        let coupon_id: String =
+            sqlx::query_scalar("SELECT id FROM product_coupons WHERE code LIKE 'EXCH-%'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let owner: String =
+            sqlx::query_scalar("SELECT user_id FROM user_coupons WHERE coupon_id = ?")
+                .bind(&coupon_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(owner, "u1");
+        let (spent, value): (i64, i64) = sqlx::query_as(
+            "SELECT coins_spent, coupon_value FROM coin_exchanges WHERE user_id = 'u1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((spent, value), (200, 20));
+        // The spend leg is in the ledger.
+        let spend: i64 = sqlx::query_scalar(
+            "SELECT delta FROM coins_ledger WHERE user_id = 'u1' AND reason = 'redeem'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(spend, -200);
+    }
+
+    #[tokio::test]
+    async fn exchange_rejects_insufficient_balance_and_bad_amounts() {
+        let pool = test_pool().await;
+        seed_coins(&pool, 50).await;
+        let (state, auth) = test_state(pool.clone());
+        let err = exchange_coins(
+            State(state.clone()),
+            auth.clone(),
+            Json(ExchangeRequest { coins: 100 }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        assert!(err.to_string().contains("insufficient coins"));
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 50);
+        // Not a multiple of 100.
+        let err = exchange_coins(
+            State(state.clone()),
+            auth.clone(),
+            Json(ExchangeRequest { coins: 150 }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // Below the 100-coin minimum.
+        let err = exchange_coins(State(state), auth, Json(ExchangeRequest { coins: 0 }))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+    }
+
+    #[tokio::test]
+    async fn exchange_cannot_double_spend_the_same_coins() {
+        let pool = test_pool().await;
+        seed_coins(&pool, 100).await;
+        let (state, auth) = test_state(pool.clone());
+        exchange_coins(
+            State(state.clone()),
+            auth.clone(),
+            Json(ExchangeRequest { coins: 100 }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 0);
+        let err = exchange_coins(State(state), auth, Json(ExchangeRequest { coins: 100 }))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+    }
+
+    #[tokio::test]
+    async fn expired_coins_are_excluded_from_spendable_balance() {
+        let pool = test_pool().await;
+        // 500 coins whose expiry is past + 100 grandfathered (NULL expiry).
+        sqlx::query(
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after, expires_at) \
+             VALUES (?, 'u1', 500, 'checkin', NULL, 500, '2000-01-01 00:00:00')",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+        seed_coins(&pool, 100).await;
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 100);
+        assert_eq!(expired_coins_sum(&pool, "u1").await.unwrap(), 500);
+        // And the expired 500 cannot be exchanged away.
+        let (state, auth) = test_state(pool.clone());
+        let err = exchange_coins(State(state), auth, Json(ExchangeRequest { coins: 200 }))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+    }
+
+    #[tokio::test]
+    async fn checkin_grant_expires_12_months_after_grant() {
+        let pool = test_pool().await;
+        match do_check_in(&pool, "u1").await.unwrap() {
+            CheckinOutcome::CheckedIn { balance: b } => assert_eq!(b, 20),
+            _ => panic!("first check-in must succeed"),
+        }
+        let expires: String = sqlx::query_scalar(
+            "SELECT expires_at FROM coins_ledger WHERE user_id = 'u1' AND reason = 'checkin'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let parsed = chrono::NaiveDateTime::parse_from_str(&expires, "%Y-%m-%d %H:%M:%S")
+            .expect("expires_at must be a stored datetime");
+        let now = Utc::now().naive_utc();
+        let months = COIN_EXPIRY_MONTHS;
+        assert!(
+            parsed > now + Duration::days(30 * months - 2),
+            "grant must expire ~{months} months out, got {expires}"
+        );
+        assert!(parsed < now + Duration::days(30 * months + 40));
     }
 }

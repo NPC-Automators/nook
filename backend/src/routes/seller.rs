@@ -29,6 +29,8 @@
 //!   `pending`; no real money moves.
 //! * Orders have no tracking-number column, so a tracking number supplied
 //!   on a status change is recorded in `order_status_history.note`.
+//!   (Slice B2 added `orders.carrier` / `orders.tracking_number`;
+//!   the note is still written for the human-readable history.)
 //! * The seeded DB has 0 orders / 0 disputes, so dashboard, finances and
 //!   analytics honestly return zeros until orders exist.
 
@@ -77,10 +79,13 @@ pub fn router() -> Router<AppState> {
         .route("/orders", get(list_orders))
         .route("/orders/:id", get(get_order))
         .route("/orders/:id/status", patch(update_order_status))
+        .route("/orders/:id/shipping", patch(update_order_shipping))
         .route("/disputes", get(list_disputes))
         .route("/disputes/:id", get(get_dispute))
         .route("/disputes/:id/reply", post(reply_dispute))
         .route("/disputes/:id/resolve", post(resolve_dispute))
+        .route("/disputes/:id/messages", get(dispute_messages))
+        .route("/disputes/:id/counter-offer", post(counter_offer_dispute))
         .route("/finances", get(get_finances))
         .route("/finances/withdraw", post(withdraw))
         .route("/analytics", get(get_analytics))
@@ -180,6 +185,22 @@ async fn fetch_store(pool: &SqlitePool, store_id: &str) -> Result<StoreView> {
 struct StatusFilter {
     #[serde(default)]
     status: Option<String>,
+}
+
+/// Seller order-list filters (slice B2, PK-E C-32): same search/date
+/// filters as the buyer list, scoped to the seller's own store.
+#[derive(Debug, Deserialize)]
+struct SellerOrderListQuery {
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    search: Option<String>,
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(flatten)]
+    pagination: Pagination,
 }
 
 #[derive(Debug, Deserialize)]
@@ -563,6 +584,13 @@ fn order_row_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<OrderRow> {
         recipient: row.try_get("recipient")?,
         city: row.try_get("city")?,
         payment_method: row.try_get("payment_method")?,
+        shipping_method: row
+            .try_get("shipping_method")
+            .unwrap_or_else(|_| "standard".into()),
+        carrier: row.try_get("carrier").unwrap_or(None),
+        tracking_number: row.try_get("tracking_number").unwrap_or(None),
+        ship_by: row.try_get("ship_by").unwrap_or(None),
+        deleted: row.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
         item_count: row.try_get("item_count").unwrap_or(0),
         placed_at: row.try_get("placed_at")?,
         updated_at: row.try_get("updated_at")?,
@@ -611,11 +639,12 @@ async fn insert_coupon_row(
     expires_at: Option<&str>,
     product_id: Option<&str>,
     store_id: Option<&str>,
+    is_select: bool,
 ) -> Result<()> {
     sqlx::query(
         "INSERT INTO product_coupons
-         (id, product_id, store_id, code, kind, percent, off, min_spend, scope, max_discount, expires_at, active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+         (id, product_id, store_id, code, kind, percent, off, min_spend, scope, max_discount, expires_at, active, is_select)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
     )
     .bind(Uuid::new_v4().to_string())
     .bind(product_id)
@@ -628,6 +657,7 @@ async fn insert_coupon_row(
     .bind(scope)
     .bind(max_discount)
     .bind(expires_at)
+    .bind(is_select as i64)
     .execute(pool)
     .await?;
     Ok(())
@@ -1569,8 +1599,7 @@ async fn update_variant_stock(
 async fn list_orders(
     State(state): State<AppState>,
     auth: AuthUser,
-    Query(pagination): Query<Pagination>,
-    Query(filter): Query<StatusFilter>,
+    Query(filter): Query<SellerOrderListQuery>,
 ) -> Result<Json<Paginated<OrderRow>>> {
     require_seller(&auth)?;
     let scope = list_scope(&state.pool, &auth).await?;
@@ -1581,13 +1610,65 @@ async fn list_orders(
             )));
         }
     }
+    let search = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(s) = search {
+        if s.len() > 100 {
+            return Err(ApiError::BadRequest(
+                "search is too long (max 100 chars)".into(),
+            ));
+        }
+    }
+    let parse_date = |v: &Option<String>, name: &str| -> Result<Option<String>> {
+        match v {
+            None => Ok(None),
+            Some(raw) => {
+                let d =
+                    chrono::NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d").map_err(|_| {
+                        ApiError::BadRequest(format!("{name} must be a date (YYYY-MM-DD)"))
+                    })?;
+                Ok(Some(d.format("%Y-%m-%d").to_string()))
+            }
+        }
+    };
+    let from = parse_date(&filter.from, "from")?;
+    let to = parse_date(&filter.to, "to")?;
+    if let (Some(f), Some(t)) = (&from, &to) {
+        if f > t {
+            return Err(ApiError::BadRequest("from must not be after to".into()));
+        }
+    }
+    // Check-on-read auto-cancel (PK-E C-27), same sweep as the buyer
+    // reads — the seller list never shows a stale placed order past
+    // ship-by. (Buyer soft-deleted orders still appear here: deletion
+    // only hides the order from the buyer's own view.)
+    let _ = crate::routes::orders::sweep_overdue_orders(&state.pool).await;
+    let pagination = filter.pagination;
     let store_sql = scope.as_deref().map(|_| "AND o.store_id = ?").unwrap_or("");
     let status_sql = filter
         .status
         .as_deref()
         .map(|_| "AND o.status = ?")
         .unwrap_or("");
-    let count_sql = format!("SELECT COUNT(*) FROM orders o WHERE 1 = 1 {store_sql} {status_sql}");
+    // Search matches order number / order id / product name on the
+    // order / buyer name. LIKE wildcards in the term are escaped.
+    let search_sql = search.map(|_| {
+        " AND (o.order_number LIKE ? ESCAPE '\\' OR o.id LIKE ? ESCAPE '\\' \
+         OR EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.name LIKE ? ESCAPE '\\') \
+         OR EXISTS (SELECT 1 FROM users u WHERE u.id = o.user_id AND u.name LIKE ? ESCAPE '\\'))"
+    });
+    let from_sql = from.as_deref().map(|_| " AND date(o.placed_at) >= ?");
+    let to_sql = to.as_deref().map(|_| " AND date(o.placed_at) <= ?");
+    let where_sql = format!(
+        "WHERE 1 = 1 {store_sql} {status_sql}{}{}{}",
+        search_sql.unwrap_or(""),
+        from_sql.unwrap_or(""),
+        to_sql.unwrap_or("")
+    );
+    let count_sql = format!("SELECT COUNT(*) FROM orders o {where_sql}");
     let mut count_q = sqlx::query_scalar::<_, i64>(&count_sql);
     if let Some(s) = &scope {
         count_q = count_q.bind(s);
@@ -1595,10 +1676,29 @@ async fn list_orders(
     if let Some(s) = &filter.status {
         count_q = count_q.bind(s);
     }
+    if let Some(s) = search {
+        let pat = format!(
+            "%{}%",
+            s.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
+        count_q = count_q
+            .bind(pat.clone())
+            .bind(pat.clone())
+            .bind(pat.clone())
+            .bind(pat);
+    }
+    if let Some(f) = &from {
+        count_q = count_q.bind(f);
+    }
+    if let Some(t) = &to {
+        count_q = count_q.bind(t);
+    }
     let total = count_q.fetch_one(&state.pool).await? as u64;
     let list_sql = format!(
-        "SELECT o.*, (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) AS item_count
-         FROM orders o WHERE 1 = 1 {store_sql} {status_sql}
+        "SELECT o.*, (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) AS item_count \
+         FROM orders o {where_sql} \
          ORDER BY o.placed_at DESC LIMIT ? OFFSET ?"
     );
     let mut list_q = sqlx::query(&list_sql);
@@ -1607,6 +1707,25 @@ async fn list_orders(
     }
     if let Some(s) = &filter.status {
         list_q = list_q.bind(s);
+    }
+    if let Some(s) = search {
+        let pat = format!(
+            "%{}%",
+            s.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
+        list_q = list_q
+            .bind(pat.clone())
+            .bind(pat.clone())
+            .bind(pat.clone())
+            .bind(pat);
+    }
+    if let Some(f) = &from {
+        list_q = list_q.bind(f);
+    }
+    if let Some(t) = &to {
+        list_q = list_q.bind(t);
     }
     let rows = list_q
         .bind(pagination.limit() as i64)
@@ -1691,6 +1810,9 @@ async fn get_order(
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<OrderDetail>>> {
     require_seller(&auth)?;
+    // Check-on-read auto-cancel (PK-E C-27), same sweep as the buyer
+    // reads.
+    let _ = crate::routes::orders::sweep_overdue_orders(&state.pool).await;
     let own = own_store_id(&state.pool, &auth).await?;
     match order_store_id(&state.pool, &id).await? {
         None => Err(ApiError::NotFound("order not found".into())),
@@ -1806,9 +1928,36 @@ async fn update_order_status(
             current.row.status, req.status
         )));
     }
-    // No tracking-number column exists: record tracking in the history note.
+    // Slice B2 (PK-E C-19): tracking is stored on the order row when
+    // the seller ships it (carrier + tracking_number columns, migration
+    // 008) — not only as a free-text history note. Either field may be
+    // set alone; both are capped at 80 chars.
+    let courier = req
+        .courier
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let tracking = req
+        .tracking_number
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(c) = courier {
+        if c.len() > 80 {
+            return Err(ApiError::BadRequest(
+                "courier is too long (max 80 chars)".into(),
+            ));
+        }
+    }
+    if let Some(t) = tracking {
+        if t.len() > 80 {
+            return Err(ApiError::BadRequest(
+                "tracking_number is too long (max 80 chars)".into(),
+            ));
+        }
+    }
     let mut note = req.note.clone().unwrap_or_default();
-    if let (Some(courier), Some(tracking)) = (&req.courier, &req.tracking_number) {
+    if let (Some(courier), Some(tracking)) = (courier, tracking) {
         if !note.is_empty() {
             note.push_str("; ");
         }
@@ -1831,6 +1980,19 @@ async fn update_order_status(
         return Err(ApiError::Conflict(
             "order status changed before this update; please reload and retry".into(),
         ));
+    }
+    // Slice B2 (PK-E C-19): persist tracking on the order row when
+    // shipping (in addition to the history note above).
+    if req.status == "shipped" && (courier.is_some() || tracking.is_some()) {
+        sqlx::query(
+            "UPDATE orders SET carrier = COALESCE(?, carrier), \
+             tracking_number = COALESCE(?, tracking_number) WHERE id = ?",
+        )
+        .bind(courier)
+        .bind(tracking)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
     }
     if req.status == "cancelled" {
         // Seller-cancel mirrors buyer-cancel: restore product + variant
@@ -1875,6 +2037,110 @@ async fn update_order_status(
     )))
 }
 
+/// PATCH /seller/orders/:id/shipping — per-order shipping override
+/// (slice B2, PK-E C-11). The seller may change the shipping method
+/// and/or fee for their own order while it is still `placed` or
+/// `confirmed` (before shipment). The order total is recomputed from
+/// the new fee (`subtotal − discount − coins + shipping`, floored at
+/// 0) so the order still reconciles. The stored per-order fee is
+/// authoritative once written — checkout's Economy=Standard default
+/// (৳60 Dhaka / ৳120 elsewhere, free at ≥ ৳1,500) only applies at
+/// placement. Shipped/delivered/completed/cancelled orders → 409;
+/// another store's order → 403; unknown → 404.
+async fn update_order_shipping(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<UpdateShippingRequest>,
+) -> Result<Json<ApiResponse<OrderDetail>>> {
+    require_seller(&auth)?;
+    let own = own_store_id(&state.pool, &auth).await?;
+    let store = order_store_id(&state.pool, &id).await?;
+    let Some(store) = store else {
+        return Err(ApiError::NotFound("order not found".into()));
+    };
+    check_store_ownership(&auth, &own, &store)?;
+    let current = fetch_order_detail(&state.pool, &id).await?;
+    if current.row.status != "placed" && current.row.status != "confirmed" {
+        return Err(ApiError::Conflict(format!(
+            "shipping can only be changed before shipment (status is {})",
+            current.row.status
+        )));
+    }
+    let method = match req.shipping_method.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(m) => {
+            let m = m.to_ascii_lowercase();
+            if !matches!(m.as_str(), "standard" | "express" | "economy") {
+                return Err(ApiError::BadRequest(format!(
+                    "unknown shipping_method '{m}' (standard|express|economy)"
+                )));
+            }
+            Some(m)
+        }
+    };
+    if let Some(fee) = req.shipping_fee {
+        if !(0..=100_000).contains(&fee) {
+            return Err(ApiError::BadRequest(
+                "shipping_fee must be between 0 and 100000".into(),
+            ));
+        }
+    }
+    if method.is_none() && req.shipping_fee.is_none() {
+        return Err(ApiError::BadRequest(
+            "shipping_method or shipping_fee is required".into(),
+        ));
+    }
+    // The seller's OrderDetail does not carry the coins discount, so
+    // read the money columns directly for the recompute.
+    let money = sqlx::query(
+        "SELECT subtotal, discount_total, coins_discount, shipping_fee, shipping_method \
+         FROM orders WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await?;
+    let subtotal: i64 = money.try_get("subtotal")?;
+    let discount_total: i64 = money.try_get("discount_total")?;
+    let coins_discount: i64 = money.try_get("coins_discount")?;
+    let old_fee: i64 = money.try_get("shipping_fee")?;
+    let old_method: String = money.try_get("shipping_method")?;
+    let new_fee = req.shipping_fee.unwrap_or(old_fee);
+    let new_method = method.clone().unwrap_or_else(|| old_method.clone());
+    let new_total = (subtotal - discount_total - coins_discount + new_fee).max(0);
+    let mut tx = state.pool.begin().await?;
+    let flipped = sqlx::query(
+        "UPDATE orders SET shipping_method = ?, shipping_fee = ?, total = ?, \
+         updated_at = datetime('now') WHERE id = ? AND status IN ('placed', 'confirmed')",
+    )
+    .bind(&new_method)
+    .bind(new_fee)
+    .bind(new_total)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    if flipped.rows_affected() == 0 {
+        return Err(ApiError::Conflict(
+            "order status changed before this update; please reload and retry".into(),
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO order_status_history (id, order_id, status, note) VALUES (?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&id)
+    .bind(&current.row.status)
+    .bind(format!(
+        "Shipping updated: {new_method} ৳{new_fee} (was {old_method} ৳{old_fee})",
+    ))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(
+        fetch_order_detail(&state.pool, &id).await?,
+    )))
+}
+
 // ---------------------------------------------------------------------------
 // Disputes (seller side)
 // ---------------------------------------------------------------------------
@@ -1900,6 +2166,11 @@ fn dispute_row_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<DisputeRow> {
         resolution: row.try_get("resolution").unwrap_or(None),
         resolution_note: row.try_get("resolution_note").unwrap_or(None),
         refund_amount: row.try_get("refund_amount").unwrap_or(None),
+        response_due_at: row.try_get("response_due_at").unwrap_or(None),
+        counter_offer_amount: row.try_get("counter_offer_amount").unwrap_or(None),
+        counter_offer_by: row.try_get("counter_offer_by").unwrap_or(None),
+        counter_offer_status: row.try_get("counter_offer_status").unwrap_or(None),
+        escalated_at: row.try_get("escalated_at").unwrap_or(None),
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
@@ -1968,6 +2239,9 @@ async fn get_dispute(
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<DisputeRow>>> {
     require_seller(&auth)?;
+    // Check-on-read auto-escalation (PK-E C-22), same rule as the buyer
+    // reads.
+    let _ = crate::routes::disputes::escalate_overdue_disputes(&state.pool).await;
     let own = own_store_id(&state.pool, &auth).await?;
     match dispute_store_id(&state.pool, &id).await? {
         None => Err(ApiError::NotFound("dispute not found".into())),
@@ -2155,6 +2429,132 @@ async fn resolve_dispute(
             order.row.order_number, req.resolution
         ),
         req.note.as_deref().unwrap_or(""),
+        Some(&current.order_id),
+        Some(&format!("/disputes/{id}")),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(
+        fetch_dispute(&state.pool, &id).await?,
+    )))
+}
+
+#[derive(Debug, Deserialize)]
+struct CounterOfferRequest {
+    amount: i64,
+}
+
+#[derive(Debug, Serialize)]
+struct DisputeMessageView {
+    id: String,
+    dispute_id: String,
+    author_role: String,
+    body: String,
+    created_at: String,
+}
+
+/// GET /seller/disputes/:id/messages — the message thread for a
+/// dispute (slice B2). Seller (own store) or admin only; the buyer
+/// reads the same thread at `GET /disputes/:id/messages`.
+async fn dispute_messages(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<Paginated<DisputeMessageView>>> {
+    require_seller(&auth)?;
+    let own = own_store_id(&state.pool, &auth).await?;
+    let store = dispute_store_id(&state.pool, &id).await?;
+    let Some(store) = store else {
+        return Err(ApiError::NotFound("dispute not found".into()));
+    };
+    check_store_ownership(&auth, &own, &store)?;
+    let total: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM dispute_messages WHERE dispute_id = ?")
+            .bind(&id)
+            .fetch_one(&state.pool)
+            .await?;
+    let rows = sqlx::query(
+        "SELECT id, dispute_id, author_role, body, created_at \
+         FROM dispute_messages WHERE dispute_id = ? \
+         ORDER BY created_at ASC, rowid ASC LIMIT ? OFFSET ?",
+    )
+    .bind(&id)
+    .bind(pagination.limit() as i64)
+    .bind(pagination.offset() as i64)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for r in &rows {
+        items.push(DisputeMessageView {
+            id: r.try_get("id")?,
+            dispute_id: r.try_get("dispute_id")?,
+            author_role: r.try_get("author_role")?,
+            body: r.try_get("body")?,
+            created_at: r.try_get("created_at")?,
+        });
+    }
+    Ok(Json(Paginated::new(items, total as u64, &pagination)))
+}
+
+/// POST /seller/disputes/:id/counter-offer — the seller proposes a
+/// refund amount (slice B2, PK-E C-22). Only on an open dispute
+/// (`open`/`waiting_seller`/`escalated`) for the seller's own store,
+/// amount > 0 and no more than the order's unrefunded total. Sets
+/// `counter_offer_*` with status `pending`; proposing again replaces
+/// the previous pending offer. The buyer accepts or rejects it at
+/// `POST /disputes/:id/counter-offer/accept|reject`. No money moves
+/// here — the refund happens only if the buyer accepts.
+async fn counter_offer_dispute(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<CounterOfferRequest>,
+) -> Result<Json<ApiResponse<DisputeRow>>> {
+    require_seller(&auth)?;
+    let own = own_store_id(&state.pool, &auth).await?;
+    let store = dispute_store_id(&state.pool, &id).await?;
+    let Some(store) = store else {
+        return Err(ApiError::NotFound("dispute not found".into()));
+    };
+    check_store_ownership(&auth, &own, &store)?;
+    let current = fetch_dispute(&state.pool, &id).await?;
+    if current.status == "resolved" || current.status == "closed" {
+        return Err(ApiError::Conflict("dispute is already resolved".into()));
+    }
+    if req.amount <= 0 {
+        return Err(ApiError::BadRequest(
+            "counter-offer amount must be greater than 0".into(),
+        ));
+    }
+    let order = fetch_order_detail(&state.pool, &current.order_id).await?;
+    if order.row.status == "cancelled" {
+        return Err(ApiError::Conflict(
+            "cannot make a counter-offer for a cancelled order".into(),
+        ));
+    }
+    let unrefunded = (order.row.total - order.row.refund_total).max(0);
+    if req.amount > unrefunded {
+        return Err(ApiError::BadRequest(format!(
+            "counter-offer amount must be no more than the unrefunded order total (৳{unrefunded})"
+        )));
+    }
+    sqlx::query(
+        "UPDATE disputes SET counter_offer_amount = ?, counter_offer_by = 'seller', \
+         counter_offer_status = 'pending', updated_at = datetime('now') WHERE id = ?",
+    )
+    .bind(req.amount)
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+    let _ = notify(
+        &state.pool,
+        &current.user_id,
+        "dispute",
+        &format!(
+            "Seller proposed a ৳{} refund on your dispute for order {}",
+            req.amount, order.row.order_number
+        ),
+        "",
         Some(&current.order_id),
         Some(&format!("/disputes/{id}")),
     )
@@ -2542,6 +2942,7 @@ async fn get_analytics(
 
 fn coupon_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<CouponView> {
     let active: i64 = row.try_get("active")?;
+    let is_select: i64 = row.try_get("is_select")?;
     Ok(CouponView {
         id: row.try_get("id")?,
         product_id: row.try_get("product_id")?,
@@ -2555,6 +2956,7 @@ fn coupon_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<CouponView> {
         max_discount: row.try_get("max_discount")?,
         expires_at: row.try_get("expires_at")?,
         active: active != 0,
+        is_select: is_select != 0,
     })
 }
 
@@ -2595,6 +2997,7 @@ async fn create_coupon(
         min_spend: req.min_spend,
         max_discount: req.max_discount,
         expires_at: req.expires_at.clone(),
+        is_select: req.is_select,
     };
     validate_coupon_input(&input, req.product_id.as_deref())?;
     let code = req.code.trim().to_uppercase();
@@ -2643,6 +3046,7 @@ async fn create_coupon(
         req.expires_at.as_deref(),
         product_id.as_deref(),
         Some(&store_id),
+        req.is_select.unwrap_or(false),
     )
     .await?;
     let row = sqlx::query("SELECT * FROM product_coupons WHERE code = ?")
@@ -2709,11 +3113,12 @@ async fn update_coupon(
         min_spend: Some(req.min_spend.unwrap_or(current.min_spend)),
         max_discount: req.max_discount.or(current.max_discount),
         expires_at: req.expires_at.clone().or(current.expires_at.clone()),
+        is_select: req.is_select.or(Some(current.is_select)),
     };
     validate_coupon_input(&merged, current.product_id.as_deref())?;
     sqlx::query(
         "UPDATE product_coupons SET percent = ?, off = ?, min_spend = ?,
-         max_discount = ?, expires_at = ?, active = ? WHERE id = ?",
+         max_discount = ?, expires_at = ?, active = ?, is_select = ? WHERE id = ?",
     )
     .bind(merged.percent.unwrap_or(0))
     .bind(merged.off.unwrap_or(0))
@@ -2721,6 +3126,7 @@ async fn update_coupon(
     .bind(merged.max_discount)
     .bind(merged.expires_at.as_deref())
     .bind(req.active.unwrap_or(current.active) as i64)
+    .bind(merged.is_select.unwrap_or(false) as i64)
     .bind(&id)
     .execute(&state.pool)
     .await?;
@@ -3421,6 +3827,7 @@ mod tests {
                 product_id: None,
                 max_discount: None,
                 expires_at: None,
+                is_select: None,
             }),
         )
         .await
@@ -3439,6 +3846,7 @@ mod tests {
                 product_id: None,
                 max_discount: None,
                 expires_at: None,
+                is_select: None,
             }),
         )
         .await
@@ -3457,6 +3865,7 @@ mod tests {
                 expires_at: None,
                 active: None,
                 kind: None,
+                is_select: Some(true),
             }),
         )
         .await
@@ -3753,5 +4162,242 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    }
+
+    async fn make_buyer(pool: &SqlitePool, email: &str) -> String {
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, 'x', 'Buyer', 'buyer')",
+        )
+        .bind(&id)
+        .bind(email)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn make_order(pool: &SqlitePool, buyer_id: &str, store_id: &str, status: &str) -> String {
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total, shipping_fee, shipping_method)
+             VALUES (?, ?, ?, ?, ?, 500, 560, 60, 'standard')",
+        )
+        .bind(&id)
+        .bind(buyer_id)
+        .bind(store_id)
+        .bind(format!("NK-{}", &id[..8]))
+        .bind(status)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn tracking_persisted_when_marking_shipped() {
+        // Slice B2 (PK-E C-19): carrier + tracking land on the order row.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "trk@nook.test", "trk-store").await;
+        let buyer_id = make_buyer(&pool, "trk-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "confirmed").await;
+        let seller = auth(&seller_id, "trk@nook.test", "seller");
+        let shipped = update_order_status(
+            State(state.clone()),
+            seller.clone(),
+            Path(order_id.clone()),
+            Json(UpdateOrderStatusRequest {
+                status: "shipped".into(),
+                note: None,
+                courier: Some("Pathao".into()),
+                tracking_number: Some("TRK123".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(shipped.data.row.status, "shipped");
+        assert_eq!(shipped.data.row.carrier.as_deref(), Some("Pathao"));
+        assert_eq!(shipped.data.row.tracking_number.as_deref(), Some("TRK123"));
+        assert!(shipped.data.history.iter().any(|h| h
+            .note
+            .as_deref()
+            .unwrap_or("")
+            .contains("TRK123")));
+    }
+
+    #[tokio::test]
+    async fn per_order_shipping_override() {
+        // Slice B2 (PK-E C-11): seller changes method/fee pre-shipment;
+        // the total is recomputed; after shipment it is a 409.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "ship@nook.test", "ship-store").await;
+        let buyer_id = make_buyer(&pool, "ship-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "placed").await;
+        let seller = auth(&seller_id, "ship@nook.test", "seller");
+        let updated = update_order_shipping(
+            State(state.clone()),
+            seller.clone(),
+            Path(order_id.clone()),
+            Json(UpdateShippingRequest {
+                shipping_method: Some("express".into()),
+                shipping_fee: Some(150),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated.data.row.shipping_fee, 150);
+        assert_eq!(updated.data.shipping_method, "express");
+        assert_eq!(updated.data.row.total, 500 + 150);
+        // Bad method → 400.
+        assert!(matches!(
+            update_order_shipping(
+                State(state.clone()),
+                seller.clone(),
+                Path(order_id.clone()),
+                Json(UpdateShippingRequest {
+                    shipping_method: Some("rocket".into()),
+                    shipping_fee: None,
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        // Ship it, then the override is a 409.
+        let _ = update_order_status(
+            State(state.clone()),
+            seller.clone(),
+            Path(order_id.clone()),
+            Json(UpdateOrderStatusRequest {
+                status: "confirmed".into(),
+                note: None,
+                courier: None,
+                tracking_number: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let _ = update_order_status(
+            State(state.clone()),
+            seller.clone(),
+            Path(order_id.clone()),
+            Json(UpdateOrderStatusRequest {
+                status: "shipped".into(),
+                note: None,
+                courier: None,
+                tracking_number: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            update_order_shipping(
+                State(state.clone()),
+                seller.clone(),
+                Path(order_id.clone()),
+                Json(UpdateShippingRequest {
+                    shipping_method: None,
+                    shipping_fee: Some(10),
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+    }
+
+    async fn make_dispute(
+        pool: &SqlitePool,
+        order_id: &str,
+        buyer_id: &str,
+        store_id: &str,
+    ) -> String {
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, response_due_at)
+             VALUES (?, ?, ?, ?, 'damaged', 'open', 'arrived broken', datetime('now', '+5 days'))",
+        )
+        .bind(&id)
+        .bind(order_id)
+        .bind(buyer_id)
+        .bind(store_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn seller_counter_offer_and_messages() {
+        // Slice B2 (PK-E C-22): seller proposes a counter-offer; the
+        // thread is readable from the seller side too.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "co@nook.test", "co-store").await;
+        let buyer_id = make_buyer(&pool, "co-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        let dispute_id = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let seller = auth(&seller_id, "co@nook.test", "seller");
+        // Over the unrefunded total (500) → 400.
+        assert!(matches!(
+            counter_offer_dispute(
+                State(state.clone()),
+                seller.clone(),
+                Path(dispute_id.clone()),
+                Json(CounterOfferRequest { amount: 600 }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        let offered = counter_offer_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+            Json(CounterOfferRequest { amount: 200 }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(offered.data.counter_offer_amount, Some(200));
+        assert_eq!(offered.data.counter_offer_by.as_deref(), Some("seller"));
+        assert_eq!(
+            offered.data.counter_offer_status.as_deref(),
+            Some("pending")
+        );
+        assert!(offered.data.response_due_at.is_some());
+        // Another store's seller → 403.
+        let (other_id, _) = make_seller(&pool, "co2@nook.test", "co2-store").await;
+        assert!(matches!(
+            counter_offer_dispute(
+                State(state.clone()),
+                auth(&other_id, "co2@nook.test", "seller"),
+                Path(dispute_id.clone()),
+                Json(CounterOfferRequest { amount: 100 }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Forbidden(_)
+        ));
+        // Thread readable from the seller side.
+        sqlx::query(
+            "INSERT INTO dispute_messages (id, dispute_id, author_role, body) VALUES (?, ?, 'buyer', 'hello')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&dispute_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let page = dispute_messages(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].body, "hello");
     }
 }

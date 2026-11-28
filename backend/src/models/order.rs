@@ -4,6 +4,14 @@
 
 use serde::{Deserialize, Serialize};
 
+fn default_protection_general() -> i64 {
+    15
+}
+
+fn default_protection_non_receipt() -> i64 {
+    90
+}
+
 /// One row of `orders` (per-store: one order per store in a checkout).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Order {
@@ -24,6 +32,17 @@ pub struct Order {
     pub city: Option<String>,
     pub shipping_method: String,
     pub payment_method: Option<String>,
+    /// Carrier + tracking number, set by the seller when the order ships
+    /// (slice B2, migration 008). `None` until the seller ships it.
+    pub carrier: Option<String>,
+    pub tracking_number: Option<String>,
+    /// Ship-by deadline (placed_at + 3 days, set at checkout; slice B2).
+    /// `None` on legacy rows = no deadline, never auto-cancelled.
+    pub ship_by: Option<String>,
+    /// Buyer soft-delete (slice B2): hidden from the buyer's list/detail.
+    #[serde(default)]
+    pub deleted: bool,
+    pub deleted_at: Option<String>,
     pub placed_at: String,
     pub updated_at: String,
 }
@@ -128,13 +147,18 @@ pub struct InvoiceDiscount {
 
 /// Buyer-protection state for one order.
 ///
-/// Rule (documented here and in the handler): an order is covered while
-/// its status is `delivered` (or `completed`) AND the current time is
-/// within 7 days of the delivery timestamp recorded in
-/// `order_status_history`. Before delivery the order is not yet covered;
-/// after the 7-day window it is expired. Cancelled orders are never
-/// covered. There is no `delivered_at` column — delivery time is read
-/// from the status-history row for `delivered`.
+/// Rule (documented here and in the handler, slice B2 — AliExpress
+/// parity, X-09): the general-issues window is **15 days** after
+/// delivery and the non-receipt window is **90 days** after delivery
+/// (Bangladesh = "Other countries"). An order is `covered` while its
+/// status is `delivered` (or `completed`) AND the current time is
+/// within 15 days of the delivery timestamp recorded in
+/// `order_status_history`. Between day 15 and day 90 the general
+/// window is expired but a non-receipt dispute is still in time.
+/// Before delivery the order is not yet covered; after 90 days both
+/// windows are over. Cancelled orders are never covered. There is no
+/// `delivered_at` column — delivery time is read from the
+/// status-history row for `delivered`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProtectionInfo {
     pub order_id: String,
@@ -142,8 +166,17 @@ pub struct ProtectionInfo {
     pub covered: bool,
     /// "covered" | "not_delivered" | "expired" | "cancelled".
     pub status: String,
-    /// End of the 7-day window (RFC 3339 UTC), when the order was delivered.
+    /// End of the 15-day general-issues window (RFC 3339 UTC), when
+    /// the order was delivered.
     pub coverage_ends_at: Option<String>,
+    /// End of the 90-day non-receipt window (RFC 3339 UTC).
+    pub non_receipt_coverage_ends_at: Option<String>,
+    /// General-issues window in days (15).
+    #[serde(default = "default_protection_general")]
+    pub protection_days_general: i64,
+    /// Non-receipt window in days (90).
+    #[serde(default = "default_protection_non_receipt")]
+    pub protection_days_non_receipt: i64,
     /// Actions the buyer may take now: subset of refund | return | dispute.
     pub eligible_actions: Vec<String>,
     /// Plain-language note for the buyer.

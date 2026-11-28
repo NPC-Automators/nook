@@ -21,9 +21,10 @@ use uuid::Uuid;
 use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
 use crate::models::product::{
-    Department, ProductCoupon, ProductDetail, ProductImage, ProductRow, ProductSummary,
-    ProductVariant, Review, ReviewHistogram, ReviewSummary, StoreDetail, StoreRef, StoreSummary,
-    Subcategory, Suggestion, PRODUCT_COLUMNS,
+    Department, DsrDimension, ProductCoupon, ProductDetail, ProductImage, ProductRow,
+    ProductSummary, ProductVariant, Review, ReviewHistogram, ReviewSummary, StoreDetail, StoreDsr,
+    StoreFeedbackItem, StoreFeedbackSummary, StoreRef, StoreSummary, Subcategory, Suggestion,
+    PRODUCT_COLUMNS,
 };
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::state::AppState;
@@ -45,6 +46,11 @@ pub fn router() -> Router<AppState> {
         .route("/stores", get(list_stores))
         .route("/stores/:id", get(get_store))
         .route("/stores/:id/products", get(list_store_products))
+        .route("/stores/:id/feedback", get(list_store_feedback))
+        .route(
+            "/stores/:id/feedback-summary",
+            get(get_store_feedback_summary),
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -620,7 +626,7 @@ async fn store_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<sqlx::sql
     // B2-11): pending/suspended stores are not listed and their detail
     // / products are not publicly reachable. The pending-store approval
     // decision itself belongs to FX-B4 (seller.rs).
-    sqlx::query("SELECT id, name, slug, description, rating, followers FROM stores WHERE status = 'active' AND (id = ? OR slug = ?)")
+    sqlx::query("SELECT id, name, slug, description, rating, followers, tier, since, country FROM stores WHERE status = 'active' AND (id = ? OR slug = ?)")
         .bind(id)
         .bind(id)
         .fetch_optional(pool)
@@ -637,7 +643,8 @@ async fn list_stores(
         .await?;
     let (page, per_page) = pagination.normalized();
     let items: Vec<StoreSummary> = sqlx::query_as(
-        "SELECT s.id, s.name, s.slug, s.rating, s.followers, COUNT(p.id) AS product_count \
+        "SELECT s.id, s.name, s.slug, s.rating, s.followers, COUNT(p.id) AS product_count, \
+         s.tier, s.since, s.country \
          FROM stores s LEFT JOIN products p ON p.store_id = s.id \
          AND p.deleted = 0 AND p.status = 'active' \
          WHERE s.status = 'active' \
@@ -666,6 +673,12 @@ async fn get_store(
         ..ListFilters::default()
     };
     let products = list_products_page(&state.pool, &filters, &pagination).await?;
+    let feedback = store_feedback_summary(&state.pool, &store_id).await?;
+    let follow_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM store_follows WHERE store_id = ?")
+            .bind(&store_id)
+            .fetch_one(&state.pool)
+            .await?;
     Ok(Json(ApiResponse::new(StoreDetail {
         id: store_id,
         name: row.try_get("name")?,
@@ -673,8 +686,117 @@ async fn get_store(
         description: row.try_get("description")?,
         rating: row.try_get("rating")?,
         followers: row.try_get("followers")?,
+        follow_count,
+        tier: row.try_get("tier")?,
+        since: row.try_get("since")?,
+        country: row.try_get("country")?,
+        feedback,
         products,
     })))
+}
+
+/// Store-level feedback aggregation (slice B4, PK-G2): computed live
+/// from the real `reviews` rows of the store's public products
+/// (active, non-deleted). Positive = 4–5★, neutral = 3★, negative =
+/// 1–2★. DSR dimensions are all "not rated": the `reviews` table has
+/// no per-dimension scores, and no number is invented for them.
+async fn store_feedback_summary(
+    pool: &sqlx::SqlitePool,
+    store_id: &str,
+) -> Result<StoreFeedbackSummary> {
+    let rows = sqlx::query(
+        "SELECT r.rating, COUNT(*) AS n FROM reviews r \
+         JOIN products p ON p.id = r.product_id \
+         WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active' \
+         GROUP BY r.rating",
+    )
+    .bind(store_id)
+    .fetch_all(pool)
+    .await?;
+    let mut total = 0i64;
+    let mut weighted = 0i64;
+    let mut positive = 0i64;
+    let mut neutral = 0i64;
+    let mut negative = 0i64;
+    for row in rows {
+        let rating: i64 = row.try_get("rating")?;
+        let n: i64 = row.try_get("n")?;
+        total += n;
+        weighted += rating * n;
+        match rating {
+            4 | 5 => positive += n,
+            3 => neutral += n,
+            _ => negative += n,
+        }
+    }
+    Ok(StoreFeedbackSummary {
+        avg_rating: if total > 0 {
+            Some((weighted as f64 / total as f64 * 100.0).round() / 100.0)
+        } else {
+            None
+        },
+        total_feedback: total,
+        positive,
+        neutral,
+        negative,
+        positive_pct: if total > 0 {
+            Some((positive as f64 * 1000.0 / total as f64).round() / 10.0)
+        } else {
+            None
+        },
+        dsr: StoreDsr {
+            items_as_described: DsrDimension::not_rated(),
+            communication: DsrDimension::not_rated(),
+            shipping_speed: DsrDimension::not_rated(),
+        },
+    })
+}
+
+async fn get_store_feedback_summary(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<StoreFeedbackSummary>>> {
+    let row = store_row_or_404(&state.pool, &id).await?;
+    let store_id: String = row.try_get("id")?;
+    Ok(Json(ApiResponse::new(
+        store_feedback_summary(&state.pool, &store_id).await?,
+    )))
+}
+
+async fn list_store_feedback(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<Paginated<StoreFeedbackItem>>> {
+    let row = store_row_or_404(&state.pool, &id).await?;
+    let store_id: String = row.try_get("id")?;
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM reviews r JOIN products p ON p.id = r.product_id \
+         WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active'",
+    )
+    .bind(&store_id)
+    .fetch_one(&state.pool)
+    .await?;
+    let (page, per_page) = pagination.normalized();
+    let items: Vec<StoreFeedbackItem> = sqlx::query_as(
+        "SELECT r.id, r.product_id, p.name AS product_name, \
+         COALESCE(r.reviewer_name, u.name, 'Anonymous') AS reviewer_name, \
+         r.rating, r.title, r.body, r.helpful, r.created_at \
+         FROM reviews r JOIN products p ON p.id = r.product_id \
+         LEFT JOIN users u ON u.id = r.user_id \
+         WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active' \
+         ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+    )
+    .bind(&store_id)
+    .bind(per_page as i64)
+    .bind(((page - 1) * per_page) as i64)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(Paginated::new(
+        items,
+        total.max(0) as u64,
+        &pagination,
+    )))
 }
 
 async fn list_store_products(
@@ -1363,6 +1485,87 @@ mod tests {
         let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].id, "f9204");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn store_feedback_aggregation_and_new_fields() {
+        // Slice B4 (PK-G2): store detail carries live feedback computed
+        // from real per-product reviews, plus tier/since/country which
+        // are NULL for existing stores (never invented).
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        // Seeded sample review on f9204 (5★) + one real 3★ review.
+        sqlx::query(
+            "INSERT INTO reviews (id, product_id, user_id, reviewer_name, rating, title, body, created_at) \
+             VALUES ('r-real', 'f9204', 'u-buyer', NULL, 3, 'OK', 'Average', '2026-11-28')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let detail = get_store(
+            State(st.clone()),
+            Path("urban".into()),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(detail.tier, None);
+        assert_eq!(detail.since, None);
+        assert_eq!(detail.country, None);
+        assert_eq!(detail.follow_count, 0);
+        let fb = detail.feedback;
+        // Reviews on f9204 only (x1055's 2 seeded 5★ reviews are also
+        // urban products, so total = 4: 5,5,5,3).
+        assert_eq!(fb.total_feedback, 4);
+        assert_eq!(fb.positive, 3);
+        assert_eq!(fb.neutral, 1);
+        assert_eq!(fb.negative, 0);
+        assert!((fb.positive_pct.unwrap() - 75.0).abs() < 1e-9);
+        assert!((fb.avg_rating.unwrap() - 4.5).abs() < 1e-9);
+        // DSR dimensions have no source data: honestly "not rated".
+        assert_eq!(fb.dsr.items_as_described.score, None);
+        assert_eq!(fb.dsr.items_as_described.status, "not rated");
+        assert_eq!(fb.dsr.communication.status, "not rated");
+        assert_eq!(fb.dsr.shipping_speed.status, "not rated");
+        // Feedback-history list: newest first, all 4 rows.
+        let page = list_store_feedback(
+            State(st.clone()),
+            Path("urban".into()),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(page.total, 4);
+        assert_eq!(page.items[0].rating, 3);
+        assert_eq!(page.items[0].product_id, "f9204");
+        // Standalone summary endpoint agrees.
+        let summary = get_store_feedback_summary(State(st.clone()), Path("urban".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(summary.total_feedback, 4);
+        // A store with no reviews: zeros + nulls, not invented numbers.
+        sqlx::query(
+            "INSERT INTO stores (id, name, slug, status, rating, followers) \
+             VALUES ('empty-co', 'Empty Co.', 'empty-co', 'active', NULL, 0)",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let summary = get_store_feedback_summary(State(st.clone()), Path("empty-co".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(summary.total_feedback, 0);
+        assert_eq!(summary.avg_rating, None);
+        assert_eq!(summary.positive_pct, None);
         std::fs::remove_dir_all(&dir).ok();
     }
 

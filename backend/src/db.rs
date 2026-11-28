@@ -63,13 +63,67 @@ mod tests {
             "seller_withdrawals",
             "review_helpful",
             "dispute_messages",
+            // Slice B4 (migration 010) tables.
+            "store_follows",
+            "coupon_wallet",
+            "ipr_reports",
+            "affiliates",
             "disputes",
             "wishlists",
             "notifications",
+            // Slice B1 (migration 009): password-reset tokens + notification prefs.
+            "password_reset_tokens",
+            "notification_preferences",
+            // 007 (B3 coupons/coins): exchange + user-bound coupons.
+            "coin_exchanges",
+            "user_coupons",
         ] {
             assert!(
                 tables.iter().any(|t| t == expected),
                 "missing table {expected}"
+            );
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Slice B2 (migration 008): the new order/dispute columns exist.
+    #[tokio::test]
+    async fn migration_008_b2_columns_exist() {
+        let dir = std::env::temp_dir().join(format!("nook-test-b2-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
+        let pool = connect_and_migrate(&url)
+            .await
+            .expect("migrations must run");
+        let order_cols: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('orders')")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        for col in [
+            "tracking_number",
+            "carrier",
+            "ship_by",
+            "deleted",
+            "deleted_at",
+        ] {
+            assert!(order_cols.iter().any(|c| c == col), "orders missing {col}");
+        }
+        let dispute_cols: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('disputes')")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        for col in [
+            "response_due_at",
+            "counter_offer_amount",
+            "counter_offer_by",
+            "counter_offer_status",
+            "escalated_at",
+        ] {
+            assert!(
+                dispute_cols.iter().any(|c| c == col),
+                "disputes missing {col}"
             );
         }
         std::fs::remove_dir_all(&dir).ok();

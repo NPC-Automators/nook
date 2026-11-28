@@ -308,6 +308,13 @@ pub struct StoreSummary {
     pub rating: Option<f64>,
     pub followers: i64,
     pub product_count: i64,
+    /// Gold-style tier badge; NULL = no tier (never invented for
+    /// existing stores — slice B4, migration 010).
+    pub tier: Option<String>,
+    /// Year the store joined; NULL when unknown.
+    pub since: Option<i64>,
+    /// Store country; NULL when unknown.
+    pub country: Option<String>,
 }
 
 /// Store detail: store fields + its products (paginated, same shape as
@@ -320,7 +327,94 @@ pub struct StoreDetail {
     pub description: Option<String>,
     pub rating: Option<f64>,
     pub followers: i64,
+    /// Real follow count from `store_follows` (slice B4). `followers`
+    /// above is the legacy catalogue display figure; the two can differ
+    /// until the catalogue figure is retired.
+    pub follow_count: i64,
+    pub tier: Option<String>,
+    pub since: Option<i64>,
+    pub country: Option<String>,
+    /// Store-level review aggregation over real per-product reviews
+    /// (slice B4, PK-G2). See [`StoreFeedbackSummary`].
+    pub feedback: StoreFeedbackSummary,
     pub products: crate::models::Paginated<ProductSummary>,
+}
+
+/// One DSR (Detailed Seller Rating) dimension. The `reviews` table
+/// carries no per-dimension scores, so every dimension is honestly
+/// `score: null, status: "not rated"` — never an invented number.
+#[derive(Debug, Clone, Serialize)]
+pub struct DsrDimension {
+    pub score: Option<f64>,
+    pub status: &'static str,
+}
+
+impl DsrDimension {
+    pub fn not_rated() -> Self {
+        Self {
+            score: None,
+            status: "not rated",
+        }
+    }
+}
+
+/// DSR dimensions for a store. All three are "not rated" until review
+/// rows carry per-dimension scores (no such columns exist yet).
+#[derive(Debug, Clone, Serialize)]
+pub struct StoreDsr {
+    pub items_as_described: DsrDimension,
+    pub communication: DsrDimension,
+    pub shipping_speed: DsrDimension,
+}
+
+/// Store-level feedback aggregation, computed live from the real
+/// `reviews` rows of the store's public (active, non-deleted) products.
+/// Positive = rating 4–5, neutral = 3, negative = 1–2.
+#[derive(Debug, Clone, Serialize)]
+pub struct StoreFeedbackSummary {
+    /// Mean rating over the store's real reviews; null when there are none.
+    pub avg_rating: Option<f64>,
+    /// Total number of real reviews behind this summary.
+    pub total_feedback: i64,
+    pub positive: i64,
+    pub neutral: i64,
+    pub negative: i64,
+    /// 100 * positive / total, one decimal; null when there are no reviews.
+    pub positive_pct: Option<f64>,
+    pub dsr: StoreDsr,
+}
+
+impl Default for StoreFeedbackSummary {
+    fn default() -> Self {
+        Self {
+            avg_rating: None,
+            total_feedback: 0,
+            positive: 0,
+            neutral: 0,
+            negative: 0,
+            positive_pct: None,
+            dsr: StoreDsr {
+                items_as_described: DsrDimension::not_rated(),
+                communication: DsrDimension::not_rated(),
+                shipping_speed: DsrDimension::not_rated(),
+            },
+        }
+    }
+}
+
+/// One row of a store's feedback history: a real review on one of the
+/// store's products, with the product it belongs to.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct StoreFeedbackItem {
+    pub id: String,
+    pub product_id: String,
+    pub product_name: String,
+    pub reviewer_name: String,
+    pub rating: i64,
+    pub title: Option<String>,
+    pub body: String,
+    pub helpful: i64,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

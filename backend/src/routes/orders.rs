@@ -36,14 +36,15 @@ use crate::models::order::{
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::pricing::{
     apply_coupons, clamp_qty, coins_discount, coupon_discount_for, grand_total, shipping_fee_for,
-    subtotal, Coupon, PricedLine,
+    subtotal, validate_stacking, Coupon, PricedLine,
 };
 use crate::state::AppState;
 
 use super::cart::{
-    coins_balance, fetch_coupons, load_cart_lines, load_cart_lines_with_unavailable,
+    coins_balance, coupon_owners, fetch_coupons, load_cart_lines, load_cart_lines_with_unavailable,
     normalize_code, CartLineRow,
 };
+use super::coins::grant_delivery_coins;
 use super::notifications::notify;
 
 /// True when a sqlx error is a UNIQUE-constraint violation (backstop
@@ -62,10 +63,12 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/checkout/preview", post(checkout_preview))
         .route("/api/v1/checkout", post(checkout))
         .route("/api/v1/orders", get(list_orders))
-        .route("/api/v1/orders/:id", get(get_order))
+        .route("/api/v1/orders/:id", get(get_order).delete(delete_order))
         .route("/api/v1/orders/:id/cancel", post(cancel_order))
+        .route("/api/v1/orders/:id/confirm-receipt", post(confirm_receipt))
         .route("/api/v1/orders/:id/invoice", get(invoice))
         .route("/api/v1/orders/:id/protection", get(protection))
+        .route("/api/v1/orders/maintenance/sweep", post(maintenance_sweep))
 }
 
 const ALLOWED_STATUSES: [&str; 6] = [
@@ -77,8 +80,15 @@ const ALLOWED_STATUSES: [&str; 6] = [
     "cancelled",
 ];
 const MAX_STACKED_COUPONS: usize = 3;
-/// Buyer-protection window after delivery.
-const PROTECTION_DAYS: i64 = 7;
+/// Buyer-protection windows after delivery (slice B2, X-09 — AliExpress
+/// parity): 15 days for general issues, 90 days for non-receipt
+/// (Bangladesh = "Other countries"). Must match `routes::disputes`.
+pub const PROTECTION_DAYS_GENERAL: i64 = 15;
+pub const PROTECTION_DAYS_NON_RECEIPT: i64 = 90;
+/// Ship-by deadline: the seller has this many days from placement to
+/// ship (slice B2, PK-E C-27). Set at checkout; see
+/// [`sweep_overdue_orders`].
+pub const SHIP_BY_DAYS: i64 = 3;
 
 // ---------------------------------------------------------------------------
 // Checkout inputs / outputs
@@ -265,9 +275,33 @@ async fn build_breakdown(
     // B3-10: track whether checkout would accept every requested code.
     let mut placeable = true;
     let mut placeable_reason: Option<String> = None;
+    // Coupons bound to another user (coins-exchange issues, migration
+    // 007 `user_coupons`) are unknown to this user.
+    let owners = coupon_owners(
+        pool,
+        &fetched.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
+    )
+    .await?;
     for code in codes {
         match fetched.iter().find(|c| c.coupon.code == *code) {
             Some(db) => {
+                if owners.get(&db.id).is_some_and(|o| o != user_id) {
+                    if strict_coupons {
+                        return Err(ApiError::BadRequest(format!(
+                            "coupon {code} is unknown, inactive or expired"
+                        )));
+                    }
+                    placeable = false;
+                    placeable_reason =
+                        Some(format!("coupon {code} is unknown, inactive or expired"));
+                    discounts.push(crate::pricing::CouponDiscount {
+                        code: code.clone(),
+                        amount: 0,
+                        applies: false,
+                        reason: Some("unknown, inactive or expired code".to_string()),
+                    });
+                    continue;
+                }
                 if redeemed_ids.contains(&db.id) {
                     placeable = false;
                     placeable_reason = Some(format!("coupon {code} was already redeemed"));
@@ -289,6 +323,19 @@ async fn build_breakdown(
                     reason: Some("unknown, inactive or expired code".to_string()),
                 });
             }
+        }
+    }
+    // 1+1+1 stacking (PK-E C-17, migration 007): at most one platform
+    // + one store + one Select coupon. Preview marks the order
+    // unplaceable; checkout (strict) 400s — enforced in both paths
+    // below via `strict_coupons`.
+    if let Err(msg) = validate_stacking(&coupons) {
+        if strict_coupons {
+            return Err(ApiError::BadRequest(msg));
+        }
+        if placeable {
+            placeable = false;
+            placeable_reason = Some(msg);
         }
     }
     let breakdown = apply_coupons(&coupons, &priced, cart_subtotal);
@@ -776,11 +823,18 @@ async fn checkout(
         // coins than checkout spent. Per-order coins_used now sums
         // exactly to the breakdown's coins_spent.
         let coins_used_here = store_coins[idx] * 10;
+        // Slice B2 (PK-E C-27): the seller has SHIP_BY_DAYS days from
+        // placement to ship; past that, an unshipped order is
+        // auto-cancelled by the sweep (never a shipped one).
+        let ship_by = (Utc::now() + Duration::days(SHIP_BY_DAYS))
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
         sqlx::query(
             "INSERT INTO orders (id, user_id, store_id, order_number, status,
                  subtotal, discount_total, shipping_fee, coins_used, coins_discount,
-                 total, recipient, phone, address, city, shipping_method, payment_method)
-             VALUES (?, ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 total, recipient, phone, address, city, shipping_method, payment_method,
+                 ship_by)
+             VALUES (?, ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&order_id)
         .bind(&auth.user_id)
@@ -798,6 +852,7 @@ async fn checkout(
         .bind(&city)
         .bind(&shipping_method)
         .bind(&payment_method)
+        .bind(&ship_by)
         .execute(&mut *tx)
         .await?;
         let mut items: Vec<OrderItem> = Vec::new();
@@ -866,6 +921,20 @@ async fn checkout(
                 city: Some(city.clone()),
                 shipping_method: shipping_method.clone(),
                 payment_method: Some(payment_method.clone()),
+                // Per-order shipping (slice B2, PK-E C-11): the method
+                // and fee actually charged for THIS order are stored on
+                // the order row at checkout (fee lands on the first
+                // store's order; the other orders carry 0). The
+                // Economy=Standard fee rule (60 Dhaka / 120 elsewhere,
+                // free at >= 1500) is the pricing default in
+                // `pricing::shipping_fee_for`; an order's stored fee is
+                // authoritative once written, and the seller may adjust
+                // it pre-shipment via PATCH /seller/orders/:id/shipping.
+                carrier: None,
+                tracking_number: None,
+                ship_by: Some(ship_by),
+                deleted: false,
+                deleted_at: None,
                 placed_at: placed_at.clone(),
                 updated_at: placed_at.clone(),
             },
@@ -992,10 +1061,22 @@ async fn build_breakdown_in_tx(
     let priced: Vec<PricedLine> = lines.iter().map(|l| l.priced_line()).collect();
     let cart_subtotal = subtotal(&priced);
     let fetched = fetch_coupons(&mut **tx, codes).await?;
+    let owners = coupon_owners(
+        &mut **tx,
+        &fetched.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
+    )
+    .await?;
     let mut coupons: Vec<Coupon> = Vec::with_capacity(codes.len());
     for code in codes {
         match fetched.iter().find(|c| c.coupon.code == *code) {
             Some(db) => {
+                // Migration 007: a coupon bound to another user
+                // (coins-exchange issue) is unknown to this user.
+                if owners.get(&db.id).is_some_and(|o| o != user_id) {
+                    return Err(ApiError::BadRequest(format!(
+                        "coupon {code} is unknown, inactive or expired"
+                    )));
+                }
                 // B3-01 / B5-01: single-use, enforced inside the tx. The
                 // 005 unique index is the backstop for the race (see the
                 // redemption insert, which maps its conflict to 400).
@@ -1019,6 +1100,13 @@ async fn build_breakdown_in_tx(
                 )));
             }
         }
+    }
+    // 1+1+1 stacking (PK-E C-17, migration 007): at most one platform
+    // + one store + one Select coupon per order — enforced here, not
+    // in the frontend. A violation is a 400 naming the bucket and
+    // both codes.
+    if let Err(msg) = validate_stacking(&coupons) {
+        return Err(ApiError::BadRequest(msg));
     }
     let breakdown = apply_coupons(&coupons, &priced, cart_subtotal);
     for (coupon, d) in coupons.iter().zip(breakdown.discounts.iter()) {
@@ -1100,8 +1188,31 @@ async fn resolve_payment_method(
 #[derive(Debug, Deserialize)]
 struct OrderListQuery {
     status: Option<String>,
+    /// Free-text search (PK-E C-32): matches order number, order id,
+    /// product name on the order, or store name. Case-insensitive,
+    /// scoped to the authenticated buyer.
+    search: Option<String>,
+    /// Date range on the placed date, `YYYY-MM-DD` (PK-E C-32).
+    from: Option<String>,
+    to: Option<String>,
+    /// `?deleted=true` lists only soft-deleted orders (slice B2);
+    /// default (absent/false) hides them.
+    deleted: Option<bool>,
     #[serde(flatten)]
     pagination: Pagination,
+}
+
+/// Escape a user search term for a LIKE pattern (`%`, `_` and `\` are
+/// literal, not wildcards).
+fn escape_like(term: &str) -> String {
+    let mut out = String::with_capacity(term.len());
+    for c in term.chars() {
+        if c == '%' || c == '_' || c == '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 fn order_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<Order> {
@@ -1123,6 +1234,11 @@ fn order_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<Order> {
         city: r.try_get("city")?,
         shipping_method: r.try_get("shipping_method")?,
         payment_method: r.try_get("payment_method")?,
+        carrier: r.try_get("carrier").unwrap_or(None),
+        tracking_number: r.try_get("tracking_number").unwrap_or(None),
+        ship_by: r.try_get("ship_by").unwrap_or(None),
+        deleted: r.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
+        deleted_at: r.try_get("deleted_at").unwrap_or(None),
         placed_at: r.try_get("placed_at")?,
         updated_at: r.try_get("updated_at")?,
     })
@@ -1138,42 +1254,112 @@ async fn list_orders(
             return Err(ApiError::BadRequest(format!("unknown status '{status}'")));
         }
     }
+    let search = q.search.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if let Some(s) = search {
+        if s.len() > 100 {
+            return Err(ApiError::BadRequest(
+                "search is too long (max 100 chars)".into(),
+            ));
+        }
+    }
+    // PK-E C-32: ?from= / ?to= are YYYY-MM-DD dates on the placed date.
+    let parse_date = |v: &Option<String>, name: &str| -> Result<Option<String>> {
+        match v {
+            None => Ok(None),
+            Some(raw) => {
+                let d =
+                    chrono::NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d").map_err(|_| {
+                        ApiError::BadRequest(format!("{name} must be a date (YYYY-MM-DD)"))
+                    })?;
+                Ok(Some(d.format("%Y-%m-%d").to_string()))
+            }
+        }
+    };
+    let from = parse_date(&q.from, "from")?;
+    let to = parse_date(&q.to, "to")?;
+    if let (Some(f), Some(t)) = (&from, &to) {
+        if f > t {
+            return Err(ApiError::BadRequest("from must not be after to".into()));
+        }
+    }
+    // Check-on-read auto-cancel (PK-E C-27): an overdue unshipped order
+    // is cancelled before the list is built, so the list never shows a
+    // stale placed order past its ship-by date.
+    let _ = sweep_overdue_orders(&state.pool).await;
+    let show_deleted = q.deleted.unwrap_or(false);
     let per_page = q.pagination.normalized().1;
     let offset = q.pagination.offset();
-    let total: i64 = if let Some(status) = &q.status {
-        sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE user_id = ? AND status = ?")
-            .bind(&auth.user_id)
-            .bind(status)
-            .fetch_one(&state.pool)
-            .await?
+    // Dynamic WHERE, binds in fixed order: search (×4) → from → to →
+    // status → limit → offset. The search matches order number / order
+    // id / product name on the order / store name.
+    let search_sql = search.map(|_| {
+        " AND (o.order_number LIKE ? ESCAPE '\\' OR o.id LIKE ? ESCAPE '\\' \
+         OR EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.name LIKE ? ESCAPE '\\') \
+         OR EXISTS (SELECT 1 FROM stores s WHERE s.id = o.store_id AND s.name LIKE ? ESCAPE '\\'))"
+    });
+    let from_sql = from.as_deref().map(|_| " AND date(o.placed_at) >= ?");
+    let to_sql = to.as_deref().map(|_| " AND date(o.placed_at) <= ?");
+    let status_sql = q.status.as_deref().map(|_| " AND o.status = ?");
+    let deleted_sql = if show_deleted {
+        " AND o.deleted = 1"
     } else {
-        sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE user_id = ?")
-            .bind(&auth.user_id)
-            .fetch_one(&state.pool)
-            .await?
+        " AND o.deleted = 0"
     };
-    let rows = if let Some(status) = &q.status {
-        sqlx::query(
-            "SELECT * FROM orders WHERE user_id = ? AND status = ?
-             ORDER BY placed_at DESC, order_number DESC LIMIT ? OFFSET ?",
-        )
-        .bind(&auth.user_id)
-        .bind(status)
+    let where_sql = format!(
+        "WHERE o.user_id = ?{}{}{}{}{}",
+        search_sql.unwrap_or(""),
+        from_sql.unwrap_or(""),
+        to_sql.unwrap_or(""),
+        status_sql.unwrap_or(""),
+        deleted_sql
+    );
+    let count_sql = format!("SELECT COUNT(*) FROM orders o {where_sql}");
+    let mut count_q = sqlx::query_scalar::<_, i64>(&count_sql).bind(&auth.user_id);
+    if let Some(s) = search {
+        let pat = format!("%{}%", escape_like(s));
+        count_q = count_q
+            .bind(pat.clone())
+            .bind(pat.clone())
+            .bind(pat.clone())
+            .bind(pat);
+    }
+    if let Some(f) = &from {
+        count_q = count_q.bind(f);
+    }
+    if let Some(t) = &to {
+        count_q = count_q.bind(t);
+    }
+    if let Some(status) = &q.status {
+        count_q = count_q.bind(status);
+    }
+    let total: i64 = count_q.fetch_one(&state.pool).await?;
+    let list_sql = format!(
+        "SELECT o.* FROM orders o {where_sql} \
+         ORDER BY o.placed_at DESC, o.order_number DESC LIMIT ? OFFSET ?"
+    );
+    let mut list_q = sqlx::query(&list_sql).bind(&auth.user_id);
+    if let Some(s) = search {
+        let pat = format!("%{}%", escape_like(s));
+        list_q = list_q
+            .bind(pat.clone())
+            .bind(pat.clone())
+            .bind(pat.clone())
+            .bind(pat);
+    }
+    if let Some(f) = &from {
+        list_q = list_q.bind(f);
+    }
+    if let Some(t) = &to {
+        list_q = list_q.bind(t);
+    }
+    if let Some(status) = &q.status {
+        list_q = list_q.bind(status);
+    }
+    let rows = list_q
         .bind(per_page as i64)
         .bind(offset as i64)
         .fetch_all(&state.pool)
-        .await?
-    } else {
-        sqlx::query(
-            "SELECT * FROM orders WHERE user_id = ?
-             ORDER BY placed_at DESC, order_number DESC LIMIT ? OFFSET ?",
-        )
-        .bind(&auth.user_id)
-        .bind(per_page as i64)
-        .bind(offset as i64)
-        .fetch_all(&state.pool)
-        .await?
-    };
+        .await?;
     let mut items = Vec::with_capacity(rows.len());
     for r in &rows {
         items.push(order_from_row(r)?);
@@ -1185,8 +1371,25 @@ async fn list_orders(
     )))
 }
 
-/// Load an order the caller owns (foreign users' orders are 404, not 403).
+/// Load an order the caller owns (foreign users' orders are 404, not
+/// 403). Soft-deleted orders are 404 here too — they are only visible
+/// under `GET /orders?deleted=true`.
 async fn load_own_order(pool: &SqlitePool, user_id: &str, order_id: &str) -> Result<Order> {
+    let row = sqlx::query("SELECT * FROM orders WHERE id = ? AND user_id = ? AND deleted = 0")
+        .bind(order_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+    match row {
+        Some(r) => order_from_row(&r),
+        None => Err(ApiError::NotFound("order not found".into())),
+    }
+}
+
+/// Load an own order INCLUDING soft-deleted ones (for the delete
+/// handler, which must tell "already deleted" (409) apart from
+/// "no such order" (404)).
+async fn load_own_order_any(pool: &SqlitePool, user_id: &str, order_id: &str) -> Result<Order> {
     let row = sqlx::query("SELECT * FROM orders WHERE id = ? AND user_id = ?")
         .bind(order_id)
         .bind(user_id)
@@ -1196,6 +1399,86 @@ async fn load_own_order(pool: &SqlitePool, user_id: &str, order_id: &str) -> Res
         Some(r) => order_from_row(&r),
         None => Err(ApiError::NotFound("order not found".into())),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Ship-by auto-cancel (PK-E C-27) + maintenance sweep
+// ---------------------------------------------------------------------------
+
+/// Cancel every order that is still `placed`/`confirmed` past its
+/// `ship_by` deadline. Each cancellation is its own transaction and
+/// reuses the buyer-cancel restore path ([`restore_cancelled_order`]:
+/// stock restored, spent coins refunded, history row written), so an
+/// auto-cancel can never double-restore — the atomic status guard
+/// (`WHERE status IN ('placed','confirmed')`) means a concurrent
+/// buyer/seller cancel wins exactly once. Orders already shipped (or
+/// further along) are NEVER touched, and rows with no `ship_by`
+/// (legacy) have no deadline. Returns the number auto-cancelled.
+///
+/// Mechanism (documented, honest): there is no background worker in
+/// this service, so the sweep runs (a) check-on-read — at the start of
+/// the buyer `GET /orders` / `GET /orders/:id` and the seller order
+/// reads — and (b) on demand via `POST /api/v1/orders/maintenance/sweep`
+/// (any authenticated user may trigger it; it is idempotent).
+pub(crate) async fn sweep_overdue_orders(pool: &SqlitePool) -> Result<u64> {
+    let overdue: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT id, user_id, coins_used FROM orders \
+         WHERE deleted = 0 AND status IN ('placed', 'confirmed') \
+         AND ship_by IS NOT NULL AND ship_by <= datetime('now')",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut cancelled = 0u64;
+    for (order_id, user_id, coins_used) in overdue {
+        let mut tx = pool.begin().await?;
+        let flipped = sqlx::query(
+            "UPDATE orders SET status = 'cancelled', updated_at = datetime('now') \
+             WHERE id = ? AND status IN ('placed', 'confirmed')",
+        )
+        .bind(&order_id)
+        .execute(&mut *tx)
+        .await?;
+        if flipped.rows_affected() == 0 {
+            tx.rollback().await?;
+            continue; // A concurrent cancel won; nothing to restore.
+        }
+        restore_cancelled_order(&mut tx, &order_id, &user_id, coins_used).await?;
+        sqlx::query(
+            "INSERT INTO order_status_history (id, order_id, status, note) \
+             VALUES (?, ?, 'cancelled', 'Auto-cancelled: not shipped by the ship-by date')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&order_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        cancelled += 1;
+    }
+    Ok(cancelled)
+}
+
+#[derive(Debug, Serialize)]
+struct SweepResult {
+    auto_cancelled_orders: u64,
+    escalated_disputes: u64,
+}
+
+/// POST /api/v1/orders/maintenance/sweep — run the ship-by
+/// auto-cancel sweep (and the dispute auto-escalation sweep) on demand.
+/// Any authenticated user may trigger it; both sweeps are idempotent
+/// and only ever touch orders/disputes that meet the documented rules.
+/// There is no background worker; check-on-read covers the same sweeps
+/// on the order/dispute reads.
+async fn maintenance_sweep(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+) -> Result<Json<ApiResponse<SweepResult>>> {
+    let auto_cancelled = sweep_overdue_orders(&state.pool).await?;
+    let escalated = crate::routes::disputes::escalate_overdue_disputes(&state.pool).await?;
+    Ok(Json(ApiResponse::new(SweepResult {
+        auto_cancelled_orders: auto_cancelled,
+        escalated_disputes: escalated,
+    })))
 }
 
 async fn load_order_detail(pool: &SqlitePool, order: Order) -> Result<OrderDetail> {
@@ -1254,9 +1537,87 @@ async fn get_order(
     auth: AuthUser,
     Path(order_id): Path<String>,
 ) -> Result<Json<ApiResponse<OrderDetail>>> {
+    // Check-on-read auto-cancel (PK-E C-27) before loading, so a stale
+    // placed order past ship-by is cancelled instead of shown.
+    let _ = sweep_overdue_orders(&state.pool).await;
     let order = load_own_order(&state.pool, &auth.user_id, &order_id).await?;
     let detail = load_order_detail(&state.pool, order).await?;
     Ok(Json(ApiResponse::new(detail)))
+}
+
+/// POST /api/v1/orders/:id/confirm-receipt — the buyer confirms they
+/// received the order. Only the buyer, only their own order, only from
+/// `shipped` or `delivered` (→ `completed`). Grants the +5 delivery
+/// coins per existing policy (once per order — the grant is guarded
+/// inside `grant_delivery_coins`, so a seller-delivered order that
+/// already granted them does not pay twice). Anything else is a 409.
+async fn confirm_receipt(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(order_id): Path<String>,
+) -> Result<Json<ApiResponse<OrderDetail>>> {
+    let order = load_own_order(&state.pool, &auth.user_id, &order_id).await?;
+    if order.status != "shipped" && order.status != "delivered" {
+        return Err(ApiError::Conflict(format!(
+            "only a shipped or delivered order can be confirmed received (status is {})",
+            order.status
+        )));
+    }
+    let mut tx = state.pool.begin().await?;
+    let flipped = sqlx::query(
+        "UPDATE orders SET status = 'completed', updated_at = datetime('now') \
+         WHERE id = ? AND status IN ('shipped', 'delivered')",
+    )
+    .bind(&order_id)
+    .execute(&mut *tx)
+    .await?;
+    if flipped.rows_affected() == 0 {
+        return Err(ApiError::Conflict(
+            "order status changed before confirmation; please reload and retry".into(),
+        ));
+    }
+    grant_delivery_coins(&mut tx, &auth.user_id, &order_id).await?;
+    sqlx::query(
+        "INSERT INTO order_status_history (id, order_id, status, note) \
+         VALUES (?, ?, 'completed', 'Receipt confirmed by buyer')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&order_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let order = load_own_order(&state.pool, &auth.user_id, &order_id).await?;
+    let detail = load_order_detail(&state.pool, order).await?;
+    Ok(Json(ApiResponse::new(detail)))
+}
+
+/// DELETE /api/v1/orders/:id — buyer soft-delete (slice B2). Only the
+/// buyer's own order; a soft-deleted order is hidden from the buyer's
+/// list/detail and shown only under `GET /orders?deleted=true`.
+/// Deleting does NOT cancel the order and does NOT restore stock or
+/// refund coins — those are the cancel path's job, and this endpoint
+/// must never double-restore them. (Use POST .../cancel to cancel.)
+/// Already-deleted → 409; foreign/missing → 404.
+async fn delete_order(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(order_id): Path<String>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let order = load_own_order_any(&state.pool, &auth.user_id, &order_id).await?;
+    if order.deleted {
+        return Err(ApiError::Conflict("order is already deleted".into()));
+    }
+    sqlx::query(
+        "UPDATE orders SET deleted = 1, deleted_at = datetime('now'), \
+         updated_at = datetime('now') WHERE id = ? AND deleted = 0",
+    )
+    .bind(&order_id)
+    .execute(&state.pool)
+    .await?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "deleted": true,
+        "id": order_id,
+    }))))
 }
 
 /// Restore stock + refund coins for a cancelled order, inside the
@@ -1494,6 +1855,11 @@ async fn protection(
         .and_then(|h| parse_db_time(&h.at))
         .or_else(|| parse_db_time(&order.updated_at));
     let now = Utc::now();
+    // Slice B2 (X-09): 15-day general window, 90-day non-receipt window.
+    let general_ends = delivered_at.map(|d| d + Duration::days(PROTECTION_DAYS_GENERAL));
+    let non_receipt_ends = delivered_at.map(|d| d + Duration::days(PROTECTION_DAYS_NON_RECEIPT));
+    let fmt_date = |dt: DateTime<Utc>| dt.format("%Y-%m-%d").to_string();
+    let fmt_ts = |dt: DateTime<Utc>| dt.format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let (covered, status, coverage_ends_at, actions, note) = match order.status.as_str() {
         "cancelled" => (
             false,
@@ -1502,38 +1868,51 @@ async fn protection(
             vec![],
             "This order was cancelled, so buyer protection no longer applies.".to_string(),
         ),
-        "delivered" | "completed" => match delivered_at {
-            Some(delivered) => {
-                let ends = delivered + Duration::days(PROTECTION_DAYS);
-                if now <= ends {
+        "delivered" | "completed" => match (delivered_at, general_ends, non_receipt_ends) {
+            (Some(_), Some(general), Some(non_receipt)) => {
+                if now <= general {
                     (
                         true,
                         "covered",
-                        Some(ends.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+                        Some(fmt_ts(general)),
                         vec![
                             "refund".to_string(),
                             "return".to_string(),
                             "dispute".to_string(),
                         ],
                         format!(
-                            "Covered: full refund if the order doesn't arrive or isn't as described. Coverage ends {ends}.",
-                            ends = ends.format("%Y-%m-%d")
+                            "Covered: full refund if the order doesn't arrive or isn't as described. General protection ends {}; non-receipt claims stay open until {}.",
+                            fmt_date(general),
+                            fmt_date(non_receipt)
+                        ),
+                    )
+                } else if now <= non_receipt {
+                    (
+                        false,
+                        "expired",
+                        Some(fmt_ts(general)),
+                        vec!["dispute".to_string()],
+                        format!(
+                            "The 15-day general protection window ended {}. A non-receipt claim is still open until {} — open a dispute.",
+                            fmt_date(general),
+                            fmt_date(non_receipt)
                         ),
                     )
                 } else {
                     (
                         false,
                         "expired",
-                        Some(ends.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+                        Some(fmt_ts(general)),
                         vec!["dispute".to_string()],
                         format!(
-                            "The 7-day protection window ended {}. You can still open a dispute.",
-                            ends.format("%Y-%m-%d")
+                            "Buyer protection ended {} (non-receipt window ended {}). You can still open a dispute and support will check.",
+                            fmt_date(general),
+                            fmt_date(non_receipt)
                         ),
                     )
                 }
             }
-            None => (
+            _ => (
                 false,
                 "not_delivered",
                 None,
@@ -1546,7 +1925,7 @@ async fn protection(
             "not_delivered",
             None,
             vec!["dispute".to_string()],
-            "Protection starts once the order is delivered and lasts 7 days after delivery. If it never arrives, open a dispute.".to_string(),
+            "Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute.".to_string(),
         ),
     };
     Ok(Json(ApiResponse::new(ProtectionInfo {
@@ -1555,6 +1934,9 @@ async fn protection(
         covered,
         status: status.to_string(),
         coverage_ends_at,
+        non_receipt_coverage_ends_at: non_receipt_ends.map(fmt_ts),
+        protection_days_general: PROTECTION_DAYS_GENERAL,
+        protection_days_non_receipt: PROTECTION_DAYS_NON_RECEIPT,
         eligible_actions: actions,
         note,
     })))
@@ -2184,6 +2566,411 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn checkout_sets_ship_by_and_per_order_shipping() {
+        // Slice B2 (PK-E C-27, C-11): checkout stores the ship-by
+        // deadline (placed + 3 days) and the per-order shipping
+        // method/fee on the order row.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: None,
+                shipping_method: Some("economy".into()),
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let order = &placed.data.orders[0].order;
+        assert_eq!(order.shipping_method, "economy");
+        // Subtotal 1000 < 1500, Dhaka → Economy = Standard = 60.
+        assert_eq!(order.shipping_fee, 60);
+        let ship_by = order.ship_by.clone().expect("ship_by must be set");
+        let ship_by = NaiveDateTime::parse_from_str(&ship_by, "%Y-%m-%d %H:%M:%S").unwrap();
+        let diff = ship_by - Utc::now().naive_utc();
+        assert!(
+            diff.num_hours() >= 71 && diff.num_hours() <= 73,
+            "ship_by must be ~3 days out, got {diff:?}"
+        );
+        assert!(!order.deleted);
+    }
+
+    async fn insert_direct_order(
+        pool: &SqlitePool,
+        id: &str,
+        number: &str,
+        store: &str,
+        status: &str,
+        ship_by: Option<&str>,
+        coins_used: i64,
+    ) {
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total, coins_used, ship_by)
+             VALUES (?, '00000000-0000-4000-8000-000000000001', ?, ?, ?, 1000, 1000, ?, ?)",
+        )
+        .bind(id)
+        .bind(store)
+        .bind(number)
+        .bind(status)
+        .bind(coins_used)
+        .bind(ship_by)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    fn list_query() -> OrderListQuery {
+        OrderListQuery {
+            status: None,
+            search: None,
+            from: None,
+            to: None,
+            deleted: None,
+            pagination: Pagination::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn list_orders_search_and_date_filter() {
+        // Slice B2 (PK-E C-32).
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        insert_direct_order(&pool, "o-s1", "NK-SEARCH-1", "urban", "placed", None, 0).await;
+        insert_direct_order(&pool, "o-s2", "NK-SEARCH-2", "forma", "placed", None, 0).await;
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total)
+             VALUES ('i1', 'o-s1', 'p1', 'Widget', 1000, 1, 1000),
+                    ('i2', 'o-s2', 'p2', 'Gadget', 500, 1, 500)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE orders SET placed_at = '2026-11-20 10:00:00' WHERE id = 'o-s1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orders SET placed_at = '2026-11-28 10:00:00' WHERE id = 'o-s2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Search by product name.
+        let mut q = list_query();
+        q.search = Some("Widget".into());
+        let page = list_orders(State(state.clone()), test_user(), Query(q))
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "o-s1");
+        // Search by store name.
+        let mut q = list_query();
+        q.search = Some("Forma".into());
+        let page = list_orders(State(state.clone()), test_user(), Query(q))
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "o-s2");
+        // Search by order-number fragment.
+        let mut q = list_query();
+        q.search = Some("SEARCH-2".into());
+        let page = list_orders(State(state.clone()), test_user(), Query(q))
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        // Date range: only the 28th order.
+        let mut q = list_query();
+        q.from = Some("2026-11-25".into());
+        q.to = Some("2026-11-30".into());
+        let page = list_orders(State(state.clone()), test_user(), Query(q))
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "o-s2");
+        // Bad date and reversed range are 400s.
+        let mut q = list_query();
+        q.from = Some("not-a-date".into());
+        assert!(matches!(
+            list_orders(State(state.clone()), test_user(), Query(q))
+                .await
+                .unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        let mut q = list_query();
+        q.from = Some("2026-11-28".into());
+        q.to = Some("2026-11-20".into());
+        assert!(matches!(
+            list_orders(State(state.clone()), test_user(), Query(q))
+                .await
+                .unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn soft_delete_hides_order_and_deleted_filter_shows_it() {
+        // Slice B2: DELETE hides (no cancel, no stock/coins movement).
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        insert_direct_order(&pool, "o-d1", "NK-DEL-1", "urban", "placed", None, 0).await;
+        let before_stock = product_stock(&pool, "p1").await;
+        let deleted = delete_order(State(state.clone()), test_user(), Path("o-d1".into()))
+            .await
+            .unwrap();
+        assert!(deleted.data["deleted"].as_bool().unwrap());
+        // Hidden from detail + list; stock untouched (no cancel happened).
+        assert!(matches!(
+            get_order(State(state.clone()), test_user(), Path("o-d1".into()))
+                .await
+                .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        let page = list_orders(State(state.clone()), test_user(), Query(list_query()))
+            .await
+            .unwrap();
+        assert_eq!(page.total, 0);
+        assert_eq!(product_stock(&pool, "p1").await, before_stock);
+        // Visible under ?deleted=true; second delete is a 409.
+        let mut q = list_query();
+        q.deleted = Some(true);
+        let page = list_orders(State(state.clone()), test_user(), Query(q))
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "o-d1");
+        assert!(matches!(
+            delete_order(State(state.clone()), test_user(), Path("o-d1".into()))
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // A stranger gets 404, not the order.
+        let stranger = AuthUser {
+            user_id: "00000000-0000-4000-8000-000000000099".to_string(),
+            email: "x@y.test".to_string(),
+            role: "buyer".to_string(),
+        };
+        assert!(matches!(
+            delete_order(State(state.clone()), stranger, Path("o-d1".into()))
+                .await
+                .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn confirm_receipt_flow() {
+        // Slice B2: shipped/delivered → completed + one +5 coins grant.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let order_id = placed.data.orders[0].order.id.clone();
+        // Placed → 409.
+        assert!(matches!(
+            confirm_receipt(State(state.clone()), test_user(), Path(order_id.clone()))
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // Shipped → completed, +5 coins (seeded 1000 → 1005).
+        sqlx::query("UPDATE orders SET status = 'shipped' WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let done = confirm_receipt(State(state.clone()), test_user(), Path(order_id.clone()))
+            .await
+            .unwrap();
+        assert_eq!(done.data.order.status, "completed");
+        let balance = coins_balance(&pool, "00000000-0000-4000-8000-000000000001")
+            .await
+            .unwrap();
+        assert_eq!(balance, 1005);
+        // Second confirm → 409, no second grant.
+        assert!(matches!(
+            confirm_receipt(State(state.clone()), test_user(), Path(order_id.clone()))
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        let balance = coins_balance(&pool, "00000000-0000-4000-8000-000000000001")
+            .await
+            .unwrap();
+        assert_eq!(balance, 1005);
+    }
+
+    #[tokio::test]
+    async fn overdue_unshipped_order_auto_cancels_on_read() {
+        // Slice B2 (PK-E C-27): past ship-by + unshipped → auto-cancel
+        // with stock restore; a shipped order past ship-by is untouched.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        // p1 stock 10; order takes 2 units via a real checkout, then we
+        // push its ship_by into the past.
+        add_cart(&pool, "p1", 2).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let overdue_id = placed.data.orders[0].order.id.clone();
+        assert_eq!(product_stock(&pool, "p1").await, 8);
+        sqlx::query("UPDATE orders SET ship_by = datetime('now', '-1 day') WHERE id = ?")
+            .bind(&overdue_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        insert_direct_order(
+            &pool,
+            "o-sh1",
+            "NK-SHIP-1",
+            "urban",
+            "shipped",
+            Some("2000-01-01 00:00:00"),
+            0,
+        )
+        .await;
+        // The read triggers the sweep. Both orders still list (a
+        // cancelled order is not hidden — only a soft-deleted one is),
+        // but the overdue one is now cancelled.
+        let page = list_orders(State(state.clone()), test_user(), Query(list_query()))
+            .await
+            .unwrap();
+        assert_eq!(page.total, 2);
+        let overdue = page
+            .items
+            .iter()
+            .find(|o| o.id == overdue_id)
+            .expect("overdue order still lists");
+        assert_eq!(overdue.status, "cancelled");
+        let status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = ?")
+            .bind(&overdue_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(status, "cancelled");
+        assert_eq!(product_stock(&pool, "p1").await, 10); // restored once
+        let shipped: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = 'o-sh1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(shipped, "shipped");
+        // The sweep is idempotent: a second run cancels nothing new.
+        let swept = sweep_overdue_orders(&pool).await.unwrap();
+        assert_eq!(swept, 0);
+    }
+
+    #[tokio::test]
+    async fn protection_windows_are_15_and_90_days() {
+        // Slice B2 (X-09): 15 days general, 90 days non-receipt.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: None,
+                shipping_method: None,
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let order_id = placed.data.orders[0].order.id.clone();
+        sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO order_status_history (id, order_id, status, note, at)
+             VALUES (?, ?, 'delivered', 'Delivered', datetime('now'))",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&order_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let p = protection(State(state.clone()), test_user(), Path(order_id.clone()))
+            .await
+            .unwrap();
+        assert!(p.data.covered);
+        assert_eq!(p.data.protection_days_general, 15);
+        assert_eq!(p.data.protection_days_non_receipt, 90);
+        assert!(p.data.non_receipt_coverage_ends_at.is_some());
+        // 20 days after delivery: general window expired, non-receipt
+        // still open.
+        sqlx::query(
+            "UPDATE order_status_history SET at = datetime('now', '-20 days')
+             WHERE order_id = ? AND status = 'delivered'",
+        )
+        .bind(&order_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let p = protection(State(state.clone()), test_user(), Path(order_id.clone()))
+            .await
+            .unwrap();
+        assert!(!p.data.covered);
+        assert_eq!(p.data.status, "expired");
+        assert!(p.data.note.contains("non-receipt"));
+        // 100 days after delivery: both windows over.
+        sqlx::query(
+            "UPDATE order_status_history SET at = datetime('now', '-100 days')
+             WHERE order_id = ? AND status = 'delivered'",
+        )
+        .bind(&order_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let p = protection(State(state.clone()), test_user(), Path(order_id.clone()))
+            .await
+            .unwrap();
+        assert!(!p.data.covered);
+        assert!(p.data.note.contains("non-receipt window ended"));
+    }
+
+    #[tokio::test]
     async fn protection_window_rule() {
         let (pool, state) = test_pool().await;
         seed_shop(&pool).await;
@@ -2212,7 +2999,7 @@ mod tests {
         assert!(!p.data.covered);
         assert_eq!(p.data.status, "not_delivered");
         assert_eq!(p.data.eligible_actions, vec!["dispute"]);
-        // Mark delivered just now → covered for 7 days.
+        // Mark delivered just now → covered for 15 days.
         sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = ?")
             .bind(&order_id)
             .execute(&pool)

@@ -30,6 +30,7 @@ Environment:
 | `DATABASE_URL` | `sqlite://nook.db` | Migrations auto-run on start |
 | `JWT_SECRET` | **(required)** | ≥ 32 chars; startup fails without it unless `NOOK_DEV=1` (round-2 fix B1-01 — no default secret ships) |
 | `NOOK_DEV` | unset | `1` = dev-only escape: allows a missing/short `JWT_SECRET`. Never set outside local dev |
+| `SEED_DEMO_USERS` | unset | `1` = the `seed` binary ALSO creates the demo seller account (slice B1; off by default — no user is seeded without it). Demo login: `demo-seller@nook.demo` / `Demo-Seller-2026!` (demo only, never production) |
 | `NOOK_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS origins (B1-08) |
 | `PORT` | `3001` | |
 | `RUST_LOG` | `nook_backend=info,tower_http=info` | |
@@ -49,12 +50,37 @@ so a seller can post a product (create validates the category). The
 server never seeds on start. `--taxonomy-only` is accepted as a no-op;
 any other seed flag fails with usage.
 
+### Demo seller (slice B1, 2026-11-29 — opt-in only)
+
+```sh
+SEED_DEMO_USERS=1 cargo run --bin seed   # taxonomy + demo seller
+```
+
+With `SEED_DEMO_USERS=1` the seed binary also creates one demo seller
+account + its store (idempotent — re-runs create nothing and never reset
+the password). **Demo login: email `demo-seller@nook.demo`, password
+`Demo-Seller-2026!`** (store `Demo Store`, slug `demo-store`, role
+`seller`, status `active`). Without the env var no user is created at
+all. These are clearly demo-only credentials (`.demo` domain); never
+use them in production and never seed a real user's credentials.
+(Correction to the round-2 report: it claimed the `SEED_DEMO_USERS`
+gate was wired in `seed.rs`, but the W8 wipe had removed the demo-user
+code entirely — slice B1 re-created the gate.)
+
 ## Checks
 
 ```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test            # 102 tests, all passing (2026-11-28, final round-2 run; earlier in the day 98 passed / 4 failed while other workers' files were mid-edit)
+cargo test            # 145 tests (2026-11-29, slice B3 run): 144 passed, 1 failed —
+                      # the failure is slice B2's `overdue_unshipped_order_auto_cancels_on_read`
+                      # (list_orders counts cancelled orders, so its `total == 1` expectation
+                      # cannot pass as written; unrelated to coupons/coins — see report).
+                      # B3 added 11 tests: 4 stacking (pricing) + 5 exchange/expiry (coins)
+                      # + migration-table assertions (db). Baseline before B3 was 109.
+                      # B1 added 8 tests: 3 password-reset + 2 account-deletion (auth),
+                      # 2 address/notif-prefs (account), 1 demo-seller seed (seed).
+                      # All 8 pass; full-suite count above (145) already includes them.
 cargo build
 ```
 
@@ -77,8 +103,15 @@ backend/
 │   ├── 002_commerce.sql       # carts, addresses, payment_methods, orders, order_items,
 │   │                          #   status history, coupon redemptions, coins ledger
 │   ├── 003_social.sql         # reviews, disputes, wishlists, notifications
-│   └── 004_seller.sql         # seller_drafts, seller_withdrawals, products.deleted/status,
-│                              #   orders.refund_total, dispute resolution columns
+│   ├── 004_seller.sql         # seller_drafts, seller_withdrawals, products.deleted/status,
+│   │                          #   orders.refund_total, dispute resolution columns
+│   ├── 005_round2_fixes.sql   # token_version, single-use index, check-in day index, …
+│   ├── 006_round2_b3.sql      # order-number counter, checkout idempotency keys
+│   ├── 007_b3_coupons_coins.sql  # B3: `is_select`, `coins_ledger.expires_at`,
+│   │                          #   `coin_exchanges`, `user_coupons`
+│   └── 008–010 …             # parallel slices B2 (008), B1 (009), B4 (010:
+│                              #   store tier/since/country, store_follows,
+│                              #   coupon_wallet, ipr_reports, affiliates)
 └── src/
     ├── main.rs                # router wiring (all /api/v1 mounts) + server
     ├── lib.rs                 # module list
@@ -90,7 +123,9 @@ backend/
     ├── models/                # user, product, order, seller + shared Pagination/Paginated
     └── routes/                # one module per area, each with pub fn router()
         ├── auth.rs  products.rs  cart.rs  orders.rs  account.rs  seller.rs
-        └── coupons.rs  coins.rs  wishlist.rs  disputes.rs  notifications.rs
+        ├── coupons.rs  coins.rs  wishlist.rs  disputes.rs  notifications.rs
+        └── slice_b4.rs        # B4: follows, coupon collect, IPR,
+                               #   affiliate pilot, public stats, service records
 ```
 
 ## Conventions
@@ -144,6 +179,21 @@ read-only by `POST /api/v1/coupons/validate`:
   ৳120 (elsewhere). Express = Standard + ৳90 (never free). Economy = ৳0 when
   Standard is free, else same as Standard. Shipping is charged once per
   checkout (whole-cart subtotal) on the first store's order.
+- **Coupon stacking — server-side 1+1+1 (PK-E C-17, migration 007):**
+  at checkout at most ONE platform coupon + ONE store coupon + ONE
+  Select coupon may apply. The bucket is derived server-side from
+  scope + the `is_select` flag (`pricing::stacking_bucket`), never
+  from the client: sitewide + not Select = platform, store + not
+  Select = store, Select flag set OR product scope = Select (a
+  per-product coupon is a targeted coupon, same slot as a Select /
+  category coupon). Two coupons in one bucket → checkout 400 naming
+  the bucket and both codes; preview returns `placeable: false` +
+  `placeable_reason` instead. The old "up to 3 codes, any 3" frontend
+  rule is now a subset of this: any 3 codes still stack only when
+  they are one per bucket. `product_coupons.is_select` marks a coupon
+  as Select / category-scoped; sellers set it at create / PATCH
+  (`POST/PATCH /seller/coupons`). No coupon in the data carries the
+  flag yet — the type exists, no Select coupons exist yet.
 - **Coins:** 100 coins = ৳10; discount = `floor(balance/100) × 10`, capped at
   the remaining total after coupons. Daily check-in **+20 coins** (once per
   Asia/Dhaka calendar day, round-2 B3-14/B5-03). Coins are spent only via
@@ -152,6 +202,37 @@ read-only by `POST /api/v1/coupons/validate`:
   inserts one `coins_ledger` row (`delta +5, reason 'delivery'`, once per
   order, guarded by an existing-grant check), called from the seller
   `update_order_status` endpoint inside its transaction.
+- **Coin expiry policy (migration 007, decided — user may overrule):**
+  coins earned expire **12 months** after they are granted
+  (`coins_ledger.expires_at = grant time + 12 months`, set on
+  check-in and delivery grants). Expired coins are NOT spendable:
+  every balance read is the *spendable* balance — positive earnings
+  count only while `expires_at IS NULL OR expires_at > now`; spend
+  rows (negative deltas) and refund rows always count. Expired coins
+  are never deleted — the ledger stays a complete audit trail, and
+  `GET /coins` reports them as `expired_coins`. Earnings written
+  before migration 007 have `expires_at = NULL` and are
+  **grandfathered: they never expire**. Refund rows (coins returned
+  on cancel / dispute refund) also carry `expires_at = NULL` — a
+  refund restores coins that were valid when spent, it does not
+  mint newly-expiring coins.
+- **Coins → coupon exchange:** `POST /coins/exchange` `{coins}` —
+  `coins` must be a multiple of 100, at least 100 (100 coins =
+  ৳10 coupon value). The exchange runs in one transaction (coupon
+  row inserted first so the tx holds the write lock before the
+  balance read; a busy error retries, a second spend 409s):
+  spend leg (`reason 'redeem'`, the ledger's existing reason —
+  no new reason invented), a flat sitewide coupon `EXCH-<8 hex>`
+  worth `coins/10` taka, valid 30 days, bound to exactly that user
+  via `user_coupons` (UNIQUE per coupon — nobody else can redeem
+  it; checkout / validate / wallet treat it as unknown for other
+  users), and a row in `coin_exchanges`. Returns 201
+  `{exchange_id, coins_spent, coupon_code, coupon_value,
+  coupon_expires_at, balance}`. Insufficient spendable balance →
+  409; non-multiple / < 100 → 400. Slice B2 adds a
+  second trigger with the same once-per-order guard: the buyer confirming
+  receipt (`POST /orders/:id/confirm-receipt`) — whichever happens first
+  pays the +5, never both.
 - **Marketplace fee (decided policy, round-2 B4-03/B4-08 — user may
   overrule):** 5% of an order's **goods total**
   (`subtotal − discount_total − coins_discount`), **excluding shipping**.
@@ -192,6 +273,61 @@ Base: `http://127.0.0.1:3001`. All `/api/v1/*` unless noted.
 | GET | `/me` | Bearer | Current profile |
 | PATCH | `/me` | Bearer | `{name?, phone?}`; email change not allowed |
 | POST | `/change-password` | Bearer | `{current_password, new_password}`; wrong current → 401; new must differ from current (B1-14); success revokes all existing sessions (B1-03) |
+| POST | `/password-reset/request` | — | `{email}` → 200, always the same shape (never reveals whether the account exists); 5 requests / 15 min per email+IP → 429. See [Password reset](#password-reset) |
+| POST | `/password-reset/confirm` | — | `{email, token, new_password}` → 200 `{ok: true}`; bad/expired/used token → 401; success revokes all sessions |
+| DELETE | `/account` | Bearer | `{password}` (current password, confirmation) → 200 `{deleted, orders_deleted, store_deleted}`. Blocked with 409 while the user's store has any non-cancelled order. See [Account deletion](#account-deletion) |
+
+### Password reset (slice B1, migration 009)
+
+No email/SMS service exists, so **no reset email is actually sent**.
+`POST /password-reset/request` returns the reset token in the response
+(dev/demo only) with `email_delivery: "not_configured …"`, and the
+message is neutral for unknown emails (an unstored random token is
+returned so the shape is identical). **Before production: remove
+`reset_token` from the response and deliver the token by email.**
+Tokens are 256-bit random (hex, 64 chars); **only an Argon2id hash is
+stored** — the raw token is never in the DB or logs. One active token
+per user (a new request replaces the old unused one), single-use
+(`used_at`), 1-hour expiry enforced at confirm. Confirm is scoped to
+the email's own tokens and pays a dummy Argon2 verify for unknown
+emails (no timing oracle). Confirm also requires the new password to
+pass the normal policy (8–128 chars, denylist) and bumps
+`token_version`, revoking all sessions.
+
+### Account deletion (slice B1, migration 009)
+
+`DELETE /auth/account` takes no target id — the token user IS the
+target, so no IDOR is possible. Requires the current password.
+**Policy:** a seller whose store has any non-cancelled order is
+blocked with 409 (deleting would orphan live orders); otherwise the
+store and its listings are deleted with the account. The buyer's own
+orders are **deleted** (the schema has no anonymised-retention
+requirement). SQLite foreign keys are not enforced by this service, so
+every dependent row (cart, addresses, payment methods, wishlist,
+reviews + helpful votes, notifications, coins ledger, redemptions,
+disputes + messages, drafts, withdrawals, idempotency keys, reset
+tokens, notification prefs) is deleted explicitly in one transaction.
+Orders on a deleted store that belong to *other* buyers are kept and
+detached (`store_id = NULL`) — they are the buyers' records, not the
+seller's. After deletion the old JWT stops working (user no longer
+exists) and login fails.
+
+### Notification preferences — `/api/v1/users/me`
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/users/me/notifications` | Bearer | `{order_updates, promotions, messages}` — all default `true` when no row exists |
+| PATCH | `/users/me/notifications` | Bearer | Partial update (at least one toggle); upserts the caller's row only |
+
+### Addresses — new fields (slice B1, migration 009, PK-E C-09)
+
+Addresses now carry the AliExpress live-form fields: `country`
+(required), `state` (required), `postal_code` (required, 3–20 chars,
+letters/digits/spaces/hyphens), `address_line_2` (optional,
+apt/suite/unit). `POST /addresses` and `PATCH /addresses/:id` validate
+the merged address; a pre-v7 row with NULL new fields must have them
+supplied in the PATCH. The response includes all four new fields
+(`null` only on legacy rows).
 
 ### Admin
 
@@ -242,22 +378,52 @@ in-app audit log for this yet).
 |---|---|---|
 | POST | `/checkout/preview` | `{address_id?, city?, shipping_method?, coupon_codes[]?, use_coins?}` → full breakdown, **no writes**; unknown codes listed as non-applying |
 | POST | `/checkout` | `{address_id, phone, shipping_method, coupon_codes[]?, use_coins?, payment_method}` → **one order per store** (`NK-YYYYMMDD-XXXX`), single transaction: stock decremented, redemptions + coins-spend recorded, cart cleared, `placed` history. Stock change mid-checkout → 409, nothing created. Buyer is notified (best-effort, after commit) |
-| GET | `/orders?status=&page=` | Own orders |
-| GET | `/orders/:id` | Items + status history + store (own only, else 404) |
+| GET | `/orders?status=&search=&from=&to=&deleted=&page=` | Own orders; `search` matches order number / order id / product name / store name, `from`/`to` are `YYYY-MM-DD` placed-date bounds (slice B2, PK-E C-32); `deleted=true` lists only soft-deleted orders (default hides them) |
+| GET | `/orders/:id` | Items + status history + store (own only, else 404). Carries `carrier`, `tracking_number`, `ship_by` (slice B2) |
 | POST | `/orders/:id/cancel` | Only `placed|confirmed` → `cancelled`; restores stock, refunds spent coins; second cancel → 409; store owner is notified (best-effort, after commit) |
+| POST | `/orders/:id/confirm-receipt` | Buyer only, own order, from `shipped`/`delivered` → `completed`; grants the +5 delivery coins once per order (slice B2) |
+| DELETE | `/orders/:id` | Buyer soft-delete: hides the order from the buyer's list/detail (visible under `?deleted=true`); does NOT cancel and does NOT restore stock/refund coins — use cancel for that (slice B2) |
+| POST | `/orders/maintenance/sweep` | Any authenticated user; runs the ship-by auto-cancel sweep + dispute auto-escalation sweep (both idempotent). No background worker exists — the same sweeps also run check-on-read (slice B2, PK-E C-27) |
 | GET | `/orders/:id/invoice` | Invoice **data JSON** (no PDF) |
-| GET | `/orders/:id/protection` | Buyer-protection coverage window + eligible actions |
+| GET | `/orders/:id/protection` | Buyer-protection coverage: **15 days** general issues / **90 days** non-receipt after delivery (slice B2, X-09 — was 7 days); response carries `coverage_ends_at`, `non_receipt_coverage_ends_at`, `protection_days_general`, `protection_days_non_receipt` |
 
 ### Coupons & coins (auth)
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/coupons` | Wallet: active coupons (sitewide/store/product) + `already_redeemed` |
+| GET | `/coupons` | Wallet: active coupons (sitewide/store/product) + `already_redeemed`; each view carries `is_select` + `stacking_type` ("platform"\|"store"\|"select"). Coupons bound to another user (coins-exchange issues) are never listed |
 | POST | `/coupons/validate` | `{code, items: [{product_id, qty}]}` → `{valid, code, discount, eligible_subtotal, subtotal, reason?}`. Read-only mirror; **checkout is the pricing authority** |
-| GET | `/coupons/:code` | Single coupon |
-| GET | `/coins` | `{balance, ledger: recent 20}`; balance = `SUM(delta)` over the ledger |
-| POST | `/coins/check-in` | +20 once per Dhaka day; second → 409 `{already_checked_in: true}`; success is 201 |
-| GET | `/coins/ledger?page=` | Full ledger |
+| GET | `/coupons/:code` | Single coupon (a coupon bound to another user is 404, not 403) |
+| GET | `/coins` | `{balance, expired_coins, ledger: recent 20}`; balance = spendable `SUM(delta)` over the ledger (expired earnings excluded — see Coin expiry policy) |
+| POST | `/coins/check-in` | +20 once per Dhaka day; second → 409 `{already_checked_in: true}`; success is 201; the grant expires 12 months after issue |
+| POST | `/coins/exchange` | `{coins}` (multiple of 100, ≥ 100) → 201 `{exchange_id, coins_spent, coupon_code, coupon_value, coupon_expires_at, balance}`; 100 coins = ৳10 flat sitewide coupon, valid 30 days, bound to this user only; insufficient balance → 409 |
+| GET | `/coins/ledger?page=` | Full ledger (entries carry `expires_at`, NULL = never expires) |
+
+### Slice B4 — store feedback/follows, coupon wallet, IPR, affiliate, public stats (2026-11-29)
+
+Migration `010_slice_b4.sql` (number 010, not 007, so parallel slices
+landing 007–009 do not collide). Router: `routes::slice_b4::router()`
+(merge-style, full `/api/v1/...` paths) — wire with
+`.merge(nook_backend::routes::slice_b4::router())` in `main.rs`.
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/stores/:id` | — | Now also returns `tier` / `since` / `country` (all NULL for existing stores — never invented), real `follow_count` (rows in `store_follows`, not the catalogue `followers`), and `feedback` (see below) |
+| GET | `/stores/:id/feedback-summary` | — | Store-level aggregation over real reviews of the store's public products: `avg_rating`, `total_feedback`, `positive`/`neutral`/`positive_pct`/`negative`; DSR dimensions (`items_as_described`, `communication`, `shipping_speed`) are all `"not rated"` — the `reviews` table has no per-dimension scores and none are invented |
+| GET | `/stores/:id/feedback` | — | Paginated feedback history (review + product it belongs to), newest first |
+| POST | `/stores/:id/follow` | Bearer | Follow a store; idempotent (second follow → 200, still followed) → 201 first time. `{store_id, followed: true, follow_count}` |
+| DELETE | `/stores/:id/follow` | Bearer | Unfollow; idempotent. Also available as `POST /stores/:id/unfollow` |
+| GET | `/stores/:id/follow-status` | Bearer | `{followed, follow_count}` for this user |
+| GET | `/users/me/followed-stores` | Bearer | Own followed stores (paginated `StoreSummary`); private — another user sees only their own |
+| POST | `/coupons/:code/collect` | Bearer | Collect to wallet (`coupon_wallet` — distinct from `coupons_redemptions`, which checkout writes on USE). 201 first collect, 200 on re-collect (`already_collected: true`); 404 unknown code; 409 inactive / expired / already redeemed (single-use respected) |
+| POST | `/ipr` | Bearer | `{right_type: trademark\|copyright\|patent, holder_name, contact_email, listing, description 20–2000 chars, evidence_urls[] ≤ 5 http(s) URLs}` → 201 `{ref: "NK-IPR-…", status: "received"}`. Evidence is URLs only, no file upload |
+| GET | `/ipr/:ref` | Bearer | Reporter checks status; owner-only (admins may also read) — non-owner gets 404, never 403 |
+| GET | `/ipr` | Bearer | Own reports, newest first |
+| POST | `/affiliate/signup` | Bearer | Invite-only pilot: `{name, email, channel (one of the 8 frontend channels), note?}` → 201 `{status: "pending", code: "NK-AF-…", commission_rate: null}`. Repeat signup returns the existing record (200). Approval is MANUAL — no auto-approve, no invite-code check yet |
+| GET | `/affiliate/me` | Bearer | Own record + tracking-link code; 404 before signup |
+| GET | `/affiliate/me/stats` | Bearer | `{clicks, orders, commissions}` — real counters, all 0 until real tracked traffic exists; no click-tracking endpoint exists yet. `commission_rate` is NULL until a campaign sets it — no % is invented |
+| GET | `/public/stats` | — | Live counts: `products` (active, non-deleted), `stores` (active), `orders`, `reviews`. An empty DB honestly reports zeros |
+| GET | `/users/me/service-records` | Bearer | `{records: [], note}` — no help/contact table exists in the backend yet (Eva chat history lives only in the browser's localStorage), so the honest answer is an empty list, never invented records |
 
 ### Wishlist, addresses, payment methods, disputes, notifications (auth)
 
@@ -271,9 +437,12 @@ in-app audit log for this yet).
 | GET/POST | `/payment-methods` | Create → 201. **DEMO ONLY** — kind + label + last4, never a full number. Kinds: `bkash|nagad|card|cod` |
 | DELETE | `/payment-methods/:id` | Deleting the default promotes the oldest remaining method |
 | POST | `/payment-methods/:id/set-default` | Make an existing method the default |
-| POST | `/disputes` | `{order_id, type: return|refund|not_received|damaged, reason, evidence_urls?[]}` → 201 `{status: "open"}`; own orders in `placed|confirmed|shipped|delivered`, or `completed` inside the 7-day protection window; at most one open dispute per order (second → 409) |
-| GET | `/disputes`, `/disputes/:id` | Own disputes (detail incl. `seller_reply`, `resolution`, `resolution_note`, `refund_amount`, `resolved_at` + order status history) |
+| POST | `/disputes` | `{order_id, type: return|refund|not_received|damaged, reason, evidence_urls?[]}` → 201 `{status: "open", response_due_at}`; own orders in `placed|confirmed|shipped|delivered`, or `completed` inside the protection window (15 days general, 90 days non-receipt — slice B2, X-09); at most one open dispute per order (second → 409). New disputes carry a 5-day seller-response clock (`response_due_at`) |
+| GET | `/disputes`, `/disputes/:id` | Own disputes (detail incl. `seller_reply`, `resolution`, `resolution_note`, `refund_amount`, `resolved_at`, `response_due_at`, `counter_offer_*`, `escalated_at` + order status history) |
 | POST | `/disputes/:id/reply` | Buyer reply while `waiting_seller` (→ `open`) or `open`; stored in `dispute_messages`; resolved/closed → 409 |
+| GET | `/disputes/:id/messages` | Message thread for the dispute (buyer party only; slice B2) |
+| POST | `/disputes/:id/escalate` | Buyer sends an open dispute to mediation (`open`/`waiting_seller` → `escalated`); no money moves (slice B2, PK-E C-22) |
+| POST | `/disputes/:id/counter-offer/accept`, `/disputes/:id/counter-offer/reject` | Buyer accepts (resolves as a refund of the offered amount, same stock/coins handling as a seller refund) or rejects (dispute stays open) the seller's counter-offer (slice B2, PK-E C-22) |
 | GET | `/notifications?page=&read=` | Own, newest first; `?read=false` unread only, `?read=true` read only; items carry `order_id` + `target_url` when linked |
 | GET | `/notifications/unread-count` | `{unread_count}` for the badge |
 | POST | `/notifications/:id/read`, `/notifications/read-all` | Mark read |
@@ -292,16 +461,19 @@ in-app audit log for this yet).
 | POST | `/products/:id/images` | **Product-image upload (W8):** multipart field `image`, jpg/png/webp only, ≤ 5 MB → 201 `{url, filename, size_bytes, content_type}`. Stored as `<uuid>.<ext>` under `backend/uploads/` (gitignored) and served at `GET /uploads/<file>`; the URL is appended to the product's `product_images` and becomes the thumbnail when the product has none. Seller role + own product only (other store → 403, unknown → 404); extension comes from the field's `Content-Type`, never the client filename; served filenames are restricted to safe `<uuid>.<ext>` names |
 | GET | `/inventory?low_stock_only=&page=&per_page=` | Paginated; variants fetched in one query |
 | PATCH | `/inventory/:product_id`, `/inventory/variants/:variant_id` | `{stock}` |
-| GET | `/orders?status=&page=`, `/orders/:id` | Own-store orders |
-| PATCH | `/orders/:id/status` | Transitions `placed→confirmed→shipped→delivered→completed`; `cancelled` any time before delivered (atomic in-tx status guard); seller-cancel restores stock + refunds coins in the same transaction, notifies buyer |
-| GET | `/disputes`, `/disputes/:id` | |
+| GET | `/orders?status=&search=&from=&to=&page=`, `/orders/:id` | Own-store orders; `search` matches order number / order id / product name / buyer name, `from`/`to` are `YYYY-MM-DD` placed-date bounds (slice B2, PK-E C-32). Buyer soft-deleted orders still appear here (deletion only hides them from the buyer) |
+| PATCH | `/orders/:id/status` | Transitions `placed→confirmed→shipped→delivered→completed`; `cancelled` any time before delivered (atomic in-tx status guard); seller-cancel restores stock + refunds coins in the same transaction, notifies buyer. Marking `shipped` may carry `courier` + `tracking_number`, stored on the order row (slice B2, PK-E C-19) |
+| PATCH | `/orders/:id/shipping` | Per-order shipping override while `placed`/`confirmed`: `{shipping_method?, shipping_fee?}`; total recomputed; shipped+ → 409 (slice B2, PK-E C-11) |
+| GET | `/disputes`, `/disputes/:id` | Own-store disputes (incl. `response_due_at`, `counter_offer_*`, `escalated_at`) |
 | POST | `/disputes/:id/reply` | Appends `seller_reply` + a `dispute_messages` row; open → `waiting_seller`; resolved/closed → 409; notifies buyer |
+| GET | `/disputes/:id/messages` | Message thread for the dispute (slice B2) |
+| POST | `/disputes/:id/counter-offer` | `{amount}` — seller proposes a refund amount (≤ unrefunded total); buyer accepts/rejects it (slice B2, PK-E C-22) |
 | POST | `/disputes/:id/resolve` | `{resolution: refund|replace|reject, note?, refund_amount?}`; refund defaults to full order total → `orders.refund_total`. Rejects disputes on cancelled orders; refund/replace restores stock; refund returns spent coins (full refund → all, partial → pro-rata). Notifies buyer |
 | GET | `/finances` | `{gross_revenue, fee_5_percent, net_revenue, pending_payout, available_balance, per_order: [{order_id, total, fee, refunded, net}]}` — fee = 5% of goods total (excl. shipping), reversed on refunds; `total` is the goods total |
 | POST | `/finances/withdraw` | Balance check + insert in one transaction (balance re-read in-tx); method validated against the payout whitelist; writes a `pending` row in `seller_withdrawals` — **demo only, no real money moves** |
 | GET | `/analytics` | Sales by day (last 14 days, zero-filled, bucketed by Asia/Dhaka day), top products, orders by status. `sales_definition` labels the figure: "gross placed orders" (all non-cancelled, goods + shipping, before fees/refunds) — not finances net revenue |
-| GET/POST | `/coupons` | Create: code 3–20 chars `A–Z0–9-`, globally unique (duplicate → 409 "coupon code already exists"); percent coupons must have `off=0`, flat `off>0`; `max_discount ≥ 0`; `expires_at` must parse (RFC 3339 / `YYYY-MM-DD HH:MM:SS` / `YYYY-MM-DDTHH:MM:SS` / bare date) and be in the future; scope `product` (owned product required) or `store`; `sitewide` rejected |
-| PATCH/DELETE | `/coupons/:id` | PATCH percent/off/min_spend/max_discount/expires_at/active (kind immutable); DELETE deactivates (`active=0`, row kept) |
+| GET/POST | `/coupons` | Create: code 3–20 chars `A–Z0–9-`, globally unique (duplicate → 409 "coupon code already exists"); percent coupons must have `off=0`, flat `off>0`; `max_discount ≥ 0`; `expires_at` must parse (RFC 3339 / `YYYY-MM-DD HH:MM:SS` / `YYYY-MM-DDTHH:MM:SS` / bare date) and be in the future; scope `product` (owned product required) or `store`; `sitewide` rejected. `is_select: true` marks the coupon Select / category-scoped (1+1+1 stacking bucket) |
+| PATCH/DELETE | `/coupons/:id` | PATCH percent/off/min_spend/max_discount/expires_at/active/is_select (kind immutable); DELETE deactivates (`active=0`, row kept) |
 
 ## Verification (2026-11-28, coordinator run)
 
@@ -347,6 +519,15 @@ in-app audit log for this yet).
 
 - **No real payments, email/SMS, carrier tracking, or live chat** — all
   payment methods are labelled demo; withdrawals are pending rows only.
+- **Password reset has no email delivery** (slice B1): the token is
+  returned in the API response (dev/demo only). Remove it from the
+  response and send it by email before any production use.
+- **No dedicated rate-limit middleware yet** (slice B1 gap): login/
+  register and the password-reset endpoints share one process-local
+  in-memory counter (`AttemptTracker` in `routes::auth`, 5 failures /
+  15 min per email+IP). It resets on restart and does not survive
+  multiple processes. A `tower_governor`-style limiter would hook in
+  at those handlers (and on checkout) and replace it.
 - **No invoice PDF** — `/orders/:id/invoice` returns data JSON; a PDF
   renderer is a separate step. Multi-coupon invoices list codes with
   `amount: null` (single-coupon carries the amount); `discount_total` is
@@ -376,8 +557,38 @@ in-app audit log for this yet).
   after the triggering transaction commits, and a failure is swallowed so
   a placed order / status change never becomes a 500. A notification can
   therefore rarely be lost while the action succeeds.
-- **No tracking-number column** on orders — tracking supplied on a status
-  change is recorded in `order_status_history.note`.
+- **Tracking lives on the order** (slice B2, migration 008): `orders.carrier`
+  + `orders.tracking_number`, set by the seller when marking an order
+  `shipped` (still mirrored in the history note). The buyer reads them
+  on their own order.
+- **Ship-by + auto-cancel** (slice B2, PK-E C-27): every order gets
+  `ship_by` = placed + 3 days at checkout. An order still
+  `placed`/`confirmed` past `ship_by` is auto-cancelled (stock restored,
+  coins refunded, history row written) — via check-on-read on the buyer
+  and seller order reads, and on demand via
+  `POST /api/v1/orders/maintenance/sweep`. There is no background
+  worker. A shipped (or later) order is never auto-cancelled, and legacy
+  rows with no `ship_by` have no deadline.
+- **Per-order shipping** (slice B2, PK-E C-11): the shipping method/fee
+  charged are stored on each order at checkout (fee lands on the first
+  store's order, 0 on the others; Economy = Standard fee, ৳60 Dhaka /
+  ৳120 elsewhere, free at ≥ ৳1,500). The seller may adjust method/fee
+  pre-shipment via `PATCH /seller/orders/:id/shipping` (total recomputed).
+- **Dispute response clock + counter-offers** (slice B2, PK-E C-22):
+  disputes carry `response_due_at` (created + 5 days); past the clock
+  with no seller response the dispute auto-escalates to mediation
+  (`escalated`, `escalated_at` set — no money moves), on read and via
+  the maintenance sweep. The seller may propose a counter-offer refund
+  (`POST /seller/disputes/:id/counter-offer`); the buyer accepts
+  (resolves as that refund) or rejects it. Threads are readable at
+  `GET /disputes/:id/messages` (buyer) and
+  `GET /seller/disputes/:id/messages` (seller).
+- **Buyer-protection windows** (slice B2, X-09): 15 days general /
+  90 days non-receipt after delivery (was 7 days flat).
+- **Order soft-delete** (slice B2): `DELETE /orders/:id` hides the
+  order from the buyer's list/detail only (`?deleted=true` to list
+  them); it never cancels and never restores stock/refunds coins.
+  The seller still sees the order.
 - **Variant stock restore on cancel** is best-effort by (product, variant
   name) match (`order_items` stores `variant_name`, not `variant_id`).
 - **Empty-start gaps (demo data wiped 2026-11-28):** `product_variants`

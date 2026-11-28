@@ -3,15 +3,18 @@
 //! then seeds the taxonomy (departments + subcategories) from the JSON
 //! file (default `seed-taxonomy.json` in the cwd).
 //!
-//! Taxonomy ONLY: there is no full-seed mode and no way to seed products,
-//! stores, coupons or demo users from this repo (W8, 2026-11-28 —
-//! demo-data wipe). `--taxonomy-only` is accepted as a no-op for
+//! Taxonomy ONLY, plus an opt-in demo seller: with `SEED_DEMO_USERS=1`
+//! the binary also creates the demo seller account (see
+//! `nook_backend::seed::seed_demo_seller`); without that env var no
+//! user is created at all. There is no full-seed mode and no way to seed
+//! products, coupons or other demo users from this repo (W8, 2026-11-28
+//! — demo-data wipe). `--taxonomy-only` is accepted as a no-op for
 //! backward compatibility; any other `--flag` fails with usage. The
 //! server never runs this binary on start.
 
 use nook_backend::config::Config;
 use nook_backend::db::connect_and_migrate;
-use nook_backend::seed::seed_taxonomy;
+use nook_backend::seed::{seed_demo_seller, seed_taxonomy};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -39,5 +42,13 @@ async fn main() -> anyhow::Result<()> {
         categories = counts.categories,
         "taxonomy seed complete (counts are newly inserted rows; re-runs insert 0)"
     );
+    // Demo seller, gated: off by default; only with SEED_DEMO_USERS=1.
+    if std::env::var("SEED_DEMO_USERS").as_deref() == Ok("1") {
+        let created = seed_demo_seller(&pool).await?;
+        tracing::info!(
+            demo_users = created,
+            "demo seller seed complete (1 = newly created, 0 = already existed)"
+        );
+    }
     Ok(())
 }

@@ -12,4 +12,5 @@ pub mod notifications;
 pub mod orders;
 pub mod products;
 pub mod seller;
+pub mod slice_b4;
 pub mod wishlist;

@@ -61,6 +61,9 @@ pub struct Coupon {
     pub max_discount: Option<i64>,
     pub product_id: Option<String>,
     pub store_id: Option<String>,
+    /// Select / category-scoped coupon (migration 007 `is_select`).
+    /// A flagged coupon stacks in the Select bucket whatever its scope.
+    pub is_select: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +105,66 @@ pub struct PricedLine {
     pub product_id: String,
     pub store_id: String,
     pub line_total: i64,
+}
+
+/// Stacking bucket for the server-side 1+1+1 rule (PK-E C-17, migration
+/// 007): at checkout at most ONE platform coupon + ONE store coupon +
+/// ONE Select coupon may apply. The bucket is derived from the coupon's
+/// scope plus its Select flag — never from the client:
+///
+/// * Select flag set, or product scope (a per-product coupon is a
+///   targeted coupon, same slot as a Select/category coupon) → Select.
+/// * Sitewide scope, no Select flag → Platform.
+/// * Store scope, no Select flag → Store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StackingBucket {
+    Platform,
+    Store,
+    Select,
+}
+
+impl StackingBucket {
+    pub fn name(self) -> &'static str {
+        match self {
+            StackingBucket::Platform => "platform",
+            StackingBucket::Store => "store",
+            StackingBucket::Select => "select",
+        }
+    }
+}
+
+pub fn stacking_bucket(coupon: &Coupon) -> StackingBucket {
+    if coupon.is_select || coupon.scope == CouponScope::Product {
+        StackingBucket::Select
+    } else {
+        match coupon.scope {
+            CouponScope::Sitewide => StackingBucket::Platform,
+            CouponScope::Store => StackingBucket::Store,
+            CouponScope::Product => StackingBucket::Select,
+        }
+    }
+}
+
+/// Enforce the 1+1+1 stacking rule on a set of coupons. `Ok(())` when
+/// at most one coupon per bucket is present; `Err` names the bucket and
+/// the two conflicting codes. Callers surface this as a 400 at
+/// checkout and as `placeable: false` in the preview.
+pub fn validate_stacking(coupons: &[Coupon]) -> std::result::Result<(), String> {
+    let mut seen: Vec<(StackingBucket, &str)> = Vec::with_capacity(coupons.len());
+    for coupon in coupons {
+        let bucket = stacking_bucket(coupon);
+        if let Some((_, first)) = seen.iter().find(|(b, _)| *b == bucket) {
+            return Err(format!(
+                "only one {} coupon can be used per order ({} and {} are both {})",
+                bucket.name(),
+                first,
+                coupon.code,
+                bucket.name()
+            ));
+        }
+        seen.push((bucket, coupon.code.as_str()));
+    }
+    Ok(())
 }
 
 /// Per-coupon result inside a checkout breakdown.
@@ -383,6 +446,7 @@ mod tests {
             max_discount: None,
             product_id: None,
             store_id: None,
+            is_select: false,
         }
     }
 
@@ -459,6 +523,7 @@ mod tests {
             max_discount: None,
             product_id: None,
             store_id: None,
+            is_select: false,
         };
         let lines = vec![line("p1", "urban", 300)];
         assert_eq!(coupon_discount_for(&c, &lines, 300), 300);
@@ -478,6 +543,7 @@ mod tests {
             max_discount: None,
             product_id: Some("s75".into()),
             store_id: None,
+            is_select: false,
         };
         let wrong_product = vec![line("other", "urban", 5_000)];
         assert_eq!(coupon_discount_for(&product_c, &wrong_product, 5_000), 0);
@@ -531,6 +597,7 @@ mod tests {
             max_discount: None,
             product_id: None,
             store_id: None,
+            is_select: false,
         };
         let coupons = vec![
             mk("NOTE500", 500),
@@ -654,5 +721,80 @@ mod tests {
         let lines = vec![line("a", "urban", 998), line("b", "forma", 2_500)];
         assert_eq!(subtotal(&lines), 3_498);
         assert!(subtotal(&[]).eq(&0));
+    }
+
+    // --- 1+1+1 stacking (PK-E C-17, migration 007) ---
+
+    fn stacking_coupon(code: &str, scope: CouponScope, is_select: bool) -> Coupon {
+        Coupon {
+            code: code.to_string(),
+            kind: CouponKind::Flat,
+            percent: 0,
+            off: 100,
+            min_spend: 0,
+            scope,
+            max_discount: None,
+            product_id: None,
+            store_id: None,
+            is_select,
+        }
+    }
+
+    #[test]
+    fn stacking_one_platform_one_store_one_select_is_allowed() {
+        let coupons = vec![
+            stacking_coupon("NOOK10", CouponScope::Sitewide, false),
+            stacking_coupon("URBAN5", CouponScope::Store, false),
+            stacking_coupon("SELECT20", CouponScope::Sitewide, true),
+        ];
+        assert!(validate_stacking(&coupons).is_ok());
+        assert_eq!(
+            stacking_bucket(&coupons[2]),
+            StackingBucket::Select,
+            "a Select-flagged sitewide coupon stacks in the Select bucket"
+        );
+    }
+
+    #[test]
+    fn stacking_two_platform_coupons_rejected() {
+        let coupons = vec![
+            stacking_coupon("NOOK10", CouponScope::Sitewide, false),
+            stacking_coupon("NOOK20", CouponScope::Sitewide, false),
+        ];
+        let err = validate_stacking(&coupons).unwrap_err();
+        assert!(err.contains("platform"), "{err}");
+        assert!(err.contains("NOOK10") && err.contains("NOOK20"), "{err}");
+    }
+
+    #[test]
+    fn stacking_two_store_coupons_rejected() {
+        let coupons = vec![
+            stacking_coupon("URBAN5", CouponScope::Store, false),
+            stacking_coupon("FORMA8", CouponScope::Store, false),
+        ];
+        assert!(validate_stacking(&coupons).unwrap_err().contains("store"));
+    }
+
+    #[test]
+    fn stacking_product_coupon_occupies_select_bucket() {
+        // A product-scope coupon is a targeted coupon: it shares the
+        // Select slot with a Select-flagged coupon.
+        let mut product = stacking_coupon("NOTE500", CouponScope::Product, false);
+        product.product_id = Some("n05".into());
+        assert_eq!(stacking_bucket(&product), StackingBucket::Select);
+        let coupons = vec![
+            product,
+            stacking_coupon("SELECT20", CouponScope::Sitewide, true),
+        ];
+        assert!(validate_stacking(&coupons).unwrap_err().contains("select"));
+        // But one product coupon + platform + store is fine.
+        let mut product2 = stacking_coupon("NOTE500", CouponScope::Product, false);
+        product2.product_id = Some("n05".into());
+        let ok = vec![
+            stacking_coupon("NOOK10", CouponScope::Sitewide, false),
+            stacking_coupon("URBAN5", CouponScope::Store, false),
+            product2,
+        ];
+        assert!(validate_stacking(&ok).is_ok());
     }
 }

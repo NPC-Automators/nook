@@ -35,6 +35,8 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use rand_core::{OsRng, RngCore};
+use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -60,6 +62,9 @@ pub fn router() -> Router<AppState> {
         .route("/refresh", post(refresh))
         .route("/me", get(get_me).patch(update_me))
         .route("/change-password", post(change_password))
+        .route("/password-reset/request", post(request_password_reset))
+        .route("/password-reset/confirm", post(confirm_password_reset))
+        .route("/account", axum::routing::delete(delete_account))
 }
 
 // ---------------------------------------------------------------------------
@@ -538,6 +543,466 @@ pub async fn change_password(
     .execute(&state.pool)
     .await?;
     Ok(Json(ApiResponse::new(ChangePasswordResponse { ok: true })))
+}
+
+// ---------------------------------------------------------------------------
+// Password reset (slice B1, migration 009)
+// ---------------------------------------------------------------------------
+
+/// Reset tokens live 1 hour from issue.
+const RESET_TOKEN_TTL_SECS: i64 = 3600;
+
+/// Rate limit on reset endpoints: 5 requests per email / per IP in a
+/// 15-minute window, reusing the login [`AttemptTracker`] (same limits as
+/// B1-02). There is no dedicated rate-limit middleware yet — a future
+/// `tower_governor` (or similar) limiter would hook in here, at these two
+/// handlers, and replace this in-memory counter (see the gap note in
+/// BACKEND.md). The counter is process-local and resets on restart.
+fn check_reset_limit(ip: Option<&str>, email: &str, kind: &str) -> Result<()> {
+    const MSG: &str = "too many reset attempts; try again later";
+    let tracker = lock_tracker();
+    if tracker.is_locked(&auth_key(&format!("reset-{kind}-email"), email)) {
+        return Err(ApiError::TooManyRequests(MSG.into()));
+    }
+    if let Some(ip) = ip {
+        if tracker.is_locked(&auth_key(&format!("reset-{kind}-ip"), ip)) {
+            return Err(ApiError::TooManyRequests(MSG.into()));
+        }
+    }
+    Ok(())
+}
+
+fn record_reset_attempt(ip: Option<&str>, email: &str, kind: &str) {
+    let mut tracker = lock_tracker();
+    tracker.record_failure(&auth_key(&format!("reset-{kind}-email"), email));
+    if let Some(ip) = ip {
+        tracker.record_failure(&auth_key(&format!("reset-{kind}-ip"), ip));
+    }
+}
+
+fn clear_reset_attempts(email: &str, kind: &str) {
+    lock_tracker().clear(&auth_key(&format!("reset-{kind}-email"), email));
+}
+
+/// 256-bit random token, hex-encoded (64 chars). Only its Argon2id hash
+/// is ever stored — the raw token is never written to the DB or the logs.
+fn generate_reset_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PasswordResetRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PasswordResetResponse {
+    pub message: String,
+    /// No email/SMS service exists yet, so no reset link is actually
+    /// sent. The token is returned in this response (dev/demo only) and
+    /// is only valid when an account exists for the email; the shape is
+    /// identical for unknown emails so the response never confirms
+    /// whether an account exists. BEFORE PRODUCTION: remove this field
+    /// and deliver the token by email instead (see BACKEND.md).
+    pub reset_token: String,
+    pub expires_in_secs: i64,
+    pub email_delivery: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PasswordResetConfirm {
+    pub email: String,
+    pub token: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PasswordResetConfirmResponse {
+    pub ok: bool,
+}
+
+/// POST /password-reset/request → 200 (always the same shape).
+/// The response is deliberately neutral: it never reveals whether an
+/// account exists for the email. When the account exists, any previous
+/// unused token for that user is replaced, exactly one active token is
+/// stored (as an Argon2id hash only), and it expires after 1 hour.
+pub async fn request_password_reset(
+    State(state): State<AppState>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(req): Json<PasswordResetRequest>,
+) -> Result<Json<ApiResponse<PasswordResetResponse>>> {
+    let ip_str = ip.as_ref().map(|c| c.0.to_string());
+    let email = normalize_email(&req.email);
+    if !is_valid_email(&email) {
+        return Err(ApiError::BadRequest("invalid email address".into()));
+    }
+    check_reset_limit(ip_str.as_deref(), &email, "request")?;
+    // Every request counts toward the limit, including successful ones.
+    record_reset_attempt(ip_str.as_deref(), &email, "request");
+    let token = generate_reset_token();
+    let user_id: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+        .bind(&email)
+        .fetch_optional(&state.pool)
+        .await?;
+    if let Some(user_id) = user_id {
+        let token_hash = hash_password(&token)?;
+        let expires_at =
+            (chrono::Utc::now() + chrono::Duration::seconds(RESET_TOKEN_TTL_SECS)).to_rfc3339();
+        let mut tx = state.pool.begin().await?;
+        // One active token per user: drop any previous unused token.
+        sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL")
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) \
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&user_id)
+        .bind(&token_hash)
+        .bind(&expires_at)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
+    // The token returned here is only usable when the account exists;
+    // for unknown emails it is an unstored random value.
+    Ok(Json(ApiResponse::new(PasswordResetResponse {
+        message: "if an account exists for this email, a password reset link has been generated"
+            .into(),
+        reset_token: token,
+        expires_in_secs: RESET_TOKEN_TTL_SECS,
+        email_delivery: "not_configured — no email service exists yet, so no reset email is sent; \
+             use the returned token (dev/demo only)"
+            .into(),
+    })))
+}
+
+/// POST /password-reset/confirm → 200 `{ok: true}`.
+/// Looks up the caller's unused tokens (scoped to their email — never
+/// any other user's), Argon2-verifies the token, enforces the 1-hour
+/// expiry, then sets the new Argon2-hashed password, marks the token
+/// used (single-use) and bumps `token_version` so all existing sessions
+/// are revoked. Unknown email / bad / expired / already-used token all
+/// produce the same 401.
+pub async fn confirm_password_reset(
+    State(state): State<AppState>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(req): Json<PasswordResetConfirm>,
+) -> Result<Json<ApiResponse<PasswordResetConfirmResponse>>> {
+    let ip_str = ip.as_ref().map(|c| c.0.to_string());
+    let email = normalize_email(&req.email);
+    if !is_valid_email(&email) {
+        return Err(ApiError::BadRequest("invalid email address".into()));
+    }
+    check_reset_limit(ip_str.as_deref(), &email, "confirm")?;
+    validate_password(&req.new_password)?;
+    const BAD_TOKEN: &str = "invalid or expired reset token";
+    let user: Option<LoginRow> = sqlx::query_as::<_, LoginRow>(
+        "SELECT id, email, name, phone, role, created_at, token_version, password_hash \
+         FROM users WHERE email = ?",
+    )
+    .bind(&email)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some(user) = user else {
+        // Same cost as a real verify (no timing oracle) + same 401.
+        let _ = verify_password(&req.token, dummy_password_hash());
+        record_reset_attempt(ip_str.as_deref(), &email, "confirm");
+        return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
+    };
+    let rows = sqlx::query(
+        "SELECT id, token_hash, expires_at FROM password_reset_tokens \
+         WHERE user_id = ? AND used_at IS NULL",
+    )
+    .bind(&user.id)
+    .fetch_all(&state.pool)
+    .await?;
+    let now = chrono::Utc::now();
+    let mut matched_id: Option<String> = None;
+    for row in &rows {
+        let hash: String = row.try_get("token_hash")?;
+        let expires_at: String = row.try_get("expires_at")?;
+        let expired = chrono::DateTime::parse_from_rfc3339(&expires_at)
+            .map(|exp| exp.with_timezone(&chrono::Utc) <= now)
+            .unwrap_or(true);
+        if !expired && verify_password(&req.token, &hash)? {
+            matched_id = Some(row.try_get("id")?);
+            break;
+        }
+    }
+    let Some(token_id) = matched_id else {
+        record_reset_attempt(ip_str.as_deref(), &email, "confirm");
+        return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
+    };
+    let new_hash = hash_password(&req.new_password)?;
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
+    )
+    .bind(&new_hash)
+    .bind(&user.id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE password_reset_tokens SET used_at = datetime('now') WHERE id = ?")
+        .bind(&token_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    clear_reset_attempts(&email, "confirm");
+    Ok(Json(ApiResponse::new(PasswordResetConfirmResponse {
+        ok: true,
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Self-serve account deletion (slice B1, migration 009)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct DeleteAccountRequest {
+    /// Current password, required as a confirmation step so a stolen
+    /// session token alone cannot wipe the account.
+    pub password: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DeleteAccountResponse {
+    pub deleted: bool,
+    /// Buyer orders are deleted with the account (the schema has no
+    /// anonymised-order retention); see BACKEND.md for the policy.
+    pub orders_deleted: i64,
+    /// True when the user owned a store that was deleted with them.
+    pub store_deleted: bool,
+}
+
+/// DELETE /account (AuthUser) → 200 `{deleted: true, ...}`.
+/// The token user IS the target — there is no target id in the path or
+/// body, so no IDOR is possible: only the caller's own data is touched.
+///
+/// Policy (safe option, documented in BACKEND.md):
+/// * A seller whose store has any non-cancelled order is BLOCKED with
+///   409 — deleting the store would orphan live orders. They must wait
+///   for those orders to complete/cancel first.
+/// * Otherwise the store and its listings are deleted with the account.
+/// * The buyer's own orders are deleted (no anonymised retention — the
+///   schema does not require keeping them).
+/// * SQLite foreign keys are NOT enforced by this service (no
+///   `PRAGMA foreign_keys`), so every dependent row is deleted
+///   explicitly, in one transaction.
+pub async fn delete_account(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Json(req): Json<DeleteAccountRequest>,
+) -> Result<Json<ApiResponse<DeleteAccountResponse>>> {
+    let row = sqlx::query("SELECT password_hash FROM users WHERE id = ?")
+        .bind(&auth.user_id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
+    let stored: String = row.try_get("password_hash")?;
+    if !verify_password(&req.password, &stored)? {
+        return Err(ApiError::Unauthorized(
+            "current password is incorrect".into(),
+        ));
+    }
+    // Block when any owned store has a live (non-cancelled) order.
+    let store_ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM stores WHERE owner_user_id = ?")
+            .bind(&auth.user_id)
+            .fetch_all(&state.pool)
+            .await?;
+    for store_id in &store_ids {
+        let live_orders: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders WHERE store_id = ? AND status <> 'cancelled'",
+        )
+        .bind(store_id)
+        .fetch_one(&state.pool)
+        .await?;
+        if live_orders > 0 {
+            return Err(ApiError::Conflict(
+                "cannot delete your account while your store has active orders; \
+                 wait for them to complete or cancel, then try again"
+                    .into(),
+            ));
+        }
+    }
+
+    let mut tx = state.pool.begin().await?;
+    // --- Owned stores + their listings (only reached when no live orders).
+    for store_id in &store_ids {
+        let product_ids: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM products WHERE store_id = ?")
+                .bind(store_id)
+                .fetch_all(&mut *tx)
+                .await?;
+        for pid in &product_ids {
+            sqlx::query("DELETE FROM product_variants WHERE product_id = ?")
+                .bind(pid)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM product_images WHERE product_id = ?")
+                .bind(pid)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM product_attributes WHERE product_id = ?")
+                .bind(pid)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM product_coupons WHERE product_id = ?")
+                .bind(pid)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM carts WHERE product_id = ?")
+                .bind(pid)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM wishlists WHERE product_id = ?")
+                .bind(pid)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "DELETE FROM review_helpful WHERE review_id IN \
+                 (SELECT id FROM reviews WHERE product_id = ?)",
+            )
+            .bind(pid)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("DELETE FROM reviews WHERE product_id = ?")
+                .bind(pid)
+                .execute(&mut *tx)
+                .await?;
+        }
+        // Orders on this store are all cancelled at this point (checked
+        // above); leave the rows — they belong to their buyers — but
+        // detach them from the store being deleted.
+        sqlx::query("UPDATE orders SET store_id = NULL WHERE store_id = ?")
+            .bind(store_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE disputes SET store_id = NULL WHERE store_id = ?")
+            .bind(store_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM product_coupons WHERE store_id = ?")
+            .bind(store_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM seller_withdrawals WHERE store_id = ?")
+            .bind(store_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM products WHERE store_id = ?")
+            .bind(store_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM stores WHERE id = ?")
+            .bind(store_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    // --- The user's own orders (buyer side): disputes + line items first.
+    let order_ids: Vec<String> = sqlx::query_scalar("SELECT id FROM orders WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .fetch_all(&mut *tx)
+        .await?;
+    let orders_deleted = order_ids.len() as i64;
+    for oid in &order_ids {
+        sqlx::query(
+            "DELETE FROM dispute_messages WHERE dispute_id IN \
+             (SELECT id FROM disputes WHERE order_id = ?)",
+        )
+        .bind(oid)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM disputes WHERE order_id = ?")
+            .bind(oid)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM order_items WHERE order_id = ?")
+            .bind(oid)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM order_status_history WHERE order_id = ?")
+            .bind(oid)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE coupons_redemptions SET order_id = NULL WHERE order_id = ?")
+            .bind(oid)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE coins_ledger SET order_id = NULL WHERE order_id = ?")
+            .bind(oid)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE notifications SET order_id = NULL WHERE order_id = ?")
+            .bind(oid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("DELETE FROM orders WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    // --- Remaining own rows (disputes not tied to own orders, if any).
+    sqlx::query(
+        "DELETE FROM dispute_messages WHERE dispute_id IN \
+         (SELECT id FROM disputes WHERE user_id = ?)",
+    )
+    .bind(&auth.user_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM disputes WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    for (table, col) in [
+        ("carts", "user_id"),
+        ("addresses", "user_id"),
+        ("payment_methods", "user_id"),
+        ("wishlists", "user_id"),
+        ("notifications", "user_id"),
+        ("coins_ledger", "user_id"),
+        ("coupons_redemptions", "user_id"),
+        ("idempotency_keys", "user_id"),
+        ("password_reset_tokens", "user_id"),
+        ("notification_preferences", "user_id"),
+        ("seller_withdrawals", "user_id"),
+        ("seller_drafts", "user_id"),
+    ] {
+        sqlx::query(&format!("DELETE FROM {table} WHERE {col} = ?"))
+            .bind(&auth.user_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("DELETE FROM seller_drafts WHERE email = ?")
+        .bind(&auth.email)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "DELETE FROM review_helpful WHERE review_id IN \
+         (SELECT id FROM reviews WHERE user_id = ?)",
+    )
+    .bind(&auth.user_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM reviews WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM users WHERE id = ?")
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(DeleteAccountResponse {
+        deleted: true,
+        orders_deleted,
+        store_deleted: !store_ids.is_empty(),
+    })))
 }
 
 // ---------------------------------------------------------------------------
@@ -1168,5 +1633,367 @@ mod tests {
         )
         .await
         .is_ok());
+    }
+
+    async fn request_reset(state: &AppState, email: &str) -> PasswordResetResponse {
+        let Json(body) = request_password_reset(
+            state_arg(state),
+            None,
+            Json(PasswordResetRequest {
+                email: email.to_string(),
+            }),
+        )
+        .await
+        .expect("reset request must succeed");
+        body.data
+    }
+
+    #[tokio::test]
+    async fn password_reset_request_confirm_and_single_use() {
+        let state = test_state().await;
+        register_user(&state, "reset@nook.test", TEST_PASSWORD, "Reset").await;
+        let resp = request_reset(&state, "reset@nook.test").await;
+        assert_eq!(resp.expires_in_secs, 3600);
+        assert_eq!(resp.reset_token.len(), 64);
+        // Only a hash is stored — never the raw token.
+        let stored: String = sqlx::query_scalar(
+            "SELECT token_hash FROM password_reset_tokens \
+             WHERE user_id = (SELECT id FROM users WHERE email = 'reset@nook.test')",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert!(stored.starts_with("$argon2id$"));
+        assert_ne!(stored, resp.reset_token);
+        assert!(!stored.contains(&resp.reset_token));
+
+        // Wrong token → 401.
+        let err = confirm_password_reset(
+            state_arg(&state),
+            None,
+            Json(PasswordResetConfirm {
+                email: "reset@nook.test".into(),
+                token: "00".repeat(32),
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Unauthorized(_)));
+
+        // Correct token → password changes, old password stops working.
+        let Json(ok) = confirm_password_reset(
+            state_arg(&state),
+            None,
+            Json(PasswordResetConfirm {
+                email: "reset@nook.test".into(),
+                token: resp.reset_token.clone(),
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(ok.data.ok);
+        assert!(login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "reset@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .is_err());
+        assert!(login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "reset@nook.test".into(),
+                password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .is_ok());
+
+        // Single-use: the same token again → 401.
+        let err = confirm_password_reset(
+            state_arg(&state),
+            None,
+            Json(PasswordResetConfirm {
+                email: "reset@nook.test".into(),
+                token: resp.reset_token,
+                new_password: "An0ther-Str0ng!".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Unauthorized(_)));
+    }
+
+    #[tokio::test]
+    async fn password_reset_unknown_email_is_neutral_and_expired_token_rejected() {
+        let state = test_state().await;
+        // Unknown email: same 200 shape, same message, no row stored.
+        let resp = request_reset(&state, "ghost@nook.test").await;
+        assert!(resp.message.contains("if an account exists"));
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM password_reset_tokens")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+        // Confirm for the unknown email → same 401 as a bad token.
+        let err = confirm_password_reset(
+            state_arg(&state),
+            None,
+            Json(PasswordResetConfirm {
+                email: "ghost@nook.test".into(),
+                token: resp.reset_token,
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, ApiError::Unauthorized(ref m) if m == "invalid or expired reset token")
+        );
+
+        // Expired token: insert a token whose expiry is in the past.
+        let created = register_user(&state, "exp@nook.test", TEST_PASSWORD, "Exp").await;
+        let resp = request_reset(&state, "exp@nook.test").await;
+        sqlx::query(
+            "UPDATE password_reset_tokens SET expires_at = '2000-01-01T00:00:00+00:00' \
+             WHERE user_id = ?",
+        )
+        .bind(&created.user.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let err = confirm_password_reset(
+            state_arg(&state),
+            None,
+            Json(PasswordResetConfirm {
+                email: "exp@nook.test".into(),
+                token: resp.reset_token,
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Unauthorized(_)));
+        // Password unchanged.
+        assert!(login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "exp@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .is_ok());
+    }
+
+    #[tokio::test]
+    async fn password_reset_request_rate_limited() {
+        // 5 requests succeed; the 6th (same email) is a 429.
+        let state = test_state().await;
+        register_user(&state, "rl@nook.test", TEST_PASSWORD, "Rl").await;
+        for _ in 0..5 {
+            request_reset(&state, "rl@nook.test").await;
+        }
+        let err = request_password_reset(
+            state_arg(&state),
+            None,
+            Json(PasswordResetRequest {
+                email: "rl@nook.test".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+    }
+
+    #[tokio::test]
+    async fn delete_account_removes_own_data_and_revokes_token() {
+        let state = test_state().await;
+        let created = register_user(&state, "del@nook.test", TEST_PASSWORD, "Del").await;
+        sqlx::query(
+            "INSERT INTO addresses (id, user_id, recipient, address_line, city, country, state, postal_code) \
+             VALUES ('a1', ?, 'Del', '1 Road', 'Dhaka', 'Bangladesh', 'Dhaka', '1000')",
+        )
+        .bind(&created.user.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO notification_preferences (user_id, order_updates, promotions, messages) \
+             VALUES (?, 0, 1, 0)",
+        )
+        .bind(&created.user.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        // Wrong password → 401, nothing deleted.
+        let err = delete_account(
+            auth.clone(),
+            state_arg(&state),
+            Json(DeleteAccountRequest {
+                password: "wrongpassword".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Unauthorized(_)));
+        let Json(res) = delete_account(
+            auth,
+            state_arg(&state),
+            Json(DeleteAccountRequest {
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.data.deleted);
+        assert!(!res.data.store_deleted);
+        for (table, count_sql) in [
+            ("users", "SELECT COUNT(*) FROM users"),
+            ("addresses", "SELECT COUNT(*) FROM addresses"),
+            (
+                "notification_preferences",
+                "SELECT COUNT(*) FROM notification_preferences",
+            ),
+        ] {
+            let n: i64 = sqlx::query_scalar(count_sql)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+            assert_eq!(n, 0, "{table} must be empty after deletion");
+        }
+        // Old token no longer extracts (user no longer exists) and login fails.
+        let req = Request::builder()
+            .uri("/me")
+            .header("authorization", format!("Bearer {}", created.token))
+            .body(())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        assert!(AuthUser::from_request_parts(&mut parts, &state)
+            .await
+            .is_err());
+        assert!(login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "del@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .is_err());
+    }
+
+    #[tokio::test]
+    async fn delete_account_blocked_by_live_store_order_then_allowed() {
+        let state = test_state().await;
+        // Seller with a store + one live order on it.
+        let seller_id = Uuid::new_v4().to_string();
+        let hash = hash_password(TEST_PASSWORD).unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, 'seller')",
+        )
+        .bind(&seller_id)
+        .bind("seller-del@nook.test")
+        .bind(&hash)
+        .bind("Seller")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO stores (id, owner_user_id, name, slug, status) \
+             VALUES ('store-del', ?, 'Del Store', 'del-store', 'active')",
+        )
+        .bind(&seller_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO categories (id, name, parent_id) VALUES ('dept-del', 'Dept', NULL)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock) \
+             VALUES ('prod-del', 'store-del', 'dept-del', 'Widget', 100, 100, 5)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('ord-del', ?, 'store-del', 'NK-20261129-0001', 'placed', 100, 100)",
+        )
+        .bind(&seller_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let auth = AuthUser {
+            user_id: seller_id.clone(),
+            email: "seller-del@nook.test".into(),
+            role: "seller".into(),
+        };
+        // Live order → 409, seller + store still there.
+        let err = delete_account(
+            auth.clone(),
+            state_arg(&state),
+            Json(DeleteAccountRequest {
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
+            .bind(&seller_id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+        // Cancel the order → deletion succeeds and takes the store + product.
+        sqlx::query("UPDATE orders SET status = 'cancelled' WHERE id = 'ord-del'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let Json(res) = delete_account(
+            auth,
+            state_arg(&state),
+            Json(DeleteAccountRequest {
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.data.deleted);
+        assert!(res.data.store_deleted);
+        assert_eq!(res.data.orders_deleted, 1);
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE id = 'store-del'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE id = 'prod-del'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE id = 'ord-del'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
     }
 }

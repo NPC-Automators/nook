@@ -368,6 +368,10 @@ pub struct CouponInput {
     pub max_discount: Option<i64>,
     #[serde(default)]
     pub expires_at: Option<String>,
+    /// Mark this coupon as Select / category-scoped (migration 007):
+    /// it stacks in the Select bucket of the 1+1+1 rule.
+    #[serde(default)]
+    pub is_select: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -734,6 +738,15 @@ pub struct OrderRow {
     pub recipient: Option<String>,
     pub city: Option<String>,
     pub payment_method: Option<String>,
+    pub shipping_method: String,
+    /// Carrier + tracking set when the order ships (slice B2, 008).
+    pub carrier: Option<String>,
+    pub tracking_number: Option<String>,
+    /// Ship-by deadline (placed_at + 3 days; slice B2, 008).
+    pub ship_by: Option<String>,
+    /// Buyer soft-delete flag (slice B2): the seller still sees the
+    /// order — deletion only hides it from the buyer's own view.
+    pub deleted: bool,
     pub item_count: i64,
     pub placed_at: String,
     pub updated_at: String,
@@ -780,6 +793,15 @@ pub struct UpdateOrderStatusRequest {
     pub tracking_number: Option<String>,
 }
 
+/// Per-order shipping override (slice B2, PK-E C-11).
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateShippingRequest {
+    #[serde(default)]
+    pub shipping_method: Option<String>,
+    #[serde(default)]
+    pub shipping_fee: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DisputeRow {
     pub id: String,
@@ -794,6 +816,15 @@ pub struct DisputeRow {
     pub resolution: Option<String>,
     pub resolution_note: Option<String>,
     pub refund_amount: Option<i64>,
+    /// 5-day seller-response deadline (slice B2, 008).
+    pub response_due_at: Option<String>,
+    /// Seller-proposed refund amount (slice B2, 008).
+    pub counter_offer_amount: Option<i64>,
+    pub counter_offer_by: Option<String>,
+    /// pending | accepted | rejected (slice B2, 008).
+    pub counter_offer_status: Option<String>,
+    /// When the dispute entered mediation (slice B2, 008).
+    pub escalated_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -909,6 +940,9 @@ pub struct CouponView {
     pub max_discount: Option<i64>,
     pub expires_at: Option<String>,
     pub active: bool,
+    /// Select / category-scoped flag (migration 007): a flagged coupon
+    /// stacks in the Select bucket of the 1+1+1 rule.
+    pub is_select: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -929,6 +963,10 @@ pub struct UpdateCouponRequest {
     /// the stored percent/off pair); supplying a different kind is a 400.
     #[serde(default)]
     pub kind: Option<String>,
+    /// Mark/unmark this coupon as Select / category-scoped
+    /// (migration 007 stacking bucket).
+    #[serde(default)]
+    pub is_select: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -948,6 +986,10 @@ pub struct CreateCouponRequest {
     pub max_discount: Option<i64>,
     #[serde(default)]
     pub expires_at: Option<String>,
+    /// Mark this coupon as Select / category-scoped (migration 007):
+    /// it stacks in the Select bucket of the 1+1+1 rule.
+    #[serde(default)]
+    pub is_select: Option<bool>,
 }
 
 #[cfg(test)]
@@ -979,6 +1021,7 @@ mod tests {
             min_spend: None,
             max_discount: None,
             expires_at: None,
+            is_select: None,
         };
         assert!(validate_coupon_input(&base, None).is_ok());
         // Negative cap → 400.
@@ -1165,6 +1208,7 @@ mod tests {
             min_spend: None,
             max_discount: None,
             expires_at: None,
+            is_select: None,
         };
         assert!(validate_coupon_input(&bad, None).is_err());
         let good = CouponInput {

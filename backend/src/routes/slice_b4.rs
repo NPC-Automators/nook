@@ -1,0 +1,1138 @@
+//! Slice B4 (2026-11-29): seller/store extras, IPR, affiliate pilot,
+//! reporting aggregates, service records.
+//!
+//! Mount: [`router()`] carries full `/api/v1/...` paths — merge it in
+//! `main.rs` (do NOT edit `main.rs` from this slice; see BACKEND.md for
+//! the exact lines).
+//!
+//! Honesty rules (user's top priority — no fake counts anywhere):
+//! * Follows are per-user and private; a follow count is the real
+//!   `COUNT(*)` over `store_follows`, never the catalogue `followers`.
+//! * Coupon collect records a real wallet row; a redeemed (used) coupon
+//!   cannot be collected again (single-use), an unknown code 404s.
+//! * IPR reports are stored with status `received` and a `NK-IPR-…`
+//!   reference; evidence is URLs only, no file upload here.
+//! * Affiliate signup is an invite-only pilot: status `pending`,
+//!   approval is MANUAL (no auto-approve), and `commission_rate` is
+//!   NULL until a campaign sets it — no % is invented. Stats counters
+//!   are real and start at 0; there is no click-tracking endpoint yet,
+//!   so nothing can inflate them.
+//! * `/public/stats` counts are computed live from the DB; an empty DB
+//!   honestly reports zeros.
+//! * Service records: no help/contact table exists in the backend, so
+//!   the endpoint returns an empty list with a note, never invented
+//!   records.
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use sqlx::{Row, SqlitePool};
+use uuid::Uuid;
+
+use crate::auth::AuthUser;
+use crate::error::{ApiError, Result};
+use crate::models::product::StoreSummary;
+use crate::models::{ApiResponse, Paginated, Pagination};
+use crate::pricing::coupon_expired;
+use crate::state::AppState;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/v1/stores/:id/follow",
+            post(follow_store).delete(unfollow_store),
+        )
+        .route("/api/v1/stores/:id/unfollow", post(unfollow_store))
+        .route("/api/v1/stores/:id/follow-status", get(follow_status))
+        .route(
+            "/api/v1/users/me/followed-stores",
+            get(list_followed_stores),
+        )
+        .route("/api/v1/coupons/:code/collect", post(collect_coupon))
+        .route("/api/v1/ipr", post(create_ipr).get(list_ipr))
+        .route("/api/v1/ipr/:ref", get(get_ipr))
+        .route("/api/v1/affiliate/signup", post(affiliate_signup))
+        .route("/api/v1/affiliate/me", get(affiliate_me))
+        .route("/api/v1/affiliate/me/stats", get(affiliate_stats))
+        .route("/api/v1/public/stats", get(public_stats))
+        .route("/api/v1/users/me/service-records", get(service_records))
+}
+
+// ---------------------------------------------------------------------------
+// Shared validation helpers
+// ---------------------------------------------------------------------------
+
+fn valid_email(email: &str) -> bool {
+    let email = email.trim();
+    if email.is_empty() || email.len() > 200 || email.contains(' ') {
+        return false;
+    }
+    let mut parts = email.splitn(2, '@');
+    let (Some(local), Some(domain)) = (parts.next(), parts.next()) else {
+        return false;
+    };
+    !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
+}
+
+fn valid_url(url: &str) -> bool {
+    let url = url.trim();
+    !url.is_empty()
+        && url.len() <= 500
+        && (url.starts_with("http://") || url.starts_with("https://"))
+        && !url.contains(' ')
+}
+
+/// Active store id for an id-or-slug path segment; 404 otherwise.
+/// Follows only apply to stores a buyer can actually see.
+async fn active_store_id(pool: &SqlitePool, id: &str) -> Result<String> {
+    sqlx::query_scalar("SELECT id FROM stores WHERE status = 'active' AND (id = ? OR slug = ?)")
+        .bind(id)
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("store {id} not found")))
+}
+
+async fn follow_count(pool: &SqlitePool, store_id: &str) -> Result<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT COUNT(*) FROM store_follows WHERE store_id = ?")
+            .bind(store_id)
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Store follows (per-user, private)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct FollowResponse {
+    pub store_id: String,
+    pub followed: bool,
+    /// Real count of followers (rows in `store_follows`).
+    pub follow_count: i64,
+}
+
+async fn follow_store(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    auth: AuthUser,
+) -> Result<(StatusCode, Json<ApiResponse<FollowResponse>>)> {
+    let store_id = active_store_id(&state.pool, &id).await?;
+    // Idempotent: following twice stays followed (INSERT OR IGNORE).
+    let inserted =
+        sqlx::query("INSERT OR IGNORE INTO store_follows (user_id, store_id) VALUES (?, ?)")
+            .bind(&auth.user_id)
+            .bind(&store_id)
+            .execute(&state.pool)
+            .await?;
+    let already = inserted.rows_affected() == 0;
+    Ok((
+        if already {
+            StatusCode::OK
+        } else {
+            StatusCode::CREATED
+        },
+        Json(ApiResponse::new(FollowResponse {
+            store_id: store_id.clone(),
+            followed: true,
+            follow_count: follow_count(&state.pool, &store_id).await?,
+        })),
+    ))
+}
+
+async fn unfollow_store(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<FollowResponse>>> {
+    let store_id = active_store_id(&state.pool, &id).await?;
+    // Idempotent the other way: unfollowing a store you do not follow
+    // is still a success with followed=false.
+    sqlx::query("DELETE FROM store_follows WHERE user_id = ? AND store_id = ?")
+        .bind(&auth.user_id)
+        .bind(&store_id)
+        .execute(&state.pool)
+        .await?;
+    Ok(Json(ApiResponse::new(FollowResponse {
+        store_id: store_id.clone(),
+        followed: false,
+        follow_count: follow_count(&state.pool, &store_id).await?,
+    })))
+}
+
+async fn follow_status(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<FollowResponse>>> {
+    let store_id = active_store_id(&state.pool, &id).await?;
+    let n: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM store_follows WHERE user_id = ? AND store_id = ?")
+            .bind(&auth.user_id)
+            .bind(&store_id)
+            .fetch_one(&state.pool)
+            .await?;
+    Ok(Json(ApiResponse::new(FollowResponse {
+        store_id: store_id.clone(),
+        followed: n > 0,
+        follow_count: follow_count(&state.pool, &store_id).await?,
+    })))
+}
+
+async fn list_followed_stores(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<Paginated<StoreSummary>>> {
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM store_follows f JOIN stores s ON s.id = f.store_id \
+         WHERE f.user_id = ? AND s.status = 'active'",
+    )
+    .bind(&auth.user_id)
+    .fetch_one(&state.pool)
+    .await?;
+    let (page, per_page) = pagination.normalized();
+    let items: Vec<StoreSummary> = sqlx::query_as(
+        "SELECT s.id, s.name, s.slug, s.rating, s.followers, \
+         COUNT(p.id) AS product_count, s.tier, s.since, s.country \
+         FROM store_follows f JOIN stores s ON s.id = f.store_id \
+         LEFT JOIN products p ON p.store_id = s.id AND p.deleted = 0 AND p.status = 'active' \
+         WHERE f.user_id = ? AND s.status = 'active' \
+         GROUP BY s.id ORDER BY f.created_at DESC, s.id DESC LIMIT ? OFFSET ?",
+    )
+    .bind(&auth.user_id)
+    .bind(per_page as i64)
+    .bind(((page - 1) * per_page) as i64)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(Paginated::new(
+        items,
+        total.max(0) as u64,
+        &pagination,
+    )))
+}
+
+// ---------------------------------------------------------------------------
+// Coupon collect-to-wallet
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct CollectResponse {
+    pub code: String,
+    pub collected: bool,
+    pub already_collected: bool,
+    pub collected_at: Option<String>,
+}
+
+async fn collect_coupon(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+    auth: AuthUser,
+) -> Result<(StatusCode, Json<ApiResponse<CollectResponse>>)> {
+    let code = code.trim().to_string();
+    if code.is_empty() {
+        return Err(ApiError::BadRequest("code is required".into()));
+    }
+    let row = sqlx::query(
+        "SELECT id, code, active, expires_at FROM product_coupons \
+         WHERE UPPER(code) = UPPER(?)",
+    )
+    .bind(&code)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("coupon not found: {code}")))?;
+    let coupon_id: String = row.try_get("id")?;
+    let coupon_code: String = row.try_get("code")?;
+    if row.try_get::<i64, _>("active")? == 0 {
+        return Err(ApiError::Conflict(
+            "coupon is inactive and cannot be collected".into(),
+        ));
+    }
+    if coupon_expired(row.try_get::<Option<String>, _>("expires_at")?.as_deref()) {
+        return Err(ApiError::Conflict(
+            "coupon has expired and cannot be collected".into(),
+        ));
+    }
+    // Single-use, enforced by checkout's (user_id, coupon_id) unique
+    // index on `coupons_redemptions`: a coupon this user already USED
+    // cannot be collected again.
+    let redeemed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM coupons_redemptions WHERE user_id = ? AND coupon_id = ?",
+    )
+    .bind(&auth.user_id)
+    .bind(&coupon_id)
+    .fetch_one(&state.pool)
+    .await?;
+    if redeemed > 0 {
+        return Err(ApiError::Conflict(
+            "coupon already redeemed and cannot be collected again".into(),
+        ));
+    }
+    let existing: Option<String> = sqlx::query_scalar(
+        "SELECT collected_at FROM coupon_wallet WHERE user_id = ? AND coupon_id = ?",
+    )
+    .bind(&auth.user_id)
+    .bind(&coupon_id)
+    .fetch_optional(&state.pool)
+    .await?;
+    if let Some(collected_at) = existing {
+        // Idempotent re-collect: already in the wallet, nothing changes.
+        return Ok((
+            StatusCode::OK,
+            Json(ApiResponse::new(CollectResponse {
+                code: coupon_code,
+                collected: true,
+                already_collected: true,
+                collected_at: Some(collected_at),
+            })),
+        ));
+    }
+    sqlx::query("INSERT INTO coupon_wallet (user_id, coupon_id) VALUES (?, ?)")
+        .bind(&auth.user_id)
+        .bind(&coupon_id)
+        .execute(&state.pool)
+        .await?;
+    let collected_at: String = sqlx::query_scalar(
+        "SELECT collected_at FROM coupon_wallet WHERE user_id = ? AND coupon_id = ?",
+    )
+    .bind(&auth.user_id)
+    .bind(&coupon_id)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(CollectResponse {
+            code: coupon_code,
+            collected: true,
+            already_collected: false,
+            collected_at: Some(collected_at),
+        })),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// IPR reports
+// ---------------------------------------------------------------------------
+
+/// IPR right types, matching the frontend form (`ipr_type` select).
+const RIGHT_TYPES: [&str; 3] = ["trademark", "copyright", "patent"];
+
+#[derive(Debug, Deserialize)]
+pub struct IprBody {
+    pub right_type: String,
+    /// Frontend field name is `holder`; accept both.
+    #[serde(alias = "holder")]
+    pub holder_name: String,
+    /// Frontend field name is `email`; accept both.
+    #[serde(alias = "email")]
+    pub contact_email: String,
+    pub listing: String,
+    pub description: String,
+    /// Evidence is URLs only — no file upload in this endpoint.
+    #[serde(default)]
+    pub evidence_urls: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct IprReport {
+    pub id: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub right_type: String,
+    pub holder_name: String,
+    pub contact_email: String,
+    pub listing: String,
+    pub description: String,
+    pub evidence_urls: Vec<String>,
+    pub status: String,
+    pub created_at: String,
+}
+
+fn ipr_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<IprReport> {
+    let urls_json: String = row.try_get("evidence_urls")?;
+    let evidence_urls: Vec<String> = serde_json::from_str(&urls_json).unwrap_or_default();
+    Ok(IprReport {
+        id: row.try_get("id")?,
+        reference: row.try_get("ref")?,
+        right_type: row.try_get("right_type")?,
+        holder_name: row.try_get("holder_name")?,
+        contact_email: row.try_get("contact_email")?,
+        listing: row.try_get("listing")?,
+        description: row.try_get("description")?,
+        evidence_urls,
+        status: row.try_get("status")?,
+        created_at: row.try_get("created_at")?,
+    })
+}
+
+fn new_ipr_ref() -> String {
+    format!(
+        "NK-IPR-{}",
+        Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase()
+    )
+}
+
+async fn create_ipr(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<IprBody>,
+) -> Result<(StatusCode, Json<ApiResponse<IprReport>>)> {
+    let right_type = body.right_type.trim().to_ascii_lowercase();
+    if !RIGHT_TYPES.contains(&right_type.as_str()) {
+        return Err(ApiError::BadRequest(
+            "right_type must be trademark|copyright|patent".into(),
+        ));
+    }
+    let holder_name = body.holder_name.trim().to_string();
+    if holder_name.is_empty() || holder_name.chars().count() > 200 {
+        return Err(ApiError::BadRequest(
+            "holder_name is required (max 200 chars)".into(),
+        ));
+    }
+    let contact_email = body.contact_email.trim().to_string();
+    if !valid_email(&contact_email) {
+        return Err(ApiError::BadRequest(
+            "contact_email must be a valid email address".into(),
+        ));
+    }
+    let listing = body.listing.trim().to_string();
+    if listing.is_empty() || listing.len() > 500 {
+        return Err(ApiError::BadRequest(
+            "listing is required (max 500 chars)".into(),
+        ));
+    }
+    let description = body.description.trim().to_string();
+    if description.chars().count() < 20 || description.chars().count() > 2000 {
+        return Err(ApiError::BadRequest(
+            "description must be 20–2000 characters".into(),
+        ));
+    }
+    if body.evidence_urls.len() > 5 {
+        return Err(ApiError::BadRequest(
+            "at most 5 evidence URLs are allowed".into(),
+        ));
+    }
+    let mut evidence_urls: Vec<String> = Vec::with_capacity(body.evidence_urls.len());
+    for url in &body.evidence_urls {
+        let url = url.trim().to_string();
+        if !valid_url(&url) {
+            return Err(ApiError::BadRequest(format!(
+                "evidence URL must be an http(s) URL: {url}"
+            )));
+        }
+        evidence_urls.push(url);
+    }
+    let id = Uuid::new_v4().to_string();
+    let reference = new_ipr_ref();
+    sqlx::query(
+        "INSERT INTO ipr_reports (id, ref, user_id, right_type, holder_name, \
+         contact_email, listing, description, evidence_urls) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&reference)
+    .bind(&auth.user_id)
+    .bind(&right_type)
+    .bind(&holder_name)
+    .bind(&contact_email)
+    .bind(&listing)
+    .bind(&description)
+    .bind(serde_json::to_string(&evidence_urls).unwrap_or_else(|_| "[]".to_string()))
+    .execute(&state.pool)
+    .await?;
+    let row = sqlx::query("SELECT * FROM ipr_reports WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(ipr_from_row(&row)?)),
+    ))
+}
+
+async fn get_ipr(
+    State(state): State<AppState>,
+    Path(reference): Path<String>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<IprReport>>> {
+    // Owner-only (admins may also read). A non-owner gets 404, never
+    // 403, so a reference number cannot confirm a report exists.
+    let row = sqlx::query("SELECT * FROM ipr_reports WHERE ref = ?")
+        .bind(reference.trim())
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("IPR report not found".into()))?;
+    let owner: String = row.try_get("user_id")?;
+    if owner != auth.user_id && auth.role != "admin" {
+        return Err(ApiError::NotFound("IPR report not found".into()));
+    }
+    Ok(Json(ApiResponse::new(ipr_from_row(&row)?)))
+}
+
+async fn list_ipr(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<Paginated<IprReport>>> {
+    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ipr_reports WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .fetch_one(&state.pool)
+        .await?;
+    let (page, per_page) = pagination.normalized();
+    let rows = sqlx::query(
+        "SELECT * FROM ipr_reports WHERE user_id = ? \
+         ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+    )
+    .bind(&auth.user_id)
+    .bind(per_page as i64)
+    .bind(((page - 1) * per_page) as i64)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in &rows {
+        items.push(ipr_from_row(row)?);
+    }
+    Ok(Json(Paginated::new(
+        items,
+        total.max(0) as u64,
+        &pagination,
+    )))
+}
+
+// ---------------------------------------------------------------------------
+// Affiliate pilot (invite-only)
+// ---------------------------------------------------------------------------
+
+/// Primary channels, matching the frontend affiliate form exactly.
+const AFFILIATE_CHANNELS: [&str; 8] = [
+    "Influencer",
+    "Chat groups",
+    "Content / blog sites",
+    "Coupon sites",
+    "Price comparison sites",
+    "Cashback sites",
+    "Networks and agencies",
+    "Deal sites",
+];
+
+#[derive(Debug, Deserialize)]
+pub struct AffiliateSignupBody {
+    pub name: String,
+    pub email: String,
+    pub channel: String,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AffiliateRecord {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub channel: String,
+    pub note: Option<String>,
+    /// Tracking-link code (e.g. `NK-AF-AB12CD34`). The shareable link
+    /// format is decided at pilot launch; no URL is invented here.
+    pub code: String,
+    pub status: String,
+    /// NULL until a campaign sets a rate — no % is invented.
+    pub commission_rate: Option<f64>,
+    pub created_at: String,
+}
+
+fn affiliate_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<AffiliateRecord> {
+    Ok(AffiliateRecord {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        email: row.try_get("email")?,
+        channel: row.try_get("channel")?,
+        note: row.try_get("note")?,
+        code: row.try_get("code")?,
+        status: row.try_get("status")?,
+        commission_rate: row.try_get("commission_rate")?,
+        created_at: row.try_get("created_at")?,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct AffiliateSignupResponse {
+    #[serde(flatten)]
+    pub record: AffiliateRecord,
+    pub already_signed_up: bool,
+    /// Approval is manual: a human reviews pilot signups; there is no
+    /// auto-approve and no invite-code check yet.
+    pub approval_note: &'static str,
+}
+
+const APPROVAL_NOTE: &str =
+    "Invite-only pilot: your signup is pending manual approval. No commission rate is set until a campaign sets one.";
+
+async fn affiliate_signup(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<AffiliateSignupBody>,
+) -> Result<(StatusCode, Json<ApiResponse<AffiliateSignupResponse>>)> {
+    let name = body.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 200 {
+        return Err(ApiError::BadRequest(
+            "name is required (max 200 chars)".into(),
+        ));
+    }
+    let email = body.email.trim().to_string();
+    if !valid_email(&email) {
+        return Err(ApiError::BadRequest(
+            "email must be a valid email address".into(),
+        ));
+    }
+    let channel = body.channel.trim().to_string();
+    if !AFFILIATE_CHANNELS.contains(&channel.as_str()) {
+        return Err(ApiError::BadRequest(
+            "channel must be one of the listed affiliate channels".into(),
+        ));
+    }
+    let note = body
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Some(n) = &note {
+        if n.chars().count() > 500 {
+            return Err(ApiError::BadRequest(
+                "note must be at most 500 chars".into(),
+            ));
+        }
+    }
+    // One record per user; a repeat signup returns the existing record
+    // (idempotent) instead of a 409.
+    if let Some(row) = sqlx::query("SELECT * FROM affiliates WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .fetch_optional(&state.pool)
+        .await?
+    {
+        return Ok((
+            StatusCode::OK,
+            Json(ApiResponse::new(AffiliateSignupResponse {
+                record: affiliate_from_row(&row)?,
+                already_signed_up: true,
+                approval_note: APPROVAL_NOTE,
+            })),
+        ));
+    }
+    let id = Uuid::new_v4().to_string();
+    let code = format!(
+        "NK-AF-{}",
+        Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase()
+    );
+    sqlx::query(
+        "INSERT INTO affiliates (id, user_id, name, email, channel, note, code) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&auth.user_id)
+    .bind(&name)
+    .bind(&email)
+    .bind(&channel)
+    .bind(&note)
+    .bind(&code)
+    .execute(&state.pool)
+    .await?;
+    let row = sqlx::query("SELECT * FROM affiliates WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(AffiliateSignupResponse {
+            record: affiliate_from_row(&row)?,
+            already_signed_up: false,
+            approval_note: APPROVAL_NOTE,
+        })),
+    ))
+}
+
+async fn affiliate_me(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<AffiliateSignupResponse>>> {
+    let row = sqlx::query("SELECT * FROM affiliates WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("no affiliate record for this user".into()))?;
+    Ok(Json(ApiResponse::new(AffiliateSignupResponse {
+        record: affiliate_from_row(&row)?,
+        already_signed_up: true,
+        approval_note: APPROVAL_NOTE,
+    })))
+}
+
+#[derive(Debug, Serialize)]
+pub struct AffiliateStats {
+    pub code: String,
+    pub status: String,
+    /// NULL until a campaign sets a rate — no % is invented.
+    pub commission_rate: Option<f64>,
+    /// Real counters; 0 until real tracked traffic exists. There is no
+    /// click-tracking endpoint yet, so these cannot be inflated.
+    pub clicks: i64,
+    pub orders: i64,
+    /// Commissions in integer BDT taka.
+    pub commissions: i64,
+    pub note: &'static str,
+}
+
+async fn affiliate_stats(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<AffiliateStats>>> {
+    let row = sqlx::query(
+        "SELECT code, status, commission_rate, clicks, orders, commissions \
+         FROM affiliates WHERE user_id = ?",
+    )
+    .bind(&auth.user_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("no affiliate record for this user".into()))?;
+    Ok(Json(ApiResponse::new(AffiliateStats {
+        code: row.try_get("code")?,
+        status: row.try_get("status")?,
+        commission_rate: row.try_get("commission_rate")?,
+        clicks: row.try_get("clicks")?,
+        orders: row.try_get("orders")?,
+        commissions: row.try_get("commissions")?,
+        note: "Counts are real and start at 0 — no click-tracking endpoint exists yet, so no traffic has been recorded.",
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Reporting aggregates (public)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct PublicStats {
+    /// Active, non-deleted products.
+    pub products: i64,
+    /// Active stores.
+    pub stores: i64,
+    /// All orders (any status).
+    pub orders: i64,
+    /// All reviews.
+    pub reviews: i64,
+}
+
+async fn public_stats(State(state): State<AppState>) -> Result<Json<ApiResponse<PublicStats>>> {
+    let products: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE deleted = 0 AND status = 'active'")
+            .fetch_one(&state.pool)
+            .await?;
+    let stores: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE status = 'active'")
+        .fetch_one(&state.pool)
+        .await?;
+    let orders: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders")
+        .fetch_one(&state.pool)
+        .await?;
+    let reviews: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM reviews")
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(Json(ApiResponse::new(PublicStats {
+        products,
+        stores,
+        orders,
+        reviews,
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Service records (Eva / help)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct ServiceRecord {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    pub status: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ServiceRecordsResponse {
+    pub records: Vec<ServiceRecord>,
+    /// No help/contact table exists in the backend yet, so there is
+    /// nothing to wire this to — an empty list is the honest answer,
+    /// not invented records. (Eva chat history lives only in the
+    /// browser's localStorage on the frontend.)
+    pub note: &'static str,
+}
+
+async fn service_records(
+    State(_state): State<AppState>,
+    _auth: AuthUser,
+) -> Result<Json<ApiResponse<ServiceRecordsResponse>>> {
+    Ok(Json(ApiResponse::new(ServiceRecordsResponse {
+        records: Vec::new(),
+        note: "No help/Eva service records exist yet — the backend has no help/contact table, so this returns an empty list rather than invented records.",
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Tests — temp SQLite file + migrations, never the real nook.db.
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::connect_and_migrate;
+
+    async fn test_pool() -> (SqlitePool, std::path::PathBuf) {
+        // NOTE: temp DBs live under target/, NOT /tmp — /tmp is a 512M
+        // tmpfs on this VM and another worker's scratch fills it.
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("w4-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
+        let pool = connect_and_migrate(&url).await.expect("migrations");
+        (pool, dir)
+    }
+
+    async fn fixture(pool: &SqlitePool) {
+        sqlx::query("INSERT INTO users (id, email, password_hash, name, role) VALUES ('u-buyer', 'b@t.test', 'x', 'Buyer One', 'buyer'), ('u-other', 'o@t.test', 'x', 'Other One', 'buyer')")
+            .execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO stores (id, name, slug, status, rating, followers) VALUES ('urban', 'Urban Thread Co.', 'urban', 'active', 4.5, 10)")
+            .execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO categories (id, name, parent_id) VALUES ('footwear', 'Shoes & Footwear', NULL)")
+            .execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO products (id, store_id, category, sub, name, description, price, original, discount, rating, reviews_count, sold, stock, brand, choice, free_shipping, image_path, created_at) VALUES ('f9204', 'urban', 'footwear', 'Sneakers', 'Puma sneakers', 'd', 3594, 3594, 0, 4.0, 0, 10, 10, 'Puma', 0, 0, '/img.webp', '2026-01-01')")
+            .execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, max_discount, active) VALUES ('c-nook', 'NOOK10', 'percent', 10, 0, 0, 'sitewide', 500, 1), ('c-off', 'DEAD10', 'percent', 10, 0, 0, 'sitewide', NULL, 0), ('c-exp', 'OLD10', 'percent', 10, 0, 0, 'sitewide', NULL, 1)")
+            .execute(pool).await.unwrap();
+        sqlx::query(
+            "UPDATE product_coupons SET expires_at = '2000-01-01 00:00:00' WHERE code = 'OLD10'",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    fn state(pool: SqlitePool) -> AppState {
+        AppState {
+            pool,
+            jwt_secret: "test-secret".into(),
+        }
+    }
+
+    fn buyer() -> AuthUser {
+        AuthUser {
+            user_id: "u-buyer".into(),
+            email: "b@t.test".into(),
+            role: "buyer".into(),
+        }
+    }
+
+    fn other() -> AuthUser {
+        AuthUser {
+            user_id: "u-other".into(),
+            email: "o@t.test".into(),
+            role: "buyer".into(),
+        }
+    }
+
+    fn ipr_body() -> IprBody {
+        IprBody {
+            right_type: "trademark".into(),
+            holder_name: "Acme Corp".into(),
+            contact_email: "legal@acme.test".into(),
+            listing: "f9204".into(),
+            description: "This listing copies our registered trademark logo.".into(),
+            evidence_urls: vec!["https://example.test/proof.png".into()],
+        }
+    }
+
+    #[tokio::test]
+    async fn follow_is_idempotent_and_private() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        // First follow is 201; second is 200; count stays 1.
+        let (code, res) = follow_store(State(st.clone()), Path("urban".into()), buyer())
+            .await
+            .unwrap();
+        assert_eq!(code, StatusCode::CREATED);
+        assert!(res.0.data.followed);
+        assert_eq!(res.0.data.follow_count, 1);
+        let (code, res) = follow_store(State(st.clone()), Path("urban".into()), buyer())
+            .await
+            .unwrap();
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(res.0.data.follow_count, 1);
+        // Another user is not following, and the count is still 1.
+        let status = follow_status(State(st.clone()), Path("urban".into()), other())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(!status.followed);
+        assert_eq!(status.follow_count, 1);
+        // Followed-stores list is per-user.
+        let mine = list_followed_stores(State(st.clone()), buyer(), Query(Pagination::default()))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(mine.total, 1);
+        assert_eq!(mine.items[0].id, "urban");
+        assert_eq!(mine.items[0].tier, None);
+        let theirs = list_followed_stores(State(st.clone()), other(), Query(Pagination::default()))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(theirs.total, 0);
+        // Unfollow: followed=false, count 0; unfollow again still ok.
+        let res = unfollow_store(State(st.clone()), Path("urban".into()), buyer())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(!res.followed);
+        assert_eq!(res.follow_count, 0);
+        let res = unfollow_store(State(st.clone()), Path("urban".into()), buyer())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(!res.followed);
+        // Unknown store 404s.
+        let err = follow_store(State(st.clone()), Path("nope".into()), buyer())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn coupon_collect_rules() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        // Unknown code 404s.
+        let err = collect_coupon(State(st.clone()), Path("NOPE".into()), buyer())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        // Inactive and expired coupons cannot be collected.
+        for code in ["DEAD10", "OLD10"] {
+            let err = collect_coupon(State(st.clone()), Path(code.into()), buyer())
+                .await
+                .unwrap_err();
+            assert!(matches!(err, ApiError::Conflict(_)), "code={code}");
+        }
+        // Collect works (201), re-collect is 200 + already_collected.
+        let (code, res) = collect_coupon(State(st.clone()), Path("nook10".into()), buyer())
+            .await
+            .unwrap();
+        assert_eq!(code, StatusCode::CREATED);
+        assert_eq!(res.0.data.code, "NOOK10");
+        assert!(!res.0.data.already_collected);
+        let (code, res) = collect_coupon(State(st.clone()), Path("NOOK10".into()), buyer())
+            .await
+            .unwrap();
+        assert_eq!(code, StatusCode::OK);
+        assert!(res.0.data.already_collected);
+        // A redeemed (used) coupon cannot be collected again.
+        sqlx::query(
+            "INSERT INTO coupons_redemptions (id, user_id, coupon_id) VALUES ('r1', 'u-other', 'c-nook')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let err = collect_coupon(State(st.clone()), Path("NOOK10".into()), other())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn ipr_create_and_owner_only_lookup() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        let (code, res) = create_ipr(State(st.clone()), buyer(), Json(ipr_body()))
+            .await
+            .unwrap();
+        assert_eq!(code, StatusCode::CREATED);
+        let report = res.0.data;
+        assert!(report.reference.starts_with("NK-IPR-"));
+        assert_eq!(report.status, "received");
+        assert_eq!(report.evidence_urls.len(), 1);
+        // Reporter can check status by ref; another user gets 404.
+        let got = get_ipr(State(st.clone()), Path(report.reference.clone()), buyer())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(got.id, report.id);
+        let err = get_ipr(State(st.clone()), Path(report.reference.clone()), other())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        // Own list shows the one report; other user's list is empty.
+        let mine = list_ipr(State(st.clone()), buyer(), Query(Pagination::default()))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(mine.total, 1);
+        let theirs = list_ipr(State(st.clone()), other(), Query(Pagination::default()))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(theirs.total, 0);
+        // Validation: bad type, short description, bad evidence URL.
+        let mut bad = ipr_body();
+        bad.right_type = "design".into();
+        assert!(matches!(
+            create_ipr(State(st.clone()), buyer(), Json(bad))
+                .await
+                .unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        let mut bad = ipr_body();
+        bad.description = "too short".into();
+        assert!(matches!(
+            create_ipr(State(st.clone()), buyer(), Json(bad))
+                .await
+                .unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        let mut bad = ipr_body();
+        bad.evidence_urls = vec!["ftp://example.test/x.png".into()];
+        assert!(matches!(
+            create_ipr(State(st.clone()), buyer(), Json(bad))
+                .await
+                .unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn affiliate_signup_pending_with_null_rate_and_zero_stats() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        // /me and /stats 404 before signup.
+        assert!(matches!(
+            affiliate_me(State(st.clone()), buyer()).await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        assert!(matches!(
+            affiliate_stats(State(st.clone()), buyer())
+                .await
+                .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        // Signup: 201, pending, null rate, tracking code present.
+        let (code, res) = affiliate_signup(
+            State(st.clone()),
+            buyer(),
+            Json(AffiliateSignupBody {
+                name: "Buyer One".into(),
+                email: "b@t.test".into(),
+                channel: "Influencer".into(),
+                note: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(code, StatusCode::CREATED);
+        assert_eq!(res.0.data.record.status, "pending");
+        assert_eq!(res.0.data.record.commission_rate, None);
+        assert!(res.0.data.record.code.starts_with("NK-AF-"));
+        assert!(!res.0.data.already_signed_up);
+        // Repeat signup returns the same record (200, idempotent).
+        let (code, res) = affiliate_signup(
+            State(st.clone()),
+            buyer(),
+            Json(AffiliateSignupBody {
+                name: "Buyer One".into(),
+                email: "b@t.test".into(),
+                channel: "Coupon sites".into(),
+                note: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(code, StatusCode::OK);
+        assert!(res.0.data.already_signed_up);
+        assert_eq!(res.0.data.record.channel, "Influencer");
+        // /me returns the record; /stats are real zeros, rate null.
+        let me = affiliate_me(State(st.clone()), buyer())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(me.record.status, "pending");
+        let stats = affiliate_stats(State(st.clone()), buyer())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(stats.clicks, 0);
+        assert_eq!(stats.orders, 0);
+        assert_eq!(stats.commissions, 0);
+        assert_eq!(stats.commission_rate, None);
+        // Other user has no record (ownership isolation).
+        assert!(matches!(
+            affiliate_me(State(st.clone()), other()).await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        // Bad channel is a 400.
+        let err = affiliate_signup(
+            State(st.clone()),
+            other(),
+            Json(AffiliateSignupBody {
+                name: "Other".into(),
+                email: "o@t.test".into(),
+                channel: "Carrier pigeon".into(),
+                note: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn public_stats_counts_live_data_and_empty_db() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        let stats = public_stats(State(st.clone())).await.unwrap().0.data;
+        assert_eq!(stats.products, 1);
+        assert_eq!(stats.stores, 1);
+        assert_eq!(stats.orders, 0);
+        assert_eq!(stats.reviews, 0);
+        sqlx::query(
+            "INSERT INTO reviews (id, product_id, user_id, rating, body) VALUES ('r1', 'f9204', 'u-buyer', 5, 'great')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let stats = public_stats(State(st.clone())).await.unwrap().0.data;
+        assert_eq!(stats.reviews, 1);
+        // Service records: empty list, honest note, never invented rows.
+        let recs = service_records(State(st.clone()), buyer())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(recs.records.is_empty());
+        assert!(recs.note.contains("No help/Eva service records exist yet"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

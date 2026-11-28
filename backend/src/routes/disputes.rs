@@ -2,12 +2,20 @@
 //!
 //! A buyer may open a dispute only on their OWN order, and only while the
 //! order is `placed | confirmed | shipped | delivered`, or `completed`
-//! while inside the 7-day buyer-protection window after delivery (not
-//! `cancelled`, not `completed` past the window). Foreign orders answer
-//! 404 (existence is not leaked). New disputes start `open`. At most one
+//! while inside the buyer-protection window after delivery (15 days for
+//! general issues, 90 days for non-receipt — slice B2, X-09; not
+//! `cancelled`, not `completed` past the window for that dispute type).
+//! Foreign orders answer 404 (existence is not leaked). New disputes
+//! start `open` with a 5-day seller-response clock (`response_due_at`);
+//! past the clock with no seller response the dispute auto-escalates
+//! to mediation (status `escalated`, no money moves). At most one
 //! open dispute per order. The buyer replies via
 //! `POST /disputes/:id/reply` (`waiting_seller` → `open`); messages are
-//! stored in `dispute_messages`. Seller replies / status changes belong
+//! stored in `dispute_messages` and readable via
+//! `GET /disputes/:id/messages`. The seller may propose a counter-offer
+//! refund amount; the buyer accepts (resolves as that refund) or
+//! rejects it. The buyer may escalate to mediation at any time while
+//! the dispute is open. Seller replies / status changes belong
 //! to the seller/admin side — this module only reads `seller_reply` back.
 //!
 //! There is no dispute-specific history table in the schema; the detail
@@ -27,22 +35,40 @@ use crate::error::{ApiError, Result};
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::state::AppState;
 
+use super::cart::coins_balance;
 use super::notifications::{notify, store_owner_id};
 
 /// Order statuses a dispute may be opened on. `completed` is allowed
-/// only while inside the 7-day buyer-protection window (B5-06 — aligns
+/// only while inside the buyer-protection window (B5-06 — aligns
 /// with `protection()` in orders.rs, which advertises `dispute` for
 /// delivered/completed while covered).
 const DISPUTABLE_STATUSES: [&str; 5] = ["placed", "confirmed", "shipped", "delivered", "completed"];
 
-/// Buyer-protection window after delivery (must match orders.rs).
-const PROTECTION_DAYS: i64 = 7;
+/// Buyer-protection windows after delivery (slice B2, X-09 — must match
+/// orders.rs): 15 days for general issues, 90 days for non-receipt.
+pub const PROTECTION_DAYS_GENERAL: i64 = 15;
+pub const PROTECTION_DAYS_NON_RECEIPT: i64 = 90;
+
+/// Seller-response clock (slice B2, PK-E C-22): the seller has 5 days
+/// from dispute creation to respond; past that with no seller response
+/// the dispute auto-escalates to mediation.
+pub const SELLER_RESPONSE_DAYS: i64 = 5;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/disputes", get(list_disputes).post(create_dispute))
         .route("/api/v1/disputes/:id", get(get_dispute))
         .route("/api/v1/disputes/:id/reply", post(reply_dispute))
+        .route("/api/v1/disputes/:id/messages", get(list_messages))
+        .route("/api/v1/disputes/:id/escalate", post(escalate_dispute))
+        .route(
+            "/api/v1/disputes/:id/counter-offer/accept",
+            post(accept_counter_offer),
+        )
+        .route(
+            "/api/v1/disputes/:id/counter-offer/reject",
+            post(reject_counter_offer),
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -80,8 +106,27 @@ pub struct DisputeView {
     pub resolution_note: Option<String>,
     pub refund_amount: Option<i64>,
     pub resolved_at: Option<String>,
+    /// 5-day seller-response deadline (slice B2, PK-E C-22).
+    pub response_due_at: Option<String>,
+    /// Seller-proposed refund amount (slice B2, PK-E C-22).
+    pub counter_offer_amount: Option<i64>,
+    pub counter_offer_by: Option<String>,
+    /// pending | accepted | rejected.
+    pub counter_offer_status: Option<String>,
+    /// When the dispute entered mediation (buyer escalate or the
+    /// auto-escalation rule).
+    pub escalated_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DisputeMessageView {
+    pub id: String,
+    pub dispute_id: String,
+    pub author_role: String,
+    pub body: String,
+    pub created_at: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -122,6 +167,11 @@ fn row_to_view(row: &sqlx::sqlite::SqliteRow) -> Result<DisputeView> {
         resolution_note: row.try_get("resolution_note").unwrap_or(None),
         refund_amount: row.try_get("refund_amount").unwrap_or(None),
         resolved_at: row.try_get("resolved_at").unwrap_or(None),
+        response_due_at: row.try_get("response_due_at").unwrap_or(None),
+        counter_offer_amount: row.try_get("counter_offer_amount").unwrap_or(None),
+        counter_offer_by: row.try_get("counter_offer_by").unwrap_or(None),
+        counter_offer_status: row.try_get("counter_offer_status").unwrap_or(None),
+        escalated_at: row.try_get("escalated_at").unwrap_or(None),
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
@@ -129,7 +179,8 @@ fn row_to_view(row: &sqlx::sqlite::SqliteRow) -> Result<DisputeView> {
 
 const DISPUTE_COLS: &str = "id, order_id, store_id, type, status, reason, \
     evidence_urls, seller_reply, resolution, resolution_note, refund_amount, \
-    resolved_at, created_at, updated_at";
+    resolved_at, response_due_at, counter_offer_amount, counter_offer_by, \
+    counter_offer_status, escalated_at, created_at, updated_at";
 
 /// Parse a `datetime('now')` timestamp (`YYYY-MM-DD HH:MM:SS`, UTC).
 fn parse_db_time(s: &str) -> Option<chrono::DateTime<Utc>> {
@@ -171,8 +222,9 @@ async fn create_dispute_row(
         }
     }
     // Own order only — a foreign order is indistinguishable from missing.
+    // A soft-deleted order cannot take a new dispute either.
     let order = sqlx::query(
-        "SELECT id, store_id, status, updated_at FROM orders WHERE id = ? AND user_id = ?",
+        "SELECT id, store_id, status, updated_at FROM orders WHERE id = ? AND user_id = ? AND deleted = 0",
     )
     .bind(&req.order_id)
     .bind(user_id)
@@ -188,10 +240,16 @@ async fn create_dispute_row(
             "cannot open a dispute for an order in status '{status}'"
         )));
     }
-    // B5-06: a `completed` order is disputable only inside the 7-day
-    // protection window after delivery (delivered/completed history row,
-    // else the order's updated_at).
+    // B5-06 (slice B2, X-09): a `completed` order is disputable only
+    // inside the buyer-protection window after delivery — 15 days for
+    // general issues, 90 days for non-receipt (delivered/completed
+    // history row, else the order's updated_at).
     if status == "completed" {
+        let window_days = if req.dispute_type == "not_received" {
+            PROTECTION_DAYS_NON_RECEIPT
+        } else {
+            PROTECTION_DAYS_GENERAL
+        };
         let delivered_at: Option<String> = sqlx::query_scalar(
             "SELECT at FROM order_status_history
              WHERE order_id = ? AND status IN ('delivered', 'completed')
@@ -205,12 +263,12 @@ async fn create_dispute_row(
             parse_db_time(&updated)
         });
         let covered = delivered_at
-            .map(|d| Utc::now() <= d + chrono::Duration::days(PROTECTION_DAYS))
+            .map(|d| Utc::now() <= d + chrono::Duration::days(window_days))
             .unwrap_or(false);
         if !covered {
-            return Err(ApiError::Conflict(
-                "the 7-day buyer-protection window for this order has ended".into(),
-            ));
+            return Err(ApiError::Conflict(format!(
+                "the {window_days}-day buyer-protection window for this order has ended"
+            )));
         }
     }
     // B5-07: at most one open dispute per order (the 005 partial unique
@@ -229,9 +287,11 @@ async fn create_dispute_row(
     }
     let store_id: Option<String> = order.try_get("store_id")?;
     let id = uuid::Uuid::new_v4().to_string();
+    // Slice B2 (PK-E C-22): the 5-day seller-response clock starts at
+    // creation (response_due_at = now + 5 days).
     sqlx::query(
-        "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, evidence_urls) \
-         VALUES (?, ?, ?, ?, ?, 'open', ?, ?)",
+        "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, evidence_urls, response_due_at) \
+         VALUES (?, ?, ?, ?, ?, 'open', ?, ?, datetime('now', '+5 days'))",
     )
     .bind(&id)
     .bind(&req.order_id)
@@ -274,6 +334,82 @@ async fn fetch_dispute(pool: &SqlitePool, user_id: &str, id: &str) -> Result<Dis
     .await?
     .ok_or_else(|| ApiError::NotFound("dispute not found".into()))?;
     row_to_view(&row)
+}
+
+/// Auto-escalation rule (slice B2, PK-E C-22 — documented, honest):
+/// a dispute still `open`/`waiting_seller` past its 5-day
+/// `response_due_at` WITH NO seller response (no seller row in
+/// `dispute_messages` and no `seller_reply`) moves to `escalated`
+/// (mediation queue) with `escalated_at` set. A seller reply — even a
+/// late one — stops the clock. Escalation moves NO money and changes
+/// no refund: it only routes the dispute to mediation. Called on
+/// dispute reads and by the maintenance sweep in `routes::orders`.
+/// Returns the number escalated.
+pub(crate) async fn escalate_overdue_disputes(pool: &SqlitePool) -> Result<u64> {
+    let n = sqlx::query(
+        "UPDATE disputes SET status = 'escalated', escalated_at = datetime('now'), \
+         updated_at = datetime('now') \
+         WHERE status IN ('open', 'waiting_seller') \
+         AND response_due_at IS NOT NULL AND response_due_at <= datetime('now') \
+         AND (seller_reply IS NULL OR seller_reply = '') \
+         AND NOT EXISTS (SELECT 1 FROM dispute_messages dm \
+                         WHERE dm.dispute_id = disputes.id AND dm.author_role = 'seller')",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(n)
+}
+
+/// Restore product + variant stock for an order's items, inside the
+/// caller's transaction (same rule as the seller resolve path: a refund
+/// returns the item to inventory). Mirrors
+/// `routes::seller::restore_order_stock` — kept local so the buyer
+/// counter-offer accept path does not depend on seller internals.
+async fn restore_order_stock(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    order_id: &str,
+) -> Result<()> {
+    let items = sqlx::query(
+        "SELECT product_id, variant_id, variant_name, qty FROM order_items WHERE order_id = ?",
+    )
+    .bind(order_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for r in &items {
+        let product_id: Option<String> = r.try_get("product_id")?;
+        let qty: i64 = r.try_get("qty")?;
+        let Some(pid) = product_id else { continue };
+        sqlx::query("UPDATE products SET stock = stock + ? WHERE id = ?")
+            .bind(qty)
+            .bind(&pid)
+            .execute(&mut **tx)
+            .await?;
+        let variant_id: Option<String> = r.try_get("variant_id").unwrap_or(None);
+        let variant_id = match variant_id {
+            Some(vid) => Some(vid),
+            None => match r.try_get::<Option<String>, _>("variant_name")? {
+                Some(vname) => {
+                    sqlx::query_scalar(
+                        "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
+                    )
+                    .bind(&pid)
+                    .bind(&vname)
+                    .fetch_optional(&mut **tx)
+                    .await?
+                }
+                None => None,
+            },
+        };
+        if let Some(vid) = variant_id {
+            sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
+                .bind(qty)
+                .bind(&vid)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -354,6 +490,8 @@ async fn list_disputes(
     auth: AuthUser,
     Query(pagination): Query<Pagination>,
 ) -> Result<Json<Paginated<DisputeView>>> {
+    // Check-on-read auto-escalation (PK-E C-22) before listing.
+    let _ = escalate_overdue_disputes(&state.pool).await;
     let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM disputes WHERE user_id = ?")
         .bind(&auth.user_id)
         .fetch_one(&state.pool)
@@ -381,6 +519,8 @@ async fn get_dispute(
     auth: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<DisputeDetail>>> {
+    // Check-on-read auto-escalation (PK-E C-22) before loading.
+    let _ = escalate_overdue_disputes(&state.pool).await;
     let dispute = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
     let history_rows = sqlx::query(
         "SELECT status, note, at FROM order_status_history \
@@ -401,6 +541,239 @@ async fn get_dispute(
         dispute,
         order_status_history: history,
     })))
+}
+
+/// GET /api/v1/disputes/:id/messages — the message thread for a
+/// dispute (slice B2; the round-2 scan noted replies were stored but
+/// never readable). Only the parties: the buyer who opened it
+/// (404 otherwise). The seller reads the same thread at
+/// `GET /seller/disputes/:id/messages`.
+async fn list_messages(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<Paginated<DisputeMessageView>>> {
+    let _ = escalate_overdue_disputes(&state.pool).await;
+    let _dispute = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
+    let total: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM dispute_messages WHERE dispute_id = ?")
+            .bind(&id)
+            .fetch_one(&state.pool)
+            .await?;
+    let rows = sqlx::query(
+        "SELECT id, dispute_id, author_role, body, created_at \
+         FROM dispute_messages WHERE dispute_id = ? \
+         ORDER BY created_at ASC, rowid ASC LIMIT ? OFFSET ?",
+    )
+    .bind(&id)
+    .bind(pagination.limit() as i64)
+    .bind(pagination.offset() as i64)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for r in &rows {
+        items.push(DisputeMessageView {
+            id: r.try_get("id")?,
+            dispute_id: r.try_get("dispute_id")?,
+            author_role: r.try_get("author_role")?,
+            body: r.try_get("body")?,
+            created_at: r.try_get("created_at")?,
+        });
+    }
+    Ok(Json(Paginated::new(items, total as u64, &pagination)))
+}
+
+/// POST /api/v1/disputes/:id/escalate — the buyer sends an open
+/// dispute to mediation (slice B2, PK-E C-22). Only from
+/// `open`/`waiting_seller`; already escalated/resolved/closed → 409.
+/// Escalation moves NO money; it routes the dispute to mediation.
+async fn escalate_dispute(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<DisputeView>>> {
+    let dispute = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
+    if dispute.status != "open" && dispute.status != "waiting_seller" {
+        return Err(ApiError::Conflict(format!(
+            "cannot escalate a dispute in status '{}'",
+            dispute.status
+        )));
+    }
+    sqlx::query(
+        "UPDATE disputes SET status = 'escalated', escalated_at = datetime('now'), \
+         updated_at = datetime('now') WHERE id = ?",
+    )
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+    if let Some(sid) = &dispute.store_id {
+        if let Ok(Some(owner)) = store_owner_id(&state.pool, sid).await {
+            let _ = notify(
+                &state.pool,
+                &owner,
+                "dispute",
+                &format!(
+                    "Buyer escalated the dispute on order {} to mediation",
+                    dispute.order_id
+                ),
+                "",
+                Some(&dispute.order_id),
+                Some(&format!("/seller/disputes/{id}")),
+            )
+            .await;
+        }
+    }
+    let view = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
+    Ok(Json(ApiResponse::new(view)))
+}
+
+/// POST /api/v1/disputes/:id/counter-offer/accept — the buyer accepts
+/// the seller's counter-offer refund (slice B2, PK-E C-22). Resolves
+/// the dispute as a refund of the offered amount, with the same
+/// stock/coins handling as a seller refund resolution (stock
+/// restored, spent coins refunded pro-rata; no real payment moves —
+/// demo only, as everywhere else). Requires a pending counter-offer
+/// and an order that is not cancelled.
+async fn accept_counter_offer(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<DisputeView>>> {
+    let dispute = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
+    if dispute.status == "resolved" || dispute.status == "closed" {
+        return Err(ApiError::Conflict("dispute is already resolved".into()));
+    }
+    let amount = match (
+        dispute.counter_offer_status.as_deref(),
+        dispute.counter_offer_amount,
+    ) {
+        (Some("pending"), Some(a)) => a,
+        _ => {
+            return Err(ApiError::Conflict(
+                "there is no pending counter-offer to accept".into(),
+            ));
+        }
+    };
+    let order = sqlx::query(
+        "SELECT user_id, status, total, refund_total, coins_used \
+         FROM orders WHERE id = ?",
+    )
+    .bind(&dispute.order_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("order not found".into()))?;
+    let order_status: String = order.try_get("status")?;
+    if order_status == "cancelled" {
+        return Err(ApiError::Conflict(
+            "cannot accept a counter-offer for a cancelled order".into(),
+        ));
+    }
+    let order_total: i64 = order.try_get("total")?;
+    let refund_total: i64 = order.try_get("refund_total")?;
+    let coins_used: i64 = order.try_get("coins_used")?;
+    let buyer_id: String = order.try_get("user_id")?;
+    if amount <= 0 || amount > order_total - refund_total {
+        return Err(ApiError::BadRequest(
+            "counter-offer amount is no longer valid for this order".into(),
+        ));
+    }
+    // Pro-rata coins refund, same rule as the seller resolve path: a
+    // full refund returns all remaining coins, a partial refund its
+    // share of them.
+    let already_refunded_coins: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger \
+         WHERE order_id = ? AND reason = 'refund'",
+    )
+    .bind(&dispute.order_id)
+    .fetch_one(&state.pool)
+    .await?;
+    let remaining_coins = (coins_used - already_refunded_coins).max(0);
+    let unrefunded = (order_total - refund_total).max(1);
+    let refund_coins = if amount >= unrefunded {
+        remaining_coins
+    } else {
+        remaining_coins * amount / unrefunded
+    };
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "UPDATE disputes SET status = 'resolved', resolution = 'refund', \
+         resolution_note = 'Counter-offer accepted by buyer', refund_amount = ?, \
+         counter_offer_status = 'accepted', resolved_at = datetime('now'), \
+         updated_at = datetime('now') WHERE id = ?",
+    )
+    .bind(amount)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE orders SET refund_total = refund_total + ? WHERE id = ?")
+        .bind(amount)
+        .bind(&dispute.order_id)
+        .execute(&mut *tx)
+        .await?;
+    restore_order_stock(&mut tx, &dispute.order_id).await?;
+    if refund_coins > 0 {
+        let balance = coins_balance(&mut *tx, &buyer_id).await?;
+        sqlx::query(
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after) \
+             VALUES (?, ?, ?, 'refund', ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&buyer_id)
+        .bind(refund_coins)
+        .bind(&dispute.order_id)
+        .bind(balance + refund_coins)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    if let Some(sid) = &dispute.store_id {
+        if let Ok(Some(owner)) = store_owner_id(&state.pool, sid).await {
+            let _ = notify(
+                &state.pool,
+                &owner,
+                "dispute",
+                &format!(
+                    "Buyer accepted your counter-offer (৳{amount}) on order {}",
+                    dispute.order_id
+                ),
+                "",
+                Some(&dispute.order_id),
+                Some(&format!("/seller/disputes/{id}")),
+            )
+            .await;
+        }
+    }
+    let view = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
+    Ok(Json(ApiResponse::new(view)))
+}
+
+/// POST /api/v1/disputes/:id/counter-offer/reject — the buyer rejects
+/// the seller's counter-offer (slice B2, PK-E C-22). The dispute stays
+/// open (same status) so the parties can keep negotiating or escalate.
+async fn reject_counter_offer(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<DisputeView>>> {
+    let dispute = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
+    if dispute.status == "resolved" || dispute.status == "closed" {
+        return Err(ApiError::Conflict("dispute is already resolved".into()));
+    }
+    if dispute.counter_offer_status.as_deref() != Some("pending") {
+        return Err(ApiError::Conflict(
+            "there is no pending counter-offer to reject".into(),
+        ));
+    }
+    sqlx::query(
+        "UPDATE disputes SET counter_offer_status = 'rejected', \
+         updated_at = datetime('now') WHERE id = ?",
+    )
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+    let view = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
+    Ok(Json(ApiResponse::new(view)))
 }
 
 // ---------------------------------------------------------------------------
@@ -427,11 +800,12 @@ mod tests {
             .execute(&pool).await.unwrap();
         // u1: one disputable order (placed) + one cancelled order.
         // u2: one order (foreign to u1).
-        sqlx::query("INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) VALUES ('o1','u1','s1','N-1','placed',100,100), ('o2','u1','s1','N-2','cancelled',100,100), ('o3','u2','s1','N-3','placed',100,100), ('o4','u1','s1','N-4','completed',100,100), ('o5','u1','s1','N-5','completed',100,100)")
+        sqlx::query("INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) VALUES ('o1','u1','s1','N-1','placed',100,100), ('o2','u1','s1','N-2','cancelled',100,100), ('o3','u2','s1','N-3','placed',100,100), ('o4','u1','s1','N-4','completed',100,100), ('o5','u1','s1','N-5','completed',100,100), ('o6','u1','s1','N-6','completed',100,100)")
             .execute(&pool).await.unwrap();
-        // o4 delivered just now (inside the 7-day window); o5 delivered
-        // 10 days ago (window expired).
-        sqlx::query("INSERT INTO order_status_history (id, order_id, status, at) VALUES ('h4','o4','delivered',datetime('now')), ('h5','o5','delivered',datetime('now','-10 days'))")
+        // o4 delivered just now (inside the 15-day window); o5 delivered
+        // 20 days ago (general window expired, 90-day non-receipt open);
+        // o6 delivered 100 days ago (both windows over).
+        sqlx::query("INSERT INTO order_status_history (id, order_id, status, at) VALUES ('h4','o4','delivered',datetime('now')), ('h5','o5','delivered',datetime('now','-20 days')), ('h6','o6','delivered',datetime('now','-100 days'))")
             .execute(&pool).await.unwrap();
         pool
     }
@@ -501,12 +875,40 @@ mod tests {
         let view = create_dispute_row(&pool, "u1", &req("o4")).await.unwrap();
         assert_eq!(view.status, "open");
         assert_eq!(view.resolution, None);
+        // Slice B2 (X-09): the 5-day seller-response clock starts at
+        // creation, and the dispute carries it.
+        let due = view.response_due_at.clone().expect("response_due_at set");
+        let due = NaiveDateTime::parse_from_str(&due, "%Y-%m-%d %H:%M:%S").unwrap();
+        let diff = due - Utc::now().naive_utc();
+        assert!(
+            diff.num_hours() >= 119 && diff.num_hours() <= 121,
+            "response_due_at must be ~5 days out, got {diff:?}"
+        );
+        // o5 is 20 days out: a general-issue dispute is past the
+        // 15-day window → 409, but a non-receipt dispute is inside
+        // the 90-day window → open.
         let err = create_dispute_row(&pool, "u1", &req("o5"))
             .await
             .unwrap_err();
         assert!(
             matches!(err, ApiError::Conflict(_)),
-            "completed past the window must be 409, got {err}"
+            "completed past the 15-day window must be 409, got {err}"
+        );
+        let mut not_received = req("o5");
+        not_received.dispute_type = "not_received".to_string();
+        let view = create_dispute_row(&pool, "u1", &not_received)
+            .await
+            .unwrap();
+        assert_eq!(view.status, "open");
+        // o6 is 100 days out: even non-receipt is past 90 days → 409.
+        let mut too_late = req("o6");
+        too_late.dispute_type = "not_received".to_string();
+        let err = create_dispute_row(&pool, "u1", &too_late)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, ApiError::Conflict(_)),
+            "non-receipt past 90 days must be 409, got {err}"
         );
     }
 
@@ -561,5 +963,184 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(n, 1);
+    }
+
+    fn buyer_auth() -> AuthUser {
+        AuthUser {
+            user_id: "u1".into(),
+            email: "a@t".into(),
+            role: "buyer".into(),
+        }
+    }
+
+    fn test_state(pool: SqlitePool) -> AppState {
+        AppState {
+            pool,
+            jwt_secret: "test-secret".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn messages_endpoint_returns_thread() {
+        // Slice B2: GET /disputes/:id/messages (was stored, never readable).
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        let _ = reply_dispute(
+            State(state.clone()),
+            buyer_auth(),
+            Path(view.id.clone()),
+            Json(ReplyDisputeRequest {
+                message: "It arrived dented".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let page = list_messages(
+            State(state.clone()),
+            buyer_auth(),
+            Path(view.id.clone()),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].author_role, "buyer");
+        assert_eq!(page.items[0].body, "It arrived dented");
+        // A stranger gets 404, not the thread.
+        let stranger = AuthUser {
+            user_id: "u2".into(),
+            email: "b@t".into(),
+            role: "buyer".into(),
+        };
+        assert!(matches!(
+            list_messages(
+                State(state.clone()),
+                stranger,
+                Path(view.id.clone()),
+                Query(Pagination::default()),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn escalate_and_auto_escalate() {
+        // Slice B2 (PK-E C-22): buyer escalate + 5-day auto-escalation.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        let escalated = escalate_dispute(State(state.clone()), buyer_auth(), Path(view.id.clone()))
+            .await
+            .unwrap();
+        assert_eq!(escalated.data.status, "escalated");
+        assert!(escalated.data.escalated_at.is_some());
+        // Second escalate → 409.
+        assert!(matches!(
+            escalate_dispute(State(state.clone()), buyer_auth(), Path(view.id.clone()))
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // Auto-escalation: a dispute past its response clock with no
+        // seller response escalates on read.
+        let view2 = create_dispute_row(&pool, "u1", &req("o4")).await.unwrap();
+        sqlx::query("UPDATE disputes SET response_due_at = datetime('now', '-1 day') WHERE id = ?")
+            .bind(&view2.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let got = get_dispute(State(state.clone()), buyer_auth(), Path(view2.id.clone()))
+            .await
+            .unwrap();
+        assert_eq!(got.data.dispute.status, "escalated");
+        // A seller reply stops the clock: a fresh dispute with a
+        // seller message stays open even past its response clock.
+        let mut not_received = req("o5");
+        not_received.dispute_type = "not_received".to_string();
+        let view3 = create_dispute_row(&pool, "u1", &not_received)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO dispute_messages (id, dispute_id, author_role, body) \
+             VALUES (?, ?, 'seller', 'We are checking')",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&view3.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE disputes SET response_due_at = datetime('now', '-1 day') WHERE id = ?")
+            .bind(&view3.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let got = get_dispute(State(state.clone()), buyer_auth(), Path(view3.id.clone()))
+            .await
+            .unwrap();
+        assert_eq!(got.data.dispute.status, "open");
+    }
+
+    #[tokio::test]
+    async fn counter_offer_accept_and_reject() {
+        // Slice B2 (PK-E C-22): seller proposes, buyer accepts (refund
+        // recorded) or rejects (dispute stays open).
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        // Accept path.
+        let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        sqlx::query(
+            "UPDATE disputes SET counter_offer_amount = 40, counter_offer_by = 'seller', \
+             counter_offer_status = 'pending' WHERE id = ?",
+        )
+        .bind(&view.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let accepted =
+            accept_counter_offer(State(state.clone()), buyer_auth(), Path(view.id.clone()))
+                .await
+                .unwrap();
+        assert_eq!(accepted.data.status, "resolved");
+        assert_eq!(accepted.data.resolution.as_deref(), Some("refund"));
+        assert_eq!(accepted.data.refund_amount, Some(40));
+        assert_eq!(
+            accepted.data.counter_offer_status.as_deref(),
+            Some("accepted")
+        );
+        let refund_total: i64 =
+            sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = 'o1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(refund_total, 40);
+        // Accept with no pending offer → 409.
+        assert!(matches!(
+            accept_counter_offer(State(state.clone()), buyer_auth(), Path(view.id.clone()))
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // Reject path (fresh dispute on o4).
+        let view2 = create_dispute_row(&pool, "u1", &req("o4")).await.unwrap();
+        sqlx::query(
+            "UPDATE disputes SET counter_offer_amount = 30, counter_offer_by = 'seller', \
+             counter_offer_status = 'pending' WHERE id = ?",
+        )
+        .bind(&view2.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let rejected =
+            reject_counter_offer(State(state.clone()), buyer_auth(), Path(view2.id.clone()))
+                .await
+                .unwrap();
+        assert_eq!(rejected.data.status, "open");
+        assert_eq!(
+            rejected.data.counter_offer_status.as_deref(),
+            Some("rejected")
+        );
     }
 }
