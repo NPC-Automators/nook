@@ -1,9 +1,11 @@
 import { departments } from "./taxonomy.js";
-import { esc, home, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore } from "./suite-data.js";
-import { ratingFor, salesFor, fetchSubResultCounts, fetchBrands } from "./discovery.js";
-import { fetchSearchSuggestions, fetchCatalogPage, getApi, noteApiError } from "./catalog.js";
+import { esc, home, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, SALE_END, isSaleLive } from "./suite-data.js";
+import { ratingFor, salesFor, fetchBrands } from "./discovery.js";
+import { fetchSearchSuggestions, fetchCatalogPage, fetchProductReviews, getApi, noteApiError } from "./catalog.js";
 import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber } from "./store-language.js";
 import { icons } from "./icons.js";
+import { isLoggedIn, logout } from "./api.js";
+import { showLogin, showRegister } from "./auth.js";
 
 /* Filled/empty stars by rounded rating (same helper as suite.js). */
 const stars = (rating) =>
@@ -12,6 +14,91 @@ const stars = (rating) =>
 /* Original camera glyph (inline SVG, not the icon font) for the
    search-by-image button. */
 const cameraSvg = `<svg viewBox="0 0 256 256" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M208 56h-24l-16-24a8 8 0 0 0-6.6-3.5H94.6A8 8 0 0 0 88 32L72 56H48a16 16 0 0 0-16 16v128a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V72a16 16 0 0 0-16-16ZM128 176a48 48 0 1 1 48-48 48 48 0 0 1-48 48Zm0-80a32 32 0 1 0 32 32 32 32 0 0 0-32-32Z"/></svg>`;
+
+/* Account (user) glyph — icons.js has no person icon, so this is inline
+   like the camera glyph above. */
+const userSvg = `<svg viewBox="0 0 256 256" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M128 128a48 48 0 1 0-48-48 48 48 0 0 0 48 48Zm0 16c-35.35 0-96 17.71-96 48v16a8 8 0 0 0 8 8h176a8 8 0 0 0 8-8v-16c0-30.29-60.65-48-96-48Z"/></svg>`;
+
+/* Rotating search placeholder terms (H-03) + the trending tier in
+   suggestions (H-06). Every term is a real Nook subcategory, so a
+   placeholder term always runs a real search. */
+export const trendingTerms = [
+  "Headphones", "Sneakers", "Sarees & Kurtas", "Mobile Phones",
+  "Smart Home", "Kitchen & Dining", "Watches", "Luggage",
+];
+
+/* AliExpress top-level order, measured live 29 Nov 2026 (slice 02):
+   exactly 25 rows. Each row maps to the Nook department that carries it;
+   "Motorcycles & Powersports" has no Nook department of its own and
+   shares "Automotive & Motorcycle", so it points at automotive.
+   The taxonomy-data half (real Motorcycles row, Business/Books merges)
+   is PK-C's; this is the render half (H-18). */
+export const aeMenuRows = [
+  ["automotive", "Automotive"],
+  ["appliances", "Appliances"],
+  ["women", "Women's Clothing"],
+  ["men", "Men's Clothing"],
+  ["toys", "Toys & Games"],
+  ["beauty", "Beauty & Health"],
+  ["home", "Home & Living"],
+  ["accessories", "Jewelry & Accessories"],
+  ["phones", "Cell Phones & Accessories"],
+  ["furniture", "Furniture"],
+  ["footwear", "Shoes"],
+  ["tech", "Electronics"],
+  ["tools", "Tools & Home Improvement"],
+  ["sports", "Sports & Outdoors"],
+  ["pets", "Pet Supplies"],
+  ["hair", "Hair Extensions & Wigs"],
+  ["office", "Office & School Supplies"],
+  ["luggage", "Bags & Luggage"],
+  ["baby", "Baby & Maternity"],
+  ["grocery", "Food & Grocery"],
+  ["gift", "Novelty & Special Use"],
+  ["crafts", "Arts, Crafts & Sewing"],
+  ["automotive", "Motorcycles & Powersports"],
+  ["business", "Business, Industry & Science"],
+  ["books", "Books & Media"],
+];
+const aeMenuLabel = (deptId) => aeMenuRows.find(([id]) => id === deptId)?.[1] ?? deptId;
+
+/* Mega-menu row click navigates to the wholesale-style category page
+   (slice 27: AE click opens /w/wholesale-<Category>.html). The wholesale
+   view itself is PK-C's — this route 404s (branded 404 page) until PK-C
+   builds it; the pattern is fixed here so PK-C can match it. */
+export const wholesaleUrl = (deptId, aeLabel) => {
+  const slug = aeLabel === "Motorcycles & Powersports" ? "motorcycles" : deptId;
+  return `/w/wholesale-${slug}.html`;
+};
+
+/* "More" dropdown (X-14): exactly FOUR plain category links, live AE. */
+const moreLinks = [
+  ["Men's Clothing", "men"],
+  ["Toys & Games", "toys"],
+  ["Beauty & Health", "beauty"],
+  ["Cell Phones & Accessories", "phones"],
+];
+
+/* Flyout grouped sections (H-16). Only Automotive and Women's Clothing
+   have live-verified AE group names (slice 02); subs not listed fall
+   under a "More …" group, and every other department renders one
+   section headed with its own name. Nook's own grouping — not a claim
+   that AE groups the other departments this way. */
+const flyoutGroups = {
+  automotive: [
+    ["Car Electronics", ["Car Electronics"]],
+    ["Replacement Parts", ["Replacement Parts"]],
+    ["More automotive", ["Car Accessories", "Motorcycle Parts", "Tools & Equipment", "Tires & Wheels"]],
+  ],
+  women: [
+    ["Dresses & Occasionwear", ["Dresses"]],
+    ["Tops", ["Tops"]],
+    ["Bottoms", ["Bottoms"]],
+    ["Lingerie & Sleepwear", ["Lingerie & Sleepwear"]],
+    ["Swimwear", ["Swimwear"]],
+    ["More women's fashion", ["Clothing", "Sarees & Kurtas", "Outerwear", "Shoes", "Handbags"]],
+  ],
+};
 
 const icon = (name) => `<span class="glyph" style="--icon:url('${icons[name]}')" aria-hidden="true"></span>`;
 export const deliveryCities = ["Dhaka", "Chattogram", "Sylhet", "Rajshahi", "Other district"];
@@ -60,28 +147,22 @@ const deptIcon = (id) => deptIcons[id] ?? "squares-four";
 let megaOpen = false;
 let headerContainer = null;
 
-const nav = [
-  ["Today’s Deals", "/?department=deals#catalogue"],
-  ["Best Sellers", "/?feed=best#catalogue"],
-  ["New Arrivals", "/?feed=new#catalogue"],
-  ["Global Shopping", url("global")],
-  ["Wholesale", url("wholesale")],
-  ["Suppliers", url("suppliers")],
-  ["Request a Quote", url("rfq")],
-  ["Samples", url("samples")],
-  ["Trade Services", url("trade")],
-  ["Buyer Protection", url("protection")],
-  ["Customer Service", url("help")],
-  ["Compare", url("compare")],
-  ["Sell on Nook", url("seller")],
-];
+/* The "More" dropdown holds exactly the four category links in
+   `moreLinks` above (X-14) — the old 10-link section list is gone. */
 
 export function storefrontHeader(container, { count = 0, home = false, department = "all" } = {}) {
   container.classList.add("market-header");
   document.documentElement.lang = storeLanguage();
+  /* Simplified header (H-26/H-27): cart page, and any page opened with
+     ?disableNav=YES (SuperDeals immersive link) — no second nav row.
+     The All Categories pill moves into the main row in that mode. */
+  const params = new URLSearchParams(location.search);
+  const simpleHeader = params.get("view") === "cart" || params.get("disableNav") === "YES";
+  const loggedIn = (() => { try { return isLoggedIn(); } catch { return false; } })();
   container.innerHTML = `
     <div class="market-header-main">
       <a href="/" class="market-logo" aria-label="Nook Market home">nook<span>.</span></a>
+      ${simpleHeader ? `<button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>` : ""}
       <button type="button" class="market-header-action market-delivery" data-header="delivery">
         ${icon("package")}<span><small>${label("Deliver to")}</small><strong data-delivery-label>${esc(label(deliveryCity()))}</strong></span>
       </button>
@@ -93,45 +174,88 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
           ${departments.map(([key, name], index) => `<option value="${key}" ${key === department ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("")}
         </select>
         <label class="sr-only" for="search">${label("Search products")}</label>
-        <input id="search" type="search" name="q" placeholder="${label("Search Nook")}" maxlength="140" autocomplete="off">
+        <input id="search" type="search" name="q" placeholder="${esc(trendingTerms[0])}" maxlength="140" autocomplete="off">
         <button type="button" class="search-image" data-header="image-search" aria-label="${t("Search by image", "ছবি দিয়ে খুঁজুন")}">${cameraSvg}</button>
         <button type="submit" aria-label="${label("Search")}">${icon("magnifying-glass")}</button>
         <div class="search-suggest" id="search-suggest" hidden></div>
+        <div class="search-image-panel" id="search-image-panel" hidden>
+          <div class="search-image-panel-head"><h2>${t("Search by image", "ছবি দিয়ে খুঁজুন")}</h2><button type="button" data-image-panel="close" aria-label="${label("Close")}">×</button></div>
+          <div class="search-image-drop" data-image-panel="drop"><p>${t("Drag an image here", "এখানে একটি ছবি টেনে আনুন")}</p><button type="button" class="search-image-upload" data-image-panel="upload">${t("Upload a photo", "ছবি আপলোড করুন")}</button></div>
+          <p class="panel-note">${t("Tip: paste an image with CTRL+V. Image search matches filename keywords only — no image recognition.", "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।")}</p>
+        </div>
       </form>
-      <button class="market-header-action market-language" type="button" data-header="language" aria-label="${t("Change language and currency", "ভাষা ও মুদ্রা বদলান")}"><span class="flag-bd" aria-hidden="true"></span><span><small>${t("Ship to BD · BDT", "ডেলিভারি BD · BDT")}</small><strong>${t("EN · BDT", "বাংলা · BDT")}</strong></span></button>
-      <div class="market-account-wrap">
-        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false"><span><small>${label("Your account")}</small><strong>${label("Account & Lists")}</strong></span></button>
-        <div class="account-menu" hidden>
-          <a href="${url("orders")}">${label("My Orders")}</a>
-          <a href="${url("account", { tab: "coins" })}">${label("My Coins")}</a>
-          <a href="${url("account", { tab: "saved" })}">${label("Wish List")}</a>
-          <a href="${url("account", { tab: "coupons" })}">${label("My Coupons")}</a>
-          <a href="${url("account", { tab: "messages" })}">${label("Messages")}</a>
-          <a href="${url("account", { tab: "payment" })}">${label("Payment")}</a>
-          <a href="${url("account", { tab: "profile" })}">${label("Profile")}</a>
-          <a href="${url("seller")}">${label("Seller Log In")}</a>
-          <a href="${url("orders", { tab: "returns" })}">${label("Return & refund")}</a>
-          <a href="${url("help")}">${label("Help")}</a>
-          <a href="${url("orders", { tab: "returns" })}">${label("Disputes")}</a>
+      <div class="market-app-wrap">
+        <button type="button" class="market-header-action market-app" data-header="app" aria-haspopup="true" aria-expanded="false">${icon("devices")}<span><small>${t("Download the", "ডাউনলোড করুন")}</small><strong>${t("Nook app", "নুক অ্যাপ")}</strong></span></button>
+        <div class="header-panel app-panel" hidden>
+          <p><strong>${t("Get the Nook app", "নুক অ্যাপ নিন")}</strong></p>
+          <p class="panel-note">${t("No published app yet — the Nook app is coming soon.", "এখনো কোনো প্রকাশিত অ্যাপ নেই — নুক অ্যাপ শীঘ্রই আসছে।")}</p>
+          <p class="app-badges"><span class="app-badge">App Store — ${t("coming soon", "শীঘ্রই আসছে")}</span><span class="app-badge">Google Play — ${t("coming soon", "শীঘ্রই আসছে")}</span></p>
         </div>
       </div>
+      <div class="market-language-wrap">
+        <button class="market-header-action market-language" type="button" data-header="language" aria-haspopup="true" aria-expanded="false" aria-label="${t("Change language and currency", "ভাষা ও মুদ্রা বদলান")}"><span class="flag-bd" aria-hidden="true"></span><span><small>${t("Ship to BD · BDT", "ডেলিভারি BD · BDT")}</small><strong>${t("EN · BDT", "বাংলা · BDT")}</strong></span></button>
+        <div class="header-panel language-panel" hidden>
+          <p class="language-row"><strong>${t("Ship to", "ডেলিভারি")}</strong><span>Bangladesh</span></p>
+          <p class="language-row"><strong>${t("Language", "ভাষা")}</strong></p>
+          <div class="language-choices" role="group" aria-label="${t("Language", "ভাষা")}">
+            <button type="button" data-language="en" aria-pressed="${storeLanguage() === "en"}">English</button>
+            <button type="button" data-language="bn" aria-pressed="${storeLanguage() === "bn"}">বাংলা</button>
+          </div>
+          <p class="language-row"><strong>${t("Currency", "মুদ্রা")}</strong><span>BDT (৳) — ${t("prices are shown in taka only; no conversion.", "দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।")}</span></p>
+          <button type="button" class="solid language-save" data-language="save">${t("Save", "সংরক্ষণ করুন")}</button>
+        </div>
+      </div>
+      <div class="market-account-wrap${loggedIn ? " authed" : ""}">
+        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false">${userSvg}<span><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span></button>
+        <div class="account-menu" hidden>
+          <div class="account-auth">
+            <button type="button" class="account-signin" data-account="sign-in">${label("Sign in")}</button>
+            <button type="button" class="account-register" data-account="register">${label("Register")}</button>
+          </div>
+          <hr class="account-div">
+          <div class="account-group">
+            <a href="${url("orders")}">${icon("package")}<span>${label("My Orders")}</span></a>
+            <a href="${url("account", { tab: "coins" })}">${icon("sparkle")}<span>${label("My Coins")}</span></a>
+            <a href="${url("account", { tab: "messages" })}">${icon("list")}<span>${label("Message Center")}</span></a>
+            <a href="${url("account", { tab: "payment" })}">${icon("shopping-cart-simple")}<span>${label("Payment")}</span></a>
+            <a href="${url("account", { tab: "saved" })}">${icon("heart")}<span>${label("Wish List")}</span></a>
+            <a class="account-authed-only" href="${url("account", { tab: "followed" })}">${icon("storefront")}<span>${label("My Favorite Stores")}</span></a>
+            <a href="${url("account", { tab: "coupons" })}">${icon("plus")}<span>${label("My Coupons")}</span></a>
+          </div>
+          <hr class="account-div">
+          <div class="account-group">
+            <a href="${url("account", { tab: "settings" })}"><span>${label("Settings")}</span></a>
+            <a href="${url("wholesale")}"><span>${label("Nook Business")}</span></a>
+            <a href="${url("seller", { tab: "ds-centre" })}"><span>${label("DS Center")}</span></a>
+            <a href="${url("seller")}"><span>${label("Seller Log In")}</span></a>
+          </div>
+          <hr class="account-div">
+          <div class="account-group">
+            <a href="${url("protection")}"><span>${label("Return & refund policy")}</span></a>
+            <a href="${url("help")}"><span>${label("Help Center")}</span></a>
+            <a href="${url("orders", { tab: "disputes" })}"><span>${label("Disputes & Reports")}</span></a>
+            <a href="${url("ipr")}"><span>${label("Report IPR infringement")}</span></a>
+            <a href="${url("seller", { tab: "guides" })}"><span>${label("Penalties information")}</span></a>
+          </div>
+          <button type="button" class="account-signout account-authed-only" data-account="sign-out">${label("Sign out")}</button>
+        </div>
+      </div>
+      <a class="market-header-action market-wishlist" href="${url("account", { tab: "saved" })}" aria-label="${label("Wish List")}">${icon("heart")}</a>
       <a class="market-header-action market-orders" href="${url("orders")}"><span><small>${label("Returns")}</small><strong>${label("& Orders")}</strong></span></a>
       ${home
         ? `<button type="button" class="market-header-action market-cart" id="cart-button" data-panel="cart" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></button>`
         : `<a class="market-header-action market-cart" href="${url("cart")}" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b aria-hidden="true">${displayNumber(count)}</b></a>`}
     </div>
+    ${simpleHeader ? "" : `
     <nav class="market-nav" aria-label="${label("Marketplace sections")}">
       <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>
-      <a class="nav-superdeals" href="/?department=deals#catalogue">SuperDeals</a>
-      <a href="${url("wholesale")}" class="nav-overflowable">${label("Nook Business")}</a>
-      ${["women", "men", "tech", "home", "beauty"].map((id) => {
-        const index = departments.findIndex(([key]) => key === id);
-        return `<a class="nav-overflowable" href="/?department=${id}#catalogue">${esc(departmentLabel(departments[index][1], index))}</a>`;
-      }).join("")}
-      <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">More <span class="nav-caret">${icon("arrow-right")}</span></button>
+      <a class="nav-superdeals" href="/?department=deals&disableNav=YES#catalogue" target="_blank" rel="noopener">SuperDeals</a>
+      <a href="${url("wholesale")}">${label("Nook Business")}</a>
+      ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${home(id)}">${esc(aeMenuLabel(id))}</a>`).join("")}
+      <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">More <span class="nav-caret">⌄</span></button>
       <a href="${url("seller")}" class="market-sell">${label("Sell on Nook")}</a>
-      <div class="nav-more-menu" hidden><div class="nav-overflow-items"></div>${nav.filter(([text]) => !["Today’s Deals", "Wholesale", "Sell on Nook"].includes(text)).map(([text, path]) => `<a href="${path}">${label(text)}</a>`).join("")}</div>
-    </nav>`;
+      <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${home(id)}">${label(text)}</a>`).join("")}</div>
+    </nav>`}`;
 }
 
 export function bindStorefrontHeader(container, onDelivery) {
@@ -148,40 +272,173 @@ export function bindStorefrontHeader(container, onDelivery) {
   menu.setAttribute("aria-label", label("All categories"));
   document.body.append(menu);
   buildMegaMenu(menu);
+  /* Hover-open flags: a tap fires mouseenter before click, so a click
+     right after a hover-open must not immediately toggle the menu shut
+     again. Keyboard clicks (event.detail === 0) always toggle. */
+  let hoverOpened = "";
   container.addEventListener("click", (event) => {
+    const accountBtn = event.target.closest("[data-account]");
+    if (accountBtn) {
+      const action = accountBtn.dataset.account;
+      if (action === "sign-in") { closeAccountMenu(container); showLogin(); return; }
+      if (action === "register") { closeAccountMenu(container); showRegister(); return; }
+      if (action === "sign-out") {
+        closeAccountMenu(container);
+        logout().catch(() => {});
+        return;
+      }
+    }
     const trigger = event.target.closest("[data-header]");
     if (!trigger) return;
     const kind = trigger.dataset.header;
     if (kind === "categories") {
+      if (hoverOpened === "mega" && event.detail !== 0) return;
       closeMoreMenu(container);
       toggleMegaMenu(menu, event.detail === 0);
       return;
     }
     if (kind === "more") {
+      if (hoverOpened === "more" && event.detail !== 0) return;
       toggleMoreMenu(container, trigger);
       return;
     }
     if (kind === "account") {
+      if (hoverOpened === "account" && event.detail !== 0) return;
       closeMoreMenu(container);
       toggleAccountMenu(container, trigger);
       return;
     }
     if (kind === "image-search") {
-      imageInput.click();
+      openImagePanel(container);
       return;
     }
-    const isDelivery = kind === "delivery";
-    const isLanguage = kind === "language";
+    if (kind === "app") {
+      toggleHeaderPanel(container, ".app-panel", trigger);
+      return;
+    }
+    if (kind === "language") {
+      toggleHeaderPanel(container, ".language-panel", trigger);
+      return;
+    }
+    if (kind !== "delivery") return;
     drawer.innerHTML = `
       <header class="market-drawer-title">
-        <h2 id="market-drawer-title">${isLanguage ? t("Language", "ভাষা") : label("Delivery location")}</h2>
+        <h2 id="market-drawer-title">${label("Delivery location")}</h2>
         <form method="dialog"><button type="submit" aria-label="${label("Close")}">${icon("x")}</button></form>
       </header>
-      ${isLanguage
-        ? `<form class="market-destination market-localization"><label>${t("Shopping language", "কেনাকাটার ভাষা")}<select name="language"><option value="en">English</option><option value="bn" ${storeLanguage() === "bn" ? "selected" : ""}>বাংলা</option></select></label><p class="panel-note">${t("Ship to: Bangladesh", "ডেলিভারি: বাংলাদেশ")} · ${t("Currency: BDT (৳) — prices are shown in taka only in this demo; no conversion.", "মুদ্রা: BDT (৳) — এই ডেমোতে দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।")}</p><button class="solid">${t("Save language", "ভাষা সংরক্ষণ করুন")}</button></form>`
-        : `<form class="market-destination"><label>${label("City")}<select name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === deliveryCity() ? "selected" : ""}>${label(city)}</option>`).join("")}</select></label><button class="solid">${label("Save location")}</button></form>`}`;
+      <form class="market-destination"><label>${label("City")}<select name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === deliveryCity() ? "selected" : ""}>${label(city)}</option>`).join("")}</select></label><button class="solid">${label("Save location")}</button></form>`;
     drawer.showModal();
   });
+  /* Hover-open + mouse-leave close (H-01/H-13/X-12): account, More and
+     the mega-menu all open instantly on hover and close on mouse-leave.
+     The 150 ms timer bridges the gap between a trigger and its
+     body-level panel (mega-menu / More menu). */
+  let hoverTimer = 0;
+  const later = (fn) => { clearTimeout(hoverTimer); hoverTimer = setTimeout(fn, 150); };
+  const accountWrap = container.querySelector(".market-account-wrap");
+  accountWrap?.addEventListener("mouseenter", () => {
+    clearTimeout(hoverTimer);
+    hoverOpened = "account";
+    openAccountMenu(container);
+  });
+  accountWrap?.addEventListener("mouseleave", () => {
+    hoverOpened = "";
+    closeAccountMenu(container);
+  });
+  const moreBtn = container.querySelector(".nav-more");
+  const moreMenu = container.querySelector(".nav-more-menu");
+  moreBtn?.addEventListener("mouseenter", () => {
+    clearTimeout(hoverTimer);
+    hoverOpened = "more";
+    openMoreMenu(container, moreBtn);
+  });
+  moreBtn?.addEventListener("mouseleave", () => later(() => { hoverOpened = ""; closeMoreMenu(container); }));
+  moreMenu?.addEventListener("mouseenter", () => clearTimeout(hoverTimer));
+  moreMenu?.addEventListener("mouseleave", () => { hoverOpened = ""; closeMoreMenu(container); });
+  const categoriesBtn = container.querySelector(".all-categories-btn");
+  categoriesBtn?.addEventListener("mouseenter", () => {
+    clearTimeout(hoverTimer);
+    hoverOpened = "mega";
+    closeMoreMenu(container);
+    openMegaMenu(menu);
+  });
+  categoriesBtn?.addEventListener("mouseleave", () => later(() => {
+    if (menu.matches(":hover")) return;
+    hoverOpened = "";
+    closeMegaMenu(menu);
+  }));
+  menu.addEventListener("mouseenter", () => clearTimeout(hoverTimer));
+  menu.addEventListener("mouseleave", () => { hoverOpened = ""; closeMegaMenu(menu); });
+  const appWrap = container.querySelector(".market-app-wrap");
+  appWrap?.addEventListener("mouseenter", () => {
+    const panel = container.querySelector(".app-panel");
+    if (panel) { panel.hidden = false; appWrap.querySelector("[data-header='app']")?.setAttribute("aria-expanded", "true"); }
+  });
+  appWrap?.addEventListener("mouseleave", () => {
+    const panel = container.querySelector(".app-panel");
+    if (panel) { panel.hidden = true; appWrap.querySelector("[data-header='app']")?.setAttribute("aria-expanded", "false"); }
+  });
+  const languageWrap = container.querySelector(".market-language-wrap");
+  languageWrap?.addEventListener("mouseenter", () => {
+    const panel = container.querySelector(".language-panel");
+    if (panel) { panel.hidden = false; languageWrap.querySelector("[data-header='language']")?.setAttribute("aria-expanded", "true"); }
+  });
+  languageWrap?.addEventListener("mouseleave", () => {
+    const panel = container.querySelector(".language-panel");
+    if (panel) { panel.hidden = true; languageWrap.querySelector("[data-header='language']")?.setAttribute("aria-expanded", "false"); }
+  });
+  /* Language panel: pick EN/BN, Save applies it (reload, as before). */
+  let pickedLanguage = storeLanguage();
+  container.querySelectorAll("[data-language]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.language === "save") {
+        if (pickedLanguage !== storeLanguage()) {
+          updateLanguage(pickedLanguage);
+          location.reload();
+        }
+        return;
+      }
+      pickedLanguage = btn.dataset.language;
+      container.querySelectorAll("[data-language]").forEach((other) => {
+        if (other.dataset.language !== "save")
+          other.setAttribute("aria-pressed", String(other.dataset.language === pickedLanguage));
+      });
+    });
+  });
+  /* Account trigger follows login state (H-01): "Welcome / Sign in /
+     Register" signed out, "Welcome back / My Account" signed in. */
+  const syncAccountTrigger = () => {
+    const authed = (() => { try { return isLoggedIn(); } catch { return false; } })();
+    accountWrap?.classList.toggle("authed", authed);
+    const small = container.querySelector("[data-account-small]");
+    const strong = container.querySelector("[data-account-strong]");
+    if (small) small.textContent = authed ? label("Welcome back") : label("Welcome");
+    if (strong) strong.textContent = authed ? label("My Account") : label("Sign in / Register");
+  };
+  window.addEventListener("nook:auth-changed", syncAccountTrigger);
+  /* Keyboard shortcuts (H-07): Alt+/ focuses search, Shift+Alt+C opens
+     the cart. Ignored while typing in a field (except Escape paths). */
+  document.addEventListener("keydown", (event) => {
+    if (!event.altKey || event.target.matches("input, textarea, select")) return;
+    if (event.key === "/") {
+      event.preventDefault();
+      container.querySelector("#search")?.focus();
+    } else if (event.shiftKey && (event.key === "C" || event.key === "c")) {
+      event.preventDefault();
+      const cartBtn = container.querySelector("#cart-button");
+      if (cartBtn) cartBtn.click();
+      else location.href = url("cart");
+    }
+  });
+  /* Rotating search placeholder (H-03): a real subcategory term, cycled
+     while the box is empty and unfocused. */
+  const searchInputEarly = container.querySelector("#search");
+  let placeholderAt = 0;
+  setInterval(() => {
+    if (!searchInputEarly || searchInputEarly.value || document.activeElement === searchInputEarly) return;
+    placeholderAt = (placeholderAt + 1) % trendingTerms.length;
+    searchInputEarly.placeholder = trendingTerms[placeholderAt];
+  }, 4000);
   drawer.addEventListener("click", (event) => {
     if (event.target === drawer) {
       const { left, top, right, bottom } = drawer.getBoundingClientRect();
@@ -192,11 +449,6 @@ export function bindStorefrontHeader(container, onDelivery) {
     if (!event.target.matches(".market-destination")) return;
     event.preventDefault();
     const fields = new FormData(event.target);
-    if (event.target.matches(".market-localization")) {
-      updateLanguage(fields.get("language"));
-      location.reload();
-      return;
-    }
     const city = fields.get("city");
     if (!deliveryCities.includes(city)) return;
     write("delivery-city", city);
@@ -215,6 +467,32 @@ export function bindStorefrontHeader(container, onDelivery) {
   imageInput.hidden = true;
   imageInput.setAttribute("aria-hidden", "true");
   document.body.append(imageInput);
+  /* Search-by-image panel (H-05): ~290px dropdown under the search bar —
+     title + X, dashed drop zone, red "Upload a photo" pill, CTRL+V
+     footnote. The upload handling itself stays the existing honest
+     filename-keyword demo (no visual matching is faked). */
+  const imagePanel = container.querySelector("#search-image-panel");
+  const closeImagePanel = () => { if (imagePanel) imagePanel.hidden = true; };
+  imagePanel?.querySelector("[data-image-panel='close']")?.addEventListener("click", closeImagePanel);
+  imagePanel?.querySelector("[data-image-panel='upload']")?.addEventListener("click", () => imageInput.click());
+  const imageDrop = imagePanel?.querySelector("[data-image-panel='drop']");
+  imageDrop?.addEventListener("dragover", (event) => { event.preventDefault(); imageDrop.classList.add("dragging"); });
+  imageDrop?.addEventListener("dragleave", () => imageDrop.classList.remove("dragging"));
+  imageDrop?.addEventListener("drop", (event) => {
+    event.preventDefault();
+    imageDrop.classList.remove("dragging");
+    const file = event.dataTransfer?.files?.[0];
+    if (file) { closeImagePanel(); runImageSearch(file); }
+  });
+  document.addEventListener("paste", (event) => {
+    if (!imagePanel || imagePanel.hidden) return;
+    const file = [...(event.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+    if (file) { event.preventDefault(); closeImagePanel(); runImageSearch(file); }
+  });
+  document.addEventListener("click", (event) => {
+    if (imagePanel && !imagePanel.hidden && !event.target.closest("#search-image-panel") && !event.target.closest("[data-header='image-search']"))
+      closeImagePanel();
+  });
   /* One-line note under the search box (role=status so it is announced).
      Shown immediately when a filename yields no keywords, and after the
      next page load (via sessionStorage) when filename keywords were used. */
@@ -235,8 +513,7 @@ export function bindStorefrontHeader(container, onDelivery) {
     }
   } catch {}
   const GENERIC_IMAGE_WORDS = new Set(["img", "dsc", "pxl", "image", "photo", "screenshot", "pic", "jpeg", "jpg", "whatsapp"]);
-  imageInput.addEventListener("change", () => {
-    const file = imageInput.files?.[0];
+  function runImageSearch(file) {
     if (!file) return;
     const words = file.name
       .replace(/\.[^.]+$/, "")
@@ -261,7 +538,8 @@ export function bindStorefrontHeader(container, onDelivery) {
       search.focus();
     }
     imageInput.value = "";
-  });
+  }
+  imageInput.addEventListener("change", () => runImageSearch(imageInput.files?.[0]));
   /* Search suggestions dropdown: product names, brands, departments.
      Keyboard: ArrowUp/ArrowDown move a roving highlight, Enter picks the
      highlighted suggestion, Escape closes. The listbox/option roles and
@@ -269,7 +547,7 @@ export function bindStorefrontHeader(container, onDelivery) {
   const searchInput = container.querySelector("#search");
   const suggestBox = container.querySelector("#search-suggest");
   let suggestActive = -1;
-  const suggestOptions = () => suggestBox ? [...suggestBox.querySelectorAll("[data-suggest],[data-suggest-brand],[data-suggest-dept]")] : [];
+  const suggestOptions = () => suggestBox ? [...suggestBox.querySelectorAll("[data-suggest],[data-suggest-brand],[data-suggest-dept],[data-suggest-trend]")] : [];
   const closeSuggest = () => {
     if (suggestBox) suggestBox.hidden = true;
     suggestActive = -1;
@@ -316,11 +594,20 @@ export function bindStorefrontHeader(container, onDelivery) {
       return hit?.[0] ?? "";
     };
     const renderSuggest = (nameHits, brandHits, deptIds) => {
-      if (!nameHits.length && !brandHits.length && !deptIds.length) {
+      /* Trending tier (H-06): popular searches matching the typed prefix
+         sit above product/brand/department hits. */
+      const trendingHits = trendingTerms
+        .filter((term) => term.toLowerCase().includes(searchInput.value.trim().toLowerCase()))
+        .slice(0, 2);
+      if (!nameHits.length && !brandHits.length && !deptIds.length && !trendingHits.length) {
         closeSuggest();
         return;
       }
       suggestBox.innerHTML =
+        (trendingHits.length
+          ? `<p class="suggest-group">${t("Trending", "জনপ্রিয়")}</p>` +
+            trendingHits.map((term, i) => `<button type="button" role="option" id="suggest-trend-${i}" aria-selected="false" data-suggest-trend="${esc(term)}">${icon("sparkle")}<span>${esc(term)}</span></button>`).join("")
+          : "") +
         nameHits.map((item, i) => `<button type="button" role="option" id="suggest-opt-${i}" aria-selected="false" data-suggest="${esc(item.name)}">${icon("magnifying-glass")}<span>${esc(item.name)}</span><small>${cash(item.price)}</small></button>`).join("") +
         brandHits.map((brand, i) => `<button type="button" role="option" id="suggest-opt-${nameHits.length + i}" aria-selected="false" data-suggest-brand="${esc(brand)}">${icon("storefront")}<span>Brand: ${esc(brand)}</span></button>`).join("") +
         deptIds.map((id, i) => {
@@ -368,9 +655,14 @@ export function bindStorefrontHeader(container, onDelivery) {
       }, 150);
     });
     suggestBox.addEventListener("click", (event) => {
-      const hit = event.target.closest("[data-suggest],[data-suggest-brand],[data-suggest-dept]");
+      const hit = event.target.closest("[data-suggest],[data-suggest-brand],[data-suggest-dept],[data-suggest-trend]");
       if (!hit) return;
-      if (hit.dataset.suggest) {
+      if (hit.dataset.suggestTrend) {
+        searchInput.value = hit.dataset.suggestTrend;
+        const dept = container.querySelector("#search-department");
+        if (dept) dept.value = "all";
+        searchInput.closest("form")?.requestSubmit();
+      } else if (hit.dataset.suggest) {
         /* A product suggestion is catalogue-wide, but the submit reads the
            header department select — reset it to "all" so the pick never
            lands on a 0-result page. */
@@ -399,29 +691,9 @@ export function bindStorefrontHeader(container, onDelivery) {
       }
     });
   }
-  /* Category-strip overflow: links that do not fit move into the More menu. */
-  const overflowables = [...container.querySelectorAll(".nav-overflowable")];
-  const layoutNavOverflow = () => {
-    const navEl = container.querySelector(".market-nav");
-    const moreBtn = container.querySelector(".nav-more");
-    const overflowBox = container.querySelector(".nav-overflow-items");
-    if (!navEl || !moreBtn || !overflowBox) return;
-    for (const link of overflowables)
-      if (link.parentElement === overflowBox) navEl.insertBefore(link, moreBtn);
-    let guard = 0;
-    while (
-      navEl.scrollWidth > navEl.clientWidth + 1 &&
-      overflowables.some((link) => link.parentElement === navEl) &&
-      guard++ < 12
-    ) {
-      const visible = overflowables.filter((link) => link.parentElement === navEl);
-      overflowBox.prepend(visible[visible.length - 1]);
-    }
-  };
-  layoutNavOverflow();
-  /* Font loading changes label widths after first paint; re-run the
-     overflow pass once fonts settle so links land in the right place. */
-  if (document.fonts?.ready) document.fonts.ready.then(layoutNavOverflow);
+  /* The More menu holds exactly the four category links (X-14) — no
+     overflowed nav links are moved into it. At narrow widths the nav
+     row scrolls horizontally; the ≤760px layout is PK-H's (H-25). */
   document.addEventListener("click", (event) => {
     if (!event.target.closest(".market-account-wrap")) closeAccountMenu(container);
     /* The More menu previously stayed open on any outside click (only
@@ -441,7 +713,6 @@ export function bindStorefrontHeader(container, onDelivery) {
   });
   addEventListener("resize", () => {
     if (megaOpen) positionMegaMenu(menu);
-    layoutNavOverflow();
   });
   addEventListener("scroll", () => {
     if (!megaOpen) return;
@@ -451,20 +722,19 @@ export function bindStorefrontHeader(container, onDelivery) {
   }, { passive: true });
 }
 
-/* AliExpress-style mega menu: the "All Categories" pill in the second header
-   row toggles a large white panel below the header. Its left column (284px,
-   scrollable) lists Nook's departments in AliExpress order; the right area
-   shows the active department's subcategories (real data from taxonomy.js).
-   Hovering or focusing a row switches the flyout; Escape or an outside click
-   closes the panel. */
+/* AliExpress-style mega menu: the "All Categories" pill opens a large
+   white panel below the header. Its left column (284px, scrollable)
+   lists exactly the 25 AliExpress top-level categories in live order
+   (H-18 render half); the right area shows the active department's
+   Recommended tiles, Shop By Brand tiles and grouped subcategory
+   sections. Hovering or focusing a row swaps the flyout instantly;
+   CLICKING a row navigates to the wholesale-style category page
+   (H-19, slice 27). Escape, outside click or mouse-leave closes it. */
 function buildMegaMenu(menu) {
   menu.innerHTML = `
     <div class="mega-list-wrap">
       <ul class="mega-list">
-        ${orderedDepartments.map(([id, name]) => {
-          const index = departments.findIndex(([key]) => key === id);
-          return `<li><button type="button" class="mega-row" data-dept="${id}" aria-expanded="false">${icon(deptIcon(id))}<span class="mega-label">${esc(departmentLabel(name, index))}</span><span class="mega-chevron">${icon("arrow-right")}</span></button></li>`;
-        }).join("")}
+        ${aeMenuRows.map(([id, aeName]) => `<li><button type="button" class="mega-row" data-dept="${id}" data-ae="${esc(aeName)}" aria-expanded="false">${icon(deptIcon(id))}<span class="mega-label">${esc(aeName)}</span><span class="mega-chevron">›</span></button></li>`).join("")}
       </ul>
       <a class="mega-all" href="${url("categories")}"><strong>${label("Browse all departments")}</strong>${icon("arrow-right")}</a>
       <div class="mega-brands"><h4>${t("Shop by brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-list"></div></div>
@@ -481,31 +751,531 @@ function buildMegaMenu(menu) {
   });
   menu.addEventListener("click", (event) => {
     const row = event.target.closest(".mega-row");
-    if (row) activateDept(menu, row.dataset.dept, row);
+    if (row) location.href = wholesaleUrl(row.dataset.dept, row.dataset.ae);
   });
-  /* Arrow keys move between department rows (was mouse-only). */
+  /* Arrow keys move between rows; Home/End jump to the ends; ArrowRight
+     moves focus into the flyout (H-23). */
   menu.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const rows = [...menu.querySelectorAll(".mega-row")];
     const at = rows.indexOf(document.activeElement);
     if (at < 0) return;
-    event.preventDefault();
-    const next = rows[(at + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length];
-    next.focus();
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = rows[(at + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length];
+      next.focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      rows[0].focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      rows[rows.length - 1].focus();
+    } else if (event.key === "ArrowRight") {
+      const first = menu.querySelector(".mega-flyout a, .mega-flyout button");
+      if (first) { event.preventDefault(); first.focus(); }
+    }
   });
 }
 
-/* ---- Storefront page (live AliExpress layout) ----
-   Minimal black bar with the store name + white "Contact Now" pill; NO
-   banner, NO followers/rating/Follow here (those live on the PDP store
-   card — Phase 3C). Store search box + sorts (Best Match red/selected,
-   Orders, New, Price), 6-column grid, pagination + "Go to Page" box.
-   The Contact Now button reuses suite.js's data-do="message" handler, so
-   dropping this HTML into suite.js storePage() wires it with no extra code.
-   NOT yet wired: suite.js owns the store view — the Phase 3C owner calls
-   storefrontPageHTML(store, items) from storePage() and bindStorefrontPage()
-   for the sort/search/pagination interactions. */
+/* ---- Storefront page (live AliExpress layout, PK-G2) ----
+   Black bar (circular logo, name, centred rating/followers line, white
+   "+ FOLLOW" pill, "Contact Now", grey "Search in this store" pill) +
+   tabs (Store Home / Products hover dropdown with second-level brand
+   panel / Black Friday / Feedback) + "Discounts & coupons" carousel +
+   Recently viewed + "Hot deals →" ranked list + grid blocks with
+   "View more deals" + in-store search (all-items tab, numbered
+   pagination, loose matching).
+   Data honesty: everything renders from the store API (GET /stores/:id:
+   id/name/slug/description/rating/followers + paginated products), the
+   coupons wallet (GET /coupons, signed-in only) and per-product reviews
+   (GET /products/:id/reviews). There is NO follow endpoint, NO collect
+   endpoint, NO store-level review/DSR/positive-% aggregation, NO store
+   tier ("Gold"), country or since field — those render as honest nulls
+   or notes, never invented figures (Phase 3 candidates in the PK-G2
+   report). Store-design fields (banner/logo/announcement/featured/
+   categories) exist only in the seller's browser localStorage
+   ("seller-store"); the seller API has no fields for them (SE-23).
+   When present they render, labelled browser-only; otherwise a clean
+   fallback — no fake banner (AE's tall blank area is an empty banner
+   slot, not a design to copy). Tabs are in-page state inside
+   storefrontPageHTML / bindStorefrontPage; suite.js storePage() still
+   just calls storefrontPageHTML(store, items) and bindStorefrontPage()
+   — the initial tab/SearchText come from the URL
+   (?tab=home|blackfriday|feedback|all-items&SearchText=…).
+   Reduced footer (D-24): the store view renders inside commerce.html,
+   whose footer is static — a reduced store footer needs PK-F's
+   commerce.html change, noted as a dependency, not faked here. */
 const STORE_PAGE_SIZE = 30;
+const STORE_BLOCK_SIZE = 10;
+const STORE_FB_PAGE_SIZE = 10;
+const storeTabs = ["home", "blackfriday", "feedback", "all-items"];
+function storeStateFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const tab = params.get("tab");
+  return {
+    tab: storeTabs.includes(tab) ? tab : "home",
+    query: params.get("SearchText") ?? "",
+    sort: storeSorts.some(([key]) => key === params.get("sort")) ? params.get("sort") : "best",
+    page: Math.max(1, Number(params.get("page")) || 1),
+    category: params.get("category") ?? "",
+    brand: params.get("brand") ?? "",
+    chip: params.get("chip") ?? "",
+    fbFilter: "all",
+    fbSort: "default",
+    fbPage: 1,
+    blocks: 1,
+  };
+}
+/* Seller-store extras (SE-23): banner/logo/announcement/featured/
+   store-categories live ONLY in this browser's localStorage
+   ("seller-store"); the seller API has no fields for them. */
+function storeExtras() {
+  try { return read("seller-store", {}) ?? {}; } catch { return {}; }
+}
+const compactCount = (n) => {
+  const num = Number(n) || 0;
+  if (num >= 1000) return (num / 1000).toFixed(1).replace(/\.0$/, "") + "K";
+  return String(num);
+};
+/* Per-store categories derived from the store's OWN items (Y-03/Y-04:
+   the dropdown lists the store's catalogue shape, not the marketplace
+   taxonomy), each with its brand list for the second-level panel. */
+function storeCategories(items) {
+  const byId = new Map();
+  for (const item of items) {
+    const id = item.category ?? "other";
+    if (!byId.has(id)) byId.set(id, { id, name: categoryName(item), count: 0, brands: new Set() });
+    const row = byId.get(id);
+    row.count += 1;
+    if (item.brand) row.brands.add(item.brand);
+  }
+  return [...byId.values()].map((row) => ({ ...row, brands: [...row.brands].sort() }));
+}
+/* Seller-defined groupings (SE-23) win over the derived list when the
+   seller set them — they carry their own product membership. */
+function sellerStoreCategories(items) {
+  const cats = storeExtras().storeCategories ?? [];
+  if (!cats.length) return null;
+  const byId = new Map(items.map((x) => [x.id, x]));
+  return cats.map((c) => {
+    const members = (c.products ?? []).map((id) => byId.get(id)).filter(Boolean);
+    return {
+      id: `seller:${c.id}`,
+      name: c.name,
+      count: members.length,
+      brands: [...new Set(members.map((x) => x.brand).filter(Boolean))].sort(),
+      productIds: new Set(c.products ?? []),
+    };
+  });
+}
+function storeCategoryList(items) {
+  return sellerStoreCategories(items) ?? storeCategories(items);
+}
+function categoryMatches(item, categoryId, cats) {
+  if (!categoryId) return true;
+  if (categoryId.startsWith("seller:")) {
+    const cat = cats.find((c) => c.id === categoryId);
+    return Boolean(cat?.productIds?.has(item.id));
+  }
+  return item.category === categoryId;
+}
+/* One shared store card (Y-15/Y-17/L-BF7): brand corner badge where the
+   product has one, 2-line title, stars + sold, red "Black Friday" tag
+   while the sale is live, red bold sale price, struck old price,
+   "Save X" line, "Pay with coins at checkout" for Choice items
+   (there is no backend "Extra 5% off with coins" rule, so no 5%
+   figure is claimed), "Free shipping" where it applies. "New
+   shoppers save X" has no Nook data source either (no Welcome Deal
+   pricing) and is omitted — see the PK-G2 report. */
+function storeCardHTML(item) {
+  const save = item.original > item.price ? item.original - item.price : 0;
+  return `<article class="product-card">
+    <div class="product-visual">
+      <a class="product-photo" href="${url("product", { id: item.id })}">${productImage(item, item.name)}</a>
+      ${item.brand ? `<span aria-hidden="true" style="position:absolute;top:7px;right:7px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#e00;color:#fff;font-size:11px;font-weight:800;padding:2px 7px;border-radius:4px;">${esc(item.brand)}</span>` : ""}
+      ${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}
+      ${item.choice ? `<span class="choice-badge store-choice" style="${item.discount ? "" : "top:7px"}">Choice</span>` : ""}
+    </div>
+    <div class="product-info">
+      ${isSaleLive() ? `<span style="color:#e00;font-size:12px;font-weight:800;">Black Friday</span>` : ""}
+      <h3><a class="product-title" href="${url("product", { id: item.id })}" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(item.name)}</a></h3>
+      ${superDealBadge(item)}
+      <p class="listing-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingFor(item).toFixed(1)} · ${salesFor(item)} sold</p>
+      <div class="product-bottom"><span class="money sale">${cash(item.price)}</span>${item.discount ? `<s class="old-price">${cash(item.original)}</s>` : ""}</div>
+      ${save ? `<p class="save-line">Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
+      ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
+      ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
+    </div>
+  </article>`;
+}
+/* Grid in blocks with a "View more deals" button between blocks
+   (Y-17). Not a page size — the button just reveals the next block. */
+function storeGridBlocksHTML(rows, state) {
+  if (!rows.length) return `<p class="empty">No products match this store search.</p>`;
+  const shown = rows.slice(0, STORE_BLOCK_SIZE * state.blocks);
+  let html = "";
+  for (let i = 0; i < shown.length; i += STORE_BLOCK_SIZE) {
+    html += `<div class="store-grid" data-store-block="${i / STORE_BLOCK_SIZE + 1}" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr));">${rows.slice(i, i + STORE_BLOCK_SIZE).map(storeCardHTML).join("")}</div>`;
+    if (i + STORE_BLOCK_SIZE < rows.length)
+      html += `<p style="text-align:center;margin:16px 0;"><button type="button" class="quiet" data-store-more>View more deals</button></p>`;
+  }
+  return html;
+}
+/* Store banner/logo/announcement from the seller's browser-only extras
+   (SE-23). No extras → no banner area at all (clean fallback, no fake
+   banner); a stored banner style renders as a coloured name banner,
+   a stored banner image renders as the image. */
+function bannerHTML(store) {
+  const extras = storeExtras();
+  if (!extras.banner) return "";
+  if (String(extras.banner).startsWith("data:image/"))
+    return `<div style="margin-bottom:14px;"><img src="${extras.banner}" alt="${esc(store.name)} banner" style="width:100%;border-radius:10px;display:block;"></div>`;
+  const colors = { black: "#191919", red: "#d70000", grey: "#555555" };
+  return `<div style="background:${colors[extras.banner] ?? "#191919"};color:#fff;border-radius:10px;padding:28px 20px;margin-bottom:14px;font-size:22px;font-weight:800;">${esc(store.name)}</div>`;
+}
+function announcementHTML() {
+  const extras = storeExtras();
+  if (!extras.announcement) return "";
+  if (extras.announcementUntil && String(extras.announcementUntil).slice(0, 10) < new Date().toISOString().slice(0, 10)) return "";
+  return `<p style="background:#fff8e1;border:1px solid #f5d9a0;border-radius:8px;padding:8px 12px;margin:0 0 14px;">${esc(extras.announcement)}</p>`;
+}
+function storeLogoHTML(store) {
+  const extras = storeExtras();
+  if (extras.logo && String(extras.logo).startsWith("data:image/"))
+    return `<img src="${extras.logo}" alt="" style="width:44px;height:44px;flex:none;border-radius:50%;object-fit:cover;background:#fff;">`;
+  const bg = extras.logoColor ?? "#ffffff";
+  const fg = extras.logoColor ? "#ffffff" : "#191919";
+  return `<span aria-hidden="true" style="width:44px;height:44px;flex:none;border-radius:50%;background:${esc(bg)};color:${fg};display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;">${esc(store.initial ?? "?")}</span>`;
+}
+/* Black bar (ST-01): logo, name, centred rating/followers line (the
+   reviews part links to the Feedback tab), "+ FOLLOW", "Contact Now",
+   grey "Search in this store" pill. No "Gold" badge: Nook has no store
+   tier field, so none is claimed (Phase 3). No positive-% figure:
+   the API serves no store-level aggregation (Phase 3) — the real
+   rating/followers are shown instead. */
+function storeBarHTML(store) {
+  const rating = store.rating ?? null;
+  const followers = store.followers ?? 0;
+  const stats = rating === null
+    ? `Not rated yet · ${compactCount(followers)} followers`
+    : `${rating.toFixed(1)}★ store rating · ${compactCount(followers)} followers`;
+  return `<section class="store-bar" style="flex-wrap:wrap;">
+    <div style="display:flex;align-items:center;gap:12px;min-width:0;">${storeLogoHTML(store)}<h1>${esc(store.name)}</h1></div>
+    <p style="margin:0;text-align:center;"><button type="button" data-store-tab="feedback" title="See store feedback" style="background:none;border:0;padding:0;color:#fff;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;">${esc(stats)}</button></p>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#191919;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;">+ FOLLOW</button>
+      <a class="store-contact" href="${url("account", { tab: "messages" })}">Contact Now</a>
+      <button type="button" data-store-search-pill style="flex:none;border:0;border-radius:999px;background:#555;color:#fff;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;">Search in this store</button>
+    </div>
+  </section>
+  <p data-store-follow-note hidden role="status" style="background:#fff8e1;border:1px solid #f5d9a0;border-radius:8px;padding:8px 12px;margin:0 0 14px;font-size:13px;"></p>`;
+}
+/* Products tab dropdown (Y-03/Y-04): white ~220px panel, thin
+   dividers, the store's own categories, ">" sub-arrow where a
+   category has brands, second-level brand panel on hover, divider,
+   "view all products" (">"). Hover wiring lives in wireStoreHover(). */
+function productsDropdownHTML(items) {
+  const cats = storeCategoryList(items);
+  if (!cats.length) return "";
+  return cats.map((cat) => `
+    <span data-store-cat-row="${esc(cat.id)}" style="position:relative;display:block;border-top:1px solid #f0f0f0;">
+      <button type="button" data-store-cat="${esc(cat.id)}" style="display:flex;width:100%;align-items:center;gap:6px;border:0;background:none;padding:9px 12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;">${esc(cat.name)}<span style="margin-left:auto;color:#9094a0;">${cat.brands.length ? "›" : ""}</span></button>
+      ${cat.brands.length ? `<span data-store-brands hidden style="position:absolute;left:100%;top:0;width:200px;background:#fff;border:1px solid #e5e5e5;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:60;padding:4px 0;">${cat.brands.map((brand) => `<button type="button" data-store-brand="${esc(cat.id)}|${esc(brand)}" style="display:block;width:100%;border:0;background:none;padding:9px 12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;">${esc(brand)}</button>`).join("")}</span>` : ""}
+    </span>`).join("") +
+    `<span style="display:block;border-top:1px solid #f0f0f0;"><button type="button" data-store-view-all style="display:flex;width:100%;align-items:center;gap:6px;border:0;background:none;padding:9px 12px;font:inherit;font-size:13px;font-weight:700;text-align:left;cursor:pointer;">view all products<span style="margin-left:auto;color:#9094a0;">›</span></button></span>`;
+}
+function storeTabsHTML(tab, items) {
+  const btn = (key, labelText, extra = "") => {
+    const active = tab === key || (key === "products" && tab === "all-items");
+    const style = `border:0;border-bottom:2px solid ${active ? "#191919" : "transparent"};background:none;padding:10px 12px;font:inherit;font-size:14px;font-weight:${active ? 800 : 650};color:#191919;cursor:pointer;${extra}`;
+    return `<button type="button" data-store-tab="${key}" aria-current="${active ? "true" : "false"}" style="${style}">${labelText}</button>`;
+  };
+  return `<nav class="store-tabs" aria-label="Store sections" style="display:flex;gap:2px;align-items:flex-end;border-bottom:1px solid #e5e5e5;margin-bottom:14px;">
+    ${btn("home", "Store Home")}
+    <span data-store-products-wrap style="position:relative;">
+      <button type="button" data-store-tab="products" aria-haspopup="true" aria-expanded="false" style="border:0;border-bottom:2px solid ${tab === "all-items" ? "#191919" : "transparent"};background:none;padding:10px 12px;font:inherit;font-size:14px;font-weight:${tab === "all-items" ? 800 : 650};color:#191919;cursor:pointer;">Products <span data-store-products-caret>⌄</span></button>
+      <span data-store-products-drop hidden style="position:absolute;left:0;top:100%;width:220px;background:#fff;border:1px solid #e5e5e5;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:50;padding:4px 0;">${productsDropdownHTML(items)}</span>
+    </span>
+    ${btn("blackfriday", "Black Friday", "color:#d70000;")}
+    ${btn("feedback", "Feedback")}
+  </nav>`;
+}
+/* Store coupons come from the signed-in wallet (GET /coupons): store
+   scope for this store + product scope for this store's products.
+   There is NO collect endpoint, so Collect is an honest disabled
+   button ("Collect coming soon") and each tile offers Copy code
+   instead — copy + enter at checkout is Nook's real coupon mechanism.
+   Amounts/thresholds/expiry render from the coupon rows, never
+   hard-coded (they fluctuate with exchange rates). */
+async function fetchStoreCoupons(store, items) {
+  const signedIn = (() => { try { return isLoggedIn(); } catch { return false; } })();
+  if (!signedIn) return { ok: false, signedIn: false, coupons: [] };
+  const apiFn = getApi();
+  if (!apiFn) return { ok: false, signedIn: true, coupons: [] };
+  try {
+    const rows = await apiFn("/api/v1/coupons", { auth: true });
+    const list = Array.isArray(rows) ? rows : [];
+    const itemIds = new Set(items.map((x) => x.id));
+    const mine = list.filter((c) =>
+      (c.scope === "store" && c.store_id === store.id) ||
+      (c.scope === "product" && itemIds.has(c.product_id)));
+    return { ok: true, signedIn: true, coupons: mine };
+  } catch (error) {
+    noteApiError(error);
+    return { ok: false, signedIn: true, coupons: [] };
+  }
+}
+function couponTileHTML(coupon) {
+  const amount = coupon.kind === "percent" ? `${coupon.percent}% off` : cash(coupon.off ?? 0);
+  const expiry = coupon.expires_at ? `Expires ${String(coupon.expires_at).slice(0, 10)}` : "No expiry shown";
+  const threshold = coupon.min_spend ? `Spend ${cash(coupon.min_spend)}` : "No minimum spend";
+  return `<div style="flex:0 0 220px;background:#fff8e1;border:1px solid #f5d9a0;border-radius:10px;padding:12px;">
+    <p style="margin:0;font-size:18px;font-weight:800;color:#d70000;">${esc(amount)}</p>
+    <p style="margin:4px 0;"><button type="button" data-store-copy="${esc(coupon.code)}" title="Copy code" style="border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer;">${esc(coupon.code)}</button></p>
+    <p style="margin:0;font-size:12px;color:#606472;">${esc(threshold)}</p>
+    <p style="margin:0 0 10px;font-size:12px;color:#606472;">${esc(expiry)}</p>
+    <button type="button" disabled title="Collect isn't available yet — there is no collect-to-wallet endpoint (Phase 3). Copy the code and enter it at checkout." style="border:0;border-radius:999px;background:#d70000;color:#fff;padding:7px 16px;font-size:13px;font-weight:800;opacity:.55;cursor:not-allowed;">Collect</button>
+  </div>`;
+}
+function couponCarouselHTML(state) {
+  const cp = state._coupons ?? { status: "idle", signedIn: false, coupons: [] };
+  let inner;
+  if (cp.status === "idle" || cp.status === "loading") inner = `<p class="muted">Loading this store's coupons…</p>`;
+  else if (cp.status === "error") inner = `<p class="muted">Couldn't load this store's coupons.</p>`;
+  else if (!cp.signedIn) inner = `<p class="muted">Sign in to see this store's coupons.</p>`;
+  else if (!cp.coupons.length) inner = `<p class="muted">This store has no coupons right now.</p>`;
+  else inner = `<div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${cp.coupons.map(couponTileHTML).join("")}</div>`;
+  return `<section aria-label="Discounts and coupons" style="margin-bottom:20px;">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">Discounts &amp; coupons</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="coupons:-1" aria-label="Previous coupons" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="coupons:1" aria-label="Next coupons" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
+    ${inner}
+    <p class="muted" style="font-size:12px;margin:6px 0 0;">Collect coming soon — there is no collect-to-wallet endpoint yet (Phase 3). For now, copy a code above and enter it at checkout.</p>
+  </section>`;
+}
+/* Recently viewed (Y-16): the same localStorage last-12 the homepage
+   strip uses, resolved against THIS store's items. Nothing viewed
+   from this store → the section is omitted, not faked. */
+function recentlyViewedHTML(items) {
+  let recent = [];
+  try { recent = read("recent", []) ?? []; } catch { recent = []; }
+  const byId = new Map(items.map((x) => [x.id, x]));
+  const rows = recent.map((id) => byId.get(id)).filter(Boolean).slice(0, 10);
+  if (!rows.length) return "";
+  return `<section aria-label="Recently viewed" style="margin-bottom:20px;">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">Recently viewed</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="recent:-1" aria-label="Previous recently viewed" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="recent:1" aria-label="Next recently viewed" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
+    <div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${rows.map((item) => `<div style="flex:0 0 200px;">${storeCardHTML(item)}</div>`).join("")}</div>
+  </section>`;
+}
+/* "Hot deals →" ranked list (Y-05): top 3 by sold, numbered with prices. */
+function hotDealsHTML(items) {
+  const top = [...items].sort((a, b) => salesFor(b) - salesFor(a)).slice(0, 3);
+  if (!top.length) return "";
+  return `<section aria-label="Hot deals" style="margin-bottom:20px;">
+    <h2 style="margin:0 0 4px;font-size:16px;"><button type="button" data-store-hot style="border:0;background:none;padding:0;font:inherit;font-weight:800;cursor:pointer;">Hot deals →</button></h2>
+    <ol style="list-style:none;margin:0;padding:0;">${top.map((item, i) => `<li style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #eee;"><span aria-hidden="true" style="font-size:20px;font-weight:800;color:#d70000;width:24px;flex:none;">${i + 1}</span><a href="${url("product", { id: item.id })}" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(item.name)}</a><strong style="flex:none;">${cash(item.price)}</strong></li>`).join("")}</ol>
+  </section>`;
+}
+/* Featured products (SE-23 storefront half): the seller's up-to-4
+   picks from the browser-only extras, shown first on Store Home and
+   labelled browser-only so they are never presented as platform state. */
+function featuredHTML(items) {
+  const ids = storeExtras().featured ?? [];
+  if (!ids.length) return "";
+  const rows = ids.map((id) => items.find((x) => x.id === id)).filter(Boolean);
+  if (!rows.length) return "";
+  return `<section aria-label="Featured products" style="margin-bottom:20px;">
+    <h2 style="margin:0 0 8px;font-size:16px;">Featured</h2>
+    <div class="store-grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr));">${rows.map(storeCardHTML).join("")}</div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0;">Featured picks set in Seller Center — saved in this browser only.</p>
+  </section>`;
+}
+function storeSortRowHTML(state) {
+  return `<div class="store-sorts" role="group" aria-label="Sort store products" style="margin-bottom:14px;">
+    ${storeSorts.map(([key, name]) => `<button type="button" data-store-sort="${key}" aria-pressed="${state.sort === key}">${name}</button>`).join("")}
+  </div>`;
+}
+function storeHomeHTML(store, items, state) {
+  return `${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
+}
+function storeBlackFridayHTML(store, items, state) {
+  return `<section aria-label="Black Friday" style="background:#191919;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
+    <p style="margin:0;font-size:13px;">Black Friday Ends: ${esc(SALE_END.label)}</p>
+    <h2 style="margin:8px 0;font-size:28px;">SHOP YOUR FAVES</h2>
+    <p style="margin:0;display:inline-block;background:#ff5da2;color:#191919;border-radius:8px;padding:10px 16px;font-weight:800;">BLACK FRIDAY Sale</p>
+  </section>
+  ${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${storeGridBlocksHTML(sortStoreItems(items, "best"), state)}`;
+}
+/* Store feedback (Y-06–Y-13): aggregated from the store's REAL product
+   reviews (GET /products/:id/reviews, newest first, paginated) — up to
+   20 products, capped at 300 reviews. Bars always sum to N because
+   they are counted from the same fetched set. The All-chip count and
+   the heading count come from that ONE source (AE's live All 7,763 vs
+   3,037 mismatch is not reproduced). What the review API has no field
+   for — photos, reviewer country, variant/attribute lines, follow-up
+   comments, DSR dimensions — renders as an honest disabled chip or
+   "Not rated yet", never invented. */
+async function fetchStoreReviews(items) {
+  const apiFn = getApi();
+  if (!apiFn) return { ok: false, reviews: [] };
+  const byProduct = new Map(items.map((x) => [x.id, x]));
+  const all = [];
+  await Promise.all(items.slice(0, 20).map(async (item) => {
+    let page = 1;
+    let totalPages = 1;
+    do {
+      const res = await fetchProductReviews(item.id, { page, per_page: 100 });
+      if (!res.ok) break;
+      for (const r of res.items) all.push({ ...r, product: byProduct.get(item.id) });
+      totalPages = res.total_pages || 1;
+      page += 1;
+    } while (page <= totalPages && all.length < 300);
+  }));
+  return { ok: true, reviews: all };
+}
+function storeFeedbackHTML(store, items, state) {
+  const fb = state._fb ?? { status: "idle", reviews: [] };
+  const rating = store.rating ?? null;
+  const left = `<section aria-label="Store credibility" style="flex:0 0 260px;">
+    <h2 style="margin:0 0 4px;font-size:18px;">${esc(store.name)}</h2>
+    ${store.description ? `<p class="muted" style="font-size:13px;">${esc(store.description)}</p>` : ""}
+    <p style="font-size:13px;"><strong>Store Credibility</strong> <span class="muted" title="No credibility-details page exists yet (Phase 3).">Details</span></p>
+    <p style="margin:8px 0;font-size:28px;font-weight:800;">${rating === null ? "Not rated yet" : `${rating.toFixed(1)} store rating`}</p>
+    <dl style="margin:0;font-size:13px;">
+      <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>Items as described</dt><dd style="margin:0;">Not rated yet</dd></div>
+      <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>Communication</dt><dd style="margin:0;">Not rated yet</dd></div>
+      <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>Shipping speed</dt><dd style="margin:0;">Not rated yet</dd></div>
+    </dl>
+    <p class="muted" style="font-size:12px;">The 3-dimension breakdown needs a store-rating aggregation endpoint (Phase 3) — the review API carries per-product ratings only.</p>
+  </section>`;
+  if (fb.status === "idle" || fb.status === "loading")
+    return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}<section style="flex:1;min-width:260px;"><h2 style="margin:0;font-size:16px;">Customer reviews</h2><p class="muted">Loading this store's reviews…</p></section></div>`;
+  if (fb.status === "error")
+    return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}<section style="flex:1;min-width:260px;"><h2 style="margin:0;font-size:16px;">Customer reviews</h2><p class="muted">Couldn't load this store's reviews.</p></section></div>`;
+  const reviews = fb.reviews;
+  const total = reviews.length;
+  const pos = reviews.filter((r) => r.stars >= 4).length;
+  const neu = reviews.filter((r) => r.stars === 3).length;
+  const neg = reviews.filter((r) => r.stars <= 2).length;
+  const pct = total ? (pos / total * 100).toFixed(1) : null;
+  const bar = (count, color) => `<span style="display:inline-block;width:140px;max-width:40vw;height:8px;background:#eee;border-radius:4px;overflow:hidden;vertical-align:middle;"><span style="display:block;height:8px;width:${total ? (count / total * 100).toFixed(1) : 0}%;background:${color};"></span></span>`;
+  const counts = `<div style="margin:12px 0;font-size:13px;">
+    <p style="margin:4px 0;font-size:18px;font-weight:800;">${pct === null ? "No reviews yet" : `${pct}% positive reviews${Number(pct) >= 90 ? " Top" : ""}`}</p>
+    <p style="margin:4px 0;">Positive ${pos} ${bar(pos, "#018942")}</p>
+    <p style="margin:4px 0;">Neutral ${neu} ${bar(neu, "#e8a13a")}</p>
+    <p style="margin:4px 0;">Negative ${neg} ${bar(neg, "#d70000")}</p>
+  </div>`;
+  const withText = reviews.filter((r) => r.copy.trim()).length;
+  const starCount = (n) => reviews.filter((r) => r.stars === n).length;
+  const chip = (key, labelText, count, disabled = false, title = "") =>
+    `<button type="button" data-store-fb-filter="${key}" aria-pressed="${state.fbFilter === key}" ${disabled ? "disabled" : ""} title="${esc(title)}" style="border:1px solid ${state.fbFilter === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;padding:6px 12px;font-size:13px;font-weight:${state.fbFilter === key ? 800 : 650};cursor:${disabled ? "not-allowed" : "pointer"};opacity:${disabled ? .55 : 1};">${labelText}${count === null ? "" : ` (${count})`}</button>`;
+  let filtered = reviews;
+  if (state.fbFilter === "text") filtered = reviews.filter((r) => r.copy.trim());
+  else if (/^star[1-5]$/.test(state.fbFilter)) filtered = reviews.filter((r) => r.stars === Number(state.fbFilter.slice(4)));
+  filtered = [...filtered].sort((a, b) =>
+    state.fbSort === "newest"
+      ? String(b.date).localeCompare(String(a.date))
+      : b.stars - a.stars || String(b.date).localeCompare(String(a.date)));
+  const pages = Math.max(1, Math.ceil(filtered.length / STORE_FB_PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(state.fbPage) || 1), pages);
+  const rows = filtered.slice((page - 1) * STORE_FB_PAGE_SIZE, page * STORE_FB_PAGE_SIZE);
+  const pageNums = pages <= 5 ? Array.from({ length: pages }, (_, i) => i + 1) : [1, 2, 3, 4, 5];
+  const right = `<section style="flex:1;min-width:260px;">
+    <h2 style="margin:0;font-size:16px;">Customer reviews (${total})</h2>
+    ${counts}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+      ${chip("all", "All", total)}
+      ${chip("photo", "Photo", 0, true, "Review photos aren't supported yet — the review API has no photo field (Phase 3).")}
+      ${chip("country", "Country", null, true, "Reviewer country isn't stored — the review API carries no country field (Phase 3).")}
+      ${chip("text", "With text", withText)}
+      ${[5, 4, 3, 2, 1].map((n) => chip(`star${n}`, `${n}★`, starCount(n))).join("")}
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;">
+      <label style="font-size:13px;">Sort by <select data-store-fb-sort style="font:inherit;padding:6px 8px;border:1px solid #e5e5e5;border-radius:6px;"><option value="default" ${state.fbSort === "default" ? "selected" : ""}>Default</option><option value="newest" ${state.fbSort === "newest" ? "selected" : ""}>Newest to oldest</option></select></label>
+      <span class="muted" title="All reviews are shown as written — there are no translated copies to show the original of." style="font-size:13px;">Show original</span>
+    </div>
+    ${total === 0
+      ? `<p class="empty">This store has no reviews yet.</p><p class="muted" style="font-size:12px;">Review photos, reviewer country and follow-up comments ("Additional comments after N day(s)") need review-API fields that don't exist yet (Phase 3).</p>`
+      : `${rows.map((r) => `<article style="border-top:1px solid #eee;padding:12px 0;">
+          <p style="margin:0 0 4px;"><span aria-hidden="true">${stars(r.stars)}</span> <a href="${url("product", { id: r.product?.id ?? "" })}">${esc(r.product?.name ?? "")}</a></p>
+          <p class="muted" style="margin:0 0 4px;font-size:13px;">${esc(r.name)} · ${esc(r.date)}</p>
+          ${r.title ? `<p style="margin:0 0 4px;"><strong>${esc(r.title)}</strong></p>` : ""}
+          <p style="margin:0;">${esc(r.copy)}</p>
+        </article>`).join("")}
+        <nav class="store-pages" aria-label="Review pages" style="margin-top:14px;">
+          ${pageNums.map((n) => `<button type="button" data-store-fb-page="${n}" aria-current="${page === n ? "page" : "false"}">${n}</button>`).join("")}
+          ${pages > 5 ? `<span aria-hidden="true">…</span><button type="button" data-store-fb-page="${pages}" aria-current="${page === pages ? "page" : "false"}">${pages}</button>` : ""}
+          <label class="store-goto">Go to Page <input type="number" min="1" max="${pages}" value="${page}" data-store-fb-goto> <button type="button" data-store-fb-goto-go>Go</button></label>
+        </nav>`}
+  </section>`;
+  return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}${right}</div>`;
+}
+/* Search in this store — the all-items tab (parent live evidence):
+   same store header/tabs (Products active), left "Store categories"
+   column (expanded category with brand sub-list + other categories),
+   sort row (Best Match / Orders / New / Price, Price ascending-only),
+   filter chips (Free shipping, New Arrivals, Top Selling, Black
+   Friday), "N items" top-right, 4-column card grid, NUMBERED
+   pagination. Search is LOOSE: the query matches name, brand or
+   category, not only exact-type items. */
+function storeAllItemsHTML(store, items, state) {
+  const cats = storeCategoryList(items);
+  const q = (state.query ?? "").toLowerCase();
+  let filtered = items.filter((item) => {
+    if (!categoryMatches(item, state.category, cats)) return false;
+    if (state.brand && item.brand !== state.brand) return false;
+    if (state.chip === "freeship" && !item.freeShipping) return false;
+    if (state.chip === "blackfriday" && !item.discount) return false;
+    if (!q) return true;
+    return item.name.toLowerCase().includes(q)
+      || (item.brand ?? "").toLowerCase().includes(q)
+      || categoryName(item).toLowerCase().includes(q);
+  });
+  let sort = state.sort;
+  if (state.chip === "topselling") sort = "orders";
+  if (state.chip === "new") sort = "new";
+  filtered = sortStoreItems(filtered, sort);
+  const pages = Math.max(1, Math.ceil(filtered.length / STORE_PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(state.page) || 1), pages);
+  const rows = filtered.slice((page - 1) * STORE_PAGE_SIZE, page * STORE_PAGE_SIZE);
+  const chipBtn = (key, labelText) =>
+    `<button type="button" data-store-chip="${key}" aria-pressed="${state.chip === key}" style="border:1px solid ${state.chip === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;padding:6px 12px;font-size:13px;font-weight:${state.chip === key ? 800 : 650};cursor:pointer;">${labelText}</button>`;
+  const leftCol = `<aside style="flex:0 0 200px;">
+    <h2 style="margin:0 0 8px;font-size:15px;">Store categories</h2>
+    <div style="border:1px solid #eee;border-radius:8px;overflow:hidden;">
+      <button type="button" data-store-cat="" style="display:block;width:100%;border:0;border-bottom:1px solid #f0f0f0;background:${!state.category ? "#f5f5f5" : "#fff"};padding:9px 12px;font:inherit;font-size:13px;font-weight:${!state.category ? 800 : 650};text-align:left;cursor:pointer;">All products</button>
+      ${cats.map((cat) => {
+        const active = state.category === cat.id;
+        return `<div style="border-bottom:1px solid #f0f0f0;">
+          <button type="button" data-store-cat="${esc(cat.id)}" style="display:block;width:100%;border:0;background:${active ? "#f5f5f5" : "#fff"};padding:9px 12px;font:inherit;font-size:13px;font-weight:${active ? 800 : 650};text-align:left;cursor:pointer;">${esc(cat.name)} (${cat.count})</button>
+          ${active && cat.brands.length ? `<div style="padding:2px 0 6px 22px;">${cat.brands.map((brand) => `<button type="button" data-store-brand="${esc(cat.id)}|${esc(brand)}" style="display:block;border:0;background:none;padding:4px 0;font:inherit;font-size:13px;font-weight:${state.brand === brand ? 800 : 400};text-align:left;cursor:pointer;">${esc(brand)}</button>`).join("")}</div>` : ""}
+        </div>`;
+      }).join("")}
+    </div>
+  </aside>`;
+  return `<div style="display:flex;gap:20px;align-items:flex-start;">
+    ${leftCol}
+    <div style="flex:1;min-width:0;">
+      <label class="store-search" style="max-width:420px;margin-bottom:12px;"><span class="sr-only">Search in this store</span><input type="search" data-store-search value="${esc(state.query ?? "")}" placeholder="Search in this store">${icon("magnifying-glass")}</label>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+        <div class="store-sorts" role="group" aria-label="Sort store products">
+          ${storeSorts.map(([key, name]) => `<button type="button" data-store-sort="${key}" aria-pressed="${sort === key}">${name}</button>`).join("")}
+        </div>
+        ${chipBtn("freeship", "Free shipping")}
+        ${chipBtn("new", "New Arrivals")}
+        ${chipBtn("topselling", "Top Selling")}
+        ${chipBtn("blackfriday", "Black Friday")}
+        <p class="store-count">${filtered.length} item${filtered.length === 1 ? "" : "s"}</p>
+      </div>
+      ${rows.length
+        ? `<div class="store-grid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr));">${rows.map(storeCardHTML).join("")}</div>`
+        : `<p class="empty">No products match this store search.</p>`}
+      <nav class="store-pages" aria-label="Store pages">
+        ${page > 1 ? `<button type="button" data-store-page="${page - 1}">‹ Previous</button>` : ""}
+        ${Array.from({ length: pages }, (_, i) => `<button type="button" data-store-page="${i + 1}" aria-current="${page === i + 1 ? "page" : "false"}">${i + 1}</button>`).join("")}
+        ${page < pages ? `<button type="button" data-store-page="${page + 1}">Next ›</button>` : ""}
+        <label class="store-goto">Go to Page <input type="number" min="1" max="${pages}" value="${page}" data-store-goto> <button type="button" data-store-goto-go>Go</button></label>
+      </nav>
+    </div>
+  </div>`;
+}
 const storeSorts = [
   ["best", "Best Match"],
   ["orders", "Orders"],
@@ -520,55 +1290,196 @@ function sortStoreItems(items, sort) {
   return rows;
 }
 export function storefrontPageHTML(store, items, state = {}) {
-  const query = (state.query ?? "").toLowerCase();
-  const sort = storeSorts.some(([key]) => key === state.sort) ? state.sort : "best";
-  const filtered = sortStoreItems(
-    items.filter((item) => !query || item.name.toLowerCase().includes(query)),
-    sort,
-  );
-  const pages = Math.max(1, Math.ceil(filtered.length / STORE_PAGE_SIZE));
-  const page = Math.min(Math.max(1, Number(state.page) || 1), pages);
-  const rows = filtered.slice((page - 1) * STORE_PAGE_SIZE, page * STORE_PAGE_SIZE);
-  return `<section class="store-bar"><h1>${esc(store.name)}</h1><button type="button" class="store-contact" data-do="message" data-value="${esc(store.id)}">Contact Now</button></section>
-  <div class="store-controls">
-    <label class="store-search"><span class="sr-only">Search this store</span><input type="search" data-store-search value="${esc(state.query ?? "")}" placeholder="Search in this store">${icon("magnifying-glass")}</label>
-    <div class="store-sorts" role="group" aria-label="Sort store products">
-      ${storeSorts.map(([key, name]) => `<button type="button" data-store-sort="${key}" aria-pressed="${sort === key}">${name}</button>`).join("")}
-    </div>
-    <p class="store-count">${filtered.length} product${filtered.length === 1 ? "" : "s"}</p>
-  </div>
-  ${rows.length
-    ? `<div class="store-grid">${rows.map((item) => {
-      const save = item.original > item.price ? item.original - item.price : 0;
-      return `<article class="product-card">
-        <div class="product-visual">
-          <a class="product-photo" href="${url("product", { id: item.id })}">${productImage(item, item.name)}</a>
-          ${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}
-          ${item.choice ? `<span class="choice-badge store-choice" style="${item.discount ? "" : "top:7px"}">Choice</span>` : ""}
-        </div>
-        <div class="product-info">
-          <h3><a class="product-title" href="${url("product", { id: item.id })}">${esc(item.name)}</a></h3>
-          ${superDealBadge(item)}
-          <p class="listing-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingFor(item).toFixed(1)} · ${salesFor(item)} sold</p>
-          <div class="product-bottom"><span class="money sale">${cash(item.price)}</span>${item.discount ? `<s class="old-price">${cash(item.original)}</s>` : ""}</div>
-          ${save ? `<p class="save-line">Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
-          ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
-          ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
-        </div>
-      </article>`;
-    }).join("")}</div>`
-    : `<p class="empty">No products match this store search.</p>`}
-  <nav class="store-pages" aria-label="Store pages">
-    ${page > 1 ? `<button type="button" data-store-page="${page - 1}">‹ Previous</button>` : ""}
-    ${Array.from({ length: pages }, (_, i) => `<button type="button" data-store-page="${i + 1}" aria-current="${page === i + 1 ? "page" : "false"}">${i + 1}</button>`).join("")}
-    ${page < pages ? `<button type="button" data-store-page="${page + 1}">Next ›</button>` : ""}
-    <label class="store-goto">Go to Page <input type="number" min="1" max="${pages}" value="${page}" data-store-goto> <button type="button" data-store-goto-go>Go</button></label>
-  </nav>`;
+  const st = { ...storeStateFromUrl(), ...state };
+  if (!state._coupons) st._coupons = { status: "idle", signedIn: false, coupons: [] };
+  if (!state._fb) st._fb = { status: "idle", reviews: [] };
+  const body = st.tab === "blackfriday"
+    ? storeBlackFridayHTML(store, items, st)
+    : st.tab === "feedback"
+      ? storeFeedbackHTML(store, items, st)
+      : st.tab === "all-items"
+        ? storeAllItemsHTML(store, items, st)
+        : storeHomeHTML(store, items, st);
+  return `${storeBarHTML(store)}${bannerHTML(store)}${announcementHTML()}${storeTabsHTML(st.tab, items)}${body}`;
+}
+/* Hover-open for the Products dropdown (Y-03: opens on hover, arrow
+   ⌄→^) and its second-level brand panels (Y-04). Attached after every
+   paint because paint() rebuilds the DOM; mouseenter/mouseleave do not
+   bubble, so these are direct listeners, not delegation. */
+function wireStoreHover(container) {
+  const wrap = container.querySelector("[data-store-products-wrap]");
+  const drop = container.querySelector("[data-store-products-drop]");
+  const caret = container.querySelector("[data-store-products-caret]");
+  const trigger = wrap?.querySelector("[data-store-tab='products']");
+  if (!wrap || !drop) return;
+  const open = () => {
+    drop.hidden = false;
+    if (caret) caret.textContent = "^";
+    trigger?.setAttribute("aria-expanded", "true");
+  };
+  const close = () => {
+    drop.hidden = true;
+    if (caret) caret.textContent = "⌄";
+    trigger?.setAttribute("aria-expanded", "false");
+  };
+  wrap.addEventListener("mouseenter", open);
+  wrap.addEventListener("mouseleave", close);
+  wrap.addEventListener("focusin", open);
+  wrap.addEventListener("focusout", (event) => {
+    if (!wrap.contains(event.relatedTarget)) close();
+  });
+  container.querySelectorAll("[data-store-cat-row]").forEach((row) => {
+    const panel = row.querySelector("[data-store-brands]");
+    if (!panel) return;
+    row.addEventListener("mouseenter", () => { panel.hidden = false; });
+    row.addEventListener("mouseleave", () => { panel.hidden = true; });
+    row.addEventListener("focusin", () => { panel.hidden = false; });
+    row.addEventListener("focusout", (event) => {
+      if (!row.contains(event.relatedTarget)) panel.hidden = true;
+    });
+  });
 }
 export function bindStorefrontPage(container, store, items) {
-  let state = { query: "", sort: "best", page: 1 };
-  const paint = () => { container.innerHTML = storefrontPageHTML(store, items, state); };
+  let state = {
+    ...storeStateFromUrl(),
+    _coupons: { status: "idle", signedIn: false, coupons: [] },
+    _fb: { status: "idle", reviews: [] },
+  };
+  const syncUrl = () => {
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set("tab", state.tab);
+      if (state.tab === "all-items" && state.query) u.searchParams.set("SearchText", state.query);
+      else u.searchParams.delete("SearchText");
+      if (state.category) u.searchParams.set("category", state.category);
+      else u.searchParams.delete("category");
+      history.replaceState(null, "", u);
+    } catch {}
+  };
+  const paint = () => {
+    container.innerHTML = storefrontPageHTML(store, items, state);
+    wireStoreHover(container);
+    if ((state.tab === "home" || state.tab === "blackfriday") && state._coupons.status === "idle") {
+      state._coupons.status = "loading";
+      fetchStoreCoupons(store, items).then((res) => {
+        state._coupons = res.ok
+          ? { status: "done", signedIn: res.signedIn, coupons: res.coupons }
+          : { status: res.signedIn ? "error" : "done", signedIn: res.signedIn, coupons: [] };
+        paint();
+      });
+    }
+    if (state.tab === "feedback" && state._fb.status === "idle") {
+      state._fb.status = "loading";
+      fetchStoreReviews(items).then((res) => {
+        state._fb = res.ok ? { status: "done", reviews: res.reviews } : { status: "error", reviews: [] };
+        paint();
+      });
+    }
+  };
+  const goTab = (tab) => {
+    state = { ...state, tab, page: 1, blocks: 1, fbPage: 1 };
+    if (tab !== "all-items") state = { ...state, category: "", brand: "", chip: "" };
+    syncUrl();
+    paint();
+  };
   container.addEventListener("click", (event) => {
+    const tabBtn = event.target.closest("[data-store-tab]");
+    if (tabBtn) {
+      const tab = tabBtn.dataset.storeTab;
+      if (tab === "products") goTab("all-items");
+      else goTab(tab);
+      return;
+    }
+    const catBtn = event.target.closest("[data-store-cat]");
+    if (catBtn) {
+      state = { ...state, tab: "all-items", category: catBtn.dataset.storeCat, brand: "", page: 1 };
+      syncUrl();
+      paint();
+      return;
+    }
+    const brandBtn = event.target.closest("[data-store-brand]");
+    if (brandBtn) {
+      const [cat, ...rest] = brandBtn.dataset.storeBrand.split("|");
+      state = { ...state, tab: "all-items", category: cat, brand: rest.join("|"), page: 1 };
+      syncUrl();
+      paint();
+      return;
+    }
+    if (event.target.closest("[data-store-view-all]")) {
+      state = { ...state, tab: "all-items", category: "", brand: "", page: 1 };
+      syncUrl();
+      paint();
+      return;
+    }
+    if (event.target.closest("[data-store-hot]")) {
+      state = { ...state, tab: "all-items", sort: "orders", chip: "topselling", page: 1 };
+      syncUrl();
+      paint();
+      return;
+    }
+    if (event.target.closest("[data-store-search-pill]")) {
+      state = { ...state, tab: "all-items", page: 1 };
+      syncUrl();
+      paint();
+      container.querySelector("[data-store-search]")?.focus();
+      return;
+    }
+    const followBtn = event.target.closest("[data-store-follow]");
+    if (followBtn) {
+      /* No follow endpoint exists: sign-in-gated, honest note — never
+         a faked follow. Signed out → login modal; signed in → the
+         note explains following isn't live yet (Phase 3). */
+      if (!isLoggedIn()) { showLogin(); return; }
+      const note = container.querySelector("[data-store-follow-note]");
+      if (note) {
+        note.textContent = "Following isn't live yet — Nook has no follow endpoint, so this store can't be saved to your account yet.";
+        note.hidden = false;
+      }
+      return;
+    }
+    const copyBtn = event.target.closest("[data-store-copy]");
+    if (copyBtn) {
+      const code = copyBtn.dataset.storeCopy;
+      const done = () => {
+        copyBtn.textContent = "Copied";
+        setTimeout(() => { copyBtn.textContent = code; }, 1500);
+      };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(done).catch(done);
+      else done();
+      return;
+    }
+    const scrollBtn = event.target.closest("[data-store-scroll]");
+    if (scrollBtn) {
+      const [kind, dir] = scrollBtn.dataset.storeScroll.split(":");
+      const row = scrollBtn.closest("section")?.querySelector("[data-store-carousel]");
+      row?.scrollBy({ left: 260 * Number(dir), behavior: "smooth" });
+      return;
+    }
+    const chipBtn = event.target.closest("[data-store-chip]");
+    if (chipBtn) {
+      const chip = chipBtn.dataset.storeChip;
+      state = { ...state, chip: state.chip === chip ? "" : chip, page: 1 };
+      paint();
+      return;
+    }
+    const fbFilter = event.target.closest("[data-store-fb-filter]");
+    if (fbFilter && !fbFilter.disabled) {
+      state = { ...state, fbFilter: fbFilter.dataset.storeFbFilter, fbPage: 1 };
+      paint();
+      return;
+    }
+    const fbPageBtn = event.target.closest("[data-store-fb-page]");
+    if (fbPageBtn) {
+      state = { ...state, fbPage: Number(fbPageBtn.dataset.storeFbPage) };
+      paint();
+      return;
+    }
+    if (event.target.closest("[data-store-fb-goto-go]")) {
+      const input = container.querySelector("[data-store-fb-goto]");
+      state = { ...state, fbPage: Number(input?.value) || 1 };
+      paint();
+      return;
+    }
     const sort = event.target.closest("[data-store-sort]");
     if (sort) { state = { ...state, sort: sort.dataset.storeSort, page: 1 }; paint(); return; }
     const pageBtn = event.target.closest("[data-store-page]");
@@ -577,11 +1488,23 @@ export function bindStorefrontPage(container, store, items) {
       const input = container.querySelector("[data-store-goto]");
       state = { ...state, page: Number(input?.value) || 1 };
       paint();
+      return;
     }
+    if (event.target.closest("[data-store-more]")) {
+      state = { ...state, blocks: state.blocks + 1 };
+      paint();
+      container.querySelector(`[data-store-block="${state.blocks}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+  });
+  container.addEventListener("change", (event) => {
+    if (!event.target.matches("[data-store-fb-sort]")) return;
+    state = { ...state, fbSort: event.target.value, fbPage: 1 };
+    paint();
   });
   container.addEventListener("input", (event) => {
     if (!event.target.matches("[data-store-search]")) return;
     state = { ...state, query: event.target.value, page: 1 };
+    syncUrl();
     paint();
     const input = container.querySelector("[data-store-search]");
     input?.focus();
@@ -591,6 +1514,11 @@ export function bindStorefrontPage(container, store, items) {
     if (event.target.matches("[data-store-goto]") && event.key === "Enter") {
       event.preventDefault();
       state = { ...state, page: Number(event.target.value) || 1 };
+      paint();
+    }
+    if (event.target.matches("[data-store-fb-goto]") && event.key === "Enter") {
+      event.preventDefault();
+      state = { ...state, fbPage: Number(event.target.value) || 1 };
       paint();
     }
   });
@@ -617,13 +1545,18 @@ async function fetchTopPicks(id) {
 }
 
 /* "Shop by brand" is API-only: brands come from the live catalogue
-   (discovery.js fetchBrands). The section renders empty until the
-   fetch lands — or stays empty when the catalogue has no brands yet. */
+   (discovery.js fetchBrands). With no brands the whole block hides
+   (H-21) instead of rendering a heading over an empty list. */
 async function fillMegaBrands(menu) {
+  const block = menu.querySelector(".mega-brands");
   const box = menu.querySelector(".mega-brand-list");
   if (!box) return;
   const list = await fetchBrands().catch(() => []);
-  if (!list.length) return;
+  if (!list.length) {
+    if (block) block.style.display = "none";
+    return;
+  }
+  if (block) block.style.display = "";
   box.innerHTML = list
     .slice(0, 12)
     .map(
@@ -633,46 +1566,110 @@ async function fillMegaBrands(menu) {
     .join("");
 }
 
-async function renderFlyout(menu, id) {
+/* Group a department's subcategories under bold headings (H-16), using
+   the live-verified AE group names where they exist (flyoutGroups) and
+   one section headed with the department name everywhere else. */
+function flyoutSections(id, subs) {
+  const groups = flyoutGroups[id];
+  if (!groups) return [[null, subs]];
+  const used = new Set();
+  const sections = groups.map(([heading, names]) => {
+    const rows = names.filter((name) => subs.includes(name));
+    rows.forEach((name) => used.add(name));
+    return [heading, rows];
+  }).filter(([, rows]) => rows.length);
+  const rest = subs.filter((sub) => !used.has(sub));
+  if (rest.length) sections.push([null, rest]);
+  return sections;
+}
+
+function flyoutTilesHTML(id, subs) {
+  return flyoutSections(id, subs).map(([heading, rows]) => `
+    ${heading ? `<h4 class="mega-flyout-group">${esc(heading)}</h4>` : ""}
+    <div class="mega-flyout-tiles">
+      ${rows.map((child) => `<a class="mega-tile" href="${home(id, child)}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${esc(child)}</span></a>`).join("")}
+    </div>`).join("");
+}
+
+/* Flyout (H-14/H-15/H-16/H-17): the subcategory tiles render
+   SYNCHRONOUSLY from taxonomy.js, so hovering a different left row
+   swaps the flyout instantly — no API round-trip on the critical path.
+   (Deliberate change from the old count>0 filter: with the catalogue
+   empty every flyout used to render zero links. Sub links land on the
+   catalogue view, which renders a proper empty state, so no dead links
+   are created.) Top picks + per-category brands fill in async below. */
+function renderFlyout(menu, id) {
   const index = departments.findIndex(([key]) => key === id);
   if (index < 0) return;
   const [, name, subs] = departments[index];
-  const [{ counts }, picks] = await Promise.all([
-    fetchSubResultCounts(),
-    fetchTopPicks(id),
-  ]);
-  /* The user may have hovered another department while we fetched. */
-  if (menu.dataset.active !== id) return;
-  menu.querySelector(".mega-flyout").innerHTML = `
+  const subList = subs.split("|").filter(Boolean);
+  const flyout = menu.querySelector(".mega-flyout");
+  flyout.innerHTML = `
     <div class="mega-flyout-head">
       <h3>${esc(departmentLabel(name, index))}</h3>
       <a href="${home(id)}">${t("Shop all", "সব দেখুন")}${icon("arrow-right")}</a>
     </div>
-    <div class="mega-flyout-links">
-      ${subs.split("|").filter((child) => (counts.get(`${id}|${child}`) ?? 0) > 0).map((child) => `<a href="${home(id, child)}">${esc(child)}</a>`).join("")}
+    <h4 class="mega-flyout-group">${t("Recommended", "প্রস্তাবিত")}</h4>
+    <div class="mega-recommended">
+      <a class="mega-tile" href="/?feed=best#catalogue"><span class="mega-tile-img">${icon("sparkle")}</span><span>${label("Best Sellers")}</span></a>
+      <a class="mega-tile" href="/?feed=new#catalogue"><span class="mega-tile-img">${icon("plus")}</span><span>${label("New Arrivals")}</span></a>
+      <a class="mega-tile" href="/?department=deals#catalogue"><span class="mega-tile-img">${icon("lightning")}</span><span>SuperDeals</span></a>
+      <a class="mega-tile" href="${home(id)}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${t("Shop all", "সব দেখুন")}</span></a>
     </div>
-    ${picks.length ? `<div class="mega-picks"><h4>${t("Top picks", "সেরা পছন্দ")}</h4><div class="mega-picks-grid">${picks.map((item) => `<a class="mega-pick" href="${url("product", { id: item.id })}"><span class="mega-pick-img">${productImage(item, item.name)}</span><span><span class="mega-pick-name">${esc(item.name)}</span><span class="mega-pick-price">${cash(item.price)}</span></span></a>`).join("")}</div></div>` : ""}`;
+    ${flyoutTilesHTML(id, subList)}
+    <div class="mega-flyout-brands"><p class="mega-loading">${t("Loading…", "লোড হচ্ছে…")}</p></div>
+    <div class="mega-flyout-picks"><p class="mega-loading">${t("Loading…", "লোড হচ্ছে…")}</p></div>`;
+  /* Per-category brands + Top picks fill in async (cached 60 s); the
+     subs above are already visible, so a slow API never blocks the
+     swap. A stale-response guard drops renders for a moved-on hover. */
+  fetchTopPicks(id).then((picks) => {
+    if (menu.dataset.active !== id) return;
+    const brands = [...new Set(picks.map((item) => item.brand).filter(Boolean))].slice(0, 12);
+    const brandsBox = flyout.querySelector(".mega-flyout-brands");
+    if (brandsBox && brands.length) {
+      brandsBox.innerHTML = `<h4 class="mega-flyout-group">${t("Shop By Brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-tiles">${brands.map((brand) => `<a class="mega-brand-tile" href="/?brand=${encodeURIComponent(brand)}#catalogue" title="${esc(brand)}"><span>${esc(String(brand).slice(0, 2).toUpperCase())}</span>${esc(brand)}</a>`).join("")}</div>`;
+    } else if (brandsBox) {
+      /* No brands for this department (empty catalogue) — clear the
+         loading line instead of leaving it spinning forever. */
+      brandsBox.innerHTML = "";
+    }
+    const picksBox = flyout.querySelector(".mega-flyout-picks");
+    if (picksBox && picks.length) {
+      picksBox.innerHTML = `<div class="mega-picks"><h4>${t("Top picks", "সেরা পছন্দ")}</h4><div class="mega-picks-grid">${picks.map((item) => `<a class="mega-pick" href="${url("product", { id: item.id })}"><span class="mega-pick-img">${productImage(item, item.name)}</span><span><span class="mega-pick-name">${esc(item.name)}</span><span class="mega-pick-price">${cash(item.price)}</span></span></a>`).join("")}</div></div>`;
+    } else if (picksBox) {
+      picksBox.innerHTML = "";
+    }
+  }).catch(() => {
+    flyout.querySelector(".mega-flyout-brands")?.replaceChildren();
+    flyout.querySelector(".mega-flyout-picks")?.replaceChildren();
+  });
 }
 
 function activateDept(menu, id, row) {
-  if (!id || menu.dataset.active === id) return;
-  menu.dataset.active = id;
-  renderFlyout(menu, id);
+  if (!id) return;
+  /* Two left rows share one department (Automotive / Motorcycles), so
+     the active-row highlight must update even when the flyout does not
+     need a re-render. */
   menu.querySelectorAll(".mega-row").forEach((item) => {
     const on = item === row;
     item.classList.toggle("active", on);
     item.setAttribute("aria-expanded", String(on));
   });
+  if (menu.dataset.active === id) return;
+  menu.dataset.active = id;
+  renderFlyout(menu, id);
 }
 
 function positionMegaMenu(menu) {
   if (!headerContainer) return;
   const nav = headerContainer.querySelector(".market-nav");
   const button = headerContainer.querySelector(".all-categories-btn");
-  if (!nav || !button) return;
-  const navRect = nav.getBoundingClientRect();
+  if (!button) return;
   const btnRect = button.getBoundingClientRect();
-  const top = Math.max(0, Math.round(navRect.bottom) + 4);
+  /* Simple header (cart / disableNav): no nav row — anchor under the
+     pill in the main row instead. */
+  const anchorBottom = nav ? nav.getBoundingClientRect().bottom : btnRect.bottom;
+  const top = Math.max(0, Math.round(anchorBottom) + 4);
   menu.style.top = `${top}px`;
   const left = Math.max(8, Math.round(btnRect.left));
   menu.style.left = `${left}px`;
@@ -715,24 +1712,56 @@ function toggleMegaMenu(menu, keyboard = false) {
   else openMegaMenu(menu, keyboard);
 }
 
+function syncMoreCaret(trigger, open) {
+  const caret = trigger.querySelector(".nav-caret");
+  if (caret) caret.textContent = open ? "^" : "⌄";
+}
+
+function openMoreMenu(container, trigger) {
+  const dropdown = container.querySelector(".nav-more-menu");
+  if (!dropdown || !dropdown.hidden) return;
+  const rect = trigger.getBoundingClientRect();
+  dropdown.style.top = `${Math.round(rect.bottom) + 4}px`;
+  dropdown.style.left = `${Math.max(8, Math.min(Math.round(rect.left), innerWidth - 190))}px`;
+  dropdown.hidden = false;
+  trigger.setAttribute("aria-expanded", "true");
+  syncMoreCaret(trigger, true);
+}
+
 function toggleMoreMenu(container, trigger) {
   const dropdown = container.querySelector(".nav-more-menu");
   if (!dropdown) return;
-  const willOpen = dropdown.hidden;
-  if (willOpen) {
-    const rect = trigger.getBoundingClientRect();
-    dropdown.style.top = `${Math.round(rect.bottom) + 4}px`;
-    dropdown.style.left = `${Math.max(8, Math.min(Math.round(rect.left), innerWidth - 250))}px`;
-  }
-  dropdown.hidden = !willOpen;
-  trigger.setAttribute("aria-expanded", String(willOpen));
+  if (dropdown.hidden) openMoreMenu(container, trigger);
+  else closeMoreMenu(container);
+}
+
+function openAccountMenu(container) {
+  const menu = container.querySelector(".account-menu");
+  if (!menu || !menu.hidden) return;
+  menu.hidden = false;
+  container.querySelector(".market-account")?.setAttribute("aria-expanded", "true");
 }
 
 function toggleAccountMenu(container, trigger) {
   const menu = container.querySelector(".account-menu");
   if (!menu) return;
-  const willOpen = menu.hidden;
-  menu.hidden = !willOpen;
+  if (menu.hidden) openAccountMenu(container);
+  else closeAccountMenu(container);
+}
+
+/* Search-by-image panel (H-05): opened by the camera button; the file
+   picker only opens from the panel's "Upload a photo" pill. */
+function openImagePanel(container) {
+  const panel = container.querySelector("#search-image-panel");
+  if (panel) panel.hidden = false;
+}
+
+/* Small hover panels in the main row (app download, language). */
+function toggleHeaderPanel(container, selector, trigger) {
+  const panel = container.querySelector(selector);
+  if (!panel) return;
+  const willOpen = panel.hidden;
+  panel.hidden = !willOpen;
   trigger.setAttribute("aria-expanded", String(willOpen));
 }
 
@@ -747,9 +1776,9 @@ function closeAccountMenu(container) {
 function closeMoreMenu(container) {
   const dropdown = container.querySelector(".nav-more-menu");
   if (dropdown) dropdown.hidden = true;
-  container
-    .querySelector(".nav-more")
-    ?.setAttribute("aria-expanded", "false");
+  const trigger = container.querySelector(".nav-more");
+  trigger?.setAttribute("aria-expanded", "false");
+  if (trigger) syncMoreCaret(trigger, false);
 }
 
 /* ---- Stores (API-only, W2 rewire) ----

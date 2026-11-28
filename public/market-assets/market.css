@@ -339,193 +339,6 @@ p {
   width: 16px;
   height: 16px;
 }
-.deal-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: end;
-  gap: 0 14px;
-}
-
-#deal-motion {
-  padding-inline: 7px;
-  border-radius: 5px;
-}
-#deal-motion[aria-pressed="true"] {
-  background: var(--red-soft);
-}
-
-.deal-grid {
-  --deal-gap: 10px;
-  --deal-cycle: calc(100% + var(--deal-gap));
-  container-type: inline-size;
-  overflow: clip;
-}
-
-.deal-track {
-  display: flex;
-  width: calc(2 * var(--deal-cycle));
-  animation: deals-move-right 27s linear infinite;
-}
-
-.deal-group {
-  flex: 0 0 50%;
-  display: grid;
-  grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr));
-  gap: var(--deal-gap);
-  padding-inline-end: var(--deal-gap);
-}
-
-.deal-repeat {
-  order: -1;
-}
-
-@keyframes deals-move-right {
-  from {
-    transform: translateX(-50%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
-.deal-grid.is-paused .deal-track {
-  animation-play-state: paused;
-}
-
-@media (hover: hover) {
-  .deal-grid:hover .deal-track {
-    animation-play-state: paused;
-  }
-}
-
-/* Keyboard focus gets a stable, scrollable list of the original cards. */
-.deal-grid:has(.deal-card:focus-visible) {
-  overflow-x: auto;
-}
-.deal-grid:has(.deal-card:focus-visible) .deal-track {
-  display: block;
-  width: var(--deal-cycle);
-  animation: none;
-}
-.deal-grid:has(.deal-card:focus-visible) .deal-repeat {
-  display: none;
-}
-
-.deal-card:focus-visible {
-  outline-offset: -4px;
-}
-.featured-deal:focus-visible {
-  outline-color: white;
-}
-.deal-card {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: #fff;
-  color: var(--ink);
-  min-height: 145px;
-  text-align: left;
-  padding: 12px;
-  display: flex;
-  align-items: flex-start;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-}
-.deal-card:hover {
-  border-color: var(--ink);
-  background: #fff;
-}
-.featured-deal {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: white;
-}
-.featured-deal:hover {
-  background: #000;
-}
-.deal-card img {
-  position: absolute;
-  inset: auto -5% 1px auto;
-  width: 67%;
-  height: 100%;
-  object-fit: contain;
-  mix-blend-mode: multiply;
-  z-index: -1;
-  opacity: 0.95;
-}
-.featured-deal img {
-  mix-blend-mode: normal;
-  opacity: 1;
-  width: 62%;
-  inset: auto 0 0 auto;
-}
-.deal-card .deal-copy {
-  position: relative;
-  z-index: 1;
-  max-width: 63%;
-  display: grid;
-  justify-items: start;
-  gap: 3px;
-}
-.deal-card strong {
-  border-radius: 3px;
-  padding: 0 3px;
-  background: none;
-  color: var(--ink);
-}
-.deal-card small {
-  border-radius: 999px;
-  padding: 2px 8px;
-  background: var(--ax-cream);
-  color: var(--ink);
-}
-.deal-card .deal-type {
-  border-radius: 999px;
-  padding: 2px 8px;
-  background: var(--red-soft);
-  color: var(--red);
-}
-.featured-deal strong,
-.featured-deal small,
-.featured-deal .deal-type {
-  background: var(--ink);
-  color: #fff;
-}
-.deal-card:hover strong,
-.deal-card:hover small,
-.deal-card:hover .deal-type {
-  background: var(--ax-cream);
-}
-.deal-card:hover .deal-type {
-  background: var(--red-soft);
-}
-.featured-deal:hover strong,
-.featured-deal:hover small,
-.featured-deal:hover .deal-type {
-  background: var(--ink);
-  color: #fff;
-}
-.deal-card strong {
-  font-size: clamp(19px, 2.2vw, 35px);
-  font-weight: 800;
-  letter-spacing: -0.075em;
-  line-height: 1.04;
-  white-space: nowrap;
-}
-.deal-card small {
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.25;
-}
-.deal-type {
-  font-weight: 800;
-  font-size: 10px;
-  line-height: 1.4;
-}
 .catalogue {
   margin-top: 25px;
   padding-top: 18px;
@@ -877,12 +690,6 @@ dialog::backdrop {
   .product-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-  .deal-card {
-    min-height: 122px;
-  }
-  .deal-grid {
-    --deal-gap: 7px;
-  }
 }
 @media (max-width: 760px) {
   .top-inner,
@@ -951,22 +758,6 @@ dialog::backdrop {
   .section-head h2 {
     font-size: 22px;
   }
-  .deal-grid {
-    --deal-size: max(124px, 35cqi);
-    --deal-cycle: calc(5 * (var(--deal-size) + var(--deal-gap)));
-  }
-  .deal-track {
-    animation-duration: 20s;
-  }
-  .deal-group {
-    grid-template-columns: repeat(5, var(--deal-size));
-  }
-  .deal-card {
-    min-height: 106px;
-  }
-  .deal-card strong {
-    font-size: 23px;
-  }
   .catalogue {
     margin-top: 12px;
     padding-top: 12px;
@@ -984,36 +775,16 @@ dialog::backdrop {
   .product-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .coupon-tiles {
-    grid-template-columns: 1fr;
-  }
   .filters {
     flex-wrap: nowrap;
     overflow: auto;
     padding: 4px;
-  }
-  .deal-card {
-    padding: 7px;
   }
   .top-actions {
     gap: 2px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .deal-grid {
-    overflow-x: auto;
-  }
-  .deal-track {
-    display: block;
-    width: var(--deal-cycle);
-    animation: none;
-  }
-  .deal-repeat {
-    display: none;
-  }
-  .deal-group {
-    padding-inline-end: 0;
-  }
   *,
   *::before,
   *::after {
@@ -1114,39 +885,6 @@ dialog::backdrop {
 }
 .choice-strip:hover { border-color: var(--ink); }
 .choice-strip-more { margin-left: auto; font-weight: 800; color: var(--red); white-space: nowrap; }
-.hero-coupons { margin: 9px 0 20px; }
-.hero-coupons .section-note { color: var(--muted); font-size: 12px; }
-.coupon-tiles {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 10px;
-}
-.coupon-tile {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border: 1px dashed var(--red);
-  border-radius: 10px;
-  background: var(--red-soft);
-  padding: 10px 12px;
-}
-.coupon-tile > div { display: grid; gap: 1px; min-width: 0; }
-.coupon-tile strong { color: var(--red); font-size: 15px; }
-.coupon-tile small { color: var(--muted); font-size: 11px; }
-.coupon-tile code { font: 800 13px/1.4 Jakarta, monospace; letter-spacing: .04em; }
-.coupon-copy {
-  flex: none;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ink);
-  color: #fff;
-  padding: 7px 12px;
-  font-size: 12px;
-  font-weight: 800;
-}
-.coupon-copy:hover { background: #000; }
 .home-strip { margin: 9px 0 20px; }
 .strip-row {
   display: flex;
@@ -1164,6 +902,7 @@ dialog::backdrop {
   display: grid;
   gap: 5px;
   align-content: start;
+  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
 }
 .strip-photo { display: block; aspect-ratio: 1; padding: 6px; }
 .strip-photo img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
@@ -1270,7 +1009,7 @@ dialog::backdrop {
 }
 .footer-columns {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 20px;
   padding-bottom: 18px;
   border-bottom: 1px solid var(--line);
@@ -1278,6 +1017,17 @@ dialog::backdrop {
 .footer-columns h3 { font-size: 13px; margin-bottom: 8px; }
 .footer-columns a { display: block; padding: 3px 0; font-size: 13px; color: var(--muted); }
 .footer-columns a:hover { color: var(--red); }
+.footer-columns span { display: block; padding: 3px 0; font-size: 13px; color: var(--muted); }
+.footer-link-button {
+  display: block;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: left;
+}
+.footer-link-button:hover { color: var(--red); }
 .footer-social p { color: var(--muted); }
 .footer-pay { margin-top: 10px; font-size: 12px; line-height: 1.5; }
 .footer-seo { padding: 16px 0; border-bottom: 1px solid var(--line); }
@@ -1314,21 +1064,29 @@ dialog::backdrop {
 }
 .floating-rail :is(button, a):hover { background: var(--tile); color: var(--red); }
 .floating-rail .glyph { width: 20px; height: 20px; }
-.back-to-top {
+/* X-19: text marks for the share links (no social glyphs in icons.js,
+   which is shared/read-only) + the slim tab that re-opens the rail. */
+.rail-share-mark { font-size: 20px; font-weight: 800; line-height: 1; }
+.rail-reopen {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 40;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 58px;
+  padding: 8px 2px;
   border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--ink);
-  color: #fff;
-  padding: 9px 14px;
-  font-size: 12px;
-  font-weight: 800;
-  box-shadow: 0 8px 28px rgb(25 25 25 / 0.2);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgb(25 25 25 / 0.15);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
 }
-.back-to-top:hover { background: #000; }
+.rail-reopen:hover { background: var(--tile); color: var(--red); }
 dialog.choice-dialog {
   inset: 0;
   margin: auto;
@@ -1350,11 +1108,9 @@ dialog.choice-dialog::backdrop { background: #00000069; }
   resize: vertical;
 }
 @media (max-width: 1150px) {
-  .coupon-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .footer-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 650px) {
-  .coupon-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .floating-rail { right: 6px; }
   .floating-rail :is(button, a) { width: 48px; }
   .strip-card { flex-basis: 148px; }
@@ -1363,4 +1119,400 @@ dialog.choice-dialog::backdrop { background: #00000069; }
 /* Worker 8 (design system): hover affordance for bordered strip cards. */
 .strip-card:hover {
   border-color: var(--ink);
+  box-shadow: 0 6px 18px rgb(25 25 25 / 0.12);
+  transform: translateY(-2px);
+}
+
+/* ---- PK-B: sale hero, Today's deals rails, SuperBuyer, hub cards,
+   More to love, footer groups, floating chrome ---- */
+
+/* Sale hero: single slide (1/1), full-width black background. The
+   headline and product tiles rotate inside the one slide. */
+.sale-hero {
+  display: flex;
+  gap: 24px;
+  justify-content: space-between;
+  align-items: stretch;
+  background: var(--ink);
+  color: #fff;
+  padding: 28px clamp(16px, 3vw, 48px);
+}
+.sale-hero-inner { display: grid; gap: 10px; align-content: center; max-width: 640px; }
+.sale-hero-kicker { font-size: 13px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--on-dark); }
+.sale-hero-count { color: var(--on-dark-dim); letter-spacing: 0; margin-left: 8px; }
+.sale-hero-headline { font-size: clamp(34px, 5vw, 64px); line-height: 1.02; letter-spacing: -0.04em; font-weight: 800; }
+.sale-hero-headline a {
+  background: linear-gradient(90deg, #ff5a7a, #ffb03a);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.sale-hero-headline a:hover { text-decoration: underline; text-decoration-color: #ff5a7a; }
+.sale-hero-end { color: var(--on-dark); font-size: 14px; font-weight: 650; }
+.hero-coupon-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.hero-coupon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px dashed var(--ax-super);
+  border-radius: 10px;
+  background: #2a2a2a;
+  padding: 10px 12px;
+  min-width: 210px;
+}
+.hero-coupon > div { display: grid; gap: 1px; min-width: 0; }
+.hero-coupon strong { color: #ff8fa3; font-size: 15px; }
+.hero-coupon small { color: var(--on-dark); font-size: 11px; }
+.hero-coupon code { font: 800 13px/1.4 Jakarta, monospace; letter-spacing: 0.04em; color: #fff; }
+.coupon-copy {
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ax-super);
+  color: #fff;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.coupon-copy:hover { background: var(--red); }
+.sale-hero-side { display: grid; gap: 12px; align-content: center; justify-items: end; }
+.hero-gift {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--ax-pinkhot);
+  color: #fff;
+  border-radius: 12px;
+  padding: 12px 18px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.hero-gift strong { font-weight: 800; letter-spacing: 0.04em; }
+.hero-gift-box { font-size: 30px; line-height: 1; }
+.hero-product-tiles { display: flex; gap: 8px; }
+.hero-product-tile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.hero-product-tile:hover { outline: 2px solid var(--ax-pinkhot); }
+.hero-product-photo { width: 56px; height: 56px; flex: none; display: grid; place-items: center; }
+.hero-product-photo img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
+.hero-product-photo .product-no-image { font-size: 9px; }
+.hero-product-copy { display: grid; gap: 1px; min-width: 0; }
+.hero-product-copy strong { font-size: 12px; }
+.hero-product-copy span { font-size: 13px; font-weight: 800; color: var(--red); }
+
+/* Free-shipping strip below the hero (a button, opens the Commitment dialog). */
+.hero-shipping-strip {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+  padding: 11px 16px;
+  font-size: 13px;
+}
+.hero-shipping-strip:hover { background: var(--tile); }
+.hero-shipping-more { font-weight: 800; color: var(--red); }
+
+/* Today's deals: visible H2 + two product rails, 3 visible, loop. */
+.deals { margin: 18px 0 8px; }
+#deals-title { font-size: clamp(21px, 2.15vw, 31px); line-height: 1.2; font-weight: 800; letter-spacing: -0.048em; margin-bottom: 12px; }
+.todays-deals { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.deal-rail { min-width: 0; }
+.rail-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.rail-head h3 { font-size: 17px; letter-spacing: -0.02em; }
+.rail-pill { background: var(--ink); color: #fff; border-radius: 999px; padding: 3px 10px; font-size: 14px; }
+.rail-sub { color: var(--muted); font-size: 13px; font-weight: 650; }
+.rail-body { position: relative; }
+.rail-track {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+  scroll-snap-type: x mandatory;
+}
+.rail-track .rail-card { scroll-snap-align: start; }
+.rail-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: rgb(25 25 25 / 0.45);
+  color: #fff;
+  font-size: 20px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.rail:hover .rail-arrow, .rail:focus-within .rail-arrow { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .rail-arrow { opacity: 1; pointer-events: auto; } }
+.rail-prev { left: 4px; }
+.rail-next { right: 4px; }
+.rail-card {
+  flex: 0 0 calc((100% - 16px) / 3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  background: #fff;
+  min-width: 0;
+}
+.rail-card:hover { border-color: var(--ink); box-shadow: 0 6px 18px rgb(25 25 25 / 0.12); transform: translateY(-2px); }
+.rail-photo { display: block; aspect-ratio: 1; padding: 6px; }
+.rail-photo img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
+.rail-card h3 { font-size: 12px; line-height: 1.3; font-weight: 650; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rail-card h3 a:hover { color: var(--red); }
+.rail-price { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.rail-price s { color: var(--muted); font-size: 11px; }
+.rail-price .money { font-size: 14px; }
+.rail-price-black { color: var(--ink) !important; }
+.rail-offer { position: static; }
+.per-unit { color: var(--muted); font-size: 11px; font-weight: 700; }
+.rail-rating { color: var(--muted); font-size: 11px; font-weight: 650; }
+.deals-carousel .rail-card { flex-basis: 190px; }
+
+/* SuperBuyer banner: dark photo-style background, white Shop now. */
+.superbuyer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  justify-content: space-between;
+  align-items: center;
+  background: linear-gradient(100deg, #1b1b1b 0%, #3a2a33 55%, #57203a 100%);
+  color: #fff;
+  border-radius: 12px;
+  padding: 22px 24px;
+  margin: 18px 0;
+}
+.superbuyer-copy h2 { font-size: clamp(22px, 2.4vw, 30px); letter-spacing: -0.03em; }
+.superbuyer-copy ul { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--on-dark); font-size: 13px; font-weight: 650; }
+.superbuyer-shop {
+  display: inline-block;
+  background: #fff;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-weight: 800;
+  font-size: 13px;
+}
+.superbuyer-shop:hover { background: var(--ax-cream); }
+.superbuyer-stats { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 18px; }
+.superbuyer-stats li { display: grid; gap: 1px; }
+.superbuyer-stats strong { font-size: 20px; }
+.superbuyer-stats span { color: var(--on-dark); font-size: 11px; max-width: 140px; }
+
+/* Bulk Saver Hub + Buy again: paired white cards, 3 products each. */
+.saver-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 9px 0 20px; }
+.hub-card { border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 14px; margin: 0; }
+.hub-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.hub-item { display: grid; gap: 5px; align-content: start; min-width: 0; }
+.hub-photo { display: block; aspect-ratio: 1; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
+.hub-photo img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
+.hub-item h3 { font-size: 12px; line-height: 1.3; font-weight: 650; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hub-item h3 a:hover { color: var(--red); }
+.hub-price { display: flex; gap: 6px; align-items: baseline; }
+.hub-price s { color: var(--muted); font-size: 11px; }
+.hub-tag {
+  display: inline-block;
+  background: var(--tile);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  width: max-content;
+}
+.strip-rating { color: var(--muted); font-size: 11px; font-weight: 650; }
+.strip-actions { display: flex; gap: 6px; }
+.strip-actions .icon-button { width: 31px; height: 31px; }
+.strip-actions .icon-button .glyph { width: 16px; height: 16px; }
+.strip-save[aria-pressed="true"] { background: var(--red-soft); color: var(--red); border-color: var(--red-soft); }
+.coupons-eligible { background: var(--ax-cream); color: var(--ink); padding: 3px 6px; border-radius: 4px; font-size: 9px; font-weight: 800; white-space: nowrap; }
+.superdeals-head .glyph { width: 22px; height: 22px; vertical-align: -3px; }
+.superdeals-sub { color: var(--on-dark); font-size: 14px; font-weight: 650; }
+
+/* More to love: 6-column grid (desktop), lift + preview/similar on hover. */
+.product-card { transition: transform 0.15s, box-shadow 0.15s; }
+.product-card:hover { transform: translateY(-3px); box-shadow: 0 8px 22px rgb(25 25 25 / 0.14); }
+.card-cart {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 35px;
+  height: 35px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(25 25 25 / 0.18);
+}
+.card-cart:hover { background: var(--ink); color: #fff; }
+.ad-label {
+  position: absolute;
+  right: 5px;
+  top: 42px;
+  background: #eee;
+  color: var(--muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.card-hover {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 5px;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.product-card:hover .card-hover, .product-card:focus-within .card-hover { opacity: 1; pointer-events: auto; }
+.preview-btn {
+  flex: 1;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  padding: 8px 6px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.similar-btn {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid #fff;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.92);
+  color: var(--ink);
+  padding: 8px 6px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.coupon-line { color: var(--red); font-size: 11px; font-weight: 700; line-height: 1.3; }
+.extra-line { color: var(--muted); font-size: 11px; font-weight: 650; line-height: 1.3; }
+.more-loading { text-align: center; color: var(--muted); font-size: 12px; padding: 14px 0; }
+#more-sentinel { height: 1px; }
+
+/* Popular searches: pipe-separated links + Show more. */
+.trending-chips { align-items: center; }
+.trending-chips .pipe { color: var(--muted); font-size: 12px; }
+.trending-more { padding: 5px 12px; }
+
+/* Footer lower groups + SEO expander + legal bar. */
+.footer-groups {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.footer-groups h3 { font-size: 13px; margin-bottom: 8px; }
+.footer-groups a, .footer-groups span { display: block; padding: 3px 0; font-size: 13px; color: var(--muted); }
+.footer-groups a:hover { color: var(--red); }
+.footer-pay-col h3 { font-size: 13px; margin-bottom: 8px; }
+.pay-marks { display: flex; flex-wrap: wrap; gap: 6px; }
+.pay-marks span {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+  background: #fff;
+}
+.social-names { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.social-names span { font-size: 13px; color: var(--muted); }
+.footer-seo .seo-extra { display: none; }
+.footer-seo.expanded .seo-extra { display: block; }
+.footer-seo .seo-extra h3 { margin-top: 12px; }
+.footer-seo .seo-extra p { margin-bottom: 4px; }
+.footer-seo #seo-toggle { margin-top: 8px; }
+.footer-base span { color: var(--muted); }
+.footer-copy { padding-top: 10px; font-size: 12px; color: var(--muted); }
+/* Reduced footer (SuperDeals-type pages): lower groups + legal bar only. */
+body.reduced-footer .footer-app,
+body.reduced-footer .footer-columns,
+body.reduced-footer .footer-seo,
+body.reduced-footer .trending-searches { display: none; }
+
+/* AliExpress Commitment dialog: truck, bold "Free shipping", grey line,
+   ONE full-width black "Learn more" pill, X close. */
+.commitment-body { text-align: center; display: grid; gap: 8px; justify-items: center; }
+.commitment-truck { color: var(--ink); }
+.commitment-truck .glyph { width: 44px; height: 44px; }
+.commitment-grey { color: var(--muted); font-size: 13px; }
+.commitment-learn { width: 100%; justify-content: center; margin-top: 6px; }
+
+/* Black Friday scroll modal: centred, pink Shop now, circular X. */
+dialog.bf-modal { text-align: center; }
+.bf-modal-head { justify-content: center; position: relative; }
+.bf-modal-head h2 { color: var(--ax-pinkhot); }
+.bf-modal-head form { position: absolute; right: 12px; top: 12px; }
+.bf-close { border-radius: 50%; }
+.bf-modal-body { display: grid; gap: 6px; justify-items: center; }
+.bf-modal-body p { font-size: 14px; }
+.bf-shop { background: var(--ax-pinkhot); margin-top: 8px; padding-inline: 26px; }
+.bf-shop:hover { background: var(--red); }
+
+/* Pink TOP DEALS / SHOP NOW ad pinned to the left edge. */
+.left-ad {
+  position: fixed;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--ax-pinkhot);
+  color: #fff;
+  border-radius: 0 10px 10px 0;
+  box-shadow: 0 8px 28px rgb(25 25 25 / 0.2);
+  padding: 10px 8px 10px 12px;
+}
+.left-ad a { display: grid; gap: 1px; font-size: 11px; line-height: 1.2; }
+.left-ad a strong { font-size: 12px; letter-spacing: 0.04em; }
+.left-ad a:hover { text-decoration: underline; }
+.left-ad button {
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 4px;
+}
+
+@media (max-width: 1010px) {
+  .todays-deals, .saver-row { grid-template-columns: 1fr; }
+  .sale-hero { flex-wrap: wrap; }
+  .sale-hero-side { justify-items: start; }
+  .footer-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .footer-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 650px) {
+  .rail-card { flex-basis: calc((100% - 16px) / 3); }
+  .hero-product-tiles { flex-wrap: wrap; }
+  .left-ad { top: auto; bottom: 76px; transform: none; }
 }

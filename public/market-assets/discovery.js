@@ -1,4 +1,4 @@
-import { departmentLabel, label } from "./store-language.js";
+import { label } from "./store-language.js";
 import { departments, departmentMap, normalizeApiDepartments, applyApiDepartments } from "./taxonomy.js";
 import { esc, stores, read, bulkUnitPrice, products, ensureCatalog } from "./suite-data.js";
 import { getApi, noteApiError, fetchCatalogPage } from "./catalog.js";
@@ -20,13 +20,6 @@ export async function fetchBrands() {
   await ensureCatalog();
   return refreshBrands();
 }
-const brandOptions = (selected) =>
-  brands
-    .map(
-      (brand) =>
-        `<option ${selected?.toLowerCase() === brand.toLowerCase() ? "selected" : ""}>${brand}</option>`,
-    )
-    .join("");
 const sorting = [
   "featured",
   "low",
@@ -123,42 +116,138 @@ export function attrState(params) {
   for (const list of Object.values(attrs)) list.sort();
   return attrs;
 }
+/* PK-C (Phase 2, Wave 2 slot 1): per-category filter sets, in the
+   verbatim AliExpress group order where a live list was recorded
+   (reports 23/29). Groups render only when the catalogue carries a
+   matching attribute key — options are never invented. Departments
+   without a recorded set fall back to catalogue keys ordered by
+   coverage (the pre-PK-C behaviour). attrGroupsFor() returns:
+   - an array of group labels (ordered) for a recorded set,
+   - [] for generic-only (Jewelry / accessories, and the
+     "Casual & Day Dresses" sub — report 29 §2.3: it DROPS all
+     Women's attribute groups, only the 3 generic groups remain),
+   - null for unrecorded departments (coverage fallback).
+   "Deals & discounts", "Quality & trust" and "Price" are the generic
+   groups and are always rendered separately by searchFilters(); they
+   are listed here only where the live order puts them first. */
+export const CATEGORY_FILTER_GROUPS = {
+  /* Women's Clothing — verbatim order, report 29 §2. */
+  women: [
+    "Deals & discounts", "Quality & trust", "Style", "Standard Size",
+    "Pattern", "Fabric Type", "Decoration", "Pattern Type", "Event",
+    "Material", "Main color", "Neckline", "Collar", "Location",
+    "Category", "Fabric Material Composition", "Sleeve Style",
+    "Thickness", "Elasticity", "Crowd", "Target User", "Release Date",
+    "Price",
+  ],
+  /* Electronics / Headphones — report 23 §6 (Charging Method,
+     Bluetooth Version, Season kept) + report 16 S-19 order for the
+     Ear Buds search groups. */
+  tech: [
+    "Deals & discounts", "Quality & trust", "Charging Method",
+    "Bluetooth Version", "Season", "Sensitivity", "Material",
+    "Main color", "Style", "Package List", "Event",
+    "Vocalism Principle", "Connectivity", "Certification",
+    "Connectors", "Location", "Crowd", "Audio Channel", "Price",
+  ],
+};
+export function attrGroupsFor(department, sub = "") {
+  if (sub === "Casual & Day Dresses") return [];
+  if (department === "accessories") return [];
+  return CATEGORY_FILTER_GROUPS[department] ?? null;
+}
+/* Map a verbatim AliExpress group label to a catalogue attribute key.
+   Tries the lower-cased label, then "&"→"and", then a trailing-"s"
+   singular. Returns "" when the catalogue carries no such key. */
+const groupKeyFor = (groupLabel, poolKeys) => {
+  const norm = (s) => s.toLowerCase().trim();
+  const candidates = [
+    norm(groupLabel),
+    norm(groupLabel).replace(/ & /g, " and "),
+    norm(groupLabel).replace(/s$/, ""),
+  ];
+  return candidates.find((c) => poolKeys.includes(c)) ?? "";
+};
 /* Attribute facet groups for the current department (top 8 values per key
-   by product count, plus any already-selected value with its real count),
-   keys ordered by coverage. "deals"/"all" scope to the whole catalogue. */
-export function attrOptions(department, selected = {}) {
+   by product count, plus any already-selected value with its real count).
+   Recorded sets order the groups verbatim; unrecorded departments keep
+   the old coverage order. "deals"/"all" scope to the whole catalogue. */
+export function attrOptions(department, selected = {}, sub = "") {
   const pool =
     department && department !== "all" && department !== "deals"
       ? products.filter((item) => item.category === department)
       : products;
-  const keys = [
+  const poolKeys = [
     ...new Set(pool.flatMap((item) => Object.keys(item.attributes || {}))),
   ];
-  return keys
-    .map((key) => {
-      const counts = new Map();
-      for (const item of pool) {
-        const value = (item.attributes || {})[key];
-        if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
-      }
-      const top = [...counts.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8);
-      for (const value of selected[key] ?? [])
-        if (value && !top.some(([v]) => v === value))
-          top.push([value, counts.get(value) ?? 0]);
-      return {
-        key,
-        values: top.map(([value, count]) => ({ value, count })),
-      };
-    })
-    .filter((group) => group.values.length)
+  const groups = attrGroupsFor(department, sub);
+  const countsFor = (key) => {
+    const counts = new Map();
+    for (const item of pool) {
+      const value = (item.attributes || {})[key];
+      if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const build = (key, groupLabel) => {
+    const counts = countsFor(key);
+    const top = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8);
+    for (const value of selected[key] ?? [])
+      if (value && !top.some(([v]) => v === value))
+        top.push([value, counts.get(value) ?? 0]);
+    if (!top.length) return null;
+    return {
+      key,
+      label: groupLabel ?? key[0].toUpperCase() + key.slice(1),
+      values: top.map(([value, count]) => ({ value, count })),
+    };
+  };
+  if (groups === null) {
+    return poolKeys
+      .map((key) => build(key))
+      .filter(Boolean)
+      .sort(
+        (a, b) =>
+          b.values.reduce((n, v) => n + v.count, 0) -
+          a.values.reduce((n, v) => n + v.count, 0),
+      );
+  }
+  const ordered = [];
+  for (const groupLabel of groups) {
+    const key = groupKeyFor(groupLabel, poolKeys);
+    if (!key) continue;
+    const built = build(key, groupLabel);
+    if (built) ordered.push(built);
+  }
+  /* Any catalogue key not in the recorded set appends after it, by
+     coverage — the recorded order is authoritative, not exclusive. */
+  const seen = new Set(ordered.map((g) => g.key));
+  const extra = poolKeys
+    .filter((key) => !seen.has(key))
+    .map((key) => build(key))
+    .filter(Boolean)
     .sort(
       (a, b) =>
         b.values.reduce((n, v) => n + v.count, 0) -
         a.values.reduce((n, v) => n + v.count, 0),
     );
+  return [...ordered, ...extra];
 }
+/* PK-C: price presets (AliExpress-style ranges, BDT). "all" = no preset;
+   applyFilters() maps a chosen preset onto min/max, overriding the
+   typed inputs. */
+export const PRICE_PRESETS = [
+  { value: "all", label: "All prices", min: "", max: "" },
+  { value: "0-500", label: "Under ৳500", min: "", max: 500 },
+  { value: "500-1000", label: "৳500 – ৳1,000", min: 500, max: 1000 },
+  { value: "1000-2500", label: "৳1,000 – ৳2,500", min: 1000, max: 2500 },
+  { value: "2500-5000", label: "৳2,500 – ৳5,000", min: 2500, max: 5000 },
+  { value: "5000-", label: "Over ৳5,000", min: 5000, max: "" },
+];
+export const pricePresetFor = (min, max) =>
+  PRICE_PRESETS.find((p) => String(p.min) === String(min ?? "") && String(p.max) === String(max ?? ""))?.value ?? "all";
 export function searchState(params) {
   const cat = params.get("department");
   const minRaw = number(params.get("min"));
@@ -186,14 +275,19 @@ export function searchState(params) {
     rating: [4, 5].includes(Number(params.get("rating")))
       ? Number(params.get("rating"))
       : 0,
-    /* Unknown brands used to filter to 0 results while the Brand select
+    /* Unknown brands used to filter to 0 results while the Brand control
        showed "All brands". Drop them and normalise to catalogue casing so
-       the select marks the active brand. */
+       the control marks the active brand. */
     brand:
       brands.find((b) => b.toLowerCase() === brandRaw.toLowerCase()) ?? "",
     seller: stores.find((s) => s.id === params.get("seller"))?.id ?? "",
     bulk: params.get("mode") === "bulk",
     deal: params.get("deals") === "1",
+    /* PK-C (S-02): free-shipping and Nook Choice are part of the one
+       URL contract now — both surfaces parse and emit them, so a
+       search URL round-trips them. */
+    freeship: params.get("freeship") === "1",
+    choice: params.get("choice") === "1",
     stock: params.get("stock") === "1",
     page: Math.max(1, Math.trunc(Number(params.get("page"))) || 1),
     attrs: attrState(params),
@@ -203,7 +297,11 @@ const number = (value) =>
   value === null || value === "" || !Number.isFinite(Number(value))
     ? ""
     : Math.max(0, Number(value));
-export function urlState(state) {
+/* PK-C (S-02): the single shared URL contract. stateParams() is the
+   canonical serialisation; urlState() (homepage, keeps the #catalogue
+   anchor) and the suite search/wholesale pages both build from it, so
+   a search URL means the same thing on both surfaces. */
+export function stateParams(state) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries({
     q: state.query,
@@ -217,60 +315,168 @@ export function urlState(state) {
     brand: state.brand,
     mode: state.bulk ? "bulk" : "",
     deals: state.deal ? "1" : "",
+    freeship: state.freeship ? "1" : "",
+    choice: state.choice ? "1" : "",
     stock: state.stock ? "1" : "",
     page: state.page > 1 ? state.page : "",
   }))
     if (value !== "") params.set(key, value);
   for (const [key, values] of Object.entries(state.attrs ?? {}))
     for (const value of values) params.append("attr_" + key, value);
+  return params;
+}
+export function urlState(state) {
+  const params = stateParams(state);
   return params.size ? "?" + params + "#catalogue" : "/#catalogue";
 }
-export function searchFilters(state) {
-  const opts = departments
+/* PK-C (S-01): active-filter chips. Each chip links to the same search
+   with that one filter removed; "Clear all" keeps the query, the sort
+   and the department and resets every filter. hrefFor receives the
+   modified full state and returns its URL — the homepage passes
+   (s) => urlState(s), the suite passes a url("search", …) builder.
+   Returns "" when no filter is active. */
+export function filterChips(state, hrefFor) {
+  const chips = [];
+  const priceLabel = (min, max) =>
+    min !== "" && max !== ""
+      ? `৳${Number(min).toLocaleString("en-US")} – ৳${Number(max).toLocaleString("en-US")}`
+      : min !== ""
+        ? `Over ৳${Number(min).toLocaleString("en-US")}`
+        : `Under ৳${Number(max).toLocaleString("en-US")}`;
+  if (state.sub)
+    chips.push({ label: state.sub, next: { ...state, sub: "" } });
+  if (state.brand)
+    chips.push({ label: state.brand, next: { ...state, brand: "" } });
+  if (state.seller) {
+    const seller = stores.find((s) => s.id === state.seller);
+    chips.push({ label: seller?.name ?? state.seller, next: { ...state, seller: "" } });
+  }
+  if (state.rating)
+    chips.push({
+      label: state.rating === 5 ? "★★★★★" : "★★★★ & up",
+      next: { ...state, rating: 0 },
+    });
+  if (state.min !== "" || state.max !== "")
+    chips.push({
+      label: priceLabel(state.min, state.max),
+      next: { ...state, min: "", max: "" },
+    });
+  if (state.deal)
+    chips.push({ label: "Black Friday", next: { ...state, deal: false } });
+  if (state.freeship)
+    chips.push({ label: "Free shipping", next: { ...state, freeship: false } });
+  if (state.choice)
+    chips.push({ label: "Nook Choice", next: { ...state, choice: false } });
+  if (state.stock)
+    chips.push({ label: "In stock", next: { ...state, stock: false } });
+  for (const [key, values] of Object.entries(state.attrs ?? {}))
+    for (const value of values) {
+      const rest = values.filter((v) => v !== value);
+      const attrs = { ...(state.attrs ?? {}) };
+      if (rest.length) attrs[key] = rest;
+      else delete attrs[key];
+      const group = attrOptions(state.category, state.attrs ?? {}, state.sub).find(
+        (g) => g.key === key,
+      );
+      chips.push({
+        label: `${group?.label ?? key}: ${value}`,
+        next: { ...state, attrs },
+      });
+    }
+  if (!chips.length) return "";
+  const cleared = {
+    ...state,
+    sub: "",
+    brand: "",
+    seller: "",
+    rating: 0,
+    min: "",
+    max: "",
+    deal: false,
+    freeship: false,
+    choice: false,
+    stock: false,
+    attrs: {},
+    page: 1,
+  };
+  return (
+    `<div class="filter-chips" role="group" aria-label="${label("Active filters")}">` +
+    chips
+      .map(
+        ({ label: chipLabel, next }) =>
+          `<a class="filter-chip" href="${esc(hrefFor({ ...next, page: 1 }))}">${esc(chipLabel)} <span aria-hidden="true">×</span></a>`,
+      )
+      .join("") +
+    `<a class="filter-chip filter-chip-clear" href="${esc(hrefFor(cleared))}">${label("Clear all")} (${chips.length})</a></div>`
+  );
+}
+/* PK-C: AliExpress-style facet form (shared by the homepage and the
+   suite search / wholesale pages).
+   - NO Department select (S-15 superset per the PK-C brief: search has
+     no Category filter; the department is set by navigation, not by a
+     facet).
+   - Deals & discounts: Black Friday + Free shipping (+ Nook Choice).
+   - Quality & trust: radio All / ★★★★ & up (the live group, report 05).
+   - Brand: radio list, All first (S-13).
+   - Attribute groups: RADIO groups starting with "All" (S-14), in the
+     recorded per-category order (attrGroupsFor), top 8 values per key.
+   - Price: presets + Min/Max + OK (the form's submit button doubles as
+     OK; an extra OK submit sits inside the price fieldset).
+   - Active-filter chips (S-01) render above the groups when the caller
+     passes opts.chipsHref (a (state) => href builder).
+   Facets are collapsible <details> (S-09: the mobile bottom-sheet
+   presentation is PK-H's; the open/close logic is here). */
+export function searchFilters(state, opts = {}) {
+  const groups = attrOptions(state.category, state.attrs ?? {}, state.sub);
+  const attrHtml = groups
     .map(
-      ([id, name], index) =>
-        `<option value="${id}" ${state.category === id ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`,
-    )
-    .join("");
-  /* Deep attribute facets (colour, material, …), scoped to the current
-     department like the suite search view. New 2026-11-28: the home
-     catalogue previously had no attribute facets at all. */
-  const attrHtml = attrOptions(state.category, state.attrs ?? {})
-    .map(
-      ({ key, values }) =>
-        `<fieldset><legend>${esc(key[0].toUpperCase() + key.slice(1))}</legend>${values
-          .map(
+      ({ key, label: groupLabel, values }) =>
+        `<details class="facet-group" open><summary>${esc(groupLabel)}</summary><div class="facet-options">${[
+          `<label class="facet-radio"><input type="radio" name="attr_${esc(key)}" value="" ${!(state.attrs?.[key] ?? []).length ? "checked" : ""}> ${label("All")}</label>`,
+          ...values.map(
             ({ value, count }) =>
-              `<label class="facet-check"><input type="checkbox" name="attr_${esc(key)}" value="${esc(value)}" ${(state.attrs?.[key] ?? []).includes(value) ? "checked" : ""}> ${esc(value)} (${count})</label>`,
-          )
-          .join("")}</fieldset>`,
+              `<label class="facet-radio"><input type="radio" name="attr_${esc(key)}" value="${esc(value)}" ${(state.attrs?.[key] ?? []).includes(value) ? "checked" : ""}> ${esc(value)} (${count})</label>`,
+          ),
+        ].join("")}</div></details>`,
     )
     .join("");
-  return `<div class="small-heading"><h3>${label("Filters")}</h3><button type="button" class="text-button" data-search-clear>${label("Clear")}</button></div>
- <label>${label("Department")}<select name="department"><option value="all">${label("All departments")}</option><option value="deals" ${state.category === "deals" ? "selected" : ""}>${label("Today’s deals")}</option>${opts}</select></label>
- <label>${label("Brand")}<select name="brand"><option value="">${label("All brands")}</option>${brandOptions(state.brand)}</select></label>
+  const brandHtml = brands.length
+    ? `<details class="facet-group" open><summary>${label("Brand")}</summary><div class="facet-options"><label class="facet-radio"><input type="radio" name="brand" value="" ${!state.brand ? "checked" : ""}> ${label("All")}</label>${brands
+        .map(
+          (brand) =>
+            `<label class="facet-radio"><input type="radio" name="brand" value="${esc(brand)}" ${state.brand?.toLowerCase() === brand.toLowerCase() ? "checked" : ""}> ${esc(brand)}</label>`,
+        )
+        .join("")}</div></details>`
+    : "";
+  const preset = pricePresetFor(state.min, state.max);
+  const chips = opts.chipsHref ? filterChips(state, opts.chipsHref) : "";
+  return `${chips}<div class="small-heading"><h3>${label("Filters")}</h3><button type="button" class="text-button" data-search-clear>${label("Clear")}</button></div>
+ <details class="facet-group" open><summary>${label("Deals & discounts")}</summary><div class="facet-options">
+ <label class="facet-check"><input type="checkbox" name="deals" value="1" ${state.deal ? "checked" : ""}> ${label("Black Friday")}</label>
+ <label class="facet-check"><input type="checkbox" name="freeship" value="1" ${state.freeship ? "checked" : ""}> ${label("Free shipping")}</label>
+ <label class="facet-check"><input type="checkbox" name="choice" value="1" ${state.choice ? "checked" : ""}> ${label("Nook Choice")}</label></div></details>
+ <details class="facet-group" open><summary>${label("Quality & trust")}</summary><div class="facet-options">
+ <label class="facet-radio"><input type="radio" name="rating" value="0" ${!state.rating ? "checked" : ""}> ${label("All")}</label>
+ <label class="facet-radio"><input type="radio" name="rating" value="4" ${state.rating === 4 ? "checked" : ""}> ★★★★ &amp; ${label("up")}</label></div></details>
+ ${brandHtml}
  <label>${label("Seller")}<select name="seller"><option value="">${label("All sellers")}</option>${stores.map((s) => `<option value="${s.id}" ${s.id === state.seller ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
- <label>${label("Customer rating")}<select name="rating"><option value="0">${label("Any rating")}</option><option value="4" ${state.rating === 4 ? "selected" : ""}>${label("4 stars & up")}</option><option value="5" ${state.rating === 5 ? "selected" : ""}>${label("5 stars")}</option></select></label>
- <fieldset><legend>${label("Price (BDT)")}</legend><div class="range-input"><input aria-label="${label("Minimum price")}" name="min" min="0" type="number" placeholder="${label("Min")}" value="${state.min}"><input aria-label="${label("Maximum price")}" name="max" min="0" type="number" placeholder="${label("Max")}" value="${state.max}"></div></fieldset>${attrHtml}
- <label class="facet-check"><input type="checkbox" name="deal" ${state.deal ? "checked" : ""}> ${label("On sale")}</label>
- <label class="facet-check"><input type="checkbox" name="stock" ${state.stock ? "checked" : ""}> ${label("In stock")}</label><button class="solid">${label("Apply filters")}</button>`;
+ ${attrHtml}
+ <fieldset><legend>${label("Price (BDT)")}</legend><div class="facet-options">${PRICE_PRESETS.map(
+   (p) =>
+     `<label class="facet-radio"><input type="radio" name="preset" value="${p.value}" ${preset === p.value ? "checked" : ""}> ${esc(p.label)}</label>`,
+ ).join("")}</div><div class="range-input"><input aria-label="${label("Minimum price")}" name="min" min="0" type="number" placeholder="${label("Min")}" value="${state.min}"><input aria-label="${label("Maximum price")}" name="max" min="0" type="number" placeholder="${label("Max")}" value="${state.max}"></div><button class="solid price-ok">${label("OK")}</button></fieldset>
+ <label class="facet-check"><input type="checkbox" name="stock" value="1" ${state.stock ? "checked" : ""}> ${label("In stock")}</label><button class="solid">${label("Apply filters")}</button>`;
 }
 export function applyFilters(state, form) {
   const f = new FormData(form),
     min = number(f.get("min")),
     max = number(f.get("max"));
-  /* Validate the department (a tampered form value used to filter to
-     0 results) and the rating (only 4/5 exist, like searchState). */
-  const department = ["all", "deals", ...known].includes(f.get("department"))
-    ? f.get("department")
-    : state.category;
-  const changed = department !== state.category;
+  /* Validate the rating (only 4/5 exist, like searchState). */
   const rating = [4, 5].includes(Number(f.get("rating")))
     ? Number(f.get("rating"))
     : 0;
-  /* Attribute facets from the form (attr_<key> checkboxes, OR within a
-     key). A department change resets them: the new department's values
-     differ. */
+  /* Attribute facets from the form (attr_<key> radios, one value per
+     key). A "All" radio submits an empty value and is skipped. */
   const attrs = {};
   for (const [key, value] of f.entries()) {
     if (!key.startsWith("attr_") || !value) continue;
@@ -282,17 +488,26 @@ export function applyFilters(state, form) {
     attrs[attr] ??= [];
     if (!attrs[attr].includes(hit)) attrs[attr].push(hit);
   }
+  /* A chosen price preset overrides the typed Min/Max. */
+  const chosenPreset = PRICE_PRESETS.find((p) => p.value === f.get("preset"));
+  const range =
+    chosenPreset && chosenPreset.value !== "all"
+      ? { min: chosenPreset.min, max: chosenPreset.max }
+      : {
+          min: min !== "" && max !== "" ? Math.min(min, max) : min,
+          max: min !== "" && max !== "" ? Math.max(min, max) : max,
+        };
   return {
     ...state,
-    category: department,
-    sub: changed ? "" : state.sub,
-    attrs: changed ? {} : attrs,
-    seller: f.get("seller"),
-    brand: f.get("brand"),
+    attrs,
+    seller: f.get("seller") ?? "",
+    brand: f.get("brand") ?? "",
     rating,
-    min: min !== "" && max !== "" ? Math.min(min, max) : min,
-    max: min !== "" && max !== "" ? Math.max(min, max) : max,
-    deal: f.has("deal"),
+    min: range.min,
+    max: range.max,
+    deal: f.has("deals") || f.has("deal"),
+    freeship: f.has("freeship"),
+    choice: f.has("choice"),
     stock: f.has("stock"),
     page: 1,
   };
@@ -399,6 +614,8 @@ export function findResults(products, state, sellerOf) {
       (state.min === "" || resultPrice(item) >= state.min) &&
       (state.max === "" || resultPrice(item) <= state.max) &&
       (!state.deal || item.discount > 0) &&
+      (!state.freeship || item.freeShipping) &&
+      (!state.choice || item.choice) &&
       (!state.stock || stockFor(item, stock) > 0)
     );
   });
@@ -490,6 +707,8 @@ export async function findResultsRemote(
   sellerOf,
   { choiceOnly = false, freeShipping = false, dealDept = "all" } = {},
 ) {
+  const choice = choiceOnly || state.choice;
+  const freeShip = freeShipping || state.freeship;
   const needsHydrated =
     state.category === "deals" ||
     state.deal ||
@@ -499,8 +718,8 @@ export async function findResultsRemote(
   if (needsHydrated) {
     await ensureCatalog();
     let pool = products;
-    if (choiceOnly) pool = pool.filter((item) => item.choice);
-    if (freeShipping) pool = pool.filter((item) => item.freeShipping);
+    if (choice) pool = pool.filter((item) => item.choice);
+    if (freeShip) pool = pool.filter((item) => item.freeShipping);
     /* Merge fix 2026-11-28 (W5 M1): the deals pill must filter the
        Recommended grid too, and the grid must not show sold-out deals
        — the deals carousel already applies both rules. */
@@ -520,8 +739,8 @@ export async function findResultsRemote(
     ...(state.min !== "" ? { min_price: state.min } : {}),
     ...(state.max !== "" ? { max_price: state.max } : {}),
     ...(state.rating ? { min_rating: state.rating } : {}),
-    ...(choiceOnly ? { choice: "true" } : {}),
-    ...(freeShipping ? { free_shipping: "true" } : {}),
+    ...(choice ? { choice: "true" } : {}),
+    ...(freeShip ? { free_shipping: "true" } : {}),
     ...(state.stock ? { in_stock: "true" } : {}),
     sort: apiSortFor(state.order),
     page: state.page,

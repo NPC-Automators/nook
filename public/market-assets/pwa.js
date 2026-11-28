@@ -1,0 +1,118 @@
+/* Nook Market install prompt (PK-X1) — deferred, dismissible PWA prompt.
+ *
+ * - Listens for `beforeinstallprompt`, holds the event, and shows a small
+ *   banner with Install + Dismiss. Nothing is shown before the browser
+ *   says the site is installable, and no app-store app is ever claimed:
+ *   there is no Nook app in any app store; installing adds this website
+ *   to the home screen from the browser.
+ * - Dismissal is persisted in localStorage (`nook-pwa-dismissed`, with a
+ *   timestamp). A dismissed banner stays hidden for 30 days, then may be
+ *   offered again once.
+ * - Also registers the service worker (/sw.js). Safe to load on any page;
+ *   no-ops when service workers or the install event are unsupported.
+ */
+(function () {
+  if (window.__nookPwaInstalled) return;
+  window.__nookPwaInstalled = true;
+
+  const DISMISS_KEY = "nook-pwa-dismissed";
+  const DISMISS_DAYS = 30;
+
+  function dismissedRecently() {
+    try {
+      const raw = localStorage.getItem(DISMISS_KEY);
+      if (!raw) return false;
+      const at = Number(raw);
+      if (!Number.isFinite(at)) return true; // Old flag without a date: honour it.
+      return Date.now() - at < DISMISS_DAYS * 24 * 60 * 60 * 1000;
+    } catch {
+      return false;
+    }
+  }
+
+  function dismiss() {
+    try {
+      localStorage.setItem(DISMISS_KEY, String(Date.now()));
+    } catch {
+      /* Storage unavailable (e.g. private mode): dismissal just does not
+         persist for this session. */
+    }
+    hideBanner();
+  }
+
+  function ensureStyle() {
+    if (document.getElementById("nook-pwa-style")) return;
+    const style = document.createElement("style");
+    style.id = "nook-pwa-style";
+    style.textContent = [
+      ".nook-pwa-banner{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom, 0px));z-index:1200;display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#191919;color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.3);font:14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}",
+      ".nook-pwa-banner p{margin:0;flex:1 1 220px}",
+      ".nook-pwa-banner strong{color:#fff}",
+      ".nook-pwa-banner .nook-pwa-note{display:block;font-size:12px;color:#cfcfcf}",
+      ".nook-pwa-banner button{border:0;border-radius:8px;padding:9px 14px;font:inherit;font-weight:700;cursor:pointer;min-height:44px}",
+      ".nook-pwa-banner .nook-pwa-install{background:#f00633;color:#fff}",
+      ".nook-pwa-banner .nook-pwa-dismiss{background:transparent;color:#fff;border:1px solid #666}",
+      ".nook-pwa-banner button:focus-visible{outline:2px solid #fff;outline-offset:2px}",
+      "@media (min-width:640px){.nook-pwa-banner{left:auto;right:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));max-width:420px}}",
+      "@media (prefers-reduced-motion:reduce){.nook-pwa-banner{transition:none}}",
+    ].join("\n");
+    document.head.appendChild(style);
+  }
+
+  function hideBanner() {
+    document.getElementById("nook-pwa-banner")?.remove();
+  }
+
+  let deferredPrompt = null;
+
+  function showBanner() {
+    if (dismissedRecently() || document.getElementById("nook-pwa-banner")) return;
+    ensureStyle();
+    const banner = document.createElement("div");
+    banner.id = "nook-pwa-banner";
+    banner.className = "nook-pwa-banner";
+    banner.setAttribute("role", "dialog");
+    banner.setAttribute("aria-label", "Install Nook Market");
+    banner.innerHTML =
+      "<p><strong>Install Nook Market</strong>" +
+      "<span class=\"nook-pwa-note\">Add this site to your home screen for faster access. No app-store download — it installs from your browser.</span></p>" +
+      "<button type=\"button\" class=\"nook-pwa-install\">Install</button>" +
+      "<button type=\"button\" class=\"nook-pwa-dismiss\">Dismiss</button>";
+    banner.querySelector(".nook-pwa-install").addEventListener("click", async () => {
+      if (!deferredPrompt) {
+        hideBanner();
+        return;
+      }
+      const promptEvent = deferredPrompt;
+      deferredPrompt = null;
+      hideBanner();
+      try {
+        await promptEvent.prompt();
+        await promptEvent.userChoice;
+      } catch {
+        /* Prompt unavailable after all; the banner is already gone. */
+      }
+    });
+    banner.querySelector(".nook-pwa-dismiss").addEventListener("click", dismiss);
+    document.body.appendChild(banner);
+  }
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault(); // Defer: show our own banner instead of the browser's.
+    deferredPrompt = event;
+    showBanner();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredPrompt = null;
+    hideBanner();
+  });
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        /* Offline-first is a bonus; the site works without the worker. */
+      });
+    });
+  }
+})();

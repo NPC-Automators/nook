@@ -524,7 +524,7 @@ export function sellerPage(params) {
       loginPrompted = true;
       try { requireAuth(); } catch { /* auth UI unavailable; the button below still works */ }
     }
-    return `<section class="surface pad"><h1>Seller Center</h1><p>Sign in to manage your store.</p><p><button class="solid" type="button" data-do="seller-sign-in" data-value="">Sign in</button> <a class="quiet" href="${url("seller-register")}">Or open a store</a></p></section>`;
+    return `<section class="surface pad"><h1>Welcome to Nook Seller Center</h1><p>Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only.</p><p><button class="solid" type="button" data-do="seller-sign-in" data-value="">Sign in</button> <a class="solid" href="${url("seller-register")}">Register — open a store</a></p><p class="muted">Sign-in uses the same Nook account as buying. There is no separate seller password — sellers sign in with their Nook email and password.</p></section>`;
   }
   const tab = params.get("tab");
   const current = Object.hasOwn(labels, tab) ? tab : "overview";
@@ -580,16 +580,30 @@ export function sellerRegisterPage(params) {
   const back = step > 1 ? `<button type="button" class="quiet" onclick="var f=this.closest('section').querySelector('form');var b=document.createElement('button');b.type='submit';b.name='intent';b.value='back';b.formNoValidate=true;b.style.display='none';f.append(b);b.click()">← Back</button>` : "";
   let body = "";
   if (step === 1) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="1">
+    <label>Country<select name="country">${["Bangladesh", "India", "Pakistan", "Nepal", "Sri Lanka", "United Kingdom", "United States", "United Arab Emirates", "Other"].map((c) => `<option ${c === (draft.country ?? "Bangladesh") ? "selected" : ""}>${c}</option>`).join("")}</select><small class="muted">Country cannot be changed after registration. It is saved in your draft for now — the seller API does not store a country field yet, so it is not sent to the server (Phase 3).</small></label>
     <label>Full name<input name="name" required maxlength="80" value="${esc(draft.name ?? "")}"></label>
     <label>Email<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}"></label>
+    <label>Email verification code<input name="emailCode" maxlength="6" inputmode="numeric" placeholder="6-digit code" value="${esc(draft.emailCode ?? "")}"><small class="muted">Email verification codes are not available yet — Nook has no email service connected, so no code is sent (Phase 3). Your email is checked for format only. <button class="quiet" type="button" data-do="seller-send-email-code" data-value="">Send code</button></small></label>
     <label>Phone (BD mobile)<input name="phone" required maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.phone ?? "")}"></label>
     <label>Password<input name="password" type="password" required minlength="8" maxlength="80" value="${esc(draft.password ?? "")}"><small class="muted">At least 8 characters. Your password is only sent when you finish step 5 — never in a saved draft.</small></label>
-    <fieldset><legend>Seller type</legend><label class="facet-check"><input type="radio" name="sellerType" value="Individual" ${draft.sellerType !== "Business" ? "checked" : ""}> Individual</label><label class="facet-check"><input type="radio" name="sellerType" value="Business" ${draft.sellerType === "Business" ? "checked" : ""}> Business</label></fieldset>
+    <label>Confirm password<input name="passwordConfirm" type="password" required minlength="8" maxlength="80" value="${esc(draft.passwordConfirm ?? "")}"><small class="muted">Must match the password above.</small></label>
+    <fieldset><legend>Seller type</legend><label class="facet-check"><input type="radio" name="sellerType" value="Individual" ${draft.sellerType !== "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display='none'"> Individual</label><label class="facet-check"><input type="radio" name="sellerType" value="Business" ${draft.sellerType === "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display=''"> Business</label></fieldset>
+    <fieldset id="biz-fields" style="display:${draft.sellerType === "Business" ? "" : "none"}"><legend>Business details (business sellers only)</legend>
+    <p class="muted">Business-enterprise fields are collected here for review. The seller API does not store them yet, so they are kept in your draft only (Phase 3).</p>
+    <label>Company name<input name="companyName" maxlength="120" value="${esc(draft.companyName ?? "")}"></label>
+    <label>Registration address<input name="companyAddress" maxlength="200" value="${esc(draft.companyAddress ?? "")}"></label>
+    <label>Tax number<input name="taxNumber" maxlength="40" value="${esc(draft.taxNumber ?? "")}"></label>
+    <label>Legal representative — full name<input name="repName" maxlength="80" value="${esc(draft.repName ?? "")}"></label>
+    <label>Legal representative — ID / passport number<input name="repId" maxlength="40" value="${esc(draft.repId ?? "")}"></label>
+    <label class="facet-check"><input type="checkbox" name="brandAuth" ${draft.brandAuth ? "checked" : ""}> I sell other brands and have brand authorisation for them</label></fieldset>
     <button class="solid">Continue →</button></form>`;
   else if (step === 2) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="2">
     <label class="seller-type-card"><input type="radio" name="storeType" value="Nook Direct Store" ${draft.storeType !== "Marketplace Store" ? "checked" : ""}><strong>Nook Direct Store</strong><span class="muted">Own warehouse + fast delivery.</span></label>
     <label class="seller-type-card"><input type="radio" name="storeType" value="Marketplace Store" ${draft.storeType === "Marketplace Store" ? "checked" : ""}><strong>Marketplace Store</strong><span class="muted">Standard — zero listing fee, low commission.</span></label>
     <p class="muted">Pick carefully — the wrong type may need a fresh application.</p>
+    <fieldset><legend>What will you sell?</legend><label class="facet-check"><input type="radio" name="brandType" value="Own brand" ${draft.brandType !== "Other brands" && draft.brandType !== "Both" ? "checked" : ""}> My own brand</label><label class="facet-check"><input type="radio" name="brandType" value="Other brands" ${draft.brandType === "Other brands" ? "checked" : ""}> Other brands (brand authorisation needed)</label><label class="facet-check"><input type="radio" name="brandType" value="Both" ${draft.brandType === "Both" ? "checked" : ""}> Both</label></fieldset>
+    <fieldset><legend>Category enrollment — departments you plan to sell in</legend><p class="muted">Pick up to 3. Category admission is not enforced by the seller API yet — any department can be listed in today (Phase 3).</p>${departments.slice(0, 12).map(([k, l]) => `<label class="facet-check"><input type="checkbox" name="catplan_${k}" ${(draft["catplan_" + k] ?? "") === "on" ? "checked" : ""}> ${esc(l)}</label>`).join("")}</fieldset>
+    <p class="muted">Nook charges no annual service fee — only the 5% marketplace fee on completed orders.</p>
     <button class="solid">Continue →</button></form>`;
   else if (step === 3) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="3">
     <div class="seller-terms"><h3>Seller Terms — summary</h3><ul><li><strong>Fees:</strong> 5% marketplace fee on completed orders. No listing fee.</li><li><strong>Returns:</strong> 7-day easy returns; refund to the original payment method within 3 working days.</li><li><strong>Prohibited items:</strong> no counterfeit, unsafe, or illegal goods.</li><li><strong>Payouts:</strong> bKash, Nagad, or bank transfer, in 1–2 working days.</li></ul><p><a href="${url("help")}">Read the full terms in Help ↗</a></p></div>
@@ -601,7 +615,7 @@ export function sellerRegisterPage(params) {
     <label>Main department<select name="department">${departments.map(([k, l]) => `<option value="${k}" ${k === (draft.department ?? departments[0][0]) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
     <label>City<select name="city">${CITIES.map((c) => `<option ${c === draft.city ? "selected" : ""}>${c}</option>`).join("")}</select></label>
     <label>Short description<textarea name="description" rows="3" maxlength="200">${esc(draft.description ?? "")}</textarea></label>
-    ${uploadField("licenseData", "Business license (optional, for review — stored in your browser only)")}
+    ${uploadField("licenseData", "Business license (optional — stored in your browser only; it is NOT sent to the server, no licence-upload endpoint exists yet)")}
     <button class="solid">Continue →</button></form>`;
   else {
     const templates = read("seller-shipping-templates", []);
@@ -623,6 +637,8 @@ export function sellerRegisterPage(params) {
     <button class="solid">Open my store</button></form>`;
   }
   return `<div class="seller-register"><div class="suite-heading"><div><h1>Sell on Nook</h1><p>Open your store in five quick steps.</p></div><a class="quiet" href="/">Back to marketplace ↗</a></div>
+  <section class="surface pad"><h2>Start selling in 5 steps</h2><ol class="seller-steps-diagram"><li><strong>01 Register</strong><span>Create your seller account</span></li><li><strong>02 Wait for review approval</strong><span>On Nook there is no review wait — stores open immediately. Nook does not yet have the 2–3 business day review other marketplaces use.</span></li><li><strong>03 List your first product</strong><span>Add a title, photos, price and stock</span></li><li><strong>04 Fulfill your first order</strong><span>Ship on time and answer the buyer</span></li><li><strong>05 Grow</strong><span>Coupons, campaigns and Nook Choice</span></li></ol><p class="muted">Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.</p>
+  <h3>Seller success stories</h3><p class="muted">No seller success stories have been published yet — stories from Nook sellers will appear here when they are.</p></section>
   <p class="seller-demo-note">Your store opens immediately — new stores are active, no approval wait. <button class="quiet" type="button" data-do="seller-dismiss-note" data-value="">Dismiss</button></p>
   ${pill}<section class="surface pad seller-step">${body}${back}</section>
   ${step === 4 && draft.storeName ? `<section class="surface pad"><h2>Review summary</h2><dl class="facts"><div><dt>Account</dt><dd>${esc(draft.name ?? "")} · ${esc(draft.email ?? "")} · ${esc(draft.phone ?? "")} (${esc(draft.sellerType ?? "Individual")})</dd></div><div><dt>Store type</dt><dd>${esc(draft.storeType ?? "")}</dd></div><div><dt>Store</dt><dd>${esc(draft.storeName)} · ${esc(draft.department ?? "")} · ${esc(draft.city ?? "")}</dd></div></dl></section>` : ""}</div>`;
@@ -641,7 +657,7 @@ function stats() {
 function trend(days = 14) {
   const data = (cachedAnalytics()?.sales_by_day ?? []).slice(-Math.min(days, 14));
   const peak = Math.max(1, ...data.map((d) => d.sales));
-  return `<section class="surface pad"><div class="small-heading"><h2>Sales — last ${data.length || 14} days</h2><span class="pdp-shortcuts">${[7, 14, 30].map((n) => `<a class="quiet" href="${route("overview", { days: n })}">${n}d</a>`).join("")}</span></div>${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="Sales chart, last ${data.length} days">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${i === data.length - 1 ? "Today" : d.date.slice(5)}</small></div>`).join("")}</div><p class="muted">Gross placed orders (before fees and refunds).</p>` : `<p class="muted">No sales yet — the chart fills in as orders arrive.</p>`}</section>`;
+  return `<section class="surface pad"><div class="small-heading"><h2>Sales — last ${data.length || 14} days</h2><span class="pdp-shortcuts">${[7, 14, 30].map((n) => `<a class="quiet" href="${route("overview", { days: n })}">${n}d</a>`).join("")}</span></div>${days > 14 ? `<p class="muted">The seller API reports the last 14 days only, so the 30d view shows those 14 days — it is not a full month.</p>` : ""}${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="Sales chart, last ${data.length} days">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${i === data.length - 1 ? "Today" : d.date.slice(5)}</small></div>`).join("")}</div><p class="muted">Gross placed orders (before fees and refunds).</p>` : `<p class="muted">No sales yet — the chart fills in as orders arrive.</p>`}</section>`;
 }
 function overviewPage(params) {
   const days = [7, 14, 30].includes(Number(params.get("days"))) ? Number(params.get("days")) : 14;
@@ -690,12 +706,47 @@ function ordersTable(entries, withBuyer = false) {
 
 /* ---------- products (§6) ---------- */
 /* Quality from the list row only (the list endpoint carries no description
-   or photos): name + stock + active status. The full score still shows in
-   the edit modal, where the detail endpoint supplies the rest. */
+   or photos): name + stock + active status. A list row can NEVER prove a
+   listing is Good — photos/description/specs are invisible here — so the
+   row score is capped at Fair and always points at the editor for the
+   full score (SE-21: the old proxy called photo-less listings "Good"). */
 const rowQuality = (p) => {
-  const score = (p.name ? 40 : 0) + (p.stock > 0 ? 30 : 0) + (p.status === "active" ? 30 : 0);
-  return { score, label: score >= 80 ? "Good" : score >= 50 ? "Fair" : "Needs work", hint: score >= 80 ? "Listing looks good." : "Open the listing to add photos and a longer description." };
+  const score = (p.name ? 25 : 0) + (p.stock > 0 ? 15 : 0) + (p.status === "active" ? 10 : 0);
+  return { score, label: score >= 50 ? "Fair" : "Needs work", hint: "Row check only — open the listing for the full quality score (photos, description, specs)." };
 };
+/* Per-listing product extras that the seller API has no field for yet
+   (SE-18: SKU codes, weight/dimensions, tiered pricing, MOQ, processing
+   time). Saved in this browser only, keyed by product id, and labelled
+   as such wherever they are shown — never presented as server state. */
+const productExtras = () => read("seller-product-extras", {});
+const productExtrasFor = (id) => (id ? productExtras()[id] ?? {} : {});
+/* Diagnosis cache (SE-21): full qualityScore() needs the product detail
+   (photos, description, specs, variants), which the list endpoint does
+   not carry — so the Diagnosis view fetches each detail once, on demand,
+   from the real GET /seller/products/:id endpoint. */
+let diagnosisCache = {};
+let diagnosisLoading = false;
+async function loadDiagnosis(ids) {
+  if (diagnosisLoading) return;
+  diagnosisLoading = true;
+  const todo = ids.filter((id) => !diagnosisCache[id]).slice(0, 50);
+  for (const id of todo) {
+    try {
+      const detail = await api(`${SELLER_API}/products/${encodeURIComponent(id)}`, { auth: true });
+      const rec = detailToModalRecord(detail);
+      const q = qualityScore({ ...rec, photos: rec.images, description: rec.description, specs: rec.specs, variants: rec.variantGroups });
+      const missing = [];
+      if (!rec.name) missing.push("product title");
+      if ((rec.images ?? []).length < 3) missing.push(`${3 - (rec.images ?? []).length} more photo(s) to reach 3`);
+      if ((rec.description ?? "").length < 50) missing.push("description of at least 50 characters");
+      if ((rec.specs ?? []).length < 3) missing.push("at least 3 specification rows");
+      if (!(rec.variantGroups ?? []).length) missing.push("size or colour variants");
+      diagnosisCache[id] = { ...q, missing };
+    } catch { diagnosisCache[id] = { score: 0, label: "Needs work", hint: "Could not load this listing.", missing: ["could not load listing detail"] }; }
+  }
+  diagnosisLoading = false;
+  repaintSeller();
+}
 function productThumb(p) {
   const dataUrl = (p.photos ?? []).find((x) => String(x).startsWith("data:"));
   if (dataUrl) return `<img src="${dataUrl}" alt="">`;
@@ -717,7 +768,26 @@ function productsPage(params) {
   if (sort === "price-desc") rows.sort((a, b) => b.price - a.price);
   if (sort === "bestsellers") rows.sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0));
   if (sort === "newest") rows.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
-  return `<section class="surface pad"><div class="small-heading"><h2>Products</h2><div class="pdp-shortcuts">${btn("Add product", "seller-product-edit", "")}<button class="quiet" type="button" data-do="seller-bulk-upload" data-value="">Bulk upload</button><button class="quiet" type="button" data-do="seller-export-products" data-value="">Export CSV</button></div></div>
+  const all = sellerListings();
+  const chip = (label, n) => `<span class="suite-badge">${esc(label)}: ${n}</span>`;
+  const sub = params.get("sub") ?? "";
+  if (sub === "diagnosis") {
+    const ids = all.map((x) => x.id);
+    const missing = ids.filter((id) => !diagnosisCache[id]);
+    if (missing.length && !diagnosisLoading) void loadDiagnosis(ids);
+    return `<section class="surface pad"><div class="small-heading"><h2>Product diagnosis</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("products")}">All products</a></div></div>
+    <p class="muted">Listings with missing photos, descriptions, specs or variants — each row names the exact missing field and links to the listing to fix it. Scores come from the real product detail, not the list row.</p>
+    ${diagnosisLoading || missing.length ? `<p class="muted">Loading listing details… (${Object.keys(diagnosisCache).length}/${ids.length} checked)</p>` : ""}
+    ${ids.length ? table(["Product", "Quality", "Missing", "Fix"], ids.map((id) => {
+      const p = all.find((x) => x.id === id);
+      const d = diagnosisCache[id];
+      if (!d) return [esc(p?.name ?? id), "—", "Loading…", ""];
+      return [esc(p?.name ?? id), `<span class="suite-badge ${d.label === "Good" ? "" : "red"}">${d.label} ${d.score}</span>`, esc((d.missing ?? []).join("; ") || "Nothing missing"), btn("Fix listing", "seller-product-edit", id)];
+    })) : blank("products")}</section>`;
+  }
+  return `<section class="surface pad"><div class="small-heading"><h2>Products</h2><div class="pdp-shortcuts">${btn("Add product", "seller-product-edit", "")}<button class="quiet" type="button" data-do="seller-bulk-upload" data-value="">Bulk upload</button><button class="quiet" type="button" data-do="seller-bulk-price" data-value="">Bulk price change</button><button class="quiet" type="button" data-do="seller-material-centre" data-value="">Material Center</button><button class="quiet" type="button" data-do="seller-export-products" data-value="">Export CSV</button></div></div>
+  <p>${chip("Active", all.filter((x) => x.published && x.stock > 0).length)} ${chip("Draft", all.filter((x) => !x.published).length)} ${chip("Low stock", all.filter((x) => x.stock > 0 && x.stock <= 5).length)} ${chip("Out of stock", all.filter((x) => x.stock === 0).length)} <span class="suite-badge red">Under Review: —</span> <span class="suite-badge red">Failed: —</span> <span class="suite-badge red">Offline: —</span> <small class="muted">No review workflow exists yet — listings go live the moment you publish them (Phase 3: Under Review / Failed / Offline states).</small></p>
+  <p><a class="quiet" href="${route("products", { sub: "diagnosis" })}">Product diagnosis — needs-work list ›</a></p>
   <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="products">
   <label>Search<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="Name or SKU" maxlength="120"></label>
   <label>Department<select name="cat"><option value="">All departments</option>${departments.map(([k, l]) => `<option value="${k}" ${k === cat ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
@@ -777,6 +847,7 @@ function ordersPage(params) {
   const counts = (s) => allOrders().filter((o) => orderStatus(o) === s).length;
   return `<section class="surface pad"><div class="small-heading"><h2>Orders</h2><span>${resultCount(entries.length)}</span></div>
   <p class="muted">Placed (${counts("placed")}) · Confirmed (${counts("confirmed")}) · Shipped (${counts("shipped")}) · Delivered (${counts("delivered")}) · Completed (${counts("completed")}) · Cancelled (${counts("cancelled")})</p>
+  <p class="muted">Just-in-time (JIT) orders: no JIT handling exists yet (Phase 3). Packing slips print from the order detail — use “Manage” on an order, then “Print packing slip”.</p>
   <form class="seller-filters" role="search" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="orders">
   <label>Order search<input type="search" name="q" value="${esc(query)}" placeholder="Order ID, buyer or destination" maxlength="120"></label>
   <label>Status<select name="status"><option value="">All statuses</option>${ORDER_STATUSES.map((s) => `<option value="${s}" ${s === selected ? "selected" : ""}>${apiOrderLabel(s)}</option>`).join("")}</select></label>
@@ -840,10 +911,11 @@ function promotionsPage(params) {
   const sub = params.get("sub") ?? "coupons";
   const promos = read("seller-promotions", { sales: [], bundles: [], campaigns: [] });
   const coupons = cachedCoupons();
-  const tabs = [["coupons", "Coupons"], ["sale", "Store sale"], ["bundles", "Bundle deals"], ["campaigns", "Flash deals & campaigns"], ["coins", "Nook Coins"]];
+  const tabs = [["coupons", "Coupons"], ["sale", "Store sale"], ["bundles", "Bundle deals"], ["campaigns", "Flash deals & campaigns"], ["follow", "Follow & rewards"], ["coins", "Nook Coins"]];
   const head = `<section class="surface pad"><div class="small-heading"><h2>Promotions</h2></div><div class="pdp-shortcuts">${tabs.map(([v, l]) => `<a class="quiet" href="${route("promotions", { sub: v })}">${l}</a>`).join("")}</div>`;
   if (sub === "coupons") {
     return head + `<p class="muted">Codes are honoured at checkout when they apply to the buyer’s cart.</p>
+    <p class="muted">“Used” and “Limit” show — because the seller API reports no per-coupon usage counts yet (Phase 3: coupon usage stats).</p>
     <div class="pdp-shortcuts">${btn("Create coupon", "seller-coupon-new", "")}</div>
     ${!cacheReady("coupons") ? `<p class="muted">Loading coupons…</p>` : coupons.length ? table(["Code", "Off", "Min subtotal", "Used", "Valid", "Limit", "Status", "Actions"], coupons.map((c) => [
       esc(c.f0), c.kind === "percent" ? esc(c.percent) + "%" : cash(c.off), cash(Number(c.minSpend || 0)), "—",
@@ -853,12 +925,12 @@ function promotionsPage(params) {
     ])) : blank("coupons")}</section>`;
   }
   if (sub === "sale") {
-    return head + `<p class="muted">A store-wide sale shows as a red banner on your storefront while active.</p>
+    return head + `<p class="muted">Store sales are saved in this browser only — the seller API has no store-sale endpoint yet, so no sale banner appears on the live storefront (Phase 3).</p>
     <div class="pdp-shortcuts">${btn("Create store sale", "seller-sale-new", "")}</div>
     ${promos.sales.length ? table(["Sale", "Off", "Applies to", "Dates", "Status", "Action"], promos.sales.map((s) => [esc(s.name), esc(s.off) + "%", esc(s.scope), esc(fmtDate(s.start) + " → " + fmtDate(s.end)), badge(s.active ? "Active" : "Ended", !s.active), btn(s.active ? "End sale" : "Delete", "seller-sale-toggle", s.id)])) : blank("store sales")}</section>`;
   }
   if (sub === "bundles") {
-    return head + `<p class="muted">Bundle deals show as a “Bundle deal” tag on product pages and in the cart.</p>
+    return head + `<p class="muted">Bundle deals are saved in this browser only — the seller API has no bundle endpoint yet, so no “Bundle deal” tag appears on product pages or in the cart (Phase 3).</p>
     <div class="pdp-shortcuts">${btn("Create bundle deal", "seller-bundle-new", "")}</div>
     ${promos.bundles.length ? table(["Deal", "Buy", "Off", "Products", "Action"], promos.bundles.map((b) => [esc(b.name), esc(b.qty), esc(b.off) + "%", esc((b.products ?? []).length + " products"), btn("Edit", "seller-bundle-edit", b.id) + " " + btn("Delete", "seller-bundle-delete", b.id)])) : blank("bundle deals")}</section>`;
   }
@@ -868,11 +940,18 @@ function promotionsPage(params) {
       { name: "Winter Fest", starts: "Dec 20", joinBy: "Dec 15" },
       { name: "SuperDeals Week", starts: "Jan 5", joinBy: "Dec 28" },
     ];
-    return head + `<p class="muted">Join a Nook sale event and nominate up to 5 products with a campaign price. Nominated products get a SuperDeals badge on the site while the event runs.</p>
+    return head + `<p class="muted">Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3.</p>
     ${events.map((e) => {
       const joined = promos.campaigns.find((c) => c.event === e.name);
       return `<article class="seller-campaign"><strong>${esc(e.name)}</strong><span class="muted">Starts ${e.starts} · Join by ${e.joinBy}</span>${joined ? badge("Joined (" + joined.products.length + " products)") + " " + btn("Manage nominations", "seller-campaign-manage", e.name) : btn("Join event", "seller-campaign-join", e.name)}</article>`;
     }).join("")}</section>`;
+  }
+  if (sub === "follow") {
+    const rewards = read("seller-follow-rewards", []);
+    const coupons = cachedCoupons();
+    return head + `<p class="muted">“Follow store and get rewards”: a buyer follows your store and automatically receives a coupon. The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons in the seller API (Phase 3: follow-reward auto-issue + targeted coupons).</p>
+    <form class="suite-form" data-form="seller-follow-reward"><label>Activity name (max 32 characters, internal only)<input name="name" required maxlength="32" placeholder="Follow & get 10% off"></label><label>Reward coupon<select name="coupon">${coupons.map((c) => `<option value="${esc(c.f0)}">${esc(c.f0)}</option>`).join("") || `<option value="">No coupons yet — create one first</option>`}</select></label><label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label><button class="solid">Save activity (this browser only)</button></form>
+    ${rewards.length ? table(["Activity", "Reward", "Dates", "Status"], rewards.map((r) => [esc(r.name), esc(r.coupon), esc(fmtDate(r.start) + " → " + fmtDate(r.end)), badge("Saved locally — not live", true)])) : blank("follow-reward activities")}</section>`;
   }
   const coins = read("seller-coins", { enabled: true, rate: 50 });
   return head + `<p class="muted">Buyers earn 1 Nook Coin per ৳100 spent at this store.</p>
@@ -889,6 +968,7 @@ function storeProfilePage() {
   const followers = store.followers ?? 0;
   const banners = [["black", "Black"], ["red", "Nook red"], ["grey", "Dark grey"]];
   return `<section class="surface pad"><div class="small-heading"><h2>Store profile</h2><a class="quiet" href="${url("store", { id: store.id })}">Preview storefront ↗</a></div>
+  <p class="muted">Name, description and city below save to the server. Banner, logo, announcement bar, featured products and store categories are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser when present and labels them browser-only; another browser or device won’t see them.</p>
   ${extras.banner && extras.banner.startsWith("data:") ? `<img class="seller-banner" src="${extras.banner}" alt="Store banner preview">` : `<div class="seller-banner seller-banner-${extras.banner || "black"}">${esc(store.name)}</div>`}
   <form class="suite-form" data-form="seller-store-profile">
   <label>Store name<input name="name" required maxlength="40" value="${esc(store.name)}"></label>
@@ -906,14 +986,14 @@ function storeProfilePage() {
   <label>Announcement until<input name="announcementUntil" type="date" value="${esc((extras.announcementUntil ?? "").slice(0, 10))}"></label>
   <label class="facet-check"><input type="checkbox" name="announcementOn" ${extras.announcement ? "checked" : ""}> Show announcement on storefront</label>
   <div class="seller-rating-card"><span class="stars">${store.rating != null ? stars(store.rating) : ""}</span><strong>${rating}</strong><span class="muted">· ${followers.toLocaleString("en-BD")} followers</span></div>
-  <fieldset><legend>Featured products (up to 4)</legend>${sellerListings().slice(0, 12).map((p) => `<label class="facet-check"><input type="checkbox" name="feat_${esc(p.id)}" ${(extras.featured ?? []).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}<small class="muted">Featured listings show first in “Top picks”.</small></fieldset>
+  <fieldset><legend>Featured products (up to 4)</legend>${sellerListings().slice(0, 12).map((p) => `<label class="facet-check"><input type="checkbox" name="feat_${esc(p.id)}" ${(extras.featured ?? []).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}<small class="muted">Featured listings are saved in this browser only — they are shown first on the live storefront when this browser has them saved (labelled browser-only there).</small></fieldset>
   <button class="solid">Save store profile</button></form></section>`;
 }
 function storeCategoriesPage() {
   const extras = read("seller-store", {});
   const cats = extras.storeCategories ?? [];
   return `<section class="surface pad"><div class="small-heading"><h2>Store categories</h2>${btn("New category", "seller-storecat-new", "")}</div>
-  <p class="muted">Seller-defined groupings shown as chips on the storefront — separate from marketplace departments.</p>
+  <p class="muted">Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there).</p>
   ${cats.length ? table(["Category", "Products", "Action"], cats.map((c) => [esc(c.name), esc((c.products ?? []).length + " products"), btn("Edit", "seller-storecat-edit", c.id) + " " + btn("Delete", "seller-storecat-delete", c.id)])) : blank("store categories")}</section>`;
 }
 
@@ -931,11 +1011,13 @@ function analyticsPage(params) {
   const top = a?.top_products ?? [];
   const byStatus = a?.orders_by_status ?? [];
   return `<section class="surface pad"><div class="small-heading"><h2>Sales overview</h2><span class="pdp-shortcuts">${[7, 30, 90].map((n) => `<a class="quiet" href="${route("analytics", { days: n })}">${n}d</a>`).join("")}</span></div>
+  ${days > 14 ? `<p class="muted">The seller API reports the last 14 days only, so the 30d/90d views show those 14 days — they are not a full month or quarter.</p>` : ""}
+  <p class="muted">No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export).</p>
   <div class="metric-grid">${[["Total sales", cash(sales)], ["Orders", orders], ["Average order value", cash(aov)], ["Conversion rate", "—"]].map(([n, v]) => `<article class="surface metric"><span>${n}</span><strong>${v}</strong><small>Last ${shownDays || 14} days${n === "Conversion rate" ? " · visitors not tracked" : ""}</small></article>`).join("")}</div>
   ${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="Sales chart, last ${shownDays} days">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${d.date.slice(5)}</small></div>`).join("")}</div><p class="muted">Gross placed orders (before fees and refunds).</p>` : `<p class="muted">No sales yet — the chart fills in as orders arrive.</p>`}</section>
   <div class="split seller-overview"><section class="surface pad"><h2>Top products</h2>${top.length ? table(["#", "Product", "Units", "Revenue"], top.map((p, i) => [String(i + 1), esc(p.name), esc(p.qty ?? 0), cash(p.revenue ?? 0)])) : blank("top products")}</section>
   <section class="surface pad"><h2>Orders by status</h2>${byStatus.length ? table(["Status", "Orders"], byStatus.map((s) => [esc(apiOrderLabel(s.status)), esc(s.count)])) : blank("orders by status")}</section></div>
-  <section class="surface pad"><h2>Traffic & search</h2><p class="muted">Traffic sources and top search terms aren’t reported by the seller API yet.</p></section>`;
+  <section class="surface pad"><h2>Traffic & search</h2><p class="muted">Traffic sources and top search terms aren’t reported by the seller API yet. Per-product views, click-through rate and conversion are not reported either — the Top products table shows units and revenue only (Phase 3: analytics fields).</p></section>`;
 }
 
 /* ---------- messages (§13) ---------- */
@@ -952,6 +1034,7 @@ function messagesPage(params) {
   const active = threads.find((t) => t.id === activeId) ?? shown[0];
   const order = active?.orderId ? allOrders().find((o) => o.id === active.orderId) : null;
   return `<div class="split seller-messages"><section class="surface pad"><div class="small-heading"><h2>Messages</h2></div>
+  <p class="muted">Messages are stored in this browser only — there is no server inbox yet, no auto-reply rules, no read receipts, no photo attachments and no measured response rate (Phase 3: messaging API). Canned replies below are manual, not automatic.</p>
   <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="messages">
   <label>Search<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="Buyer or order" maxlength="80"></label>
   <label>Filter<select name="filter">${[["all", "All"], ["unread", "Unread"], ["orders", "Orders"], ["presale", "Pre-sale questions"]].map(([v, l]) => `<option value="${v}" ${v === filter ? "selected" : ""}>${l}</option>`).join("")}</select></label><button class="solid" type="submit">Apply</button></form>
@@ -981,7 +1064,19 @@ function customersPage(params) {
 }
 function reviewsPage() {
   const replies = read("seller-feedback-replies", {});
+  /* Y-08 (seller-side half): the store rating itself comes from the seller
+     API store record when served; the 3-dimension breakdown and
+     positive-feedback % are never aggregated server-side, so they render
+     as honest "not rated yet" nulls (Phase 3: review aggregation). */
+  const apiStore = cachedStore();
+  const storeRating = apiStore?.rating != null
+    ? `Store rating ${Number(apiStore.rating).toFixed(1)} ★ · ${(apiStore.followers ?? 0).toLocaleString("en-BD")} followers`
+    : "Store rating: Not rated yet";
   return `<section class="surface pad"><h2>Store reviews</h2><p class="muted">Latest buyer reviews of this store. Replying shows your answer under the review.</p>
+  <p><strong>${esc(storeRating)}</strong></p>
+  <dl class="facts"><div><dt>Item as described</dt><dd>—</dd></div><div><dt>Communication</dt><dd>—</dd></div><div><dt>Shipping speed</dt><dd>—</dd></div><div><dt>Positive feedback</dt><dd>—</dd></div></dl>
+  <p class="muted">The 3-dimension breakdown (Item as described / Communication / Shipping speed) and positive-feedback % aren’t reported by the seller API yet — reviews are never aggregated to store level (Phase 3: review aggregation).</p>
+  ${storeReviews.length ? "" : `<p class="muted">No reviews yet.</p>`}
   ${storeReviews.map((r, i) => `<article class="seller-review"><span class="stars">${"★".repeat(r.stars)}${"☆".repeat(5 - r.stars)}</span><strong>${esc(r.title)}</strong><p>${esc(r.copy)}</p><small class="muted">— ${esc(r.name)}</small>${replies[i] ? `<p class="seller-reply"><strong>Seller reply:</strong> ${esc(replies[i])}</p>` : ""}<form class="suite-form" data-form="seller-feedback-reply"><input type="hidden" name="index" value="${i}"><label>Reply<textarea name="reply" rows="2" maxlength="300" required>${esc(replies[i] ?? "")}</textarea></label><button class="quiet">Save reply</button></form></article>`).join("")}</section>`;
 }
 
@@ -992,7 +1087,7 @@ function financesPage() {
   return `<div class="metric-grid">${[["Available balance", fin ? cash(fin.available_balance) : "—"], ["Pending balance", fin ? cash(fin.pending_payout) : "—"], ["Gross revenue", fin ? cash(fin.gross_revenue) : "—"], ["Nook fee (5%)", fin ? cash(fin.fee_5_percent) : "—"]].map(([n, v]) => `<article class="surface metric"><span>${n}</span><strong>${v}</strong><small>${fin ? "Completed orders · fee is 5% of the goods total, excluding shipping" : "Loading…"}</small></article>`).join("")}</div>
   <p class="muted">Nook charges a 5% marketplace fee on completed orders. No listing fee.</p>
   <section class="surface pad"><div class="small-heading"><h2>Payouts</h2><div class="pdp-shortcuts"><span class="muted">Payout method: ${esc(profile ? profile.payoutMethod + " · " + (profile.payoutDetail ?? "") : "—")}</span>${btn("Withdraw", "seller-withdraw", "")}</div></div>
-  <p class="muted">Withdrawals are demo only — a request records a pending payout, no real money moves.${fin ? ` Pending withdrawals total ${cash(fin.pending_withdrawals)}.` : ""} Withdrawal history isn’t listed by the seller API.</p></section>
+  <p class="muted">Withdrawals are demo only — a request records a pending payout, no real money moves.${fin ? ` Pending withdrawals total ${cash(fin.pending_withdrawals)}.` : ""} Withdrawal history isn’t listed by the seller API (Phase 3: withdrawal-history list endpoint). There is no escrow hold on Nook — completed orders count as net revenue immediately, and no payout schedule is published yet.</p></section>
   <section class="surface pad"><div class="small-heading"><h2>Transactions</h2><button class="quiet" type="button" data-do="seller-export-transactions" data-value="">Export CSV</button></div>
   ${!cacheReady("finances") ? `<p class="muted">Loading transactions…</p>` : (fin?.per_order ?? []).length ? table(["Order", "Total", "Fee (5%)", "Net", "Status"], (fin.per_order ?? []).map((o) => [esc(o.order_number), cash(o.total), cash(o.fee), cash(o.net), badge(apiOrderLabel(o.status))])) : blank("transactions")}</section>`;
 }
@@ -1019,7 +1114,11 @@ function shippingPage() {
 /* ---------- performance (§17) ---------- */
 function performancePage() {
   return `<section class="surface pad"><div class="small-heading"><h2>Seller score</h2></div>
-  <p class="muted">Seller score, response and shipping rates, dispute and cancellation rates, and badges aren’t reported by the seller API yet — nothing is shown here until they are.</p></section>
+  <p class="muted">Seller score, response and shipping rates, dispute and cancellation rates, and badges aren’t reported by the seller API yet — nothing is shown here until they are.</p>
+  <h3>Detailed seller ratings (DSR)</h3><p class="muted">Item as described / Communication / Shipping speed — no 3-dimension breakdown is reported by the seller API yet, and there is no positive-feedback % or feedback-history table (Phase 3: review aggregation).</p>
+  <h3>Nook Choice eligibility</h3><p class="muted">Nook has no Choice eligibility check yet. For reference, other marketplaces typically require ~95% positive feedback, 500+ orders and 6 months of history — Nook does not enforce any of these today (Phase 3).</p></section>
+  <section class="surface pad"><div class="small-heading"><h2>Health Check</h2></div>
+  <p class="muted">No violation or health data is reported by the seller API yet — no violation record, no penalty points, no risk flags and no optimisation suggestions exist on Nook (Phase 3: violation / penalty system). The Guides tab lists the rules that would be enforced.</p></section>
   <section class="surface pad"><h2>Recent feedback</h2><p><a class="quiet" href="${route("reviews")}">See all reviews & reply ↗</a></p>${storeReviews.length ? storeReviews.map((r) => `<p><span class="stars">${"★".repeat(r.stars)}${"☆".repeat(5 - r.stars)}</span> <strong>${esc(r.title)}</strong> — ${esc(r.copy)}</p>`).join("") : `<p class="muted">No reviews yet.</p>`}</section>`;
 }
 
@@ -1121,22 +1220,84 @@ function guidesPage(params) {
     if (!hit.length) return "";
     return `<h3>${esc(section)}</h3>${hit.map(([t, b]) => `<details><summary>${esc(t)}</summary><p>${esc(b)}</p></details>`).join("")}`;
   }).join("")}
+  <h3>Notice Center</h3><p class="muted">No platform notices yet — notices from Nook (policy changes, sale dates, payout updates) will appear here when the seller API reports them (Phase 3).</p>
+  <h3>Historical rules</h3><p class="muted">No rule changes have been published yet.</p>
   <h3>Contact Nook seller support</h3><form class="suite-form" data-form="seller-support"><label>Your question<textarea name="message" rows="3" required maxlength="500"></textarea></label><button class="solid">Send to support</button><p class="muted">We reply within 1 working day (demo).</p></form></section>`;
 }
 function dsCentrePage(params) {
+  const sub = params.get("sub") ?? "find";
+  const tabs = [["find", "Find products to sell"], ["analysis", "Product analysis"], ["api", "Dropshipping API"], ["financial", "Financial services"]];
+  const head = `<section class="surface pad"><h2>DS Centre</h2><p class="muted">Make dropshipping easy with Winning Products on Nook.</p><p class="muted">Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s).</p><div class="pdp-shortcuts">${tabs.map(([v, l]) => `<a class="quiet" href="${route("ds-centre", { sub: v })}">${l}</a>`).join("")}</div></section>`;
+  const goAnalyze = (id) => route("ds-centre", { sub: "analysis", product: id });
+  const winCard = (p) => `<article class="mini-card"><a href="${url("product", { id: p.id })}"><div class="mini-image">${productImage(p, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(p))}</small><h3>${esc(p.name)}</h3><small class="muted">${p.sold ?? 0} sold</small></div></a><p><a class="quiet" href="${goAnalyze(p.id)}">Go to analyze ↗</a></p></article>`;
+  const card = (p) => `<article class="mini-card"><a href="${url("product", { id: p.id })}"><div class="mini-image">${productImage(p, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(p))}</small><h3>${esc(p.name)}</h3><span class="money">${cash(p.price)}</span> <small class="muted">${p.sold ?? 0} sold${p.freeShipping ? " · Free shipping" : ""}</small></div></a><p><a class="quiet" href="${goAnalyze(p.id)}">Go to analyze ↗</a></p></article>`;
+  if (sub === "analysis") {
+    const link = (params.get("link") ?? "").trim();
+    let pickedId = params.get("product");
+    let linkNote = "";
+    if (link && !pickedId) {
+      const hit = catalogProducts.find((x) => link.includes(x.id));
+      if (hit) pickedId = hit.id;
+      else if (/aliexpress\.com/i.test(link)) linkNote = "AliExpress links can’t be analysed yet — only Nook catalogue links work (Phase 3: cross-marketplace analysis).";
+      else linkNote = "No Nook product matched that link — paste a Nook product URL, or pick a product below.";
+    }
+    const picked = catalogProducts.find((x) => x.id === pickedId);
+    const similar = picked ? catalogProducts.filter((x) => x.category === picked.category && x.id !== picked.id).sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0)).slice(0, 4) : [];
+    const catAvg = picked ? Math.round(catalogProducts.filter((x) => x.category === picked.category).reduce((sum, x) => sum + x.price, 0) / Math.max(1, catalogProducts.filter((x) => x.category === picked.category).length)) : 0;
+    return head + `<section class="surface pad"><h2>Product analysis</h2>
+    <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="ds-centre"><input type="hidden" name="sub" value="analysis"><label>Paste a product link<input name="link" maxlength="500" placeholder="https://…/product/…" value="${esc(link)}"></label><button class="solid" type="submit">Analyze</button></form>
+    ${linkNote ? `<p class="muted">${esc(linkNote)}</p>` : ""}
+    <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="ds-centre"><input type="hidden" name="sub" value="analysis"><label>Or pick a product<select name="product">${catalogProducts.slice(0, 60).map((x) => `<option value="${esc(x.id)}" ${x.id === pickedId ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label><button class="solid" type="submit">Analyse</button></form>
+    ${picked ? `<dl class="facts"><div><dt>Product</dt><dd>${esc(picked.name)}</dd></div><div><dt>Price vs department average</dt><dd>${cash(picked.price)} vs ${cash(catAvg)}</dd></div><div><dt>Orders</dt><dd>${picked.sold ?? 0} sold</dd></div><div><dt>Free shipping</dt><dd>${picked.freeShipping ? "Yes" : "No"}</dd></div><div><dt>Rating</dt><dd>${(picked.rating ?? 0).toFixed(1)} / 5</dd></div></dl>
+    <p class="muted">Logistics Performance and Sales Performance panels aren’t available — the catalogue carries no logistics or sales-trend data (Phase 3). There is no 0–100 sales-trend index and no price history yet.</p>
+    <h3>Similar products</h3><div class="suite-grid">${similar.map(card).join("")}</div>` : `<p class="muted">Paste a Nook product link or pick a product to compare price, orders, shipping, and similar listings.</p>`}</section>`;
+  }
+  if (sub === "api") {
+    return head + `<section class="surface pad"><h2>Dropshipping API</h2>
+    <h3>Become a Nook API developer — 4 steps (not built yet)</h3><ol><li>Apply for developer access</li><li>Choose API services</li><li>Learn to call them</li><li>Pass a simulation test</li></ol><p class="muted">Nook has no DS API onboarding, no app/key concept and no App Console yet — the steps above are what a real onboarding needs (Phase 3). The 16 services below are demo labels, not callable endpoints.</p>
+    ${["Product search", "Category & attributes", "Freight & shipment", "Product management", "Order sync", "Inventory sync", "Pricing rules", "Image library", "Supplier directory", "Logistics tracking", "Returns sync", "Payout reports", "Coupon engine", "Review import", "Bulk listing", "Webhook events"].map((x) => `<p><span>${x}</span> ${badge("Demo label — not a real endpoint")}</p>`).join("")}
+    <p class="muted">Nook’s own real seller endpoints are documented on the Developer &amp; API tab — including the product-image upload endpoint, POST /api/v1/seller/products/:id/images.</p></section>`;
+  }
+  if (sub === "financial") {
+    return head + `<section class="surface pad"><h2>Financial services</h2><p class="muted">Financial services for dropshippers aren’t available in Nook yet — no credit, financing or payment services exist for DS sellers (Phase 3).</p></section>`;
+  }
+  /* Find products to sell (SE-06): text search, category pills, filters/sorts over catalogue data. */
+  const q = (params.get("q") ?? "").toLowerCase();
+  const cat = params.get("cat") ?? "";
+  const freeOnly = params.get("free") === "1";
+  const minP = Number(params.get("min") || 0);
+  const maxP = Number(params.get("max") || 0);
+  const sort = params.get("sort") ?? "rec";
+  const cats = [...new Set(catalogProducts.map((x) => x.category))];
+  let results = [...catalogProducts];
+  if (q) results = results.filter((x) => (x.name + " " + (x.category ?? "")).toLowerCase().includes(q));
+  if (cat) results = results.filter((x) => x.category === cat);
+  if (freeOnly) results = results.filter((x) => x.freeShipping);
+  if (minP) results = results.filter((x) => x.price >= minP);
+  if (maxP) results = results.filter((x) => x.price <= maxP);
+  if (sort === "price-asc") results.sort((a, b) => a.price - b.price);
+  else if (sort === "price-desc") results.sort((a, b) => b.price - a.price);
+  else results.sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0));
   const winning = [...catalogProducts].sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0)).slice(0, 8);
-  const fast = catalogProducts.filter((p) => p.freeShipping).sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0)).slice(0, 8);
-  const pickedId = params.get("product");
-  const picked = catalogProducts.find((p) => p.id === pickedId);
-  const similar = picked ? catalogProducts.filter((p) => p.category === picked.category && p.id !== picked.id).sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0)).slice(0, 4) : [];
-  const catAvg = picked ? Math.round(catalogProducts.filter((p) => p.category === picked.category).reduce((s, p) => s + p.price, 0) / Math.max(1, catalogProducts.filter((p) => p.category === picked.category).length)) : 0;
-  const card = (p) => `<article class="mini-card"><a href="${url("product", { id: p.id })}"><div class="mini-image">${productImage(p, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(p))}</small><h3>${esc(p.name)}</h3><span class="money">${cash(p.price)}</span> <small class="muted">${p.sold ?? 0} sold${p.freeShipping ? " · Free shipping" : ""}</small></div></a></article>`;
-  return `<section class="surface pad"><h2>DS Centre</h2><p class="muted">Find products to sell — winning products, fast-delivery picks, and product analysis from catalogue data. Demo only.</p></section>
-  <section class="surface pad"><h2>Winning products — recent bestselling</h2><div class="suite-grid">${winning.map(card).join("")}</div></section>
-  <section class="surface pad"><h2>Fast delivery</h2><div class="suite-grid">${fast.map(card).join("")}</div></section>
-  <section class="surface pad"><h2>Product analysis</h2><form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="ds-centre"><label>Pick a product<select name="product">${catalogProducts.slice(0, 60).map((p) => `<option value="${esc(p.id)}" ${p.id === pickedId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label><button class="solid" type="submit">Analyse</button></form>
-  ${picked ? `<dl class="facts"><div><dt>Product</dt><dd>${esc(picked.name)}</dd></div><div><dt>Price vs department average</dt><dd>${cash(picked.price)} vs ${cash(catAvg)}</dd></div><div><dt>Orders</dt><dd>${picked.sold ?? 0} sold</dd></div><div><dt>Free shipping</dt><dd>${picked.freeShipping ? "Yes" : "No"}</dd></div><div><dt>Rating</dt><dd>${(picked.rating ?? 0).toFixed(1)} / 5</dd></div></dl><h3>Similar products</h3><div class="suite-grid">${similar.map(card).join("")}</div>` : `<p class="muted">Pick a product to compare price, orders, shipping, and similar listings.</p>`}</section>
-  <section class="surface pad"><h2>Dropshipping API — demo services</h2>${["Product search", "Category & attributes", "Freight & shipment", "Product management", "Order sync", "Inventory sync", "Pricing rules", "Image library", "Supplier directory", "Logistics tracking", "Returns sync", "Payout reports", "Coupon engine", "Review import", "Bulk listing", "Webhook events"].map((s) => `<p><span>${s}</span> ${badge("Demo")}</p>`).join("")}</section>`;
+  const fast = catalogProducts.filter((x) => x.freeShipping).sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0)).slice(0, 8);
+  const recommended = [...catalogProducts].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).slice(0, 8);
+  const searched = q || cat || freeOnly || minP || maxP;
+  return head + `<section class="surface pad"><h2>Find products to sell</h2>
+  <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="ds-centre"><input type="hidden" name="sub" value="find">
+  <label>Search products<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="Search products" maxlength="120"></label>
+  <label>Min price (BDT)<input name="min" type="number" min="0" max="1000000" value="${esc(params.get("min") ?? "")}"></label>
+  <label>Max price (BDT)<input name="max" type="number" min="0" max="1000000" value="${esc(params.get("max") ?? "")}"></label>
+  <label class="facet-check"><input type="checkbox" name="free" value="1" ${freeOnly ? "checked" : ""}> Free shipping</label>
+  <label>Sort<select name="sort">${[["rec", "Recommendations"], ["sales", "Sales"], ["price-asc", "Price: low to high"], ["price-desc", "Price: high to low"]].map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+  <button class="solid" type="submit">Search</button></form>
+  <p><button class="quiet" type="button" data-do="seller-ds-image-search" data-value="">Search by image</button> <small class="muted">Image search isn’t available yet — no image-recognition service (Phase 3).</small></p>
+  <div class="pdp-shortcuts">${cats.map((c) => `<a class="quiet" href="${route("ds-centre", { sub: "find", cat: c })}">${esc(departmentMap[c]?.name ?? c)}</a>`).join("")}</div>
+  ${searched ? `<h3>Search results (${results.length})</h3>${results.length ? `<div class="suite-grid">${results.slice(0, 24).map(card).join("")}</div>` : blank("products matching this search")}` : ""}
+  </section>
+  <section class="surface pad"><h2>Winning products — recent bestselling</h2><p class="muted">Winning cards show sold counts only, no prices.</p><div class="suite-grid">${winning.map(winCard).join("")}</div></section>
+  <section class="surface pad"><h2>Fast delivery</h2><p class="muted">Enjoy speedy shipping service here — free-shipping picks, fastest first by sales.</p><div class="suite-grid">${fast.map(card).join("")}</div></section>
+  <section class="surface pad"><h2>Recommend for you</h2><p class="muted">Top-selling products based on best sellers in the Nook catalogue — no browsing history is tracked, so this is not personalised (Phase 3: personalised recommendations).</p><div class="suite-grid">${recommended.map(card).join("")}</div></section>
+  <section class="surface pad"><h2>Ordering from a supplier</h2><p class="muted">The DS Centre is research only — it doesn’t place supplier orders or sync tracking back. To order from a supplier, place the order yourself with the customer’s shipping address, pay, then copy the tracking number back to your store (Phase 3: supplier-order placement + tracking sync). For a quote, use the <a class="quiet" href="${route("b2b")}">Wholesale &amp; B2B quote inbox ↗</a>. “Hot” / “Growth” tags don’t exist yet — the catalogue carries no order-velocity data (Phase 3).</p></section>`;
 }
 function developerPage() {
   const sections = [
@@ -1147,12 +1308,14 @@ function developerPage() {
     ["Disputes", "GET /api/v1/seller/disputes · POST /api/v1/seller/disputes/{id}/reply · POST /api/v1/seller/disputes/{id}/resolve"],
     ["Finances & analytics", "GET /api/v1/seller/finances · POST /api/v1/seller/finances/withdraw (demo only — no real money moves) · GET /api/v1/seller/analytics"],
     ["Coupons", "GET /api/v1/seller/coupons · POST /api/v1/seller/coupons · PATCH /api/v1/seller/coupons/{id}"],
+    ["Product images (upload)", "POST /api/v1/seller/products/{id}/images — multipart field “image”, JPG/PNG/WebP only, max 5 MB → 201 {url, filename, size_bytes, content_type}. Served at GET /uploads/<file>. Seller role, own product only."],
   ];
   return `<section class="surface pad"><h2>Developer & API</h2><p class="muted">Reference for Nook’s seller APIs. No calls are made from this page.</p>
   ${sections.map(([t, b]) => `<h3>${esc(t)}</h3><p><code>${esc(b)}</code></p>`).join("")}
   <h3>Example</h3><pre class="seller-code">curl -H "Authorization: Bearer &lt;token&gt;" \
   http://localhost:3001/api/v1/seller/products</pre>
-  <p class="muted">Never put a real token in a listing or a shared file.</p></section>`;
+  <p class="muted">Never put a real token in a listing or a shared file.</p>
+  <h3>What Nook’s developer platform does not have yet</h3><p class="muted">No app/key concept, no App Console, no API permission requests, no OAuth authorisation flow, no announcements, community or support tickets, and no error taxonomy page — the seller API uses a Bearer JWT only. A developer platform needs backend work (Phase 3).</p></section>`;
 }
 
 /* ---------- remaining pages ---------- */
@@ -1263,16 +1426,17 @@ const detailToModalRecord = (d) => {
     const g = parts.length > 1 ? parts[0] : v.name;
     const o = parts.length > 1 ? parts.slice(1).join(": ") : v.name;
     let grp = groups.find((x) => x.name === g);
-    if (!grp) { grp = { name: g, options: [], stocks: {}, ids: {} }; groups.push(grp); }
+    if (!grp) { grp = { name: g, options: [], stocks: {}, deltas: {}, ids: {} }; groups.push(grp); }
     grp.options.push(o);
     grp.stocks[o] = v.stock;
+    grp.deltas[o] = v.price_delta ? v.price_delta : "";
     grp.ids[o] = v.id;
   }
   const specs = Object.entries(d.attributes ?? {}).slice(0, 4).map(([k, v]) => ({ k, v: String(v) }));
-  return { id: d.id, name: d.name, category: d.category, subcategory: d.sub ?? "", subcategoryName: subNameFor(d.category, d.sub),
+  return { id: d.id, name: d.name, brand: d.brand ?? "", category: d.category, subcategory: d.sub ?? "", subcategoryName: subNameFor(d.category, d.sub),
     price: d.price, original: d.original, description: d.description ?? "",
     variants: groups, variantGroups: groups, specs, photos: d.images ?? [], images: d.images ?? [],
-    stock: d.stock, published: d.status === "active", status: d.status,
+    stock: d.stock, maxPerShopper: d.max_per_shopper ?? "", published: d.status === "active", status: d.status,
     freeShipping: d.free_shipping, choice: d.choice };
 };
 /* Last product detail opened for editing (keeps existing image URLs across
@@ -1282,27 +1446,99 @@ function productEditModal(record) {
   const variants = record?.variantGroups ?? [];
   const specs = record?.specs ?? [];
   const images = record?.images ?? [];
+  const ex = productExtrasFor(record?.id);
+  const tabs = [["basic", "1. Basic information"], ["price", "2. Price & dimensions"], ["logistics", "3. Logistics"], ["detail", "4. Detail page"], ["other", "5. Other settings"]];
+  const tabBtns = `<div class="pdp-shortcuts" role="tablist">${tabs.map(([v, l], i) => `<button class="quiet ${i === 0 ? "on" : ""}" type="button" role="tab" data-ptab-btn="${v}" onclick="window.nookProductTab(this,'${v}')">${l}</button>`).join("")}</div>`;
   return `<form class="suite-form" data-form="seller-product">
     <input type="hidden" name="id" value="${esc(record?.id ?? "")}">
-    <label>Product name<input name="name" required maxlength="120" value="${esc(record?.name ?? "")}"></label>
+    ${tabBtns}
+    <div data-ptab-panel="basic">
+    <label>Product name<input name="name" required maxlength="120" value="${esc(record?.name ?? "")}" oninput="var c=this.closest('form').querySelector('#title-count');if(c)c.textContent=this.value.length+'/120'"><small class="muted"><span id="title-count">${(record?.name ?? "").length}/120</span> — aim for 79–120 characters: Brand + key feature + model/type. No “Hot Sale”, “Best Quality” or keyword stuffing.</small></label>
+    <label>Brand<input name="brand" maxlength="50" placeholder="Brand name, or “No Brand”" value="${esc(record?.brand ?? "")}"><small class="muted">Use “No Brand” for unbranded goods. Selling a registered brand you do not own can get the listing removed.</small></label>
     <label>Department<select name="category">${departments.map(([key, label]) => `<option value="${key}" ${key === record?.category ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
     <label>Subcategory<select name="subcategory">${subsFor(record?.category ?? "women").map((s) => `<option ${s === record?.subcategoryName ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
+    <p><button class="quiet" type="button" onclick="window.nookSuggestCategory(this)">Suggest category from title</button> <small class="muted" id="cat-suggest-note"></small></p>
+    <label>Image URL<input name="photoUrl" maxlength="500" placeholder="https://…" value=""><small class="muted">Added to the product’s images on save.</small></label>
+    <label>Upload image<input type="file" name="photoFile" accept="image/*"><small class="muted">JPG/PNG/WebP, max 5 MB. At least 1 image required; 1:1 or 3:4, minimum 800×800 recommended, no watermarks or promo text. The first image is the main image. Uploads after the product is saved (POST /api/v1/seller/products/:id/images → 201).</small></label>
+    ${images.length ? `<p>${images.map((u) => `<img src="${esc(u)}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:8px">`).join("")}</p>` : ""}
+    <p class="muted">Marketing images (1:1 white-background + 3:4 scene) and product video are not supported by the seller API yet (Phase 3).</p>
+    </div>
+    <div data-ptab-panel="price" style="display:none">
     <label>Price (BDT)<input name="price" type="number" required min="1" max="1000000" value="${esc(record?.price ?? "")}"></label>
     <label>Compare-at / original price (BDT)<input name="original" type="number" min="0" max="1000000" value="${esc(record?.original ?? "")}"></label>
-    <label>Description<textarea name="description" rows="3" maxlength="500">${esc(record?.description ?? "")}</textarea></label>
     <fieldset><legend>Variants (up to 3 — e.g. Size: S, M, L)</legend>${[0, 1, 2].map((i) => `<label>Variant ${i + 1} name<input name="vname${i}" maxlength="30" value="${esc(variants[i]?.name ?? "")}"></label><label>Options (comma-separated)<input name="vopts${i}" maxlength="120" value="${esc((variants[i]?.options ?? []).join(", "))}"></label>`).join("")}</fieldset>
-    <fieldset><legend>Specifications (up to 4 rows)</legend>${[0, 1, 2, 3].map((i) => `<label>Spec ${i + 1} — key<input name="skey${i}" maxlength="40" value="${esc(specs[i]?.k ?? "")}"></label><label>Value<input name="sval${i}" maxlength="80" value="${esc(specs[i]?.v ?? "")}"></label>`).join("")}</fieldset>
-    <label>Image URL<input name="photoUrl" maxlength="500" placeholder="https://…" value=""><small class="muted">Added to the product’s images on save.</small></label>
-    <label>Upload image<input type="file" name="photoFile" accept="image/*"><small class="muted">Uploads after the product is saved. If the upload endpoint isn’t ready yet you’ll see an honest message and the product still saves.</small></label>
-    ${images.length ? `<p>${images.map((u) => `<img src="${esc(u)}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:8px">`).join("")}</p>` : ""}
+    ${variants.length ? `<fieldset><legend>Stock & price per variant</legend>${variants.flatMap((v) => v.options.map((o) => `<label>${esc(v.name)}: ${esc(o)} — stock<input name="vs_${esc(v.name)}:${esc(o)}" type="number" min="0" max="999999" value="${esc(v.stocks?.[o] ?? "")}"></label><label>${esc(v.name)}: ${esc(o)} — price change vs base (BDT, e.g. +200 or -100)<input name="vp_${esc(v.name)}:${esc(o)}" type="number" min="-1000000" max="1000000" value="${esc(v.deltas?.[o] ?? "")}"></label><label>${esc(v.name)}: ${esc(o)} — SKU code<input name="vsku_${esc(v.name)}:${esc(o)}" maxlength="50" value="${esc(ex.skus?.[`${v.name}:${o}`] ?? "")}"><small class="muted">SKU codes are kept in this browser only — the seller API has no SKU field yet (Phase 3).</small></label><label>${esc(v.name)}: ${esc(o)} — weight (kg)<input name="vw_${esc(v.name)}:${esc(o)}" type="number" step="0.001" min="0" max="1000" value="${esc(ex.variantDims?.[`${v.name}:${o}`]?.weightKg ?? "")}"><small class="muted">Kept in this browser only — the seller API has no per-variant weight field yet (Phase 3).</small></label><label>${esc(v.name)}: ${esc(o)} — dimensions L × W × H (cm)<input name="vd_${esc(v.name)}:${esc(o)}" maxlength="40" placeholder="e.g. 30 × 20 × 10" value="${esc(ex.variantDims?.[`${v.name}:${o}`]?.dimensions ?? "")}"><small class="muted">Kept in this browser only — the seller API has no per-variant dimensions field yet (Phase 3).</small></label>`)).join("")}</fieldset>` : ""}
+    <fieldset><legend>Tiered pricing (bulk discounts)</legend><p class="muted">Kept in this browser only — the seller API has no tiered-pricing field yet (Phase 3).</p>${[0, 1].map((i) => `<label>Buy ${i + 1 === 1 ? "3" : "5"}+ units — unit price (BDT)<input name="tier${i}" type="number" min="1" max="1000000" value="${esc(ex.tiers?.[i] ?? "")}"></label>`).join("")}</fieldset>
+    <label>Minimum order quantity<input name="moq" type="number" min="1" max="99" value="${esc(ex.moq ?? "")}"><small class="muted">Kept in this browser only — the seller API has no MOQ field yet (Phase 3).</small></label>
+    <label>Max per shopper<input name="maxPerShopper" type="number" min="1" max="99" value="${esc(record?.maxPerShopper ?? "")}"><small class="muted">Saved to the server (1–99).</small></label>
+    <label>Package weight (kg)<input name="weightKg" type="number" step="0.001" min="0" max="1000" value="${esc(ex.weightKg ?? "")}"><small class="muted">Kept in this browser only — the seller API has no weight field yet (Phase 3).</small></label>
+    <label>Package dimensions — L × W × H (cm)<input name="dimensions" maxlength="40" placeholder="e.g. 30 × 20 × 10" value="${esc(ex.dimensions ?? "")}"><small class="muted">Kept in this browser only — the seller API has no dimensions field yet (Phase 3).</small></label>
+    </div>
+    <div data-ptab-panel="logistics" style="display:none">
+    <p class="muted">Shipping templates live on the Shipping &amp; delivery tab (this browser only) and are not bound to listings yet — the seller API has no shipping-template field on products (Phase 3). Declare shipment within 2 business days of payment.</p>
+    <label>Processing / handling time<select name="processingDays">${["1", "2", "3", "5", "7"].map((d) => `<option value="${d}" ${String(ex.processingDays ?? "1") === d ? "selected" : ""}>${d} business day${d === "1" ? "" : "s"}</option>`).join("")}</select><small class="muted">Kept in this browser only (Phase 3).</small></label>
     ${record ? "" : '<label>Available units<input name="units" type="number" min="0" max="999999" value="0" required></label>'}
-    ${variants.length ? `<fieldset><legend>Stock per variant</legend>${variants.flatMap((v) => v.options.map((o) => `<label>${esc(v.name)}: ${esc(o)}<input name="vs_${esc(v.name)}:${esc(o)}" type="number" min="0" max="999999" value="${esc(v.stocks?.[o] ?? "")}"></label>`)).join("")}</fieldset>` : ""}
+    </div>
+    <div data-ptab-panel="detail" style="display:none">
+    <fieldset><legend>Specifications (up to 4 rows)</legend>${[0, 1, 2, 3].map((i) => `<label>Spec ${i + 1} — key<input name="skey${i}" maxlength="40" value="${esc(specs[i]?.k ?? "")}"></label><label>Value<input name="sval${i}" maxlength="80" value="${esc(specs[i]?.v ?? "")}"></label>`).join("")}</fieldset>
+    <label>Description<textarea name="description" rows="5" maxlength="5000">${esc(record?.description ?? "")}</textarea><small class="muted">500–5,000 characters recommended. Plain text only — no rich text, images or external links in the description yet (Phase 3).</small></label>
+    <p class="muted">Product instruction manuals cannot be attached yet — the seller API has no manual-upload field (Phase 3).</p>
+    </div>
+    <div data-ptab-panel="other" style="display:none">
     <label class="facet-check"><input type="checkbox" name="freeShipping" ${record?.freeShipping ? "checked" : ""}> Free shipping</label>
     <label class="facet-check"><input type="checkbox" name="choice" ${record?.choice ? "checked" : ""}> Nook Choice badge (needs free shipping on)</label>
-    <label>Listing status<select name="published"><option value="no">Draft</option><option value="yes" ${record?.published ? "selected" : ""}>Published</option></select></label>
+    <label>Listing status<select name="published"><option value="no">Draft</option><option value="yes" ${record?.published ? "selected" : ""}>Published</option></select><small class="muted">Published listings go live immediately — there is no review step yet (Phase 3: Under Review / Failed states).</small></label>
     ${record ? `<p class="muted">Listing quality: <strong>${qualityScore(record).label} ${qualityScore(record).score}/100</strong> — ${esc(qualityScore(record).hint)}</p>` : ""}
+    </div>
     <button class="solid">Save product</button></form>`;
 }
+/* Listing-form helpers (SE-18). The product modal calls these from inline
+   onclick handlers, so they live on window. Tab switching only toggles the
+   modal's own panels; category suggestion only matches the typed title
+   against the marketplace taxonomy and pre-fills the two selects — the
+   seller still confirms the category before saving. */
+window.nookProductTab = (btn, tab) => {
+  const form = btn?.closest("form");
+  if (!form) return;
+  form.querySelectorAll("[data-ptab-btn]").forEach((b) => b.classList.toggle("on", b === btn));
+  form.querySelectorAll("[data-ptab-panel]").forEach((p) => { p.style.display = p.dataset.ptabPanel === tab ? "" : "none"; });
+};
+window.nookSuggestCategory = (btn) => {
+  const form = btn?.closest("form");
+  if (!form) return;
+  const title = (form.querySelector('input[name="name"]')?.value ?? "").toLowerCase();
+  const note = form.querySelector("#cat-suggest-note");
+  const catSel = form.querySelector('select[name="category"]');
+  const subSel = form.querySelector('select[name="subcategory"]');
+  if (!title.trim() || !catSel || !subSel) return;
+  let best = null;
+  let bestScore = 0;
+  for (const [key, label] of departments) {
+    let score = 0;
+    for (const word of String(label).toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2)) {
+      if (title.includes(word)) score += 2;
+    }
+    for (const sub of subsFor(key)) {
+      for (const word of sub.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3)) {
+        if (title.includes(word)) score += 1;
+      }
+    }
+    if (score > bestScore) { bestScore = score; best = { key, label }; }
+  }
+  if (!best) {
+    if (note) note.textContent = "No confident match — pick the closest department yourself.";
+    return;
+  }
+  catSel.value = best.key;
+  const subs = subsFor(best.key);
+  subSel.innerHTML = subs.map((s) => `<option>${esc(s)}</option>`).join("");
+  const subHit = subs.find((s) => {
+    const word = s.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3)[0];
+    return word ? title.includes(word) : false;
+  });
+  if (subHit) subSel.value = subHit;
+  if (note) note.textContent = `Suggested: ${best.label}${subHit ? " / " + subHit : ""} — check it fits, then save.`;
+};
 export function sellerEvent(action, value, { modal, notify, paint }) {
   if (action === "seller-sign-in") {
     showLogin();
@@ -1310,6 +1546,36 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   }
   if (action === "seller-dismiss-note") {
     document.querySelector(".seller-demo-note")?.remove();
+    return true;
+  }
+  if (action === "seller-ds-image-search") {
+    notify("Search by image isn't available yet — no image-recognition service (Phase 3). Use text search instead.");
+    return true;
+  }
+  if (action === "seller-send-email-code") {
+    /* No email service is connected, so no code can be sent — say so
+       instead of pretending a code is on its way (SE-01, Phase 3). */
+    notify("Email verification isn't available yet — Nook has no email service connected, so no code was sent. Your email is checked for format only.");
+    return true;
+  }
+  if (action === "seller-coupon-copy-link") {
+    if (navigator.clipboard) navigator.clipboard.writeText(value);
+    notify("Coupon link copied: " + value);
+    return true;
+  }
+  if (action === "seller-bulk-price") {
+    modal("Bulk price change", `<p class="muted">Prepare a price-change file (product ID + new price). Applying bulk price changes needs a seller API endpoint that does not exist yet — this only prepares the file (Phase 3). Prices are changed one listing at a time from the Products list today.</p><form class="suite-form" data-form="seller-bulk-price"><label>Product ID, new price (BDT) — one per line<textarea name="rows" rows="6" maxlength="10000" placeholder="f9204, 1299"></textarea></label><button class="solid">Download price-change CSV</button></form><p><button class="quiet" type="button" data-do="seller-price-template" data-value="">Download Price Inventory template</button></p>`);
+    return true;
+  }
+  if (action === "seller-price-template") {
+    download("nook-price-inventory-template.csv", "product_id,price,stock\nExample: f9204,1299,25\n");
+    notify("Price Inventory template downloaded.");
+    return true;
+  }
+  if (action === "seller-material-centre") {
+    /* No shared asset library exists in the seller API — honest shell
+       (SE-19). Images are attached one by one in the listing form. */
+    modal("Material Center", `<p class="muted">No shared asset library exists yet. Prepare images in the listing form instead: image URL or upload, JPG/PNG/WebP, max 5 MB per image, 1:1 or 3:4, minimum 800×800 recommended. A shared library needs a server endpoint (Phase 3).</p><p class="muted">${sellerListings().length} listing(s) on this store. Open a listing to add or replace its images.</p><p><button class="solid" type="button" data-do="seller-product-edit" data-value="">Add product</button></p>`);
     return true;
   }
   if (action === "seller-switch-store") {
@@ -1397,7 +1663,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   } else if (action === "seller-delete") {
     modal("Delete this listing?", `<p>“${esc(sellerListings().find((x) => x.id === value)?.name ?? value)}” will be removed. This cannot be undone. (Deleting fails if a non-cancelled order references it.)</p><form class="suite-form" data-form="seller-delete"><input type="hidden" name="id" value="${esc(value)}"><button class="solid">Delete listing</button></form>`);
   } else if (action === "seller-bulk-upload") {
-    modal("Bulk upload (CSV)", `<p class="muted">Columns: name, department, price, original, stock, description. Valid rows become Draft listings; rows with errors are skipped and counted in the confirmation.</p><p><button class="quiet" type="button" data-do="seller-bulk-template" data-value="">Download template</button></p><form class="suite-form" data-form="seller-bulk-import"><label>Paste CSV<textarea name="csv" rows="8" required maxlength="20000" placeholder="name,department,price,original,stock,description"></textarea></label><button class="solid">Validate & import</button></form>`);
+    modal("Bulk upload (CSV)", `<p class="muted">Columns: name, department, price, original, stock, description. Valid rows become Draft listings; rows with errors are skipped and counted in the confirmation.</p><p><button class="quiet" type="button" data-do="seller-bulk-template" data-value="">Download template</button> <button class="quiet" type="button" data-do="seller-price-template" data-value="">Download Price Inventory template</button></p><form class="suite-form" data-form="seller-bulk-import"><label>Paste CSV<textarea name="csv" rows="8" required maxlength="20000" placeholder="name,department,price,original,stock,description"></textarea></label><button class="solid">Validate & import</button></form>`);
   } else if (action === "seller-bulk-template") {
     download("nook-products-template.csv", "name,department,price,original,stock,description\nExample Kurta,women,1299,1999,25,Cotton kurta with embroidery\n");
     notify("Template downloaded.");
@@ -1506,8 +1772,10 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     <button class="solid">Save coupon</button></form>`);
   } else if (action === "seller-coupon-share") {
     const c = cachedCoupons().find((x) => x.id === value);
-    if (navigator.clipboard && c) navigator.clipboard.writeText(c.f0);
-    notify(c ? "Coupon code copied: " + c.f0 : "Coupon code copied.");
+    if (!c) return false;
+    const storeId = activeStoreId() ?? "";
+    const link = `${location.origin}/commerce.html?view=store&id=${encodeURIComponent(storeId)}&coupon=${encodeURIComponent(c.f0)}`;
+    modal("Share coupon — " + c.f0, `<p>Share this link anywhere — it opens your store with the code attached. Buyers still enter the code at checkout; the link does not auto-apply it yet (Phase 3: collect-to-wallet).</p><p><code>${esc(link)}</code></p><p class="muted">Code: ${esc(c.f0)} · ${c.kind === "percent" ? esc(c.percent) + "% off" : cash(c.off) + " off"} · Min subtotal ${cash(Number(c.minSpend || 0))}${c.expiresAt ? " · Expires " + fmtDate(c.expiresAt) : " · No expiry"}</p><p><button class="solid" type="button" data-do="seller-coupon-copy-link" data-value="${esc(link)}">Copy link</button> <button class="quiet" type="button" data-do="seller-coupon-copy-link" data-value="${esc(c.f0)}">Copy code only</button></p>`);
   } else if (action === "seller-coupon-toggle") {
     const c = cachedCoupons().find((x) => x.id === value);
     if (!c) return false;
@@ -1542,7 +1810,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   } else if (action === "seller-campaign-join" || action === "seller-campaign-manage") {
     const p = read("seller-promotions", { sales: [], bundles: [], campaigns: [] });
     const c = p.campaigns.find((x) => x.event === value);
-    modal("Nominate products — " + value, `<p class="muted">Nominate up to 5 products with a campaign price. Nominated products get a SuperDeals badge while the event runs.</p><form class="suite-form" data-form="seller-campaign-nominate"><input type="hidden" name="event" value="${esc(value)}">
+    modal("Nominate products — " + value, `<p class="muted">Nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3).</p><form class="suite-form" data-form="seller-campaign-nominate"><input type="hidden" name="event" value="${esc(value)}">
     ${sellerListings().slice(0, 10).map((x) => { const nom = (c?.products ?? []).find((n) => n.id === x.id); return `<label class="facet-check"><input type="checkbox" name="pick_${esc(x.id)}" ${nom ? "checked" : ""}> ${esc(x.name)} — ${cash(x.price)}</label><label>Campaign price (BDT)<input name="price_${esc(x.id)}" type="number" min="1" max="1000000" value="${esc(nom?.price ?? "")}"></label>`; }).join("")}
     <button class="solid">Save nominations</button></form>`);
   } else if (action === "seller-storecat-new" || action === "seller-storecat-edit") {
@@ -1657,6 +1925,18 @@ export function sellerSubmit(type, data, { paint, notify }) {
     if (step === 1) {
       if (!draft.name?.trim() || !/^\S+@\S+\.\S+$/.test(draft.email || "") || !BD_PHONE.test(draft.phone || "") || (draft.password || "").length < 8) {
         notify("Check the account details: valid email, BD phone 01XXXXXXXXX, password of 8+ characters.");
+        return false;
+      }
+      if (draft.password !== draft.passwordConfirm) {
+        notify("The two passwords do not match — type the same password twice.");
+        return false;
+      }
+      if (!draft.country) {
+        notify("Choose your country — it cannot be changed after registration.");
+        return false;
+      }
+      if (draft.sellerType === "Business" && (!(draft.companyName || "").trim() || !(draft.taxNumber || "").trim())) {
+        notify("Business sellers: add your company name and tax number.");
         return false;
       }
     } else if (step === 2) {
@@ -1871,8 +2151,21 @@ export function sellerSubmit(type, data, { paint, notify }) {
     const variantInputs = variants.flatMap((v) => v.options.map((o) => {
       const raw = data[`vs_${v.name}:${o}`];
       const stock = raw === "" || raw == null ? undefined : Number(raw);
-      return { name: `${v.name}: ${o}`, price_delta: 0, ...(stock !== undefined && Number.isInteger(stock) && stock >= 0 ? { stock } : {}) };
+      const deltaRaw = data[`vp_${v.name}:${o}`];
+      const delta = deltaRaw === "" || deltaRaw == null ? 0 : Number(deltaRaw);
+      return { name: `${v.name}: ${o}`, price_delta: Number.isInteger(delta) ? delta : 0, ...(stock !== undefined && Number.isInteger(stock) && stock >= 0 ? { stock } : {}) };
     }));
+    /* Fields the seller API has no column for yet (SE-18): kept in this
+       browser only under seller-product-extras, never sent as product
+       fields. Saved after the product itself saves, once its id is known. */
+    const localExtras = {
+      skus: Object.fromEntries(Object.keys(data).filter((k) => k.startsWith("vsku_")).map((k) => [k.slice(5), data[k]])),
+      variantDims: Object.fromEntries(Object.keys(data).filter((k) => k.startsWith("vw_")).map((k) => [k.slice(3), { weightKg: data[k] || "", dimensions: data["vd_" + k.slice(3)] || "" }]).filter(([, v]) => v.weightKg || v.dimensions)),
+      tiers: [Number(data.tier0) || "", Number(data.tier1) || ""],
+      moq: data.moq || "", weightKg: data.weightKg || "", dimensions: data.dimensions || "",
+      processingDays: data.processingDays || "1",
+    };
+    const hasLocalExtras = Object.values(localExtras.skus).some(Boolean) || Object.keys(localExtras.variantDims).length > 0 || localExtras.tiers.some(Boolean) || localExtras.moq || localExtras.weightKg || localExtras.dimensions || (localExtras.processingDays && localExtras.processingDays !== "1");
     /* Existing images survive an edit — list rows carry none, so they come
        from the detail opened for editing (lastProductDetail). */
     const images = [...(lastProductDetail?.id === data.id ? (lastProductDetail.images ?? []) : [])];
@@ -1880,8 +2173,10 @@ export function sellerSubmit(type, data, { paint, notify }) {
     const freeShipping = data.freeShipping === "on";
     const payload = {
       category: data.category, ...(sub ? { sub } : {}), name,
+      ...(typeof data.brand === "string" && data.brand.trim() ? { brand: data.brand.trim().slice(0, 50) } : {}),
       description: (data.description || "").trim() || undefined,
       price, ...(original > price ? { original } : {}),
+      ...(data.maxPerShopper !== undefined && data.maxPerShopper !== "" && Number.isInteger(Number(data.maxPerShopper)) && Number(data.maxPerShopper) >= 1 && Number(data.maxPerShopper) <= 99 ? { max_per_shopper: Number(data.maxPerShopper) } : {}),
       ...(units !== undefined ? { stock: units } : {}),
       choice: data.choice === "on" ? freeShipping : false, free_shipping: freeShipping,
       ...(attributes ? { attributes } : {}),
@@ -1902,6 +2197,11 @@ export function sellerSubmit(type, data, { paint, notify }) {
       if (file) {
         try { await uploadProductImage(productId, file); uploadNote = " Image uploaded."; }
         catch (err) { uploadNote = " " + apiErrMessage(err); }
+      }
+      if (hasLocalExtras) {
+        const extras = productExtras();
+        extras[productId] = localExtras;
+        write("seller-product-extras", extras);
       }
       lastProductDetail = null;
       lastFetch["tab:products"] = 0;
@@ -1941,6 +2241,20 @@ export function sellerSubmit(type, data, { paint, notify }) {
       return (res.created?.length ?? valid.length) + " row(s) imported as drafts" + (failed ? "; " + failed + " row(s) had errors and were skipped." : ".");
     })();
     return runSellerMutation(save, { notify, paint });
+  } else if (type === "seller-bulk-price") {
+    /* Prepare-only (SE-20): no bulk price-change endpoint exists, so this
+       downloads the file instead of pretending prices were changed. */
+    const rows = [["product_id", "price"].join(",")];
+    let bad = 0;
+    for (const line of String(data.rows || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+      const [id, price] = line.split(",").map((x) => x.trim());
+      const p = Number(price);
+      if (!id || !Number.isInteger(p) || p < 1 || p > 1000000) { bad++; continue; }
+      rows.push([id, p].join(","));
+    }
+    if (rows.length < 2) { notify(bad ? "No valid rows — use “product ID, new price”, one per line." : "Add at least one product ID and new price."); return false; }
+    download("nook-price-changes.csv", rows.join("\n"));
+    notify("Price-change file downloaded (" + (rows.length - 1) + " row(s)" + (bad ? ", " + bad + " skipped" : "") + "). Prices were NOT changed — applying bulk price changes needs a seller API endpoint (Phase 3).");
   } else if (type === "seller-products-bulk") {
     const ids = String(data.ids || "").split(",").filter(Boolean);
     if (!ids.length) return false;
@@ -2106,7 +2420,7 @@ export function sellerSubmit(type, data, { paint, notify }) {
     if (data.end < data.start) { notify("Sale end date must be on or after the start date."); return false; }
     p.sales.push({ id: recordId("SALE"), name: data.name.trim(), off, scope: data.scope, start: data.start, end: data.end, active: true });
     write("seller-promotions", p);
-    notify("Store sale is live on your storefront.");
+    notify("Store sale saved in this browser only — it does not appear on the live storefront (Phase 3: server-side store sales).");
   } else if (type === "seller-bundle") {
     const p = read("seller-promotions", { sales: [], bundles: [], campaigns: [] });
     const qty = Number(data.qty), off = Number(data.off);
@@ -2132,6 +2446,14 @@ export function sellerSubmit(type, data, { paint, notify }) {
     const c = { event: data.event, products, status: "Joined" };
     write("seller-promotions", { ...p, campaigns: [c, ...p.campaigns.filter((x) => x.event !== data.event)] });
     notify(products.length + " product" + (products.length === 1 ? "" : "s") + " nominated for " + data.event + ".");
+  } else if (type === "seller-follow-reward") {
+    const start = data.start, end = data.end;
+    if (!data.name?.trim() || !start || !end || end < start) {
+      notify("Add an activity name and a start date on or before the end date.");
+      return false;
+    }
+    write("seller-follow-rewards", [{ id: recordId("FLW"), name: data.name.trim().slice(0, 32), coupon: data.coupon || "", start, end, at: new Date().toISOString() }, ...read("seller-follow-rewards", [])]);
+    notify("Follow-reward activity saved in this browser only — rewards are not auto-issued yet (Phase 3).");
   } else if (type === "seller-coins") {
     const rate = Number(data.rate);
     if (!Number.isInteger(rate) || rate < 10 || rate > 500) return false;

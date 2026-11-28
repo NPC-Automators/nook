@@ -192,7 +192,7 @@ export function promoTags(entry) {
    between files. maxDiscount() is computed from the live catalogue (40% at
    the last count) — never hardcode a bigger number in a banner. */
 export const NOOK10_CAP = 500;
-export const SALE_END = { label: "Dec 4, 2026, 10:59 (GMT+6)", end: Date.parse("2026-12-04T10:59:00+06:00") };
+export const SALE_END = { label: "Dec 4, 2026, 13:59 (GMT+6)", end: Date.parse("2026-12-04T13:59:00+06:00") };
 export const isSaleLive = () => Date.now() < SALE_END.end;
 export const maxDiscount = () => Math.max(0, ...products.map((x) => x.discount || 0));
 /* The price a shopper actually pays per unit: a bundle price only applies

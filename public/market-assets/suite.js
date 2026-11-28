@@ -1,8 +1,8 @@
-import { available, ratingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, searchState, subResultCounts } from "./discovery.js";
+import { available, ratingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, searchState, stateParams, searchFilters, applyFilters, filterChips, subResultCounts } from "./discovery.js";
 import { icons } from "./icons.js";
 import { label as local, t } from "./store-language.js";
-import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities, storefrontPageHTML, bindStorefrontPage, fetchStorePageData } from "./storefront.js";
-import { departments, departmentMap } from "./taxonomy.js";
+import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities, storefrontPageHTML, bindStorefrontPage, fetchStorePageData, aeMenuRows, wholesaleUrl } from "./storefront.js";
+import { departments, departmentMap, aeBrands } from "./taxonomy.js";
 import {
   stores,
   storeFor,
@@ -34,7 +34,6 @@ import {
   normalizePromoCode,
   promoFor,
   sellerDiscountValid,
-  qtyCap,
   cartProductTotal,
   activeBundle,
   bundleUnlockLine,
@@ -117,6 +116,8 @@ let serverAddresses = [], serverPayments = [], serverCoins = null, serverCoupons
 let serverWishlist = null, serverNotifications = null, serverUnread = 0, serverDisputes = null;
 let serverPreviews = null, serverPreviewError = "";
 let serverProductDetail = null, serverReviews = null, serverRelated = null;
+let serverOrderDetail = null, serverOrderProtection = null, serverPlacedOrders = [];
+let serverOrdersTotalPages = 1;
 let paintSeq = 0;
 function syncLocalCart(cartResp) {
   const next = {};
@@ -129,7 +130,125 @@ function cartLineFor(productId) {
   return null;
 }
 function checkoutItemsPayload() {
-  return Object.entries(cart).map(([key, qty]) => ({ product_id: key.split(":")[0], qty }));
+  return Object.entries(cart).map(([key, qty]) => ({ product_id: key.split(":")[0], qty })).filter((it) => {
+    /* Safety net: with held lines the server cart already holds only
+       the selection; this keeps the local map (product-id keyed) in
+       step when a product has an unselected variant line. */
+    syncCartSelection();
+    return [...cartSelection].some((k) => k.split("|")[0] === it.product_id);
+  });
+}
+
+/* ---- PK-E (Phase 2, Wave 2 slot 3): cart selection + held lines ----
+   The backend checkout/preview take the WHOLE server cart — there is
+   no items/selection field on POST /checkout or /checkout/preview
+   (CheckoutBody is address_id/phone/city/shipping_method/coupon_codes/
+   use_coins/payment_method only). Selection is therefore enforced by
+   HOLDING unselected lines: they are removed from the server cart and
+   stashed (localStorage "held-cart-lines": {product_id, variant_id,
+   qty}) before entering checkout, so the preview, totals and checkout
+   see only the selected items. Held lines are restored after a
+   successful checkout and whenever the buyer leaves checkout without
+   placing the order (next paint of any other view, and on the next
+   cart visit after a closed tab — the stash survives reloads). If a
+   restore fails (e.g. the item sold out meanwhile) the line stays
+   stashed and the cart page says so honestly instead of silently
+   dropping it. Buy Now uses the same mechanism: it selects only the
+   Buy-Now line, so checkout contains just that item and the cart is
+   otherwise untouched. */
+const cartLineKey = (line) => `${line.product_id}|${line.variant_id ?? ""}`;
+function allCartLines() {
+  const lines = [];
+  for (const g of serverCart?.stores ?? []) for (const l of g.lines ?? []) lines.push(l);
+  return lines;
+}
+let cartSelection = new Set(read("cart-selection", []));
+function syncCartSelection() {
+  const keys = allCartLines().map(cartLineKey);
+  let changed = false;
+  for (const k of keys) if (!cartSelection.has(k)) { cartSelection.add(k); changed = true; }
+  for (const k of [...cartSelection]) if (!keys.includes(k)) { cartSelection.delete(k); changed = true; }
+  if (changed) write("cart-selection", [...cartSelection]);
+}
+function selectedCartLines() {
+  syncCartSelection();
+  return allCartLines().filter((l) => cartSelection.has(cartLineKey(l)));
+}
+function selectedCartSubtotal() {
+  return selectedCartLines().reduce((sum, l) => sum + (l.line_total ?? 0), 0);
+}
+const heldCartLines = () => read("held-cart-lines", []);
+let heldRestoreFailed = 0;
+async function holdUnselectedLines(onlyKeys = null) {
+  const keep = onlyKeys ?? new Set(selectedCartLines().map(cartLineKey));
+  if (!keep.size) { notify("Select at least one item to check out."); return false; }
+  const c = await loadCommerce();
+  const held = heldCartLines();
+  for (const line of allCartLines()) {
+    if (keep.has(cartLineKey(line))) continue;
+    try {
+      await c.store.removeFromCart(line.product_id, line.variant_id ?? undefined);
+      if (!held.some((h) => h.product_id === line.product_id && (h.variant_id ?? "") === (line.variant_id ?? "")))
+        held.push({ product_id: line.product_id, variant_id: line.variant_id ?? null, qty: line.qty });
+    } catch (e) { notify("Couldn't set aside " + (line.product_name || "an item") + ": " + apiErrorMessage(e)); return false; }
+  }
+  write("held-cart-lines", held);
+  try { const fresh = await c.store.getCart(); syncLocalCart(fresh); serverCart = fresh; } catch { /* cart refreshes on next paint */ }
+  return true;
+}
+async function restoreHeldLines() {
+  const held = heldCartLines();
+  if (!held.length) { heldRestoreFailed = 0; return; }
+  const c = await loadCommerce();
+  const remaining = [];
+  heldRestoreFailed = 0;
+  for (const h of held) {
+    try { await c.store.addToCart(h.product_id, h.qty, h.variant_id ?? undefined); }
+    catch { remaining.push(h); heldRestoreFailed++; }
+  }
+  write("held-cart-lines", remaining);
+  try { const fresh = await c.store.getCart(); syncLocalCart(fresh); serverCart = fresh; } catch { /* next paint refreshes */ }
+}
+
+/* ---- PK-E: checkout address extras (C-09) ----
+   AliExpress asks for Country/region, State/Province, ZIP code and an
+   optional second address line. Nook's AddressBody has none of those
+   fields (label/recipient/phone/address_line/city/is_default only), so
+   they cannot be saved to the server yet (Phase 3: add the fields to
+   AddressBody + CheckoutBody). Until then the buyer-typed values are
+   kept on this device, keyed by address id, and shown back on the
+   checkout form — real input, honestly local, never sent as if stored. */
+const BD_DIVISIONS = ["Dhaka", "Chattogram", "Khulna", "Rajshahi", "Barishal", "Sylhet", "Rangpur", "Mymensingh"];
+function checkoutAddressExtras(addressId) {
+  const all = read("checkout-address-extras", {});
+  return (addressId && all[addressId]) || {};
+}
+function saveCheckoutAddressExtras(addressId, extras) {
+  if (!addressId) return;
+  const all = read("checkout-address-extras", {});
+  all[addressId] = { ...extras };
+  write("checkout-address-extras", all);
+}
+
+/* "Get it by" range from the placed date + the method's transit days.
+   A computed estimate, not a carrier promise — the backend stores no
+   delivery date. */
+function orderEta(order) {
+  const placed = order?.placed_at ? new Date(order.placed_at) : null;
+  if (!placed || Number.isNaN(placed.getTime())) return "";
+  const days = order.shipping_method === "express" ? [1, 2] : order.shipping_method === "economy" ? [6, 9] : order.city === "Dhaka" ? [3, 5] : [5, 7];
+  const fmt = (d) => new Date(placed.getTime() + d * 864e5).toLocaleDateString("en-US", { month: "short", day: "2-digit", timeZone: "Asia/Dhaka" });
+  return fmt(days[0]) + " - " + fmt(days[1]);
+}
+/* The seller records courier + tracking as free text in a history note
+   ("tracking: {courier} {tracking}"). Parse it out when present; the
+   backend has no tracking-number/carrier column yet (Phase 3). */
+function trackingFromHistory(detail) {
+  for (const h of detail?.history ?? []) {
+    const m = String(h.note ?? "").match(/tracking:\s*(\S+)(?:\s+(.+))?/i);
+    if (m) return { courier: (m[2] || "").trim() ? m[1] : null, number: (m[2] || "").trim() || m[1] };
+  }
+  return null;
 }
 function selectedCheckoutAddressId() {
   const sel = $("checkout-address");
@@ -172,7 +291,7 @@ async function loadProductServerData(id) {
   if (!serverProductDetail) {
     try { const d = await cat.fetchProductDetail(id); if (d?.ok && d.item) serverProductDetail = d.item; } catch { /* keep null */ }
   }
-  try { const r = await cat.fetchProductReviews(id); serverReviews = r?.items ?? []; } catch { serverReviews = []; }
+  try { const r = await cat.fetchProductReviews(id); serverReviews = r?.items ?? []; reviewTotal = r?.total ?? serverReviews.length; reviewTotalPages = Math.max(1, r?.total_pages ?? 1); } catch { serverReviews = []; reviewTotal = 0; reviewTotalPages = 1; }
   try { const rel = await cat.fetchRelatedProducts(id); serverRelated = rel?.items ?? []; } catch { serverRelated = []; }
 }
 function orderStatusLabel(status) {
@@ -186,12 +305,6 @@ function storeRatingText(store) {
   const followers = typeof store.followers === "number" ? store.followers : 0;
   return rating === null ? `Not rated yet · ${followers} followers` : `${rating.toFixed(1)} / 5 · ${followers} followers`;
 }
-function pdpReviewLinkText() {
-  const total = item.reviews_count ?? item.reviews;
-  const sample = serverProductDetail?.sample_review_summary?.total;
-  if (sample !== undefined && sample !== null) return `${sample} sample review${sample === 1 ? "" : "s"}${typeof total === "number" ? ` · ${total} total` : ""}`;
-  return `${reviewsFor(item).length} sample review${reviewsFor(item).length === 1 ? "" : "s"}${typeof total === "number" && total > reviewsFor(item).length ? ` · ${total} total` : ""}`;
-}
 async function prefetchCommerce() {
   const c = await loadCommerce();
   authedNow = await isAuthed();
@@ -203,25 +316,107 @@ async function prefetchCommerce() {
     serverCoins = null; serverCoupons = null; serverWishlist = null;
     serverNotifications = null; serverUnread = 0; serverDisputes = null;
     serverPreviews = null; serverProductDetail = null; serverReviews = null; serverRelated = null;
+    serverOrderDetail = null; serverOrderProtection = null; serverPlacedOrders = []; serverOrdersTotalPages = 1;
     return;
   }
   const s = c.store;
+  /* PK-E: leaving checkout without placing the order puts the held
+     (unselected) lines back in the cart. */
+  if (view !== "checkout" && heldCartLines().length) await restoreHeldLines();
   try {
     if (view === "cart") {
       if (typeof s.getCart === "function") { serverCart = await s.getCart(); syncLocalCart(serverCart); }
+      /* PK-E (C-08): store coupons shown under each store subtotal. */
+      if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); } catch { serverCoupons = []; } }
     } else if (view === "checkout") {
       if (typeof s.getCart === "function") { serverCart = await s.getCart(); syncLocalCart(serverCart); }
       if (typeof s.getAddresses === "function") { try { serverAddresses = await s.getAddresses(); } catch { serverAddresses = []; } }
       if (typeof s.getCoins === "function") { try { serverCoins = await s.getCoins(); } catch { serverCoins = null; } }
+      /* PK-E (C-16 §2 #16): checkout reads the saved payment methods. */
+      if (typeof s.getPaymentMethods === "function") { try { serverPayments = await s.getPaymentMethods(); } catch { serverPayments = []; } }
+      if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); } catch { serverCoupons = []; } }
       await fetchCheckoutPreviews();
+      /* PK-E (C-16): auto-apply the best wallet coupon when the buyer
+         hasn't applied one — the server preview is the authority on
+         what each code pays, so this only ever applies a code the
+         server validates. */
+      if (!appliedCoupons.length && (serverCoupons ?? []).length && typeof s.validateCoupon === "function") {
+        const codes = serverCoupons.filter((w) => !w.already_redeemed).map((w) => w.code).slice(0, 6);
+        let best = null;
+        for (const code of codes) {
+          try {
+            const res = await s.validateCoupon(code, checkoutItemsPayload());
+            if (res?.valid && (!best || res.discount > best.discount)) best = { code, discount: res.discount };
+          } catch { /* a code that doesn't validate is simply skipped */ }
+        }
+        if (best) { appliedCoupons = [best.code]; autoAppliedCoupon = best.code; await fetchCheckoutPreviews(); }
+      }
     } else if (view === "orders") {
-      if (typeof s.getOrders === "function") {
-        const page = await s.getOrders();
-        serverOrders = page?.items ?? page ?? [];
-        serverOrderDetails = {};
+      const tab = p.get("tab") || "all";
+      const pageNum = Math.max(1, Number(p.get("page") || 1) || 1);
+      serverOrders = [];
+      serverOrderDetails = {};
+      serverOrdersTotalPages = 1;
+      /* PK-E (C-32): status tabs use the server ?status= filter;
+         Completed merges the delivered + completed lists (the backend
+         takes one status per call). Deleted orders have no server
+         support — the tab renders an honest empty state instead. */
+      if (tab !== "deleted" && typeof s.getOrders === "function") {
+        try {
+          const single = { "to-pay": "placed", processing: "confirmed", processed: "shipped" }[tab];
+          if (single) {
+            const pg = await s.getOrders({ status: single, page: pageNum, per_page: 20 });
+            serverOrders = pg?.items ?? pg ?? [];
+            serverOrdersTotalPages = pg?.total_pages ?? 1;
+          } else if (tab === "completed" || tab === "to-review") {
+            const [a, b] = await Promise.all([s.getOrders({ status: "delivered", page: pageNum, per_page: 20 }), s.getOrders({ status: "completed", page: pageNum, per_page: 20 })]);
+            serverOrders = [...(a?.items ?? []), ...(b?.items ?? [])].sort((x, y) => String(y.placed_at ?? "").localeCompare(String(x.placed_at ?? "")));
+            serverOrdersTotalPages = Math.max(a?.total_pages ?? 1, b?.total_pages ?? 1);
+          } else {
+            const pg = await s.getOrders({ page: pageNum, per_page: 20 });
+            serverOrders = pg?.items ?? pg ?? [];
+            serverOrdersTotalPages = pg?.total_pages ?? 1;
+          }
+        } catch { serverOrders = []; serverOrdersTotalPages = 1; }
         await Promise.all((serverOrders || []).map(async (o) => { try { serverOrderDetails[o.id] = await s.getOrder(o.id); } catch { /* items stay hidden; track modal reports it */ } }));
       }
       if (typeof s.getDisputes === "function") { try { const dp = await s.getDisputes(); serverDisputes = Array.isArray(dp) ? dp : (dp?.items ?? []); } catch { serverDisputes = []; } }
+    } else if (view === "order") {
+      /* PK-E (§2 #12): order detail reads GET /orders/:id + /protection. */
+      serverOrderDetail = null; serverOrderProtection = null;
+      const id = p.get("id");
+      if (id && typeof s.getOrder === "function") {
+        try { serverOrderDetail = await s.getOrder(id); } catch { serverOrderDetail = null; }
+        if (typeof c.api === "function") {
+          try { const prot = await c.api(`/orders/${encodeURIComponent(id)}/protection`, { auth: true }); serverOrderProtection = prot ?? null; } catch { serverOrderProtection = null; }
+        }
+      }
+      if (typeof s.getDisputes === "function") { try { const dp = await s.getDisputes(); serverDisputes = Array.isArray(dp) ? dp : (dp?.items ?? []); } catch { serverDisputes = []; } }
+    } else if (view === "confirmation") {
+      /* PK-E (§2 #11): the confirmation page re-reads the just-placed
+         orders by number — nothing is trusted from the URL alone. */
+      serverPlacedOrders = [];
+      serverOrderDetails = {};
+      const wanted = (p.get("placed") || "").split(",").map((x) => x.trim()).filter(Boolean);
+      if (wanted.length && typeof s.getOrders === "function") {
+        try {
+          const pg = await s.getOrders({ page: 1, per_page: 50 });
+          const all = pg?.items ?? pg ?? [];
+          serverPlacedOrders = all.filter((o) => wanted.includes(o.order_number) || wanted.includes(o.id));
+          await Promise.all(serverPlacedOrders.map(async (o) => { try { serverOrderDetails[o.id] = await s.getOrder(o.id); } catch { /* items stay hidden */ } }));
+        } catch { serverPlacedOrders = []; }
+      }
+    } else if (view === "wholesale") {
+      /* PK-E (X-04 "Order it again"): the Business page reads the
+         buyer's own orders to offer them again. */
+      if (typeof s.getOrders === "function") {
+        try {
+          const pg = await s.getOrders({ page: 1, per_page: 20 });
+          serverOrders = pg?.items ?? pg ?? [];
+          serverOrderDetails = {};
+          await Promise.all((serverOrders || []).map(async (o) => { try { serverOrderDetails[o.id] = await s.getOrder(o.id); } catch { /* items stay hidden */ } }));
+        } catch { serverOrders = []; }
+      }
     } else if (view === "account") {
       const tab = p.get("tab") || "overview";
       if (typeof s.getProfile === "function") { try { serverProfile = await s.getProfile(); } catch { serverProfile = null; } }
@@ -275,6 +470,9 @@ let useCoins = read("use-coins", false);
 /* Drop codes that no longer exist (e.g. a seller discount switched off) so a
    stale code can't occupy one of the 3 stack slots while discounting ৳0. */
 let appliedCoupons = [];
+/* PK-E (C-16): the code auto-applied from the wallet on this checkout,
+   so the page can say so honestly. Cleared when the buyer removes it. */
+let autoAppliedCoupon = null;
 const knownStoreIds = () => new Set([
   ...stores.map((s) => s.id),
   ...read("seller-registered-stores", []).map((s) => s.id ?? s.slug),
@@ -306,19 +504,24 @@ function shipOptionsFor(city, entry) {
   const fastEnd = new Date(Date.now() + 2 * 864e5);
   const slow = new Date(Date.now() + 6 * 864e5);
   const slowEnd = new Date(Date.now() + 9 * 864e5);
-  /* A free-shipping item ships free on Standard; Express is a paid upgrade
-     (the ৳90 uplift only) and Economy is cheaper than Standard, so free. */
+  /* PK-E DECISION (C-13, flagged for the parent to overrule): Economy
+     costs the STANDARD fee (৳60 Dhaka / ৳120 elsewhere). The backend
+     charges Standard for Economy "per spec" (pricing.rs), so the old
+     frontend ৳40/৳80 showed one price on the PDP and charged another
+     at checkout. The checkout total itself always came from the server
+     preview, so only the PDP estimate changes here. */
   const freeItem = Boolean(entry?.freeShipping);
   return [
     { id: "standard", name: "Standard delivery", fee: freeItem ? 0 : std, eta: city === "Dhaka" ? "3–5 days" : "5–7 days", range: range.label },
     { id: "express", name: "Express delivery", fee: freeItem ? 90 : std + 90, eta: "1–2 days", range: fmtDay(fast) + " - " + fmtDay(fastEnd) },
-    { id: "economy", name: "Economy delivery", fee: freeItem ? 0 : city === "Dhaka" ? 40 : 80, eta: "6–9 days", range: fmtDay(slow) + " - " + fmtDay(slowEnd) },
+    { id: "economy", name: "Economy delivery", fee: freeItem ? 0 : std, eta: "6–9 days", range: fmtDay(slow) + " - " + fmtDay(slowEnd) },
   ];
 }
 /* Fee for one shipping option on a whole cart. Standard is free when every
    item ships free OR the subtotal reaches the free-shipping threshold
    (the cart bar promises this — the old code never applied it). Express is
-   a ৳90 upgrade over free Standard; Economy is free when Standard is. */
+   a ৳90 upgrade over free Standard; Economy costs the Standard fee
+   (PK-E C-13 decision — the backend charges Standard for Economy). */
 function todayStr() {
   return new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10);
 }
@@ -386,10 +589,26 @@ function saveLine(entry) {
 function deliveryLine() {
   return `Delivery: ${deliveryRange(deliveryCity()).label}`;
 }
+/* PK-C (Phase 2, Wave 2 slot 1): AliExpress search-card anatomy
+   (reports 05/29) — square image, Ad top-right on sponsored, red
+   Black Friday tag while the sale is live, WELCOME DEAL strip only
+   when the product carries a welcomeDeal flag (none do today — the
+   strip never renders invented deals), white circular cart button
+   bottom-right on the image, 2-line title, grey tagline, sold + stars,
+   large red bold sale price, struck old price + "saved", "Extra 5% off
+   with coins" on Choice items (AE copy — no Nook coins rule backs the
+   5%, see report), green "Free shipping" when freeShipping, hover
+   lifts the card and reveals "See preview" + "Similar items" BUTTONS
+   ONLY (PK-D wires the quick-view modal and similar-items panel), and
+   a "Report fraud item" call site (PK-D owns the shared control).
+   NO store name, NO Choice badge on search cards. The same card also
+   renders the cart page's "More to love" rail (PK-E's surface) — one
+   shared card, not two. */
 function richCard(entry) {
   const save = (entry.original || entry.price) - entry.price;
   const sold = salesFor(entry);
-  return `<article class="rich-card"><a href="${url("product", { id: entry.id })}"><div class="rich-image">${productImage(entry, entry.name, 'loading="lazy"')}${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${entry.choice ? `<span class="choice-label">Choice</span>` : ""}</div><div class="rich-copy"><h3>${esc(entry.name)}</h3><div class="rich-badges">${superDealBadge(entry)}${isTopSelling(entry) ? `<span class="mini-label">Top selling</span>` : ""}${isBestPrice(entry) ? `<span class="mini-label">Best price</span>` : ""}</div><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p><p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${ratingFor(entry).toFixed(1)} · ${sold ? sold.toLocaleString() + " sold" : "New listing"}</p>${save > 0 ? `<p class="save-line">Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}</p>` : ""}${entry.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}<p class="muted">${deliveryLine()}${entry.freeShipping ? " · Free shipping" : ""}</p></div></a><button type="button" class="quiet rich-add" data-do="add-quick" data-value="${esc(entry.id)}">Add to cart</button></article>`;
+  const tagline = (entry.description ?? "").split(". ")[0];
+  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">Black Friday</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">WELCOME DEAL · Free shipping</span>` : ""}<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="Add ${esc(entry.name)} to cart">${ico("shopping-cart-simple")}</button><span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">See preview</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">Similar items</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a>${tagline ? `<p class="rich-tagline">${esc(tagline)}</p>` : ""}<p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${ratingFor(entry).toFixed(1)} · ${sold ? sold.toLocaleString() + " sold" : "New listing"}</p><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p>${save > 0 ? `<p class="save-line">Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}</p>` : ""}${entry.choice ? `<p class="coins-note">Extra 5% off with coins</p>` : ""}${entry.freeShipping ? `<p class="ship-note">Free shipping</p>` : `<p class="muted">${deliveryLine()}</p>`}<button type="button" class="quiet rich-fraud" data-do="report-fraud" data-value="${esc(entry.id)}">Report fraud item</button></div></article>`;
 }
 function protectionBox() {
   return `<aside class="surface pad protection-box"><h2>Buyer Protection</h2><p class="muted">Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 7 days after delivery. No real payment is taken on Nook — payment methods are demo only.</p>${link("Read buyer protection", url("protection"), "quiet")}</aside>`;
@@ -399,6 +618,106 @@ let chosen = "",
   amount = 1,
   buyMode = "retail",
   reviewFilter = "all";
+/* ---- PK-D (Phase 2, Wave 2 slot 2): PDP state ----
+   chosenVariant is the selected REAL variant object
+   {id, name, priceDelta, stock} from the detail endpoint (catalog.js),
+   or a generated fallback {id: null, name, priceDelta: 0, stock: null}
+   when the product has no real variants. The backend cart applies
+   price_delta server-side, so the PDP only displays the variant price;
+   the charged total always comes from the server. */
+let chosenVariant = null,
+  galleryIndex = 0,
+  reviewSort = "default",
+  reviewPage = 1,
+  reviewTotalPages = 1,
+  reviewTotal = 0,
+  reviewKind = "all",
+  reviewKeyword = "";
+const expandedReviews = new Set();
+/* The detail row (real variants/images/store/coupons) when loaded,
+   else the catalogue row. */
+function pdpDetail() {
+  return serverProductDetail && serverProductDetail.id === item?.id
+    ? serverProductDetail
+    : item;
+}
+/* Real variants when the seller defined them, else the generated names
+   (suite-data.js variantsFor) as price-neutral fallbacks. */
+function pdpVariantOptions(entry) {
+  const real = (entry?.variants ?? []).filter((v) => v && v.name);
+  if (real.length)
+    return real.map((v) => ({
+      id: v.id ?? null,
+      name: v.name,
+      priceDelta: v.priceDelta ?? 0,
+      stock: typeof v.stock === "number" ? v.stock : null,
+    }));
+  return variantsFor(entry).map((name) => ({
+    id: null,
+    name,
+    priceDelta: 0,
+    stock: null,
+  }));
+}
+/* AE labels the dimension "Color: <name>" (LP5 PRO). Nook's variant
+   rows carry no dimension, so infer it from the names: size-like names
+   (EU 42, S/M/L/XL) are "Size", everything else is "Color". */
+function pdpVariantDimension(options) {
+  if (!options.length) return "Variant";
+  const sizeLike = (n) =>
+    /^(EU\s?)?\d{2}(\.\d)?$|^(XXS|XS|S|M|L|XL|XXL|XXXL)$/i.test(
+      String(n).trim(),
+    );
+  return options.every((o) => sizeLike(o.name)) ? "Size" : "Color";
+}
+const pdpPrice = (entry) =>
+  (entry?.price ?? 0) + (chosenVariant?.priceDelta ?? 0);
+const pdpStock = (entry) =>
+  chosenVariant?.stock ?? stockFor(entry);
+function pdpQtyCap(entry) {
+  if (!entry) return 0;
+  return Math.max(
+    0,
+    Math.min(99, entry.maxPerShopper ?? 99, pdpStock(entry)),
+  );
+}
+/* Unit price at the current qty: the variant price, then the bundle
+   rule on top of it (display estimate only — the server is the pricing
+   authority for charged totals). */
+function pdpUnitPrice(entry, qty = 1) {
+  if (!entry) return 0;
+  return effectiveUnitPrice({ ...entry, price: pdpPrice(entry) }, qty);
+}
+const soldText = (n) =>
+  n >= 1000
+    ? Math.floor(n / 1000) * 1000 + "+ sold"
+    : n.toLocaleString() + " sold";
+/* Gallery sources: the detail images in position order, primary image
+   first when it is not among them; the video thumb (first, with a play
+   icon) only when item.video is set — it never is for API products
+   (no video field), so no fake video thumb is rendered. */
+function pdpGalleryImages(entry) {
+  const imgs = (entry?.images ?? [])
+    .map((im) => (typeof im === "string" ? im : im?.url))
+    .filter(Boolean);
+  const primary = image(entry);
+  const list = primary && !imgs.includes(primary) ? [primary, ...imgs] : imgs;
+  return list.length ? list : primary ? [primary] : [];
+}
+const pdpGallerySrc = (entry) =>
+  pdpGalleryImages(entry)[galleryIndex] ?? image(entry);
+function resetPdpState(entry) {
+  const options = pdpVariantOptions(entry);
+  /* Default to the first option that is actually in stock — never a
+     sold-out first option. */
+  chosenVariant = options.find((o) => o.stock !== 0) ?? options[0] ?? null;
+  chosen = chosenVariant?.name ?? "";
+  galleryIndex = 0;
+  reviewPage = 1;
+  reviewSort = "default";
+  reviewKind = "all";
+  reviewKeyword = "";
+}
 let previousFocus, toastTimer;
 /* Stars that match the numeric rating (cards used to show a fixed ★★★★★). */
 const stars = (rating) => {
@@ -461,6 +780,9 @@ function modal(title, content) {
   if (!dialog.open) dialog.showModal();
 }
 dialog.addEventListener("close", () => {
+  /* PK-D: quick-view / similar-items panels widen the shared dialog;
+     drop the wide classes on close so the next modal is normal size. */
+  dialog.classList.remove("qv-wide", "similar-wide");
   if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
 });
 dialog.addEventListener("click", (event) => {
@@ -473,7 +795,7 @@ function categoriesPage() {
   return (
     crumb("All categories") +
     heading("All categories", "Explore departments and their subcategories.") +
-    (isSaleLive() ? `<div class="bf-banner"><strong>Black Friday</strong><span>Up to ${maxDiscount()}% off — deals end ${SALE_END.label}</span>${actionLink("Shop deals", "/?department=deals#catalogue")}</div>` : "") +
+    (isSaleLive() && maxDiscount() > 0 ? `<div class="bf-banner"><strong>Black Friday</strong><span>Up to ${maxDiscount()}% off — deals end ${SALE_END.label}</span>${actionLink("Shop deals", "/?department=deals#catalogue")}</div>` : "") +
     `<label class="directory-search"><span>Find a category</span><input type="search" id="department-search" placeholder="Try electronics, fashion, or home"></label><p id="directory-count" class="muted" role="status"></p><div class="directory-grid" id="departments">${departmentCards("")}</div>`
   );
 }
@@ -521,53 +843,77 @@ function productPage() {
       12,
     ),
   );
-  const variants = variantsFor(item);
-  chosen = variants[0];
+  /* PK-D: reset per-product PDP state (variant/gallery/reviews) and
+     resolve the REAL variants — never the generated names when the
+     seller defined variants. */
+  resetPdpState(item);
+  const variantOptions = pdpVariantOptions(item);
+  const variantDimension = pdpVariantDimension(variantOptions);
+  const galleryImages = pdpGalleryImages(item);
+  const vSave = (item.original || pdpPrice(item)) - pdpPrice(item);
+  const firstCoupon = item.coupon ?? (item.apiCoupons ?? [])[0] ?? null;
+  /* Catalogue `reviews` is the display figure (normalizeApiProduct
+     maps reviews_count -> reviews); the reviews-table total is only a
+     fallback (it holds real user reviews only). */
+  const reviewCount = typeof item.reviews === "number" ? item.reviews : (typeof item.reviews_count === "number" ? item.reviews_count : (reviewTotal || reviewsFor(item).length));
   buyMode = p.get("mode") === "bulk" ? "bulk" : "retail";
   amount = buyMode === "bulk" ? 20 : 1;
   /* The two rails used to draw from the same pool, so "Customers also
      viewed" repeated the first rail's products. */
   const alsoLike = (serverRelated?.length ? serverRelated : products.filter((other) => other.category === item.category && other.id !== item.id)).slice(0, 6);
   const alsoViewed = topSellersIn(item.category).filter((other) => other.id !== item.id && !alsoLike.some((x) => x.id === other.id)).slice(0, 6);
+  const sameStore = products.filter((other) => other.id !== item.id && storeFor(other).id === store.id).slice(0, 6);
+  const moreToLove = [...products].sort((a, b) => salesFor(b) - salesFor(a)).filter((other) => other.id !== item.id).slice(0, 12);
   return (
     crumb([categoryName(item), home(item.category)], item.name) +
     `
   <div class="pdp">
     <div class="pdp-media">
-      ${image(item) ? `<div class="pdp-thumbs" aria-label="Product gallery"><button type="button" class="pdp-thumb" data-do="gallery" data-value="0" aria-label="Product image 1 of 1 — ${esc(item.name)}" aria-pressed="true">${productImage(item, "")}</button>${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="Product video" aria-pressed="false"><span class="video-thumb-label">▶ Video</span></button>` : ""}</div>
+      ${image(item) ? `<div class="pdp-thumbs" aria-label="Product gallery">${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="Product video" aria-pressed="false"><span class="video-thumb-label">▶ Video</span></button>` : ""}${galleryImages.map((src, i) => `<button type="button" class="pdp-thumb" data-do="gallery" data-value="${i}" aria-label="Product image ${i + 1} of ${galleryImages.length} — ${esc(item.name)}" aria-pressed="${i === 0}"><img src="${esc(src)}" alt=""></button>`).join("")}</div>
       <div id="pdp-main-media">${mainMediaHTML(item)}</div>` : `<div class="pdp-photo pdp-no-photo">${productImage(item)}</div>`}
     </div>
     <div class="pdp-info">
       <div class="meta-row">${badge(categoryName(item))}${link(store.name, url("store", { id: store.id }))}</div>
       <h1>${esc(item.name)}</h1>
-      <div class="review-link">${item.seller && typeof item.rating !== "number" ? `<a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>` : `<span class="stars" aria-label="${ratingFor(item).toFixed(1)} out of 5 stars">${stars(ratingFor(item))}</span><strong>${ratingFor(item).toFixed(1)}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${pdpReviewLinkText()}</a>`}<span class="muted">· SKU ${esc(item.id.toUpperCase())}</span></div>
-      <div class="pdp-price"><span class="money${item.discount ? " sale" : ""}">${cash(item.price)}</span> ${item.discount ? `<s>${cash(item.original)}</s> ${badge(item.discount + "% off", "red")}` : ""}</div>
-      ${saveLine(item) ? `<p class="save-line big">${saveLine(item)}</p>` : ""}
+      <div class="review-link">${item.seller && typeof item.rating !== "number" ? `<a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>` : `<span class="stars" aria-label="${ratingFor(item).toFixed(1)} out of 5 stars">${stars(ratingFor(item))}</span><strong>${ratingFor(item).toFixed(1)}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${reviewCount} Reviews</a>`}<span class="muted">· ${soldText(salesFor(item))}</span><span class="muted">· SKU ${esc(item.id.toUpperCase())}</span></div>
+      <div class="pdp-price-box">
+        ${item.discount ? `<p class="welcome-label">Welcome deal</p>` : ""}
+        <div class="pdp-price"><span class="money${item.discount ? " sale" : ""}" id="pdp-price-value">${cash(pdpPrice(item))}</span> ${item.discount ? `<s>${cash(item.original)}</s> ${badge(item.discount + "% off", "red")}` : ""}</div>
+        ${vSave > 0 ? `<p class="save-line big">Save ${cash(vSave)}${item.discount ? ` (~${item.discount}% off)` : ""}</p>` : ""}
+        <p class="new-shopper-line">New shoppers save up to ${cash(NOOK10_CAP)} with NOOK10</p>
+        ${item.choice ? `<p class="choice-deal-line">Limited deal on Choice items</p>` : ""}
+        ${item.choice ? `<span class="choice-badge">Choice</span>` : ""}
+        <p class="tax-line">Tax excluded, add at checkout if applicable</p>
+        <p class="coins-earn-line">You'll earn 5 coins when this order is delivered</p>
+        ${firstCoupon ? `<button type="button" class="coupon-strip" data-do="pdp-coupon" data-value="${esc(firstCoupon.code)}"><span>${firstCoupon.percent ? firstCoupon.percent + "% off" : cash(firstCoupon.off || 0) + " off"}${firstCoupon.min ? " on " + cash(firstCoupon.min) : ""}</span><span aria-hidden="true">›</span></button>` : ""}
+      </div>
       ${promoTags(item)}
       ${pdpCoupons(item)}
       <div class="pdp-divider"></div>
-      <p class="choice-heading">${local(variants.length > 1 ? "Size" : "Variant")} <strong id="selected-variant">${esc(chosen)}</strong></p>
-      <div class="variant-row" aria-label="Product variants">${variants.map((variant, i) => `<button class="variant" type="button" data-do="variant" data-value="${esc(variant)}" aria-pressed="${i === 0}">${esc(variant)}</button>`).join("")}</div>
+      <p class="choice-heading">${variantDimension} <strong id="selected-variant">${esc(chosen)}</strong>${variantDimension === "Size" ? ` <button type="button" class="quiet size-guide-link" data-do="size-guide">Size guide</button>` : ""}</p>
+      <div class="variant-row" aria-label="Product variants">${variantOptions.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${esc(opt.name)}${opt.stock === 0 ? " — sold out" : ""}</button>`).join("")}</div>
+      ${variantOptions.length > 8 ? `<button type="button" class="quiet" data-do="variants-more">View More</button>` : ""}
       <p class="choice-heading">${local("Product details")}</p>
       <p class="muted">${item.description ? esc(item.description) : local("Compare delivery, returns and bulk options.")}</p>
-      <div class="pdp-shortcuts">${button("See specifications", "product-tab", "specs")}${button(saved.has(item.id) ? "Saved to wishlist" : "Save to wishlist", "save", item.id)}${button(compared.has(item.id) ? "Remove from comparison" : "Compare product", "compare", item.id)}${button("Copy product link", "share")}</div>
+      <div class="pdp-shortcuts">${button("See specifications", "product-tab", "specs")}${button(saved.has(item.id) ? "Saved to wishlist" : "Save to wishlist", "save", item.id)}${button(compared.has(item.id) ? "Remove from comparison" : "Compare product", "compare", item.id)}${button("Share", "share-sns", item.id)}${button("Copy product link", "share")}<button type="button" class="quiet" data-do="report-fraud" data-value="${esc(item.id)}">Report this item</button></div>
     </div>
     <aside class="surface buy-box" aria-label="${local("Purchase options")}">
+      <div class="buy-soldby"><span>Sold By ${link(store.name, url("store", { id: store.id }))} ›</span><button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button></div>
       <div class="choice-toggle">${["retail", "bulk"].map((mode) => `<button type="button" data-do="buy-mode" data-value="${mode}" aria-pressed="${mode === buyMode}">${local(mode === "bulk" ? "Wholesale" : "Retail")}</button>`).join("")}</div>
       <div id="buy-content">${buyContent()}</div>
+      ${serviceCommitmentHTML(item)}
       <div class="buy-service"><strong>${local("Delivery to")} <span id="ship-city">${esc(local(deliveryCity()))}</span></strong>${button("Change", "delivery")}<small id="shipping-estimate">${esc(deliveryText(deliveryCity()))}</small></div>
       <div class="buy-service"><strong>${local("Returns & buyer protection")}</strong>${link("View policy", url("protection"))}<small>${local("View applicable terms before placing an order.")}</small></div>
-      <div class="buy-service"><strong>${t("Sold by", "বিক্রেতা")} ${link(store.name, url("store", { id: store.id }))}</strong><small>${t("Ships from", "পাঠানো হবে")} ${esc(store.city)}</small></div>
+      <div class="buy-service"><strong>${t("Sold by", "বিক্রেতা")} ${link(store.name, url("store", { id: store.id }))}</strong><small>${t("Ships from", "পাঠানো হবে")} ${esc(store.city || "Not listed")}</small></div>
     </aside>
   </div>
   ${storeCard(item)}
+  ${fbtHTML(item)}
   <section class="surface pdp-tabs" id="product-tabs">
-    <div class="section-tabs" aria-label="${local("Product information")}">${Object.entries(
-      productTabs,
-    )
+    <div class="section-tabs" aria-label="${local("Product information")}">${pdpTabEntries()
       .map(
         ([id, label], i) =>
-          `<button type="button" data-do="product-tab" data-value="${id}" aria-pressed="${i === 0}">${label}</button>`,
+          `<button type="button" data-do="product-tab" data-value="${id}" aria-pressed="${i === 0}">${esc(label)}</button>`,
       )
       .join("")}</div>
     <div class="tab-content" id="product-tab-content">${productTab("overview")}</div>
@@ -575,18 +921,63 @@ function productPage() {
   ${aiOverview(item)}
   ${guidesSection(item)}
   ${peopleSearched(item)}
-  <section class="suite-block"><div class="small-heading"><h2>${local("You may also like")}</h2>${link("Browse category", home(item.category))}</div>${tiles(alsoLike)}</section>
-  <section class="suite-block"><div class="small-heading"><h2>Customers also viewed</h2>${link("Browse category", home(item.category))}</div>${tiles(alsoViewed)}</section>`
+  <section class="suite-block"><div class="small-heading"><h2>${local("You may also like")}</h2>${link("Browse category", home(item.category))}</div><div class="pdp-rail-wrap"><button type="button" class="rail-arrow" data-do="rail-scroll" data-value="-1" aria-label="Previous items">‹</button><div class="pdp-rail">${alsoLike.map((entry) => card(entry)).join("")}</div><button type="button" class="rail-arrow" data-do="rail-scroll" data-value="1" aria-label="Next items">›</button></div></section>
+  <section class="suite-block"><div class="small-heading"><h2>Customers also viewed</h2>${link("Browse category", home(item.category))}</div>${tiles(alsoViewed)}</section>
+  ${sameStore.length ? `<section class="suite-block"><div class="small-heading"><h2>More from this store</h2>${link("Visit store", url("store", { id: store.id }))}</div>${tiles(sameStore)}</section>` : ""}
+  <section class="suite-block"><div class="small-heading"><h2>More to love</h2>${link("Browse products", "/")}</div>${moreToLove.length ? tiles(moreToLove) : `<p class="muted">More recommendations will appear once sellers list products.</p>`}</section>
+  <p class="pdp-belongs">This product belongs to ${link(categoryName(item), home(item.category))}${item.sub ? ` › ${link(item.sub, url("search", { department: item.category, sub: item.sub }))}` : ""}</p>`
   );
 }
+/* PK-D: the main image follows the selected gallery thumb (no
+   magnifier/zoom on hover — confirmed live, not built). */
 function mainMediaHTML(entry) {
-  return `<button type="button" class="pdp-photo" data-do="zoom" aria-label="Enlarge product photo"><img id="main-photo" src="${image(entry)}" alt="${esc(entry.name)}"><span class="zoom-label">${ico("magnifying-glass")} Enlarge</span></button>`;
+  const src = pdpGallerySrc(entry);
+  return `<button type="button" class="pdp-photo" data-do="zoom" aria-label="Enlarge product photo">${src ? `<img id="main-photo" src="${esc(src)}" alt="${esc(entry.name)}">` : productImage(entry, entry.name)}<span class="zoom-label">${ico("magnifying-glass")} Enlarge</span></button>`;
+}
+/* Green service-commitment box in the sticky buy box (P-08): the
+   Standard shipping fee, the delivery date range, the return policy
+   link and the security line — all from Nook's own data. */
+function serviceCommitmentHTML(entry) {
+  const std = shipOptionsFor(deliveryCity(), entry).find((o) => o.id === "standard");
+  return `<div class="service-commitment"><strong>Service commitment</strong><p>Shipping ${std && std.fee ? cash(std.fee) : "Free"}</p><p>Delivery ${deliveryRange(deliveryCity()).label}</p><p>${link("Return & refund policy ›", url("protection"))}</p><p>Security & Privacy — Safe payments · Secure personal details</p></div>`;
+}
+function fbtCompanions(entry) {
+  const store = storeFor(entry);
+  const sameStore = products.filter((x) => x.id !== entry.id && storeFor(x).id === store.id);
+  const fill = topSellersIn(entry.category).filter((x) => x.id !== entry.id && !sameStore.some((s) => s.id === x.id));
+  return [...sameStore, ...fill].slice(0, 2);
+}
+/* Frequently Bought Together (P-14): AE's exact form is unverified, so
+   this is Nook's own version — this item + up to 2 companions from the
+   same store (category best-sellers fill in), combined price, one
+   "Add all to cart". */
+function fbtHTML(entry) {
+  const companions = fbtCompanions(entry);
+  if (!companions.length) return "";
+  const all = [entry, ...companions];
+  const total = all.reduce((s, x) => s + (x === entry ? pdpUnitPrice(x, 1) : effectiveUnitPrice(x, 1)), 0);
+  return `<section class="surface fbt-block"><h2>Frequently bought together</h2><div class="fbt-items">${all.map((x, i) => `${i ? `<span class="fbt-plus" aria-hidden="true">+</span>` : ""}<a class="fbt-item" href="${url("product", { id: x.id })}"><span class="fbt-thumb">${productImage(x, "")}</span><span>${esc(x.name)}</span><strong>${cash(x === entry ? pdpUnitPrice(x, 1) : effectiveUnitPrice(x, 1))}</strong></a>`).join("")}</div><p class="fbt-total">Total for ${all.length} items: <strong>${cash(total)}</strong></p><button type="button" class="solid" data-do="fbt-add-all" data-value="${esc(entry.id)}">Add all to cart</button></section>`;
+}
+/* AE anchor tabs first (Reviews with its count, Specifications,
+   Description, Store, More to love); Nook's own tabs follow. */
+function pdpTabEntries() {
+  const total = typeof item?.reviews === "number" ? item.reviews : (typeof item?.reviews_count === "number" ? item.reviews_count : (reviewTotal || reviewsFor(item ?? {}).length));
+  return [
+    ["overview", "Description"],
+    ["specs", "Specifications"],
+    ["reviews", `Customer Reviews (${total})`],
+    ["supplier", "Store"],
+    ["more", "More to love"],
+    ["shipping", "Shipping & returns"],
+    ["questions", "Q&A"],
+    ["wholesale", "Wholesale pricing"],
+  ];
 }
 function storeCard(entry) {
   const store = storeFor(entry);
   const isF = followedStores.has(store.id);
   const rating = typeof store.rating === "number" ? store.rating : null;
-  return `<section class="surface store-card" aria-label="Store information"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)} · Since ${store.since}</p><p class="store-rating-line">${rating === null ? "Not rated yet" : `<span class="stars">${stars(rating)}</span> <strong>${rating.toFixed(1)}</strong>`} · <strong><span class="followers-count">${(store.followers ?? 0) + (isF ? 1 : 0)}</span></strong> followers</p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? "This store has no ratings yet." : `Store rating: ${rating.toFixed(1)} / 5.`} Following a store saves it in your account.</p></section>`;
+  return `<section class="surface store-card" aria-label="Store information"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)} · Since ${store.since}</p><p class="store-rating-line"><a href="${url("store", { id: store.id })}">${rating === null ? "Not rated yet" : `<span class="stars">${stars(rating)}</span> <strong>${rating.toFixed(1)}</strong>`} · <strong><span class="followers-count">${(store.followers ?? 0) + (isF ? 1 : 0)}</span></strong> followers</a></p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}<button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button>${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? "This store has no ratings yet." : `Store rating: ${rating.toFixed(1)} / 5.`} Following a store saves it in your account.</p></section>`;
 }
 
 function aiOverview(entry) {
@@ -605,22 +996,19 @@ function aiOverview(entry) {
   return `<section class="surface ai-overview"><h2>AI overview</h2><p class="muted">Generated summary — put together from this listing’s details (price, rating, sales and options). It is not a buyer review.</p><ul>${bullets.map((b) => `<li>${b}</li>`).join("")}</ul></section>`;
 }
 function guidesSection(entry) {
-  return `<section class="surface guides-section"><h2>Item guides &amp; documents</h2><p class="muted">Demo documents generated from this listing — download a copy for your records.</p><div class="pdp-shortcuts">${button("Download user manual (.txt)", "manual", entry.id, "quiet")}${button("Download specifications (.txt)", "specsheet", entry.id, "quiet")}</div></section>`;
+  /* The backend has no manual document field, so there is no
+     manufacturer PDF to link (Phase 3). The .txt downloads below are
+     honest demo documents generated from the listing — labelled as
+     such, never presented as the manufacturer's manual. */
+  return `<section class="surface guides-section"><h2>Item guides &amp; documents</h2><p class="muted">User manual (PDF) — No manufacturer manual on file for this product.</p><p class="muted">Demo documents generated from this listing — download a copy for your records.</p><div class="pdp-shortcuts">${button("Download user manual (.txt)", "manual", entry.id, "quiet")}${button("Download specifications (.txt)", "specsheet", entry.id, "quiet")}</div></section>`;
 }
 function peopleSearched(entry) {
   const terms = [...new Set([entry.sub, entry.brand, categoryName(entry), ...Object.values(entry.attributes || {})].filter(Boolean))].slice(0, 8);
   if (!terms.length) return "";
   return `<section class="suite-block people-searched"><h2>People also searched</h2><div class="search-chips">${terms.map((term) => `<a href="${url("search", { q: term })}">${esc(term)}</a>`).join("")}</div></section>`;
 }
-const productTabs = {
-  overview: "Overview",
-  specs: "Specifications",
-  shipping: "Shipping & returns",
-  reviews: "Reviews",
-  questions: "Q&A",
-  supplier: "Supplier",
-  wholesale: "Wholesale pricing",
-};
+/* PK-D: tab labels live in pdpTabEntries() (review count is dynamic);
+   the old static productTabs map is gone. */
 function tiers() {
   return `<div class="tier-grid">${[
     [20, t("20–49 units", "২০–৪৯টি")],
@@ -637,29 +1025,40 @@ function buyContent() {
   if (buyMode === "bulk")
     return `<p class="purchase-price">${money(bulkUnitPrice(item, amount))} <small>${t("/ unit", "/ পণ্য")}</small></p><p class="muted">${local("Minimum order: 20 units")}</p>${tiers()}${quantity()}<p class="muted" id="buy-estimate">${t("Estimated subtotal: ", "আনুমানিক উপমোট: ")}${cash(bulkUnitPrice(item, amount) * amount)}</p>${button("Request a quote", "quote", item.id, "solid block")}${button("Request a sample", "sample", item.id, "quiet block")}`;
   if (!available(item))
-    return `<p class="purchase-price">${money(item.price)}</p><p class="muted">${local("Currently unavailable for retail.")}</p>`;
-  const stock = stockFor(item);
+    return `<p class="purchase-price">${money(pdpPrice(item))}</p><p class="muted">${local("Currently unavailable for retail.")}</p>`;
+  /* PK-D: AE order — solid red "Buy now" FIRST, white/black-outlined
+     "Add to cart" second (was inverted). Prices follow the selected
+     variant; stock and the per-shopper cap are the variant's when the
+     seller defined per-variant stock. */
+  const stock = pdpStock(item);
+  const unit = pdpUnitPrice(item, amount);
   /* F2-04: live subtotal at the effective (bundle-aware) unit price —
      re-rendered from updateAmount() as the qty crosses the bundle
      threshold. */
-  return `<p class="purchase-price">${money(item.price)}</p><p class="in-stock">${local("In stock")}</p>${stock > 0 && stock <= 5 ? `<p class="low-stock">Only ${stock} left — order soon</p>` : ""}${item.maxPerShopper ? `<p class="muted">Max ${item.maxPerShopper} pc/shopper at this price</p>` : ""}${activeBundle(item) ? `<p class="bundle-tag">Bundle: buy ${activeBundle(item).qty} for ${cash(activeBundle(item).unit)} each${amount >= activeBundle(item).qty ? " — bundle price applied" : ` — add ${activeBundle(item).qty - amount} more to unlock`}</p>` : ""}${shipOptionsHTML(item)}${quantity()}<p class="muted" id="buy-subtotal">${t("Subtotal: ", "উপমোট: ")}${cash(effectiveUnitPrice(item, amount) * amount)}</p>${button("Add to cart", "add-detail", "", "solid block")}${button("Buy now", "buy-now", "", "quiet block")}`;
+  return `<p class="purchase-price">${money(unit)}</p><p class="in-stock">${local("In stock")}</p>${stock > 0 && stock <= 5 ? `<p class="low-stock">Only ${stock} left — order soon</p>` : ""}${item.maxPerShopper ? `<p class="muted">Max ${item.maxPerShopper} pc/shopper at this price</p>` : ""}${chosenVariant && chosenVariant.stock != null ? `<p class="muted">${stock} available for ${esc(chosenVariant.name)}</p>` : ""}${activeBundle(item) ? `<p class="bundle-tag">Bundle: buy ${activeBundle(item).qty} for ${cash(activeBundle(item).unit)} each${amount >= activeBundle(item).qty ? " — bundle price applied" : ` — add ${activeBundle(item).qty - amount} more to unlock`}</p>` : ""}${shipOptionsHTML(item)}${quantity()}<p class="muted" id="buy-subtotal">${t("Subtotal: ", "উপমোট: ")}${cash(unit * amount)}</p>${button("Buy now", "buy-now", "", "solid block")}${button("Add to cart", "add-detail", "", "quiet block")}`;
 }
 function quantity() {
-  const max = buyMode === "bulk" ? 9999 : qtyCap(item);
-  return `<label class="quantity-label">${local("Quantity")} <input type="number" id="purchase-qty" min="${buyMode === "bulk" ? 20 : 1}" max="${max}" value="${amount}"></label>`;
+  const max = buyMode === "bulk" ? 9999 : pdpQtyCap(item);
+  const min = buyMode === "bulk" ? 20 : 1;
+  return `<label class="quantity-label">${local("Quantity")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qty-minus" aria-label="Decrease quantity">−</button><input type="number" id="purchase-qty" min="${min}" max="${max}" value="${amount}"><button type="button" class="qty-btn" data-do="qty-plus" aria-label="Increase quantity">+</button></span></label>`;
 }
 function shipOptionsHTML(entry) {
   const city = deliveryCity();
-  return `<div class="ship-options" role="group" aria-label="Delivery options">${shipOptionsFor(city, entry).map((o) => `<button type="button" class="ship-option${o.id === shipOption ? " selected" : ""}" data-do="ship-option" data-value="${o.id}"><strong>${o.name}</strong><span>${o.fee ? cash(o.fee) : "Free"} · ${o.eta}</span><small>Get it by ${o.range}</small></button>`).join("")}</div><p class="muted ship-fee-line" id="pdp-ship-fee">Shipping ${entry.freeShipping ? "Free" : "from " + cash(shipping(city))} · Get it by ${deliveryRange(city).label}</p>`;
+  return `<div class="ship-options" role="group" aria-label="Delivery options">${shipOptionsFor(city, entry).map((o) => `<button type="button" class="ship-option${o.id === shipOption ? " selected" : ""}" data-do="ship-option" data-value="${o.id}"><strong>${o.name}</strong><span>${o.fee ? cash(o.fee) : "Free"} · ${o.eta}</span><small>Get it by ${o.range}</small></button>`).join("")}</div><p class="muted ship-fee-line" id="pdp-ship-fee">Shipping ${entry.freeShipping ? "Free" : "from " + cash(shipping(city))} · Get it by ${deliveryRange(city).label}${entry.freeShipping ? "" : ` · Free shipping over ${cash(FREE_SHIP_THRESHOLD)}`}</p>`;
 }
 function productTab(which) {
   const store = storeFor(item);
-  if (which === "specs")
-    return `<h2>${local("Specifications")}</h2><dl class="facts"><div><dt>Product</dt><dd>${esc(item.name)}</dd></div><div><dt>Category</dt><dd>${esc(categoryName(item))}</dd></div><div><dt>SKU</dt><dd>${esc(item.id.toUpperCase())}</dd></div><div><dt>Variants</dt><dd>${esc(variantsFor(item).join(", "))}</dd></div><div><dt>Supplier</dt><dd>${esc(store.name)}</dd></div>${Object.entries(item.attributes || {}).map(([k, v]) => `<div><dt>${esc(k[0].toUpperCase() + k.slice(1))}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+  if (which === "specs") {
+    const attrRows = Object.entries(item.attributes || {}).map(([k, v]) => `<div><dt>${esc(k[0].toUpperCase() + k.slice(1))}</dt><dd>${esc(v)}</dd></div>`);
+    const rowCount = 5 + attrRows.length;
+    /* AE shows a two-column table with "View more" — the first 5 rows
+       render, the rest expand on click. */
+    return `<h2>${local("Specifications")}</h2><dl class="facts"><div><dt>Product</dt><dd>${esc(item.name)}</dd></div><div><dt>Category</dt><dd>${esc(categoryName(item))}</dd></div><div><dt>SKU</dt><dd>${esc(item.id.toUpperCase())}</dd></div><div><dt>Variants</dt><dd>${esc(pdpVariantOptions(item).map((o) => o.name).join(", "))}</dd></div><div><dt>Supplier</dt><dd>${esc(store.name)}</dd></div><span class="specs-extra" hidden>${attrRows.join("")}</span></dl>${attrRows.length ? `<button type="button" class="quiet" data-do="specs-more">View more (${rowCount} specifications)</button>` : ""}`;
+  }
   if (which === "shipping")
     return `<h2>Shipping & returns</h2><dl class="facts"><div><dt>Standard delivery</dt><dd>3–5 days to Dhaka; 5–7 days elsewhere.</dd></div><div><dt>Shipping fee</dt><dd>Shown at checkout — the server prices it from your address.</dd></div><div><dt>Returns</dt><dd>Open a dispute from the order within the 7-day buyer-protection window after delivery.</dd></div></dl>${actionLink("Read buyer protection", url("protection"))}`;
   if (which === "reviews")
-    return `<div class="small-heading"><div><h2>${local("Customer reviews")}</h2><p class="muted">Reviews from buyers. The catalogue rating above is the display figure; the bars below are from the sample reviews on file.</p></div>${button("Write a review", "review", "", "quiet")}</div>${reviewHistogram()}<label class="inline-field">Rating <select id="review-filter"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label><div id="review-list">${reviewList()}</div>`;
+    return `<div class="small-heading"><div><h2>${local("Customer reviews")}</h2><p class="muted">Reviews from buyers. The catalogue rating above is the display figure; the bars below are from the sample reviews on file.</p></div>${button("Write a review", "review", "", "quiet")}</div>${reviewHistogram()}${reviewPhotoStrip()}<div class="review-controls"><div class="review-chips" id="review-chips">${reviewChipsHTML()}</div><label class="inline-field">Sort <select id="review-sort"><option value="default"${reviewSort === "default" ? " selected" : ""}>Sort by default</option><option value="newest"${reviewSort === "newest" ? " selected" : ""}>Newest</option><option value="helpful"${reviewSort === "helpful" ? " selected" : ""}>Most helpful</option></select></label><label class="inline-field">Rating <select id="review-filter"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label></div><div id="review-list">${reviewList()}</div><div id="review-pager">${reviewPagerHTML()}</div>`;
   if (which === "questions")
     return `<div class="small-heading"><div><h2>${local("Questions & answers")}</h2><p class="muted">${questionsFor(item).length} answered questions from this listing and its department.</p></div></div><div class="qa-list"><details class="qa-item"><summary>Can I order a sample before buying in bulk?</summary><p>Yes. Open the Wholesale purchase option and choose Request a sample.</p></details>${questionsFor(item)
       .map(
@@ -668,10 +1067,17 @@ function productTab(which) {
       )
       .join("")}</div>`;
   if (which === "supplier")
-    return `<h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)}</p><div class="pdp-shortcuts">${actionLink("Visit storefront", url("store", { id: store.id }))}</div>`;
+    return `<h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)}</p><div class="pdp-shortcuts">${actionLink("Visit storefront", url("store", { id: store.id }))}<button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button></div>`;
+  if (which === "more") {
+    const loved = [...products].sort((a, b) => salesFor(b) - salesFor(a)).filter((other) => other.id !== item.id).slice(0, 12);
+    return `<h2>More to love</h2>${loved.length ? tiles(loved) : `<p class="muted">More recommendations will appear once sellers list products.</p>`}`;
+  }
   if (which === "wholesale")
     return `<h2>${local("Volume pricing")}</h2><p class="muted">Sample prices per unit. Minimum order quantity is 20 units.</p>${tiers()}${button("Request a quote", "quote", item.id, "solid")}`;
-  return `<h2>${local("About this item")}</h2><p class="muted">${esc(item.name)} is listed in ${esc(categoryName(item))} by ${esc(store.name)}. Select your option above or request a quote for bulk pricing.</p><dl class="facts"><div><dt>Availability</dt><dd>Retail and wholesale</dd></div><div><dt>Purchase options</dt><dd>Single item, bulk quote, or sample request</dd></div><div><dt>Current offer</dt><dd>${item.discount ? item.discount + "% below the sample list price" : "Standard price"}</dd></div></dl>`;
+  /* Description tab: the seller's full description, not the one-line
+     summary under the buy box. Split on line breaks into paragraphs. */
+  const descParas = String(item.description ?? "").split(/\n+/).map((s) => s.trim()).filter(Boolean);
+  return `<h2>${local("About this item")}</h2>${descParas.length ? descParas.map((para) => `<p>${esc(para)}</p>`).join("") : `<p class="muted">${esc(item.name)} is listed in ${esc(categoryName(item))} by ${esc(store.name)}. Select your option above or request a quote for bulk pricing.</p>`}<dl class="facts"><div><dt>Availability</dt><dd>Retail and wholesale</dd></div><div><dt>Purchase options</dt><dd>Single item, bulk quote, or sample request</dd></div><div><dt>Current offer</dt><dd>${item.discount ? item.discount + "% below the sample list price" : "Standard price"}</dd></div></dl>`;
 }
 
 function allReviews() {
@@ -689,16 +1095,78 @@ function reviewHistogram() {
   const sum = counts.reduce((a, b) => a + b, 0) || 1;
   const mean = s ? s.avg_rating : (entries.reduce((a, x) => a + x.stars, 0) / (entries.length || 1));
   const reviewTotal = item.reviews_count ?? item.reviews ?? total;
-  return `<div class="review-histogram" aria-label="Rating breakdown"><div class="hist-summary"><strong>${ratingFor(item).toFixed(1)}</strong><span class="stars">${stars(ratingFor(item))}</span><small>${reviewTotal} total · sample mean ${mean.toFixed(1)} from ${total} sample review${total === 1 ? "" : "s"}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}"><span>${5 - i}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${n}</span></button>`).join("")}</div></div>`;
+  return `<div class="review-histogram" aria-label="Rating breakdown"><div class="hist-summary"><strong>${ratingFor(item).toFixed(1)} / 5</strong><span class="stars">${stars(ratingFor(item))}</span><small>${reviewTotal} ratings · sample mean ${mean.toFixed(1)} from ${total} sample review${total === 1 ? "" : "s"}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}"><span>${5 - i}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${n}</span></button>`).join("")}</div></div>`;
+}
+
+/* Photo-review strip: renders real review photos when the backend
+   serves them; the backend has no photo field today, so this is an
+   honest empty state — never stock or faked tiles. */
+function reviewPhotoStrip() {
+  const photos = allReviews().flatMap((r) => (r.photos ?? []).map((src) => ({ src, review: r })));
+  if (!photos.length)
+    return `<p class="muted photo-strip-empty">No photo reviews yet — photos can't be attached to reviews yet.</p>`;
+  return `<div class="photo-strip" aria-label="Photo reviews">${photos.slice(0, 6).map(({ src }) => `<img src="${esc(src)}" alt="Buyer photo" loading="lazy">`).join("")}${photos.length > 6 ? `<button type="button" class="quiet" data-do="review-chip" data-value="kind:photo">View more (${photos.length} photos)</button>` : ""}</div>`;
+}
+const reviewStopwords = new Set("the a an and or for with this that from very really good great nice love like just was were are has have had not but".split(" "));
+function reviewKeywordChips() {
+  const counts = new Map();
+  for (const r of allReviews()) {
+    const words = new Set(String(r.copy ?? "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length >= 4 && !reviewStopwords.has(w)));
+    for (const w of words) counts.set(w, (counts.get(w) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+}
+/* Filter chips (counts from the loaded page) + keyword chips derived
+   from the actual review text — never invented keywords. */
+function reviewChipsHTML() {
+  const entries = allReviews();
+  const withText = entries.filter((x) => String(x.copy ?? "").trim()).length;
+  const withPhotos = entries.reduce((n, x) => n + (x.photos?.length ?? 0), 0);
+  const chip = (label, val, active) => `<button type="button" class="review-chip${active ? " active" : ""}" data-do="review-chip" data-value="${esc(val)}">${esc(label)}</button>`;
+  const kw = reviewKeywordChips().map(([w, n]) => chip(`${w} (${n})`, `kw:${w}`, reviewKeyword === w)).join("");
+  return `${chip(`All (${entries.length})`, "kind:all", reviewKind === "all" && !reviewKeyword)}${chip(`With photos (${withPhotos})`, "kind:photo", reviewKind === "photo")}${chip(`With text (${withText})`, "kind:text", reviewKind === "text")}${kw}`;
+}
+function reviewPagerHTML() {
+  if (reviewTotalPages <= 1) return "";
+  const pages = Array.from({ length: reviewTotalPages }, (_, i) => i + 1);
+  return `<nav class="review-pager" aria-label="Review pages"><button type="button" class="quiet" data-do="review-page" data-value="${reviewPage - 1}"${reviewPage <= 1 ? " disabled" : ""}>‹ Previous</button>${pages.map((n) => `<button type="button" class="review-page-num${n === reviewPage ? " active" : ""}" data-do="review-page" data-value="${n}" aria-current="${n === reviewPage ? "page" : "false"}">${n}</button>`).join("")}<button type="button" class="quiet" data-do="review-page" data-value="${reviewPage + 1}"${reviewPage >= reviewTotalPages ? " disabled" : ""}>Next ›</button></nav>`;
+}
+/* Fetch one review page (server: newest-first, paginated) and repaint
+   the list + chips + pager in place. "Most helpful" is a client-side
+   re-sort of the loaded page — the backend has no sort parameter. */
+async function refreshReviewList() {
+  if (!item) return;
+  let cat = null;
+  try { cat = await import("./catalog.js"); } catch { cat = null; }
+  if (!cat) return;
+  try {
+    const r = await cat.fetchProductReviews(item.id, { page: reviewPage, per_page: 20 });
+    serverReviews = r?.items ?? [];
+    reviewTotal = r?.total ?? serverReviews.length;
+    reviewTotalPages = Math.max(1, r?.total_pages ?? 1);
+  } catch { /* keep the previous page */ }
+  if (reviewSort === "helpful") serverReviews = [...serverReviews].sort((a, b) => (b.helpful ?? 0) - (a.helpful ?? 0));
+  const list = $("review-list");
+  if (list) list.innerHTML = reviewList();
+  const chips = $("review-chips");
+  if (chips) chips.innerHTML = reviewChipsHTML();
+  const pager = $("review-pager");
+  if (pager) pager.innerHTML = reviewPagerHTML();
 }
 
 function reviewList() {
-  const entries = allReviews().filter((x) => reviewFilter === "all" || x.stars === Number(reviewFilter));
-  return entries.length
-    ? entries
-        .map((entry) => `<article class="review"><span class="stars" aria-label="${entry.stars} out of 5 stars">${"★".repeat(entry.stars)}${"☆".repeat(5 - entry.stars)}</span><strong>${esc(entry.title)}</strong><p>${esc(entry.copy)}</p><small class="muted">${esc(entry.name)}${entry.date ? " · " + esc(entry.date) : ""}</small>${entry.id ? `<div><button type="button" class="quiet helpful-btn" data-do="helpful" data-value="${esc(entry.id)}">Helpful (${entry.helpful ?? 0})</button></div>` : ""}</article>`)
-        .join("")
-    : '<p class="muted">No reviews match this rating.</p>';
+  let entries = allReviews().filter((x) => reviewFilter === "all" || x.stars === Number(reviewFilter));
+  if (reviewKind === "photo") entries = entries.filter((x) => (x.photos?.length ?? 0) > 0);
+  if (reviewKind === "text") entries = entries.filter((x) => String(x.copy ?? "").trim());
+  if (reviewKeyword) entries = entries.filter((x) => String(x.copy ?? "").toLowerCase().includes(reviewKeyword));
+  if (!entries.length) return '<p class="muted">No reviews match these filters.</p>';
+  return entries
+    .map((entry) => {
+      const text = String(entry.copy ?? "");
+      const truncated = text.length > 220 && !expandedReviews.has(entry.id);
+      return `<article class="review"><span class="stars" aria-label="${entry.stars} out of 5 stars">${"★".repeat(entry.stars)}${"☆".repeat(5 - entry.stars)}</span><strong>${esc(entry.title)}</strong>${entry.variant ? `<small class="muted review-variant">Variant: ${esc(entry.variant)}</small>` : ""}<p>${esc(truncated ? text.slice(0, 220) + "…" : text)}${text.length > 220 ? ` <button type="button" class="quiet review-more-btn" data-do="review-more" data-value="${esc(entry.id)}">${truncated ? "Read more" : "Show less"}</button>` : ""}</p><small class="muted">${esc(entry.name)}${entry.date ? " · " + esc(entry.date) : ""}</small>${entry.id ? `<div class="review-actions"><button type="button" class="quiet helpful-btn" data-do="helpful" data-value="${esc(entry.id)}">Helpful (${entry.helpful ?? 0})</button><button type="button" class="quiet review-menu-btn" data-do="review-menu" data-value="${esc(entry.id)}" aria-label="More actions for this review">…</button></div>` : ""}</article>`;
+    })
+    .join("");
 }
 
 function selectTab(which, scroll = false) {
@@ -708,101 +1176,286 @@ function selectTab(which, scroll = false) {
     .forEach((b) =>
       b.setAttribute("aria-pressed", String(b.dataset.value === which)),
     );
-  if (which === "reviews") $("review-filter").value = reviewFilter;
+  if (which === "reviews") {
+    const f = $("review-filter");
+    if (f) f.value = reviewFilter;
+    const s = $("review-sort");
+    if (s) s.value = reviewSort;
+  }
   if (scroll) $("product-tabs").scrollIntoView({ block: "start" });
 }
-/* ---- Search results (findings #4): deep attribute facets for the browsed
-   category, preset price ranges, sort Best Match / Orders / Price, Ad /
-   Top selling / Best price labels, coins-off + savings notes. ---- */
+/* ---- PK-C search / listing / wholesale (Phase 2, Wave 2 slot 1) ----
+   AliExpress behaviour is the spec (scan3 reports 05/16/23/29):
+   - Search results: 3-control sort (Best Match / Orders / Price ↑↓),
+     NO result-count line, NO page numbers — infinite scroll; left
+     filters from discovery.searchFilters() (Deals & discounts, Quality
+     & trust, Brand radio list, attribute RADIO groups starting with
+     "All", Price presets + Min/Max + OK); NO Category filter;
+     active-filter chips (S-01) above the grid; SEO block below it.
+   - Subcategory pages render as search-results pages (pre-filled
+     search, black banner, sort, left filters, 4-col cards, infinite
+     scroll). The black banner shows only while the sale is live and a
+     discount exists (PK-0 guard); its date derives from SALE_END.
+   - Department landings (departmentPage) are the calp-plus template:
+     beige banner, circular tiles, brand row, no filters/sort.
+   - Wholesale category pages (wholesaleCategoryPage) live at
+     /w/wholesale-<slug>.html (PK-A's wholesaleUrl) and boot via the
+     static file's replaceState into view=wholesale-cat&dept=<id>. */
+const aeLabelFor = (deptId) =>
+  aeMenuRows.find(([id]) => id === deptId)?.[1] ??
+  departmentMap[deptId]?.name ??
+  deptId;
+const brandInitials = (brand) =>
+  brand
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase() || "•";
+/* 3-control sort toolbar (S-20): Best Match / Orders / Price with an
+   ↑↓ toggle. hrefFor(sort) returns the href for that sort (page reset). */
+function sortToolbar(state, hrefFor) {
+  const price =
+    state.order === "low"
+      ? ["high", "Price ↓"]
+      : state.order === "high"
+        ? ["low", "Price ↑"]
+        : ["low", "Price"];
+  const item = (sort, labelText, active) =>
+    `<a class="sort-link${active ? " active" : ""}" href="${esc(hrefFor(sort))}" aria-current="${active ? "true" : "false"}">${labelText}</a>`;
+  return `<div class="sort-toolbar" role="group" aria-label="Sort results">${item("featured", "Best Match", state.order === "featured")}${item("best", "Orders", state.order === "best")}${item(price[0], price[1], state.order === "low" || state.order === "high")}</div>`;
+}
+/* SEO block below the grid ("Results for <Category>"). */
+function seoResultsBlock(subject) {
+  return `<section class="seo-results"><h2>Results for ${esc(subject)}</h2><p>Browse ${esc(subject)} on Nook Market — compare prices, ratings and delivery options from sellers across Bangladesh. Prices include any Black Friday discounts shown on the listing; delivery times vary by seller and city.</p></section>`;
+}
+/* Black "Black Friday Ends: …" banner. The date derives from SALE_END
+   (PK-0: "Dec 4, 2026, 13:59 (GMT+6)" → strip ", 2026") — never a
+   second literal copy. */
+const blackFridayBanner = () =>
+  isSaleLive() && maxDiscount() > 0
+    ? `<div class="bf-banner wholesale-banner"><strong>Black Friday Ends: ${esc(SALE_END.label.replace(", 2026", ""))}</strong></div>`
+    : "";
+/* Infinite scroll (S-06) for search / wholesale-category / subcategory
+   pages. The page function stashes its state in infiniteCtx; paint()
+   calls bindInfiniteScroll() after rendering. The sentinel carries the
+   next page and the total; each intersection fetches one more API page
+   and appends richCards. */
+let infiniteCtx = null;
+function bindInfiniteScroll() {
+  const sentinel = $("infinite-sentinel");
+  if (!sentinel || !infiniteCtx) return;
+  const { state } = infiniteCtx;
+  const grid = $("search-grid");
+  let loading = false;
+  const observer = new IntersectionObserver(
+    async (entries) => {
+      if (!entries.some((e) => e.isIntersecting) || loading) return;
+      const next = Number(sentinel.dataset.nextPage);
+      const total = Number(sentinel.dataset.totalPages);
+      if (next > total || !grid) {
+        observer.disconnect();
+        sentinel.remove();
+        return;
+      }
+      loading = true;
+      sentinel.textContent = "Loading more…";
+      try {
+        const res = await findResultsRemote({ ...state, page: next }, storeFor);
+        if (res.rows.length)
+          grid.insertAdjacentHTML("beforeend", res.rows.map((entry) => richCard(entry)).join(""));
+        sentinel.dataset.nextPage = String(next + 1);
+        sentinel.dataset.totalPages = String(res.pages || total);
+        if (next + 1 > (res.pages || total) || !res.rows.length) {
+          observer.disconnect();
+          sentinel.remove();
+        } else sentinel.textContent = "";
+      } catch {
+        observer.disconnect();
+        sentinel.textContent = "Couldn't load more results.";
+      } finally {
+        loading = false;
+      }
+    },
+    { rootMargin: "400px" },
+  );
+  observer.observe(sentinel);
+}
+const infiniteSentinel = (pages) =>
+  pages > 1
+    ? `<div id="infinite-sentinel" data-next-page="2" data-total-pages="${pages}" role="status" aria-label="Loading more results"></div>`
+    : "";
 async function searchPage() {
   const state = searchState(p);
   const deptId = state.category === "all" ? "" : state.category;
-  const freeShip = p.get("freeship") === "1";
-  const onlyChoice = p.get("choice") === "1";
-  /* M2: the result set comes from the API via findResultsRemote() — the
-     old local pool pre-filter + findResults() is gone. Facets still read
-     the hydrated catalogue (products) for their option lists. */
-  const res = await findResultsRemote(state, storeFor, { choiceOnly: onlyChoice, freeShipping: freeShip });
-  const deptProducts = deptId ? products.filter((x) => x.category === deptId) : products;
-  const attrKeys = [...new Set(deptProducts.flatMap((x) => Object.keys(x.attributes || {})))];
-  const facets = attrKeys.map((key) => {
-    const values = [...new Set(deptProducts.map((x) => (x.attributes || {})[key]).filter(Boolean))].slice(0, 8);
-    if (!values.length) return "";
-    return `<fieldset><legend>${esc(key[0].toUpperCase() + key.slice(1))}</legend>${values.map((v) => `<label class="facet-check"><input type="checkbox" name="attr_${esc(key)}" value="${esc(v)}" ${p.getAll("attr_" + key).includes(v) ? "checked" : ""}> ${esc(v)}</label>`).join("")}</fieldset>`;
-  }).join("");
-  const pricePresets = [
-    ["Under ৳500", 0, 500], ["৳500 – ৳1,000", 500, 1000], ["৳1,000 – ৳2,500", 1000, 2500],
-    ["৳2,500 – ৳5,000", 2500, 5000], ["৳5,000+", 5000, ""],
-  ];
-  /* Pager + price presets keep every live filter (brand/seller/rating/
-     attrs/freeship/choice/deals) — the old hand-built `keep` dropped them,
-     so page 2 lost the search. */
-  const keep = { view: "search", ...Object.fromEntries([...p.entries()].filter(([k]) => k !== "page")) };
-  if (state.order === "featured") delete keep.sort;
-  else keep.sort = state.order;
-  const presetLinks = pricePresets.map(([labelText, min, max]) => {
-    const active = String(state.min) === String(min) && String(state.max) === String(max);
-    return `<a class="preset${active ? " active" : ""}" href="${url("search", { ...keep, min, max })}">${labelText}</a>`;
-  }).join("");
+  const res = await findResultsRemote(state, storeFor);
+  const subject = state.sub || state.query || (deptId ? departmentMap[deptId]?.name ?? deptId : "all products");
+  const searchHref = (nextState) =>
+    "/commerce.html?view=search&" + stateParams({ ...nextState, page: 1 }).toString();
+  infiniteCtx = { state };
   return (
     crumb("Search results") +
-    heading(state.query ? `Results for “${state.query}”` : "Search results", `${res.total} item${res.total === 1 ? "" : "s"}${deptId ? " in " + (departmentMap[deptId]?.name ?? deptId) : ""}`) +
-    `<div class="search-layout"><form class="surface pad search-facets" action="/commerce.html" method="get"><input type="hidden" name="view" value="search"><input type="hidden" name="q" value="${esc(state.query)}"><input type="hidden" name="department" value="${esc(deptId)}"><input type="hidden" name="sub" value="${esc(state.sub)}"><input type="hidden" name="brand" value="${esc(p.get("brand") ?? "")}"><input type="hidden" name="seller" value="${esc(p.get("seller") ?? "")}"><input type="hidden" name="rating" value="${esc(p.get("rating") ?? "")}"><h2>Filters</h2><fieldset><legend>Price (BDT)</legend><div class="preset-row">${presetLinks}</div><div class="range-input"><input aria-label="Minimum price" name="min" min="0" type="number" placeholder="Min" value="${state.min}"><input aria-label="Maximum price" name="max" min="0" type="number" placeholder="Max" value="${state.max}"></div></fieldset>${facets}<label class="facet-check"><input type="checkbox" name="freeship" value="1" ${freeShip ? "checked" : ""}> Free shipping</label><label class="facet-check"><input type="checkbox" name="choice" value="1" ${onlyChoice ? "checked" : ""}> Choice items only</label><label class="facet-check"><input type="checkbox" name="deals" value="1" ${state.deal ? "checked" : ""}> On sale</label><button class="solid">Apply filters</button><a class="quiet" href="${url("search", { q: state.query })}">Clear</a></form><div><div class="search-toolbar"><label>Sort <select name="sort" form="search-sort-form"><option value="featured" ${state.order === "featured" ? "selected" : ""}>Best Match</option><option value="best" ${state.order === "best" ? "selected" : ""}>Orders</option><option value="low" ${state.order === "low" ? "selected" : ""}>Price: low to high</option><option value="high" ${state.order === "high" ? "selected" : ""}>Price: high to low</option><option value="discount" ${state.order === "discount" ? "selected" : ""}>Biggest discount</option><option value="rating" ${state.order === "rating" ? "selected" : ""}>Avg. customer review</option><option value="new" ${state.order === "new" ? "selected" : ""}>Newest arrivals</option></select></label><form id="search-sort-form" action="/commerce.html" method="get" hidden><input type="hidden" name="view" value="search">${[...p.entries()].filter(([k]) => k !== "sort" && k !== "page").map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("")}</form></div>${res.rows.length ? `<div class="suite-grid search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${searchPager(state, res.pages, keep)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
+    (state.sub ? blackFridayBanner() : "") +
+    `<h1 class="search-title">${state.query ? `Results for “${esc(state.query)}”` : state.sub ? esc(state.sub) : "Search results"}</h1>` +
+    `<div class="search-layout"><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form><div>${filterChips(state, (next) => searchHref(next))}${sortToolbar(state, (sort) => searchHref({ ...state, sort }))}${res.rows.length ? `<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(subject)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
   );
 }
-
-function searchPager(state, pages, keep) {
-  if (pages <= 1) return "";
-  return `<nav class="pager" aria-label="Search pages">${Array.from({ length: pages }, (_, i) => `<a href="${url("search", { ...keep, page: i + 1 })}" aria-current="${state.page === i + 1 ? "page" : "false"}">${i + 1}</a>`).join("")}</nav>`;
-}
-/* ---- Department page (findings #4): icon subcategory carousel,
-   Recommended / Shop By Brand tabs, Black Friday banner. ---- */
+/* ---- PK-C department landing (calp-plus template, reports 18/23/
+   25/26/27/28): beige banner with heading only, ALL subcategory tiles
+   as circles (8 per row — never count-filtered: an empty catalogue
+   must not hide a live tile), brand row of circular logos from
+   aeBrands (a brand click applies the brand FILTER, S-29, not a
+   keyword search), "More Ways to Shop" + black "For you" pill, 6-col
+   grid. NO left filters, NO sort on landings. The Recommended / Shop
+   By Brand tabs and the sort select lived here before PK-C; the tabs
+   now live on the wholesale category page only. ---- */
 async function departmentPage() {
   const id = p.get("id") || "";
   const dept = departmentMap[id];
   if (!dept) return crumb("Department") + empty("Department not found", "Browse all departments.", actionLink("All categories", url("categories")));
-  const tab = p.get("tab") === "brands" ? "brands" : "recommended";
-  const subs = departments.find(([key]) => key === id)[2].split("|");
-  const subCounts = subResultCounts(products, storeFor);
-  const order = p.get("sort") || "featured";
+  const aeLabel = aeLabelFor(id);
+  const subs = departmentMap[id].children;
+  const brands = aeBrands[id] ?? [];
   const perPage = 18;
   const pageReq = Math.max(1, Math.trunc(Number(p.get("page"))) || 1);
-  /* M4: grid rows come from the API. The API has no "discount" sort, so
-     fetch the default order and sort the returned page by discount
-     locally; an over-range page is re-fetched at the last page instead
-     of rendering a false empty page. */
+  /* M4: grid rows come from the API; an over-range page is re-fetched
+     at the last page instead of rendering a false empty page. */
   let fetched = null;
-  try { fetched = await fetchCatalogPage({ category: id, page: pageReq, per_page: perPage, sort: order === "discount" ? "featured" : order }); } catch { fetched = null; }
+  try { fetched = await fetchCatalogPage({ category: id, page: pageReq, per_page: perPage, sort: "featured" }); } catch { fetched = null; }
   if (fetched?.ok && fetched.items.length === 0 && fetched.total > 0 && pageReq > fetched.total_pages) {
-    try { fetched = await fetchCatalogPage({ category: id, page: Math.max(1, fetched.total_pages), per_page: perPage, sort: order === "discount" ? "featured" : order }); } catch { /* keep the first result */ }
+    try { fetched = await fetchCatalogPage({ category: id, page: Math.max(1, fetched.total_pages), per_page: perPage, sort: "featured" }); } catch { /* keep the first result */ }
   }
   const total = fetched?.total ?? 0;
   const pages = Math.max(1, fetched?.total_pages ?? 1);
   const page = Math.min(pageReq, pages);
-  let rows = fetched?.items ?? [];
-  if (order === "discount") rows = [...rows].sort((a, b) => (b.discount || 0) - (a.discount || 0));
-  const deptProducts = products.filter((x) => x.category === id);
-  const brands = [...new Set(deptProducts.map((x) => x.brand).filter(Boolean))].sort();
+  const rows = fetched?.items ?? [];
   return (
     crumb([categoryName({ category: id }), url("categories")], dept.name) +
-    (isSaleLive() ? `<div class="bf-banner"><strong>Black Friday</strong><span>Up to ${maxDiscount()}% off — deals end ${SALE_END.label}</span></div>` : "") +
-    heading(dept.name, `${total} items`) +
-    `<div class="sub-carousel" role="navigation" aria-label="Subcategories">${subs.filter((child) => (subCounts.get(`${id}|${child}`) ?? 0) > 0).map((child) => `<a class="sub-chip" href="${url("search", { department: id, sub: child })}"><span class="glyph" style="--icon:url('${icons["squares-four"]}')" aria-hidden="true"></span>${esc(child)}</a>`).join("")}</div>` +
-    `<div class="section-tabs dept-tabs"><a href="${url("department", { id })}" aria-current="${tab === "recommended" ? "page" : "false"}">Recommended</a><a href="${url("department", { id, tab: "brands" })}" aria-current="${tab === "brands" ? "page" : "false"}">Shop By Brand</a></div>` +
-    (tab === "brands"
-      ? (brands.length ? `<div class="brand-grid">${brands.map((b) => `<a class="surface brand-tile" href="${url("search", { department: id, q: b })}"><strong>${esc(b)}</strong><span>${deptProducts.filter((x) => x.brand === b).length} items</span></a>`).join("")}</div>` : empty("No brands yet", "Products in this department have no brand listed."))
-      : `<div class="search-toolbar"><label>Sort <select id="dept-sort"><option value="featured" ${order === "featured" ? "selected" : ""}>Recommended</option><option value="best" ${order === "best" ? "selected" : ""}>Orders</option><option value="low" ${order === "low" ? "selected" : ""}>Price: low to high</option><option value="high" ${order === "high" ? "selected" : ""}>Price: high to low</option><option value="discount" ${order === "discount" ? "selected" : ""}>Biggest discount</option><option value="rating" ${order === "rating" ? "selected" : ""}>Avg. customer review</option><option value="new" ${order === "new" ? "selected" : ""}>Newest arrivals</option></select></label><span class="muted">${total} items</span></div>${rows.length ? `<div class="suite-grid">${rows.map((entry) => richCard(entry)).join("")}</div>${pages > 1 ? `<nav class="pager" aria-label="Department pages">${Array.from({ length: pages }, (_, i) => `<a href="${url("department", { id, sort: order, page: i + 1 })}" aria-current="${page === i + 1 ? "page" : "false"}">${i + 1}</a>`).join("")}</nav>` : ""}` : empty("No products in this department yet", "Browse another department.", actionLink("All categories", url("categories")))}`)
+    `<section class="landing-banner"><h1>${esc(aeLabel)}</h1></section>` +
+    (subs.length ? `<div class="landing-tiles" role="navigation" aria-label="Subcategories">${subs.map((child) => `<a class="landing-tile" href="${url("search", { department: id, sub: child })}"><span class="tile-circle" aria-hidden="true">${esc(child.trim()[0] ?? "•")}</span><span>${esc(child)}</span></a>`).join("")}</div>` : "") +
+    (brands.length ? `<div class="landing-brands" aria-label="Shop by brand">${brands.map((b) => `<a class="brand-circle" href="${url("search", { department: id, brand: b })}" aria-label="${esc(b)}"><span aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("")}</div>` : "") +
+    `<div class="more-ways"><h2>More Ways to Shop</h2><span class="for-you-pill">For you</span></div>` +
+    (rows.length ? `<div class="suite-grid landing-grid">${rows.map((entry) => richCard(entry)).join("")}</div>${pages > 1 ? `<nav class="pager" aria-label="Department pages">${Array.from({ length: pages }, (_, i) => `<a href="${url("department", { id, page: i + 1 })}" aria-current="${page === i + 1 ? "page" : "false"}">${i + 1}</a>`).join("")}</nav>` : ""}` : empty("No products in this department yet", "Browse another department.", actionLink("All categories", url("categories"))))
   );
 }
 
-function wholesalePage(global = false) {
-  const list = global ? products.filter((x) => x.discount >= 20) : products;
-  const name = global ? "Global shopping" : "Wholesale marketplace";
+/* ---- PK-C wholesale category page (report 29): /w/wholesale-<slug>.
+   html, booted by the static file's replaceState into
+   view=wholesale-cat&dept=<id>. Sticky 2nd nav row (the 25 AE top-level
+   rows), black Black Friday banner, Recommended / Shop By Brand tabs
+   that switch ONLY the horizontal row above the grid (client-side;
+   grid/filters/sort unchanged), Recommended = subcategory tiles as a
+   horizontal row with ‹ › scroll arrows (‹ disabled at start), Shop By
+   Brand = one row of brand logo tiles, left filters + 3-control sort +
+   4-col infinite grid + SEO block like the search page. ---- */
+async function wholesaleCategoryPage() {
+  const deptId = p.get("dept") || "";
+  const dept = departmentMap[deptId];
+  if (!dept) return crumb("Wholesale") + empty("Wholesale category not found", "Browse all departments.", actionLink("All categories", url("categories")));
+  const aeLabel = aeLabelFor(deptId);
+  const state = searchState(new URLSearchParams(location.search));
+  state.category = deptId;
+  state.sub = departmentMap[deptId]?.children.includes(p.get("sub")) ? p.get("sub") : "";
+  const res = await findResultsRemote(state, storeFor);
+  const subs = departmentMap[deptId].children;
+  const brands = aeBrands[deptId] ?? [];
+  const tab = p.get("wtab") === "brands" ? "brands" : "recommended";
+  const wsHref = (nextState) => {
+    const params = stateParams({ ...nextState, page: 1 });
+    params.set("view", "wholesale-cat");
+    params.set("dept", deptId);
+    return wholesaleUrl(deptId, aeLabel) + "?" + params.toString();
+  };
+  infiniteCtx = { state };
+  const here = location.pathname;
   return (
-    crumb(name) +
-    `<section class="suite-banner"><div><h1>${name}</h1><p>${global ? "Shop offers with international delivery options." : "Find suppliers, compare volume pricing, and request a sample or quote."}</p></div><div>${actionLink(global ? "View delivery options" : "Request a quote", url(global ? "protection" : "rfq"))} ${link("Browse suppliers", url("suppliers"), "quiet")}</div></section><div class="small-heading suite-block"><h2>${global ? "International offers" : "Products available in bulk"}</h2><label>Category <select id="bulk-filter"><option value="all">All categories</option>${[...new Set(list.map((x) => x.category))].map((id) => `<option value="${id}">${esc(departmentMap[id].name)}</option>`).join("")}</select></label></div><div id="bulk-grid">${tiles(list, !global)}</div>`
+    crumb(["Wholesale", url("wholesale")], aeLabel) +
+    `<nav class="wholesale-nav" aria-label="Wholesale categories">${aeMenuRows.map(([rowId, rowLabel]) => { const href = wholesaleUrl(rowId, rowLabel); return `<a href="${href}"${href === here ? ` aria-current="page" class="active"` : ""}>${esc(rowLabel)}</a>`; }).join("")}</nav>` +
+    blackFridayBanner() +
+    `<h1 class="search-title">${esc(aeLabel)}</h1>` +
+    `<div class="wholesale-tabs-wrap"><div class="section-tabs wholesale-tabs" role="tablist"><button type="button" data-do="wholesale-tab" data-value="recommended" aria-pressed="${tab === "recommended"}" class="${tab === "recommended" ? "active" : ""}">Recommended</button><button type="button" data-do="wholesale-tab" data-value="brands" aria-pressed="${tab === "brands"}" class="${tab === "brands" ? "active" : ""}">Shop By Brand</button></div>` +
+    `<div class="tile-row-wrap" id="wholesale-row-recommended"${tab === "brands" ? ` hidden` : ""}><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="-1" aria-label="Scroll subcategories left" disabled>‹</button><div class="tile-row" role="navigation" aria-label="Subcategories">${subs.map((child) => `<a class="tile-row-tile" href="${url("search", { department: deptId, sub: child })}"><span class="tile-thumb" aria-hidden="true">${esc(child.trim()[0] ?? "•")}</span><span>${esc(child)}</span></a>`).join("")}</div><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="1" aria-label="Scroll subcategories right">›</button></div>` +
+    `<div class="brand-row" id="wholesale-row-brands"${tab === "recommended" ? ` hidden` : ""}>${brands.length ? brands.map((b) => `<a class="brand-row-tile" href="${url("search", { department: deptId, brand: b })}" aria-label="${esc(b)}"><span class="brand-thumb" aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("") : `<p class="muted">No brands for this category yet.</p>`}</div></div>` +
+    `<div class="search-layout"><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form><div>${filterChips(state, (next) => wsHref(next))}${sortToolbar(state, (sort) => wsHref({ ...state, sort }))}${res.rows.length ? `<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(aeLabel)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
   );
 }
+/* PK-E: Shop Radar expand state (module-local, not persisted). */
+let radarExpanded = false;
+function wholesalePage(global = false) {
+  if (global) {
+    const list = products.filter((x) => x.discount >= 20);
+    const name = "Global shopping";
+    return (
+      crumb(name) +
+      `<section class="suite-banner"><div><h1>${name}</h1><p>Shop offers with international delivery options.</p></div><div>${actionLink("View delivery options", url("protection"))} ${link("Browse suppliers", url("suppliers"), "quiet")}</div></section><div class="small-heading suite-block"><h2>International offers</h2><label>Category <select id="bulk-filter"><option value="all">All categories</option>${[...new Set(list.map((x) => x.category))].map((id) => `<option value="${id}">${esc(departmentMap[id].name)}</option>`).join("")}</select></label></div><div id="bulk-grid">${tiles(list, false)}</div>`
+    );
+  }
+  /* PK-E (X-01/X-03/X-04/Y-18/Y-19/Y-20): the Business buyer surface,
+     built to the live AliExpress evidence — hero, AI Search, Services
+     menu, Shop Radar, benefits, Order it again, Top seller picks,
+     Bulk saver hub, Picked for you. */
+  const list = products;
+  const tab = p.get("tab") === "radar" ? "radar" : "sourcing";
+  const q = (p.get("q") || "").trim();
+  const aiOn = p.get("ai") !== "0";
+  const saleOff = maxDiscount();
+  const services = [
+    ["financial", "Financial services"],
+    ["analysis", "Item analysis"],
+    ["api", "Dropshipping API"],
+    ["rfq", "RFQ for product sourcing"],
+    ["tips", "Tips for starting your business"],
+  ];
+  /* X-01: example prompts rotate by day. */
+  const prompts = ["Wireless earbuds under ৳1,000", "Bulk cotton t-shirts", "Phone cases for resale", "Kitchen gadgets in bulk", "LED strip lights wholesale"];
+  const dayIdx = Math.floor(Date.now() / 864e5) % prompts.length;
+  const shownPrompts = [0, 1, 2].map((i) => prompts[(dayIdx + i) % prompts.length]);
+  /* X-01: real search — names only when AI is off, names +
+     descriptions when on. No fake AI: the toggle changes what is
+     matched, and the results say so. */
+  let searchResults = null;
+  if (q) {
+    const ql = q.toLowerCase();
+    searchResults = products.filter((x) => x.name.toLowerCase().includes(ql) || (aiOn && (x.description ?? "").toLowerCase().includes(ql))).slice(0, 18);
+  }
+  /* X-04 "Order it again": the buyer's own past orders first. */
+  const orderedIds = [];
+  for (const o of serverOrders ?? []) for (const it of (serverOrderDetails[o.id]?.items ?? [])) if (it.product_id && !orderedIds.includes(it.product_id)) orderedIds.push(it.product_id);
+  const orderedAgain = orderedIds.map((id) => byId.get(id)).filter(Boolean).slice(0, 5);
+  const recent = read("recent", []).map((id) => byId.get(id)).filter(Boolean);
+  const orderAgainList = orderedAgain.length ? orderedAgain : recent.slice(0, 5);
+  const orderAgainLabel = orderedAgain.length ? "From your past orders" : "Based on products you viewed";
+  /* X-03: top stores by real items sold — no invented "peers bought". */
+  const storeSoldAll = stores.map((s) => ({ store: s, sold: products.filter((x) => storeFor(x).id === s.id).reduce((a, x) => a + salesFor(x), 0) })).sort((a, b) => b.sold - a.sold);
+  const bulkSavers = products.filter((x) => bulkUnitPrice(x, 20) < x.price).slice(0, 8);
+  /* X-04 Picked for you: recently viewed first, then top sellers. */
+  const picked = [...recent, ...topSellersInAll()].filter((x, i, arr) => arr.indexOf(x) === i).slice(0, 18);
+  const pickedLabel = recent.length ? "Based on products you viewed" : "Popular right now";
+  /* Y-19 Shop Radar: TOP store logos + featured store card. */
+  const radarLogos = radarExpanded ? stores : storeSoldAll.slice(0, 7).map((s) => s.store);
+  const featured = storeSoldAll[0];
+  const featuredItems = featured ? products.filter((x) => storeFor(x).id === featured.store.id).sort((a, b) => salesFor(b) - salesFor(a)).slice(0, 5) : [];
+  const featuredCount = featured ? products.filter((x) => storeFor(x).id === featured.store.id).length : 0;
+  return (
+    crumb("Wholesale marketplace") +
+    `<div class="biz-bar"><span class="biz-bar-title">Nook Business</span><details class="biz-services"><summary>Services</summary><ul>${services.map(([key, label]) => `<li><button type="button" class="quiet" data-do="biz-service" data-value="${key}">${label}</button></li>`).join("")}</ul></details>${link("Suppliers", url("suppliers"), "quiet")}${link("Request a quote", url("rfq"), "quiet")}</div>` +
+    `<section class="biz-hero"><p class="biz-hero-kicker">WHOLESALE FEST</p>${saleOff > 0 ? `<p class="biz-hero-off">Up to ${saleOff}% off</p>` : ""}${isSaleLive() ? `<p class="muted">Ends ${esc(SALE_END.label.replace(", 2026", ""))}</p>` : ""}</section>` +
+    `<form class="suite-form biz-search" data-form="wholesale-search"><label class="sr-only" for="biz-q">Describe what you need</label><input id="biz-q" type="search" name="q" value="${esc(q)}" placeholder="Describe what you need" maxlength="120"><label class="facet-check biz-ai"><input type="checkbox" name="ai" ${aiOn ? "checked" : ""}> AI Search</label><button type="button" class="quiet" data-do="biz-image-search" aria-label="Search by image">📷</button><button class="solid" type="submit">Search</button></form><p class="muted biz-prompts">Try: ${shownPrompts.map((pr) => `<a href="${url("wholesale", { q: pr, ai: "1" })}">${esc(pr)}</a>`).join(" · ")}</p>` +
+    (searchResults ? `<section class="suite-block"><div class="small-heading"><h2>Results for “${esc(q)}”</h2><span class="muted">${searchResults.length} found · ${aiOn ? "AI Search on — names and descriptions" : "AI Search off — names only"}</span></div>${searchResults.length ? tiles(searchResults, true) : `<p class="muted">No products match — try different words.</p>`}</section>` : "") +
+    `<div class="orders-tabs biz-tabs"><a href="${url("wholesale")}" class="${tab === "sourcing" ? "active" : ""}" ${tab === "sourcing" ? 'aria-current="page"' : ""}>AI Personalized sourcing</a><a href="${url("wholesale", { tab: "radar" })}" class="${tab === "radar" ? "active" : ""}" ${tab === "radar" ? 'aria-current="page"' : ""}>Shop Radar</a></div>` +
+    (tab === "radar"
+      ? `<section class="surface pad suite-block"><div class="small-heading"><h2>Top stores</h2></div><div class="radar-logos">${radarLogos.map((s) => `<a class="radar-logo" href="${url("store", { id: s.id })}" title="${esc(s.name)}"><span class="seller-avatar">${esc(s.initial)}</span><small>${esc(s.name)}</small></a>`).join("")}${radarExpanded ? "" : `<button type="button" class="quiet radar-more" data-do="biz-radar-more" aria-label="Show more top stores">›</button>`}</div>${featured ? `<article class="radar-featured"><div class="small-heading"><h2>${link(featured.store.name, url("store", { id: featured.store.id }))}</h2><span class="muted">${featured.sold.toLocaleString()} sold · ${featuredCount} products</span></div><div class="suite-grid">${featuredItems.map((x) => richCard(x)).join("")}</div></article>` : ""}</section>`
+      : `<section class="surface pad suite-block"><div class="small-heading"><h2>Business benefits</h2></div><p class="muted">Bulk pricing, quotes, samples and Buyer Protection — for verified business buyers.</p><div class="pdp-shortcuts">${button("Verify identity to access benefits", "biz-verify", "")}</div><p class="muted"><small>Identity verification isn't open in Nook yet — business registration, bulk pricing tiers and tax exemption need backend support first.</small></p></section>
+      <section class="suite-block"><div class="small-heading"><h2>Order it again</h2><span class="muted">${orderAgainLabel}</span></div>${orderAgainList.length ? tiles(orderAgainList, true) : `<p class="muted">Nothing to reorder yet — your past orders and viewed products will appear here.</p>`}</section>
+      <section class="suite-block"><div class="small-heading"><h2>Top seller picks</h2><span class="muted">Top stores by items sold</span></div><div class="supplier-grid">${storeSoldAll.slice(0, 3).map(({ store, sold }) => { const top = products.filter((x) => storeFor(x).id === store.id).sort((a, b) => salesFor(b) - salesFor(a))[0]; return `<article class="surface pad"><h2>${link(store.name, url("store", { id: store.id }))}</h2><p class="muted">${sold.toLocaleString()} items sold</p>${top ? `<p>${link(top.name, url("product", { id: top.id }))} — ${salesFor(top).toLocaleString()} sold</p>` : ""}</article>`; }).join("")}</div></section>
+      <section class="suite-block"><div class="small-heading"><h2>Bulk saver hub</h2><span class="muted">20+ units — bulk price beats retail</span></div>${bulkSavers.length ? tiles(bulkSavers, true) : `<p class="muted">No bulk savings right now.</p>`}</section>
+      <section class="suite-block"><div class="small-heading"><h2>Picked for you</h2><span class="muted">${pickedLabel}</span></div>${tiles(picked, true)}</section>`) +
+    `<div class="small-heading suite-block"><h2>Products available in bulk</h2><label>Category <select id="bulk-filter"><option value="all">All categories</option>${[...new Set(list.map((x) => x.category))].map((id) => `<option value="${id}">${esc(departmentMap[id].name)}</option>`).join("")}</select></label></div><div id="bulk-grid">${tiles(list, true)}</div>` +
+    `<p class="muted biz-footer">Nook Business — wholesale buying for registered businesses. Bulk prices shown are per-unit at 20+ units.</p>`
+  );
+}
+
 function samplesPage() {
   return (
     crumb("Sample center") +
@@ -927,27 +1580,58 @@ function rfqPage() {
 function cartPage() {
   if (!authedNow) return signInEmpty("Shopping cart", "Sign in to see your cart. Your cart is saved to your account, not this browser.");
   const entries = Object.entries(cart);
-  const total = serverCart?.subtotal ?? 0;
-  const remaining = Math.max(0, FREE_SHIP_THRESHOLD - total);
-  const pct = Math.min(100, Math.round((total / FREE_SHIP_THRESHOLD) * 100));
   const groups = serverCart?.stores ?? [];
   const unavailable = serverCart?.unavailable ?? [];
+  const lines = allCartLines();
+  const selected = selectedCartLines();
+  const selectedTotal = selectedCartSubtotal();
+  const remaining = Math.max(0, FREE_SHIP_THRESHOLD - selectedTotal);
+  const pct = Math.min(100, Math.round((selectedTotal / FREE_SHIP_THRESHOLD) * 100));
   const moreToLove = topSellersInAll().slice(0, 12);
+  const savedLater = read("saved-for-later", []);
+  const storeCoupons = serverCoupons ?? [];
+  /* PK-E (D-11): cross-item bundle counting — eligible items are the
+     cart lines whose product carries a bundle; the threshold is the
+     smallest bundle quantity among them. */
+  let bundleEligible = 0, bundleNeed = 0;
+  for (const line of lines) {
+    const b = byId.get(line.product_id) ? activeBundle(byId.get(line.product_id)) : null;
+    if (b) { bundleEligible += line.qty; bundleNeed = bundleNeed ? Math.min(bundleNeed, b.qty) : b.qty; }
+  }
+  /* PK-E (D-23): Black Friday sale bar. The "›" is a plain chevron,
+     not a link — its destination was never observed live. */
+  const saleBar = isSaleLive() ? `<div class="cart-sale-bar"><span>Black Friday</span><span>Ends: ${esc(SALE_END.label.replace(", 2026", ""))}</span><span aria-hidden="true">›</span></div>` : "";
+  const savedSection = savedLater.length ? `<section class="surface pad suite-block"><div class="small-heading"><h2>Saved for later</h2><span class="muted">${savedLater.length} item${savedLater.length === 1 ? "" : "s"}</span></div>${savedLater.map((s, i) => {
+    const x = byId.get(s.product_id);
+    return `<article class="cart-line">${x ? productImage(x) : ""}<div>${x ? link(x.name, url("product", { id: s.product_id })) : `<strong>${esc(s.product_name ?? s.product_id)}</strong>`}<small>${s.variant_name ? esc(s.variant_name) + " · " : ""}Qty ${s.qty}</small><div class="pdp-shortcuts">${button("Move to cart", "saved-to-cart", String(i))}${button("Move to wishlist", "saved-to-wishlist", String(i))}${button("Remove", "saved-remove", String(i))}</div></div></article>`;
+  }).join("")}</section>` : "";
   return (
     crumb("Cart") +
-    heading("Shopping cart", cartCount() + " items") +
+    heading("Cart", cartCount() + " items") +
+    saleBar +
     (entries.length || unavailable.length
       ? `<div class="free-ship-bar"><p>${remaining > 0 ? `Add ${cash(remaining)} more for free shipping` : "You’ve unlocked free shipping on this order"}</p><div class="free-ship-track"><span style="width:${pct}%"></span></div><small>Free shipping on orders over ${cash(FREE_SHIP_THRESHOLD)}</small></div>
-      <div class="split summary-split"><div>${groups.map(({ store_id, store_name, store_subtotal, lines }) => `<section class="surface pad cart-store"><div class="small-heading"><h2>${esc(store_name)}</h2><span class="muted">${money(store_subtotal)} · ${lines.length} item${lines.length === 1 ? "" : "s"}</span></div>${lines.map((line) => {
+      ${bundleNeed && bundleEligible < bundleNeed ? `<p class="bundle-progress">Bundle deal: ${bundleEligible} of ${bundleNeed} eligible items in your cart — add ${bundleNeed - bundleEligible} more to unlock bundle pricing.</p>` : bundleNeed ? `<p class="bundle-progress">Bundle deal unlocked — bundle pricing applies to ${bundleEligible} eligible items.</p>` : ""}
+      ${heldRestoreFailed ? `<p class="demo-note">${heldRestoreFailed} set-aside item${heldRestoreFailed === 1 ? "" : "s"} couldn't be put back in your cart (no longer available). They stay set aside — try again later.</p>` : ""}
+      <div class="cart-select-row"><label class="facet-check"><input type="checkbox" data-cart-select-all ${selected.length === lines.length && lines.length ? "checked" : ""}> Select all (${selected.length}/${lines.length})</label>${button("Clear cart", "cart-clear", "")}</div>
+      <div class="split summary-split"><div>${groups.map(({ store_id, store_name, store_subtotal, lines: storeLines }) => {
+        const storeSelected = storeLines.filter((l) => cartSelection.has(cartLineKey(l)));
+        /* PK-E (C-08): store coupons under the store subtotal. */
+        const coupons = storeCoupons.filter((cp) => cp.scope === "store" && cp.store_id === store_id && !cp.already_redeemed);
+        return `<section class="surface pad cart-store"><div class="small-heading"><h2><label class="facet-check"><input type="checkbox" data-cart-select-store="${esc(store_id)}" ${storeSelected.length === storeLines.length ? "checked" : ""}> ${esc(store_name)}</label></h2><span class="muted">${money(store_subtotal)} · ${storeLines.length} item${storeLines.length === 1 ? "" : "s"}</span></div><div class="pdp-shortcuts">${button("Buy from this Seller", "buy-store", store_id)}</div>${coupons.length ? `<div class="cart-store-coupons">${coupons.map((cp) => `<p><strong>${esc(cp.code)}</strong> — ${cp.percent ? cp.percent + "% off" : cash(cp.off || 0) + " off"}${cp.min_spend ? " on orders over " + cash(cp.min_spend) : ""} · enter at checkout</p>`).join("")}</div>` : ""}${storeLines.map((line) => {
             const x = byId.get(line.product_id);
             const max = Math.min(99, line.max_per_shopper ?? 99, line.stock);
-            return `<article class="cart-line">${x ? productImage(x) : `<span class="product-no-image" role="img" aria-label="Image unavailable">Image unavailable</span>`}<div>${link(line.product_name, url("product", { id: line.product_id }))}<small>${esc(store_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""}</small>${x ? superDealBadge(x) : ""}${x ? bundleTag(x) : ""}${x ? bundleUnlockLine(x, line.qty) : ""}<div class="pdp-shortcuts">${button("Remove", "cart-remove", line.product_id)}</div></div><label>Qty <input type="number" min="0" max="${Math.max(0, max)}" value="${line.qty}" data-cart-qty="${esc(line.product_id)}"></label>${money(line.line_total)}</article>`;
-          }).join("")}</section>`).join("")}
+            const key = cartLineKey(line);
+            const canChangeVariant = x && (line.variant_name || variantsFor(x).length > 1);
+            return `<article class="cart-line"><label class="facet-check cart-check"><input type="checkbox" data-cart-select="${esc(key)}" ${cartSelection.has(key) ? "checked" : ""} aria-label="Select ${esc(line.product_name)}"></label>${x ? productImage(x) : `<span class="product-no-image" role="img" aria-label="Image unavailable">Image unavailable</span>`}<div>${link(line.product_name, url("product", { id: line.product_id }))}<small>${esc(store_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""}</small>${x ? superDealBadge(x) : ""}${x ? bundleTag(x) : ""}${x ? bundleUnlockLine(x, line.qty) : ""}<div class="pdp-shortcuts">${canChangeVariant ? button("Change variant", "edit-variant", key) : ""}${button("Save for later", "cart-save-later", key)}${button("Remove", "cart-remove", key)}</div></div><label>Qty <span class="qty-stepper"><button type="button" class="quiet" data-do="cart-dec" data-value="${esc(key)}" aria-label="Decrease quantity">−</button><input type="number" min="0" max="${Math.max(0, max)}" value="${line.qty}" data-cart-qty="${esc(line.product_id)}" data-cart-variant="${esc(line.variant_id ?? "")}"><button type="button" class="quiet" data-do="cart-inc" data-value="${esc(key)}" aria-label="Increase quantity">+</button></span></label>${money(line.line_total)}</article>`;
+          }).join("")}</section>`;
+      }).join("")}
       ${unavailable.length ? `<section class="surface pad cart-store"><div class="small-heading"><h2>Unavailable</h2><span class="muted">Not included in the subtotal</span></div>${unavailable.map((u) => {
             const x = byId.get(u.product_id);
             return `<article class="cart-line">${x ? productImage(x) : ""}<div><strong>${esc(x?.name ?? u.product_id)}</strong><small>${esc(u.reason)}</small><div class="pdp-shortcuts">${button("Remove", "cart-remove", u.product_id)}</div></div></article>`;
-          }).join("")}</section>` : ""}</div><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2><p><span>${local("Subtotal")}</span>${money(total)}</p><p><span>${local("Delivery")}</span><span>${local("Calculated at checkout")}</span></p><p><span>Free-shipping progress</span><strong>${pct}%</strong></p>${actionLink("Proceed to checkout", url("checkout"))}${note("No live payment is collected.")}<div class="summary-trust"><h3>Security &amp; Privacy</h3><p>Safe payments · Secure personal details — no real payment is taken.</p>${unavailable.length ? `<p class="muted"><small>Unavailable items are not included in the subtotal.</small></p>` : ""}</div></aside></div>`
-      : `<div class="empty-cart"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><circle cx="60" cy="45" r="38" fill="#f5f5f5"/><path d="M35 30h8l6 28h32l6-20H45" fill="none" stroke="#191919" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="52" cy="66" r="5" fill="#191919"/><circle cx="76" cy="66" r="5" fill="#191919"/></svg><h2>Your cart is empty</h2><p class="muted">Add products to see an order summary.</p><div class="pdp-shortcuts"><button type="button" class="quiet" data-do="sign-in">Sign in</button><a class="solid" href="/">Explore items</a></div></div>`) +
+          }).join("")}</section>` : ""}</div><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2><p><span>${local("Subtotal")} (${selected.length} selected)</span>${money(selectedTotal)}</p><p><span>${local("Delivery")}</span><span>${local("Calculated at checkout")}</span></p><p><span>Free-shipping progress</span><strong>${pct}%</strong></p><button type="button" class="solid block" data-do="checkout-selected" ${selected.length ? "" : "disabled"}>Checkout (${selected.length})</button><p class="muted"><small>Only selected items check out — the rest stay in your cart.</small></p>${note("No live payment is collected.")}<div class="summary-trust"><h3>Security &amp; Privacy</h3><p>Safe payments · Secure personal details — no real payment is taken.</p>${unavailable.length ? `<p class="muted"><small>Unavailable items are not included in the subtotal.</small></p>` : ""}</div></aside></div>`
+      : `<div class="split summary-split"><div class="empty-cart"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><circle cx="60" cy="45" r="38" fill="#f5f5f5"/><path d="M35 30h8l6 28h32l6-20H45" fill="none" stroke="#191919" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="52" cy="66" r="5" fill="#191919"/><circle cx="76" cy="66" r="5" fill="#191919"/></svg><h2>Your cart is empty</h2><p class="muted">Add products to see an order summary.</p><div class="pdp-shortcuts"><a class="pill-dark" href="/">Explore items</a></div></div><aside class="surface pad order-summary"><h2>Summary</h2><p><span>Estimated total</span><strong>0.00৳</strong></p><button type="button" class="solid block" disabled>Checkout (0)</button><div class="summary-trust"><h3>Buyer Protection</h3><p>Get a full refund if the item is not as described or not delivered.</p>${link("Read the Return & refund policy", url("returns-policy"), "quiet")}</div></aside></div>`) +
+    savedSection +
     `<section class="suite-block more-to-love"><div class="small-heading"><h2>More to love</h2>${link("Browse products", "/")}</div><div class="suite-grid">${moreToLove.map((entry) => richCard(entry)).join("")}</div></section>`
   );
 }
@@ -985,20 +1669,25 @@ function recordCheckoutPreview(entries, previewTotal) {
    breakdown — the preview is the authority on what each code pays. */
 function appliedCouponsHTML() {
   const preview = currentPreview();
-  if (!appliedCoupons.length) return `<p class="muted"><small>No coupons applied — up to 3 can stack.</small></p>`;
+  /* PK-E DECISION (C-17, flagged for the parent to overrule): the
+     backend enforces "up to 3 codes, any 3" — the 1 platform + 1 store
+     + 1 Select rule is a Phase 3 backend change. The frontend displays
+     and enforces only what the backend returns. */
+  const stackNote = `<p class="muted"><small>Up to 3 codes can stack — any mix of platform, store and product codes. The server decides what each code pays.</small></p>`;
+  if (!appliedCoupons.length) return `<p class="muted"><small>No coupons applied.</small></p>` + stackNote;
   const discounts = preview?.discounts ?? [];
   return `<ul class="applied-coupons">${appliedCoupons.map((code) => {
     const d = discounts.find((x) => x.code === code);
     const off = d?.amount ?? 0;
     const noteText = d ? (d.applies ? "" : (d.reason ?? "doesn't apply")) : "not validated yet";
     return `<li><span>${esc(code)} — ${off ? "−" + cash(off) : cash(0)}${noteText ? " · " + esc(noteText) : ""}</span><button type="button" class="quiet" data-do="remove-coupon" data-value="${esc(code)}">Remove</button></li>`;
-  }).join("")}</ul>`;
+  }).join("")}</ul>` + stackNote;
 }
 
 function checkoutPage() {
   if (!authedNow) return signInEmpty("Checkout", "Sign in to check out. Guest checkout isn't available.");
-  const entries = Object.entries(cart);
-  if (!entries.length)
+  const cartLines = allCartLines();
+  if (!cartLines.length)
     return (
       crumb("Checkout") +
       empty(
@@ -1009,6 +1698,7 @@ function checkoutPage() {
     );
   const preview = currentPreview();
   const addr = checkoutAddressRecord();
+  const extras = checkoutAddressExtras(addr?.id);
   const checkoutCity = addr?.city && deliveryCities.includes(addr.city) ? addr.city : deliveryCity();
   const coinsBalance = serverCoins?.balance ?? 0;
   const shipOpts = ["standard", "express", "economy"].map((id) => {
@@ -1016,12 +1706,19 @@ function checkoutPage() {
     const pv = serverPreviews?.[id];
     return { id, name: base?.name ?? id, eta: base?.eta ?? "", range: base?.range ?? "", fee: pv ? pv.shipping_fee : null };
   });
+  const savedPayments = serverPayments ?? [];
+  const paymentOptions = [
+    ...savedPayments.map((m) => ({ value: "saved:" + m.id, label: `${esc(m.label ?? m.kind)} · ${esc(m.kind)}${m.last4 ? " •• " + esc(m.last4) : ""}${m.is_default ? " (default)" : ""}`, checked: m.is_default })),
+    { value: "Cash on delivery (demo)", label: local("Cash on delivery (demo)"), checked: !savedPayments.length },
+    { value: "Card (simulation)", label: local("Card (simulation)"), checked: false },
+    { value: "Mobile wallet (simulation)", label: local("Mobile wallet (simulation)"), checked: false },
+  ];
   return (
     crumb(["Cart", url("cart")], "Checkout") +
     heading("Checkout", "Preview delivery and review your order.") +
     (preview && preview.placeable === false ? `<p class="demo-note">${esc(preview.placeable_reason ?? "This order can't be placed as shown.")}</p>` : "") +
     (!preview && serverPreviewError ? `<p class="demo-note">Couldn't load the price breakdown: ${esc(serverPreviewError)}</p>` : "") +
-    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout">${note("No real payment is taken — payment methods are demo only.")}${serverAddresses.length ? `<label>${local("Delivery address")}<select id="checkout-address" name="address_id">${serverAddresses.map((a) => `<option value="${esc(a.id)}" ${a.id === addr?.id ? "selected" : ""}>${esc((a.label ?? "Address") + " — " + a.recipient + ", " + a.address_line + ", " + a.city)}</option>`).join("")}</select></label>` : `<p class="muted">No saved address yet — ${link("add one in your account", url("account", { tab: "addresses" }), "quiet")} first.</p>`}${field("Recipient name", "recipient", `required maxlength="80" autocomplete="off" value="${esc(addr?.recipient ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" autocomplete="off" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678" value="${esc(addr?.phone ?? "")}"`)}<label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("Delivery address", "address", `required maxlength="160" autocomplete="off" value="${esc(addr?.address_line ?? "")}"`)}<fieldset class="ship-options-field" id="ship-options-field"><legend>Delivery options</legend>${shipOpts.map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${o.name}</strong> — ${o.fee === null ? "…" : o.fee ? cash(o.fee) : "Free"} · ${o.eta} · Get it by ${o.range}</span></label>`).join("")}</fieldset><label>${local("Payment method")}<select name="payment"><option value="Cash on delivery (demo)">${local("Cash on delivery (demo)")}</option><option value="Card (simulation)">${local("Card (simulation)")}</option><option value="Mobile wallet (simulation)">${local("Mobile wallet (simulation)")}</option></select></label><button class="solid" ${preview && preview.placeable === false ? "disabled" : ""}>${local("Place order")}</button></form></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${entries.map(([id, n]) => { const line = cartLineFor(id); const x = cartItem(id); return `<p><span>${esc(line?.product_name ?? x?.name ?? id)}${line?.variant_name ? " · " + esc(line.variant_name) : ""} × ${n}</span>${money(line?.line_total ?? 0)}</p>`; }).join("")}<p><span>${local("Subtotal")}</span><strong>${money(preview?.subtotal ?? 0)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${preview ? cash(preview.shipping_fee) : "…"}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${preview?.discount_total ? "−" + cash(preview.discount_total) : cash(0)}</strong></p><p><span>Coins (${coinsBalance} available · 100 = ৳10)</span><strong id="checkout-coins">${preview?.coins_discount ? "−" + cash(preview.coins_discount) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> Use my coins at checkout</label><p><strong>${local("Total")}</strong><strong id="checkout-total">${preview ? cash(preview.total) : "…"}</strong></p><p class="muted"><small id="checkout-placeable">${preview && preview.placeable === false ? esc(preview.placeable_reason ?? "") : ""}</small></p><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form><div id="applied-coupons">${appliedCouponsHTML()}</div>${protectionBox()}</aside></div>`
+    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout">${note("No real payment is taken — payment methods are demo only.")}${serverAddresses.length ? `<label>${local("Delivery address")}<select id="checkout-address" name="address_id">${serverAddresses.map((a) => `<option value="${esc(a.id)}" ${a.id === addr?.id ? "selected" : ""}>${esc((a.label ?? "Address") + " — " + a.recipient + ", " + a.address_line + ", " + a.city)}</option>`).join("")}</select></label>` : `<p class="muted">No saved address yet — add one below first.</p>`}<label>Country/region<select name="country"><option value="Bangladesh" selected>Bangladesh</option></select></label>${field("Contact name*", "recipient", `required maxlength="80" autocomplete="off" value="${esc(addr?.recipient ?? "")}"`)}${field("+880 Mobile number*", "phone", `type="tel" required maxlength="20" autocomplete="off" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678" value="${esc(addr?.phone ?? "")}"`)}${field("Street, house/apartment/unit*", "address", `required maxlength="160" autocomplete="off" value="${esc(addr?.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="80" autocomplete="off" value="${esc(extras.apt ?? "")}"`)}<label>State/Province*<select name="state" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${extras.state === d ? "selected" : ""}>${d}</option>`).join("")}</select></label><label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("ZIP code*", "zip", `required maxlength="10" pattern="[0-9]{4}" title="Enter a 4-digit postcode, e.g. 1212" autocomplete="off" value="${esc(extras.zip ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${addr?.is_default ? "checked" : ""}> Set as default shipping address</label><fieldset class="ship-options-field" id="ship-options-field"><legend>Delivery options</legend>${shipOpts.map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${o.name}</strong> — ${o.fee === null ? "…" : o.fee ? cash(o.fee) : "Free"} · ${o.eta} · Get it by ${o.range}</span></label>`).join("")}</fieldset><p class="muted"><small>Delivery is charged once per order, not per store.</small></p><fieldset class="ship-options-field"><legend>Payment method</legend>${paymentOptions.map((o) => `<label class="ship-option-row"><input type="radio" name="payment" value="${esc(o.value)}" ${o.checked ? "checked" : ""}> <span>${o.label}</span></label>`).join("")}</fieldset><label class="facet-check"><input type="checkbox" name="savePayment"> Remember this payment method for next time</label><p class="muted"><small>Demo payment methods can't be saved — only a saved method can be remembered.</small></p><button class="solid" ${preview && preview.placeable === false ? "disabled" : ""}>${local("Place order")}</button></form><details class="checkout-add-address"><summary>Add new address</summary><form class="suite-form" data-form="checkout-address">${field("Label (e.g. Home)", "label", 'maxlength="40" placeholder="Home"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone", "phone", 'type="tel" required maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678"')}<label>City<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Address", "address", 'required maxlength="160"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> Make this my default address</label><button class="solid">Save address</button></form></details></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${(serverCart?.stores ?? []).map((g) => `<p class="summary-store"><span>${esc(g.store_name)}</span><strong>${money(g.store_subtotal ?? 0)}</strong></p>${g.lines.map((line) => `<p class="summary-line"><span>${esc(line.product_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""} × ${line.qty}</span>${money(line.line_total ?? 0)}</p>`).join("")}`).join("")}<p><span>${local("Subtotal")}</span><strong>${money(preview?.subtotal ?? 0)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${preview ? cash(preview.shipping_fee) : "…"}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${preview?.discount_total ? "−" + cash(preview.discount_total) : cash(0)}</strong></p><p><span>Tax (VAT)</span><strong>৳0</strong></p><p><span>Coins (${coinsBalance} available · 100 = ৳10)</span><strong id="checkout-coins">${preview?.coins_discount ? "−" + cash(preview.coins_discount) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> Use my coins at checkout</label><p><strong>${local("Total")}</strong><strong id="checkout-total">${preview ? cash(preview.total) : "…"}</strong></p><p class="muted"><small>Safe payments · Secure personal details — no real payment is taken.</small></p><p class="muted"><small id="checkout-placeable">${preview && preview.placeable === false ? esc(preview.placeable_reason ?? "") : ""}</small></p>${autoAppliedCoupon ? `<p class="muted"><small>Best coupon ${esc(autoAppliedCoupon)} applied automatically — remove it below to use a different code.</small></p>` : ""}<details class="promo-collapse"><summary>Enter promo code</summary><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form></details><div id="applied-coupons">${appliedCouponsHTML()}</div>${protectionBox()}</aside></div>`
   );
 }
 function fillCheckoutAddress() {
@@ -1035,6 +1732,15 @@ function fillCheckoutAddress() {
   setVal("address", addr.address_line);
   const citySel = $("checkout-city");
   if (citySel && addr.city) citySel.value = addr.city;
+  /* PK-E (C-09): the extra fields the backend has no columns for are
+     kept in localStorage per address id — refill them here too. */
+  const ex = checkoutAddressExtras(addr.id);
+  setVal("country", ex.country ?? "Bangladesh");
+  setVal("state", ex.state ?? "Dhaka");
+  setVal("zip", ex.zip ?? "");
+  setVal("apt", ex.apt ?? "");
+  const def = form.querySelector('[name="makeDefault"]');
+  if (def) def.checked = Boolean(addr.is_default);
 }
 
 function justPlacedBanner() {
@@ -1043,43 +1749,148 @@ function justPlacedBanner() {
   return `<p class="demo-note">Order ${esc(placed)} placed — no payment was taken. It appears below.</p>`;
 }
 
+/* PK-E (§2 #11): order confirmation — re-reads the just-placed orders
+   by number; nothing is trusted from the URL alone. */
+function confirmationPage() {
+  if (!authedNow) return signInEmpty("Order confirmation", "Sign in to see your order confirmation.");
+  const placed = serverPlacedOrders ?? [];
+  if (!placed.length)
+    return (
+      crumb("Order confirmation") +
+      empty(
+        "Order not found",
+        "This confirmation link has no orders attached, or the orders couldn't be loaded.",
+        actionLink("View orders", url("orders")),
+      )
+    );
+  return (
+    crumb(["Orders", url("orders")], "Order confirmation") +
+    heading("Order confirmed", "Thank you — your order is placed. No payment was taken.") +
+    placed.map((o) => {
+      const detail = serverOrderDetails[o.id];
+      const eta = orderEta(o);
+      return `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.order_number)}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(o.city ?? "")} · ${esc(o.payment_method ?? "")}</p></div>${badge(orderStatusLabel(o.status))}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)}</p>`).join("") : ""}${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${actionLink("View orders", url("orders"))}</div></article>`;
+    }).join("") +
+    `<div class="pdp-shortcuts">${actionLink("Continue shopping", "/")}</div>` +
+    `<p class="muted"><small>Buyer Protection on Nook currently covers 7 days after delivery. AliExpress shows 15 days from confirming receipt (90 days for non-receipt in Bangladesh) — ${link("see the Return & refund policy", url("returns-policy"), "quiet")} for the full windows; extending Nook's window is a backend change still to come.</small></p>` +
+    protectionBox()
+  );
+}
+
+/* PK-E (§2 #12): order detail — reads GET /orders/:id + /protection. */
+function orderDetailPage() {
+  if (!authedNow) return signInEmpty("Order details", "Sign in to see this order.");
+  const d = serverOrderDetail;
+  if (!d)
+    return (
+      crumb(["Orders", url("orders")], "Order details") +
+      empty(
+        "Order not found",
+        "This order couldn't be loaded. It may belong to another account.",
+        actionLink("View orders", url("orders")),
+      )
+    );
+  const status = d.status;
+  const isDelivered = status === "delivered" || status === "completed";
+  const canCancel = status === "placed" || status === "confirmed";
+  const dispute = (serverDisputes ?? []).find((x) => x.order_id === d.id);
+  const prot = serverOrderProtection;
+  const eta = orderEta(d);
+  const track = trackingFromHistory(d);
+  const coverageDays = prot?.coverage_ends_at ? Math.max(0, Math.ceil((new Date(prot.coverage_ends_at).getTime() - Date.now()) / 864e5)) : null;
+  return (
+    crumb(["Orders", url("orders")], "Order details") +
+    heading(d.order_number, `${d.store_name ? esc(d.store_name) + " · " : ""}${d.placed_at ? fmtOrderDate(new Date(d.placed_at)) : ""}`) +
+    `<div class="split summary-split"><section class="surface pad"><div class="small-heading"><div><h2>Items</h2></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${(d.items ?? []).map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} each)</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") || `<p class="muted">No items recorded for this order.</p>`}<h3>Status timeline</h3>${(d.history ?? []).length ? `<ol class="order-timeline">${d.history.map((h) => `<li><strong>${esc(orderStatusLabel(h.status))}</strong> · ${esc(String(h.at ?? "").slice(0, 10))}${h.note ? ` — ${esc(h.note)}` : ""}</li>`).join("")}</ol>` : `<p class="muted">No status history recorded yet.</p>`}<p class="muted"><small>No ship-by deadline is set for this order — the seller has no processing deadline to meet, and no auto-cancel applies yet.</small></p><h3>Delivery</h3><p class="muted"><small>Deliver to ${esc(d.recipient ?? "")}${d.phone ? " · " + esc(d.phone) : ""}${d.address ? " — " + esc(d.address) : ""}, ${esc(d.city ?? "")}</small></p><p class="muted"><small>Delivery: ${esc(d.shipping_method)} · Shipping ${cash(d.shipping_fee)}</small></p>${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}${track ? `<p class="muted"><small>Tracking: ${track.courier ? esc(track.courier) + " · " : ""}${esc(track.number)}</small></p>` : `<p class="muted"><small>No tracking number has been added for this order yet.</small></p>`}<div class="pdp-shortcuts">${button("Track order", "track", d.id)}${button("Invoice", "invoice", d.id)}${canCancel ? button("Cancel order", "cancel-order", d.id) : ""}${dispute ? badge("Dispute: " + dispute.status, "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", d.id)}${isDelivered ? button("Request a return", "return", d.id) : ""}${button("Reorder", "reorder", d.id)}${button("Message seller", "message-seller", d.store_id ?? d.id)}</div></section><aside class="surface pad order-summary"><h2>Order summary</h2><p><span>Subtotal</span><strong>${money((d.items ?? []).reduce((s, it) => s + (it.line_total ?? 0), 0))}</strong></p><p><span>Delivery</span><strong>${cash(d.shipping_fee)}</strong></p><p><span>Discount</span><strong>${d.discount_total ? "−" + cash(d.discount_total) : cash(0)}</strong></p><p><span>Tax (VAT)</span><strong>৳0</strong></p><p><span>Coins</span><strong>${d.coins_discount ? "−" + cash(d.coins_discount) : cash(0)}</strong></p><p><strong>Total</strong><strong>${money(d.total)}</strong></p><p class="muted"><small>Paid with ${esc(d.payment_method ?? "—")}. No real payment was taken.</small></p><h3>Buyer Protection</h3>${prot ? `<p>${prot.covered ? `Covered — ${coverageDays} day${coverageDays === 1 ? "" : "s"} of protection left.` : esc(prot.note ?? "Not covered.")}</p><p class="muted"><small>${prot.eligible_actions?.length ? "You can: " + prot.eligible_actions.join(", ") + "." : ""} Nook's protection window is 7 days after delivery — ${link("see how that compares to AliExpress", url("returns-policy"), "quiet")}.</small></p>` : `<p class="muted">Protection status couldn't be loaded.</p>`}</aside></div>`
+  );
+}
+
+/* PK-E (X-08/X-09/X-11): standalone Return & Refund policy page, built
+   to the live AliExpress evidence. The windows shown are AliExpress's;
+   Nook's own protection window is 7 days after delivery (backend
+   constant, Phase 3 to change) — the divergence is stated on the page,
+   not hidden. */
+function returnsPolicyPage() {
+  return (
+    crumb("Return & Refund policy") +
+    `<div class="policy-banner" role="img" aria-label="Returns and refunds illustration"><span>↩ Returns &amp; Refunds</span></div>` +
+    heading("Return&Refund policy", "How returns and refunds work on Nook — modelled on AliExpress's policy.") +
+    `<div class="policy-body"><section class="surface pad"><h2>Buyer Protection</h2><p>After you confirm receipt, you usually have <strong>15 days</strong> to open a dispute if the item is not as described or never arrives. The exact window depends on your country:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Country / region</th><th scope="col">Non-receipt</th><th scope="col">Other reasons</th></tr></thead><tbody><tr><td>Spain</td><td>15 days</td><td>15 days</td></tr><tr><td>South Korea</td><td>15 days</td><td>15 days</td></tr><tr><td>United Kingdom, Australia, Canada, France and 30+ countries</td><td>30 days</td><td>30 days</td></tr><tr><td>Bangladesh and other countries</td><td><strong>90 days</strong></td><td><strong>15 days</strong></td></tr></tbody></table><p class="muted"><small>Bangladesh falls under "Other countries": 90 days to report non-receipt, 15 days for other reasons.</small></p><div class="policy-divergence"><strong>Nook today:</strong> Buyer Protection on Nook currently covers <strong>7 days after delivery</strong> — the backend protection constant is 7 days. The 15/90-day windows above are what AliExpress shows; matching them needs a backend change (Phase 3). Until then, Nook shows the 7-day window honestly wherever protection is displayed.</div></section><section class="surface pad"><h2>How to return an item</h2><ol><li>Open the order and choose <strong>Request a return</strong> (or open a dispute from the order).</li><li>Pick the items, the reason, and whether you want a refund only or a return &amp; refund.</li><li>If a return is needed, send the item back as instructed and add the tracking number.</li><li>The seller confirms the return; the refund follows.</li></ol><p>Returns and refunds are managed from the ${link("Returns/refunds page", url("orders", { tab: "disputes" }), "quiet")} and from each order's detail page.</p></section><section class="surface pad"><h2>Refund timing</h2><p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method, depending on the bank or wallet.</p><ul><li><strong>Local sellers:</strong> refund within 5 days after the seller receives the returned item.</li><li><strong>Cross-border sellers:</strong> refund within 5 days of the seller agreeing to the return.</li><li>Nook takes no real payments yet, so no money moves in the demo — the timing above is the policy to match when payments go live.</li></ul></section><section class="surface pad"><h2>Free returns — exclusions</h2><p>Free returns do not apply to:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Category</th><th scope="col">Examples</th></tr></thead><tbody><tr><td>Formal clothing</td><td>Dresses, suits, formal attire</td></tr><tr><td>Hair</td><td>Human hair wigs</td></tr><tr><td>Accessories &amp; luggage</td><td>Shoes, bags &amp; luggage</td></tr><tr><td>Electronics</td><td>Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles</td></tr></tbody></table></section></div>`
+  );
+}
+
+/* PK-E (X-05/X-07): Disputes & Reports nav surface — two boxes, no
+   lists, no filters, as observed live. The dispute form itself lives
+   in the order flow (C-22); the Report Center shell is PK-F's (A-32).
+   The three surfaces are distinct: this nav page, the Report Center,
+   and the order Disputes tab. */
+function disputesReportsPage() {
+  if (!authedNow) return signInEmpty("Disputes & Reports", "Sign in to open a dispute or submit a report.");
+  return (
+    crumb("Disputes & Reports") +
+    heading("Disputes & Reports", "Open a dispute about an order, or report a problem.") +
+    `<div class="disputes-nav"><article class="surface pad"><h2>Open Dispute</h2><p class="muted">Something wrong with an order — not delivered, damaged, or not as described. Try messaging the seller first; if that doesn't resolve it, open a dispute from the order.</p>${actionLink("Go to my orders", url("orders", { tab: "disputes" }))}</article><article class="surface pad"><h2>Submit a Report</h2><p class="muted">Report a listing, a store, or behaviour that breaks the rules.</p>${button("Submit a Report", "report-centre-soon", "")}</article></div>` +
+    `<p class="muted"><small>Disputes live on the order they belong to — see the ${link("Disputes tab", url("orders", { tab: "disputes" }), "quiet")} for disputes you already opened. The Report Center is a separate surface for reports and appeals.</small></p>`
+  );
+}
+
 function orderPage() {
   if (!authedNow) return signInEmpty("Orders & returns", "Sign in to see your orders.");
   const data = serverOrders ?? [];
   const disputes = serverDisputes ?? [];
-  const tab = p.get("tab") === "disputes" ? "disputes" : "orders";
-  return (
-    crumb("Orders & returns") +
-    heading(
-      "Orders & returns",
-      "Track your orders and manage disputes.",
-    ) +
-    protectionBox() +
-    justPlacedBanner() +
-    `<div class="section-tabs"><a href="${url("orders")}" aria-current="${tab === "orders" ? "page" : "false"}">${local("My orders")}</a><a href="${url("orders", { tab: "disputes" })}" aria-current="${tab === "disputes" ? "page" : "false"}">${local("Disputes")}</a></div>` +
-    (tab === "disputes"
-      ? `<section class="surface pad"><h2>Disputes</h2>${disputes.length
-        ? disputes.map((d) => {
-            const order = (serverOrders ?? []).find((o) => o.id === d.order_id);
-            const canReply = d.status === "open" || d.status === "waiting_seller";
-            return `<article class="list-line"><div><strong>${esc(order?.order_number ?? d.order_id)}</strong><small>${esc(d.type)} · ${esc(d.reason)} · ${esc(String(d.created_at ?? "").slice(0, 10))}</small>${d.seller_reply ? `<p class="store-description">Seller reply: ${esc(d.seller_reply)}</p>` : ""}${d.resolution ? `<p class="store-description">Resolution: ${esc(d.resolution)}${d.resolution_note ? " — " + esc(d.resolution_note) : ""}${d.refund_amount != null ? " · Refund " + cash(d.refund_amount) : ""}</p>` : ""}${canReply ? `<form class="suite-form" data-form="dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reply<textarea name="message" required rows="2" maxlength="500" placeholder="Add more detail for the seller"></textarea></label><button class="quiet">Send reply</button></form>` : ""}</div>${badge(d.status, d.status === "open" || d.status === "waiting_seller" ? "red" : "")}</article>`;
-          }).join("")
-        : "<p class='muted'>No disputes opened. Use “Open dispute” on an order to start one.</p>"}</section>`
-      : data.length
-        ? `<div class="stack">${data.map((o) => {
-          const detail = serverOrderDetails[o.id];
-          const status = o.status;
-          const isDelivered = status === "delivered" || status === "completed";
-          const dispute = disputes.find((d) => d.order_id === o.id);
-          const canCancel = status === "placed" || status === "confirmed";
-          return `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.order_number)}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(o.city ?? "")} · ${esc(o.payment_method ?? "")}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.discount_total ? ` · Discount: −${cash(o.discount_total)}` : ""}${o.coins_discount ? ` · Coins used: −${cash(o.coins_discount)}` : ""}</p></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} each)</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") : `<p class="muted">Items couldn't be loaded for this order.</p>`}${o.recipient || o.address ? `<p class="muted"><small>Deliver to ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}, ${esc(o.city ?? "")}</small></p>` : ""}<p class="muted"><small>Delivery: ${esc(o.shipping_method)} · Shipping ${cash(o.shipping_fee)}</small></p>${isDelivered ? `<p class="muted"><small>Delivery coins (+5) are granted by the server when the seller marks the order delivered.</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${dispute ? badge("Dispute: " + dispute.status, "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}</div></article>`;
-        }).join("")}</div>`
-        : empty(
-            "No orders yet",
-            "Orders you place will appear here.",
-            actionLink("Browse products", "/"),
-          ))
-  );
+  const tab = ["all", "to-pay", "processing", "processed", "completed", "to-review", "disputes", "deleted"].includes(p.get("tab")) ? p.get("tab") : "all";
+  const pageNum = Math.max(1, Number(p.get("page") || 1) || 1);
+  const q = (p.get("q") || "").trim();
+  const qField = p.get("field") || "all";
+  const qDate = p.get("date") || "all";
+  const moreToLove = topSellersInAll().slice(0, 12);
+  const tabs = [["all", "View all"], ["to-pay", "To pay"], ["processing", "Processing"], ["processed", "Processed"], ["completed", "Completed"], ["to-review", "To review"], ["disputes", "Disputes"]];
+  const tabsHTML = `<div class="orders-tabs">${tabs.map(([id, label]) => `<a href="${url("orders", { tab: id })}" class="${tab === id ? "active" : ""}" ${tab === id ? 'aria-current="page"' : ""}>${label}</a>`).join("")}<a href="${url("orders", { tab: "deleted" })}" class="orders-tab-deleted ${tab === "deleted" ? "active" : ""}" ${tab === "deleted" ? 'aria-current="page"' : ""}>🗑 Deleted orders</a></div>`;
+  const searchHTML = `<form class="orders-search" method="get" action="${url("orders")}"><input type="hidden" name="view" value="orders"><input type="hidden" name="tab" value="${esc(tab)}"><label class="sr-only" for="orders-field">Search field</label><select id="orders-field" name="field"><option value="all" ${qField === "all" ? "selected" : ""}>Order</option><option value="id" ${qField === "id" ? "selected" : ""}>Order ID</option><option value="product" ${qField === "product" ? "selected" : ""}>Product</option><option value="store" ${qField === "store" ? "selected" : ""}>Store name</option></select><label class="sr-only" for="orders-q">Search orders</label><input id="orders-q" type="search" name="q" value="${esc(q)}" placeholder="Order ID, product or store name"><label class="sr-only" for="orders-date">Date filter</label><select id="orders-date" name="date"><option value="all" ${qDate === "all" ? "selected" : ""}>All</option><option value="last-year" ${qDate === "last-year" ? "selected" : ""}>Last year</option></select><button class="solid" type="submit">Search</button></form>`;
+  const moreToLoveHTML = `<section class="suite-block more-to-love"><div class="small-heading"><h2>${local("More to love")}</h2>${actionLink("See more", url("search", { sort: "sold" }))}</div>${tiles(moreToLove)}</section>`;
+  const head = crumb("Orders & returns") + heading("Orders & returns", "Track your orders and manage disputes.") + protectionBox() + justPlacedBanner() + tabsHTML + searchHTML;
+  if (tab === "deleted")
+    return head + `<section class="surface pad"><h2>Deleted orders</h2><p class="muted">No deleted orders. Orders can't be deleted yet — once soft-delete exists, deleted orders will appear here.</p></section>` + moreToLoveHTML;
+  if (tab === "disputes")
+    return head + `<section class="surface pad"><h2>Disputes</h2>${disputes.length
+      ? disputes.map((d) => {
+          const order = (serverOrders ?? []).find((o) => o.id === d.order_id);
+          const canReply = d.status === "open" || d.status === "waiting_seller";
+          return `<article class="list-line"><div><strong>${esc(order?.order_number ?? d.order_id)}</strong><small>${esc(d.type)} · ${esc(d.reason)} · ${esc(String(d.created_at ?? "").slice(0, 10))}</small>${(d.evidence_urls ?? []).length ? `<p><small>Evidence: ${(d.evidence_urls ?? []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">evidence</a>`).join(" · ")}</small></p>` : ""}${d.seller_reply ? `<p class="store-description">Seller reply: ${esc(d.seller_reply)}</p>` : ""}${d.resolution ? `<p class="store-description">Resolution: ${esc(d.resolution)}${d.resolution_note ? " — " + esc(d.resolution_note) : ""}${d.refund_amount != null ? " · Refund " + cash(d.refund_amount) : ""}</p><p class="muted"><small>Refunds typically take 3–20 working days to reach the original payment method. ${link("Read the Return & refund policy", url("returns-policy"), "quiet")}</small></p>` : ""}${canReply ? `<form class="suite-form" data-form="dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reply<textarea name="message" required rows="2" maxlength="500" placeholder="Add more detail for the seller"></textarea></label><button class="quiet">Send reply</button></form>` : ""}</div>${badge(d.status, d.status === "open" || d.status === "waiting_seller" ? "red" : "")}</article>`;
+        }).join("")
+      : "<p class='muted'>No disputes opened. Use “Open dispute” on an order to start one.</p>"}</section>` + moreToLoveHTML;
+  /* PK-E (C-32): the backend has no search or date filter — the search
+     row filters the loaded page client-side, over order numbers, item
+     names and store names (details included). Server-side search is a
+     Phase 3 backend change. */
+  const ql = q.toLowerCase();
+  const oneYearAgo = Date.now() - 365 * 864e5;
+  const filtered = data.filter((o) => {
+    if (qDate === "last-year" && o.placed_at && new Date(o.placed_at).getTime() < oneYearAgo) return false;
+    if (!ql) return true;
+    const detail = serverOrderDetails[o.id];
+    const hay = {
+      id: (o.order_number ?? "") + " " + (o.id ?? ""),
+      product: (detail?.items ?? []).map((it) => it.name).join(" "),
+      store: detail?.store_name ?? "",
+    };
+    if (qField === "id") return hay.id.toLowerCase().includes(ql);
+    if (qField === "product") return hay.product.toLowerCase().includes(ql);
+    if (qField === "store") return hay.store.toLowerCase().includes(ql);
+    return (hay.id + " " + hay.product + " " + hay.store).toLowerCase().includes(ql);
+  });
+  const pager = `<nav class="orders-pager"><span>Page ${pageNum} of ${serverOrdersTotalPages}</span>${pageNum > 1 ? `<a class="quiet" href="${url("orders", { tab, page: pageNum - 1, ...(q ? { q, field: qField, date: qDate } : {}) })}">← Prev</a>` : ""}${pageNum < serverOrdersTotalPages ? `<a class="quiet" href="${url("orders", { tab, page: pageNum + 1, ...(q ? { q, field: qField, date: qDate } : {}) })}">Next →</a>` : ""}</nav>`;
+  return head + (filtered.length
+    ? `<div class="stack">${filtered.map((o) => {
+      const detail = serverOrderDetails[o.id];
+      const status = o.status;
+      const isDelivered = status === "delivered" || status === "completed";
+      const dispute = disputes.find((d) => d.order_id === o.id);
+      const canCancel = status === "placed" || status === "confirmed";
+      const eta = orderEta(o);
+      return `<article class="surface pad"><div class="small-heading"><div><h2>${link(o.order_number, url("order", { id: o.id }))}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(o.city ?? "")} · ${esc(o.payment_method ?? "")}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.discount_total ? ` · Discount: −${cash(o.discount_total)}` : ""}${o.coins_discount ? ` · Coins used: −${cash(o.coins_discount)}` : ""}</p></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} each)</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") : `<p class="muted">Items couldn't be loaded for this order.</p>`}${o.recipient || o.address ? `<p class="muted"><small>Deliver to ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}, ${esc(o.city ?? "")}</small></p>` : ""}<p class="muted"><small>Delivery: ${esc(o.shipping_method)} · Shipping ${cash(o.shipping_fee)}</small></p>${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}${isDelivered ? `<p class="muted"><small>Delivery coins (+5) are granted by the server when the seller marks the order delivered.</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${dispute ? badge("Dispute: " + dispute.status, "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}${button("Reorder", "reorder", o.id)}</div></article>`;
+    }).join("")}</div>` + pager
+    : `<div class="empty-orders"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><rect x="30" y="14" width="60" height="66" rx="6" fill="#f5f5f5" stroke="#191919" stroke-width="3"/><rect x="42" y="28" width="36" height="4" fill="#191919"/><rect x="42" y="40" width="36" height="4" fill="#c9c9c9"/><rect x="42" y="52" width="24" height="4" fill="#c9c9c9"/></svg><h2>No orders yet</h2><p class="muted">${q ? `No orders on this page match “${esc(q)}” — only the loaded page is searched.` : "Orders you place will appear here."}</p><p class="muted">Please ${button("switch account", "switch-account", "", "quiet")} or ${link("feedback", url("help"), "quiet")}</p><div class="pdp-shortcuts">${actionLink("Browse products", "/")}</div></div>`) + moreToLoveHTML;
 }
 
 function comparisonPage() {
@@ -1271,9 +2082,11 @@ async function paint() {
   await prefetchCommerce();
   if (seq !== paintSeq) return;
   paintHeader();
+  infiniteCtx = null;
   const pages = {
     categories: categoriesPage,
     search: searchPage,
+    "wholesale-cat": wholesaleCategoryPage,
     department: departmentPage,
     product: productPage,
     global: () => wholesalePage(true),
@@ -1286,6 +2099,10 @@ async function paint() {
     cart: cartPage,
     checkout: checkoutPage,
     orders: orderPage,
+    order: orderDetailPage,
+    confirmation: confirmationPage,
+    "returns-policy": returnsPolicyPage,
+    "disputes-reports": disputesReportsPage,
     account: accountPage,
     compare: comparisonPage,
     help: () => supportPage(false),
@@ -1301,6 +2118,21 @@ async function paint() {
         "Return to the marketplace.",
         actionLink("Shop now", "/"),
       ));
+  /* PK-C: infinite scroll for the search / wholesale-category pages
+     (bindInfiniteScroll reads the infiniteCtx the page function set),
+     and the header search pre-fill — the header input is recreated by
+     paintHeader(), so set its value after the render. */
+  bindInfiniteScroll();
+  if (view === "search" || view === "wholesale-cat") {
+    const headerSearch = $("search");
+    if (headerSearch) {
+      const prefill =
+        view === "wholesale-cat"
+          ? aeLabelFor(p.get("dept") || "")
+          : p.get("q") || p.get("sub") || (p.get("department") ? departmentMap[p.get("department")]?.name ?? "" : "");
+      if (prefill) headerSearch.value = prefill;
+    }
+  }
   document.title =
     (main.querySelector("h1")?.textContent ?? "Nook Market") + " · Nook Market";
   const checkout = main.querySelector('[data-form="checkout"]');
@@ -1317,7 +2149,7 @@ async function paint() {
 
 function downloadGuide(entry, specsheet = false) {
   const lines = specsheet
-    ? ["NOOK MARKET — PRODUCT SPECIFICATIONS (DEMO)", "", `Product: ${entry.name}`, `SKU: ${entry.id.toUpperCase()}`, `Category: ${categoryName(entry)}`, `Brand: ${entry.brand ?? "—"}`, `Price: ${cash(entry.price)}${entry.discount ? ` (was ${cash(entry.original)}, ${entry.discount}% off)` : ""}`, `Rating: ${ratingFor(entry).toFixed(1)} / 5 · ${salesFor(entry)} sold`, `Variants: ${variantsFor(entry).join(", ")}`, `Attributes: ${Object.entries(entry.attributes || {}).map(([k, v]) => `${k}: ${v}`).join("; ") || "—"}`, `Seller: ${storeFor(entry).name} (${storeFor(entry).city})`, "", "Generated on this device from the listing. Demo document — not an official manufacturer sheet."]
+    ? ["NOOK MARKET — PRODUCT SPECIFICATIONS (DEMO)", "", `Product: ${entry.name}`, `SKU: ${entry.id.toUpperCase()}`, `Category: ${categoryName(entry)}`, `Brand: ${entry.brand ?? "—"}`, `Price: ${cash(entry.price)}${entry.discount ? ` (was ${cash(entry.original)}, ${entry.discount}% off)` : ""}`, `Rating: ${ratingFor(entry).toFixed(1)} / 5 · ${salesFor(entry)} sold`, `Variants: ${pdpVariantOptions(entry).map((o) => o.name).join(", ")}`, `Attributes: ${Object.entries(entry.attributes || {}).map(([k, v]) => `${k}: ${v}`).join("; ") || "—"}`, `Seller: ${storeFor(entry).name} (${storeFor(entry).city})`, "", "Generated on this device from the listing. Demo document — not an official manufacturer sheet."]
     : ["NOOK MARKET — USER MANUAL (DEMO)", "", `Product: ${entry.name}`, "", "1. Getting started", "   Check the package contents against the listing. Keep the packaging until you have tried the item.", "2. Everyday use", "   Follow the care notes for the material listed in the specifications. If anything feels wrong, stop using it and contact the seller.", "3. Cleaning & care", "   Wipe clean with a dry or slightly damp cloth unless the listing says otherwise.", "4. Returns", "   Eligible items can be returned within the example 7-day window from Orders & returns.", "", "Generated on this device from the listing. Demo document — not an official manufacturer manual."];
   const blob = new Blob([lines.join("\n")], { type: "text/plain" });
   const a = document.createElement("a");
@@ -1337,8 +2169,11 @@ async function addCart() {
   if (!(await ensureLoggedIn())) return false;
   const c = await loadCommerce();
   try {
+    /* PK-D (§2 #6): the selected variant id goes to the server cart —
+       the API stores variant_id and applies its price_delta. A
+       generated fallback variant has no id, so nothing is sent. */
     const prev = cart[item.id] ?? 0;
-    const resp = await c.store.addToCart(item.id, amount);
+    const resp = await c.store.addToCart(item.id, amount, chosenVariant?.id ?? undefined);
     syncLocalCart(resp);
     const line = cartLineFor(item.id);
     notify(line && line.qty < prev + amount ? `Added ${line.qty - prev} — that's the most available at this price` : "Added to your cart");
@@ -1352,7 +2187,7 @@ async function addCart() {
 function updateAmount(input) {
   const raw = Number(input.value);
   const min = buyMode === "bulk" ? 20 : 1,
-    max = buyMode === "bulk" ? 9999 : qtyCap(item);
+    max = buyMode === "bulk" ? 9999 : pdpQtyCap(item);
   amount = Math.max(min, Math.min(max, Math.trunc(raw) || min));
   input.value = amount;
   if ($("buy-estimate")) {
@@ -1362,12 +2197,13 @@ function updateAmount(input) {
       bulkUnitPrice(item, amount),
     );
   }
-  /* F2-04: retail live subtotal + unit price follow the bundle threshold. */
+  /* F2-04: retail live subtotal + unit price follow the bundle
+     threshold — and the selected variant price. */
   if ($("buy-subtotal")) {
     $("buy-subtotal").textContent =
-      t("Subtotal: ", "উপমোট: ") + cash(effectiveUnitPrice(item, amount) * amount);
+      t("Subtotal: ", "উপমোট: ") + cash(pdpUnitPrice(item, amount) * amount);
     document.querySelector(".purchase-price .money").textContent = cash(
-      effectiveUnitPrice(item, amount),
+      pdpUnitPrice(item, amount),
     );
   }
 }
@@ -1401,15 +2237,18 @@ function showForm(action, value) {
   if (action === "review") {
     modal(
       "Write a review",
-      `<form class="suite-form" data-form="review"><label>Rating<select name="stars"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label>${field("Title", "title", 'required maxlength="80"')}<label>Review<textarea name="copy" required maxlength="400" rows="3"></textarea></label><button class="solid">Post review</button></form>`,
+      `<form class="suite-form" data-form="review"><label>Rating<select name="stars"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label>${field("Title", "title", 'required maxlength="80"')}<label>Review<textarea name="copy" required maxlength="400" rows="3"></textarea></label><p class="muted">Photos can't be attached yet — the review API accepts text only.</p><button class="solid">Post review</button></form>`,
     );
     return;
   }
   if (action === "dispute" || action === "return") {
     const isReturn = action === "return";
+    const detail = serverOrderDetails[value] ?? (serverOrderDetail?.id === value ? serverOrderDetail : null);
+    const orderTotal = (serverOrders ?? []).find((o) => o.id === value)?.total ?? detail?.total ?? 0;
+    const items = detail?.items ?? [];
     modal(
       isReturn ? "Request a return" : "Open a dispute",
-      `<form class="suite-form" data-form="dispute"><input type="hidden" name="order" value="${esc(value)}">${note("One open dispute per order — a second one is refused by the server.")}${isReturn ? `<input type="hidden" name="disputeType" value="return">` : `<label>What went wrong?<select name="disputeType"><option value="not_received">Item not received</option><option value="damaged">Damaged item</option><option value="refund">Item not as described / refund</option><option value="return">Return request</option></select></label>`}<label>Reason<textarea name="reason" rows="3" maxlength="300" required placeholder="Describe the problem"></textarea></label><button class="solid">${isReturn ? "Request return" : "Open dispute"}</button></form>`,
+      `<form class="suite-form" data-form="dispute"><input type="hidden" name="order" value="${esc(value)}">${note("One open dispute per order — a second one is refused by the server.")}<fieldset class="ship-options-field"><legend>What do you want?</legend><label class="ship-option-row"><input type="radio" name="claimType" value="refund" ${isReturn ? "" : "checked"}> <span><strong>Refund Only</strong> — keep the item, get your money back</span></label><label class="ship-option-row"><input type="radio" name="claimType" value="return" ${isReturn ? "checked" : ""}> <span><strong>Return &amp; Refund</strong> — send the item back, then get refunded</span></label></fieldset><label>What went wrong?<select name="disputeType"><option value="not_received">Item not received</option><option value="damaged">Damaged item</option><option value="refund">Item not as described / refund</option></select></label><div id="dispute-return-fields" ${isReturn ? "" : 'hidden'}>${items.length ? `<fieldset class="ship-options-field"><legend>Which items? (return only)</legend>${items.map((it, i) => `<label class="ship-option-row"><input type="checkbox" name="item${i}" value="${esc(it.name)}" checked> <span>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty}</span></label>`).join("")}</fieldset>` : `<p class="muted"><small>Items couldn't be loaded — the return covers the whole order.</small></p>`}<fieldset class="ship-options-field"><legend>Return method</legend><label class="ship-option-row"><input type="radio" name="returnMethod" value="return-item" checked> <span>Return the item</span></label><label class="ship-option-row"><input type="radio" name="returnMethod" value="no-return"> <span>No return required</span></label></fieldset></div>${field("Refund amount (৳)", "refundAmount", `type="number" min="0" max="${orderTotal}" step="1" inputmode="numeric" placeholder="Full order total: ${orderTotal ? cash(orderTotal) : "—"}"`)}<label>Evidence links (up to 10 — photo or video URLs)<span id="evidence-rows"><span class="evidence-row"><input type="url" name="evidence0" maxlength="500" placeholder="https://…"></span></span><button type="button" class="quiet" data-do="evidence-add">+ Add another link</button></label><label>Reason<textarea name="reason" rows="3" maxlength="300" required placeholder="Describe the problem"></textarea></label><p class="muted"><small>What happens next: the seller is asked to respond. There is no 5-day seller clock, no counter-offer step and no escalate-to-mediation yet — those are still to come. If the seller doesn't respond, reply on the dispute to keep it open.</small></p><button class="solid">${isReturn ? "Request return" : "Open dispute"}</button></form>`,
     );
     return;
   }
@@ -1430,22 +2269,397 @@ function showForm(action, value) {
   }
 }
 
+/* ---- PK-D modals: Share to SNS, Report fraud, Message seller,
+   Size guide, See preview (quick view), Similar items panel ----
+   All open over the current page; none changes the URL. */
+
+/* Share to SNS (report 31): exactly THREE large circular icons —
+   Facebook (blue "f"), Pinterest (red "P"), X (black "X"). No text
+   labels, no copy-link inside the modal (Nook's "Copy product link"
+   stays OUTSIDE, on the PDP), no WhatsApp/Telegram/email. Nothing is
+   shared until the buyer clicks an icon (real share URLs). */
+function openShareModal(entry) {
+  const pageUrl = location.href;
+  const text = encodeURIComponent(entry.name);
+  const u = encodeURIComponent(pageUrl);
+  modal(
+    "Share to SNS",
+    `<div class="share-icons"><a class="share-icon share-facebook" href="https://www.facebook.com/sharer/sharer.php?u=${u}" target="_blank" rel="noopener" aria-label="Share on Facebook">f</a><a class="share-icon share-pinterest" href="https://pinterest.com/pin/create/button/?url=${u}&description=${text}" target="_blank" rel="noopener" aria-label="Share on Pinterest">P</a><a class="share-icon share-x" href="https://twitter.com/intent/tweet?url=${u}&text=${text}" target="_blank" rel="noopener" aria-label="Share on X">X</a></div><p class="muted">Nothing is shared until you choose a network. To copy the link instead, use "Copy product link" on the product page.</p>`,
+  );
+}
+/* Report fraud item (S-19/P-19 — one shared control for search cards
+   and the PDP). There is no report-submission endpoint yet (Phase 3),
+   so the report is saved on this device only and the modal says so —
+   never a fake "report sent". */
+function openReportModal(productId) {
+  const entry = productId ? byId.get(productId) : null;
+  modal(
+    "Report this item",
+    `<form class="suite-form" data-form="report"><input type="hidden" name="product" value="${esc(productId ?? "")}"><p class="muted">${entry ? `Reporting: ${esc(entry.name)}` : "Report a listing you believe breaks Nook's rules."}</p><label>What is wrong?<select name="type"><option value="counterfeit">Counterfeit / fake item</option><option value="prohibited">Prohibited item</option><option value="misleading">Misleading listing</option><option value="other">Something else</option></select></label><label>Details<textarea name="details" rows="3" maxlength="300" placeholder="Describe the problem"></textarea></label><p class="muted">Nook doesn't have a report centre yet — your report is saved on this device only and nothing is sent.</p><button class="solid">Submit report</button></form>`,
+  );
+}
+/* Message seller: no messaging backend exists (Phase 3), so the button
+   opens an honest notice instead of a dead chat. */
+function openMessageModal(storeId) {
+  const store = stores.find((s) => s.id === storeId);
+  modal(
+    "Message seller",
+    `<p class="muted">Seller messaging isn't available on Nook yet — there is no message centre. ${store ? `You can visit ${esc(store.name)} or open a dispute from an order if something goes wrong.` : ""}</p>`,
+  );
+}
+/* Size guide: no seller size-chart data exists (Phase 3) — honest
+   absent state, never invented measurements. */
+function openSizeGuide() {
+  modal(
+    "Size guide",
+    `<p class="muted">The seller hasn't provided a size chart for this product. Check the description and specifications for measurements, or ask the seller before ordering.</p>`,
+  );
+}
+
+/* ---- See preview — quick-view modal (report 30 §1) ----
+   Modal over the dimmed page, URL unchanged. Left: large image +
+   vertical thumbs. Center: title, stars/reviews/sold, Black Friday
+   strip, red-outlined price box, tax line, coupon row, Color swatches.
+   Right: Sold By + Message, Service commitment, qty stepper
+   ("N available"), red Add to cart ONLY, View details + heart.
+   NOT shown: no Buy Now, no description/specs, no reviews, no
+   related, no address selector. */
+let qv = null;
+function qvPrice(entry) {
+  return (entry?.price ?? 0) + (qv?.variant?.priceDelta ?? 0);
+}
+function quickViewHTML() {
+  const entry = qv.entry;
+  const store = storeFor(entry);
+  const imgs = pdpGalleryImages(entry);
+  const options = pdpVariantOptions(entry);
+  const dim = pdpVariantDimension(options);
+  const stock = qv.variant?.stock ?? stockFor(entry);
+  const std = shipOptionsFor(deliveryCity(), entry).find((o) => o.id === "standard");
+  const coupon = entry.coupon ?? (entry.apiCoupons ?? [])[0] ?? null;
+  const save = (entry.original || qvPrice(entry)) - qvPrice(entry);
+  return `<div class="qv-wrap"><button type="button" class="qv-close" data-do="modal-close" aria-label="Close preview">×</button><div class="qv-grid">
+    <div class="qv-media"><div class="qv-main">${imgs[qv.img] ? `<img src="${esc(imgs[qv.img])}" alt="${esc(entry.name)}">` : productImage(entry, entry.name)}</div><div class="qv-thumbs">${imgs.map((src, i) => `<button type="button" class="qv-thumb${i === qv.img ? " selected" : ""}" data-do="qv-thumb" data-value="${i}" aria-label="Preview image ${i + 1}"><img src="${esc(src)}" alt=""></button>`).join("")}</div></div>
+    <div class="qv-center">
+      <h2 class="qv-title">${esc(entry.name)}</h2>
+      <p class="qv-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${ratingFor(entry).toFixed(1)} · ${entry.reviews ?? entry.reviews_count ?? 0} Reviews | ${soldText(salesFor(entry))}</p>
+      ${isSaleLive() && entry.discount ? `<p class="qv-bf">Black Friday</p>` : ""}
+      <div class="qv-price-box"><span class="money sale" id="qv-price">${cash(qvPrice(entry))}</span>${entry.discount ? ` <s>${cash(entry.original)}</s>` : ""}${save > 0 ? `<span class="qv-save">Save ${cash(save)}</span>` : ""}</div>
+      <p class="tax-line">Tax excluded, add at checkout if applicable</p>
+      <p class="coins-earn-line">You'll earn 5 coins when this order is delivered</p>
+      ${coupon ? `<button type="button" class="coupon-strip" data-do="pdp-coupon" data-value="${esc(coupon.code)}"><span>${coupon.percent ? coupon.percent + "% off" : cash(coupon.off || 0) + " off"}${coupon.min ? " on " + cash(coupon.min) : ""}</span><span aria-hidden="true">›</span></button>` : ""}
+      <p class="choice-heading">${dim}: <strong id="qv-variant-label">${esc(qv.variant?.name ?? "")}</strong></p>
+      <div class="variant-row">${options.map((opt) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="qv-variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${qv.variant?.name === opt.name}"${opt.stock === 0 ? " disabled" : ""}>${esc(opt.name)}</button>`).join("")}</div>
+    </div>
+    <div class="qv-right">
+      <p class="qv-soldby">Sold By ${link(store.name, url("store", { id: store.id }))} <button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button></p>
+      <div class="service-commitment"><strong>Service commitment</strong><p>Shipping ${std && std.fee ? cash(std.fee) : "Free"}</p><p>Delivery ${deliveryRange(deliveryCity()).label}</p><p>${link("Return & refund policy", url("protection"))}</p><p>Security & Privacy — Safe payments · Secure personal details</p></div>
+      <label class="quantity-label">Quantity <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qv-qty" data-value="-1" aria-label="Decrease quantity">−</button><input type="number" id="qv-qty-input" min="1" max="${Math.max(1, stock)}" value="${qv.qty}"><button type="button" class="qty-btn" data-do="qv-qty" data-value="1" aria-label="Increase quantity">+</button></span></label>
+      <p class="muted">${stock} available</p>
+      <button type="button" class="solid block qv-add" data-do="qv-add">Add to cart</button>
+      <div class="qv-foot"><a class="quiet" href="${url("product", { id: entry.id })}">View details</a><button type="button" class="quiet qv-heart" data-do="qv-save" data-value="${esc(entry.id)}">${saved.has(entry.id) ? "♥ Saved" : "♡ Save"}</button></div>
+    </div>
+  </div></div>`;
+}
+async function openQuickView(id) {
+  let entry = byId.get(id) ?? null;
+  try {
+    const det = await fetchProductDetail(id);
+    if (det?.ok && det.item) entry = det.item;
+  } catch { /* catalogue row stands */ }
+  if (!entry) { notify("Couldn't load this product."); return; }
+  const options = pdpVariantOptions(entry);
+  qv = { entry, variant: options.find((o) => o.stock !== 0) ?? options[0] ?? null, qty: 1, img: 0 };
+  modal("", quickViewHTML());
+  dialog.classList.add("qv-wide");
+}
+
+/* ---- Similar items — two-stage flyout + modal panel (report 30 §2) ----
+   Hover: small dark flyout (2 items + "Similar items ›" row). Click:
+   large modal panel over the page, URL unchanged, NOT a new page.
+   Tabs "Same items" (default) / "Similar items"; sort "Best matches"
+   (selected) / "Popular" / "Price"; own vertical scrollbar; 5-column
+   card grid; NO left filters. "Same items" = the identical product
+   from other sellers — matched on the exact product name in the live
+   catalogue; with no match, an honest empty state, never invented
+   sellers. "Similar items" = the real related endpoint (same
+   category+sub). */
+let sim = null;
+function similarSameItems(entry) {
+  const name = String(entry.name ?? "").trim().toLowerCase();
+  if (!name) return [];
+  return products.filter((x) => x.id !== entry.id && String(x.name ?? "").trim().toLowerCase() === name);
+}
+function similarPanelHTML() {
+  const entry = sim.entry;
+  const items = sim.tab === "same" ? sim.same : sim.similar;
+  const sorted = [...items];
+  if (sim.sort === "popular") sorted.sort((a, b) => salesFor(b) - salesFor(a));
+  else if (sim.sort === "price") sorted.sort((a, b) => a.price - b.price);
+  else if (sim.tab === "same") sorted.sort((a, b) => Math.abs(a.price - entry.price) - Math.abs(b.price - entry.price));
+  /* "Best matches" for similar items keeps the related-endpoint order. */
+  const badgeFor = (x) => {
+    if (sim.tab !== "same") return "";
+    if (sim.bestSimilar === x.id) return "Best similar item";
+    if (sim.topSelling === x.id) return "Top selling item";
+    if (sim.bestPriced === x.id) return "Best priced item";
+    return "";
+  };
+  return `<div class="similar-wrap"><button type="button" class="qv-close" data-do="modal-close" aria-label="Close similar items">×</button>
+  <div class="similar-tabs" role="tablist"><button type="button" data-do="similar-tab" data-value="same" aria-pressed="${sim.tab === "same"}">Same items</button><button type="button" data-do="similar-tab" data-value="similar" aria-pressed="${sim.tab === "similar"}">Similar items</button></div>
+  <div class="similar-sort" role="group" aria-label="Sort similar items">${[["best", "Best matches"], ["popular", "Popular"], ["price", "Price"]].map(([v, l]) => `<button type="button" data-do="similar-sort" data-value="${v}" aria-pressed="${sim.sort === v}">${l}</button>`).join("")}</div>
+  <div class="similar-grid">${sorted.length ? sorted.map((x) => `<article class="similar-card"><a href="${url("product", { id: x.id })}"><span class="similar-thumb">${productImage(x, "")}</span>${badgeFor(x) ? `<span class="similar-badge">${esc(badgeFor(x))}</span>` : ""}<h3>${esc(x.name)}</h3><p class="rich-meta"><span class="stars">${stars(ratingFor(x))}</span> ${ratingFor(x).toFixed(1)} · ${soldText(salesFor(x))}</p><p class="rich-price"><span class="money sale">${cash(x.price)}</span>${x.discount ? ` <s>${cash(x.original)}</s>` : ""}</p></a></article>`).join("") : `<p class="muted">${sim.tab === "same" ? "No other sellers offer this exact item on Nook yet." : "No similar items found."}</p>`}</div></div>`;
+}
+async function openSimilarPanel(id) {
+  let entry = byId.get(id) ?? null;
+  try {
+    const det = await fetchProductDetail(id);
+    if (det?.ok && det.item) entry = det.item;
+  } catch { /* catalogue row stands */ }
+  if (!entry) { notify("Couldn't load this product."); return; }
+  let similar = [];
+  try {
+    const rel = await fetchRelatedProducts(id);
+    similar = rel?.items ?? [];
+  } catch { similar = []; }
+  const same = similarSameItems(entry);
+  /* Badges from real data: best-rated (tie: most sold) → Best similar;
+     most sold → Top selling; cheapest → Best priced. One badge each. */
+  const pick = (arr, key) => (arr.length ? [...arr].sort(key)[0].id : null);
+  const bestSimilar = pick(same, (a, b) => ratingFor(b) - ratingFor(a) || salesFor(b) - salesFor(a));
+  const topSelling = pick(same.filter((x) => x.id !== bestSimilar), (a, b) => salesFor(b) - salesFor(a)) ?? bestSimilar;
+  const bestPriced = pick(same.filter((x) => x.id !== bestSimilar && x.id !== topSelling), (a, b) => a.price - b.price) ?? topSelling;
+  sim = { entry, tab: "same", sort: "best", same, similar, bestSimilar, topSelling, bestPriced };
+  modal("", similarPanelHTML());
+  dialog.classList.add("similar-wide");
+}
+/* Stage-1 hover flyout: two related items + a "Similar items ›" row
+   that opens the panel. Positioned under the hovered button. */
+let similarFlyoutEl = null,
+  similarFlyoutFor = "",
+  flyoutHideTimer = null;
+function hideSimilarFlyout(now = false) {
+  clearTimeout(flyoutHideTimer);
+  if (now) {
+    similarFlyoutEl?.remove();
+    similarFlyoutEl = null;
+    similarFlyoutFor = "";
+    return;
+  }
+  flyoutHideTimer = setTimeout(() => {
+    similarFlyoutEl?.remove();
+    similarFlyoutEl = null;
+    similarFlyoutFor = "";
+  }, 150);
+}
+async function showSimilarFlyout(anchor, id) {
+  if (similarFlyoutFor === id && similarFlyoutEl) return;
+  hideSimilarFlyout(true);
+  let related = [];
+  try {
+    const rel = await fetchRelatedProducts(id);
+    related = rel?.items ?? [];
+  } catch { related = []; }
+  const two = related.slice(0, 2);
+  const el = document.createElement("div");
+  el.className = "similar-flyout";
+  el.innerHTML = `${two.map((x) => `<a class="similar-flyout-item" href="${url("product", { id: x.id })}"><span>${esc(x.name)}</span><strong>${cash(x.price)}</strong></a>`).join("") || `<p class="muted">No similar items yet.</p>`}<button type="button" class="similar-flyout-more" data-do="similar-items" data-value="${esc(id)}">Similar items ›</button>`;
+  document.body.append(el);
+  const r = anchor.getBoundingClientRect();
+  el.style.left = Math.min(window.innerWidth - 270, Math.max(8, r.left + window.scrollX)) + "px";
+  el.style.top = r.bottom + window.scrollY + 6 + "px";
+  similarFlyoutEl = el;
+  similarFlyoutFor = id;
+  el.addEventListener("mouseenter", () => clearTimeout(flyoutHideTimer));
+  el.addEventListener("mouseleave", () => hideSimilarFlyout());
+}
+
 document.addEventListener("click", (event) => {
+  /* PK-C: the facet form's Clear button (no data-do) resets every
+     filter but keeps the query on search, or the category on the
+     wholesale page. */
+  if (event.target.closest("[data-search-clear]")) {
+    if (view === "wholesale-cat") {
+      const dept = p.get("dept") || "";
+      location.href = wholesaleUrl(dept, aeLabelFor(dept)) + "?view=wholesale-cat&dept=" + encodeURIComponent(dept);
+    } else {
+      location.href = url("search", { q: searchState(new URLSearchParams(location.search)).query });
+    }
+    return;
+  }
   const control = event.target.closest("[data-do]");
   if (!control) return;
   const action = control.dataset.do,
     value = control.dataset.value;
+  if (action === "wholesale-tab") {
+    /* PK-C: switching Recommended / Shop By Brand changes ONLY the
+       horizontal row above the grid — grid, filters and sort stay. */
+    const wrap = control.closest(".wholesale-tabs-wrap");
+    if (!wrap) return;
+    wrap.querySelectorAll("[data-do='wholesale-tab']").forEach((b) => {
+      const on = b === control;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    const rec = wrap.querySelector("#wholesale-row-recommended");
+    const br = wrap.querySelector("#wholesale-row-brands");
+    if (rec) rec.hidden = value !== "recommended";
+    if (br) br.hidden = value !== "brands";
+    return;
+  }
+  if (action === "tile-scroll") {
+    const wrapEl = control.closest(".tile-row-wrap");
+    const row = wrapEl?.querySelector(".tile-row");
+    if (!row) return;
+    row.scrollBy({ left: Number(value) * row.clientWidth * 0.8, behavior: "smooth" });
+    setTimeout(() => {
+      wrapEl.querySelectorAll("[data-do='tile-scroll']").forEach((btn) => {
+        const dir = Number(btn.dataset.value);
+        btn.disabled = dir < 0 ? row.scrollLeft <= 0 : row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
+      });
+    }, 350);
+    return;
+  }
   if (action === "sign-in") {
     showSignIn();
+  } else if (action === "modal-close") {
+    if (dialog.open) dialog.close();
+  } else if (action === "share-sns") {
+    openShareModal(byId.get(value) ?? item);
+  } else if (action === "report-fraud") {
+    openReportModal(value || item?.id);
+  } else if (action === "message-seller") {
+    openMessageModal(value);
+  } else if (action === "size-guide") {
+    openSizeGuide();
+  } else if (action === "see-preview") {
+    void openQuickView(value);
+  } else if (action === "similar-items") {
+    hideSimilarFlyout(true);
+    void openSimilarPanel(value);
+  } else if (action === "similar-tab") {
+    if (sim) { sim.tab = value; $("modal-content").innerHTML = similarPanelHTML(); }
+  } else if (action === "similar-sort") {
+    if (sim) { sim.sort = value; $("modal-content").innerHTML = similarPanelHTML(); }
+  } else if (action === "qv-thumb") {
+    if (qv) { qv.img = Number(value) || 0; $("modal-content").innerHTML = quickViewHTML(); }
+  } else if (action === "qv-variant") {
+    if (qv) {
+      const opt = pdpVariantOptions(qv.entry).find((o) => (o.id ?? o.name) === value);
+      if (opt) { qv.variant = opt; $("modal-content").innerHTML = quickViewHTML(); }
+    }
+  } else if (action === "qv-qty") {
+    if (qv) {
+      const stock = qv.variant?.stock ?? stockFor(qv.entry);
+      qv.qty = Math.max(1, Math.min(stock || 99, qv.qty + Number(value)));
+      $("modal-content").innerHTML = quickViewHTML();
+    }
+  } else if (action === "qv-add") {
+    void (async () => {
+      if (!qv) return;
+      if (!(await ensureLoggedIn())) return;
+      const c = await loadCommerce();
+      try {
+        const resp = await c.store.addToCart(qv.entry.id, qv.qty, qv.variant?.id ?? undefined);
+        syncLocalCart(resp);
+        if (dialog.open) dialog.close();
+        notify("Added to your cart");
+      } catch (e) { notify(apiErrorMessage(e)); }
+    })();
+  } else if (action === "qv-save") {
+    void (async () => {
+      if (!qv) return;
+      if (!(await ensureLoggedIn())) return;
+      const c = await loadCommerce();
+      try {
+        if (saved.has(qv.entry.id)) {
+          await c.store.removeWishlist(qv.entry.id);
+          saved.delete(qv.entry.id);
+          notify("Removed from wishlist");
+        } else {
+          await c.store.addWishlist(qv.entry.id);
+          saved.add(qv.entry.id);
+          notify("Saved to wishlist");
+        }
+      } catch (e) {
+        if (apiErrorStatus(e) === 409 && !saved.has(qv.entry.id)) {
+          saved.add(qv.entry.id);
+          notify("Already in your wishlist");
+        } else { notify(apiErrorMessage(e)); return; }
+      }
+      control.textContent = saved.has(qv.entry.id) ? "♥ Saved" : "♡ Save";
+    })();
+  } else if (action === "pdp-coupon") {
+    (navigator.clipboard?.writeText(value) ?? Promise.reject())
+      .then(() => notify(value + " copied — apply it at checkout"))
+      .catch(() => notify("Coupon code: " + value));
+  } else if (action === "variants-more") {
+    document.querySelectorAll("[data-extra-variant]").forEach((x) => { x.hidden = false; });
+    control.remove();
+  } else if (action === "specs-more") {
+    document.querySelectorAll(".specs-extra").forEach((x) => { x.hidden = false; });
+    control.remove();
+  } else if (action === "qty-minus" || action === "qty-plus") {
+    const input = $("purchase-qty");
+    if (input) {
+      input.value = String((Number(input.value) || amount) + (action === "qty-plus" ? 1 : -1));
+      updateAmount(input);
+    }
+  } else if (action === "review-page") {
+    const next = Number(value);
+    if (Number.isFinite(next) && next >= 1 && next <= reviewTotalPages && next !== reviewPage) {
+      reviewPage = next;
+      void refreshReviewList();
+    }
+  } else if (action === "review-chip") {
+    if (value.startsWith("kw:")) {
+      reviewKeyword = reviewKeyword === value.slice(3) ? "" : value.slice(3);
+      reviewKind = "all";
+    } else if (value.startsWith("kind:")) {
+      reviewKind = value.slice(5);
+      reviewKeyword = "";
+    }
+    const list = $("review-list");
+    if (list) list.innerHTML = reviewList();
+    const chips = $("review-chips");
+    if (chips) chips.innerHTML = reviewChipsHTML();
+  } else if (action === "review-more") {
+    if (expandedReviews.has(value)) expandedReviews.delete(value);
+    else expandedReviews.add(value);
+    const list = $("review-list");
+    if (list) list.innerHTML = reviewList();
+  } else if (action === "review-menu") {
+    /* The "…" menu on a review card: reporting the review goes
+       through the shared report control. */
+    openReportModal(item?.id);
+  } else if (action === "fbt-add-all") {
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const c = await loadCommerce();
+      try {
+        await c.store.addToCart(item.id, 1, chosenVariant?.id ?? undefined);
+        for (const comp of fbtCompanions(item)) await c.store.addToCart(comp.id, 1);
+        const fresh = await c.store.getCart();
+        syncLocalCart(fresh);
+        notify("All items added to your cart");
+      } catch (e) { notify(apiErrorMessage(e)); }
+    })();
+  } else if (action === "rail-scroll") {
+    const rail = control.closest(".pdp-rail-wrap")?.querySelector(".pdp-rail");
+    if (rail) rail.scrollBy({ left: Number(value) * rail.clientWidth * 0.8, behavior: "smooth" });
   } else if (action === "gallery") {
     document
       .querySelectorAll(".pdp-thumb")
       .forEach((x) => x.setAttribute("aria-pressed", String(x === control)));
     const media = $("pdp-main-media");
     if (!media) return;
-    if (value === "video" && item.video)
+    if (value === "video" && item.video) {
+      galleryIndex = -1;
       media.innerHTML = `<video class="pdp-video" controls src="${esc(item.video)}" aria-label="Product video"></video><p class="muted">Product video (demo)</p>`;
-    else media.innerHTML = mainMediaHTML(item);
+    } else {
+      galleryIndex = Number(value) || 0;
+      media.innerHTML = mainMediaHTML(item);
+    }
   } else if (action === "manual" || action === "specsheet") {
     downloadGuide(item, action === "specsheet");
   } else if (action === "follow-store") {
@@ -1472,6 +2686,7 @@ document.addEventListener("click", (event) => {
     })();
   } else if (action === "remove-coupon") {
     appliedCoupons = appliedCoupons.filter((c) => c !== value);
+    if (autoAppliedCoupon === value) autoAppliedCoupon = null;
     void refreshCheckoutTotal();
     notify(value + " removed");
   } else if (action === "checkin") {
@@ -1501,14 +2716,25 @@ document.addEventListener("click", (event) => {
   } else if (action === "zoom")
     modal(
       item.name,
-      `<img class="zoom-image" src="${image(item)}" alt="${esc(item.name)}">`,
+      `<img class="zoom-image" src="${esc(pdpGallerySrc(item))}" alt="${esc(item.name)}">`,
     );
   else if (action === "variant") {
-    chosen = value;
-    $("selected-variant").textContent = value;
+    /* PK-D: selection updates label + price + stock. The variant has
+       no own image (no backend field), so the gallery stays; the buy
+       box re-renders so its price, stock line, subtotal and qty cap
+       follow the variant. */
+    const opt = pdpVariantOptions(item).find((o) => (o.id ?? o.name) === value);
+    if (!opt) return;
+    chosenVariant = opt;
+    chosen = opt.name;
+    $("selected-variant").textContent = opt.name;
     document
-      .querySelectorAll(".variant")
+      .querySelectorAll(".variant-row .variant")
       .forEach((x) => x.setAttribute("aria-pressed", String(x === control)));
+    const priceEl = $("pdp-price-value");
+    if (priceEl) priceEl.textContent = cash(pdpPrice(item));
+    const buyBox = $("buy-content");
+    if (buyBox) buyBox.innerHTML = buyContent();
   } else if (action === "buy-mode") {
     buyMode = value;
     amount = value === "bulk" ? 20 : 1;
@@ -1626,23 +2852,219 @@ document.addEventListener("click", (event) => {
     updateAmount($("purchase-qty"));
     void (async () => {
       if (!(await addCart())) return;
-      if (action === "buy-now") location.href = url("checkout");
+      if (action === "buy-now") {
+        /* PK-E: true Buy Now bypass — select only the Buy-Now line,
+           hold the rest aside, then check out. No buy-now endpoint
+           exists; selection + hold is the mechanism. */
+        const key = item.id + "|" + (chosenVariant?.id ?? "");
+        cartSelection = new Set([key]);
+        write("cart-selection", [key]);
+        if (!(await holdUnselectedLines(new Set([key])))) return;
+        location.href = url("checkout");
+      }
     })();
   } else if (action === "cart-remove") {
     void (async () => {
       if (!(await ensureLoggedIn())) return;
       const c = await loadCommerce();
       try {
-        const resp = await c.store.removeFromCart(value);
+        /* PK-E: cart-remove carries the line key (product|variant) so
+           a variant line is removed without touching its siblings. */
+        const [pid, vid] = String(value).split("|");
+        const resp = await c.store.removeFromCart(pid, vid || undefined);
         syncLocalCart(resp);
       } catch (e) { notify(apiErrorMessage(e)); return; }
       paint();
     })();
+  } else if (action === "cart-dec" || action === "cart-inc") {
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const [pid, vid] = String(value).split("|");
+      const line = allCartLines().find((l) => cartLineKey(l) === value);
+      if (!line) return;
+      const next = Math.max(0, line.qty + (action === "cart-inc" ? 1 : -1));
+      const c = await loadCommerce();
+      try {
+        const resp = next === 0 ? await c.store.removeFromCart(pid, vid || undefined) : await c.store.setCartQty(pid, next, vid || undefined);
+        syncLocalCart(resp);
+      } catch (e) { notify(apiErrorMessage(e)); return; }
+      paint();
+    })();
+  } else if (action === "cart-clear") {
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const c = await loadCommerce();
+      try { const resp = await c.store.clearCart(); syncLocalCart(resp); } catch (e) { notify(apiErrorMessage(e)); return; }
+      cartSelection = new Set();
+      write("cart-selection", []);
+      notify("Cart cleared");
+      paint();
+    })();
+  } else if (action === "checkout-selected") {
+    void (async () => {
+      if (!(await holdUnselectedLines())) return;
+      location.href = url("checkout");
+    })();
+  } else if (action === "buy-store") {
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const keep = new Set(allCartLines().filter((l) => l.store_id === value).map(cartLineKey));
+      if (!keep.size) { notify("Nothing from this seller in your cart."); return; }
+      cartSelection = keep;
+      write("cart-selection", [...keep]);
+      if (!(await holdUnselectedLines(keep))) return;
+      location.href = url("checkout");
+    })();
+  } else if (action === "cart-save-later") {
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const line = allCartLines().find((l) => cartLineKey(l) === value);
+      if (!line) return;
+      const c = await loadCommerce();
+      try { const resp = await c.store.removeFromCart(line.product_id, line.variant_id ?? undefined); syncLocalCart(resp); }
+      catch (e) { notify(apiErrorMessage(e)); return; }
+      const saved = read("saved-for-later", []);
+      if (!saved.some((s) => s.product_id === line.product_id && (s.variant_id ?? "") === (line.variant_id ?? "")))
+        saved.push({ product_id: line.product_id, variant_id: line.variant_id ?? null, variant_name: line.variant_name ?? null, product_name: line.product_name, qty: line.qty });
+      write("saved-for-later", saved);
+      cartSelection.delete(value);
+      write("cart-selection", [...cartSelection]);
+      notify("Saved for later");
+      paint();
+    })();
+  } else if (action === "saved-to-cart" || action === "saved-to-wishlist" || action === "saved-remove") {
+    void (async () => {
+      const saved = read("saved-for-later", []);
+      const entry = saved[Number(value)];
+      if (!entry) return;
+      saved.splice(Number(value), 1);
+      write("saved-for-later", saved);
+      if (action === "saved-to-cart") {
+        if (!(await ensureLoggedIn())) return;
+        const c = await loadCommerce();
+        try { const resp = await c.store.addToCart(entry.product_id, entry.qty, entry.variant_id ?? undefined); syncLocalCart(resp); }
+        catch (e) { notify(apiErrorMessage(e)); return; }
+        notify("Moved back to cart");
+      } else if (action === "saved-to-wishlist") {
+        const c = await loadCommerce();
+        try { await c.store.addWishlist(entry.product_id); } catch (e) { notify(apiErrorMessage(e)); return; }
+        notify("Moved to wishlist");
+      }
+      paint();
+    })();
+  } else if (action === "edit-variant") {
+    void (async () => {
+      const [pid, vid] = String(value).split("|");
+      const line = allCartLines().find((l) => cartLineKey(l) === value);
+      if (!line) return;
+      try {
+        const det = await fetchProductDetail(pid);
+        const entry = det?.ok && det.item ? det.item : byId.get(pid);
+        /* PK-E (C-03): only real variants (with an id) can be switched
+           to — generated fallback options have no id, so nothing could
+           be sent to the server for them. */
+        const variants = pdpVariantOptions(entry).filter((v) => v.id);
+        if (!variants.length) { notify("This product has no other variants to switch to."); return; }
+        modal(
+          "Change variant",
+          `<form class="suite-form" data-form="edit-variant"><input type="hidden" name="product" value="${esc(pid)}"><input type="hidden" name="oldVariant" value="${esc(vid)}"><input type="hidden" name="qty" value="${line.qty}">${variants.map((v) => `<label class="ship-option-row"><input type="radio" name="variant" value="${esc(v.id)}" ${v.id === vid ? "checked" : ""}> <span>${esc(v.name)}${v.priceDelta ? ` · ${v.priceDelta > 0 ? "+" : ""}${cash(v.priceDelta)}` : ""}${v.stock != null ? ` · ${v.stock} in stock` : ""}</span></label>`).join("")}<button class="solid">Change variant</button></form>`,
+        );
+      } catch (e) { notify(apiErrorMessage(e)); }
+    })();
+  } else if (action === "reorder") {
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const detail = serverOrderDetails[value] ?? (serverOrderDetail?.id === value ? serverOrderDetail : null);
+      if (!detail) { notify("Couldn't load this order — try again."); return; }
+      const c = await loadCommerce();
+      let added = 0, skipped = 0;
+      for (const it of detail.items ?? []) {
+        if (!it.product_id) { skipped++; continue; }
+        try { await c.store.addToCart(it.product_id, it.qty, it.variant_id ?? undefined); added++; }
+        catch { skipped++; }
+      }
+      notify(added ? `Reordered ${added} item${added === 1 ? "" : "s"}${skipped ? ` — ${skipped} couldn't be added (no longer available)` : ""}` : "Nothing could be reordered — the items are no longer available.");
+      if (added) location.href = url("cart");
+    })();
+  } else if (action === "switch-account") {
+    void (async () => {
+      const api = await import("./api.js");
+      if (typeof api.logout === "function") { await api.logout(); location.href = url("orders"); }
+      else notify("Sign-out isn't available right now.");
+    })();
+  } else if (action === "copy-tracking") {
+    void (async () => {
+      try { await navigator.clipboard.writeText(value); notify("Tracking number copied"); }
+      catch { notify("Copy this tracking number: " + value); }
+    })();
+  } else if (action === "invoice-download") {
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const c = await loadCommerce();
+      try {
+        const inv = await c.store.getInvoice(value);
+        const lines = [
+          "NOOK MARKET — INVOICE (DEMO)",
+          "",
+          `Order: ${inv.order_number ?? value}`,
+          `Status: ${inv.status ?? ""}${inv.cancelled ? " (cancelled — not payable)" : ""}`,
+          `Placed: ${String(inv.placed_at ?? "").slice(0, 10)}`,
+          `Payment: ${inv.payment_method ?? "—"}`,
+          "",
+          ...(inv.items ?? []).map((it) => `${it.name} × ${it.qty} — ${cash(it.line_total)}`),
+          "",
+          `Subtotal: ${cash(inv.subtotal ?? 0)}`,
+          `Discounts: ${(inv.discounts ?? []).map((d) => d.code + (d.amount != null ? " −" + cash(d.amount) : "")).join(", ") || "—"}`,
+          `Shipping (${inv.shipping_method ?? ""}): ${cash(inv.shipping_fee ?? 0)}`,
+          `Tax (VAT): ${cash(inv.tax ?? 0)} — no VAT is collected on Nook yet`,
+          `Coins discount: ${inv.coins_discount ? "−" + cash(inv.coins_discount) : cash(0)}`,
+          `Total: ${cash(inv.total ?? 0)}`,
+          "",
+          "Generated on this device from the order. Demo document — no real payment was taken.",
+        ];
+        const blob = new Blob([lines.join("\n")], { type: "text/plain" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = (inv.order_number ?? value) + "-invoice.txt";
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        notify("Invoice downloaded");
+      } catch (e) { notify(apiErrorMessage(e)); }
+    })();
+  } else if (action === "evidence-add") {
+    const rows = $("evidence-rows");
+    if (!rows) return;
+    const count = rows.querySelectorAll("input").length;
+    if (count >= 10) { notify("Up to 10 evidence links."); return; }
+    const row = document.createElement("span");
+    row.className = "evidence-row";
+    row.innerHTML = `<input type="url" name="evidence${count}" maxlength="500" placeholder="https://…"> <button type="button" class="quiet" data-do="evidence-remove" aria-label="Remove this link">✕</button>`;
+    rows.append(row);
+  } else if (action === "evidence-remove") {
+    control.closest(".evidence-row")?.remove();
+  } else if (action === "report-centre-soon") {
+    modal("Submit a Report", `<p class="muted">Nook's report centre doesn't exist yet — there is nowhere to send a report to right now. Reports are not collected anywhere; this is a placeholder for the Report Center (A-32).</p>`);
+  } else if (action === "biz-verify") {
+    modal("Verify identity", `<p class="muted">Business identity verification isn't open in Nook yet. Business registration, verified-buyer benefits, bulk pricing tiers and tax exemption need backend support first (Phase 3).</p>`);
+  } else if (action === "biz-image-search") {
+    modal("Search by image", `<p class="muted">Image search isn't available in Nook yet — describe what you need in the search box instead.</p>`);
+  } else if (action === "biz-radar-more") {
+    radarExpanded = !radarExpanded;
+    paint();
+  } else if (action === "biz-service") {
+    if (value === "rfq") { location.href = url("rfq"); return; }
+    if (value === "tips") { location.href = url("trade"); return; }
+    modal(
+      value === "financial" ? "Financial services" : value === "analysis" ? "Item analysis" : "Dropshipping API",
+      value === "financial" ? `<p class="muted">Financial services leads to an Auto-pay activation page — auto-pay activation isn't available in Nook yet.</p>` : value === "analysis" ? `<p class="muted">Item analysis leads to the dropshipping enrollment gate — enrollment isn't open in Nook yet.</p>` : `<p class="muted">Nook has no public Dropshipping API yet.</p>`,
+    );
   } else if (action === "track") {
     void (async () => {
       if (!(await ensureLoggedIn())) return;
-      const detail = serverOrderDetails[value];
-      const order = (serverOrders ?? []).find((o) => o.id === value);
+      const detail = serverOrderDetails[value] ?? (serverOrderDetail?.id === value ? serverOrderDetail : null);
+      const order = (serverOrders ?? []).find((o) => o.id === value) ?? (serverOrderDetail?.id === value ? serverOrderDetail : null) ?? (serverPlacedOrders ?? []).find((o) => o.id === value);
       if (!detail || !order) { notify("Couldn't load this order — try again."); return; }
       let protectionNote = "";
       const c = await loadCommerce();
@@ -1654,6 +3076,13 @@ document.addEventListener("click", (event) => {
       }
       const steps = ["placed", "confirmed", "shipped", "delivered", "completed"];
       const labels = { placed: "Order placed", confirmed: "Confirmed", shipped: "Shipped", delivered: "Delivered", completed: "Completed" };
+      /* PK-E (C-19/C-20): tracking comes from the seller's free-text
+         history note — there is no tracking-number/carrier column yet
+         (Phase 3). The 17TRACK link is a plain outbound link, not an
+         integration. */
+      const track = trackingFromHistory(detail);
+      const eta = orderEta(order);
+      const trackHTML = track ? `<p>Tracking number: <strong>${esc(track.number)}</strong>${track.courier ? ` · ${esc(track.courier)}` : ""}</p><div class="pdp-shortcuts"><button type="button" class="quiet" data-do="copy-tracking" data-value="${esc(track.number)}">Copy tracking number</button><a class="quiet" href="https://www.17track.net/en/track?nums=${encodeURIComponent(track.number)}" target="_blank" rel="noopener">Track on 17TRACK</a></div>` : `<p class="muted">No tracking number has been added for this order yet.</p>`;
       if (order.status === "cancelled") {
         modal("Track " + order.order_number, `<p>This order was cancelled.</p>`);
         return;
@@ -1661,7 +3090,7 @@ document.addEventListener("click", (event) => {
       const current = Math.max(0, steps.indexOf(order.status));
       modal(
         "Track " + order.order_number,
-        `${protectionNote}<p class="muted">Delivery: ${esc(order.shipping_method)}${order.phone ? ` · ${esc(order.phone)}` : ""}</p><ol class="timeline">${steps.map((step, i) => `<li class="${i < current ? "done" : i === current ? "current" : ""}">${i === current ? `<strong>${labels[step]}</strong><small>Current status</small>` : labels[step]}</li>`).join("")}</ol>${detail.history?.length ? `<dl class="facts">${detail.history.map((h) => `<div><dt>${esc(orderStatusLabel(h.status))}</dt><dd>${esc(String(h.at ?? "").slice(0, 16).replace("T", " "))}${h.note ? " — " + esc(h.note) : ""}</dd></div>`).join("")}</dl>` : ""}`,
+        `${protectionNote}<p class="muted">Delivery: ${esc(order.shipping_method)}${order.phone ? ` · ${esc(order.phone)}` : ""}</p>${trackHTML}${eta ? `<p class="muted">Get it by ${esc(eta)}</p>` : ""}<ol class="timeline">${steps.map((step, i) => `<li class="${i < current ? "done" : i === current ? "current" : ""}">${i === current ? `<strong>${labels[step]}</strong><small>Current status</small>` : labels[step]}</li>`).join("")}</ol>${detail.history?.length ? `<dl class="facts">${detail.history.map((h) => `<div><dt>${esc(orderStatusLabel(h.status))}</dt><dd>${esc(String(h.at ?? "").slice(0, 16).replace("T", " "))}${h.note ? " — " + esc(h.note) : ""}</dd></div>`).join("")}</dl>` : ""}`,
       );
     })();
   } else if (action === "cancel-order") {
@@ -1679,7 +3108,7 @@ document.addEventListener("click", (event) => {
       try {
         const inv = await c.store.getInvoice(value);
         modal("Invoice " + (inv.order_number ?? value),
-          `<p class="muted">Invoice data (JSON) — no PDF is available for this order.</p><dl class="facts"><div><dt>Order</dt><dd>${esc(inv.order_number ?? "")}</dd></div><div><dt>Status</dt><dd>${esc(inv.status ?? "")}${inv.cancelled ? " (cancelled — not payable)" : ""}</dd></div><div><dt>Placed</dt><dd>${esc(String(inv.placed_at ?? "").slice(0, 10))}</dd></div><div><dt>Subtotal</dt><dd>${cash(inv.subtotal ?? 0)}</dd></div><div><dt>Discounts</dt><dd>${(inv.discounts ?? []).map((d) => esc(d.code) + (d.amount != null ? " −" + cash(d.amount) : "")).join(", ") || "—"}</dd></div><div><dt>Shipping (${esc(inv.shipping_method ?? "")})</dt><dd>${cash(inv.shipping_fee ?? 0)}</dd></div><div><dt>Coins discount</dt><dd>${inv.coins_discount ? "−" + cash(inv.coins_discount) : cash(0)}</dd></div><div><dt>Total</dt><dd>${cash(inv.total ?? 0)}</dd></div><div><dt>Payment</dt><dd>${esc(inv.payment_method ?? "—")}</dd></div></dl>${(inv.items ?? []).map((it) => `<p>${esc(it.name)} × ${it.qty} — ${cash(it.line_total)}</p>`).join("")}`);
+          `<p class="muted">Invoice data (JSON) — no PDF is available for this order.</p><dl class="facts"><div><dt>Order</dt><dd>${esc(inv.order_number ?? "")}</dd></div><div><dt>Status</dt><dd>${esc(inv.status ?? "")}${inv.cancelled ? " (cancelled — not payable)" : ""}</dd></div><div><dt>Placed</dt><dd>${esc(String(inv.placed_at ?? "").slice(0, 10))}</dd></div><div><dt>Subtotal</dt><dd>${cash(inv.subtotal ?? 0)}</dd></div><div><dt>Discounts</dt><dd>${(inv.discounts ?? []).map((d) => esc(d.code) + (d.amount != null ? " −" + cash(d.amount) : "")).join(", ") || "—"}</dd></div><div><dt>Shipping (${esc(inv.shipping_method ?? "")})</dt><dd>${cash(inv.shipping_fee ?? 0)}</dd></div><div><dt>Tax (VAT)</dt><dd>${cash(inv.tax ?? 0)} — no VAT is collected on Nook yet</dd></div><div><dt>Coins discount</dt><dd>${inv.coins_discount ? "−" + cash(inv.coins_discount) : cash(0)}</dd></div><div><dt>Total</dt><dd>${cash(inv.total ?? 0)}</dd></div><div><dt>Payment</dt><dd>${esc(inv.payment_method ?? "—")}</dd></div></dl>${(inv.items ?? []).map((it) => `<p>${esc(it.name)} × ${it.qty} — ${cash(it.line_total)}</p>`).join("")}<div class="pdp-shortcuts">${button("Download invoice (.txt)", "invoice-download", value)}</div>`);
       } catch (e) { notify(apiErrorMessage(e)); }
     })();
   } else if (action === "notif-read") {
@@ -1724,6 +3153,36 @@ document.addEventListener("click", (event) => {
   else showForm(action, value);
 });
 
+/* PK-D hover behaviours (no click needed):
+   - P-02 (judgement call): resting on a PDP thumb swaps the main
+     image, like a click. No magnifier on hover — confirmed live.
+   - Similar items stage 1: hovering the button shows the dark flyout
+     (2 items + "Similar items ›"); leaving hides it. */
+document.addEventListener("mouseover", (event) => {
+  const thumb = event.target.closest?.(".pdp-thumb[data-value]");
+  if (thumb && thumb.dataset.value !== "video" && item) {
+    const idx = Number(thumb.dataset.value);
+    if (Number.isFinite(idx) && idx !== galleryIndex) {
+      galleryIndex = idx;
+      document
+        .querySelectorAll(".pdp-thumb")
+        .forEach((x) => x.setAttribute("aria-pressed", String(x === thumb)));
+      const media = $("pdp-main-media");
+      if (media) media.innerHTML = mainMediaHTML(item);
+    }
+  }
+  const simBtn = event.target.closest?.('[data-do="similar-items"]');
+  if (simBtn && !simBtn.closest(".similar-flyout")) {
+    clearTimeout(flyoutHideTimer);
+    void showSimilarFlyout(simBtn, simBtn.dataset.value);
+  }
+});
+document.addEventListener("mouseout", (event) => {
+  const simBtn = event.target.closest?.('[data-do="similar-items"]');
+  if (simBtn && !event.relatedTarget?.closest?.(".similar-flyout"))
+    hideSimilarFlyout();
+});
+
 document.addEventListener("input", (event) => {
   if (event.target.id === "department-search") {
     $("departments").innerHTML = departmentCards(event.target.value);
@@ -1738,6 +3197,11 @@ document.addEventListener("change", (event) => {
   if (target.id === "review-filter") {
     reviewFilter = target.value;
     $("review-list").innerHTML = reviewList();
+  }
+  if (target.id === "review-sort") {
+    reviewSort = target.value;
+    if (reviewSort !== "helpful") reviewPage = 1;
+    void refreshReviewList();
   }
   if (target.id === "bulk-filter") {
     $("bulk-grid").innerHTML = tiles(
@@ -1756,11 +3220,44 @@ document.addEventListener("change", (event) => {
       if (!(await ensureLoggedIn())) { paint(); return; }
       const c = await loadCommerce();
       try {
-        const resp = await c.store.setCartQty(id, qty);
+        /* PK-E (C-02): the qty input carries the line's variant id, so
+           changing one variant's qty never touches its siblings. */
+        const resp = qty === 0
+          ? await c.store.removeFromCart(id, target.dataset.cartVariant || undefined)
+          : await c.store.setCartQty(id, qty, target.dataset.cartVariant || undefined);
         syncLocalCart(resp);
       } catch (e) { notify(apiErrorMessage(e)); }
       paint();
     })();
+  }
+  /* PK-E (C-01/C-02): cart selection checkboxes — per-item, per-store,
+     and Select All. Selection is local until checkout, when the
+     unselected lines are held aside. */
+  if (target.hasAttribute("data-cart-select")) {
+    const key = target.getAttribute("data-cart-select");
+    if (target.checked) cartSelection.add(key); else cartSelection.delete(key);
+    write("cart-selection", [...cartSelection]);
+    paint();
+  }
+  if (target.hasAttribute("data-cart-select-all")) {
+    const keys = allCartLines().map(cartLineKey);
+    cartSelection = target.checked ? new Set(keys) : new Set();
+    write("cart-selection", [...cartSelection]);
+    paint();
+  }
+  if (target.hasAttribute("data-cart-select-store")) {
+    const storeId = target.getAttribute("data-cart-select-store");
+    const keys = allCartLines().filter((l) => l.store_id === storeId).map(cartLineKey);
+    if (target.checked) for (const k of keys) cartSelection.add(k);
+    else for (const k of keys) cartSelection.delete(k);
+    write("cart-selection", [...cartSelection]);
+    paint();
+  }
+  /* PK-E (X-10): the dispute modal shows the return fields (items +
+     return method) only for Return & Refund claims. */
+  if (target.name === "claimType") {
+    const fields = $("dispute-return-fields");
+    if (fields) fields.hidden = target.value !== "return";
   }
   if (target.id === "checkout-address") {
     fillCheckoutAddress();
@@ -1777,14 +3274,9 @@ document.addEventListener("change", (event) => {
     write("ship-option", shipOption);
     refreshCheckoutTotal();
   }
-  if (target.id === "dept-sort") {
-    const params = new URLSearchParams(location.search);
-    params.set("sort", target.value);
-    location.search = params.toString();
-  }
-  if (target.name === "sort" && target.getAttribute("form") === "search-sort-form") {
-    document.getElementById("search-sort-form").submit();
-  }
+  /* PK-C: the #dept-sort select and the #search-sort-form are gone —
+     sort is a 3-control link toolbar now (sortToolbar), so these
+     branches are removed, not left dead. */
 });
 async function refreshCheckoutTotal() {
   const form = main.querySelector('[data-form="checkout"]');
@@ -1819,6 +3311,26 @@ async function refreshCheckoutTotal() {
 document.addEventListener("submit", async (event) => {
   const form = event.target,
     type = form.dataset.form;
+  /* PK-C: the search / wholesale facet form (data-facet-form, no
+     data-form). applyFilters() reads the radio/checkbox facet fields
+     and the shared URL contract builds the next URL; the wholesale
+     page keeps its /w/wholesale-<slug>.html address. */
+  if (form.hasAttribute("data-facet-form")) {
+    event.preventDefault();
+    const state = searchState(new URLSearchParams(location.search));
+    const next = applyFilters(state, form);
+    const params = stateParams(next);
+    params.delete("page");
+    if (view === "wholesale-cat") {
+      const dept = p.get("dept") || "";
+      params.set("view", "wholesale-cat");
+      params.set("dept", dept);
+      location.href = wholesaleUrl(dept, aeLabelFor(dept)) + "?" + params.toString();
+    } else {
+      location.href = "/commerce.html?view=search&" + params.toString();
+    }
+    return;
+  }
   if (!type) return;
   event.preventDefault();
   const value = Object.fromEntries(new FormData(form, event.submitter));
@@ -1839,13 +3351,47 @@ document.addEventListener("submit", async (event) => {
     await refreshCheckoutTotal();
     return;
   }
+  if (type === "report") {
+    /* PK-D (S-19/P-19): no report endpoint exists yet, so the report
+       is saved on this device only — the modal says so. */
+    const reports = read("reports", []);
+    reports.unshift({ id: recordId("RPT"), product: String(value.product || ""), type: String(value.type || "other"), details: String(value.details || "").trim(), at: new Date().toISOString() });
+    write("reports", reports.slice(0, 50));
+    if (dialog.open) dialog.close();
+    notify("Report saved on this device — Nook's report centre is coming soon.");
+    return;
+  }
   if (type === "dispute") {
     if (!(await ensureLoggedIn())) return;
     const orderId = value.order;
     const disputeType = value.disputeType || "refund";
     if (!["return", "refund", "not_received", "damaged"].includes(disputeType)) { notify("Choose what went wrong."); return; }
+    /* PK-E (C-22/X-10): the backend has no refund_amount field, so the
+       amount, claim type, items and return method travel inside the
+       reason text as structured lines; evidence_urls (max 10) is a
+       real backend field. */
+    const claimType = value.claimType === "return" ? "return" : "refund";
+    const typeToSend = claimType === "return" ? "return" : disputeType;
+    const orderTotal = (serverOrders ?? []).find((o) => o.id === orderId)?.total ?? serverOrderDetail?.total ?? 0;
+    const amount = Number(value.refundAmount);
+    if (value.refundAmount !== "" && value.refundAmount != null && (!Number.isFinite(amount) || amount <= 0 || (orderTotal && amount > orderTotal))) { notify("Refund amount must be more than ৳0 and no more than the order total."); return; }
+    const evidence = [];
+    for (let i = 0; i < 10; i++) {
+      const u = String(value["evidence" + i] || "").trim();
+      if (!u) continue;
+      if (!/^https?:\/\//i.test(u)) { notify("Evidence links must start with http:// or https:// — check link " + (i + 1) + "."); return; }
+      evidence.push(u);
+    }
+    const pickedItems = Object.keys(value).filter((k) => /^item\d+$/.test(k)).map((k) => value[k]);
+    const reasonParts = [String(value.reason || "").trim() || typeToSend];
+    reasonParts.push("Claim: " + (claimType === "return" ? "Return & Refund" : "Refund Only"));
+    if (Number.isFinite(amount) && amount > 0) reasonParts.push("Refund requested: " + cash(amount));
+    if (claimType === "return") {
+      if (pickedItems.length) reasonParts.push("Items: " + pickedItems.join("; "));
+      reasonParts.push("Return method: " + (value.returnMethod === "no-return" ? "No return required" : "Return the item"));
+    }
     try {
-      await c.store.openDispute({ order_id: orderId, type: disputeType, reason: String(value.reason || "").trim() || disputeType, evidence_urls: [] });
+      await c.store.openDispute({ order_id: orderId, type: typeToSend, reason: reasonParts.join(" | "), evidence_urls: evidence });
       status = "Dispute opened";
     } catch (e) {
       notify(apiErrorMessage(e));
@@ -1866,6 +3412,55 @@ document.addEventListener("submit", async (event) => {
     paint();
     if (dialog.open) dialog.close();
     notify(status);
+    return;
+  }
+  /* PK-E (C-03): change a cart line's variant — remove the old line,
+     add the new variant with the same quantity. */
+  if (type === "edit-variant") {
+    if (!(await ensureLoggedIn())) return;
+    const pid = value.product, oldVid = value.oldVariant || undefined, newVid = value.variant, qty = Math.max(1, Number(value.qty) || 1);
+    if (!newVid || newVid === oldVid) { if (dialog.open) dialog.close(); return; }
+    try {
+      await c.store.removeFromCart(pid, oldVid);
+      await c.store.addToCart(pid, qty, newVid);
+      status = "Variant changed";
+    } catch (e) { notify(apiErrorMessage(e)); return; }
+    paint();
+    if (dialog.open) dialog.close();
+    notify(status);
+    return;
+  }
+  /* PK-E (C-10): add an address inline at checkout (no account-page
+     round trip). The new address becomes the selected one when it is
+     made the default; otherwise the buyer picks it from the dropdown. */
+  if (type === "checkout-address") {
+    if (!(await ensureLoggedIn())) return;
+    const body = {
+      label: String(value.label || "").trim() || undefined,
+      recipient: String(value.recipient || "").trim(),
+      phone: String(value.phone || "").trim() || undefined,
+      address_line: String(value.address || "").trim(),
+      city: String(value.city || "").trim(),
+      is_default: value.makeDefault === "on" ? true : undefined,
+    };
+    if (!body.recipient || !body.address_line) { notify("Enter a recipient name and address."); return; }
+    try {
+      await c.store.addAddress(body);
+      status = "Address saved — pick it from the delivery address list";
+    } catch (e) { notify(apiErrorMessage(e)); return; }
+    paint();
+    notify(status);
+    return;
+  }
+  /* PK-E (X-01): the Business AI Search box is a real search, run on
+     the wholesale page itself — with AI Search on it matches names
+     and descriptions; off, names only. (The search view is PK-C's
+     region and has no deep-search param, so results stay here rather
+     than pretending the toggle does something there.) */
+  if (type === "wholesale-search") {
+    const q = String(value.q || "").trim();
+    if (!q) { notify("Describe what you need first."); return; }
+    location.href = url("wholesale", { q, ai: value.ai === "on" ? "1" : "0" });
     return;
   }
   if (type === "delivery") {
@@ -1966,9 +3561,20 @@ document.addEventListener("submit", async (event) => {
     }
     const addrId = selectedCheckoutAddressId();
     if (!addrId) {
-      notify("Add a delivery address first — see Account → Addresses.");
+      notify("Add a delivery address first — use “Add new address” below the form.");
       return;
     }
+    /* PK-E (C-09): the extra address fields have no backend columns,
+       so they are stored on this device per address id. */
+    saveCheckoutAddressExtras(addrId, { country: value.country || "Bangladesh", state: value.state || "", zip: value.zip || "", apt: value.apt || "" });
+    /* PK-E (§2 #16): a saved method can be made the default (and
+       remembered); a demo method cannot be saved — the form says so. */
+    const savedMethod = String(value.payment || "").startsWith("saved:") ? (serverPayments ?? []).find((m) => m.id === String(value.payment).slice(6)) : null;
+    const paymentMethod = savedMethod ? `${savedMethod.label} (${savedMethod.kind})` : value.payment;
+    try {
+      if (value.makeDefault === "on") await c.store.setDefaultAddress(addrId);
+      if (savedMethod && value.savePayment === "on") await c.store.setDefaultPaymentMethod(savedMethod.id);
+    } catch { /* preferences only — a failed default must not block the order */ }
     /* Keep the saved address in sync with what the buyer typed, so the
        order's address matches the form (PATCH is a backend endpoint). */
     const addr = checkoutAddressRecord();
@@ -1979,9 +3585,10 @@ document.addEventListener("submit", async (event) => {
     } catch (e) { notify("Couldn't save the address change: " + apiErrorMessage(e)); return; }
     let placed;
     try {
-      placed = await c.store.doCheckout({ address_id: addrId, phone: String(value.phone || "").trim() || undefined, city: value.city || undefined, shipping_method: shipOption, coupon_codes: appliedCoupons, use_coins: useCoins, payment_method: value.payment });
+      placed = await c.store.doCheckout({ address_id: addrId, phone: String(value.phone || "").trim() || undefined, city: value.city || undefined, shipping_method: shipOption, coupon_codes: appliedCoupons, use_coins: useCoins, payment_method: paymentMethod });
     } catch (e) { notify(apiErrorMessage(e)); return; }
     appliedCoupons = [];
+    autoAppliedCoupon = null;
     useCoins = false;
     write("use-coins", false);
     const numbers = (placed?.orders ?? []).map((o) => o.order_number ?? o.id).filter(Boolean);
@@ -1989,7 +3596,10 @@ document.addEventListener("submit", async (event) => {
       const fresh = await c.store.getCart();
       syncLocalCart(fresh);
     } catch { cart = {}; paintHeader(); }
-    location.href = url("orders", numbers.length ? { placed: numbers.join(",") } : {});
+    /* PK-E: a placed order returns the held (unselected) lines to the
+       cart, and the buyer lands on the confirmation page. */
+    await restoreHeldLines();
+    location.href = url("confirmation", numbers.length ? { placed: numbers.join(",") } : {});
     return;
   } else if (!sellerSubmit(type, value, { notify, paint })) return;
   if (dialog.open) dialog.close();

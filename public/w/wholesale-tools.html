@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Tools & Home Improvement Wholesale · Nook Market</title>
+    <link rel="stylesheet" href="/market-assets/market.css" />
+    <link rel="stylesheet" href="/market-assets/suite.css" />
+    <link rel="stylesheet" href="/market-assets/storefront.css" />
+    <script>
+      /* PK-C: wholesale category boot — keep the /w/wholesale-tools.html
+         address while suite.js reads view=wholesale-cat&dept=tools from
+         the query (server.mjs is static-only: no rewrites). Preserves
+         any filter params the link already carries. */
+      (function () {
+        var params = new URLSearchParams(location.search);
+        params.set("view", "wholesale-cat");
+        params.set("dept", "tools");
+        history.replaceState(null, "", location.pathname + "?" + params.toString());
+      })();
+    </script>
+    <script type="module" src="/market-assets/suite.js"></script>
+    <script type="module" src="/market-assets/api.js"></script>
+    <script type="module" src="/market-assets/auth.js"></script>
+  </head>
+  <body>
+    <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled — please enable it and reload.</p></noscript>
+    <a class="skip" href="#suite-main">Skip to content</a>
+    <header id="suite-header"></header>
+    <main id="suite-main" class="suite-main" tabindex="-1"></main>
+    <footer class="suite-footer">
+      <div class="app-promo"><div><strong>Get the Nook app</strong><br /><span>Shop deals, track orders and check in for coins on the go. No app store listing exists yet.</span></div><a class="solid" href="/commerce.html?view=account&amp;tab=coins">Open My Coins</a></div>
+      <div class="footer-trending"><h3>Trending searches</h3><div class="search-chips"><a href="/commerce.html?view=search&amp;q=headphones">headphones</a><a href="/commerce.html?view=search&amp;q=sneakers">sneakers</a><a href="/commerce.html?view=search&amp;q=watch">watch</a><a href="/commerce.html?view=search&amp;q=lipstick">lipstick</a><a href="/commerce.html?view=search&amp;q=backpack">backpack</a><a href="/commerce.html?view=search&amp;q=perfume">perfume</a><a href="/commerce.html?view=search&amp;q=laptop%20sleeve">laptop sleeve</a><a href="/commerce.html?view=search&amp;q=sari">sari</a></div></div>
+      <div class="footer-grid">
+        <div><h3>Customer service</h3><a href="/commerce.html?view=help">Help center</a><a href="/commerce.html?view=protection">Buyer protection</a><a href="/commerce.html?view=orders&amp;tab=returns">Return &amp; refund</a><a href="/commerce.html?view=orders">Track your order</a></div>
+        <div><h3>Shopping with us</h3><a href="/commerce.html?view=categories">All categories</a><a href="/?department=deals#catalogue">Today's deals</a><a href="/commerce.html?view=wholesale">Wholesale</a><a href="/commerce.html?view=suppliers">Suppliers</a></div>
+        <div><h3>Collaborate with us</h3><a href="/commerce.html?view=seller">Sell on Nook</a><a href="/commerce.html?view=help">Affiliate programme (demo)</a><a href="/commerce.html?view=seller">Seller Center</a><a href="/commerce.html?view=protection">Report IPR infringement</a></div>
+        <div><h3>Stay connected</h3><span>Facebook · Instagram · YouTube · X</span><span>Community pages open with the live store.</span><h3>Pay with</h3><span>Cash on delivery · Card (demo) · Mobile wallet (demo)</span><span>No live payment is collected.</span></div>
+      </div>
+      <p class="footer-seo">Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT). Payments are demo only — no real money moves.</p>
+      <div class="footer-legal"><span>Nook Market</span><a href="/commerce.html?view=help">Help center</a><a href="/commerce.html?view=protection">Buyer protection</a><a href="/commerce.html?view=seller">Seller Center</a><a href="/sitemap.xml">Sitemap</a><a href="/robots.txt">Robots</a><small>Payments are demo only — no real money moves</small></div>
+    </footer>
+    <dialog id="suite-dialog" aria-labelledby="modal-title">
+      <div class="panel-head">
+        <h2 id="modal-title"></h2>
+        <form method="dialog">
+          <button class="icon-button" aria-label="Close">×</button>
+        </form>
+      </div>
+      <div id="modal-content" class="panel-body"></div>
+    </dialog>
+    <div class="toast" id="suite-toast" role="status"></div>
+  </body>
+</html>

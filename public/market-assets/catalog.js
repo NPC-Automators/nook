@@ -76,11 +76,18 @@ export function normalizeApiDetail(detail) {
     (detail.coupons ?? [])[0];
   if (own) item.coupon = normalizeApiCoupon(own, item.price);
   item.apiCoupons = detail.coupons ?? [];
-  /* Variants stay frontend-generated (recorded decision B2-12): the API
-     returns variants: [] for seeded products by design, and
-     suite-data.js variantsFor() still generates them. Never invent
-     variant data here. */
-  item.variants = [];
+  /* PK-D (Phase 2): the API serves the product's REAL variants
+     (products.rs:379-383 — id, name, price_delta, stock). Map them
+     instead of discarding them (the old `item.variants = []` threw
+     away per-variant price/stock, so variant selection could never
+     reach the cart). A product with no real variants gets [] here and
+     the PDP falls back to the generated names — never invented data. */
+  item.variants = (detail.variants ?? []).map((v) => ({
+    id: v.id,
+    name: v.name,
+    priceDelta: v.price_delta ?? 0,
+    stock: typeof v.stock === "number" ? v.stock : null,
+  }));
   item.images = detail.images ?? [];
   item.store = detail.store ?? null;
   /* Round-2 B2-02/B2-04: `sample_review_summary` is the mean/count over
@@ -101,6 +108,12 @@ export function normalizeApiReview(review) {
     name: review.reviewer_name ?? "Anonymous",
     date: String(review.created_at ?? "").slice(0, 10),
     helpful: review.helpful ?? 0,
+    /* Photo reviews: the backend serves no photo field today
+       (reviews table: rating/title/body/helpful only), so this is
+       always [] until a photo field exists (Phase 3). Passed through
+       when present so the photo strip renders real photos, never fakes. */
+    photos: Array.isArray(review.photos) ? review.photos : [],
+    variant: review.variant_name ?? null,
   };
 }
 
