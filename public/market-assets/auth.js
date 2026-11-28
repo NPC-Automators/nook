@@ -4,8 +4,28 @@
 // panel-note) — no new styles, no visual redesign.
 // Imports api.js; api.js only ever imports this module lazily (inside its
 // 401 handler), so there is no static import cycle.
+//
+// Demo seller login (2026-11-29): the sign-in form — and only the sign-in
+// form — also shows a clearly-labelled one-click "Demo seller login"
+// button plus the demo credentials in plain sight, so the user can log in
+// with one click or type them manually. It logs in through the REAL JWT
+// auth API (POST /api/v1/auth/login); there is no demo bypass, no
+// hardcoded token and no demo endpoint. After a demo login the browser
+// lands on the Seller Center (/commerce.html?view=seller).
+//   How to enable the demo account (backend, slice B1 — see
+//   backend/BACKEND.md "Demo seller"): run the seed binary with
+//   SEED_DEMO_USERS=1 (e.g. `SEED_DEMO_USERS=1 cargo run --bin seed`
+//   from backend/). Without that env var the account does not exist and
+//   the button's login fails with the normal "invalid email or password"
+//   error. Demo only: the account's store/listings are clearly demo data
+//   (email demo-seller@nook.demo, store "Demo Store").
 
 import { isLoggedIn, login, register } from "./api.js";
+
+// Demo seller credentials (slice B1). DEMO ONLY — clearly fake `.demo`
+// domain; never use in production. Must match backend/src/seed.rs.
+const DEMO_SELLER_EMAIL = "demo-seller@nook.demo";
+const DEMO_SELLER_PASSWORD = "Demo-Seller-2026!";
 
 // The two pages each ship their own dialog; pick whichever exists.
 // index.html:    #panel        (#panel-title / #panel-body)
@@ -41,6 +61,15 @@ function render(mode) {
       : `<label>Phone (optional)<input name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="01XXXXXXXXX"></label>`) +
     `<p class="panel-note" role="alert" data-auth-error hidden></p>` +
     `<button class="solid" type="submit">${isLogin ? "Sign in" : "Create account"}</button>` +
+    // Demo seller login: sign-in form only, and only when logged out (the
+    // modal only opens logged-out, but guard anyway so the button can
+    // never appear for an already-logged-in user).
+    (isLogin && !isLoggedIn()
+      ? `<div data-demo-login><hr><p class="panel-note"><strong>Demo seller login</strong> — demo account, no real data. One click signs in as the demo seller and opens the Seller Center.</p>` +
+        `<p class="panel-note">Email: <code>${DEMO_SELLER_EMAIL}</code><br>Password: <code>${DEMO_SELLER_PASSWORD}</code></p>` +
+        `<button class="solid" type="button" data-demo-seller-login>Demo seller login — demo account, no real data</button>` +
+        `<p class="panel-note">Demo only — this account exists only when the backend was seeded with <code>SEED_DEMO_USERS=1</code>. Its store (“Demo Store”) and listings are demo data.</p></div>`
+      : "") +
     `<p class="panel-note">${isLogin ? "New to Nook? " : "Already have an account? "}<button class="text-button" type="button" data-auth-switch>${isLogin ? "Create an account" : "Sign in"}</button></p>` +
     `</form>`;
 
@@ -54,6 +83,30 @@ function render(mode) {
   body.querySelector("[data-auth-switch]").addEventListener("click", () => {
     render(isLogin ? "register" : "login");
   });
+
+  // One-click demo seller login: real JWT login with the demo credentials,
+  // then straight to the Seller Center. No token is hardcoded and no auth
+  // step is skipped — a missing/unseeded demo account fails here with the
+  // backend's normal error, shown in the form like any failed sign-in.
+  const demoBtn = body.querySelector("[data-demo-seller-login]");
+  if (demoBtn) {
+    demoBtn.addEventListener("click", async () => {
+      if (isLoggedIn()) return;
+      errorEl.hidden = true;
+      demoBtn.disabled = true;
+      try {
+        await login(DEMO_SELLER_EMAIL, DEMO_SELLER_PASSWORD);
+        dialog.close();
+        currentMode = null;
+        window.dispatchEvent(new CustomEvent("nook:auth-changed"));
+        location.href = "/commerce.html?view=seller";
+      } catch (err) {
+        showError(err?.message || "Demo login failed. The demo account exists only when the backend was seeded with SEED_DEMO_USERS=1.");
+      } finally {
+        demoBtn.disabled = false;
+      }
+    });
+  }
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
