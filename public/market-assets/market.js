@@ -1,4 +1,4 @@
-import { productImage, products, bulkUnitPrice, esc, storeFor, cartItem, cartVariant, validCartKey, superDealBadge } from "./suite-data.js";
+import { productImage, products, bulkUnitPrice, esc, storeFor, cartItem, cartVariant, validCartKey, superDealBadge, bundleFor, bundleTag, effectiveUnitPrice, read, write, NOOK10_CAP, SALE_END, isSaleLive, maxDiscount } from "./suite-data.js";
 import {
   searchState,
   urlState,
@@ -61,16 +61,19 @@ const bestPriceIds = new Set(
     }, {}),
   ).map((item) => item.id),
 );
-/* Unique threshold coupons from the catalogue, best saving first. */
+/* Unique threshold coupons from the catalogue, best saving first. Percent
+   codes pay their percent at checkout — the baked flat `off` in the data is
+   forced to 0 here (and in suite.js allCoupons) so the tile can't promise a
+   flat amount checkout won't pay. */
 const couponCodes = [
-  { code: "NOOK10", off: 0, percent: 10, min: 0 },
+  { code: "NOOK10", off: 0, percent: 10, min: 0, cap: NOOK10_CAP },
   ...[
     ...new Map(
       products
         .filter((item) => item.coupon?.code)
-        .map((item) => [item.coupon.code, item.coupon]),
+        .map((item) => [item.coupon.code, { ...item.coupon, off: item.coupon.percent ? 0 : item.coupon.off ?? 0 }]),
     ).values(),
-  ].sort((a, b) => (b.off || 0) - (a.off || 0)),
+  ].sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0)),
 ].slice(0, 6);
 let choiceOnly = false;
 let dealDept = "all";
@@ -93,38 +96,38 @@ function copyCode(code, button) {
 const visual = (name) =>
   `<span class="glyph" style="--icon:url('${icons[name]}')" aria-hidden="true"></span>`;
 const photo = (item, extra = "") =>
-  extra ? `<img src="/market-assets/products/${item.id}${extra}.webp" alt="">`
+  extra ? `<img src="/market-assets/products/${item.id}${extra}.webp" alt="" loading="lazy">`
         : productImage(item, "", 'loading="lazy"');
+/* Stars that match the numeric rating (cards used to show a fixed ★★★★). */
+const stars = (rating) => {
+  const filled = Math.max(0, Math.min(5, Math.round(rating)));
+  return "★".repeat(filled) + "☆".repeat(5 - filled);
+};
 document.querySelectorAll("[data-icon]").forEach((el) => {
   el.innerHTML = visual(el.dataset.icon);
 });
 
-function read(key, fallback) {
-  try {
-    return JSON.parse(localStorage.getItem("nook-market-" + key)) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-function write(key, value) {
-  try {
-    localStorage.setItem("nook-market-" + key, JSON.stringify(value));
-  } catch {
-    /* The current session still works if storage is unavailable. */
-  }
-}
 const savedStorage = read("saved", []);
 const saved = new Set(
   Array.isArray(savedStorage) ? savedStorage.filter((id) => byId.has(id)) : [],
 );
+/* PDP/cart parity with suite.js: one shopper may not hold more of a product
+   than its max-per-shopper limit or its stock, counted across variants. */
+const cartCap = (item) =>
+  Math.max(0, Math.min(item.maxPerShopper ?? 99, stockFor(item)));
+const cartProductTotal = (item) => {
+  let total = 0;
+  for (const [key, qty] of cart) if (cartItem(key) === item) total += qty;
+  return total;
+};
 const cart = new Map(
-  Object.entries(read("cart", {})).filter(
-    ([id, quantity]) =>
-      validCartKey(id) &&
-      Number.isInteger(quantity) &&
-      quantity > 0 &&
-      quantity <= 99,
-  ),
+  Object.entries(read("cart", {}))
+    .filter(
+      ([id, quantity]) =>
+        validCartKey(id) && Number.isInteger(quantity) && quantity > 0,
+    )
+    .map(([id, quantity]) => [id, Math.min(quantity, 99, cartCap(cartItem(id)))])
+    .filter(([, quantity]) => quantity > 0),
 );
 const panel = get("panel");
 const body = get("panel-body");
@@ -132,7 +135,7 @@ const title = get("panel-title");
 const compact = matchMedia("(max-width: 760px)");
 let state = searchState(new URLSearchParams(location.search));
 const header = get("market-header");
-const searchOptions = new Set(Object.keys(departmentMap));
+const searchOptions = new Set([...Object.keys(departmentMap), "deals"]);
 storefrontHeader(header, { home: true, department: state.category });
 bindStorefrontHeader(header);
 const facets = get("search-facets");
@@ -167,7 +170,7 @@ get("filters").innerHTML = [
       `<button class="filter" type="button" data-category="${key}">${key === "all" ? local("All") : key === "deals" ? local("On sale") : departmentLabel(categories[key][0], departments.findIndex(([id]) => id === key))}</button>`,
   )
   .join("") +
-  `<button class="filter filter-choice" type="button" id="choice-filter" aria-pressed="false">Nook Choice</button>`;
+  `<button class="filter filter-choice" type="button" id="choice-filter" aria-pressed="false">${local("Nook Choice")}</button>`;
 const categoryUrl = (key) => "/?department=" + key + "#catalogue";
 const dealCards = campaigns.map(([title, copy, category, ids, style]) => `
   <a class="deal-card campaign-${style}" href="${categoryUrl(category)}">
@@ -220,7 +223,7 @@ get("coupon-tiles").innerHTML = couponCodes
   .map(
     (coupon) => `
   <article class="coupon-tile">
-    <div><strong>${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}</strong><small>${coupon.min ? `on orders over ${price(coupon.min)}` : coupon.code === "NOOK10" ? "on any order · max ৳500 off" : "on any order"}</small><code>${esc(coupon.code)}</code></div>
+    <div><strong>${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}</strong><small>${coupon.min ? `on orders over ${price(coupon.min)}` : coupon.cap ? `on any order · max ${price(coupon.cap)} off` : "on any order"}</small><code>${esc(coupon.code)}</code></div>
     <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">Copy</button>
   </article>`,
   )
@@ -240,10 +243,16 @@ get("trending-chips").innerHTML = [
    (localStorage nook-market-recent, last 12 product views). */
 function stripCard(item, action) {
   const save = item.original > item.price ? item.original - item.price : 0;
+  const stock = stockFor(item);
   return `<article class="strip-card">
     <a class="strip-photo" href="/commerce.html?view=product&id=${item.id}">${photo(item)}</a>
     <h3><a href="/commerce.html?view=product&id=${item.id}">${esc(item.name)}</a></h3>
+    <p class="strip-badges">${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}${item.discount >= 25 ? `<span class="superdeals-badge">SuperDeals</span>` : superDealBadge(item)}${item.choice ? `<span class="choice-badge">Choice</span>` : ""}</p>
     <p class="strip-price"><span class="money sale">${price(item.price)}</span>${save ? `<s>${price(item.original)}</s>` : ""}</p>
+    ${save ? `<p class="save-line">Save ${price(save)}</p>` : ""}
+    ${item.bundle ? `<p class="bundle-tag">Bundle: buy ${item.bundle.qty} for ${price(item.bundle.unit)} each</p>` : bundleTag(item)}
+    ${item.seller && typeof item.rating !== "number" ? "" : `<p class="strip-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingFor(item).toFixed(1)}</p>`}
+    ${stock > 0 && stock <= 5 ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
     ${action === "buy-again"
       ? `<button type="button" class="solid strip-buy" data-add="${item.id}">Buy again</button>`
       : ""}
@@ -298,20 +307,21 @@ function renderDealsView() {
   const isDeals = state.category === "deals";
   view.hidden = !isDeals;
   if (!isDeals) return;
-  const deals = products.filter((item) => item.discount >= 25);
+  const deals = products.filter((item) => item.discount >= 25 && stockFor(item) > 0);
   const shown = dealDept === "all" ? deals : deals.filter((item) => item.category === dealDept);
+  const bundles = products.filter((item) => item.bundle || bundleFor(item));
   view.innerHTML = `
     <header class="superdeals-head">
-      <h2 id="deals-view-title">SuperDeals <span>— Black Friday — Up to 90% off</span></h2>
-      <p>Sale Ends: Dec 4, 10:59 (GMT+6)</p>
+      <h2 id="deals-view-title">SuperDeals <span>— Black Friday — Up to ${maxDiscount()}% off</span></h2>
+      ${isSaleLive() ? `<p>Sale Ends: ${SALE_END.label}</p>` : ""}
     </header>
     <div class="coupon-carousel" aria-label="Deal coupons">
-      ${couponCodes.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}${coupon.min ? ` · over ${price(coupon.min)}` : ""} <button type="button" data-copy="${esc(coupon.code)}">Copy</button></span>`).join("")}
+      ${couponCodes.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}${coupon.min ? ` · over ${price(coupon.min)}` : coupon.cap ? ` · max ${price(coupon.cap)} off` : ""} <button type="button" data-copy="${esc(coupon.code)}">Copy</button></span>`).join("")}
     </div>
+    <div class="deal-pills" role="group" aria-label="Deal categories">${dealPills()}</div>
     <h3 class="deals-subhead">Today's deals</h3>
     <div class="deals-carousel">${shown.map((item) => stripCard(item)).join("") || `<p class="empty">No deals in this category right now.</p>`}</div>
-    <div class="deal-pills" role="group" aria-label="Deal categories">${dealPills()}</div>
-    <h3 class="deals-subhead">Recommended</h3>`;
+    ${bundles.length ? `<h3 class="deals-subhead">Bundle deals</h3><div class="deals-carousel">${bundles.slice(0, 12).map((item) => stripCard(item)).join("")}</div>` : ""}`;
 }
 let rotationPaused = false;
 dealMotion.addEventListener("click", () => {
@@ -428,10 +438,10 @@ function render() {
       </div>
       <div class="product-info"><p class="product-category">${esc(departmentLabel(categories[item.category]?.[0] || departmentMap[item.category]?.name || "Other", departments.findIndex(([id]) => id === item.category)))}</p>
         <h3><button class="product-title" type="button" data-product="${item.id}">${esc(item.name)}</button></h3>
-        <p class="listing-rating">${item.seller && typeof item.rating !== "number" ? local("New listing") : `<span aria-hidden="true">★★★★</span> ${ratingFor(item).toFixed(1)} · ${local("Sample rating")}`}</p>
+        <p class="listing-rating">${item.seller && typeof item.rating !== "number" ? local("New listing") : `<span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingFor(item).toFixed(1)} · ${local("Sample rating")}`}</p>
         <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(state.bulk ? bulkUnitPrice(item, 20) : item.price)}</span>${state.bulk ? `<span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount ? `<s class="old-price">${price(item.original)}</s>` : ""}</div>
-        ${save ? `<p class="save-line">Save ${price(save)}${item.coupon ? ` · New shoppers save ${price(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
-        ${item.choice ? `<p class="coins-note">Extra 1% off with coins</p>` : ""}
+        ${!state.bulk && save ? `<p class="save-line">Save ${price(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + price(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
+        ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
         ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
         ${lowStock ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
         <p class="listing-seller">${t("Sold by", "বিক্রেতা")} ${esc(storeFor(item).name)}</p>
@@ -444,7 +454,7 @@ function render() {
           },
         )
         .join("")
-    : `<p class="empty">${local("No products match. Try another search or choose a different category.")}</p>`;
+    : `<p class="empty">${local("No products match. Try another search or choose a different category.")} <button type="button" class="text-button" data-clear-filters>${local("Clear filters")}</button></p>`;
   markSaved();
 }
 
@@ -465,8 +475,8 @@ function announce(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => get("toast").classList.remove("visible"), 2000);
 }
-function row(item, extra = "", aside = "") {
-  return `<div class="line-item">${photo(item)}<div><button type="button" class="product-title" data-product="${item.id}">${esc(item.name)}</button><p class="panel-note">${price(item.price)}</p>${extra}</div>${aside}</div>`;
+function row(item, extra = "", aside = "", unitPrice = null) {
+  return `<div class="line-item">${photo(item)}<div><button type="button" class="product-title" data-product="${item.id}">${esc(item.name)}</button><p class="panel-note">${price(unitPrice ?? item.price)}</p>${extra}</div>${aside}</div>`;
 }
 function renderCart() {
   if (!cart.size) {
@@ -480,11 +490,12 @@ function renderCart() {
         return row(
           item,
           `<small>${cartVariant(key)}</small><div class="quantity"><button type="button" data-minus="${key}" aria-label="Decrease ${esc(item.name)} quantity">−</button><span>${quantity}</span><button type="button" data-add="${key}" aria-label="Increase ${esc(item.name)} quantity">+</button></div>`,
-          `<span class="money">${price(item.price * quantity)}</span>`,
+          `<span class="money">${price(effectiveUnitPrice(item, quantity) * quantity)}</span>`,
+          effectiveUnitPrice(item, quantity),
         );
       })
       .join("") +
-    `<div class="panel-total"><span>${local("Subtotal")}</span><span>${price([...cart].reduce((total, [key, quantity]) => total + cartItem(key).price * quantity, 0))}</span></div><p class="panel-note">${t("Checkout uses demo payments.", "চেকআউটে নমুনা পেমেন্ট ব্যবহার করা হয়।")}</p><a class="solid" href="/commerce.html?view=cart">${esc(local("View cart & checkout"))}</a>`;
+    `<div class="panel-total"><span>${local("Subtotal")}</span><span>${price([...cart].reduce((total, [key, quantity]) => total + (available(cartItem(key)) ? effectiveUnitPrice(cartItem(key), quantity) * quantity : 0), 0))}</span></div><p class="panel-note">${t("Checkout uses demo payments.", "চেকআউটে নমুনা পেমেন্ট ব্যবহার করা হয়।")}</p><a class="solid" href="/commerce.html?view=cart">${esc(local("View cart & checkout"))}</a>`;
 }
 function renderSaved() {
   body.innerHTML = saved.size
@@ -536,7 +547,8 @@ document.addEventListener("click", (event) => {
   else if (d.product)
     location.href = `/commerce.html?view=product&id=${encodeURIComponent(d.product)}${state.bulk && control.closest(".product-card") ? "&mode=bulk" : ""}`;
   else if (d.category) {
-    state = { ...state, category: d.category, sub: "", query: "", page: 1 };
+    /* Switching category resets the stale filters from the previous one. */
+    state = { ...state, category: d.category, sub: "", query: "", page: 1, brand: "", seller: "", rating: 0, min: "", max: "", deal: false, stock: false, attrs: {} };
     commitResults(!control.classList.contains("filter"));
 
   } else if (d.save) {
@@ -551,12 +563,21 @@ document.addEventListener("click", (event) => {
     announce(removed ? "Product removed from saved items" : "Product saved");
   } else {
     const key = d.add ?? d.minus;
-    if (d.add && !available(cartItem(key))) {
+    const item = cartItem(key);
+    if (d.add && (!item || !available(item))) {
       announce("This product is unavailable.");
       return;
     }
     const previous = cart.get(key) ?? 0;
-    const quantity = Math.min(99, previous + (d.add ? 1 : -1));
+    let quantity = previous + (d.add ? 1 : -1);
+    if (d.add) {
+      /* Enforce the same per-shopper / stock cap suite.js enforces on the
+         PDP: total held of one product, across variants, may not exceed
+         min(maxPerShopper, stock). */
+      const headroom = cartCap(item) - cartProductTotal(item);
+      quantity = Math.min(quantity, previous + Math.max(0, headroom));
+    }
+    quantity = Math.max(0, Math.min(99, quantity));
     if (quantity > 0) cart.set(key, quantity);
     else cart.delete(key);
     write("cart", Object.fromEntries(cart));
@@ -604,8 +625,10 @@ document.addEventListener("click", (event) => {
     state.page = Number(pageLink.dataset.resultPage);
     commitResults(true);
   }
-  if (event.target.closest("[data-search-clear]")) {
-    state = { ...searchState(new URLSearchParams()), query: state.query, category: state.category, sub: state.sub, bulk: state.bulk };
+  if (event.target.closest("[data-search-clear]") || event.target.closest("[data-clear-filters]")) {
+    /* A clear clears — the old version kept category/sub/brand/etc., so
+       "Clear" could show the same empty grid it was supposed to escape. */
+    state = { ...searchState(new URLSearchParams()), query: state.query, bulk: state.bulk };
     commitResults();
   }
 });

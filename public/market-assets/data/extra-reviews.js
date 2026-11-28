@@ -475,11 +475,11 @@ export const extraQA = {
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "f29114": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "f48123": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1015": [
     { q: "Does the box include everything shown in the photo?", a: "Yes, everything visible in the main photo is included unless the description says otherwise." },
@@ -489,7 +489,7 @@ export const extraQA = {
   ],
   "x1023": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1024": [
     { q: "Does the box include everything shown in the photo?", a: "Yes, everything visible in the main photo is included unless the description says otherwise." },
@@ -502,7 +502,7 @@ export const extraQA = {
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "x1031": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "f18461": [
     { q: "Is there a warranty?", a: "This item comes with the seller’s standard warranty. Warranty details are listed in the specifications tab." },
@@ -523,7 +523,7 @@ export const extraQA = {
   ],
   "f4729": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "f34036": [
     { q: "Is there a warranty?", a: "This item comes with the seller’s standard warranty. Warranty details are listed in the specifications tab." },
@@ -543,31 +543,31 @@ export const extraQA = {
   ],
   "x1062": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1005": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x2000": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1043": [
     { q: "How do I pick the right size?", a: "Check the size chart in the specifications tab. If you are between sizes, pick the larger one." },
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "x1044": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1065": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1066": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1067": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1068": [
     { q: "How do I pick the right size?", a: "Check the size chart in the specifications tab. If you are between sizes, pick the larger one." },
@@ -575,11 +575,11 @@ export const extraQA = {
   ],
   "x1063": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1064": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1049": [
     { q: "Is there a warranty?", a: "This item comes with the seller’s standard warranty. Warranty details are listed in the specifications tab." },
@@ -614,13 +614,13 @@ export const extraQA = {
   ],
   "x1054": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1017": [
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "x1018": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1045": [
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
@@ -632,14 +632,14 @@ export const extraQA = {
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "f47154": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1038": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1039": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1040": [
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
@@ -656,14 +656,14 @@ export const extraQA = {
   ],
   "x1020": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1010": [
     { q: "Is there a warranty?", a: "This item comes with the seller’s standard warranty. Warranty details are listed in the specifications tab." },
     { q: "Does the box include everything shown in the photo?", a: "Yes, everything visible in the main photo is included unless the description says otherwise." },
   ],
   "x1011": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1012": [
     { q: "How do I pick the right size?", a: "Check the size chart in the specifications tab. If you are between sizes, pick the larger one." },
@@ -673,7 +673,7 @@ export const extraQA = {
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "x1029": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "p1003": [
     { q: "How do I pick the right size?", a: "Check the size chart in the specifications tab. If you are between sizes, pick the larger one." },
@@ -688,7 +688,7 @@ export const extraQA = {
     { q: "Does the box include everything shown in the photo?", a: "Yes, everything visible in the main photo is included unless the description says otherwise." },
   ],
   "x1014": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "f12732": [
     { q: "Does the box include everything shown in the photo?", a: "Yes, everything visible in the main photo is included unless the description says otherwise." },
@@ -698,7 +698,7 @@ export const extraQA = {
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "f39386": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "f21379": [
     { q: "How do I pick the right size?", a: "Check the size chart in the specifications tab. If you are between sizes, pick the larger one." },
@@ -708,14 +708,14 @@ export const extraQA = {
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "x1055": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1056": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1006": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "p1005": [
     { q: "Does the box include everything shown in the photo?", a: "Yes, everything visible in the main photo is included unless the description says otherwise." },
@@ -728,10 +728,10 @@ export const extraQA = {
   ],
   "x1035": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1036": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1037": [
     { q: "Is there a warranty?", a: "This item comes with the seller’s standard warranty. Warranty details are listed in the specifications tab." },
@@ -752,7 +752,7 @@ export const extraQA = {
     { q: "Does the box include everything shown in the photo?", a: "Yes, everything visible in the main photo is included unless the description says otherwise." },
   ],
   "x1069": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1070": [
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
@@ -767,10 +767,10 @@ export const extraQA = {
   ],
   "x1008": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1009": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1021": [
     { q: "How do I pick the right size?", a: "Check the size chart in the specifications tab. If you are between sizes, pick the larger one." },
@@ -785,20 +785,20 @@ export const extraQA = {
   ],
   "x1001": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1007": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1026": [
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "x1027": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "p1006": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1032": [
     { q: "Does the box include everything shown in the photo?", a: "Yes, everything visible in the main photo is included unless the description says otherwise." },
@@ -811,17 +811,17 @@ export const extraQA = {
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "f10406": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "p1007": [
     { q: "How do I pick the right size?", a: "Check the size chart in the specifications tab. If you are between sizes, pick the larger one." },
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },
   ],
   "x1071": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "x1072": [
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "f26960": [
     { q: "Is there a warranty?", a: "This item comes with the seller’s standard warranty. Warranty details are listed in the specifications tab." },
@@ -829,7 +829,7 @@ export const extraQA = {
   ],
   "f51832": [
     { q: "What is the return window?", a: "Eligible items can be returned within 7 days of delivery. Check the Shipping & returns tab for details." },
-    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 2–4 days inside Dhaka." },
+    { q: "Is this in stock in Dhaka?", a: "Yes — this listing ships from our Dhaka stock. Delivery usually takes 3–5 days inside Dhaka." },
   ],
   "f3954": [
     { q: "Can I pay cash on delivery?", a: "Yes, cash on delivery is available for this item in most areas." },

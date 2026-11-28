@@ -1,6 +1,6 @@
 # Nook Market — Amazon + AliExpress Feature Map
 
-- **Date:** 2026-11-27
+- **Date:** 2026-11-27; corrected 2026-11-28 (07:14 Dhaka) after the perfection pass + 10+10 scan — 22 rows that were already built are now marked exists/partial, so the map no longer lists them as missing
 - **Purpose:** Definitive feature inventory for the Nook upgrade. Every feature Amazon or AliExpress has, mapped against what Nook already has, so the build coordinator can close every gap.
 - **Method:** Nook status verified by reading the repo (`public/index.html`, `public/commerce.html`, `public/app.js`, `public/market-assets/*.js` — market.js, catalog.js, discovery.js, seller.js, suite.js, suite-data.js, storefront.js, taxonomy.js). Platform features from (a) the parent's live AliExpress homepage audit of 2026-11-27 23:42 Dhaka (no bot block, EN/BDT render), (b) public web research: AliExpress Seller Workbench manual, DS Center guides (2026), Amazon Seller Central guides (Jungle Scout / Printify / Novadata 2026), Amazon/AliExpress buyer guides (MakeUseOf, Brand Buyers Guide, IdealOnlineBusiness, DealNews).
 - **Caveat:** Amazon.com itself is bot-blocked for live inspection (parent's browser task hit the robot check), so Amazon rows rest on public guides, not a live render. AliExpress inner pages (product, search, deals, store, cart, seller) were being live-inspected in parallel — this map should be cross-checked against those reports when they arrive.
@@ -11,16 +11,16 @@
 
 | Area | Features mapped | Exists | Partial | Missing |
 |---|---|---|---|---|
-| A. Homepage & navigation | 18 | 6 | 8 | 4 |
-| B. Search & discovery | 13 | 9 | 0 | 4 |
-| C. Product page | 23 | 13 | 4 | 6 |
-| D. Cart & checkout | 14 | 6 | 0 | 8 |
+| A. Homepage & navigation | 18 | 8 | 6 | 4 |
+| B. Search & discovery | 13 | 10 | 1 | 2 |
+| C. Product page | 23 | 16 | 3 | 3 |
+| D. Cart & checkout | 14 | 9 | 2 | 3 |
 | E. Orders & after-sales | 11 | 4 | 3 | 4 |
-| F. Deals & savings | 9 | 0 | 4 | 5 |
-| G. Account | 12 | 3 | 4 | 5 |
+| F. Deals & savings | 9 | 5 | 2 | 0 |
+| G. Account | 12 | 6 | 5 | 1 |
 | H. Trust, help & footer | 11 | 2 | 2 | 7 |
-| I. Seller side | 30 | 15 | 7 | 8 |
-| **Total** | **141** | **58** | **32** | **51** |
+| I. Seller side | 30 | 20 | 6 | 4 |
+| **Total** | **141** | **80** | **30** | **31** |
 
 ## A. Homepage & navigation
 
@@ -38,11 +38,11 @@
 | A10 | "All Categories" mega-menu (25 top cats, flyout subcats + brands) | AliExpress | Top nav, 251×38 pill | exists | 46 depts / 256 subcats, AliExpress-style (built 2026-11-27) |
 | A11 | Top nav category links + "More" overflow dropdown | AliExpress | Second header row | exists | — |
 | A12 | Hamburger "All" departments drawer | Amazon | Header left | partial | Covered by AE mega-menu (theme choice); no Amazon-style drawer — acceptable, note only |
-| A13 | Rotating hero banner with sale + coupon tiles | AliExpress | Below header (Black Friday hero, coupon codes) | partial | Nook has deals hero area but no rotating hero and no coupon-code tiles; add rotating hero with code tiles |
+| A13 | Rotating hero banner with sale + coupon tiles | AliExpress | Below header (Black Friday hero, coupon codes) | exists | Hero coupon code tiles built 2026-11-27 (market.js G6); rotating hero still not built |
 | A14 | Sale countdown timer | Both | Hero / Lightning Deals | missing | Add countdown to deals hero (ends at a fixed demo date) |
 | A15 | "Today's Deals" section | Both | Homepage | exists | — |
 | A16 | Lightning Deals / Flash Deals (time-limited, claimed-% bar) | Both | Deals page | partial | Nook labels deals "lightning" but has no countdown and no claimed-stock bar; add both |
-| A17 | SuperDeals section (up to 80% off carousel) | AliExpress | "Today's deals" row | partial | "superdeal" appears once in code; no dedicated SuperDeals carousel — build one |
+| A17 | SuperDeals section (up to 80% off carousel) | AliExpress | "Today's deals" row | exists | Dedicated SuperDeals view built 2026-11-27 (market.js G4: coupon carousel + Copy, deals carousel, category pills, "Only X left") |
 | A18 | "More to love" infinite-scroll recommendation grid | AliExpress | Below deals, endless feed | missing | Add infinite-scroll grid (load more products as you scroll) |
 
 ## B. Search & discovery
@@ -55,8 +55,8 @@
 | B4 | Customer rating filter (4★ & up, 5★) | Both | Left facets | exists | — |
 | B5 | In-stock filter | Both | Left facets | exists | — |
 | B6 | Free-shipping filter | AliExpress | Search facets | missing | Add facet (flag products with free shipping) |
-| B7 | Choice filter (Choice items only) | AliExpress | Search facets | missing | Add facet once Choice badge exists (see F) |
-| B8 | Filter by seller/store, colour, size, condition, material | Amazon | Left facets | missing | Add colour/size/store facets from product data |
+| B7 | Choice filter (Choice items only) | AliExpress | Search facets | exists | Nook Choice filter button built 2026-11-27 (market.js) |
+| B8 | Filter by seller/store, colour, size, condition, material | Amazon | Left facets | partial | Deep attribute facets per browsed category built 2026-11-27 (GAPLIST 3C); store/condition facets not yet built |
 | B9 | Sort: featured, price ↑↓, newest, rating, best-selling | Both | Results toolbar | exists | `discovery.js` sorts (featured/price/rating…); verify "sold" sort present |
 | B10 | Pagination | Both | Results bottom | exists | — |
 | B11 | Department/category filter on results | Both | Facets | exists | — |
@@ -81,10 +81,10 @@
 | C12 | Photo / video reviews | Both | Reviews | missing | Allow photo attach on review (local demo) + show sample photo reviews |
 | C13 | "Helpful" votes on reviews | Amazon | Reviews | missing | Add helpful button + count (localStorage) |
 | C14 | Q&A section + Ask a question | Both | PDP tabs | partial | One static example Q&A + ask button; add real local Q&A list + submit |
-| C15 | Store info on PDP: visit store, store rating, Follow store | AliExpress | PDP right / under buy box | partial | Supplier/store link exists; no store rating display, no Follow button |
-| C16 | Store coupons on PDP | AliExpress | PDP / store box | missing | Show store coupon (claim → applies at checkout) |
+| C15 | Store info on PDP: visit store, store rating, Follow store | AliExpress | PDP right / under buy box | exists | Store card with feedback %, followers, rating, Follow / Visit store / Message built 2026-11-27 (GAPLIST 3C) |
+| C16 | Store coupons on PDP | AliExpress | PDP / store box | exists | Store coupons under price built 2026-11-27 (GAPLIST 3C) |
 | C17 | Frequently Bought Together | Amazon | PDP below buy box | missing | Add bundle of 2–3 related products with combined price + Add all |
-| C18 | Related products / Customers also bought | Both | PDP bottom | missing | Add related-products rail from same department |
+| C18 | Related products / Customers also bought | Both | PDP bottom | exists | "Customers also viewed" rail built (suite.js) |
 | C19 | Compare product (side-by-side) | Amazon | PDP actions | exists | Comparison page (`compare` view) |
 | C20 | Share / copy product link | Both | PDP actions | exists | Copy product link button |
 | C21 | Save to wishlist from PDP | Both | PDP actions | exists | — |
@@ -96,13 +96,13 @@
 | # | Feature | Platform | Where it lives there | Nook status | Build notes |
 |---|---|---|---|---|---|
 | D1 | Cart page: quantity edit, remove, subtotal | Both | /cart | exists | — |
-| D2 | Save for Later (move out of cart) | Amazon | Cart | missing | Add per-line "Save for later" → moves to wishlist |
-| D3 | Free-shipping progress bar ("add ৳X more for free shipping") | Both | Cart | missing | Add progress bar toward a threshold |
-| D4 | Cart grouped by store/seller | AliExpress | Cart | missing | Group cart lines by store with store subtotal |
+| D2 | Save for Later (move out of cart) | Amazon | Cart | exists | Save-for-later built 2026-11-27 (perfection pass) |
+| D3 | Free-shipping progress bar ("add ৳X more for free shipping") | Both | Cart | exists | Free-shipping bar (৳1,500) built 2026-11-27; checkout now honours it (scan fix) |
+| D4 | Cart grouped by store/seller | AliExpress | Cart | exists | Store-grouped cart built 2026-11-27 (perfection pass) |
 | D5 | Promo code / coupon apply at checkout | Both | Checkout | exists | NOOK10 (10% off, max ৳500) |
 | D6 | Shipping address form at checkout | Both | Checkout | exists | — |
-| D7 | Saved address book (multiple addresses, default) | Both | Account / checkout | missing | Add address book (localStorage), selectable at checkout |
-| D8 | Saved payment methods | Both | Account / checkout | missing | Add saved-cards/wallets list (demo, no real numbers) |
+| D7 | Saved address book (multiple addresses, default) | Both | Account / checkout | partial | Saved Addresses tab built 2026-11-27 (suite.js) and default pre-fills checkout; no address picker at checkout yet (scan §4) |
+| D8 | Saved payment methods | Both | Account / checkout | partial | Saved payment methods tab built 2026-11-27 (suite.js, demo, last-4 only); checkout still offers only the 3 demo methods (scan §4) |
 | D9 | Payment options: COD, card, mobile wallet | Both | Checkout | exists | Simulated |
 | D10 | Order summary (items, delivery, discount, total) | Both | Checkout sidebar | exists | — |
 | D11 | Place order (demo order stored locally) | Both | Checkout | exists | — |
@@ -130,14 +130,14 @@
 
 | # | Feature | Platform | Where it lives there | Nook status | Build notes |
 |---|---|---|---|---|---|
-| F1 | Coupons centre (browse + clip coupons) | Both | Deals / account | partial | Account Coupons tab shows only NOOK10 text; build a real centre with several demo coupons |
-| F2 | Coupon codes on hero (e.g. "1,100৳ OFF orders 7,400৳+") | AliExpress | Hero tiles | missing | Add code tiles to rotating hero (A13) with copy-code |
-| F3 | Coins rewards + daily check-in | AliExpress | Account → My Coins | missing | Add coins balance, daily check-in, spend coins at checkout |
+| F1 | Coupons centre (browse + clip coupons) | Both | Deals / account | exists | Coupons wallet built 2026-11-27 (suite.js): clip coupons, apply up to 3 stacked codes at checkout |
+| F2 | Coupon codes on hero (e.g. "1,100৳ OFF orders 7,400৳+") | AliExpress | Hero tiles | exists | Hero coupon code tiles with Copy built 2026-11-27 (market.js G6) |
+| F3 | Coins rewards + daily check-in | AliExpress | Account → My Coins | exists | Coins wallet + daily check-in built 2026-11-27 (suite.js: My Coins, +20 check-in, +10 daily visit, spend at checkout) |
 | F4 | Welcome deal for new users | AliExpress | Homepage cards | missing | Add first-order welcome coupon/badge |
 | F5 | Gift cards (buy / send) | Amazon | Footer / gift cards | missing | Only "Gift Cards & Gifts" exists as a department name; add gift-card product page |
 | F6 | Seasonal sale event page (Black Friday / 11.11) | Both | Homepage takeover | partial | Deals section only; add event landing with countdown + themed deals |
-| F7 | Choice programme: badge + free shipping + fast delivery | AliExpress | Cards, strip, filters | partial | "choice" label appears once in code; build Choice badge, free-shipping strip, Choice filter (B7) |
-| F8 | Bundle Deals ("3 from $2.99") | AliExpress | Today's deals | missing | Add bundle-deal carousel (buy 3, per-unit price) |
+| F7 | Choice programme: badge + free shipping + fast delivery | AliExpress | Cards, strip, filters | exists | Nook Choice badge + filter + strip built 2026-11-27 (market.js) |
+| F8 | Bundle Deals ("3 from $2.99") | AliExpress | Today's deals | exists | Bundle deals carousel built 2026-11-27 (market.js SuperDeals view; bundle data on 30 products) |
 | F9 | Clearance / Under-৳X deals section | Both | Deals | partial | Deals exist; add an under-price rail |
 
 ## G. Account
@@ -146,15 +146,15 @@
 |---|---|---|---|---|---|
 | G1 | Account overview dashboard | Both | Account home | exists | Overview tab with shortcuts |
 | G2 | Profile edit (name, city) | Both | Account → Profile | partial | Name + city only; add email/phone/avatar (demo) |
-| G3 | Address book | Both | Account | missing | See D7 |
-| G4 | Payment methods management | Both | Account → Payment | missing | See D8 |
+| G3 | Address book | Both | Account | partial | See D7 — Saved Addresses tab exists; no checkout picker yet |
+| G4 | Payment methods management | Both | Account → Payment | partial | See D8 — Saved payment methods tab exists; checkout still 3 demo methods only |
 | G5 | Wishlist page | Both | Account → Wishlist | exists | Saved products |
 | G6 | Message centre (buyer ↔ seller) | Both | Account → Messages | partial | Local drafts to suppliers only; add seller replies (demo) + inbox list |
 | G7 | Notifications centre | Both | Header bell | missing | Add notifications (order updates, price drops, coupons) |
 | G8 | Settings (language, notifications, privacy) | Both | Account → Settings | partial | Language toggle only; add notification/privacy settings |
-| G9 | My Coupons | AliExpress | Account menu | partial | Single NOOK10 text; expand with centre (F1) |
-| G10 | My Coins | AliExpress | Account menu | missing | See F3 |
-| G11 | Followed stores | AliExpress | Account | missing | Add followed-stores list (needs C15 Follow) |
+| G9 | My Coupons | AliExpress | Account menu | exists | Coupons wallet built 2026-11-27 (see F1) |
+| G10 | My Coins | AliExpress | Account menu | exists | See F3 — My Coins + daily check-in built 2026-11-27 |
+| G11 | Followed stores | AliExpress | Account | exists | Followed stores built 2026-11-27 (suite.js followed-stores, Follow on PDP store card) |
 | G12 | Recently viewed | Both | Account | exists | — |
 
 ## H. Trust, help & footer
@@ -177,7 +177,7 @@
 
 | # | Feature | Platform | Where it lives there | Nook status | Build notes |
 |---|---|---|---|---|---|
-| I1 | Seller registration / onboarding flow | Both | "Sell on…" / Seller Log In | missing | Nook Seller Center opens as a demo with no signup; add registration form (store name, category, docs demo) |
+| I1 | Seller registration / onboarding flow | Both | "Sell on…" / Seller Log In | exists | 5-step seller registration built 2026-11-27 (Account → Store type → Agreement → Store info → Payout) |
 | I2 | Seller dashboard overview (sales, traffic, conversion, tasks) | Both | Seller Center home | exists | Overview with trend + store tasks + recent orders |
 | I3 | Product management (list / edit products) | Both | Seller Center → Products | exists | Products tab |
 | I4 | Add new product form (title, images, price, variants, stock) | Both | Products → Add | partial | Products list exists; add-product form not verified — build if absent |
@@ -188,13 +188,13 @@
 | I9 | Abandoned checkouts | Amazon/Shopify | Seller Center | exists | Abandoned tab |
 | I10 | Draft orders | Both | Orders | exists | Drafts tab |
 | I11 | Returns management (seller side) | Both | After-sales | exists | Returns tab |
-| I12 | Dispute management (seller side) | AliExpress | After-sales → Disputes | missing | Add disputes list + respond (demo) |
+| I12 | Dispute management (seller side) | AliExpress | After-sales → Disputes | exists | Returns & disputes tab built (seller.js §9, incl. buyer disputes) |
 | I13 | Refund management (seller side) | AliExpress | After-sales | partial | Returns tab covers requests; add refund approve/decline + status |
-| I14 | Customer messaging (seller inbox) | Both | Message Center | partial | Buyer-side drafts exist; add seller inbox view |
+| I14 | Customer messaging (seller inbox) | Both | Message Center | exists | Seller Messages inbox built (seller.js inboxThreads) |
 | I15 | Marketing / promotions (storefront promo, campaigns) | Both | Marketing | exists | Marketing tab |
 | I16 | Discounts / coupons creation (store coupons) | Both | Marketing → Discounts | exists | Discounts tab |
 | I17 | Advertising / sponsored products campaign builder | Both | Advertising / Campaign Manager | partial | Marketing tab exists but no ad-campaign builder; add Sponsored Products campaign form (demo) |
-| I18 | Affiliate programme management | AliExpress | Affiliate | missing | Add affiliate panel (commission rate, links, earnings demo) |
+| I18 | Affiliate programme management | AliExpress | Affiliate | exists | Affiliate & partners panel built (seller.js §20) |
 | I19 | Storefront customisation (banner, layout, featured) | Both | Store → Online Store | exists | Online-store tab |
 | I20 | Store analytics / Business Advisor (traffic, conversion, top products) | Both | Analytics | exists | Analytics tab |
 | I21 | Sales / business reports + export | Amazon | Reports | partial | Analytics tab; add report export (CSV) |
@@ -202,7 +202,7 @@
 | I23 | Account health / store compliance check | Both | Performance / Health Check | missing | Add health score + policy flags panel |
 | I24 | Shipping & delivery settings (rates, zones, templates) | Both | Logistics / Shipping | exists | Shipping tab |
 | I25 | B2B / wholesale centre (quotes, bulk buyers) | AliExpress/Alibaba | B2B2C Center | exists | B2B tab + RFQ inbox |
-| I26 | DS Center — dropshipping product research (Winning Products, Fast Delivery, Recommend for You) | AliExpress | ds.aliexpress.com | missing | Add DS Centre page: winning-products feed, fast-delivery feed, product search |
+| I26 | DS Center — dropshipping product research (Winning Products, Fast Delivery, Recommend for You) | AliExpress | ds.aliexpress.com | exists | DS Centre built 2026-11-27 in rebuilt Seller Center (perfection pass) |
 | I27 | Product Analysis tool (paste link → trend/price/logistics) | AliExpress | DS Center | missing | Add analysis view (demo data from catalogue) |
 | I28 | RFQ for product sourcing (request-for-quote form) | AliExpress | DS Center | exists | RFQ page exists (quote/sample requests) |
 | I29 | Seller apps / app store | Amazon | Seller Center → Apps | partial | Apps tab exists; content is demo — verify/fill |

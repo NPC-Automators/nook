@@ -22,7 +22,10 @@
   --ax-pinkhot: #ff0054;
   --ax-super: #fd384f;
   --ax-blue: #cae1ff;
-  --radius: 10px;
+  --ax-cream-line: #f3e3a1;
+  --on-dark: #e5e5e5;
+  --on-dark-dim: #b0b2b7;
+  --radius: 12px;
   font-family: Jakarta, system-ui, sans-serif;
   color: var(--ink);
   background: var(--page);
@@ -127,7 +130,7 @@ p {
   place-items: center;
   width: 36px;
   height: 36px;
-  background: #191919;
+  background: var(--ink);
   color: white;
   border-radius: 8px;
 }
@@ -150,7 +153,7 @@ p {
   overflow: hidden;
 }
 .search:focus-within {
-  outline: 2px solid #191919;
+  outline: 2px solid var(--ink);
   outline-offset: 1px;
 }
 .search .glyph {
@@ -168,14 +171,14 @@ p {
   font-size: 13px;
 }
 .search input::placeholder {
-  color: #6d6565;
+  color: var(--muted);
 }
 .search button {
   min-height: 38px;
   border: 0;
   border-radius: 0 999px 999px 0;
   padding: 0 13px;
-  background: #181818;
+  background: var(--ink);
   color: white;
   font-size: 12px;
   font-weight: 750;
@@ -265,7 +268,7 @@ p {
 }
 .menu-toggle:hover,
 .category-link:hover {
-  background: #f5f5f5;
+  background: var(--tile);
 }
 .category-link {
   font-size: 12px;
@@ -289,6 +292,7 @@ p {
 }
 .section-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: end;
   gap: 14px;
@@ -432,12 +436,12 @@ p {
   min-width: 0;
 }
 .deal-card:hover {
-  border-color: #191919;
+  border-color: var(--ink);
   background: #fff;
 }
 .featured-deal {
-  background: #191919;
-  border-color: #191919;
+  background: var(--ink);
+  border-color: var(--ink);
   color: white;
 }
 .featured-deal:hover {
@@ -488,7 +492,7 @@ p {
 .featured-deal strong,
 .featured-deal small,
 .featured-deal .deal-type {
-  background: #191919;
+  background: var(--ink);
   color: #fff;
 }
 .deal-card:hover strong,
@@ -502,7 +506,7 @@ p {
 .featured-deal:hover strong,
 .featured-deal:hover small,
 .featured-deal:hover .deal-type {
-  background: #191919;
+  background: var(--ink);
   color: #fff;
 }
 .deal-card strong {
@@ -566,7 +570,7 @@ p {
   white-space: nowrap;
 }
 .filter:hover {
-  border-color: #191919;
+  border-color: var(--ink);
 }
 .filter[aria-pressed="true"] {
   background: var(--ink);
@@ -584,9 +588,6 @@ p {
   border-radius: var(--radius);
   overflow: hidden;
   min-width: 0;
-}
-.product-card:hover {
-  border-color: transparent;
 }
 .product-visual {
   position: relative;
@@ -713,8 +714,8 @@ p {
   color: var(--ink);
 }
 .add:hover {
-  background: #191919;
-  border-color: #191919;
+  background: var(--ink);
+  border-color: var(--ink);
   color: white;
 }
 .empty {
@@ -739,7 +740,7 @@ dialog {
   color: var(--ink);
 }
 dialog::backdrop {
-  background: #21181c69;
+  background: #00000069;
 }
 .panel-head {
   position: sticky;
@@ -769,7 +770,7 @@ dialog::backdrop {
   height: 220px;
   object-fit: contain;
   background: var(--tile);
-  border-radius: 8px;
+  border-radius: 12px;
   mix-blend-mode: multiply;
   margin-bottom: 12px;
 }
@@ -783,7 +784,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: #191919;
+  background: var(--ink);
   color: white;
   border: 0;
   border-radius: 999px;
@@ -983,6 +984,9 @@ dialog::backdrop {
   .product-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .coupon-tiles {
+    grid-template-columns: 1fr;
+  }
   .filters {
     flex-wrap: nowrap;
     overflow: auto;
@@ -1033,14 +1037,14 @@ dialog::backdrop {
 .card-badges .offer { position: static; }
 .choice-badge {
   background: var(--ax-yellow);
-  color: #191919;
+  color: var(--ink);
   padding: 3px 6px;
   border-radius: 4px;
   font-size: 10px;
   font-weight: 800;
 }
 .card-label {
-  background: #191919;
+  background: var(--ink);
   color: #fff;
   padding: 3px 6px;
   border-radius: 4px;
@@ -1050,7 +1054,7 @@ dialog::backdrop {
 /* Phase 4 — SuperDeals badge (AliExpress SuperDeals red) + bundle-deal tag,
    driven by Seller Center promotions in nook-market-seller-promotions. */
 .superdeals-badge {
-  background: #fd384f;
+  background: var(--ax-super);
   color: #fff;
   padding: 3px 6px;
   border-radius: 4px;
@@ -1059,21 +1063,21 @@ dialog::backdrop {
   white-space: nowrap;
 }
 .bundle-tag {
-  color: #fd384f;
+  color: var(--ax-super);
   font-size: 11px;
   font-weight: 700;
   line-height: 1.3;
 }
 .save-line {
   color: var(--red);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 750;
   line-height: 1.3;
 }
 .coins-note {
-  color: #b7791f;
+  color: var(--ax-green);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 700;
 }
 .ship-note {
   color: var(--ax-green);
@@ -1092,22 +1096,23 @@ dialog::backdrop {
 .filter-choice[aria-pressed="true"] {
   background: var(--ax-yellow);
   border-color: var(--ax-yellow);
-  color: #191919;
+  color: var(--ink);
 }
 .choice-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   width: 100%;
   text-align: left;
   background: var(--ax-cream);
-  border: 1px solid #f3e3a1;
+  border: 1px solid var(--ax-cream-line);
   border-radius: 8px;
   padding: 9px 12px;
   margin-bottom: 12px;
   font-size: 13px;
 }
-.choice-strip:hover { border-color: #191919; }
+.choice-strip:hover { border-color: var(--ink); }
 .choice-strip-more { margin-left: auto; font-weight: 800; color: var(--red); white-space: nowrap; }
 .hero-coupons { margin: 9px 0 20px; }
 .hero-coupons .section-note { color: var(--muted); font-size: 12px; }
@@ -1135,7 +1140,7 @@ dialog::backdrop {
   flex: none;
   border: 0;
   border-radius: 999px;
-  background: var(--red);
+  background: var(--ink);
   color: #fff;
   padding: 7px 12px;
   font-size: 12px;
@@ -1151,6 +1156,7 @@ dialog::backdrop {
   scrollbar-width: thin;
 }
 .strip-card {
+  position: relative; /* anchors the absolute .offer badge to this card; without it the badge escapes to the page top-left, over the logo */
   flex: 0 0 168px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -1168,14 +1174,14 @@ dialog::backdrop {
 .strip-buy { justify-content: center; min-height: 34px; font-size: 12px; }
 .deals-view { margin: 9px 0 20px; }
 .superdeals-head {
-  background: #191919;
+  background: var(--ink);
   color: #fff;
   border-radius: 12px;
   padding: 18px 20px;
 }
 .superdeals-head h2 { font-size: clamp(22px, 2.4vw, 32px); letter-spacing: -.03em; }
 .superdeals-head h2 span { color: var(--ax-super); }
-.superdeals-head p { margin-top: 6px; color: #d8d8d8; font-size: 13px; }
+.superdeals-head p { margin-top: 6px; color: var(--on-dark); font-size: 13px; }
 .coupon-carousel {
   display: flex;
   gap: 8px;
@@ -1199,11 +1205,14 @@ dialog::backdrop {
 .coupon-chip button {
   border: 0;
   border-radius: 999px;
-  background: var(--red);
+  background: var(--ink);
   color: #fff;
   padding: 5px 10px;
   font-size: 11px;
   font-weight: 800;
+}
+.coupon-chip button:hover {
+  background: #000;
 }
 .deals-subhead { font-size: 18px; margin: 8px 0 10px; letter-spacing: -.02em; }
 .deals-carousel {
@@ -1224,8 +1233,8 @@ dialog::backdrop {
   font-weight: 700;
   white-space: nowrap;
 }
-.deal-pill:hover { border-color: #191919; }
-.deal-pill[aria-pressed="true"] { background: #191919; border-color: #191919; color: #fff; }
+.deal-pill:hover { border-color: var(--ink); }
+.deal-pill[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .trending-searches { padding: 18px clamp(10px, 1.1vw, 24px); border-top: 1px solid var(--line); }
 .trending-searches h2 { font-size: 15px; margin-bottom: 8px; }
 .trending-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1235,24 +1244,24 @@ dialog::backdrop {
   padding: 5px 12px;
   font-size: 12px;
 }
-.trending-chips a:hover { border-color: #191919; color: var(--red); }
-.site-footer { border-top: 1px solid var(--line); background: #fafafa; padding: 20px clamp(10px, 1.1vw, 24px) 26px; }
+.trending-chips a:hover { border-color: var(--ink); color: var(--red); }
+.site-footer { border-top: 1px solid var(--line); background: #fff; padding: 20px clamp(10px, 1.1vw, 24px) 26px; }
 .footer-app {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
   justify-content: space-between;
   align-items: center;
-  background: #191919;
+  background: var(--ink);
   color: #fff;
   border-radius: 12px;
   padding: 16px 18px;
   margin-bottom: 20px;
 }
-.footer-app p { color: #d8d8d8; font-size: 12px; margin-top: 3px; }
+.footer-app p { color: var(--on-dark); font-size: 12px; margin-top: 3px; }
 .footer-app-badges { display: flex; gap: 8px; flex-wrap: wrap; }
 .footer-app-badges span {
-  border: 1px solid #555;
+  border: 1px solid var(--muted);
   border-radius: 999px;
   padding: 7px 12px;
   font-size: 12px;
@@ -1267,9 +1276,9 @@ dialog::backdrop {
   border-bottom: 1px solid var(--line);
 }
 .footer-columns h3 { font-size: 13px; margin-bottom: 8px; }
-.footer-columns a { display: block; padding: 3px 0; font-size: 13px; color: #444; }
+.footer-columns a { display: block; padding: 3px 0; font-size: 13px; color: var(--muted); }
 .footer-columns a:hover { color: var(--red); }
-.footer-social p { color: #444; }
+.footer-social p { color: var(--muted); }
 .footer-pay { margin-top: 10px; font-size: 12px; line-height: 1.5; }
 .footer-seo { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .footer-seo h3 { font-size: 14px; margin-bottom: 6px; }
@@ -1287,7 +1296,7 @@ dialog::backdrop {
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 8px 28px #25101826;
+  box-shadow: 0 8px 28px rgb(25 25 25 / 0.15);
   padding: 4px;
 }
 .floating-rail :is(button, a) {
@@ -1299,7 +1308,7 @@ dialog::backdrop {
   border: 0;
   border-radius: 8px;
   background: none;
-  color: #191919;
+  color: var(--ink);
   font-size: 10px;
   font-weight: 700;
 }
@@ -1312,12 +1321,12 @@ dialog::backdrop {
   z-index: 40;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: #191919;
+  background: var(--ink);
   color: #fff;
   padding: 9px 14px;
   font-size: 12px;
   font-weight: 800;
-  box-shadow: 0 8px 28px #25101833;
+  box-shadow: 0 8px 28px rgb(25 25 25 / 0.2);
 }
 .back-to-top:hover { background: #000; }
 dialog.choice-dialog {
@@ -1328,10 +1337,10 @@ dialog.choice-dialog {
   max-height: 90dvh;
   border: 0;
   border-radius: 12px;
-  box-shadow: 0 16px 48px #25101833;
+  box-shadow: 0 16px 48px rgb(25 25 25 / 0.2);
   padding: 0;
 }
-dialog.choice-dialog::backdrop { background: #21181c69; }
+dialog.choice-dialog::backdrop { background: #00000069; }
 .feedback-label { display: grid; gap: 6px; font-weight: 700; margin-bottom: 12px; }
 .feedback-label textarea {
   border: 1px solid var(--line);
@@ -1349,4 +1358,9 @@ dialog.choice-dialog::backdrop { background: #21181c69; }
   .floating-rail { right: 6px; }
   .floating-rail :is(button, a) { width: 48px; }
   .strip-card { flex-basis: 148px; }
+}
+
+/* Worker 8 (design system): hover affordance for bordered strip cards. */
+.strip-card:hover {
+  border-color: var(--ink);
 }

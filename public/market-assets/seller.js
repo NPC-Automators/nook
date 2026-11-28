@@ -174,6 +174,11 @@ const storeInitials = (name) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "NK";
 const slugify = (name) =>
   name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "my-store";
+/* A slug is the store's id in every lookup (storefront, switcher, sidebar),
+   so it must be unique against base-store ids/slugs as well as registered
+   stores — not just the display name. */
+const slugIsTaken = (slug) =>
+  [...baseStores.map((s) => s.id.toLowerCase()), ...baseStores.map((s) => (s.slug ?? "").toLowerCase()), ...registeredStores().map((s) => s.id.toLowerCase()), ...registeredStores().map((s) => (s.slug ?? "").toLowerCase())].includes((slug || "").toLowerCase());
 
 /* ---------- seed data (SELLER-SPEC §23) ---------- */
 function seedAll() {
@@ -298,11 +303,6 @@ const allOrders = () => {
   const ids = new Set(local.map((o) => o.id));
   return [...local, ...mock.filter((o) => !ids.has(o.id))].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 };
-const unreadCount = () => {
-  const msgs = read("seller-messages", []).filter((t) => t.unread).length;
-  const notes = read("seller-notifications", []).filter((n) => !n.read).length;
-  return msgs + notes;
-};
 const inboxThreads = () => {
   const threads = read("seller-messages", []);
   const drafts = read("messages", []).filter((m) => m.supplier === activeStoreId() || m.supplier === sellerStoreId);
@@ -380,7 +380,7 @@ export function sellerPage(params) {
   const welcome = read("seller-welcome", false);
   if (welcome) write("seller-welcome", false);
   const owned = [baseStores.find((s) => s.id === sellerStoreId), ...registeredStores()];
-  const unread = unreadCount();
+  const unread = read("seller-notifications", []).filter((n) => !n.read).length;
   return `<div class="seller-layout"><aside class="surface seller-sidebar" aria-label="Seller Center navigation"><div class="seller-brand"><span class="seller-avatar" ${storeExtras.logo ? `style="background-image:url('${esc(storeExtras.logo)}');background-size:cover;color:transparent"` : ""}>${esc(store.initial ?? storeInitials(store.name))}</span><div><strong>${esc(store.name)}</strong><small>${esc(store.type ?? "Marketplace Store")} · ★ 4.8 · 1,240 followers</small><small><a href="${url("store", { id: store.id })}">View storefront ↗</a>${owned.length > 1 ? ` · <a href="#" data-do="seller-switch-store" data-value="">Switch store</a>` : ""}</small></div></div>${groups.map(([gtitle, tabs]) => `<nav aria-label="${gtitle}"><p>${gtitle}</p>${tabs.map(([id, name]) => `<a href="${route(id)}" aria-current="${id === current ? "page" : "false"}">${name}${id === "messages" && inboxThreads().some((t) => t.unread) ? " ●" : ""}${id === "notifications" && unread ? ` (${unread})` : ""}</a>`).join("")}</nav>`).join("")}<p class="muted seller-side-foot"><a href="${url("seller-register")}">+ Open a store</a></p></aside><section class="seller-content"><div class="suite-heading"><div><h1>${title}</h1><p>${esc(store.name)} · Manage your store in this demo workspace.</p></div><div class="pdp-shortcuts"><a class="quiet" href="${route("notifications")}">🔔 Notifications${unread ? ` (${unread})` : ""}</a><a class="quiet" href="/">View marketplace ↗</a></div></div>${welcome ? `<p class="seller-welcome">Welcome to Nook! Your store is live in this demo.</p>` : ""}<form class="seller-filters seller-search" action="/commerce.html" role="search" aria-label="Seller Center search"><input type="hidden" name="view" value="seller"><label>Search Seller Center<input type="search" name="adminq" value="${esc(query)}" placeholder="Products, orders, messages, coupons or payouts" maxlength="120" required></label><button class="solid" type="submit">Search workspace</button></form>${query ? adminSearch(query) : content(current, params)}</section></div>`;
 }
 
@@ -433,7 +433,7 @@ export function sellerRegisterPage(params) {
   else if (step === 4) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="4">
     <label>Store name<input name="storeName" required minlength="3" maxlength="40" value="${esc(draft.storeName ?? "")}"></label>
     <label>Store URL slug<input name="slug" maxlength="40" placeholder="auto from name" value="${esc(draft.slug ?? "")}"><small class="muted">Lowercase letters, numbers and hyphens only.</small></label>
-    <label>Main department<select name="department">${departments.map(([k, l]) => `<option value="${k}" ${k === draft.department ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+    <label>Main department<select name="department">${departments.map(([k, l]) => `<option value="${k}" ${k === (draft.department ?? departments[0][0]) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
     <label>City<select name="city">${CITIES.map((c) => `<option ${c === draft.city ? "selected" : ""}>${c}</option>`).join("")}</select></label>
     <label>Short description<textarea name="description" rows="3" maxlength="200">${esc(draft.description ?? "")}</textarea></label>
     ${uploadField("licenseData", "Business license (optional, for review — stored in your browser only)")}
@@ -465,12 +465,12 @@ export function sellerRegisterPage(params) {
 
 /* ---------- overview / dashboard (§5) ---------- */
 function stats() {
-  const entries = orderData();
+  const entries = allOrders();
   const amount = entries.reduce((sum, x) => sum + x.total, 0);
   return `<div class="metric-grid">${[
     ["Total sales", cash(amount)],
     ["Orders", entries.length],
-    ["Products", listings().length],
+    ["Products", sellerListings().length],
     ["Quote requests", read("quotes", []).length],
   ].map(([name, val]) => `<article class="surface metric"><span>${name}</span><strong>${val}</strong><small>Demo activity</small></article>`).join("")}</div>`;
 }
@@ -490,7 +490,12 @@ function overviewPage(params) {
   const awaiting = allOrders().filter((o) => orderStatus(o, statuses) === "Unfulfilled").length;
   const unreadMsgs = inboxThreads().filter((t) => t.unread).length;
   const returnsOpen = read("seller-returns", []).filter((r) => r.status === "Requested").length + read("returns", []).filter((r) => returnStatus(r) === "Requested").length;
-  const lowStock = sellerListings().filter((p) => (read("seller-stock", {})[p.id] ?? p.units ?? 0) <= 5).length;
+  const stockMap = read("seller-stock", {});
+  const thresholds = read("seller-stock-thresholds", {});
+  const lowStock = sellerListings().filter((p) => {
+    const units = stockMap[p.id] ?? p.units ?? 0;
+    return units > 0 && units <= (thresholds[p.id] ?? 5);
+  }).length;
   const alerts = [
     awaiting ? [awaiting + " order" + (awaiting === 1 ? "" : "s") + " awaiting shipment", "orders"] : null,
     unreadMsgs ? [unreadMsgs + " buyer message" + (unreadMsgs === 1 ? "" : "s") + " unanswered", "messages"] : null,
@@ -608,7 +613,7 @@ function ordersPage(params) {
   if (range === "30") entries = entries.filter((o) => new Date(o.createdAt) >= new Date(Date.now() - 30 * 864e5));
   const counts = (s) => allOrders().filter((o) => orderStatus(o, statuses) === s).length;
   return `<section class="surface pad"><div class="small-heading"><h2>Orders</h2><span>${resultCount(entries.length)}</span></div>
-  <p class="muted">Awaiting shipment (${counts("Unfulfilled")}) · Shipped (${counts("Shipped")}) · Delivered (${counts("Delivered")}) · Cancelled (${counts("Cancelled")})</p>
+  <p class="muted">Awaiting payment (${counts("Awaiting payment")}) · Awaiting shipment (${counts("Unfulfilled")}) · Processing (${counts("Processing")}) · Shipped (${counts("Shipped")}) · Delivered (${counts("Delivered")}) · Completed (${counts("Completed")}) · Cancelled (${counts("Cancelled")}) · Refund requested (${counts("Refund requested")}) · Returned (${counts("Returned")})</p>
   <form class="seller-filters" role="search" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="orders">
   <label>Order search<input type="search" name="q" value="${esc(query)}" placeholder="Order ID, buyer or destination" maxlength="120"></label>
   <label>Status<select name="status"><option value="">All statuses</option>${ORDER_STATUSES.map((s) => `<option ${s === selected ? "selected" : ""}>${s}</option>`).join("")}</select></label>
@@ -640,7 +645,7 @@ function orderDetailHTML(order) {
   }).join("");
   const shipFee = order.city === "Dhaka" ? 60 : 120;
   const steps = ["Placed", "Confirmed", "Shipped", "Delivered"];
-  const idx = { "Awaiting payment": 0, Unfulfilled: 1, Processing: 1, Shipped: 2, Delivered: 3, Completed: 3 }[st] ?? 0;
+  const idx = { "Awaiting payment": 0, Unfulfilled: 1, Processing: 1, Shipped: 2, Delivered: 3, Completed: 3, Cancelled: -1, "Refund requested": -1, Returned: -1 }[st] ?? 0;
   return `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(order.buyer ?? "Demo buyer")} · ${esc(order.phone ?? "—")}</dd></div><div><dt>Address</dt><dd>${esc(order.address ?? order.city)}</dd></div><div><dt>Status</dt><dd>${esc(st)}</dd></div><div><dt>Payment</dt><dd>${esc(order.payment ?? "—")}</dd></div><div><dt>Tracking</dt><dd>${tracking ? esc(tracking.courier + " — " + tracking.tracking) : "Not shipped yet"}</dd></div></dl>
   <ul>${lines}</ul><p>Shipping ${cash(shipFee)} · Total <strong>${cash(order.total)}</strong></p>
   <ol class="timeline">${steps.map((s, i) => `<li>${i <= idx ? `<strong>${s}</strong>` : s}</li>`).join("")}</ol>
@@ -658,10 +663,10 @@ function returnsPage(params) {
   const allDisputes = [...disputes, ...buyerDisputes.filter((d) => !disputes.some((x) => x.orderId === d.orderId))];
   const policy = read("seller-return-policy", "7-day easy returns — buyer returns the item in original condition; refund to the original payment method within 3 working days.");
   if (sub === "disputes") {
-    return `<section class="surface pad"><div class="small-heading"><h2>Returns & disputes</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">Returns</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">Disputes (${allDisputes.filter((d) => d.status === "Open").length} open)</a></div></div>
-    ${allDisputes.length ? table(["Dispute", "Order", "Buyer", "Reason", "Status", "Action"], allDisputes.map((d) => [esc(d.id), esc(d.orderId), esc(d.buyer), esc(d.reason), badge(d.status, d.status === "Open"), btn("Open dispute", "seller-dispute", d.id)])) : blank("disputes")}</section>`;
+    return `<section class="surface pad"><div class="small-heading"><h2>Returns & disputes</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">Returns</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">Disputes (${allDisputes.filter((d) => ["Open", "Opened"].includes(d.status)).length} open)</a></div></div>
+    ${allDisputes.length ? table(["Dispute", "Order", "Buyer", "Reason", "Status", "Action"], allDisputes.map((d) => [esc(d.id), esc(d.orderId), esc(d.buyer), esc(d.reason), badge(d.status, ["Open", "Opened"].includes(d.status)), btn("Open dispute", "seller-dispute", d.id)])) : blank("disputes")}</section>`;
   }
-  return `<section class="surface pad"><div class="small-heading"><h2>Returns & disputes</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">Returns</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">Disputes (${allDisputes.filter((d) => d.status === "Open").length} open)</a></div></div>
+  return `<section class="surface pad"><div class="small-heading"><h2>Returns & disputes</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">Returns</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">Disputes (${allDisputes.filter((d) => ["Open", "Opened"].includes(d.status)).length} open)</a></div></div>
   <p class="muted">Return policy: ${esc(policy)} <button class="quiet" type="button" data-do="seller-edit-policy" data-value="">Edit policy</button></p>
   ${rows.length ? table(["Order", "Reason", "Refund", "Status", "Action"], rows.map((r) => [esc(r.order), esc(r.reason) + (r.photos ? `<br><small class="muted">${esc(r.photos)}</small>` : ""), r.refund ? cash(r.refund) : "—", badge(r.status, r.status === "Requested"), btn("Review return", "seller-return", r.order)])) : blank("returns")}</section>`;
 }
@@ -750,6 +755,7 @@ function storeCategoriesPage() {
 function analyticsPage(params) {
   const days = [7, 30, 90].includes(Number(params.get("days"))) ? Number(params.get("days")) : 30;
   const data = read("seller-analytics", { days: [] }).days.slice(-Math.min(days, 30));
+  const shownDays = data.length;
   const sales = data.reduce((s, d) => s + d.sales, 0);
   const orders = data.reduce((s, d) => s + d.orders, 0);
   const visitors = data.reduce((s, d) => s + d.visitors, 0);
@@ -762,8 +768,8 @@ function analyticsPage(params) {
   const topCats = Object.entries(catRev).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const catPeak = Math.max(1, ...topCats.map(([, v]) => v));
   return `<section class="surface pad"><div class="small-heading"><h2>Sales overview</h2><span class="pdp-shortcuts">${[7, 30, 90].map((n) => `<a class="quiet" href="${route("analytics", { days: n })}">${n}d</a>`).join("")}</span></div>
-  <div class="metric-grid">${[["Total sales", cash(sales)], ["Orders", orders], ["Average order value", cash(aov)], ["Conversion rate", conv + "%"]].map(([n, v]) => `<article class="surface metric"><span>${n}</span><strong>${v}</strong><small>Last ${days} days</small></article>`).join("")}</div>
-  <div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="Sales chart, last ${days} days">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${d.date.slice(5)}</small></div>`).join("")}</div></section>
+  <div class="metric-grid">${[["Total sales", cash(sales)], ["Orders", orders], ["Average order value", cash(aov)], ["Conversion rate", conv + "%"]].map(([n, v]) => `<article class="surface metric"><span>${n}</span><strong>${v}</strong><small>Last ${shownDays} days</small></article>`).join("")}</div>
+  <div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="Sales chart, last ${shownDays} days">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${d.date.slice(5)}</small></div>`).join("")}</div></section>
   <div class="split seller-overview"><section class="surface pad"><h2>Top products</h2>${table(["#", "Product", "Units", "Revenue"], top.map((p, i) => [String(i + 1), esc(p.name), esc(p.sold ?? 0), cash((p.sold ?? 0) * p.price)]))}</section>
   <section class="surface pad"><h2>Top categories</h2>${topCats.map(([c, v]) => `<p><span>${esc(categoryName({ category: c }))}</span><strong>${cash(v)}</strong></p><div class="seller-bar"><i style="width:${Math.max(4, (v / catPeak) * 100)}%"></i></div>`).join("")}</section></div>
   <div class="split seller-overview"><section class="surface pad"><h2>Traffic sources</h2>${[["Search", 42], ["Homepage", 26], ["Storefront", 14], ["Social", 11], ["Direct", 7]].map(([n, pct]) => `<p><span>${n}</span><strong>${pct}%</strong></p><div class="seller-bar"><i style="width:${pct}%"></i></div>`).join("")}</section>
@@ -1003,8 +1009,18 @@ function developerPage() {
 }
 
 /* ---------- remaining pages ---------- */
+/* A checkout preview expires 30 minutes after it was written (newer
+   previews carry expiresAt; older ones fall back to updatedAt + 30 min).
+   Seller Center ignores stale previews instead of listing a dead
+   "incomplete checkout" forever. */
+function checkoutPreviewFresh(entry) {
+  if (!entry) return false;
+  const expiry = entry.expiresAt ? Date.parse(entry.expiresAt) : Date.parse(entry.updatedAt) + 30 * 60 * 1000;
+  return Number.isFinite(expiry) && expiry > Date.now();
+}
 function abandonedPage() {
-  const entry = read("checkout-preview", null);
+  const raw = read("checkout-preview", null);
+  const entry = checkoutPreviewFresh(raw) ? raw : null;
   return `<section class="surface pad"><h2>Incomplete checkouts</h2><p class="muted">The latest checkout started in this browser appears here until an order is placed.</p>${
     entry
       ? table(["Checkout", "Items", "Total", "Last activity", "Action"], [[
@@ -1075,6 +1091,19 @@ function content(tab, params) {
   return records(tab);
 }
 
+/* Buyer-opened disputes live in the "disputes" key (suite.js) with shape
+   { order, reason, details, at, status: "Opened" }; the Seller Center shows
+   them as DSP-B-<order> and must be able to open, reply to, refund and
+   escalate them just like its own seeded disputes. */
+const buyerDisputeById = (id) => {
+  if (!String(id).startsWith("DSP-B-")) return null;
+  const raw = read("disputes", []).find((x) => "DSP-B-" + x.order === id);
+  if (!raw) return null;
+  return { id, orderId: raw.order, buyer: "Buyer", reason: raw.reason, status: raw.status || "Opened",
+    messages: [{ from: "buyer", text: raw.details || raw.reason, at: raw.at }],
+    sellerReply: raw.sellerReply || "", refundOffered: raw.refundOffered || 0 };
+};
+
 /* ---------- events ---------- */
 function editFields(fields, values) {
   return fields.map(([label, type], i) =>
@@ -1106,7 +1135,7 @@ function productEditModal(record) {
     ${variants.length ? `<fieldset><legend>Stock per variant</legend>${variants.flatMap((v) => v.options.map((o) => `<label>${esc(v.name)}: ${esc(o)}<input name="vs_${esc(v.name)}:${esc(o)}" type="number" min="0" max="999999" value="${esc(vstock[(record.id) + ":" + v.name + ":" + o] ?? "")}"></label>`)).join("")}</fieldset>` : ""}
     <label>Shipping template<select name="shippingTemplate">${read("seller-shipping-templates", []).map((t) => `<option value="${esc(t.id)}" ${t.id === (record?.shippingTemplate ?? "TPL-STD") ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
     <label class="facet-check"><input type="checkbox" name="freeShipping" ${record?.freeShipping ? "checked" : ""}> Free shipping</label>
-    <label class="facet-check"><input type="checkbox" name="choice" ${record?.choice ? "checked" : ""}> Nook Choice badge (needs free shipping on)</label>
+    <label class="facet-check"><input type="checkbox" name="choice" ${record ? (record.choice ? "checked" : "") : (read("seller-profile", {}).choiceOn ? "checked" : "")}> Nook Choice badge (needs free shipping on)</label>
     <label>Listing status<select name="published"><option value="no">Draft</option><option value="yes" ${record?.published ? "selected" : ""}>Published</option></select></label>
     ${record ? `<p class="muted">Listing quality: <strong>${qualityScore(record).label} ${qualityScore(record).score}/100</strong> — ${esc(qualityScore(record).hint)}</p>` : ""}
     <button class="solid">Save product</button></form>`;
@@ -1136,7 +1165,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
         : `<form class="suite-form" data-form="seller-quote"><input type="hidden" name="id" value="${esc(value)}"><label>Unit price (BDT)<input name="unit" type="number" min="1" max="1000000" required></label><label>Offer quantity<input name="quantity" type="number" min="1" max="9999" value="${esc(request.quantity)}" required></label><label>Lead time (days)<input name="days" type="number" min="1" max="365" required></label><label>Offer notes<textarea name="notes" rows="3" maxlength="500"></textarea></label><button class="solid">Save buyer offer</button></form>`}`);
   } else if (action === "seller-checkout") {
     const entry = read("checkout-preview", null);
-    if (!entry || entry.id !== value) return false;
+    if (!entry || !checkoutPreviewFresh(entry) || entry.id !== value) return false;
     modal(value, `<p>${esc(entry.city)} · ${cash(entry.total)}</p><ul>${entry.items.map((item) => `<li>${esc(item.name)} · ${esc(item.variant)} × ${item.quantity}</li>`).join("")}</ul>`);
   } else if (action === "seller-return") {
     const entry = read("seller-returns", []).find((item) => item.order === value)
@@ -1149,13 +1178,24 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
         ? `<form class="suite-form" data-form="seller-return"><input type="hidden" name="order" value="${esc(value)}"><label>Update return status<select name="status">${transitions.map((step) => `<option>${step}</option>`).join("")}</select></label><label>Refund amount (BDT)<input name="refund" type="number" min="0" max="1000000" value="${esc(entry.refund ?? "")}"></label><label>Reason code<select name="reason">${["Damaged", "Wrong item", "Size issue", "Changed mind", "Late delivery"].map((r) => `<option ${r === entry.reason ? "selected" : ""}>${r}</option>`).join("")}</select></label><label>Note to buyer<textarea name="note" rows="3" maxlength="300"></textarea></label><button class="solid">Save return decision</button></form>`
         : entry.note ? `<p class="store-description">${esc(entry.note)}</p>` : ""}`);
   } else if (action === "seller-dispute") {
-    const d = read("seller-disputes", []).find((x) => x.id === value);
+    const d = read("seller-disputes", []).find((x) => x.id === value) ?? buyerDisputeById(value);
     if (!d) return false;
     modal("Dispute — " + d.orderId, `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(d.buyer)}</dd></div><div><dt>Reason</dt><dd>${esc(d.reason)}</dd></div><div><dt>Status</dt><dd>${esc(d.status)}</dd></div></dl>${d.messages.map((m) => `<p class="seller-bubble ${m.from === "seller" ? "mine" : ""}">${esc(m.text)}</p>`).join("")}
+    ${d.sellerReply ? `<p class="seller-reply"><strong>Seller reply:</strong> ${esc(d.sellerReply)}</p>` : ""}${d.refundOffered ? `<p><strong>Refund offered:</strong> ${cash(d.refundOffered)}</p>` : ""}
     <form class="suite-form" data-form="seller-dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reply to buyer<textarea name="text" rows="3" required maxlength="500"></textarea></label><button class="solid">Send reply</button></form>
     <form class="suite-form" data-form="seller-dispute-refund"><input type="hidden" name="id" value="${esc(d.id)}"><label>Offer partial refund (BDT)<input name="amount" type="number" min="1" max="1000000" required></label><button class="quiet">Offer partial refund</button></form>
     <button class="quiet" type="button" data-do="seller-dispute-escalate" data-value="${esc(d.id)}">Escalate to Nook</button>`);
   } else if (action === "seller-dispute-escalate") {
+    if (String(value).startsWith("DSP-B-")) {
+      const ds = read("disputes", []);
+      const i = ds.findIndex((x) => "DSP-B-" + x.order === value);
+      if (i < 0) return false;
+      ds[i] = { ...ds[i], status: "Escalated to Nook" };
+      write("disputes", ds);
+      notify("Dispute escalated to Nook.");
+      paint();
+      return true;
+    }
     const ds = read("seller-disputes", []);
     const i = ds.findIndex((x) => x.id === value);
     if (i < 0) return false;
@@ -1182,7 +1222,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   } else if (action === "seller-delete") {
     modal("Delete this listing?", `<p>“${esc(sellerListings().find((x) => x.id === value)?.name ?? value)}” will be removed. This cannot be undone in this demo.</p><form class="suite-form" data-form="seller-delete"><input type="hidden" name="id" value="${esc(value)}"><button class="solid">Delete listing</button></form>`);
   } else if (action === "seller-bulk-upload") {
-    modal("Bulk upload (CSV)", `<p class="muted">Columns: name, department, price, original, stock, description. Rows with errors are listed before import; valid rows become Draft listings.</p><p><button class="quiet" type="button" data-do="seller-bulk-template" data-value="">Download template</button></p><form class="suite-form" data-form="seller-bulk-import"><label>Paste CSV<textarea name="csv" rows="8" required maxlength="20000" placeholder="name,department,price,original,stock,description"></textarea></label><button class="solid">Validate & import</button></form>`);
+    modal("Bulk upload (CSV)", `<p class="muted">Columns: name, department, price, original, stock, description. Valid rows become Draft listings; rows with errors are skipped and counted in the confirmation.</p><p><button class="quiet" type="button" data-do="seller-bulk-template" data-value="">Download template</button></p><form class="suite-form" data-form="seller-bulk-import"><label>Paste CSV<textarea name="csv" rows="8" required maxlength="20000" placeholder="name,department,price,original,stock,description"></textarea></label><button class="solid">Validate & import</button></form>`);
   } else if (action === "seller-bulk-template") {
     download("nook-products-template.csv", "name,department,price,original,stock,description\nExample Kurta,women,1299,1999,25,Cotton kurta with embroidery\n");
     notify("Template downloaded.");
@@ -1204,10 +1244,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const th = read("seller-stock-thresholds", {})[value] ?? 5;
     modal("Low-stock threshold", `<form class="suite-form" data-form="seller-threshold"><input type="hidden" name="id" value="${esc(value)}"><label>Alert when stock is at or below<input name="threshold" type="number" min="0" max="999" required value="${esc(th)}"></label><button class="solid">Save threshold</button></form>`);
   } else if (action === "seller-stock-history") {
-    const hist = read("seller-stock-history", {})[value] ?? [
-      { at: daysAgo(2), text: "Restock +50" },
-      { at: daysAgo(5), text: "Order NK-1006 −2" },
-    ];
+    const hist = read("seller-stock-history", {})[value] ?? [];
     modal("Stock history", hist.length ? `<ul>${hist.map((h) => `<li>${fmtDate(h.at)} — ${esc(h.text)}</li>`).join("")}</ul>` : blank("stock history"));
   } else if (action === "seller-order") {
     const order = allOrders().find((o) => o.id === value);
@@ -1218,6 +1255,11 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   } else if (action === "seller-ship") {
     modal("Mark shipped — " + value, `<form class="suite-form" data-form="seller-ship"><input type="hidden" name="id" value="${esc(value)}"><label>Courier<select name="courier" required>${COURIERS.map((c) => `<option>${c}</option>`).join("")}</select></label><label>Tracking number<input name="tracking" required maxlength="40" placeholder="e.g. TRK88412093"></label><button class="solid">Mark shipped</button></form>`);
   } else if (action === "seller-deliver") {
+    const st = orderStatus(allOrders().find((o) => o.id === value) ?? {}, read("seller-order-status", {}));
+    if (st !== "Shipped") {
+      notify("Ship the order before marking it delivered.");
+      return true;
+    }
     write("seller-order-status", { ...read("seller-order-status", {}), [value]: "Delivered" });
     notify(value + " marked delivered.");
     paint();
@@ -1244,10 +1286,15 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     if (w) { w.document.write(html); w.document.close(); }
     else modal("Packing slip — " + order.id, `<p>Pop-ups are blocked in this browser. Slip details: ${esc(order.buyer ?? "")}, ${esc(order.address ?? order.city)}, total ${cash(order.total)}.</p>`);
   } else if (action === "seller-cancel-order") {
+    const st = orderStatus(allOrders().find((o) => o.id === value) ?? {}, read("seller-order-status", {}));
+    if (["Delivered", "Completed", "Returned"].includes(st)) {
+      notify("This order can't be cancelled — it is already " + st.toLowerCase() + ".");
+      return true;
+    }
     modal("Cancel order " + value, `<form class="suite-form" data-form="seller-cancel"><input type="hidden" name="id" value="${esc(value)}"><label>Reason<select name="reason"><option>Out of stock</option><option>Buyer requested</option><option>Address issue</option></select></label><button class="solid">Cancel order</button></form>`);
   } else if (action === "seller-refund-order") {
     const order = allOrders().find((o) => o.id === value);
-    modal("Issue refund — " + value, `<form class="suite-form" data-form="seller-refund"><input type="hidden" name="id" value="${esc(value)}"><label>Refund amount (BDT)<input name="amount" type="number" min="1" max="1000000" required value="${esc(order?.total ?? "")}"></label><button class="solid">Issue refund</button></form>`);
+    modal("Issue refund — " + value, `<form class="suite-form" data-form="seller-refund"><input type="hidden" name="id" value="${esc(value)}"><label>Reason<select name="reason"><option>Damaged</option><option>Wrong item</option><option>Size issue</option><option>Changed mind</option><option>Late delivery</option></select></label><label>Refund amount (BDT)<input name="amount" type="number" min="1" max="1000000" required value="${esc(order?.total ?? "")}"></label><button class="solid">Issue refund</button></form>`);
   } else if (action === "seller-edit-policy") {
     modal("Return policy", `<form class="suite-form" data-form="seller-return-policy"><label>Store return policy<textarea name="policy" rows="4" maxlength="400" required>${esc(read("seller-return-policy", ""))}</textarea></label><button class="solid">Save policy</button></form>`);
   } else if (action === "seller-coupon-new" || action === "seller-coupon-edit") {
@@ -1259,7 +1306,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     <label>Start date<input name="start" type="date" value="${esc((c?.start ?? "").slice(0, 10))}"></label>
     <label>End date<input name="end" type="date" value="${esc((c?.end ?? "").slice(0, 10))}"></label>
     <label>Usage limit<input name="limit" type="number" min="1" max="10000" value="${esc(c?.limit ?? 100)}"></label>
-    <label>Scope<select name="scope"><option>Store coupon</option><option>Product coupon</option></select></label>
+    <label>Scope<select name="scope">${["Store coupon", "Product coupon"].map((s) => `<option ${s === (c?.scope ?? "Store coupon") ? "selected" : ""}>${s}</option>`).join("")}</select></label>
     <label class="facet-check"><input type="checkbox" name="active" ${c?.active !== false ? "checked" : ""}> Activate at checkout</label>
     <button class="solid">Save coupon</button></form>`);
   } else if (action === "seller-coupon-share") {
@@ -1428,11 +1475,24 @@ export function sellerSubmit(type, data, { paint, notify }) {
       if (name.length < 3 || name.length > 40) { notify("Store name must be 3–40 characters."); return false; }
       if (!SLUG_RE.test(slug)) { notify("Store slug may only use lowercase letters, numbers and hyphens."); return false; }
       if (taken.includes(name.toLowerCase())) { notify("That store name is already taken."); return false; }
+      if (slugIsTaken(slug)) { notify("That store URL is already taken — try a different store name or slug."); return false; }
       if (!CITIES.includes(draft.city)) { notify("Choose a city."); return false; }
       draft.storeName = name;
       draft.slug = slug;
       draft.description = (draft.description || "").slice(0, 200);
     } else if (step === 5) {
+      /* Guard against deep-linking straight to step 5: the store must not be
+         created from an empty draft (steps 1–4 validate on their own pages). */
+      if (!draft.name?.trim() || !/^\S+@\S+\.\S+$/.test(draft.email || "") || !BD_PHONE.test(draft.phone || "") ||
+          !["Nook Direct Store", "Marketplace Store"].includes(draft.storeType) || draft.agreed !== true ||
+          !(draft.storeName || "").trim() || !SLUG_RE.test(draft.slug || "") || slugIsTaken(draft.slug)) {
+        notify(slugIsTaken(draft.slug) ? "That store URL is already taken — try a different store name or slug." : "Complete steps 1–4 first — account, store type, agreement and store info are all required.");
+        return false;
+      }
+      /* Unchecked boxes are absent from the submission, so a stale "on" from
+         an earlier draft visit would otherwise survive. */
+      draft.firstCoupon = data.firstCoupon === "on";
+      draft.choiceOn = data.choiceOn === "on";
       if (draft.payoutMethod === "Bank transfer") {
         if (!/^\d{10,17}$/.test(draft.accountNumber || "") || !draft.bankName?.trim() || !draft.accountName?.trim()) {
           notify("Bank payout needs a bank name, account name, and a 10–17 digit account number.");
@@ -1451,7 +1511,7 @@ export function sellerSubmit(type, data, { paint, notify }) {
         name: draft.name, email: draft.email, phone: draft.phone, type: draft.sellerType,
         storeType: draft.storeType, storeName: draft.storeName, slug: draft.slug,
         department: draft.department, city: draft.city, description: draft.description,
-        payoutMethod: draft.payoutMethod, payoutDetail: draft.payoutDetail, agreed: true,
+        payoutMethod: draft.payoutMethod, payoutDetail: draft.payoutDetail, agreed: true, choiceOn: draft.choiceOn === true,
         createdAt: new Date().toISOString(),
       };
       write("seller-profile", profile);
@@ -1468,6 +1528,13 @@ export function sellerSubmit(type, data, { paint, notify }) {
       if (draft.firstCoupon && !list("discounts").some((d) => d.f0 === "WELCOME10"))
         write("seller-discounts", [{ id: "REC-WELCOME", f0: "WELCOME10", f1: 10, f2: 1000, active: true, used: 0, start: daysAgo(0), end: daysAgo(-30), limit: 100, scope: "Store coupon" }, ...list("discounts")]);
       seedAll();
+      /* The shipping template picked in step 5 becomes the store default;
+         before this fix the choice was discarded and Standard stayed default. */
+      if (draft.shippingTemplate) {
+        const templates = read("seller-shipping-templates", []);
+        if (templates.some((t) => t.id === draft.shippingTemplate))
+          write("seller-shipping-templates", templates.map((t) => ({ ...t, isDefault: t.id === draft.shippingTemplate })));
+      }
       location.href = url("seller", { tab: "overview" });
       return true;
     }
@@ -1490,23 +1557,41 @@ export function sellerSubmit(type, data, { paint, notify }) {
       const local = read("returns", []);
       const li = local.findIndex((entry) => entry.order === data.order);
       if (li < 0 || !returnTransitions[returnStatus(local[li])]?.includes(data.status)) return false;
-      local[li] = { ...local[li], status: data.status, note: data.note?.trim() || local[li].note };
+      local[li] = { ...local[li], status: data.status, refund: Number(data.refund) || local[li].refund, note: data.note?.trim() || local[li].note };
       write("returns", local);
     }
   } else if (type === "seller-dispute-reply") {
-    const ds = read("seller-disputes", []);
-    const i = ds.findIndex((x) => x.id === data.id);
-    if (i < 0 || !data.text?.trim()) return false;
-    ds[i] = { ...ds[i], status: "Under review", messages: [...ds[i].messages, { from: "seller", text: data.text.trim(), at: new Date().toISOString() }] };
-    write("seller-disputes", ds);
+    if (String(data.id).startsWith("DSP-B-")) {
+      const ds = read("disputes", []);
+      const i = ds.findIndex((x) => "DSP-B-" + x.order === data.id);
+      if (i < 0 || !data.text?.trim()) return false;
+      ds[i] = { ...ds[i], status: "Under review", sellerReply: data.text.trim() };
+      write("disputes", ds);
+    } else {
+      const ds = read("seller-disputes", []);
+      const i = ds.findIndex((x) => x.id === data.id);
+      if (i < 0 || !data.text?.trim()) return false;
+      ds[i] = { ...ds[i], status: "Under review", messages: [...ds[i].messages, { from: "seller", text: data.text.trim(), at: new Date().toISOString() }] };
+      write("seller-disputes", ds);
+    }
   } else if (type === "seller-dispute-refund") {
-    const ds = read("seller-disputes", []);
-    const i = ds.findIndex((x) => x.id === data.id);
-    const amount = Number(data.amount);
-    if (i < 0 || !Number.isInteger(amount) || amount < 1 || amount > 1000000) return false;
-    ds[i] = { ...ds[i], status: "Resolved", messages: [...ds[i].messages, { from: "seller", text: "Offered a partial refund of " + cash(amount) + ".", at: new Date().toISOString() }] };
-    write("seller-disputes", ds);
-    notify("Partial refund of " + cash(amount) + " offered.");
+    if (String(data.id).startsWith("DSP-B-")) {
+      const ds = read("disputes", []);
+      const i = ds.findIndex((x) => "DSP-B-" + x.order === data.id);
+      const amount = Number(data.amount);
+      if (i < 0 || !Number.isInteger(amount) || amount < 1 || amount > 1000000) return false;
+      ds[i] = { ...ds[i], status: "Resolved", refundOffered: amount };
+      write("disputes", ds);
+      notify("Partial refund of " + cash(amount) + " offered.");
+    } else {
+      const ds = read("seller-disputes", []);
+      const i = ds.findIndex((x) => x.id === data.id);
+      const amount = Number(data.amount);
+      if (i < 0 || !Number.isInteger(amount) || amount < 1 || amount > 1000000) return false;
+      ds[i] = { ...ds[i], status: "Resolved", messages: [...ds[i].messages, { from: "seller", text: "Offered a partial refund of " + cash(amount) + ".", at: new Date().toISOString() }] };
+      write("seller-disputes", ds);
+      notify("Partial refund of " + cash(amount) + " offered.");
+    }
   } else if (type === "seller-record") {
     if (!Object.hasOwn(configurations, data.tab)) return false;
     const { tab, id, ...fields } = data;
@@ -1523,6 +1608,10 @@ export function sellerSubmit(type, data, { paint, notify }) {
     const variants = [0, 1, 2].map((i) => ({ name: (data["vname" + i] || "").trim(), options: (data["vopts" + i] || "").split(",").map((o) => o.trim()).filter(Boolean) })).filter((v) => v.name && v.options.length);
     if (variants.length > 3) return false;
     const specs = [0, 1, 2, 3].map((i) => ({ k: (data["skey" + i] || "").trim(), v: (data["sval" + i] || "").trim() })).filter((s) => s.k && s.v);
+    /* The modal's subcategory list is built for the department shown at open;
+       if the seller switches department afterwards, drop a stale subcategory
+       instead of saving it under the wrong department. */
+    const subcategory = subsFor(data.category).includes((data.subcategory || "").trim()) ? (data.subcategory || "").trim() : "";
     const photos = [...(previous?.photos ?? [])];
     if (data.photoData && String(data.photoData).startsWith("data:image/")) {
       if (photos.filter((p) => String(p).startsWith("data:")).length >= 5) { notify("At most 5 uploaded images per product in this demo."); return false; }
@@ -1540,7 +1629,8 @@ export function sellerSubmit(type, data, { paint, notify }) {
     write("seller-products", [{
       ...previous,
       id: previous?.id ?? recordId("SKU"),
-      name, category: data.category, subcategory: data.subcategory || "",
+      seller: previous?.seller ?? activeStoreId(),
+      name, category: data.category, subcategory,
       price, original: original > price ? original : 0,
       description: (data.description || "").trim(),
       specs, variants, photos,
@@ -1561,11 +1651,12 @@ export function sellerSubmit(type, data, { paint, notify }) {
     for (const line of lines) {
       const [name, dept, price, original, stock, ...descParts] = line.split(",");
       const p = Number(price);
-      if (!name || !Object.hasOwn(departmentMap, (dept || "").trim()) || !Number.isInteger(p) || p < 1 || p > 1000000) {
+      const deptKey = Object.keys(departmentMap).find((k) => k.toLowerCase() === (dept || "").trim().toLowerCase());
+      if (!name || !deptKey || !Number.isInteger(p) || p < 1 || p > 1000000) {
         errors.push(line);
         continue;
       }
-      valid.push({ id: recordId("SKU"), name: name.trim(), category: dept.trim(), price: p, original: Number(original) || 0, description: descParts.join(",").trim().slice(0, 500), units: Math.max(0, Math.min(999999, Number(stock) || 0)), published: false, photos: [], specs: [], variants: [] });
+      valid.push({ id: recordId("SKU"), seller: activeStoreId(), name: name.trim(), category: deptKey, price: p, original: Number(original) || 0, description: descParts.join(",").trim().slice(0, 500), units: Math.max(0, Math.min(999999, Number(stock) || 0)), published: false, photos: [], specs: [], variants: [] });
     }
     if (valid.length) write("seller-products", [...valid, ...sellerListings()]);
     notify(valid.length + " row" + (valid.length === 1 ? "" : "s") + " imported as drafts" + (errors.length ? "; " + errors.length + " row" + (errors.length === 1 ? "" : "s") + " had errors and were skipped." : "."));
@@ -1618,16 +1709,24 @@ export function sellerSubmit(type, data, { paint, notify }) {
     write("seller-order-status", { ...read("seller-order-status", {}), [data.id]: "Shipped" });
     notify(data.id + " marked shipped (" + data.courier + " " + data.tracking.trim() + ").");
   } else if (type === "seller-cancel") {
+    const st = orderStatus(allOrders().find((o) => o.id === data.id) ?? {}, read("seller-order-status", {}));
+    if (["Delivered", "Completed", "Returned"].includes(st)) {
+      notify("This order can't be cancelled — it is already " + st.toLowerCase() + ".");
+      return false;
+    }
     write("seller-order-status", { ...read("seller-order-status", {}), [data.id]: "Cancelled" });
     notify(data.id + " cancelled (" + (data.reason || "—") + ").");
   } else if (type === "seller-refund") {
     const amount = Number(data.amount);
-    if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) return false;
     const order = allOrders().find((o) => o.id === data.id);
+    if (!Number.isInteger(amount) || amount < 1 || amount > 1000000 || (order && amount > order.total)) {
+      notify(order && amount > order.total ? "Refund can't exceed the order total of " + cash(order.total) + "." : "Enter a refund amount between ৳1 and ৳1,000,000.");
+      return false;
+    }
     write("seller-order-status", { ...read("seller-order-status", {}), [data.id]: "Refund requested" });
     const rs = read("seller-returns", []);
     if (!rs.some((r) => r.order === data.id))
-      write("seller-returns", [{ order: data.id, reason: "Changed mind", status: "Requested", refund: amount, photos: "", at: new Date().toISOString() }, ...rs]);
+      write("seller-returns", [{ order: data.id, reason: data.reason || "Changed mind", status: "Requested", refund: amount, photos: "", at: new Date().toISOString() }, ...rs]);
     notify("Refund of " + cash(amount) + " requested for " + data.id + ".");
   } else if (type === "seller-return-policy") {
     write("seller-return-policy", (data.policy || "").slice(0, 400));
@@ -1649,6 +1748,7 @@ export function sellerSubmit(type, data, { paint, notify }) {
     const p = read("seller-promotions", { sales: [], bundles: [], campaigns: [] });
     const off = Number(data.off);
     if (!data.name?.trim() || !Number.isInteger(off) || off < 1 || off > 90 || !data.start || !data.end) return false;
+    if (data.end < data.start) { notify("Sale end date must be on or after the start date."); return false; }
     p.sales.push({ id: recordId("SALE"), name: data.name.trim(), off, scope: data.scope, start: data.start, end: data.end, active: true });
     write("seller-promotions", p);
     notify("Store sale is live on your storefront.");
@@ -1666,7 +1766,11 @@ export function sellerSubmit(type, data, { paint, notify }) {
       if (k.startsWith("pick_") && v === "on") {
         const id = k.slice(5);
         const price = Number(data["price_" + id]);
-        if (Number.isInteger(price) && price >= 1 && price <= 1000000) products.push({ id, price });
+        if (!Number.isInteger(price) || price < 1 || price > 1000000) {
+          notify("Add a campaign price (৳1–৳1,000,000) for every nominated product.");
+          return false;
+        }
+        products.push({ id, price });
       }
     }
     if (products.length > 5) { notify("Nominate at most 5 products."); return false; }

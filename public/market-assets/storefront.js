@@ -1,8 +1,12 @@
 import { departments } from "./taxonomy.js";
 import { esc, home, read, write, url, products, productImage, cash, superDealBadge } from "./suite-data.js";
-import { ratingFor, salesFor } from "./discovery.js";
+import { ratingFor, salesFor, subResultCounts } from "./discovery.js";
 import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber } from "./store-language.js";
 import { icons } from "./icons.js";
+
+/* Filled/empty stars by rounded rating (same helper as suite.js). */
+const stars = (rating) =>
+  "★".repeat(Math.round(rating)) + "☆".repeat(Math.max(0, 5 - Math.round(rating)));
 
 /* Original camera glyph (inline SVG, not the icon font) for the
    search-by-image button. */
@@ -84,6 +88,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
         <label class="sr-only" for="search-department">${label("Search department")}</label>
         <select id="search-department" name="department">
           <option value="all">${label("All")}</option>
+          <option value="deals" ${department === "deals" ? "selected" : ""}>Today's deals</option>
           ${departments.map(([key, name], index) => `<option value="${key}" ${key === department ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("")}
         </select>
         <label class="sr-only" for="search">${label("Search products")}</label>
@@ -97,16 +102,16 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
         <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false"><span><small>${label("Your account")}</small><strong>${label("Account & Lists")}</strong></span></button>
         <div class="account-menu" hidden>
           <a href="${url("orders")}">${label("My Orders")}</a>
-          <a href="${url("account")}">${label("My Coins")}</a>
+          <a href="${url("account", { tab: "coins" })}">${label("My Coins")}</a>
           <a href="${url("account", { tab: "saved" })}">${label("Wish List")}</a>
           <a href="${url("account", { tab: "coupons" })}">${label("My Coupons")}</a>
           <a href="${url("account", { tab: "messages" })}">${label("Messages")}</a>
-          <a href="${url("account")}">${label("Payment")}</a>
-          <a href="${url("account", { tab: "profile" })}">${label("Settings")}</a>
+          <a href="${url("account", { tab: "payment" })}">${label("Payment")}</a>
+          <a href="${url("account", { tab: "profile" })}">${label("Profile")}</a>
           <a href="${url("seller")}">${label("Seller Log In")}</a>
           <a href="${url("orders", { tab: "returns" })}">${label("Return & refund")}</a>
           <a href="${url("help")}">${label("Help")}</a>
-          <a href="${url("protection")}">${label("Disputes")}</a>
+          <a href="${url("orders", { tab: "returns" })}">${label("Disputes")}</a>
         </div>
       </div>
       <a class="market-header-action market-orders" href="${url("orders")}"><span><small>${label("Returns")}</small><strong>${label("& Orders")}</strong></span></a>
@@ -148,7 +153,7 @@ export function bindStorefrontHeader(container, onDelivery) {
     const kind = trigger.dataset.header;
     if (kind === "categories") {
       closeMoreMenu(container);
-      toggleMegaMenu(menu);
+      toggleMegaMenu(menu, event.detail === 0);
       return;
     }
     if (kind === "more") {
@@ -219,6 +224,10 @@ export function bindStorefrontHeader(container, onDelivery) {
     if (search && words.length) {
       search.value = words.join(" ");
       search.closest("form")?.requestSubmit();
+    } else if (search) {
+      /* Filename had no usable words — focus the box so the shopper can
+         type instead of silently doing nothing. */
+      search.focus();
     }
     imageInput.value = "";
   });
@@ -227,6 +236,10 @@ export function bindStorefrontHeader(container, onDelivery) {
   const suggestBox = container.querySelector("#search-suggest");
   const brands = [...new Set(products.map((item) => item.brand).filter(Boolean))];
   const closeSuggest = () => { if (suggestBox) suggestBox.hidden = true; };
+  /* Suggest click must win over input blur: without this, the 150 ms
+     blur timer can hide the dropdown before the click dispatches and the
+     suggestion is lost. mousedown preventDefault keeps focus on the input. */
+  if (suggestBox) suggestBox.addEventListener("mousedown", (event) => event.preventDefault());
   if (searchInput && suggestBox) {
     searchInput.addEventListener("input", () => {
       const q = searchInput.value.trim().toLowerCase();
@@ -282,8 +295,14 @@ export function bindStorefrontHeader(container, onDelivery) {
     }
   };
   layoutNavOverflow();
+  /* Font loading changes label widths after first paint; re-run the
+     overflow pass once fonts settle so links land in the right place. */
+  if (document.fonts?.ready) document.fonts.ready.then(layoutNavOverflow);
   document.addEventListener("click", (event) => {
     if (!event.target.closest(".market-account-wrap")) closeAccountMenu(container);
+    /* The More menu previously stayed open on any outside click (only
+       Categories/Account/Escape closed it). */
+    if (!event.target.closest(".nav-more-menu") && !event.target.closest(".nav-more")) closeMoreMenu(container);
   });
   document.addEventListener("click", (event) => {
     if (!megaOpen) return;
@@ -292,7 +311,7 @@ export function bindStorefrontHeader(container, onDelivery) {
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    if (megaOpen) closeMegaMenu(menu);
+    if (megaOpen) closeMegaMenu(menu, true);
     closeMoreMenu(container);
     closeAccountMenu(container);
   });
@@ -338,6 +357,16 @@ function buildMegaMenu(menu) {
   menu.addEventListener("click", (event) => {
     const row = event.target.closest(".mega-row");
     if (row) activateDept(menu, row.dataset.dept, row);
+  });
+  /* Arrow keys move between department rows (was mouse-only). */
+  menu.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const rows = [...menu.querySelectorAll(".mega-row")];
+    const at = rows.indexOf(document.activeElement);
+    if (at < 0) return;
+    event.preventDefault();
+    const next = rows[(at + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length];
+    next.focus();
   });
 }
 
@@ -418,10 +447,10 @@ export function storefrontPageHTML(store, items, state = {}) {
         <div class="product-info">
           <h3><a class="product-title" href="${url("product", { id: item.id })}">${esc(item.name)}</a></h3>
           ${superDealBadge(item)}
-          <p class="listing-rating"><span aria-hidden="true">★★★★</span> ${ratingFor(item).toFixed(1)} · ${salesFor(item)} sold</p>
+          <p class="listing-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingFor(item).toFixed(1)} · ${salesFor(item)} sold</p>
           <div class="product-bottom"><span class="money sale">${cash(item.price)}</span>${item.discount ? `<s class="old-price">${cash(item.original)}</s>` : ""}</div>
-          ${save ? `<p class="save-line">Save ${cash(save)}${item.coupon ? ` · New shoppers save ${cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
-          ${item.choice ? `<p class="coins-note">Extra 1% off with coins</p>` : ""}
+          ${save ? `<p class="save-line">Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
+          ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
           ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
         </div>
       </article>`;
@@ -468,15 +497,19 @@ export function bindStorefrontPage(container, store, items) {
 
 function renderFlyout(menu, id) {
   const index = departments.findIndex(([key]) => key === id);
+  if (index < 0) return;
   const [, name, subs] = departments[index];
   const picks = topPicks(id);
+  /* Hide subcategories with no results — the old flyout linked all of
+     them, and most opened an empty department page. */
+  const counts = subResultCounts(products, storeFor);
   menu.querySelector(".mega-flyout").innerHTML = `
     <div class="mega-flyout-head">
       <h3>${esc(departmentLabel(name, index))}</h3>
       <a href="${home(id)}">${t("Shop all", "সব দেখুন")}${icon("arrow-right")}</a>
     </div>
     <div class="mega-flyout-links">
-      ${subs.split("|").map((child) => `<a href="${home(id, child)}">${esc(child)}</a>`).join("")}
+      ${subs.split("|").filter((child) => (counts.get(`${id}|${child}`) ?? 0) > 0).map((child) => `<a href="${home(id, child)}">${esc(child)}</a>`).join("")}
     </div>
     ${picks.length ? `<div class="mega-picks"><h4>${t("Top picks", "সেরা পছন্দ")}</h4><div class="mega-picks-grid">${picks.map((item) => `<a class="mega-pick" href="${url("product", { id: item.id })}"><span class="mega-pick-img">${productImage(item, item.name)}</span><span><span class="mega-pick-name">${esc(item.name)}</span><span class="mega-pick-price">${cash(item.price)}</span></span></a>`).join("")}</div></div>` : ""}`;
 }
@@ -501,7 +534,12 @@ function positionMegaMenu(menu) {
   const btnRect = button.getBoundingClientRect();
   const top = Math.max(0, Math.round(navRect.bottom) + 4);
   menu.style.top = `${top}px`;
-  menu.style.left = `${Math.max(8, Math.round(btnRect.left))}px`;
+  const left = Math.max(8, Math.round(btnRect.left));
+  menu.style.left = `${left}px`;
+  /* Clamp the right edge inside the viewport (button sits left today, but
+     a scrolled/narrow nav could otherwise push the panel off-screen). */
+  const overflow = left + menu.offsetWidth - innerWidth + 8;
+  if (overflow > 0) menu.style.left = `${Math.max(8, left - overflow)}px`;
   menu.style.height = `${Math.max(280, Math.min(690, innerHeight - top - 12))}px`;
 }
 
@@ -511,26 +549,30 @@ function syncCategoriesButton() {
     ?.setAttribute("aria-expanded", String(megaOpen));
 }
 
-function openMegaMenu(menu) {
+function openMegaMenu(menu, keyboard = false) {
   megaOpen = true;
   menu.hidden = false;
   positionMegaMenu(menu);
   syncCategoriesButton();
   const firstRow = menu.querySelector(".mega-row");
   activateDept(menu, firstRow?.dataset.dept, firstRow);
-  firstRow?.focus({ preventScroll: true });
+  /* Only steal focus when opened from the keyboard (click detail === 0);
+     a mouse click focusing the first row shows a stray focus ring. */
+  if (keyboard) firstRow?.focus({ preventScroll: true });
 }
 
-function closeMegaMenu(menu) {
+function closeMegaMenu(menu, restoreFocus = false) {
   megaOpen = false;
   menu.hidden = true;
   menu.dataset.active = "";
   syncCategoriesButton();
+  /* Escape close only: return focus to the button that opened the menu. */
+  if (restoreFocus) headerContainer?.querySelector(".all-categories-btn")?.focus({ preventScroll: true });
 }
 
-function toggleMegaMenu(menu) {
+function toggleMegaMenu(menu, keyboard = false) {
   if (megaOpen) closeMegaMenu(menu);
-  else openMegaMenu(menu);
+  else openMegaMenu(menu, keyboard);
 }
 
 function toggleMoreMenu(container, trigger) {

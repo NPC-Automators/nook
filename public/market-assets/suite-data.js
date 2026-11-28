@@ -57,7 +57,7 @@ export function merchantListings() {
     return {
       ...entry,
       category,
-      seller: sellerStoreId,
+      seller: entry.seller ?? sellerStoreId,
       original: entry.price,
       discount: 0,
       published: entry.published === true,
@@ -78,7 +78,10 @@ export const home = (department, sub) =>
   "/?" +
   new URLSearchParams({ department, ...(sub ? { sub } : {}) }) +
   "#catalogue";
-export const cash = (value) => "৳" + displayNumber(value);
+export const cash = (value) => {
+  const amount = Number(value);
+  return "৳" + displayNumber(Number.isFinite(amount) ? amount : 0);
+};
 export const esc = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -150,6 +153,28 @@ export function promoTags(entry) {
   if (!badge && !tag) return "";
   return `<div class="pdp-promos">${badge}${tag}</div>`;
 }
+/* Sale window + NOOK10 cap, shared by every banner / tile / checkout rule so
+   the "Up to X% off" claim, the sale-end date and the cap can't drift apart
+   between files. maxDiscount() is computed from the live catalogue (40% at
+   the last count) — never hardcode a bigger number in a banner. */
+export const NOOK10_CAP = 500;
+export const SALE_END = { label: "Dec 4, 2026, 10:59 (GMT+6)", end: Date.parse("2026-12-04T10:59:00+06:00") };
+export const isSaleLive = () => Date.now() < SALE_END.end;
+export const maxDiscount = () => Math.max(0, ...products.map((x) => x.discount || 0));
+/* The price a shopper actually pays per unit: a bundle price only applies
+   once the bundle quantity is reached (seller-promotion bundle first, then
+   the product's own bundle); otherwise the retail price. Cart, checkout,
+   order totals and the coins bonus must all use this — never raw price. */
+export function effectiveUnitPrice(entry, qty = 1) {
+  if (!entry) return 0;
+  let unit = entry.price;
+  const sellerBundle = bundleFor(entry);
+  if (sellerBundle && qty >= (sellerBundle.qty || 1))
+    unit = Math.min(unit, bundleUnitPrice(entry, sellerBundle));
+  if (entry.bundle && qty >= (entry.bundle.qty || 1))
+    unit = Math.min(unit, entry.bundle.unit);
+  return unit;
+}
 export function read(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem("nook-market-" + key)) ?? fallback;
@@ -158,7 +183,13 @@ export function read(key, fallback) {
   }
 }
 export function write(key, value) {
-  localStorage.setItem("nook-market-" + key, JSON.stringify(value));
+  try {
+    localStorage.setItem("nook-market-" + key, JSON.stringify(value));
+  } catch {
+    // Storage unavailable (private mode) or full: cart/checkout state
+    // stays in memory for this page view instead of throwing in the
+    // click/submit handler that called write().
+  }
 }
 export function recordId(prefix) {
   return (
@@ -174,13 +205,47 @@ export const bulkUnitPrice = (product, quantity) =>
 
 export const normalizePromoCode = (code) => String(code ?? "").trim().toUpperCase();
 export const validPromoCode = (code) => /^[A-Z0-9-]{3,20}$/.test(code);
+/* Canonical promo lookup. Shape matches the entries allCoupons() builds in
+   suite.js: { code, percent, off, min, cap, source } — `minimum` is kept
+   as an alias for the old shape. Covers NOOK10, every per-product coupon
+   and every active seller discount; unknown or malformed codes return
+   null instead of a half-filled record (a NaN percent used to flow into
+   checkout totals as ৳NaN). Store coupons (URBAN5/FORMA8/COMMON5) live in
+   suite.js and are intentionally not duplicated here. */
 export function promoFor(code) {
-  if (code === "NOOK10") return { percent: 10, minimum: 0, cap: 500 };
+  const normalized = normalizePromoCode(code);
+  if (!validPromoCode(normalized)) return null;
+  if (normalized === "NOOK10")
+    return { code: "NOOK10", percent: 10, off: 0, min: 0, minimum: 0, cap: 500, source: "Nook welcome offer" };
+  const product = products.find(
+    (entry) => entry.coupon && normalizePromoCode(entry.coupon.code) === normalized,
+  );
+  if (product)
+    return {
+      code: product.coupon.code,
+      percent: product.coupon.percent ?? 0,
+      off: product.coupon.off ?? 0,
+      min: product.coupon.min ?? 0,
+      minimum: product.coupon.min ?? 0,
+      cap: Infinity,
+      source: product.name,
+    };
   const record = read("seller-discounts", []).find(
-    (entry) => entry.active && normalizePromoCode(entry.f0) === code,
+    (entry) => entry.active && normalizePromoCode(entry.f0) === normalized,
   );
   if (!record) return null;
-  return { percent: Number(record.f1), minimum: Number(record.f2 || 0), cap: Infinity };
+  const percent = Number(record.f1);
+  const minimum = Number(record.f2 || 0);
+  if (!Number.isFinite(percent) || percent <= 0) return null;
+  return {
+    code: normalized,
+    percent,
+    off: 0,
+    min: Number.isFinite(minimum) ? minimum : 0,
+    minimum: Number.isFinite(minimum) ? minimum : 0,
+    cap: Infinity,
+    source: "Seller discount",
+  };
 }
 
 export const returnStatuses = ["Requested", "Approved", "Declined", "Received"];
@@ -198,9 +263,6 @@ export function updateQuote(id, changes, canUpdate) {
   return true;
 }
 
-export const categoriesWithStock = [
-  ...new Set(products.map((item) => item.category)),
-];
 export const reviews = [
   {
     stars: 5,
@@ -1037,7 +1099,7 @@ export const productReviews = {
     {
       "stars": 5,
       "title": "Very happy with it",
-      "copy": "The Black finish looks even better in person, and the good quality feels solid for the price. Delivery reached Dhaka in three days and the packing was neat.",
+      "copy": "The black finish looks even better in person, and the quality feels solid for the price. Delivery reached Dhaka in three days and the packing was neat.",
       "name": "Imran Chowdhury",
       "date": "2026-11-27"
     }
@@ -1064,7 +1126,7 @@ export const productReviews = {
     {
       "stars": 5,
       "title": "Perfect for my needs",
-      "copy": "The The finish looks even better in person, and the Gift Hamper feels solid for the price. My second order from this store. Consistent quality both times.",
+      "copy": "The finish looks even better in person, and the Gift Hamper feels solid for the price. My second order from this store. Consistent quality both times.",
       "name": "Priya Das",
       "date": "2026-11-27"
     }
