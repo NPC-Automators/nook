@@ -31,28 +31,23 @@ Environment:
 | `JWT_SECRET` | **(required)** | ≥ 32 chars; startup fails without it unless `NOOK_DEV=1` (round-2 fix B1-01 — no default secret ships) |
 | `NOOK_DEV` | unset | `1` = dev-only escape: allows a missing/short `JWT_SECRET`. Never set outside local dev |
 | `NOOK_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS origins (B1-08) |
-| `SEED_DEMO_USERS` | unset | `1` = seed the demo accounts (B1-11); otherwise the demo users are skipped |
 | `PORT` | `3001` | |
 | `RUST_LOG` | `nook_backend=info,tower_http=info` | |
 
-### Seed (from the live frontend — no invented data)
+### Seed — taxonomy ONLY (W8, 2026-11-28 demo-data wipe)
 
 ```sh
-node scripts/extract-seed.mjs   # re-dump seed-data.json from public/market-assets/*.js
-cargo run --bin seed            # migrates + seeds; safe to re-run (INSERT OR IGNORE)
+cargo run --bin seed            # reads seed-taxonomy.json; safe to re-run (INSERT OR IGNORE)
+cargo run --bin seed -- path/to/seed-taxonomy.json
 ```
 
-Seeded: **195 products** (91 base + 104 extra), **302 categories**
-(46 departments + 256 subcategories), **3 stores** (urban / Urban Thread Co.,
-forma, common), **29 coupons**, **370 reviews**, **2 demo users** (only when
-`SEED_DEMO_USERS=1` — B1-11; otherwise the seed inserts no demo accounts).
-
-Demo accounts (password `Demo1234`, seeded only with `SEED_DEMO_USERS=1`):
-
-| Email | Role | Notes |
-|---|---|---|
-| `demo@nook.test` | buyer | |
-| `demo-seller@nook.test` | seller | owns the `urban` store |
+Seeded: **only the 302 categories** (46 departments + 256 subcategories).
+No products, stores, coupons, reviews or users can be seeded from this
+repo any more — `seed-data.json`, `scripts/extract-seed.mjs` and the
+full-seed code path were deleted. The empty-DB site needs the taxonomy
+so a seller can post a product (create validates the category). The
+server never seeds on start. `--taxonomy-only` is accepted as a no-op;
+any other seed flag fails with usage.
 
 ## Checks
 
@@ -76,8 +71,7 @@ backend/
 ├── .gitignore                 # /target, *.db*
 ├── README.md                  # scaffold notes (W1)
 ├── BACKEND.md                 # this file
-├── seed-data.json             # seed dump (from the frontend JS)
-├── scripts/extract-seed.mjs   # produces seed-data.json
+├── seed-taxonomy.json         # taxonomy-only seed (46 depts + 256 subs)
 ├── migrations/
 │   ├── 001_core.sql           # users, stores, categories, products (+variants/attrs/images/coupons)
 │   ├── 002_commerce.sql       # carts, addresses, payment_methods, orders, order_items,
@@ -169,9 +163,12 @@ read-only by `POST /api/v1/coupons/validate`:
   `per_order[].total` as the per-order goods total (the fee base).
 - **Quantity clamp:** `min(99, max_per_shopper, stock)` on add, update and
   checkout.
-- **Coupons in the seed:** NOOK10 (sitewide, 10%, cap ৳500), URBAN5 (5%, min
-  ৳1,000), FORMA8 (8%, min ৳1,500), COMMON5 (5%, min ৳1,000), 25 per-product
-  codes (15 percent `XTRA10-<ID>`, 10 flat).
+- **Example coupon shapes** (formerly seeded as NOOK10, URBAN5, FORMA8,
+  COMMON5 + 25 per-product codes — all deleted in the 2026-11-28 demo-data
+  wipe; the pricing rules below still apply to any real coupon): NOOK10
+  (sitewide, 10%, cap ৳500), URBAN5 (5%, min ৳1,000), FORMA8 (8%, min
+  ৳1,500), COMMON5 (5%, min ৳1,000), 25 per-product codes (15 percent
+  `XTRA10-<ID>`, 10 flat).
 
 Documented divergences from the frontend (in code comments):
 `min_spend` is checked against the *eligible* subtotal (frontend used the full
@@ -226,7 +223,7 @@ in-app audit log for this yet).
 |---|---|---|---|
 | GET | `/products/:id/reviews` | — | Newest first, with reviewer name |
 | POST | `/products/:id/reviews` | Bearer | `{rating 1–5, title?, body}` → 201; one per user per product (dup → 409); posting/editing a review never touches the catalogue `rating`/`reviews_count` (round-2 fix B2-02 — the old recompute collapsed e.g. x1055's count 237 → 3) |
-| PATCH | `/reviews/:id` | Bearer | Own review only (seeded anonymous reviews belong to nobody → 403) |
+| PATCH | `/reviews/:id` | Bearer | Own review only (anonymous reviews with no owner belong to nobody → 403) |
 | POST | `/reviews/:id/helpful` | Bearer | One vote per user per review (recorded in `review_helpful`); repeat vote → 409; returns new count |
 
 ### Cart — `/api/v1/cart` (auth)
@@ -292,6 +289,7 @@ in-app audit log for this yet).
 | GET/POST | `/products` | Own-store products; create accepts variants, attributes, images, optional coupon. Create 400s when `original < price`, when a supplied `discount` disagrees with price/original, or when `sub` is not a subcategory of `category` |
 | POST | `/products/bulk` | `{created, failed: [{index, error}]}` |
 | GET/PATCH/DELETE | `/products/:id` | PATCH validates the merged product (same rules as create, incl. variant bounds and `max_per_shopper` 1–99) before the transaction. Delete is soft (`deleted=1`); 409 if a non-cancelled order references it |
+| POST | `/products/:id/images` | **Product-image upload (W8):** multipart field `image`, jpg/png/webp only, ≤ 5 MB → 201 `{url, filename, size_bytes, content_type}`. Stored as `<uuid>.<ext>` under `backend/uploads/` (gitignored) and served at `GET /uploads/<file>`; the URL is appended to the product's `product_images` and becomes the thumbnail when the product has none. Seller role + own product only (other store → 403, unknown → 404); extension comes from the field's `Content-Type`, never the client filename; served filenames are restricted to safe `<uuid>.<ext>` names |
 | GET | `/inventory?low_stock_only=&page=&per_page=` | Paginated; variants fetched in one query |
 | PATCH | `/inventory/:product_id`, `/inventory/variants/:variant_id` | `{stock}` |
 | GET | `/orders?status=&page=`, `/orders/:id` | Own-store orders |
@@ -312,6 +310,22 @@ in-app audit log for this yet).
 - Round-2 fix B2 (2026-11-28, FX-B2): 4 new products tests (catalogue-rating preservation, deleted/draft hiding, sub scoping, pending-store hiding) + `db.rs` migration test now asserts the 004/005 tables; live-verified on a scratch DB + server on port 3102 (x1055 keeps rating 5.0 / 237 after a review post; soft-deleted s46 → 404 everywhere; helpful repeat → 409; 005 indexes present, price-range query uses `idx_products_price`). See `scan2/workers/FX-B2-products.md`.
 - `cargo build` ✓
 - **Live curl sweep** against the server on 127.0.0.1:3001 with a scratch copy of the seeded DB: **59/63 checks passed**. The 4 apparent failures were the sweep's own wrong expectations, re-verified by hand: address/payment-method/checkout creates return **200** (not 201 — see Conventions); seller register returned 400 only because the sweep sent payout method `"bkash"` instead of `"bKash"` — with the correct value it returns 200 and the account logs in as role `seller`. Spot-checked live: products total 195, `f9204` price ৳3,594, NOOK10 validates to ৳359 off a ৳3,594 item, check-in +20 then 409 on repeat, cart clamps `f9204` qty 5 → 1 (maxPerShopper), checkout preview subtotal ৳8,200 − NOOK10 ৳500 (capped) − shipping ৳0 (≥ ৳1,500) = **৳7,700**, checkout creates per-store orders, cancel restores stock + refunds coins, second cancel → 409. Real `nook.db` still pristine (0 orders, 0 carts).
+
+- **W8 empty-DB + taxonomy + upload verification (2026-11-28, ~17:15 Dhaka):**
+  server never seeds on start (`main.rs` only runs migrations; the
+  demo-seed path was deleted entirely in the same round — no
+  `seed-data.json`, no `seed_from_json`, no `SEED_DEMO_USERS`);
+  `cargo run --bin seed -- --taxonomy-only` inserted exactly the 302
+  categories (46 departments + 256 subs, re-run inserts 0) and nothing
+  else; live `GET /departments` = 46/256, `GET /products` total 0.
+  Seller product create with category `footwear` now succeeds (was 400
+  "unknown category" on the bare DB). Upload endpoint live-verified:
+  PNG upload → 201, `GET /uploads/<uuid>.png` returns the bytes
+  unchanged, product detail lists the URL; wrong type / > 5 MB /
+  missing field → 400, no token → 401, other store → 403, traversal
+  → 404. Test data (seller + buyer + product + image file) deleted
+  afterwards; DB left with taxonomy only + W7's smoke store/accounts
+  (coordinator to clean). `cargo test` 109 passed, fmt + clippy clean.
 
 ## Frontend integration (next step — NOT done yet)
 
@@ -342,11 +356,12 @@ in-app audit log for this yet).
   columns); a repeat vote returns 409 instead of incrementing again.
 - **Ratings — two populations, labelled (round-2 fixes B2-02/B2-04):**
   `ProductSummary.rating` / `reviews_count` are the catalogue display
-  figures (up to 237 reviews per product) and are never recomputed from
-  the `reviews` table; `ProductDetail.sample_review_summary` is the
-  mean/count/histogram over the `reviews` table only (1–3 seeded sample
-  reviews per product + real user reviews). Clients must display the
-  catalogue pair and treat the sample pair as "from N sample reviews".
+  figures (from the product row, set at creation) and are never recomputed
+  from the `reviews` table; `ProductDetail.sample_review_summary` is the
+  mean/count/histogram over the `reviews` table only (real user reviews;
+  the table starts empty after the 2026-11-28 demo-data wipe). Clients
+  must display the catalogue pair and treat the sample pair as "from N
+  reviews".
 - **Seller drafts are keyed by email with no auth** (pre-registration flow);
   anyone knowing the email could read a draft. Mitigations: password-like
   keys stripped server-side, 64 KB/step cap, 30-day TTL purge on read/write.
@@ -365,14 +380,14 @@ in-app audit log for this yet).
   change is recorded in `order_status_history.note`.
 - **Variant stock restore on cancel** is best-effort by (product, variant
   name) match (`order_items` stores `variant_name`, not `variant_id`).
-- **Seeded data gaps (inherited from the frontend):** `product_variants` has
-  0 rows (frontend generates variants dynamically); stores have
-  `rating: null, followers: 0`; 104 products have no attributes; 0/195 videos.
+- **Empty-start gaps (demo data wiped 2026-11-28):** `product_variants`
+  starts empty (frontend generates variants dynamically); stores have
+  `rating: null, followers: 0` until real aggregates exist (orders/reviews).
   Recorded decision (round-2 fix B2-12): **variants stay frontend-generated
-  until real variant data exists — no variant seed data is invented**;
-  store rating/followers likewise stay null/0 until real aggregates exist
-  (orders/reviews). `GET /products/:id` therefore returns `variants: []`
-  for every seeded product, by design.
+  until real variant data exists — no variant data is invented**;
+  store rating/followers likewise stay null/0 until real aggregates exist.
+  `GET /products/:id` therefore returns `variants: []` for a product with
+  no real variants, by design.
 - **JWT refresh is bounded** (B1-04): each refresh mints a fresh `jti` and
   preserves the session's original `iat`; refresh is rejected once the
   session is more than 30 days old, so a stolen token cannot be kept alive

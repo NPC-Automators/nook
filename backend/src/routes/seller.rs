@@ -32,11 +32,12 @@
 //! * The seeded DB has 0 orders / 0 disputes, so dashboard, finances and
 //!   analytics honestly return zeros until orders exist.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Multipart, Path, Query, State};
+use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
@@ -46,6 +47,7 @@ use crate::error::{ApiError, Result};
 use crate::models::seller::*;
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::state::AppState;
+use crate::uploads::{image_extension, upload_path, upload_url, MAX_IMAGE_BYTES, UPLOAD_DIR};
 
 use super::cart::coins_balance;
 use super::coins::grant_delivery_coins;
@@ -65,6 +67,7 @@ pub fn router() -> Router<AppState> {
                 .patch(update_product)
                 .delete(delete_product),
         )
+        .route("/products/:id/images", post(upload_product_image))
         .route("/inventory", get(list_inventory))
         .route("/inventory/:product_id", patch(update_inventory))
         .route(
@@ -989,6 +992,136 @@ async fn get_product(
             )))
         }
     }
+}
+
+/// Response for a successful product-image upload.
+#[derive(Debug, Serialize)]
+struct UploadedImage {
+    url: String,
+    filename: String,
+    size_bytes: usize,
+    content_type: String,
+}
+
+/// `POST /api/v1/seller/products/:id/images` (W8, 2026-11-28).
+///
+/// Upload one product image: multipart form, field `"image"`, jpg/png/webp
+/// only, max 5 MB. The file is stored as `<uuid>.<ext>` under
+/// `backend/uploads/` and its public URL is appended to the product's
+/// `product_images` (and becomes the thumbnail when the product has none
+/// yet). Only the owning seller (or an admin) may upload to a product;
+/// unknown product → 404, another store's product → 403.
+async fn upload_product_image(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(product_id): Path<String>,
+    mut multipart: Multipart,
+) -> Result<(StatusCode, Json<ApiResponse<UploadedImage>>)> {
+    require_seller(&auth)?;
+    let own = own_store_id(&state.pool, &auth).await?;
+    let store = product_store_id(&state.pool, &product_id).await?;
+    let Some(store_id) = store else {
+        return Err(ApiError::NotFound("product not found".into()));
+    };
+    check_store_ownership(&auth, &own, &Some(store_id))?;
+
+    // First `image` field wins; any other form fields are ignored. The
+    // field is fully consumed inside its loop iteration: a `Field`
+    // borrows the multipart stream, so it cannot be held across
+    // iterations.
+    let mut found: Option<(String, String, Vec<u8>)> = None;
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::BadRequest(format!("invalid multipart body: {e}")))?
+    {
+        if field.name() != Some("image") {
+            continue;
+        }
+        let content_type = field.content_type().unwrap_or("").to_string();
+        let Some(ext) = image_extension(&content_type) else {
+            return Err(ApiError::BadRequest(
+                "unsupported image type (jpg, png or webp only)".into(),
+            ));
+        };
+        // Stream the bytes with a running total so an over-cap upload is
+        // rejected before the whole body is buffered in memory.
+        let mut bytes = Vec::new();
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|e| ApiError::BadRequest(format!("failed to read uploaded image: {e}")))?
+        {
+            bytes.extend_from_slice(&chunk);
+            if bytes.len() > MAX_IMAGE_BYTES {
+                return Err(ApiError::BadRequest("image too large (max 5 MB)".into()));
+            }
+        }
+        if bytes.is_empty() {
+            return Err(ApiError::BadRequest("uploaded image is empty".into()));
+        }
+        found = Some((ext.to_string(), content_type, bytes));
+        break;
+    }
+    let Some((ext, content_type, bytes)) = found else {
+        return Err(ApiError::BadRequest(
+            "missing multipart field \"image\"".into(),
+        ));
+    };
+    let filename = format!("{}.{ext}", Uuid::new_v4());
+    let url = upload_url(&filename);
+    tokio::fs::create_dir_all(UPLOAD_DIR)
+        .await
+        .map_err(|e| ApiError::Internal(format!("cannot create upload dir: {e}")))?;
+    if let Err(e) = tokio::fs::write(upload_path(&filename), &bytes).await {
+        return Err(ApiError::Internal(format!(
+            "cannot store uploaded image: {e}"
+        )));
+    }
+    // Append the URL to the product's images; on DB failure remove the
+    // orphan file so storage and DB cannot silently diverge.
+    let insert = async {
+        let mut tx = state.pool.begin().await?;
+        let position: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM product_images WHERE product_id = ?",
+        )
+        .bind(&product_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO product_images (id, product_id, url, position) VALUES (?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&product_id)
+        .bind(&url)
+        .bind(position)
+        .execute(&mut *tx)
+        .await?;
+        // First image becomes the product thumbnail, mirroring create.
+        sqlx::query(
+            "UPDATE products SET image_path = ? WHERE id = ? AND (image_path IS NULL OR image_path = '')",
+        )
+        .bind(&url)
+        .bind(&product_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<(), ApiError>(())
+    }
+    .await;
+    if let Err(e) = insert {
+        let _ = tokio::fs::remove_file(upload_path(&filename)).await;
+        return Err(e);
+    }
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(UploadedImage {
+            url,
+            filename,
+            size_bytes: bytes.len(),
+            content_type,
+        })),
+    ))
 }
 
 async fn update_product(
@@ -3435,5 +3568,190 @@ mod tests {
         assert_eq!(got.data.step, 4);
         assert_eq!(got.data.data["name"], "Draft Seller");
         assert_eq!(got.data.data["storeName"], "Draft Store");
+    }
+
+    // --- Product-image upload (W8) -------------------------------------
+
+    use axum::body::Body;
+    use axum::http::{header, Method, Request};
+    use tower::ServiceExt;
+
+    /// 1x1 transparent PNG (67 bytes).
+    const TINY_PNG: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+
+    fn multipart_body(boundary: &str, content_type: &str, bytes: &[u8]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            b"Content-Disposition: form-data; name=\"image\"; filename=\"tiny.png\"\r\n",
+        );
+        body.extend_from_slice(format!("Content-Type: {content_type}\r\n\r\n").as_bytes());
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        body
+    }
+
+    fn test_app(state: AppState) -> Router {
+        Router::new()
+            .nest("/api/v1/seller", router())
+            .route("/uploads/:file", get(crate::uploads::serve_upload))
+            .with_state(state)
+    }
+
+    async fn make_product(state: &AppState, seller_id: &str, email: &str) -> String {
+        let created = create_product(
+            State(state.clone()),
+            auth(seller_id, email, "seller"),
+            Json(CreateProductRequest {
+                category: "women".into(),
+                sub: None,
+                name: "Kurta".into(),
+                description: None,
+                price: 1500,
+                original: None,
+                discount: None,
+                stock: Some(10),
+                brand: None,
+                choice: None,
+                free_shipping: None,
+                max_per_shopper: None,
+                attributes: None,
+                variants: None,
+                images: None,
+                coupon: None,
+                status: None,
+            }),
+        )
+        .await
+        .unwrap();
+        created.data.id.clone()
+    }
+
+    fn seller_token(seller_id: &str, email: &str) -> String {
+        crate::auth::encode_token(seller_id, email, "seller", "test-secret", None).unwrap()
+    }
+
+    #[tokio::test]
+    async fn upload_image_happy_path_serves_back_and_attaches() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "up@nook.test", "up-store").await;
+        let pid = make_product(&state, &seller_id, "up@nook.test").await;
+        let token = seller_token(&seller_id, "up@nook.test");
+        let boundary = "----nooktestboundary";
+        let app = test_app(state.clone());
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/v1/seller/products/{pid}/images"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart_body(boundary, "image/png", TINY_PNG)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let url = v["data"]["url"].as_str().unwrap().to_string();
+        assert!(url.starts_with("/uploads/") && url.ends_with(".png"));
+        assert_eq!(v["data"]["size_bytes"], TINY_PNG.len());
+        // Served back byte-identical with the right content type.
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri(url.clone())
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/png");
+        let got = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&got[..], TINY_PNG);
+        // Product detail now lists the image.
+        let detail = get_product(
+            State(state.clone()),
+            auth(&seller_id, "up@nook.test", "seller"),
+            Path(pid),
+        )
+        .await
+        .unwrap();
+        assert_eq!(detail.data.images, vec![url.clone()]);
+        // Leave no residue in the real uploads dir.
+        let filename = url.trim_start_matches("/uploads/");
+        let _ = std::fs::remove_file(crate::uploads::upload_path(filename));
+    }
+
+    #[tokio::test]
+    async fn upload_image_rejects_non_image_type() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "up2@nook.test", "up2-store").await;
+        let pid = make_product(&state, &seller_id, "up2@nook.test").await;
+        let token = seller_token(&seller_id, "up2@nook.test");
+        let boundary = "----nooktestboundary";
+        let resp = test_app(state)
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/v1/seller/products/{pid}/images"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart_body(boundary, "text/plain", b"hello")))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn upload_image_forbidden_for_other_store() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (a_id, _) = make_seller(&pool, "up-a@nook.test", "up-a-store").await;
+        let (b_id, _) = make_seller(&pool, "up-b@nook.test", "up-b-store").await;
+        let pid = make_product(&state, &a_id, "up-a@nook.test").await;
+        let token = seller_token(&b_id, "up-b@nook.test");
+        let boundary = "----nooktestboundary";
+        let resp = test_app(state)
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/v1/seller/products/{pid}/images"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart_body(boundary, "image/png", TINY_PNG)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
     }
 }

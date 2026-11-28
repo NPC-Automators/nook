@@ -1,46 +1,18 @@
-import { products as catalogProducts } from "./catalog.js";
-import { extraReviews, extraQA } from "./data/extra-reviews.js";
+import { api, idempotencyKey } from "./api.js";
 import { departmentLabel, displayNumber } from "./store-language.js";
 import { departments, departmentMap } from "./taxonomy.js";
 
-const baseStores = [
-  {
-    id: "urban",
-    name: "Urban Thread Co.",
-    city: "Dhaka, Bangladesh",
-    focus: "Fashion & footwear",
-    categories: ["women", "men", "girls", "boys", "footwear", "luggage", "weddings", "fabric", "gift", "collectibles"],
-    since: "2018",
-    reply: "Within 6 hours",
-    initial: "UT",
-  },
-  {
-    id: "forma",
-    name: "Forma Supply",
-    city: "Chattogram, Bangladesh",
-    focus: "Accessories & beauty",
-    categories: ["accessories", "beauty", "hair", "health", "baby", "crafts"],
-    since: "2020",
-    reply: "Within 12 hours",
-    initial: "FS",
-  },
-  {
-    id: "common",
-    name: "Common Goods Studio",
-    city: "Dhaka, Bangladesh",
-    focus: "Tech & home",
-    categories: ["tech", "home", "phones", "computers", "furniture", "lighting", "appliances", "sports", "automotive", "tools", "industrial", "toys", "pets", "garden", "grocery", "office", "books", "kindle", "music", "movies", "prime", "gaming", "software", "security", "business", "digital", "food-service", "equipment", "renewable", "wholesale-packaging"],
-    since: "2019",
-    reply: "Within 8 hours",
-    initial: "CG",
-  },
-];
+/* NO DEMO DATA: no hardcoded stores. The store registry starts EMPTY
+   (plus any store the user registered in Seller Center) and is hydrated
+   from GET /stores by ensureCatalog(). A site with no stores yet simply
+   has no stores — nothing is invented here. */
+const baseStores = [];
 export const sellerStoreId = "urban";
 const storefront = read("seller-online-store", [])[0];
-/* F4-01: the registry is base stores + stores registered in Seller Center
-   (nook-market-seller-registered-stores), so storeFor() / the store page /
-   Suppliers / PDP "Sold by" all resolve a registered store's own products
-   to that store instead of falling through to Urban Thread Co. */
+/* F4-01: the registry is API stores (hydrated by ensureCatalog()) +
+   stores registered in Seller Center (nook-market-seller-registered-
+   stores), so storeFor() / the store page / Suppliers / PDP "Sold by"
+   all resolve a registered store's own products to that store. */
 const registeredStores = read("seller-registered-stores", []).filter(
   (store) => store && (store.id ?? store.slug) && !baseStores.some((b) => b.id === (store.id ?? store.slug)),
 ).map((store) => ({ ...store, id: store.id ?? store.slug }));
@@ -54,12 +26,32 @@ export const stores = [...baseStores, ...registeredStores].map((store) =>
       }
     : store,
 );
-export const storeFor = (item) =>
-  stores.find((store) => store.id === item.seller || (!item.seller && store.categories.includes(item.category))) ?? stores[0];
+/* Never returns undefined: when the store is not in the (possibly
+   still empty) registry, synthesize one from the product's own server
+   fields so callers can always read `.name`. An empty catalogue means
+   an empty store object, never a crash. */
+export const storeFor = (item) => {
+  const found = stores.find(
+    (store) =>
+      store.id === item?.seller ||
+      (!item?.seller && store.categories.includes(item?.category)),
+  );
+  if (found) return found;
+  return {
+    id: item?.seller ?? "",
+    name: item?.store_name ?? item?.seller ?? "",
+    city: "",
+    focus: "",
+    categories: [],
+    since: "",
+    reply: "",
+    initial: "",
+  };
+};
 
 export function merchantListings() {
   return read("seller-products", []).map((entry) => {
-    const photo = catalogProducts.find((product) => product.id === entry.photo);
+    const photo = byId.get(entry.photo);
     const category = Object.hasOwn(departmentMap, entry.category) ? entry.category : "general";
     return {
       ...entry,
@@ -73,12 +65,13 @@ export function merchantListings() {
   });
 }
 
-const localListings = merchantListings();
-export const products = [...catalogProducts, ...localListings.filter((entry) => entry.published)];
-export const byId = new Map([
-  ...catalogProducts,
-  ...localListings,
-].map((item) => [item.id, item]));
+/* NO DEMO DATA: the catalogue starts EMPTY. It is filled only by
+   ensureCatalog() from GET /products. An empty API means an empty
+   `products` array — there is no local catalog.js fallback anywhere.
+   (merchantListings() below stays exported for Seller Center, which
+   reads the seller's own listings — it no longer feeds `products`.) */
+export const products = [];
+export const byId = new Map();
 export const url = (view, extra = {}) =>
   "/commerce.html?" + new URLSearchParams({ view, ...extra });
 export const home = (department, sub) =>
@@ -106,6 +99,10 @@ export const image = (item) => {
     String(photo).startsWith("data:"),
   );
   if (uploaded) return uploaded;
+  // API-hydrated products carry the full server image path
+  // ("/market-assets/products/<id>.webp"); it wins over the id-derived path.
+  if (item.image_path && String(item.image_path).startsWith("/"))
+    return item.image_path;
   return item.seller && !item.photo && "published" in item
     ? ""
     : "/market-assets/products/" + (item.photo || item.id) + ".webp";
@@ -158,7 +155,12 @@ export function activeBundle(entry) {
   if (sellerBundle)
     return { qty: sellerBundle.qty || 1, unit: bundleUnitPrice(entry, sellerBundle) };
   if (entry.bundle)
-    return { qty: entry.bundle.qty || 1, unit: entry.bundle.unit };
+    return {
+      qty: entry.bundle.qty || 1,
+      // API field is `bundle_unit_price` (round-2 rename — NEVER
+      // `effective_price`); the local bundle shape keeps `unit` as well.
+      unit: entry.bundle_unit_price ?? entry.bundle.unit,
+    };
   return null;
 }
 export function bundleTag(entry) {
@@ -195,18 +197,27 @@ export const isSaleLive = () => Date.now() < SALE_END.end;
 export const maxDiscount = () => Math.max(0, ...products.map((x) => x.discount || 0));
 /* The price a shopper actually pays per unit: a bundle price only applies
    once the bundle quantity is reached (seller-promotion bundle first, then
-   the product's own bundle); otherwise the retail price. Cart, checkout,
-   order totals and the coins bonus must all use this — never raw price. */
+   the product's own bundle); otherwise the retail price. DISPLAY ESTIMATE
+   ONLY — the backend is the pricing authority: cart GET / checkout
+   preview / checkout totals come from the server and must be displayed
+   as returned, never recomputed here. The bundle unit comes from the
+   API's `bundle_unit_price` field (round-2 rename — NEVER
+   `effective_price`); `price` is always the qty-1 retail price. */
 export function effectiveUnitPrice(entry, qty = 1) {
   if (!entry) return 0;
   let unit = entry.price;
   const sellerBundle = bundleFor(entry);
   if (sellerBundle && qty >= (sellerBundle.qty || 1))
     unit = Math.min(unit, bundleUnitPrice(entry, sellerBundle));
-  if (entry.bundle && qty >= (entry.bundle.qty || 1))
-    unit = Math.min(unit, entry.bundle.unit);
+  const ownBundleUnit = entry.bundle_unit_price ?? entry.bundle?.unit;
+  if (entry.bundle && qty >= (entry.bundle.qty || 1) && ownBundleUnit != null)
+    unit = Math.min(unit, ownBundleUnit);
   return unit;
 }
+/* read/write (localStorage) are UI-ONLY state now (recent views, prefs,
+   language, seller-demo state owned by other flows). Cart, orders, coins,
+   coupons and wishlist MUST NOT use read/write — they live in the backend
+   via the async stores at the end of this file. */
 export function read(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem("nook-market-" + key)) ?? fallback;
@@ -232,8 +243,20 @@ export function recordId(prefix) {
     Math.random().toString(36).slice(2, 5).toUpperCase()
   );
 }
-export const bulkUnitPrice = (product, quantity) =>
-  Math.round(product.price * (quantity >= 100 ? 0.66 : quantity >= 50 ? 0.73 : 0.82));
+/* Wholesale-tier display estimate only (see effectiveUnitPrice note):
+   a bundle price from the API (`bundle_unit_price`) beats the tier once
+   its quantity is reached. Never used for a charged total. */
+export const bulkUnitPrice = (product, quantity) => {
+  if (
+    product?.bundle &&
+    quantity >= (product.bundle.qty || 1) &&
+    product.bundle_unit_price != null
+  )
+    return product.bundle_unit_price;
+  return Math.round(
+    product.price * (quantity >= 100 ? 0.66 : quantity >= 50 ? 0.73 : 0.82),
+  );
+};
 
 export const normalizePromoCode = (code) => String(code ?? "").trim().toUpperCase();
 export const validPromoCode = (code) => /^[A-Z0-9-]{3,20}$/.test(code);
@@ -319,1438 +342,17 @@ export function updateQuote(id, changes, canUpdate) {
   return true;
 }
 
-export const reviews = [
-  {
-    stars: 5,
-    title: "Matched the listing",
-    copy: "The item arrived as shown and the package was in good condition.",
-    name: "Sample reviewer 1",
-  },
-  {
-    stars: 4,
-    title: "Good value",
-    copy: "I compared a few options before ordering. Delivery took one extra day.",
-    name: "Sample reviewer 2",
-  },
-  {
-    stars: 5,
-    title: "Easy to order",
-    copy: "The product details made it easy to choose. I would order again.",
-    name: "Sample reviewer 3",
-  },
-];
-// Per-product sample reviews (Phase 3A). `reviews` above is kept as the
-// fallback for products without an entry (none in the current catalogue).
-// Phase 3C: suite.js should render reviewsFor(item) instead of `reviews`.
-export const productReviews = {
-  "f9204": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. The seller replied quickly when I asked about delivery.",
-      "name": "Tanvir Hasan",
-      "date": "2026-09-18"
-    },
-    {
-      "stars": 4,
-      "title": "Good, with a small note",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. Using it every day since it arrived. No complaints so far.",
-      "name": "Nusrat Jahan",
-      "date": "2026-10-19"
-    }
-  ],
-  "f47359": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Rakibul Islam",
-      "date": "2026-09-18"
-    },
-    {
-      "stars": 4,
-      "title": "Good, with a small note",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. For this price I did not expect it to feel this good.",
-      "name": "Farhana Akter",
-      "date": "2026-10-10"
-    }
-  ],
-  "f17429": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Works exactly as promised. Setup took a couple of minutes and it has been reliable since day one. For this price I did not expect it to feel this good.",
-      "name": "Arif Hossain",
-      "date": "2026-10-02"
-    },
-    {
-      "stars": 4,
-      "title": "Good value",
-      "copy": "Fits exactly as described and feels well made, with no rough edges or loose parts. The seller replied quickly when I asked about delivery.",
-      "name": "Sadia Rahman",
-      "date": "2026-09-27"
-    }
-  ],
-  "f20099": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. Delivery reached Dhaka in three days and the packing was neat.",
-      "name": "Imran Chowdhury",
-      "date": "2026-09-30"
-    }
-  ],
-  "s75": [
-    {
-      "stars": 4,
-      "title": "Good, with a small note",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. For this price I did not expect it to feel this good.",
-      "name": "Lamia Sultana",
-      "date": "2026-10-25"
-    },
-    {
-      "stars": 3,
-      "title": "Okay for the price",
-      "copy": "Good overall, but it took a day longer to arrive than I expected. Bought it as a gift and the receiver loved it.",
-      "name": "Mahmudul Hasan",
-      "date": "2026-11-08"
-    }
-  ],
-  "f53759": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "The material feels premium, and the finish is neat all round. Packaging was careful, with the item wrapped properly inside the box.",
-      "name": "Priya Das",
-      "date": "2026-10-13"
-    }
-  ],
-  "f39988": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. Bought it as a gift and the receiver loved it.",
-      "name": "Rafi Ahmed",
-      "date": "2026-11-03"
-    }
-  ],
-  "s68": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. For this price I did not expect it to feel this good.",
-      "name": "Nabila Khan",
-      "date": "2026-11-04"
-    }
-  ],
-  "f43967": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "Works exactly as promised. Setup took a couple of minutes and it has been reliable since day one. A little smaller than I pictured, but it still does what I need.",
-      "name": "Tania Sultana",
-      "date": "2026-10-15"
-    },
-    {
-      "stars": 4,
-      "title": "Good value",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. My second order from this store. Consistent quality both times.",
-      "name": "Shakil Khan",
-      "date": "2026-10-03"
-    }
-  ],
-  "f15970": [
-    {
-      "stars": 4,
-      "title": "Good value",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Mim Akter",
-      "date": "2026-09-27"
-    }
-  ],
-  "f58183": [
-    {
-      "stars": 4,
-      "title": "Good, with a small note",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. Good value for the money — I compared three shops before choosing this one.",
-      "name": "Fahim Rahman",
-      "date": "2026-10-31"
-    }
-  ],
-  "f30039": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "Works exactly as promised. Setup took a couple of minutes and it has been reliable since day one. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Riya Chowdhury",
-      "date": "2026-10-03"
-    }
-  ],
-  "f28690": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. My second order from this store. Consistent quality both times.",
-      "name": "Sajib Das",
-      "date": "2026-10-15"
-    }
-  ],
-  "f3168": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "The Black/Red finish looks even better in person, and the Mesh feels solid for the price. For this price I did not expect it to feel this good.",
-      "name": "Anika Tabassum",
-      "date": "2026-10-01"
-    },
-    {
-      "stars": 4,
-      "title": "Good, with a small note",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. Using it every day since it arrived. No complaints so far.",
-      "name": "Mehedi Hasan",
-      "date": "2026-09-30"
-    }
-  ],
-  "s52": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. Bought it as a gift and the receiver loved it.",
-      "name": "Sabrina Yeasmin",
-      "date": "2026-10-18"
-    },
-    {
-      "stars": 4,
-      "title": "Good value",
-      "copy": "Works exactly as promised. Setup took a couple of minutes and it has been reliable since day one. Good value for the money — I compared three shops before choosing this one.",
-      "name": "Sumaiya Akter",
-      "date": "2026-10-22"
-    }
-  ],
-  "f16957": [
-    {
-      "stars": 4,
-      "title": "Good value",
-      "copy": "The material feels premium, and the finish is neat all round. The seller replied quickly when I asked about delivery.",
-      "name": "Farzana Ahmed",
-      "date": "2026-10-20"
-    }
-  ],
-  "f13089": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "The Grey finish looks even better in person, and the Fleece feels solid for the price. Packaging was careful, with the item wrapped properly inside the box.",
-      "name": "Imran Hossain",
-      "date": "2026-10-06"
-    },
-    {
-      "stars": 4,
-      "title": "Good value",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. Bought it as a gift and the receiver loved it.",
-      "name": "Lamia Akter",
-      "date": "2026-11-05"
-    }
-  ],
-  "f56019": [
-    {
-      "stars": 4,
-      "title": "Happy overall",
-      "copy": "The Copper finish looks even better in person, and the Matte Lipstick feels solid for the price. For this price I did not expect it to feel this good.",
-      "name": "Hossain Ali",
-      "date": "2026-10-25"
-    }
-  ],
-  "f29742": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. A little smaller than I pictured, but it still does what I need.",
-      "name": "Rafiul Islam",
-      "date": "2026-11-11"
-    }
-  ],
-  "f59607": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. A little smaller than I pictured, but it still does what I need.",
-      "name": "Nabila Rahman",
-      "date": "2026-10-06"
-    }
-  ],
-  "f6628": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. Using it every day since it arrived. No complaints so far.",
-      "name": "Sakib Ahmed",
-      "date": "2026-10-21"
-    },
-    {
-      "stars": 4,
-      "title": "Solid buy",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. My second order from this store. Consistent quality both times.",
-      "name": "Tahmina Begum",
-      "date": "2026-10-07"
-    }
-  ],
-  "s92": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. Packaging was careful, with the item wrapped properly inside the box.",
-      "name": "Asif Mahmud",
-      "date": "2026-11-16"
-    }
-  ],
-  "s0": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. A little smaller than I pictured, but it still does what I need.",
-      "name": "Rina Akter",
-      "date": "2026-10-07"
-    }
-  ],
-  "f30805": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Works exactly as promised. Setup took a couple of minutes and it has been reliable since day one. The seller replied quickly when I asked about delivery.",
-      "name": "Kamal Hossain",
-      "date": "2026-11-02"
-    }
-  ],
-  "f39716": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. For this price I did not expect it to feel this good.",
-      "name": "Shila Das",
-      "date": "2026-10-06"
-    }
-  ],
-  "f51658": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. Delivery reached Dhaka in three days and the packing was neat.",
-      "name": "Nahid Hasan",
-      "date": "2026-10-26"
-    }
-  ],
-  "f29570": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "The material feels premium, and the finish is neat all round. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Afroza Begum",
-      "date": "2026-09-20"
-    },
-    {
-      "stars": 4,
-      "title": "Good, with a small note",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. Delivery reached Dhaka in three days and the packing was neat.",
-      "name": "Biplob Kumar",
-      "date": "2026-09-20"
-    }
-  ],
-  "s60": [
-    {
-      "stars": 4,
-      "title": "Does the job well",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. Using it every day since it arrived. No complaints so far.",
-      "name": "Sharmin Akter",
-      "date": "2026-10-31"
-    },
-    {
-      "stars": 3,
-      "title": "Decent, not perfect",
-      "copy": "Happy with it, though the colour is a shade darker than on screen. Delivery reached Dhaka in three days and the packing was neat.",
-      "name": "Tanvir Ahmed",
-      "date": "2026-10-27"
-    }
-  ],
-  "s46": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. The seller replied quickly when I asked about delivery.",
-      "name": "Nusrat Rahman",
-      "date": "2026-11-16"
-    }
-  ],
-  "f23876": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. Using it every day since it arrived. No complaints so far.",
-      "name": "Arif Billah",
-      "date": "2026-10-18"
-    },
-    {
-      "stars": 4,
-      "title": "Good value",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. A little smaller than I pictured, but it still does what I need.",
-      "name": "Priya Sharma",
-      "date": "2026-09-28"
-    }
-  ],
-  "f45856": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "The material feels premium, and the finish is neat all round. For this price I did not expect it to feel this good.",
-      "name": "Rakib Hasan",
-      "date": "2026-11-02"
-    }
-  ],
-  "f42841": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. Good value for the money — I compared three shops before choosing this one.",
-      "name": "Farzana Sultana",
-      "date": "2026-10-26"
-    }
-  ],
-  "f33822": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. A little smaller than I pictured, but it still does what I need.",
-      "name": "Tanvir Hasan",
-      "date": "2026-10-16"
-    },
-    {
-      "stars": 4,
-      "title": "Good, with a small note",
-      "copy": "Works exactly as promised. Setup took a couple of minutes and it has been reliable since day one. Bought it as a gift and the receiver loved it.",
-      "name": "Nusrat Jahan",
-      "date": "2026-09-22"
-    }
-  ],
-  "s93": [
-    {
-      "stars": 4,
-      "title": "Good, with a small note",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. A little smaller than I pictured, but it still does what I need.",
-      "name": "Rakibul Islam",
-      "date": "2026-11-18"
-    }
-  ],
-  "f39524": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. Bought it as a gift and the receiver loved it.",
-      "name": "Farhana Akter",
-      "date": "2026-10-27"
-    }
-  ],
-  "s18": [
-    {
-      "stars": 4,
-      "title": "Does the job well",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. Good value for the money — I compared three shops before choosing this one.",
-      "name": "Arif Hossain",
-      "date": "2026-11-05"
-    }
-  ],
-  "f5891": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "The Navy Stripe finish looks even better in person, and the Cotton Pique feels solid for the price. Good value for the money — I compared three shops before choosing this one.",
-      "name": "Sadia Rahman",
-      "date": "2026-10-24"
-    }
-  ],
-  "f38630": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "The Purple finish looks even better in person, and the Cotton Pique feels solid for the price. Bought it as a gift and the receiver loved it.",
-      "name": "Imran Chowdhury",
-      "date": "2026-11-10"
-    }
-  ],
-  "f48781": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. For this price I did not expect it to feel this good.",
-      "name": "Lamia Sultana",
-      "date": "2026-11-15"
-    }
-  ],
-  "f49495": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. Delivery reached Dhaka in three days and the packing was neat.",
-      "name": "Mahmudul Hasan",
-      "date": "2026-10-26"
-    },
-    {
-      "stars": 4,
-      "title": "Happy overall",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. Delivery reached Dhaka in three days and the packing was neat.",
-      "name": "Priya Das",
-      "date": "2026-10-04"
-    }
-  ],
-  "f43993": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Fits exactly as described and feels well made, with no rough edges or loose parts. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Rafi Ahmed",
-      "date": "2026-11-14"
-    },
-    {
-      "stars": 4,
-      "title": "Does the job well",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. Bought it as a gift and the receiver loved it.",
-      "name": "Nabila Khan",
-      "date": "2026-11-02"
-    }
-  ],
-  "s63": [
-    {
-      "stars": 4,
-      "title": "Does the job well",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Tania Sultana",
-      "date": "2026-11-27"
-    }
-  ],
-  "n01": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. A little smaller than I pictured, but it still does what I need.",
-      "name": "Shakil Khan",
-      "date": "2026-11-15"
-    }
-  ],
-  "n02": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. Packaging was careful, with the item wrapped properly inside the box.",
-      "name": "Mim Akter",
-      "date": "2026-11-19"
-    }
-  ],
-  "n03": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "The Teal finish looks even better in person, and the ABS feels solid for the price. A little smaller than I pictured, but it still does what I need.",
-      "name": "Fahim Rahman",
-      "date": "2026-11-21"
-    }
-  ],
-  "n04": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. Delivery reached Dhaka in three days and the packing was neat.",
-      "name": "Riya Chowdhury",
-      "date": "2026-11-16"
-    }
-  ],
-  "n05": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Sajib Das",
-      "date": "2026-11-27"
-    }
-  ],
-  "n06": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. The seller replied quickly when I asked about delivery.",
-      "name": "Anika Tabassum",
-      "date": "2026-11-27"
-    },
-    {
-      "stars": 4,
-      "title": "Happy overall",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. Packaging was careful, with the item wrapped properly inside the box.",
-      "name": "Mehedi Hasan",
-      "date": "2026-11-27"
-    }
-  ],
-  "n07": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. A little smaller than I pictured, but it still does what I need.",
-      "name": "Sabrina Yeasmin",
-      "date": "2026-11-27"
-    }
-  ],
-  "n08": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Fits exactly as described and feels well made, with no rough edges or loose parts. Bought it as a gift and the receiver loved it.",
-      "name": "Sumaiya Akter",
-      "date": "2026-11-27"
-    },
-    {
-      "stars": 4,
-      "title": "Happy overall",
-      "copy": "The material feels premium, and the finish is neat all round. The seller replied quickly when I asked about delivery.",
-      "name": "Farzana Ahmed",
-      "date": "2026-11-27"
-    }
-  ],
-  "n09": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. Bought it as a gift and the receiver loved it.",
-      "name": "Imran Hossain",
-      "date": "2026-11-27"
-    }
-  ],
-  "n10": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. For this price I did not expect it to feel this good.",
-      "name": "Lamia Akter",
-      "date": "2026-11-27"
-    }
-  ],
-  "n11": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "Fits exactly as described and feels well made, with no rough edges or loose parts. Using it every day since it arrived. No complaints so far.",
-      "name": "Hossain Ali",
-      "date": "2026-11-16"
-    }
-  ],
-  "n12": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "Works exactly as promised. Setup took a couple of minutes and it has been reliable since day one. My second order from this store. Consistent quality both times.",
-      "name": "Rafiul Islam",
-      "date": "2026-11-27"
-    }
-  ],
-  "n13": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. Delivery reached Dhaka in three days and the packing was neat.",
-      "name": "Nabila Rahman",
-      "date": "2026-11-26"
-    }
-  ],
-  "n14": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Sakib Ahmed",
-      "date": "2026-11-27"
-    }
-  ],
-  "n15": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "The material feels premium, and the finish is neat all round. Bought it as a gift and the receiver loved it.",
-      "name": "Tahmina Begum",
-      "date": "2026-11-27"
-    }
-  ],
-  "n16": [
-    {
-      "stars": 4,
-      "title": "Solid buy",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Asif Mahmud",
-      "date": "2026-11-27"
-    }
-  ],
-  "n17": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. Bought it as a gift and the receiver loved it.",
-      "name": "Rina Akter",
-      "date": "2026-11-27"
-    }
-  ],
-  "n18": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. Delivery reached Dhaka in three days and the packing was neat.",
-      "name": "Kamal Hossain",
-      "date": "2026-11-01"
-    }
-  ],
-  "n19": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. Good value for the money — I compared three shops before choosing this one.",
-      "name": "Shila Das",
-      "date": "2026-11-27"
-    }
-  ],
-  "n20": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Nahid Hasan",
-      "date": "2026-11-27"
-    }
-  ],
-  "n21": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. My second order from this store. Consistent quality both times.",
-      "name": "Afroza Begum",
-      "date": "2026-11-27"
-    }
-  ],
-  "n22": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. The seller replied quickly when I asked about delivery.",
-      "name": "Biplob Kumar",
-      "date": "2026-11-05"
-    }
-  ],
-  "n23": [
-    {
-      "stars": 4,
-      "title": "Does the job well",
-      "copy": "The Blue & White finish looks even better in person, and the Cotton Rope feels solid for the price. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Sharmin Akter",
-      "date": "2026-11-15"
-    },
-    {
-      "stars": 3,
-      "title": "Works, but...",
-      "copy": "Happy with it, though the colour is a shade darker than on screen. Using it every day since it arrived. No complaints so far.",
-      "name": "Tanvir Ahmed",
-      "date": "2026-11-21"
-    }
-  ],
-  "n24": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. My second order from this store. Consistent quality both times.",
-      "name": "Nusrat Rahman",
-      "date": "2026-11-24"
-    }
-  ],
-  "n25": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. Good value for the money — I compared three shops before choosing this one.",
-      "name": "Arif Billah",
-      "date": "2026-11-27"
-    },
-    {
-      "stars": 4,
-      "title": "Good, with a small note",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. Using it every day since it arrived. No complaints so far.",
-      "name": "Priya Sharma",
-      "date": "2026-11-27"
-    }
-  ],
-  "n26": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. The seller replied quickly when I asked about delivery.",
-      "name": "Rakib Hasan",
-      "date": "2026-11-27"
-    }
-  ],
-  "n27": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. For this price I did not expect it to feel this good.",
-      "name": "Farzana Sultana",
-      "date": "2026-11-16"
-    }
-  ],
-  "n28": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. Using it every day since it arrived. No complaints so far.",
-      "name": "Tanvir Hasan",
-      "date": "2026-11-27"
-    }
-  ],
-  "n29": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "The material feels premium, and the finish is neat all round. My second order from this store. Consistent quality both times.",
-      "name": "Nusrat Jahan",
-      "date": "2026-11-15"
-    }
-  ],
-  "n30": [
-    {
-      "stars": 4,
-      "title": "Good value",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. Using it every day since it arrived. No complaints so far.",
-      "name": "Rakibul Islam",
-      "date": "2026-11-27"
-    }
-  ],
-  "n31": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. The seller replied quickly when I asked about delivery.",
-      "name": "Farhana Akter",
-      "date": "2026-10-23"
-    }
-  ],
-  "n32": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. The seller replied quickly when I asked about delivery.",
-      "name": "Arif Hossain",
-      "date": "2026-11-27"
-    }
-  ],
-  "n33": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. For this price I did not expect it to feel this good.",
-      "name": "Sadia Rahman",
-      "date": "2026-11-27"
-    }
-  ],
-  "n34": [
-    {
-      "stars": 5,
-      "title": "Very happy with it",
-      "copy": "The black finish looks even better in person, and the quality feels solid for the price. Delivery reached Dhaka in three days and the packing was neat.",
-      "name": "Imran Chowdhury",
-      "date": "2026-11-27"
-    }
-  ],
-  "n35": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. For this price I did not expect it to feel this good.",
-      "name": "Lamia Sultana",
-      "date": "2026-11-27"
-    }
-  ],
-  "n36": [
-    {
-      "stars": 4,
-      "title": "Solid buy",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. For this price I did not expect it to feel this good.",
-      "name": "Mahmudul Hasan",
-      "date": "2026-10-30"
-    }
-  ],
-  "n37": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "The finish looks even better in person, and the Gift Hamper feels solid for the price. My second order from this store. Consistent quality both times.",
-      "name": "Priya Das",
-      "date": "2026-11-27"
-    }
-  ],
-  "n38": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. Packaging was careful, with the item wrapped properly inside the box.",
-      "name": "Rafi Ahmed",
-      "date": "2026-10-26"
-    }
-  ],
-  "n39": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "Works exactly as promised. Setup took a couple of minutes and it has been reliable since day one. My second order from this store. Consistent quality both times.",
-      "name": "Nabila Khan",
-      "date": "2026-11-19"
-    }
-  ],
-  "n40": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "Fits exactly as described and feels well made, with no rough edges or loose parts. Packaging was careful, with the item wrapped properly inside the box.",
-      "name": "Tania Sultana",
-      "date": "2026-11-27"
-    }
-  ],
-  "n41": [
-    {
-      "stars": 4,
-      "title": "Good, with a small note",
-      "copy": "Exactly what I wanted. The details in the listing matched the real thing. My second order from this store. Consistent quality both times.",
-      "name": "Shakil Khan",
-      "date": "2026-11-27"
-    }
-  ],
-  "n42": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "The material feels premium, and the finish is neat all round. For this price I did not expect it to feel this good.",
-      "name": "Mim Akter",
-      "date": "2026-11-14"
-    }
-  ],
-  "n43": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Fahim Rahman",
-      "date": "2026-11-15"
-    }
-  ],
-  "n44": [
-    {
-      "stars": 5,
-      "title": "Better than expected",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. Bought it as a gift and the receiver loved it.",
-      "name": "Riya Chowdhury",
-      "date": "2026-11-27"
-    }
-  ],
-  "n45": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "Light, comfortable and exactly the size I expected from the listing. My second order from this store. Consistent quality both times.",
-      "name": "Sajib Das",
-      "date": "2026-11-27"
-    }
-  ],
-  "n46": [
-    {
-      "stars": 5,
-      "title": "Perfect for my needs",
-      "copy": "Good build quality for the price — nothing about it feels cheap or flimsy. Bought it as a gift and the receiver loved it.",
-      "name": "Anika Tabassum",
-      "date": "2026-11-27"
-    }
-  ],
-  "n47": [
-    {
-      "stars": 5,
-      "title": "Highly recommended",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. Ordered on Monday, arrived by Thursday. Would buy from this seller again.",
-      "name": "Mehedi Hasan",
-      "date": "2026-11-27"
-    }
-  ],
-  "n48": [
-    {
-      "stars": 5,
-      "title": "Excellent quality",
-      "copy": "Does the job well. I have used it daily for two weeks and it still looks new. Bought it as a gift and the receiver loved it.",
-      "name": "Sabrina Yeasmin",
-      "date": "2026-10-26"
-    },
-    {
-      "stars": 4,
-      "title": "Does the job well",
-      "copy": "The colour matches the photos, and it arrived without a single scratch. For this price I did not expect it to feel this good.",
-      "name": "Sumaiya Akter",
-      "date": "2026-11-06"
-    }
-  ],
-  "n49": [
-    {
-      "stars": 5,
-      "title": "Worth every taka",
-      "copy": "Sturdy and well finished. You can tell someone checked it before packing. The seller replied quickly when I asked about delivery.",
-      "name": "Farzana Ahmed",
-      "date": "2026-11-27"
-    }
-  ]
-};
-// Extra catalogue reviews (DATA agent, 2026-11-27): 259 reviews, 2–3 per new product.
-Object.assign(productReviews, extraReviews);
-// Per-product Q&A (Phase 3A). Phase 3C: suite.js should render
-// questionsFor(item) instead of the single hardcoded sample Q&A.
-export const productQuestions = {
-  "f9204": [
-    {
-      "q": "Are these true to size?",
-      "a": "Yes, they follow standard EU sizing — pick EU 39–43 from the Variants picker."
-    },
-    {
-      "q": "What are they made of?",
-      "a": "The product details list Suede & Mesh."
-    }
-  ],
-  "f47359": [
-    {
-      "q": "What is it made of?",
-      "a": "The product details list Faux Leather."
-    }
-  ],
-  "f17429": [
-    {
-      "q": "What is it made of?",
-      "a": "The product details list Resin."
-    },
-    {
-      "q": "Does it come in a gift box?",
-      "a": "Small items ship in protective packing; gift wrapping is not included in this demo listing."
-    }
-  ],
-  "s75": [
-    {
-      "q": "How do I connect it?",
-      "a": "It connects over Bluetooth — see the description for pairing steps."
-    },
-    {
-      "q": "Is a charger included?",
-      "a": "The listing describes what is in the box; check the Overview tab on the product page."
-    }
-  ],
-  "f43967": [
-    {
-      "q": "Is it suitable for sensitive skin?",
-      "a": "Patch-test first — the type is listed as Eau de Parfum in the product details."
-    },
-    {
-      "q": "How long does it last?",
-      "a": "A little goes a long way — see the size in the product details."
-    }
-  ],
-  "f3168": [
-    {
-      "q": "Are these true to size?",
-      "a": "Yes, they follow standard EU sizing — pick EU 39–43 from the Variants picker."
-    }
-  ],
-  "s52": [
-    {
-      "q": "How do I clean it?",
-      "a": "Wipe with a damp cloth; the description notes care details."
-    }
-  ],
-  "f13089": [
-    {
-      "q": "What material is it made from?",
-      "a": "The product details list Fleece."
-    },
-    {
-      "q": "How does the fit run?",
-      "a": "It is a Relaxed fit — check the size picker on the product page."
-    }
-  ],
-  "f6628": [
-    {
-      "q": "Are these true to size?",
-      "a": "Yes, they follow standard EU sizing — pick EU 39–43 from the Variants picker."
-    },
-    {
-      "q": "What are they made of?",
-      "a": "The product details list Canvas."
-    }
-  ],
-  "f29570": [
-    {
-      "q": "Are these true to size?",
-      "a": "Yes, they follow standard EU sizing — pick EU 39–43 from the Variants picker."
-    },
-    {
-      "q": "What are they made of?",
-      "a": "The product details list Canvas."
-    }
-  ],
-  "s60": [
-    {
-      "q": "How do I connect it?",
-      "a": "It connects over USB-C — see the description for pairing steps."
-    }
-  ],
-  "f23876": [
-    {
-      "q": "What material is it made from?",
-      "a": "The product details list Fleece."
-    }
-  ],
-  "f33822": [
-    {
-      "q": "Are these true to size?",
-      "a": "Yes, they follow standard EU sizing — pick EU 39–43 from the Variants picker."
-    },
-    {
-      "q": "What are they made of?",
-      "a": "The product details list Mesh."
-    }
-  ],
-  "f49495": [
-    {
-      "q": "Are these true to size?",
-      "a": "Yes, they follow standard EU sizing — pick EU 39–43 from the Variants picker."
-    }
-  ],
-  "f43993": [
-    {
-      "q": "Is it suitable for sensitive skin?",
-      "a": "Patch-test first — the type is listed as Eau de Toilette in the product details."
-    }
-  ],
-  "n06": [
-    {
-      "q": "How do I connect it?",
-      "a": "It connects over USB-C — see the description for details."
-    }
-  ],
-  "n08": [
-    {
-      "q": "How do I connect it?",
-      "a": "It connects over Wireless (2.4GHz) — see the description for setup steps."
-    },
-    {
-      "q": "Does it work with Windows and Mac?",
-      "a": "Yes, it works as a standard USB/wireless accessory on both."
-    }
-  ],
-  "n23": [
-    {
-      "q": "Is it safe for my dog?",
-      "a": "Yes — it is made from Cotton Rope and built for chewing and tugging."
-    }
-  ],
-  "n25": [
-    {
-      "q": "How should I store it?",
-      "a": "Keep in a cool, dry place in a sealed container after opening."
-    },
-    {
-      "q": "How much do I get?",
-      "a": "The pack size is 25 bags — see the product details."
-    }
-  ],
-  "n48": [
-    {
-      "q": "How many are in the pack?",
-      "a": "The pack size is in the description — bags come in three sizes."
-    }
-  ]
-};
-// Extra catalogue Q&A (DATA agent, 2026-11-27): 155 entries, 1–2 per new product.
-Object.assign(productQuestions, extraQA);
-// Department-level fallback Q&A, used when a product has no own entry.
-export const departmentQuestions = {
-  "women": [
-    {
-      "q": "How do I pick the right size?",
-      "a": "Sizes follow the Variants picker on each product page; the description notes the fit."
-    }
-  ],
-  "men": [
-    {
-      "q": "How do I pick the right size?",
-      "a": "Sizes follow the Variants picker on each product page; the description notes the fit."
-    }
-  ],
-  "girls": [
-    {
-      "q": "How do I pick the right size for my child?",
-      "a": "Sizes follow the Variants picker; when in doubt, size up — kids grow fast."
-    }
-  ],
-  "boys": [
-    {
-      "q": "How do I pick the right size for my child?",
-      "a": "Sizes follow the Variants picker; when in doubt, size up — kids grow fast."
-    }
-  ],
-  "footwear": [
-    {
-      "q": "How do I pick the right size?",
-      "a": "Shoes follow standard EU sizing, EU 39–43 in the Variants picker."
-    }
-  ],
-  "accessories": [
-    {
-      "q": "Are these genuine brands?",
-      "a": "Brand names are listed on each product; check the Specifications tab for details."
-    }
-  ],
-  "luggage": [
-    {
-      "q": "Is there a warranty on bags and suitcases?",
-      "a": "Warranty terms are noted in the product description where they apply."
-    }
-  ],
-  "tech": [
-    {
-      "q": "Do electronics items come with a warranty?",
-      "a": "Warranty terms are noted in the product description where they apply."
-    }
-  ],
-  "phones": [
-    {
-      "q": "Is this compatible with my phone?",
-      "a": "Check the description for compatibility before ordering."
-    }
-  ],
-  "computers": [
-    {
-      "q": "Is this compatible with my laptop?",
-      "a": "Check the description for compatibility before ordering."
-    }
-  ],
-  "home": [
-    {
-      "q": "How do I clean home items?",
-      "a": "Most items wipe clean with a damp cloth; the description notes care details."
-    }
-  ],
-  "furniture": [
-    {
-      "q": "Does furniture need assembly?",
-      "a": "Some assembly may be needed — tools and instructions are included in the box."
-    }
-  ],
-  "lighting": [
-    {
-      "q": "What bulb does it take?",
-      "a": "Standard bulbs — the fitting is noted in the description."
-    }
-  ],
-  "appliances": [
-    {
-      "q": "Does it work with Bangladeshi voltage?",
-      "a": "Yes — appliances are rated for 220V mains supply."
-    }
-  ],
-  "beauty": [
-    {
-      "q": "Is it suitable for sensitive skin?",
-      "a": "Patch-test first; ingredients and type are listed in the product details."
-    }
-  ],
-  "health": [
-    {
-      "q": "Is this safe to use at home?",
-      "a": "Yes — follow the steps in the description; ask a pharmacist if unsure."
-    }
-  ],
-  "sports": [
-    {
-      "q": "Is this good for beginners?",
-      "a": "Yes — these items suit beginners and regular practice alike."
-    }
-  ],
-  "automotive": [
-    {
-      "q": "Will it fit my car?",
-      "a": "Most accessories are universal — check the description for sizes."
-    }
-  ],
-  "tools": [
-    {
-      "q": "Does it come with a battery?",
-      "a": "Battery and charger are included where the description says so."
-    }
-  ],
-  "industrial": [
-    {
-      "q": "Can I order in bulk?",
-      "a": "Yes — use the Wholesale option or Request a quote for 20+ units."
-    }
-  ],
-  "baby": [
-    {
-      "q": "Is the material safe for babies?",
-      "a": "Baby items use gentle, baby-safe materials — check the description."
-    }
-  ],
-  "toys": [
-    {
-      "q": "What age is it for?",
-      "a": "The recommended age range is in the description."
-    }
-  ],
-  "pets": [
-    {
-      "q": "Is it safe for my pet?",
-      "a": "Pet items are made from pet-safe materials — check the description."
-    }
-  ],
-  "garden": [
-    {
-      "q": "Is it weatherproof?",
-      "a": "Garden tools are built for outdoor use; store dry when not in use."
-    }
-  ],
-  "grocery": [
-    {
-      "q": "How should I store it?",
-      "a": "Keep in a cool, dry place in a sealed container after opening."
-    }
-  ],
-  "office": [
-    {
-      "q": "Can I order in bulk for a school?",
-      "a": "Yes — use the Wholesale option or Request a quote for 20+ units."
-    }
-  ],
-  "crafts": [
-    {
-      "q": "Is it safe for kids?",
-      "a": "Most craft supplies are water-based; adult supervision is advised for young children."
-    }
-  ],
-  "books": [
-    {
-      "q": "What format is the book?",
-      "a": "Format and language are listed in the product details."
-    }
-  ],
-  "kindle": [
-    {
-      "q": "Will it fit my e-reader?",
-      "a": "It fits standard-size e-readers — check the dimensions in the description."
-    }
-  ],
-  "music": [
-    {
-      "q": "What format is the music?",
-      "a": "Format and genre are listed in the product details."
-    }
-  ],
-  "movies": [
-    {
-      "q": "Does it have subtitles?",
-      "a": "Subtitle tracks are listed in the description."
-    }
-  ],
-  "prime": [
-    {
-      "q": "Does it need a subscription?",
-      "a": "Streaming apps need their own subscriptions; the device itself has no monthly fee."
-    }
-  ],
-  "gaming": [
-    {
-      "q": "Does it work with my console?",
-      "a": "Supported platforms are listed in the description."
-    }
-  ],
-  "software": [
-    {
-      "q": "How do I receive it?",
-      "a": "It is delivered as a digital key by message after ordering."
-    }
-  ],
-  "gift": [
-    {
-      "q": "Can I add a gift message?",
-      "a": "Yes — add a note at checkout and the seller will include a card."
-    }
-  ],
-  "collectibles": [
-    {
-      "q": "Is each piece identical?",
-      "a": "No — handmade pieces vary slightly, which is part of their charm."
-    }
-  ],
-  "security": [
-    {
-      "q": "Does it need Wi-Fi?",
-      "a": "Yes — setup and alerts run over Wi-Fi from the companion app."
-    }
-  ],
-  "weddings": [
-    {
-      "q": "Can I order a different size?",
-      "a": "Standard sizes are listed; contact the supplier from the product page for sizing help."
-    }
-  ],
-  "hair": [
-    {
-      "q": "Can I style it with heat?",
-      "a": "Synthetic pieces are heat-safe up to 180°C for gentle styling."
-    }
-  ],
-  "business": [
-    {
-      "q": "Can I order in bulk?",
-      "a": "Yes — use the Wholesale option or Request a quote for 20+ units."
-    }
-  ],
-  "fabric": [
-    {
-      "q": "How much fabric do I get?",
-      "a": "The cut length is stated in the product description."
-    }
-  ],
-  "digital": [
-    {
-      "q": "How do I access it?",
-      "a": "Access details are sent by message after ordering."
-    }
-  ],
-  "food-service": [
-    {
-      "q": "Is it dishwasher safe?",
-      "a": "Stainless steel items are dishwasher safe unless the description says otherwise."
-    }
-  ],
-  "equipment": [
-    {
-      "q": "How much weight can it carry?",
-      "a": "Load limits are stated in the description."
-    }
-  ],
-  "renewable": [
-    {
-      "q": "Do I need anything else to use it?",
-      "a": "It pairs with most charge controllers — check your setup before ordering."
-    }
-  ],
-  "wholesale-packaging": [
-    {
-      "q": "Can I order in bulk?",
-      "a": "Yes — use the Wholesale option or Request a quote for 20+ units."
-    }
-  ]
-};
+export const reviews = [];
+// NO DEMO DATA (removed 2026-11-28): no sample reviews — real reviews
+// come from GET /products/:id/reviews. `reviewsFor` falls back to this
+// empty array, so the reviews tab renders an empty state.
+export const productReviews = {};
 export const reviewsFor = (item) => productReviews[item.id] ?? reviews;
+// NO DEMO DATA (merge fix 2026-11-28): Q&A banks are empty — the demo
+// questions were deleted with the wipe and these names were left
+// referenced but undefined, which threw on every product page.
+export const productQuestions = {};
+export const departmentQuestions = {};
 export const questionsFor = (item) => [
   ...(productQuestions[item.id] ?? []),
   ...(departmentQuestions[item.category] ?? []),
@@ -1816,4 +418,354 @@ export function cartProductTotal(item, entries) {
   for (const [key, qty] of entries ?? [])
     if (cartItem(key) === item) total += qty;
   return total;
+}
+
+/* =====================================================================
+   Backend stores (frontend -> backend rewire, W3).
+   The backend is the source of truth for pricing, coupons, coins and
+   shipping: totals displayed MUST come from server responses (cart GET /
+   checkout preview / checkout), never from a frontend recompute.
+   All functions below talk to the API via api.js and throw ApiError on
+   failure (status 0 = backend unreachable). Nothing here uses
+   read/write (localStorage) — cart/orders/coins/coupons/wishlist live
+   server-side. Payment methods are DEMO ONLY: kind + label + last4,
+   never a full number.
+   ===================================================================== */
+
+const API = "/api/v1";
+
+const qs = (params = {}) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params ?? {}))
+    if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  const s = q.toString();
+  return s ? `?${s}` : "";
+};
+
+/* ---- Catalogue hydration ----
+   `products` stays a sync array (same object identity, mutated in place
+   so every existing importer keeps seeing the live catalogue). It starts
+   EMPTY and is filled only by ensureCatalog() from GET /products — an
+   empty API means an empty array, and an unreachable API leaves it
+   empty too (no local fallback, no demo data); the next call retries. */
+/* Map one API ProductSummary onto the local catalogue shape so every
+   existing consumer (storeFor, image, bundle/coupon helpers, discovery)
+   keeps working unchanged. Field mapping:
+   store_id -> seller (+ store_name kept), reviews_count -> reviews,
+   free_shipping -> freeShipping, bundle -> bundle (+ bundle_unit_price),
+   image_path kept (image() prefers it), created_at -> created.
+   Pure API data — nothing is merged in from any local catalogue (there
+   is none any more). The API list carries no per-product coupon /
+   attributes, so those stay null/empty until the detail endpoint (or
+   the coupons wallet) supplies them. */
+/* Map one API store row onto the local store shape. The API carries no
+   city/focus/categories, so those stay empty — never invented. */
+export function normalizeApiStore(s) {
+  return {
+    id: s.id,
+    name: s.name,
+    slug: s.slug ?? s.id,
+    city: "",
+    focus: "",
+    categories: [],
+    since: "",
+    reply: "",
+    initial: String(s.name ?? "")
+      .split(/\s+/)
+      .map((w) => w[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase(),
+    rating: s.rating ?? null,
+    followers: s.followers ?? 0,
+    product_count: s.product_count ?? 0,
+  };
+}
+
+export function normalizeApiProduct(p) {
+  return {
+    id: p.id,
+    category: p.category,
+    sub: p.sub ?? null,
+    name: p.name,
+    description: p.description,
+    original: p.original,
+    price: p.price,
+    discount: p.discount,
+    rating: p.rating,
+    reviews: p.reviews_count,
+    sold: p.sold,
+    stock: p.stock,
+    created: p.created_at,
+    brand: p.brand ?? null,
+    seller: p.store_id,
+    store_name: p.store_name,
+    choice: p.choice,
+    freeShipping: p.free_shipping,
+    bundle: p.bundle ?? null,
+    // API bundle unit price (round-2 rename — NEVER `effective_price`).
+    bundle_unit_price: p.bundle_unit_price ?? p.bundle?.unit ?? null,
+    maxPerShopper: p.max_per_shopper ?? null,
+    attributes: {},
+    video: null,
+    coupon: null,
+    image_path: p.image_path ?? null,
+  };
+}
+
+let catalogPromise = null;
+let catalogLoaded = false;
+
+/** Hydrate `products` (and `stores`) from the API — GET /products paged
+ *  until all are loaded, plus GET /stores. Returns the (mutated-in-place)
+ *  `products` array. An empty API is a valid result: `products` stays
+ *  `[]` and every store renders its empty state — there is NO local
+ *  catalog.js fallback and no demo data of any kind. On API failure the
+ *  arrays likewise stay empty (never backfilled with local data); the
+ *  next call retries the API. Safe to call repeatedly; concurrent calls
+ *  share one in-flight request. */
+export async function ensureCatalog() {
+  if (catalogLoaded) return products;
+  if (catalogPromise) return catalogPromise;
+  catalogPromise = (async () => {
+    try {
+      const all = [];
+      let page = 1;
+      for (;;) {
+        const res = await api(`${API}/products${qs({ page, per_page: 100 })}`, {
+          auth: false,
+        });
+        const items = Array.isArray(res) ? res : (res.items ?? []);
+        all.push(...items);
+        const total = Array.isArray(res) ? items.length : (res.total ?? items.length);
+        if (all.length >= total || items.length === 0) break;
+        page += 1;
+      }
+      const hydrated = all.map(normalizeApiProduct);
+      products.length = 0;
+      products.push(...hydrated);
+      byId.clear();
+      for (const item of hydrated) byId.set(item.id, item);
+      // Stores hydrate alongside the catalogue; a stores failure must
+      // not fail the catalogue. Empty API -> `stores` keeps only
+      // user-registered Seller Center stores (usually none).
+      try {
+        const storePage = await api(`${API}/stores${qs({ page: 1, per_page: 100 })}`, {
+          auth: false,
+        });
+        const apiStores = (Array.isArray(storePage) ? storePage : (storePage.items ?? [])).map(
+          normalizeApiStore,
+        );
+        for (const s of apiStores)
+          if (!stores.some((x) => x.id === s.id)) stores.push(s);
+      } catch {
+        // Stores stay as they are; products are unaffected.
+      }
+      catalogLoaded = true;
+      return products;
+    } catch {
+      // API unreachable — products/stores stay EMPTY (no local fallback,
+      // no demo data); a later call retries the API.
+      catalogPromise = null;
+      return products;
+    }
+  })();
+  return catalogPromise;
+}
+
+/* ---- Cart (GET /cart groups lines by store and returns the server
+   subtotal plus an `unavailable` list — callers must mark those rows
+   unavailable and exclude them from the subtotal; they are NOT in
+   `stores`). All cart totals come from the server. ---- */
+export async function getCart() {
+  return api(`${API}/cart`);
+}
+export async function addToCart(productId, qty = 1, variantId) {
+  return api(`${API}/cart`, {
+    method: "POST",
+    body: { product_id: productId, variant_id: variantId ?? undefined, qty },
+  });
+}
+export async function setCartQty(productId, qty, variantId) {
+  return api(`${API}/cart/${encodeURIComponent(productId)}`, {
+    method: "PUT",
+    body: { qty, variant_id: variantId ?? undefined },
+  });
+}
+export async function removeFromCart(productId, variantId) {
+  const suffix = variantId ? qs({ variant_id: variantId }) : "";
+  return api(`${API}/cart/${encodeURIComponent(productId)}${suffix}`, {
+    method: "DELETE",
+  });
+}
+export async function clearCart() {
+  return api(`${API}/cart`, { method: "DELETE" });
+}
+
+/* ---- Checkout & orders ----
+   checkoutPreview(payload): POST /checkout/preview, no writes; payload
+   {address_id?, city?, shipping_method?, coupon_codes[]?, use_coins?}.
+   doCheckout(payload): POST /checkout {address_id, phone, city?,
+   shipping_method?, coupon_codes[]?, use_coins?, payment_method?} with
+   a fresh Idempotency-Key header (crypto.randomUUID() via api.js) —
+   the backend replays the original orders for a repeated key instead
+   of creating a second order. Returns {orders: [...]} (one per store). */
+export async function checkoutPreview(payload) {
+  return api(`${API}/checkout/preview`, { method: "POST", body: payload });
+}
+export async function doCheckout(payload) {
+  return api(`${API}/checkout`, {
+    method: "POST",
+    body: payload,
+    headers: { "Idempotency-Key": idempotencyKey() },
+  });
+}
+export async function getOrders(params) {
+  return api(`${API}/orders${qs(params)}`);
+}
+export async function getOrder(id) {
+  return api(`${API}/orders/${encodeURIComponent(id)}`);
+}
+export async function cancelOrder(id) {
+  return api(`${API}/orders/${encodeURIComponent(id)}/cancel`, {
+    method: "POST",
+    body: {},
+  });
+}
+export async function getInvoice(id) {
+  return api(`${API}/orders/${encodeURIComponent(id)}/invoice`);
+}
+
+/* ---- Coins & coupons ----
+   checkIn(): POST /coins/check-in, +20 coins once per Asia/Dhaka day;
+   success is 201, a repeat check-in throws ApiError 409
+   (already_checked_in). validateCoupon() is a read-only mirror —
+   checkout is the pricing authority. */
+export async function getCoins() {
+  return api(`${API}/coins`);
+}
+export async function checkIn() {
+  return api(`${API}/coins/check-in`, { method: "POST", body: {} });
+}
+export async function getCoupons() {
+  return api(`${API}/coupons`);
+}
+export async function validateCoupon(code, items) {
+  return api(`${API}/coupons/validate`, {
+    method: "POST",
+    body: { code, items: items ?? [] },
+  });
+}
+
+/* ---- Wishlist ---- */
+export async function getWishlist() {
+  return api(`${API}/wishlist`);
+}
+export async function addWishlist(id) {
+  return api(`${API}/wishlist`, { method: "POST", body: { product_id: id } });
+}
+export async function removeWishlist(id) {
+  return api(`${API}/wishlist/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/* ---- Profile, addresses, payment methods ----
+   updateProfile(patch): PATCH /auth/me, {name?, phone?} only — the
+   backend rejects an email change. Addresses accept `address_line`
+   (backend field) or `address` (frontend checkout field name).
+   Payment methods are DEMO ONLY: kind (bkash|nagad|card|cod) + label +
+   last4 (exactly 4 digits when given, never a full number). */
+export async function getProfile() {
+  return api(`${API}/auth/me`);
+}
+export async function updateProfile(patch) {
+  return api(`${API}/auth/me`, { method: "PATCH", body: patch });
+}
+export async function getAddresses() {
+  return api(`${API}/addresses`);
+}
+export async function addAddress(a) {
+  return api(`${API}/addresses`, {
+    method: "POST",
+    body: {
+      label: a.label,
+      recipient: a.recipient,
+      phone: a.phone,
+      address_line: a.address_line ?? a.address,
+      city: a.city,
+      is_default: a.is_default,
+    },
+  });
+}
+export async function setDefaultAddress(id) {
+  return api(`${API}/addresses/${encodeURIComponent(id)}/set-default`, {
+    method: "POST",
+    body: {},
+  });
+}
+export async function deleteAddress(id) {
+  return api(`${API}/addresses/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+export async function getPaymentMethods() {
+  return api(`${API}/payment-methods`);
+}
+export async function addPaymentMethod(m) {
+  // DEMO ONLY — kind + label + last4, never a full card/account number.
+  return api(`${API}/payment-methods`, {
+    method: "POST",
+    body: {
+      kind: m.kind,
+      label: m.label,
+      last4: m.last4,
+      is_default: m.is_default,
+    },
+  });
+}
+export async function setDefaultPaymentMethod(id) {
+  return api(`${API}/payment-methods/${encodeURIComponent(id)}/set-default`, {
+    method: "POST",
+    body: {},
+  });
+}
+export async function deletePaymentMethod(id) {
+  return api(`${API}/payment-methods/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+/* ---- Notifications ---- */
+export async function getNotifications(params) {
+  return api(`${API}/notifications${qs(params)}`);
+}
+export async function getUnreadCount() {
+  return api(`${API}/notifications/unread-count`);
+}
+export async function markNotificationRead(id) {
+  return api(`${API}/notifications/${encodeURIComponent(id)}/read`, {
+    method: "POST",
+    body: {},
+  });
+}
+export async function markAllNotificationsRead() {
+  return api(`${API}/notifications/read-all`, { method: "POST", body: {} });
+}
+
+/* ---- Disputes ----
+   openDispute(payload): {order_id, type: return|refund|not_received|
+   damaged, reason, evidence_urls?[]} -> 201 {status: "open"}; at most
+   one open dispute per order (second -> 409). replyDispute() works
+   while the dispute is open/waiting_seller; resolved/closed -> 409. */
+export async function openDispute(payload) {
+  return api(`${API}/disputes`, { method: "POST", body: payload });
+}
+export async function getDisputes(params) {
+  return api(`${API}/disputes${qs(params)}`);
+}
+export async function getDispute(id) {
+  return api(`${API}/disputes/${encodeURIComponent(id)}`);
+}
+export async function replyDispute(id, message) {
+  return api(`${API}/disputes/${encodeURIComponent(id)}/reply`, {
+    method: "POST",
+    body: { message },
+  });
 }

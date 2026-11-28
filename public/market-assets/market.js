@@ -1,10 +1,54 @@
-import { productImage, products, bulkUnitPrice, esc, storeFor, cartItem, cartVariant, validCartKey, superDealBadge, bundleFor, bundleTag, activeBundle, isLowStock, qtyCap, cartProductTotal, effectiveUnitPrice, read, write, NOOK10_CAP, SALE_END, isSaleLive, maxDiscount } from "./suite-data.js";
+/* Nook Market homepage (market.js) — API-only rewire (W5).
+ *
+ * The catalogue, cart, wishlist, orders and coupons all come from the
+ * Rust backend (port 3001) via api.js (W1) and the shared stores in
+ * suite-data.js (W3). There is NO local fallback: if the API has no
+ * products (or is unreachable) the page renders clean empty states —
+ * never demo products. Recently-viewed is the one exception: it stays
+ * localStorage-based UI state, and its ids only resolve against the
+ * live API catalogue, so stale demo ids simply disappear.
+ * Pricing/totals always come from server responses; discounts are
+ * never computed locally (validateCoupon is the read-only preview,
+ * checkout is the authority). Bundle prices use `bundle_unit_price`
+ * (never `effective_price`). Payments stay demo-only. */
+import { api, isLoggedIn } from "./api.js";
+import {
+  ensureCatalog,
+  products,
+  stores,
+  getCart,
+  addToCart,
+  setCartQty,
+  getOrders,
+  getOrder,
+  getCoupons,
+  validateCoupon,
+  getWishlist,
+  addWishlist,
+  removeWishlist,
+  productImage,
+  bulkUnitPrice,
+  esc,
+  storeFor,
+  superDealBadge,
+  bundleFor,
+  bundleTag,
+  activeBundle,
+  isLowStock,
+  read,
+  write,
+  NOOK10_CAP,
+  SALE_END,
+  isSaleLive,
+} from "./suite-data.js";
 import {
   searchState,
   urlState,
   searchFilters,
   applyFilters,
-  findResults,
+  findResultsRemote,
+  refreshBrands,
+  refreshDepartments,
   pageLinks,
   ratingFor,
   salesFor,
@@ -40,75 +84,166 @@ const departmentGroups = [
   ["Shop shoes and apparel", "footwear", [["Sneakers", "f9204"], ["Women", "f20099"], ["Men", "f53759"], ["Sports shoes", "f33822"]]],
   ["Accessories & beauty", "accessories", [["Handbags", "f47359"], ["Watches", "f17429"], ["Fragrance", "f43967"], ["Makeup", "f56019"]]],
 ];
-const byId = new Map(products.map((product) => [product.id, product]));
+/* Trending terms are only shown once the live API confirms them: each
+   term is checked against GET /search/suggestions, and unverified terms
+   (or a down/empty backend) leave the strip hidden. */
+const TRENDING_TERMS = [
+  "headphones",
+  "sneakers",
+  "watches",
+  "handbags",
+  "perfume",
+  "laptop sleeve",
+  "lipstick",
+  "home décor",
+];
+/* API-only catalogue view. `catalog` is [] until the API proves it has
+   products — the local demo catalogue is never rendered. After a
+   successful hydration it IS the shared `products` array (W3 mutates
+   it in place), so it stays live. */
+let catalog = [];
+let apiCatalogEmpty = true;
+let byId = new Map();
+let topSellingIds = new Set();
+let bestPriceIds = new Set();
+/* Catalogue-derived coupons (incl. NOOK10) — built ONLY when the API
+   catalogue is non-empty. The API wallet (logged-in) wins over this
+   list whenever it has loaded; see displayCoupons(). */
+let couponCodes = [];
+/* GET /coupons wallet, normalised (null = not loaded / logged out).
+   An empty array means the API wallet is genuinely empty. */
+let walletCoupons = null;
+let hasDealCards = false;
+let hasDeptTiles = false;
+let hasTrending = false;
+let loggedIn = isLoggedIn();
+/* Server cart: last GET /cart (or add/set) CartResponse, or null when
+   logged out / never loaded. All drawer quantities and totals come
+   from here — never recomputed locally. */
+let serverCart = null;
+/* Server wishlist product ids (logged-in only). */
+let saved = new Set();
+/* Buy Again items from real order history (null = not loaded yet). */
+let buyAgainItems = null;
+const byIdOf = (id) => byId.get(id);
 const get = (id) => document.getElementById(id);
 const price = (amount) => "৳" + displayNumber(amount);
-/* Card labels (live AliExpress): "Top selling" = the 10 best-selling catalogue
-   products by sold count; "Best price" = the cheapest product in its own
-   department. Both are computed from catalogue data, not hardcoded. */
-const topSellingIds = new Set(
-  [...products]
-    .sort((a, b) => salesFor(b) - salesFor(a))
-    .slice(0, 10)
-    .map((item) => item.id),
-);
-const bestPriceIds = new Set(
-  Object.values(
-    products.reduce((acc, item) => {
-      if (!acc[item.category] || item.price < acc[item.category].price)
-        acc[item.category] = item;
-      return acc;
-    }, {}),
-  ).map((item) => item.id),
-);
-/* Unique threshold coupons from the catalogue, best saving first. Percent
-   codes pay their percent at checkout — the baked flat `off` in the data is
-   forced to 0 here (and in suite.js allCoupons) so the tile can't promise a
-   flat amount checkout won't pay. F1-03: the product scope is carried on
-   each code (product + productName) so tiles label it honestly. */
-const couponCodes = [
-  { code: "NOOK10", off: 0, percent: 10, min: 0, cap: NOOK10_CAP },
-  ...[
-    ...new Map(
-      products
-        .filter((item) => item.coupon?.code)
-        .map((item) => [item.coupon.code, { ...item.coupon, off: item.coupon.percent ? 0 : item.coupon.off ?? 0, product: item.id, productName: item.name }]),
-    ).values(),
-  ].sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0)),
-].slice(0, 6);
-/* F1-03: honest coupon scope label — a single-product code says which
-   product it works on, never "on any order". */
+/* Card labels (live AliExpress): "Top selling" = the 10 best-selling
+   catalogue products by sold count; "Best price" = the cheapest
+   product in its own department. Both are computed from catalogue
+   data, not hardcoded. Rebuilt after the API catalogue loads. */
+function buildCatalogDerived() {
+  byId = new Map(catalog.map((product) => [product.id, product]));
+  topSellingIds = new Set(
+    [...catalog]
+      .sort((a, b) => salesFor(b) - salesFor(a))
+      .slice(0, 10)
+      .map((item) => item.id),
+  );
+  bestPriceIds = new Set(
+    Object.values(
+      catalog.reduce((acc, item) => {
+        if (!acc[item.category] || item.price < acc[item.category].price)
+          acc[item.category] = item;
+        return acc;
+      }, {}),
+    ).map((item) => item.id),
+  );
+  /* Unique threshold coupons from the catalogue, best saving first.
+     Percent codes pay their percent at checkout — the baked flat `off`
+     in the data is forced to 0 here so the tile can't promise a flat
+     amount checkout won't pay. The product scope is carried on each
+     code (product + productName) so tiles label it honestly. On an
+     empty API there are no catalogue coupons at all — not even NOOK10,
+     which only exists when the backend actually has it. */
+  couponCodes = apiCatalogEmpty
+    ? []
+    : [
+        { code: "NOOK10", off: 0, percent: 10, min: 0, cap: NOOK10_CAP },
+        ...[
+          ...new Map(
+            catalog
+              .filter((item) => item.coupon?.code)
+              .map((item) => [item.coupon.code, { ...item.coupon, off: item.coupon.percent ? 0 : item.coupon.off ?? 0, product: item.id, productName: item.name }]),
+          ).values(),
+        ].sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0)),
+      ].slice(0, 6);
+}
+/* Coupons to show: the API wallet when it has loaded (its scope —
+   sitewide / store / product — comes from the backend), else the
+   catalogue-derived list. Either way the tile scope label comes from
+   the coupon's own scope, never a blanket "on any order" promise. */
+function displayCoupons() {
+  return walletCoupons ?? couponCodes;
+}
+/* Honest coupon scope label — a single-product code says which product
+   it works on, a store code says which store, never "on any order"
+   unless the coupon really is sitewide. */
 const couponScopeLabel = (coupon) =>
   coupon.product
     ? `on ${coupon.productName}${coupon.min ? ` · over ${price(coupon.min)}` : ""}`
-    : coupon.min
-      ? `on orders over ${price(coupon.min)}`
-      : coupon.cap
-        ? `on any order · max ${price(coupon.cap)} off`
-        : "on any order";
+    : coupon.store
+      ? `at ${coupon.storeName ?? coupon.store}${coupon.min ? ` · over ${price(coupon.min)}` : ""}`
+      : coupon.min
+        ? `on orders over ${price(coupon.min)}`
+        : coupon.cap
+          ? `on any order · max ${price(coupon.cap)} off`
+          : "on any order";
 let choiceOnly = false;
 let dealDept = "all";
-function copyCode(code, button) {
-  const done = () => {
+/* Copy a code, then — when signed in — validate it against the live
+   server cart via POST /coupons/validate and announce what the API
+   says (discount, or the reason it doesn't apply). Copying never
+   blocks on validation, and nothing is claimed without the API. */
+async function copyCode(code, button) {
+  const done = (note) => {
     button.textContent = "Copied";
-    announce(`Code ${code} copied`);
+    announce(note ?? `Code ${code} copied`);
     setTimeout(() => { button.textContent = "Copy"; }, 2000);
   };
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(code).then(done, () => {
-      button.textContent = code;
-      announce(`Code: ${code}`);
-    });
-  } else {
+  const fail = () => {
     button.textContent = code;
     announce(`Code: ${code}`);
+  };
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {
+      fail();
+      return;
+    }
+  } else {
+    fail();
+    return;
+  }
+  if (!loggedIn) {
+    done();
+    return;
+  }
+  try {
+    const items = (serverCart?.stores ?? []).flatMap((group) =>
+      (group.lines ?? []).map((line) => ({ product_id: line.product_id, qty: line.qty })),
+    );
+    const result = await validateCoupon(code, items);
+    if (result?.valid)
+      done(
+        result.discount > 0
+          ? `Code ${code} copied · ${price(result.discount)} off your cart`
+          : `Code ${code} copied · valid for your cart`,
+      );
+    else done(`Code ${code} copied · ${result?.reason ?? "not valid for your cart"}`);
+  } catch {
+    done();
   }
 }
 const visual = (name) =>
   `<span class="glyph" style="--icon:url('${icons[name]}')" aria-hidden="true"></span>`;
 const photo = (item, extra = "") =>
-  extra ? `<img src="/market-assets/products/${item.id}${extra}.webp" alt="" loading="lazy">`
-        : productImage(item, "", 'loading="lazy"');
+  !item
+    ? `<span class="product-no-image" role="img" aria-label="Image unavailable">Image unavailable</span>`
+    : extra
+      ? `<img src="/market-assets/products/${item.id}${extra}.webp" alt="" loading="lazy">`
+      : productImage(item, "", 'loading="lazy"');
 /* Stars that match the numeric rating (cards used to show a fixed ★★★★). */
 const stars = (rating) => {
   const filled = Math.max(0, Math.min(5, Math.round(rating)));
@@ -118,22 +253,6 @@ document.querySelectorAll("[data-icon]").forEach((el) => {
   el.innerHTML = visual(el.dataset.icon);
 });
 
-const savedStorage = read("saved", []);
-const saved = new Set(
-  Array.isArray(savedStorage) ? savedStorage.filter((id) => byId.has(id)) : [],
-);
-/* PDP/cart parity with suite.js: one shopper may not hold more of a product
-   than its max-per-shopper limit or its stock, counted across variants.
-   qtyCap()/cartProductTotal() live in suite-data.js (shared with suite.js). */
-const cart = new Map(
-  Object.entries(read("cart", {}))
-    .filter(
-      ([id, quantity]) =>
-        validCartKey(id) && Number.isInteger(quantity) && quantity > 0,
-    )
-    .map(([id, quantity]) => [id, Math.min(quantity, 99, qtyCap(cartItem(id)))])
-    .filter(([, quantity]) => quantity > 0),
-);
 const panel = get("panel");
 const body = get("panel-body");
 const title = get("panel-title");
@@ -177,26 +296,51 @@ get("filters").innerHTML = [
   .join("") +
   `<button class="filter filter-choice" type="button" id="choice-filter" aria-pressed="false">${local("Nook Choice")}</button>`;
 const categoryUrl = (key) => "/?department=" + key + "#catalogue";
-const dealCards = campaigns.map(([title, copy, category, ids, style]) => `
+/* Campaign cards resolve against the live API catalogue; a campaign
+   whose products aren't in the catalogue is skipped, and with no
+   resolvable campaigns the whole deals carousel hides. */
+let track = null;
+let originalGroup = null;
+let originalCards = [];
+function renderDealCards() {
+  const dealCards = campaigns
+    .map(([dealTitle, copy, category, ids, style]) => {
+      const images = ids.map((key) => byIdOf(key)).filter(Boolean);
+      if (!images.length) return "";
+      return `
   <a class="deal-card campaign-${style}" href="${categoryUrl(category)}">
-    <span class="deal-copy"><strong>${local(title)}</strong><small>${local(copy)}</small></span>
-    <span class="campaign-products">${ids.map((key) => photo(byId.get(key), ids.length <= 2 ? "-deal" : "")).join("")}</span>
-  </a>`).join("");
+    <span class="deal-copy"><strong>${local(dealTitle)}</strong><small>${local(copy)}</small></span>
+    <span class="campaign-products">${images.map((item) => photo(item, ids.length <= 2 ? "-deal" : "")).join("")}</span>
+  </a>`;
+    })
+    .filter(Boolean)
+    .join("");
+  hasDealCards = Boolean(dealCards);
+  const dealGrid = get("deal-grid");
+  if (!hasDealCards) {
+    dealGrid.innerHTML = "";
+    track = null;
+    originalGroup = null;
+    originalCards = [];
+    return;
+  }
+  dealGrid.innerHTML = `<div class="deal-track"><div class="deal-group">${dealCards}</div></div>`;
+  track = dealGrid.firstElementChild;
+  originalGroup = track.firstElementChild;
+  originalCards = [...originalGroup.children];
+  const duplicate = originalGroup.cloneNode(true);
+  duplicate.classList.add("deal-repeat");
+  duplicate.setAttribute("aria-hidden", "true");
+  for (const card of duplicate.children) card.tabIndex = -1;
+  const trailingGroup = duplicate.cloneNode(true);
+  trailingGroup.classList.add("deal-trailing");
+  track.append(duplicate, trailingGroup);
+}
 const dealGrid = get("deal-grid");
 const dealMotion = get("deal-motion");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-dealGrid.innerHTML = `<div class="deal-track"><div class="deal-group">${dealCards}</div></div>`;
-const track = dealGrid.firstElementChild;
-const originalGroup = track.firstElementChild;
-const originalCards = [...originalGroup.children];
-const duplicate = originalGroup.cloneNode(true);
-duplicate.classList.add("deal-repeat");
-duplicate.setAttribute("aria-hidden", "true");
-for (const card of duplicate.children) card.tabIndex = -1;
-const trailingGroup = duplicate.cloneNode(true);
-trailingGroup.classList.add("deal-trailing");
-track.append(duplicate, trailingGroup);
 get("offer-next").addEventListener("click", () => {
+  if (!track) return;
   dealGrid.classList.add("manual-deals");
   dealGrid.classList.remove("is-paused");
   dealMotion.setAttribute("aria-pressed", "true");
@@ -211,46 +355,94 @@ get("offer-next").addEventListener("click", () => {
     dealGrid.scrollBy({ left: cardWidth + 8, behavior: reducedMotion.matches ? "instant" : "smooth" });
   }
 });
-get("department-tiles").innerHTML = departmentGroups.map(([title, category, pairs]) => `
+/* Department tiles resolve against the live API catalogue; pairs and
+   whole tiles with no resolvable product are skipped, and with no
+   tiles at all the section hides. */
+function renderDepartmentTiles() {
+  const tiles = departmentGroups
+    .map(([tileTitle, category, pairs]) => {
+      const links = pairs
+        .map(([label, key]) => {
+          const item = byIdOf(key);
+          if (!item) return "";
+          const href = label === "Shop all tech"
+            ? categoryUrl(category)
+            : "/commerce.html?view=product&id=" + key;
+          return `<a href="${href}"><span class="department-image">${photo(item)}</span><span>${local(label)}</span></a>`;
+        })
+        .filter(Boolean)
+        .join("");
+      if (!links) return "";
+      return `
   <article class="department-tile">
-    <h2><a href="${categoryUrl(category)}">${local(title)}${visual("arrow-right")}</a></h2>
-    <div>${pairs.map(([label, key]) => {
-      const item = byId.get(key);
-      const href = label === "Shop all tech"
-        ? categoryUrl(category)
-        : "/commerce.html?view=product&id=" + key;
-      return `<a href="${href}"><span class="department-image">${photo(item)}</span><span>${local(label)}</span></a>`;
-    }).join("")}</div>
+    <h2><a href="${categoryUrl(category)}">${local(tileTitle)}${visual("arrow-right")}</a></h2>
+    <div>${links}</div>
     <a class="department-more" href="${categoryUrl(category)}">${local("Shop this department")}</a>
-  </article>`).join("");
-/* G6 — hero coupon code tiles (threshold codes from the catalogue + NOOK10). */
-get("coupon-tiles").innerHTML = couponCodes
-  .map(
-    (coupon) => `
+  </article>`;
+    })
+    .filter(Boolean)
+    .join("");
+  hasDeptTiles = Boolean(tiles);
+  get("department-tiles").innerHTML = tiles;
+}
+/* Hero coupon tiles from displayCoupons() (API wallet first, catalogue
+   codes otherwise). Empty when the API has no coupons. */
+function renderCouponTiles() {
+  get("coupon-tiles").innerHTML = displayCoupons()
+    .slice(0, 6)
+    .map(
+      (coupon) => `
   <article class="coupon-tile">
     <div><strong>${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}</strong><small>${couponScopeLabel(coupon)}</small><code>${esc(coupon.code)}</code></div>
     <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">Copy</button>
   </article>`,
-  )
-  .join("");
-/* Footer trending searches — top terms from the catalogue (names + brands). */
-get("trending-chips").innerHTML = [
-  "headphones",
-  "sneakers",
-  "watches",
-  "handbags",
-  "perfume",
-  "laptop sleeve",
-  "lipstick",
-  "home décor",
-].map((term) => `<a href="/?q=${encodeURIComponent(term)}#catalogue">${esc(term)}</a>`).join("");
+    )
+    .join("");
+}
+/* Footer trending searches — each term is verified against live
+   GET /search/suggestions, and only kept when the API returns a
+   product or brand hit for it: a subcategory-only hit means the term
+   finds no products, so it must not pose as a trending search. An
+   empty or unreachable backend leaves the strip hidden. */
+let trendingLoading = false;
+async function renderTrendingChips() {
+  if (trendingLoading) return;
+  trendingLoading = true;
+  let terms = [];
+  try {
+    const kept = await Promise.all(
+      TRENDING_TERMS.map(async (term) => {
+        try {
+          const res = await api(`/api/v1/search/suggestions?q=${encodeURIComponent(term)}`, { auth: false });
+          const list = Array.isArray(res) ? res : [];
+          return list.some((hit) => hit.type === "product" || hit.type === "brand") ? term : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    terms = kept.filter(Boolean);
+  } catch {
+    terms = [];
+  }
+  hasTrending = terms.length > 0;
+  get("trending-chips").innerHTML = terms
+    .map((term) => `<a href="/?q=${encodeURIComponent(term)}#catalogue">${esc(term)}</a>`)
+    .join("");
+  trendingLoading = false;
+  await render();
+}
 /* G7 — Recently viewed strip, from the history suite.js already records
-   (localStorage nook-market-recent, last 12 product views). */
+   (localStorage nook-market-recent, last 12 product views). UI-only
+   state, so it stays local — but ids only resolve against the live API
+   catalogue, so stale demo ids never render. */
 function stripCard(item, action) {
   const save = item.original > item.price ? item.original - item.price : 0;
   const stock = stockFor(item);
   /* F2-05: on a bundle item the bundle unit is the headline price (retail
-     struck through) — the rail sells the bundle, not the retail price. */
+     struck through) — the rail sells the bundle, not the retail price.
+     The bundle unit comes from the API `bundle_unit_price` (via
+     activeBundle), never the old `effective_price` field. */
   const bundle = activeBundle(item);
   const headline = bundle ? bundle.unit : item.price;
   return `<article class="strip-card">
@@ -267,9 +459,51 @@ function stripCard(item, action) {
       : ""}
   </article>`;
 }
+/* Buy Again loads once from REAL order history (GET /orders, then
+   GET /orders/:id for line items — the list carries no items). Only
+   non-cancelled orders, only items still available. Logged out or no
+   orders: the row hides — no fake data, ever. */
+let buyAgainLoading = null;
+async function loadBuyAgain() {
+  if (buyAgainItems !== null) return buyAgainItems;
+  if (buyAgainLoading) return buyAgainLoading;
+  buyAgainLoading = (async () => {
+    buyAgainItems = [];
+    if (!loggedIn) return buyAgainItems;
+    let page;
+    try {
+      page = await getOrders({ per_page: 20 });
+    } catch (err) {
+      if (err?.status === 401) loggedIn = false;
+      return buyAgainItems;
+    }
+    const orders = Array.isArray(page) ? page : (page?.items ?? []);
+    const candidates = orders.filter((order) => order.status !== "cancelled").slice(0, 5);
+    for (const order of candidates) {
+      let detail;
+      try {
+        detail = await getOrder(order.id);
+      } catch {
+        continue;
+      }
+      for (const line of detail?.items ?? []) {
+        const item = byIdOf(line.product_id);
+        if (item && available(item) && !buyAgainItems.some((x) => x.id === item.id))
+          buyAgainItems.push(item);
+      }
+      if (buyAgainItems.length >= 10) break;
+    }
+    return buyAgainItems;
+  })();
+  try {
+    return await buyAgainLoading;
+  } finally {
+    buyAgainLoading = null;
+  }
+}
 function renderHomeStrips() {
   const recent = read("recent", [])
-    .map((id) => byId.get(id))
+    .map((id) => byIdOf(id))
     .filter(Boolean)
     .slice(0, 10);
   const recentSection = get("recently-viewed");
@@ -278,22 +512,15 @@ function renderHomeStrips() {
     get("recently-viewed-row").innerHTML = recent
       .map((item) => stripCard(item))
       .join("");
-  /* G8 — Buy Again row from mock order history (localStorage
-     nook-market-orders, written by the demo checkout). F3-13: only
-     non-cancelled orders, and only items still available. */
-  const bought = [];
-  const statuses = read("seller-order-status", {});
-  for (const order of read("orders", [])) {
-    if ((statuses[order.id] ?? "Order placed") === "Cancelled") continue;
-    for (const [key] of order.items ?? []) {
-      const item = cartItem(key);
-      if (item && available(item) && !bought.some((x) => x.id === item.id)) bought.push(item);
-    }
-  }
   const buySection = get("buy-again");
-  buySection.hidden = !bought.length;
-  if (bought.length)
-    get("buy-again-row").innerHTML = bought
+  if (buyAgainItems === null) {
+    buySection.hidden = true;
+    loadBuyAgain().then(() => render());
+    return;
+  }
+  buySection.hidden = !buyAgainItems.length;
+  if (buyAgainItems.length)
+    get("buy-again-row").innerHTML = buyAgainItems
       .slice(0, 10)
       .map((item) => stripCard(item, "buy-again"))
       .join("");
@@ -301,9 +528,11 @@ function renderHomeStrips() {
 /* G4 — SuperDeals view (department=deals, discount ≥ 25%). Live AliExpress
    has NO countdown timer here, so none is built: black SuperDeals header,
    coupon carousel with Copy, Today's deals carousel, category pills,
-   Recommended grid (the catalogue grid below), static sale-end line. */
+   Recommended grid (the catalogue grid below), static sale-end line.
+   With no deals, bundles or coupons the view is a clean empty state —
+   never a "Up to 0% off" header. */
 function dealPills() {
-  const depts = [...new Set(products.filter((item) => item.discount >= 25).map((item) => item.category))];
+  const depts = [...new Set(catalog.filter((item) => item.discount >= 25).map((item) => item.category))];
   return ["all", ...depts]
     .map((key) => {
       const name =
@@ -319,24 +548,31 @@ function renderDealsView() {
   const isDeals = state.category === "deals";
   view.hidden = !isDeals;
   if (!isDeals) return;
-  const deals = products.filter((item) => item.discount >= 25 && stockFor(item) > 0);
+  const deals = catalog.filter((item) => item.discount >= 25 && stockFor(item) > 0);
   const shown = dealDept === "all" ? deals : deals.filter((item) => item.category === dealDept);
-  const bundles = products.filter((item) => item.bundle || bundleFor(item));
+  const bundles = catalog.filter((item) => item.bundle || bundleFor(item));
+  const coupons = displayCoupons().slice(0, 6);
+  if (!deals.length && !bundles.length && !coupons.length) {
+    view.innerHTML = `<p class="empty">No deals yet.</p>`;
+    return;
+  }
+  const topDiscount = Math.max(0, ...catalog.map((item) => item.discount || 0));
   view.innerHTML = `
-    <header class="superdeals-head">
-      <h2 id="deals-view-title">SuperDeals <span>— Black Friday — Up to ${maxDiscount()}% off</span></h2>
+    ${deals.length ? `<header class="superdeals-head">
+      <h2 id="deals-view-title">SuperDeals <span>— Black Friday — Up to ${topDiscount}% off</span></h2>
       ${isSaleLive() ? `<p>Sale Ends: ${SALE_END.label}</p>` : ""}
-    </header>
-    <div class="coupon-carousel" aria-label="Deal coupons">
-      ${couponCodes.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}${coupon.product ? ` · on ${esc(coupon.productName)}` : coupon.min ? ` · over ${price(coupon.min)}` : coupon.cap ? ` · max ${price(coupon.cap)} off` : ""} <button type="button" data-copy="${esc(coupon.code)}">Copy</button></span>`).join("")}
-    </div>
-    <div class="deal-pills" role="group" aria-label="Deal categories">${dealPills()}</div>
+    </header>` : ""}
+    ${coupons.length ? `<div class="coupon-carousel" aria-label="Deal coupons">
+      ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}${coupon.product ? ` · on ${esc(coupon.productName)}` : coupon.store ? ` · at ${esc(coupon.storeName ?? coupon.store)}` : coupon.min ? ` · over ${price(coupon.min)}` : coupon.cap ? ` · max ${price(coupon.cap)} off` : ""} <button type="button" data-copy="${esc(coupon.code)}">Copy</button></span>`).join("")}
+    </div>` : ""}
+    ${deals.length ? `<div class="deal-pills" role="group" aria-label="Deal categories">${dealPills()}</div>
     <h3 class="deals-subhead">Today's deals</h3>
-    <div class="deals-carousel">${shown.map((item) => stripCard(item)).join("") || `<p class="empty">No deals in this category right now.</p>`}</div>
+    <div class="deals-carousel">${shown.map((item) => stripCard(item)).join("") || `<p class="empty">No deals in this category right now.</p>`}</div>` : ""}
     ${bundles.length ? `<h3 class="deals-subhead">Bundle deals</h3><div class="deals-carousel">${bundles.map((item) => stripCard(item)).join("")}</div>` : ""}`;
 }
 let rotationPaused = false;
 dealMotion.addEventListener("click", () => {
+  if (!originalGroup) return;
   if (dealGrid.classList.contains("manual-deals")) {
     dealGrid.classList.remove("manual-deals");
     dealGrid.scrollLeft = 0;
@@ -351,7 +587,7 @@ dealMotion.addEventListener("click", () => {
 });
 
 function updateMotionPreference() {
-  dealMotion.hidden = reducedMotion.matches;
+  dealMotion.hidden = reducedMotion.matches || !hasDealCards;
 }
 dealMotion.textContent = local("Pause rotation");
 updateMotionPreference();
@@ -359,7 +595,8 @@ reducedMotion.addEventListener("change", updateMotionPreference);
 
 function markSaved() {
   document.querySelectorAll("[data-save]").forEach((button) => {
-    const item = byId.get(button.dataset.save);
+    const item = byIdOf(button.dataset.save);
+    if (!item) return;
     const active = saved.has(item.id);
     button.setAttribute("aria-pressed", String(active));
     button.setAttribute(
@@ -368,30 +605,33 @@ function markSaved() {
     );
   });
 }
-function render() {
-  let source = choiceOnly ? products.filter((item) => item.choice) : products;
-  /* F2-02: the deals scope lives in discovery.js findResults() (not my
-     file), so the Recommended grid is filtered here at the render call
-     site, mirroring the Today's-deals carousel filter — sold-out items
-     are never advertised as deals. */
-  if (state.category === "deals") source = source.filter((item) => stockFor(item) > 0);
-  if (state.category === "deals" && dealDept !== "all")
-    source = source.filter((item) => item.category === dealDept);
+/* M1 (W2): search results come from findResultsRemote() — server-side
+   GET /products with the same query params (q/category/sub/brand/store/
+   price/rating/choice/free-shipping/in-stock/sort/page) where the API
+   can express them; the states it cannot (deals scope, discount sort,
+   bulk, attribute facets) run the same predicate over the hydrated
+   catalogue inside that function. Choice/deals pre-filtering lives
+   there now, not here. render() is async; a sequence guard drops
+   stale renders when a newer state arrives mid-fetch. */
+let renderSeq = 0;
+async function render() {
+  const seq = ++renderSeq;
   const {
     rows: matches,
     total,
     start,
     pages,
-  } = findResults(source, state, storeFor);
+  } = await findResultsRemote(state, storeFor, { choiceOnly, dealDept });
+  if (seq !== renderSeq) return;
   const { query, category, sub } = state;
   get("search").value = query;
   get("sort").value = state.order;
   const isBrowse = Boolean(query || category !== "all" || state.order !== "featured" ||
     state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
     state.rating || state.deal || state.stock || state.bulk || choiceOnly);
-  get("deals").hidden = isBrowse;
-  get("department-tiles").hidden = isBrowse;
-  get("hero-coupons").hidden = isBrowse;
+  get("deals").hidden = isBrowse || !hasDealCards;
+  get("department-tiles").hidden = isBrowse || !hasDeptTiles;
+  get("hero-coupons").hidden = isBrowse || displayCoupons().length === 0;
   renderDealsView();
   if (isBrowse) {
     get("recently-viewed").hidden = true;
@@ -399,7 +639,10 @@ function render() {
   } else {
     renderHomeStrips();
   }
-  document.querySelector(".trending-searches").hidden = isBrowse;
+  document.querySelector(".trending-searches").hidden = isBrowse || !hasTrending;
+  /* No catalogue, no filters: the facet form lists demo-only values
+     from discovery.js, so it hides with the empty state. */
+  facetShell.hidden = apiCatalogEmpty;
   const choiceFilter = get("choice-filter");
   if (choiceFilter) choiceFilter.setAttribute("aria-pressed", String(choiceOnly));
   get("search-department").value = searchOptions.has(category) ? category : "all";
@@ -473,15 +716,15 @@ function render() {
           },
         )
         .join("")
-    : `<p class="empty">${local("No products match. Try another search or choose a different category.")} <button type="button" class="text-button" data-clear-filters>${local("Clear filters")}</button></p>`;
+    : apiCatalogEmpty
+      ? `<p class="empty">No products yet.</p>`
+      : `<p class="empty">${local("No products match. Try another search or choose a different category.")} <button type="button" class="text-button" data-clear-filters>${local("Clear filters")}</button></p>`;
   markSaved();
 }
 
+/* Cart badge count comes from the server cart only. */
 function countCart() {
-  const count = [...cart.values()].reduce(
-    (total, quantity) => total + quantity,
-    0,
-  );
+  const count = serverCart ? Number(serverCart.item_count ?? 0) : 0;
   get("cart-count").textContent = displayNumber(count);
   get("cart-button").setAttribute(
     "aria-label",
@@ -497,36 +740,101 @@ function announce(message) {
 function row(item, extra = "", aside = "", unitPrice = null) {
   return `<div class="line-item">${photo(item)}<div><button type="button" class="product-title" data-product="${item.id}">${esc(item.name)}</button><p class="panel-note">${price(unitPrice ?? item.price)}</p>${extra}</div>${aside}</div>`;
 }
-function renderCart() {
-  if (!cart.size) {
+function cartQtyOf(productId, variantId) {
+  let qty = 0;
+  for (const group of serverCart?.stores ?? [])
+    for (const line of group.lines ?? [])
+      if (line.product_id === productId && (line.variant_id ?? null) === (variantId ?? null))
+        qty += Number(line.qty ?? 0);
+  return qty;
+}
+/* Cart drawer — quantities, unit prices, line totals and the subtotal
+   all come from GET /cart (server-computed, bundle-aware via
+   `bundle_unit_price`). Rows in the cart `unavailable` list are marked
+   and excluded from the subtotal. The "Checkout uses demo payments"
+   note stays: payments are demo-only. */
+async function renderCart() {
+  if (!loggedIn) {
+    body.innerHTML = "<p>Sign in to see your cart.</p>";
+    return;
+  }
+  if (!serverCart) body.innerHTML = "<p>Loading your cart…</p>";
+  let cart = serverCart;
+  try {
+    cart = await getCart();
+    serverCart = cart;
+    countCart();
+  } catch (err) {
+    if (err?.status === 401) {
+      loggedIn = false;
+      serverCart = null;
+      countCart();
+      body.innerHTML = "<p>Sign in to see your cart.</p>";
+      return;
+    }
+    if (!cart) {
+      body.innerHTML = "<p>Couldn't load your cart. Please try again.</p>";
+      return;
+    }
+    /* Transient error — render the cached cart instead of blanking. */
+  }
+  const lines = (cart.stores ?? []).flatMap((group) =>
+    (group.lines ?? []).map((line) => ({ ...line, storeName: group.store_name })),
+  );
+  const unavailable = cart.unavailable ?? [];
+  if (!lines.length && !unavailable.length) {
     body.innerHTML = `<p>${local("Your cart is empty.")}</p>`;
     return;
   }
   body.innerHTML =
-    [...cart]
-      .map(([key, quantity]) => {
-        const item = cartItem(key);
-        /* F3-08: unavailable rows are marked, like the commerce cart —
-           their ৳0 contribution to the subtotal is explained, not silent. */
-        const avail = available(item);
+    lines
+      .map((line) => {
+        const item = byIdOf(line.product_id);
+        const display = item ?? {
+          id: line.product_id,
+          name: line.product_name,
+          price: line.unit_price,
+          image_path: line.image_path ?? null,
+        };
+        const variantAttr = line.variant_id ? ` data-variant="${esc(line.variant_id)}"` : "";
         return row(
-          item,
-          `<small>${cartVariant(key)}</small>${avail ? "" : `<small> · Unavailable — not included in the subtotal</small>`}<div class="quantity"><button type="button" data-minus="${key}" aria-label="Decrease ${esc(item.name)} quantity">−</button><span>${quantity}</span><button type="button" data-add="${key}" aria-label="Increase ${esc(item.name)} quantity">+</button></div>`,
-          `<span class="money">${price(avail ? effectiveUnitPrice(item, quantity) * quantity : 0)}</span>`,
-          effectiveUnitPrice(item, quantity),
+          display,
+          `${line.variant_name ? `<small>${esc(line.variant_name)}</small>` : ""}<div class="quantity"><button type="button" data-minus="${esc(line.product_id)}"${variantAttr} aria-label="Decrease ${esc(display.name)} quantity">−</button><span>${displayNumber(line.qty)}</span><button type="button" data-add="${esc(line.product_id)}"${variantAttr} aria-label="Increase ${esc(display.name)} quantity">+</button></div>`,
+          `<span class="money">${price(line.line_total)}</span>`,
+          line.unit_price,
         );
       })
       .join("") +
-    `<div class="panel-total"><span>${local("Subtotal")}</span><span>${price([...cart].reduce((total, [key, quantity]) => total + (available(cartItem(key)) ? effectiveUnitPrice(cartItem(key), quantity) * quantity : 0), 0))}</span></div>${[...cart].some(([key]) => !available(cartItem(key))) ? `<p class="panel-note">${t("Unavailable items are not included in the subtotal.", "অনুপলব্ধ পণ্য উপমোটে অন্তর্ভুক্ত নয়।")}</p>` : ""}<p class="panel-note">${t("Checkout uses demo payments.", "চেকআউটে নমুনা পেমেন্ট ব্যবহার করা হয়।")}</p><a class="solid" href="/commerce.html?view=cart">${esc(local("View cart & checkout"))}</a>`;
+    unavailable
+      .map((line) => {
+        const item = byIdOf(line.product_id);
+        const display = item ?? { id: line.product_id, name: line.product_id, price: 0, image_path: null };
+        return row(
+          display,
+          `<small> · Unavailable — not included in the subtotal${line.reason ? ` (${esc(line.reason)})` : ""}</small>`,
+          `<span class="money">${price(0)}</span>`,
+          0,
+        );
+      })
+      .join("") +
+    `<div class="panel-total"><span>${local("Subtotal")}</span><span>${price(cart.subtotal ?? 0)}</span></div>${unavailable.length ? `<p class="panel-note">${t("Unavailable items are not included in the subtotal.", "অনুপলব্ধ পণ্য উপমোটে অন্তর্ভুক্ত নয়।")}</p>` : ""}<p class="panel-note">${t("Checkout uses demo payments.", "চেকআউটে নমুনা পেমেন্ট ব্যবহার করা হয়।")}</p><a class="solid" href="/commerce.html?view=cart">${esc(local("View cart & checkout"))}</a>`;
 }
+/* Saved drawer — the server wishlist (GET /wishlist). Logged out: a
+   sign-in note, never local demo data. */
 function renderSaved() {
+  if (!loggedIn) {
+    body.innerHTML = "<p>Sign in to see your saved products.</p>";
+    return;
+  }
   body.innerHTML = saved.size
     ? [...saved]
-        .map((key) =>
+        .map((key) => byIdOf(key))
+        .filter(Boolean)
+        .map((item) =>
           row(
-            byId.get(key),
+            item,
             "",
-            `<button type="button" class="icon-button" data-save="${key}">${visual("x")}</button>`,
+            `<button type="button" class="icon-button" data-save="${item.id}">${visual("x")}</button>`,
           ),
         )
         .join("")
@@ -542,10 +850,10 @@ function show(which) {
   } else if (which === "orders") {
     title.textContent = "Orders & returns";
     body.innerHTML =
-      '<p>Track your demo orders, delivery updates and returns.</p><a class="solid" href="/commerce.html?view=orders">View orders</a>';
+      '<p>Track your orders, delivery updates and returns.</p><a class="solid" href="/commerce.html?view=orders">View orders</a>';
   } else if (which === "account") {
     title.textContent = "Your account";
-    body.innerHTML = `<p class="panel-note">Use this preview to save products on this device.</p><div class="detail-actions"><button type="button" class="solid" data-panel="saved">${visual("heart")} Saved products</button><a class="solid" href="/commerce.html?view=account">Account center</a></div>`;
+    body.innerHTML = `<p class="panel-note">${loggedIn ? "Your saved products, orders and account settings live here." : "Sign in to save products and see your orders."}</p><div class="detail-actions"><button type="button" class="solid" data-panel="saved">${visual("heart")} Saved products</button><a class="solid" href="/commerce.html?view=account">Account center</a></div>`;
   } else if (which === "saved") {
     title.textContent = "Saved products";
     renderSaved();
@@ -559,7 +867,7 @@ function keepFocus(selector) {
     body.querySelector(selector) ?? panel.querySelector(".panel-head button")
   ).focus();
 }
-document.addEventListener("click", (event) => {
+document.addEventListener("click", async (event) => {
   const control = event.target.closest(
     "[data-panel],[data-product],[data-category],[data-save],[data-add],[data-minus]",
   );
@@ -571,92 +879,129 @@ document.addEventListener("click", (event) => {
   else if (d.category) {
     /* Switching category resets the stale filters from the previous one. */
     state = { ...state, category: d.category, sub: "", query: "", page: 1, brand: "", seller: "", rating: 0, min: "", max: "", deal: false, stock: false, attrs: {} };
-    commitResults(!control.classList.contains("filter"));
+    await commitResults(!control.classList.contains("filter"));
 
   } else if (d.save) {
-    const removed = saved.delete(d.save);
-    if (!removed) saved.add(d.save);
-    write("saved", [...saved]);
+    /* Server wishlist (POST/DELETE /wishlist). Logged out: sign in
+       first — nothing is faked locally. */
+    const id = d.save;
+    if (!loggedIn) {
+      announce("Sign in to save products.");
+      return;
+    }
+    const removing = saved.has(id);
+    try {
+      if (removing) await removeWishlist(id);
+      else await addWishlist(id);
+      if (removing) saved.delete(id);
+      else saved.add(id);
+    } catch (err) {
+      if (err?.status === 401) {
+        loggedIn = false;
+        announce("Sign in to save products.");
+        return;
+      }
+      if (err?.status === 409 && !removing) {
+        saved.add(id);
+      } else {
+        announce(err?.message || "Couldn't update your saved products.");
+        return;
+      }
+    }
     markSaved();
     if (mode === "saved") {
       renderSaved();
       keepFocus("[data-save]");
     }
-    announce(removed ? "Product removed from saved items" : "Product saved");
+    announce(removing ? "Product removed from saved items" : "Product saved");
   } else {
+    /* Server cart: add merges via POST /cart (server clamps to
+       min(99, max-per-shopper, stock)); minus sets the qty via
+       PUT /cart/:id (0 removes). The response IS the updated cart. */
     const key = d.add ?? d.minus;
-    const item = cartItem(key);
+    const variantId = control.dataset.variant || undefined;
+    const item = byIdOf(key);
     if (d.add && (!item || !available(item))) {
       announce("This product is unavailable.");
       return;
     }
-    const previous = cart.get(key) ?? 0;
-    let quantity = previous + (d.add ? 1 : -1);
-    if (d.add) {
-      /* Enforce the same per-shopper / stock cap suite.js enforces on the
-         PDP: total held of one product, across variants, may not exceed
-         min(maxPerShopper, stock). */
-      const headroom = qtyCap(item) - cartProductTotal(item, cart);
-      quantity = Math.min(quantity, previous + Math.max(0, headroom));
+    if (!loggedIn) {
+      announce("Sign in to add items to your cart.");
+      return;
     }
-    quantity = Math.max(0, Math.min(99, quantity));
-    if (quantity > 0) cart.set(key, quantity);
-    else cart.delete(key);
-    write("cart", Object.fromEntries(cart));
-    countCart();
-    if (mode === "cart") {
-      renderCart();
-      keepFocus(`[data-${d.add ? "add" : "minus"}="${key}"]`);
+    const previous = cartQtyOf(key, variantId);
+    try {
+      let updated;
+      if (d.add) updated = await addToCart(key, 1, variantId);
+      else updated = await setCartQty(key, Math.max(0, previous - 1), variantId);
+      if (updated) serverCart = updated;
+      countCart();
+      if (mode === "cart") {
+        renderCart();
+        keepFocus(`[data-${d.add ? "add" : "minus"}="${key}"]`);
+      }
+      const now = cartQtyOf(key, variantId);
+      announce(
+        d.add
+          ? now > previous
+            ? "Added to your cart"
+            : "Maximum quantity reached"
+          : "Cart updated",
+      );
+    } catch (err) {
+      if (err?.status === 401) {
+        loggedIn = false;
+        serverCart = null;
+        countCart();
+        announce("Sign in to add items to your cart.");
+      } else {
+        announce(err?.message || "Couldn't update your cart. Please try again.");
+      }
+      if (mode === "cart") renderCart();
     }
-    const message =
-      previous === quantity
-        ? "Maximum quantity reached"
-        : d.add
-          ? "Added to your cart"
-          : "Cart updated";
-    announce(message);
   }
 });
 function commitResults(scroll = false) {
-  render();
-  history.pushState(null, "", urlState(state));
-  if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
+  return render().then(() => {
+    history.pushState(null, "", urlState(state));
+    if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
+  });
 }
-get("search-form").addEventListener("submit", (event) => {
+get("search-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   state = {
     ...searchState(new URLSearchParams()),
     query: get("search").value.trim().slice(0, 140),
     category: get("search-department").value,
   };
-  commitResults(true);
+  await commitResults(true);
 });
-get("sort").addEventListener("change", (event) => {
+get("sort").addEventListener("change", async (event) => {
   state = { ...state, order: event.target.value, page: 1 };
-  commitResults();
+  await commitResults();
 });
-facets.addEventListener("submit", (event) => {
+facets.addEventListener("submit", async (event) => {
   event.preventDefault();
   state = applyFilters(state, facets);
-  commitResults();
+  await commitResults();
 });
-document.addEventListener("click", (event) => {
+document.addEventListener("click", async (event) => {
   const pageLink = event.target.closest("[data-result-page]");
   if (pageLink && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
     event.preventDefault();
     state.page = Number(pageLink.dataset.resultPage);
-    commitResults(true);
+    await commitResults(true);
   }
   if (event.target.closest("[data-search-clear]") || event.target.closest("[data-clear-filters]")) {
     /* A clear clears — the old version kept category/sub/brand/etc., so
        "Clear" could show the same empty grid it was supposed to escape. */
     state = { ...searchState(new URLSearchParams()), query: state.query, bulk: state.bulk };
-    commitResults();
+    await commitResults();
   }
 });
-window.addEventListener("popstate", () => {
+window.addEventListener("popstate", async () => {
   state = searchState(new URLSearchParams(location.search));
-  render();
+  await render();
 });
 panel.addEventListener("click", (event) => {
   if (event.target === panel) panel.close();
@@ -667,15 +1012,15 @@ panel.addEventListener("close", () => {
   if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
 });
 /* G5 Choice filter + strip dialog; G4 deal pills; G6 copy buttons. */
-get("choice-filter").addEventListener("click", () => {
+get("choice-filter").addEventListener("click", async () => {
   choiceOnly = !choiceOnly;
   state.page = 1;
-  render();
+  await render();
 });
 get("choice-strip").addEventListener("click", () => {
   get("choice-dialog").showModal();
 });
-document.addEventListener("click", (event) => {
+document.addEventListener("click", async (event) => {
   const copy = event.target.closest("[data-copy]");
   if (copy) {
     copyCode(copy.dataset.copy, copy);
@@ -685,7 +1030,7 @@ document.addEventListener("click", (event) => {
   if (pill) {
     dealDept = pill.dataset.dealDept;
     state.page = 1;
-    render();
+    await render();
   }
 });
 /* G12 — Back-to-top + Feedback (stored locally, new key
@@ -707,5 +1052,129 @@ get("feedback-form").addEventListener("submit", (event) => {
   get("feedback-dialog").close();
   announce("Thanks — your feedback was saved on this device.");
 });
-render();
+
+/* ---- Server state refresh (cart / wishlist / coupons / Buy Again) ----
+   Guarded by isLoggedIn(): with no token no authed call is made, so a
+   logged-out homepage never trips the central 401 handler (which would
+   pop the login modal). A 401 mid-flight means the session died — stop
+   making authed calls and let the login UI take it from there. */
+let serverRefresh = null;
+function refreshServerState() {
+  if (serverRefresh) return serverRefresh;
+  serverRefresh = (async () => {
+    if (!isLoggedIn()) {
+      loggedIn = false;
+      serverCart = null;
+      saved = new Set();
+      walletCoupons = null;
+      buyAgainItems = [];
+      countCart();
+      renderCouponTiles();
+      await render();
+      return;
+    }
+    loggedIn = true;
+    try {
+      serverCart = await getCart();
+    } catch (err) {
+      if (err?.status === 401) {
+        loggedIn = false;
+        serverCart = null;
+      }
+    }
+    countCart();
+    try {
+      const page = await getWishlist();
+      const items = Array.isArray(page) ? page : (page?.items ?? []);
+      saved = new Set(items.map((entry) => entry.product_id).filter(Boolean));
+    } catch (err) {
+      if (err?.status === 401) loggedIn = false;
+    }
+    markSaved();
+    try {
+      const wallet = await getCoupons();
+      walletCoupons = (Array.isArray(wallet) ? wallet : [])
+        .filter((coupon) => coupon.active !== false)
+        .map((coupon) => ({
+          code: coupon.code,
+          /* Percent codes pay their percent; a baked flat `off` on a
+             percent code is ignored (same rule as checkout). */
+          percent: coupon.kind === "percent" ? coupon.percent || 0 : 0,
+          off: coupon.kind === "percent" ? 0 : coupon.off || 0,
+          min: coupon.min_spend || 0,
+          cap: coupon.max_discount ?? null,
+          scope: coupon.scope || "sitewide",
+          product: coupon.product_id ?? null,
+          productName: coupon.product_id
+            ? (byIdOf(coupon.product_id)?.name ?? coupon.product_id)
+            : null,
+          store: coupon.store_id ?? null,
+          storeName: coupon.store_id
+            ? (stores.find((store) => store.id === coupon.store_id)?.name ?? coupon.store_id)
+            : null,
+        }))
+        .sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0));
+    } catch (err) {
+      if (err?.status === 401) loggedIn = false;
+      walletCoupons = null;
+    }
+    renderCouponTiles();
+    await loadBuyAgain();
+    await render();
+    if (mode === "cart") renderCart();
+    if (mode === "saved") renderSaved();
+  })().finally(() => {
+    serverRefresh = null;
+  });
+  return serverRefresh;
+}
+
+/* ---- Catalogue init (API-only) ----
+   ensureCatalog() (W3) is API-only by contract: `products` starts
+   empty and is filled solely from GET /products — an empty API means
+   an empty array, an unreachable API leaves it empty too, and there
+   is no local fallback anywhere. M5 boot order: hydrate the catalogue
+   first, then refreshBrands() + refreshDepartments() (discovery.js)
+   so the brand filter, subcategory counts and departments populate
+   before the first render; until then the page renders empty states
+   and no demo frame can flash first. */
+async function initCatalog() {
+  await ensureCatalog();
+  catalog = products;
+  apiCatalogEmpty = catalog.length === 0;
+  /* M5 follow-through: `state` was built at module load, before the API
+     data existed — brand/seller URL params were validated against empty
+     lists and dropped. Re-validate them now that brands/stores are
+     live, so a branded deep link (?brand= / ?seller=) actually filters. */
+  const liveBrands = refreshBrands();
+  const params = new URLSearchParams(location.search);
+  const brandParam = params.get("brand") || "";
+  if (brandParam && !state.brand)
+    state.brand = liveBrands.find((brand) => brand.toLowerCase() === brandParam.toLowerCase()) ?? "";
+  const sellerParam = params.get("seller") || "";
+  if (sellerParam && !state.seller)
+    state.seller = stores.find((store) => store.id === sellerParam)?.id ?? "";
+  await refreshDepartments();
+  buildCatalogDerived();
+  renderDealCards();
+  renderDepartmentTiles();
+  renderCouponTiles();
+  renderTrendingChips();
+  await render();
+  refreshServerState();
+}
+
 countCart();
+initCatalog();
+/* Auth can change outside this file (login modal, logout): resync the
+   server state instead of polling. */
+window.addEventListener("nook:auth-changed", () => {
+  buyAgainItems = null;
+  refreshServerState();
+});
+window.addEventListener("focus", () => {
+  if (isLoggedIn() !== loggedIn) {
+    buyAgainItems = null;
+    refreshServerState();
+  }
+});

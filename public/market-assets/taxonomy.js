@@ -220,3 +220,61 @@ export const departmentMap = Object.fromEntries(
     { name, children: children.split("|") },
   ]),
 );
+
+/* ---- API-backed departments (W2 rewire, 2026-11-28) ----
+   The arrays above are the store's fixed department schema (navigation
+   structure, not product data — suite-data.js still imports them for
+   labels). Product COUNTS and product data always come from the API
+   (GET /departments). normalizeApiDepartments() merges an API response
+   onto the schema preserving local order (API-only departments /
+   subcategories append at the end); applyApiDepartments() swaps the
+   merged rows into the live exports IN PLACE so every existing
+   importer sees them. With an empty/unreachable API the schema stays
+   as-is and every sub reports 0 products (apiSubCounts). */
+export const apiSubCounts = new Map();
+export function normalizeApiDepartments(apiDepartments) {
+  const byId = new Map((apiDepartments ?? []).map((d) => [d.id, d]));
+  const subCounts = new Map();
+  const rows = [];
+  for (const [id, name, children] of departments) {
+    const apiDept = byId.get(id);
+    if (!apiDept) {
+      rows.push([id, name, children]);
+      continue;
+    }
+    const localSubs = children === "" ? [] : children.split("|");
+    const apiSubs = (apiDept.subcategories ?? []).map((s) => s.name);
+    for (const s of apiDept.subcategories ?? [])
+      subCounts.set(`${id}|${s.name}`, s.product_count);
+    rows.push([
+      id,
+      apiDept.name || name,
+      [...localSubs, ...apiSubs.filter((s) => !localSubs.includes(s))].join("|"),
+    ]);
+  }
+  for (const apiDept of apiDepartments ?? []) {
+    if (rows.some(([id]) => id === apiDept.id)) continue;
+    for (const s of apiDept.subcategories ?? [])
+      subCounts.set(`${apiDept.id}|${s.name}`, s.product_count);
+    rows.push([
+      apiDept.id,
+      apiDept.name,
+      (apiDept.subcategories ?? []).map((s) => s.name).join("|"),
+    ]);
+  }
+  return { departments: rows, subCounts };
+}
+export function applyApiDepartments(apiDepartments) {
+  const { departments: rows, subCounts } =
+    normalizeApiDepartments(apiDepartments);
+  departments.splice(0, departments.length, ...rows);
+  for (const key of Object.keys(departmentMap)) delete departmentMap[key];
+  for (const [id, name, children] of rows)
+    departmentMap[id] = {
+      name,
+      children: children === "" ? [] : children.split("|"),
+    };
+  apiSubCounts.clear();
+  for (const [key, count] of subCounts) apiSubCounts.set(key, count);
+  return apiSubCounts;
+}

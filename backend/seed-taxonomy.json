@@ -1,0 +1,1514 @@
+{
+  "categories": [
+    {
+      "id": "women",
+      "name": "Women’s Fashion",
+      "parent_id": null
+    },
+    {
+      "id": "women-clothing",
+      "name": "Clothing",
+      "parent_id": "women"
+    },
+    {
+      "id": "women-dresses",
+      "name": "Dresses",
+      "parent_id": "women"
+    },
+    {
+      "id": "women-tops",
+      "name": "Tops",
+      "parent_id": "women"
+    },
+    {
+      "id": "women-bottoms",
+      "name": "Bottoms",
+      "parent_id": "women"
+    },
+    {
+      "id": "women-sarees-and-kurtas",
+      "name": "Sarees & Kurtas",
+      "parent_id": "women"
+    },
+    {
+      "id": "women-outerwear",
+      "name": "Outerwear",
+      "parent_id": "women"
+    },
+    {
+      "id": "women-lingerie-and-sleepwear",
+      "name": "Lingerie & Sleepwear",
+      "parent_id": "women"
+    },
+    {
+      "id": "women-swimwear",
+      "name": "Swimwear",
+      "parent_id": "women"
+    },
+    {
+      "id": "women-shoes",
+      "name": "Shoes",
+      "parent_id": "women"
+    },
+    {
+      "id": "women-handbags",
+      "name": "Handbags",
+      "parent_id": "women"
+    },
+    {
+      "id": "men",
+      "name": "Men’s Fashion",
+      "parent_id": null
+    },
+    {
+      "id": "men-clothing",
+      "name": "Clothing",
+      "parent_id": "men"
+    },
+    {
+      "id": "men-shirts",
+      "name": "Shirts",
+      "parent_id": "men"
+    },
+    {
+      "id": "men-t-shirts-and-polos",
+      "name": "T-shirts & Polos",
+      "parent_id": "men"
+    },
+    {
+      "id": "men-jeans-and-trousers",
+      "name": "Jeans & Trousers",
+      "parent_id": "men"
+    },
+    {
+      "id": "men-outerwear",
+      "name": "Outerwear",
+      "parent_id": "men"
+    },
+    {
+      "id": "men-underwear-and-sleepwear",
+      "name": "Underwear & Sleepwear",
+      "parent_id": "men"
+    },
+    {
+      "id": "men-shoes",
+      "name": "Shoes",
+      "parent_id": "men"
+    },
+    {
+      "id": "men-accessories",
+      "name": "Accessories",
+      "parent_id": "men"
+    },
+    {
+      "id": "girls",
+      "name": "Girls’ Fashion",
+      "parent_id": null
+    },
+    {
+      "id": "girls-clothing",
+      "name": "Clothing",
+      "parent_id": "girls"
+    },
+    {
+      "id": "girls-dresses",
+      "name": "Dresses",
+      "parent_id": "girls"
+    },
+    {
+      "id": "girls-shoes",
+      "name": "Shoes",
+      "parent_id": "girls"
+    },
+    {
+      "id": "girls-accessories",
+      "name": "Accessories",
+      "parent_id": "girls"
+    },
+    {
+      "id": "boys",
+      "name": "Boys’ Fashion",
+      "parent_id": null
+    },
+    {
+      "id": "boys-clothing",
+      "name": "Clothing",
+      "parent_id": "boys"
+    },
+    {
+      "id": "boys-shoes",
+      "name": "Shoes",
+      "parent_id": "boys"
+    },
+    {
+      "id": "boys-accessories",
+      "name": "Accessories",
+      "parent_id": "boys"
+    },
+    {
+      "id": "footwear",
+      "name": "Shoes & Footwear",
+      "parent_id": null
+    },
+    {
+      "id": "footwear-sneakers",
+      "name": "Sneakers",
+      "parent_id": "footwear"
+    },
+    {
+      "id": "footwear-boots",
+      "name": "Boots",
+      "parent_id": "footwear"
+    },
+    {
+      "id": "footwear-sport-shoes",
+      "name": "Sport Shoes",
+      "parent_id": "footwear"
+    },
+    {
+      "id": "footwear-sandals-and-slides",
+      "name": "Sandals & Slides",
+      "parent_id": "footwear"
+    },
+    {
+      "id": "footwear-formal-shoes",
+      "name": "Formal Shoes",
+      "parent_id": "footwear"
+    },
+    {
+      "id": "footwear-flats",
+      "name": "Flats",
+      "parent_id": "footwear"
+    },
+    {
+      "id": "footwear-shoe-accessories",
+      "name": "Shoe Accessories",
+      "parent_id": "footwear"
+    },
+    {
+      "id": "accessories",
+      "name": "Jewelry, Watches & Accessories",
+      "parent_id": null
+    },
+    {
+      "id": "accessories-jewelry",
+      "name": "Jewelry",
+      "parent_id": "accessories"
+    },
+    {
+      "id": "accessories-fine-jewelry",
+      "name": "Fine Jewelry",
+      "parent_id": "accessories"
+    },
+    {
+      "id": "accessories-watches",
+      "name": "Watches",
+      "parent_id": "accessories"
+    },
+    {
+      "id": "accessories-eyewear",
+      "name": "Eyewear",
+      "parent_id": "accessories"
+    },
+    {
+      "id": "accessories-belts",
+      "name": "Belts",
+      "parent_id": "accessories"
+    },
+    {
+      "id": "accessories-scarves",
+      "name": "Scarves",
+      "parent_id": "accessories"
+    },
+    {
+      "id": "accessories-bags-and-handbags",
+      "name": "Bags & Handbags",
+      "parent_id": "accessories"
+    },
+    {
+      "id": "accessories-hair-accessories",
+      "name": "Hair Accessories",
+      "parent_id": "accessories"
+    },
+    {
+      "id": "luggage",
+      "name": "Luggage & Travel Gear",
+      "parent_id": null
+    },
+    {
+      "id": "luggage-luggage",
+      "name": "Luggage",
+      "parent_id": "luggage"
+    },
+    {
+      "id": "luggage-backpacks",
+      "name": "Backpacks",
+      "parent_id": "luggage"
+    },
+    {
+      "id": "luggage-travel-bags",
+      "name": "Travel Bags",
+      "parent_id": "luggage"
+    },
+    {
+      "id": "luggage-packing-organizers",
+      "name": "Packing Organizers",
+      "parent_id": "luggage"
+    },
+    {
+      "id": "luggage-travel-accessories",
+      "name": "Travel Accessories",
+      "parent_id": "luggage"
+    },
+    {
+      "id": "tech",
+      "name": "Electronics",
+      "parent_id": null
+    },
+    {
+      "id": "tech-headphones",
+      "name": "Headphones",
+      "parent_id": "tech"
+    },
+    {
+      "id": "tech-audio-and-hi-fi",
+      "name": "Audio & Hi-Fi",
+      "parent_id": "tech"
+    },
+    {
+      "id": "tech-cameras-and-photo",
+      "name": "Cameras & Photo",
+      "parent_id": "tech"
+    },
+    {
+      "id": "tech-television-and-video",
+      "name": "Television & Video",
+      "parent_id": "tech"
+    },
+    {
+      "id": "tech-smart-home",
+      "name": "Smart Home",
+      "parent_id": "tech"
+    },
+    {
+      "id": "tech-wearables",
+      "name": "Wearables",
+      "parent_id": "tech"
+    },
+    {
+      "id": "tech-portable-electronics",
+      "name": "Portable Electronics",
+      "parent_id": "tech"
+    },
+    {
+      "id": "tech-batteries-and-chargers",
+      "name": "Batteries & Chargers",
+      "parent_id": "tech"
+    },
+    {
+      "id": "phones",
+      "name": "Phones & Telecommunications",
+      "parent_id": null
+    },
+    {
+      "id": "phones-mobile-phones",
+      "name": "Mobile Phones",
+      "parent_id": "phones"
+    },
+    {
+      "id": "phones-phone-cases",
+      "name": "Phone Cases",
+      "parent_id": "phones"
+    },
+    {
+      "id": "phones-cables-and-chargers",
+      "name": "Cables & Chargers",
+      "parent_id": "phones"
+    },
+    {
+      "id": "phones-screen-protectors",
+      "name": "Screen Protectors",
+      "parent_id": "phones"
+    },
+    {
+      "id": "phones-phone-parts",
+      "name": "Phone Parts",
+      "parent_id": "phones"
+    },
+    {
+      "id": "phones-telecom-equipment",
+      "name": "Telecom Equipment",
+      "parent_id": "phones"
+    },
+    {
+      "id": "computers",
+      "name": "Computers, Office & Security",
+      "parent_id": null
+    },
+    {
+      "id": "computers-laptops",
+      "name": "Laptops",
+      "parent_id": "computers"
+    },
+    {
+      "id": "computers-desktops",
+      "name": "Desktops",
+      "parent_id": "computers"
+    },
+    {
+      "id": "computers-tablets",
+      "name": "Tablets",
+      "parent_id": "computers"
+    },
+    {
+      "id": "computers-computer-accessories",
+      "name": "Computer Accessories",
+      "parent_id": "computers"
+    },
+    {
+      "id": "computers-components",
+      "name": "Components",
+      "parent_id": "computers"
+    },
+    {
+      "id": "computers-networking",
+      "name": "Networking",
+      "parent_id": "computers"
+    },
+    {
+      "id": "computers-storage",
+      "name": "Storage",
+      "parent_id": "computers"
+    },
+    {
+      "id": "computers-office-electronics",
+      "name": "Office Electronics",
+      "parent_id": "computers"
+    },
+    {
+      "id": "computers-security-and-surveillance",
+      "name": "Security & Surveillance",
+      "parent_id": "computers"
+    },
+    {
+      "id": "home",
+      "name": "Home & Kitchen",
+      "parent_id": null
+    },
+    {
+      "id": "home-kitchen-and-dining",
+      "name": "Kitchen & Dining",
+      "parent_id": "home"
+    },
+    {
+      "id": "home-cookware",
+      "name": "Cookware",
+      "parent_id": "home"
+    },
+    {
+      "id": "home-tableware",
+      "name": "Tableware",
+      "parent_id": "home"
+    },
+    {
+      "id": "home-home-d-cor",
+      "name": "Home Décor",
+      "parent_id": "home"
+    },
+    {
+      "id": "home-bedding",
+      "name": "Bedding",
+      "parent_id": "home"
+    },
+    {
+      "id": "home-bath",
+      "name": "Bath",
+      "parent_id": "home"
+    },
+    {
+      "id": "home-storage-and-organization",
+      "name": "Storage & Organization",
+      "parent_id": "home"
+    },
+    {
+      "id": "home-cleaning-supplies",
+      "name": "Cleaning Supplies",
+      "parent_id": "home"
+    },
+    {
+      "id": "home-home-textiles",
+      "name": "Home Textiles",
+      "parent_id": "home"
+    },
+    {
+      "id": "furniture",
+      "name": "Furniture",
+      "parent_id": null
+    },
+    {
+      "id": "furniture-living-room",
+      "name": "Living Room",
+      "parent_id": "furniture"
+    },
+    {
+      "id": "furniture-bedroom",
+      "name": "Bedroom",
+      "parent_id": "furniture"
+    },
+    {
+      "id": "furniture-dining-room",
+      "name": "Dining Room",
+      "parent_id": "furniture"
+    },
+    {
+      "id": "furniture-office-furniture",
+      "name": "Office Furniture",
+      "parent_id": "furniture"
+    },
+    {
+      "id": "furniture-outdoor-furniture",
+      "name": "Outdoor Furniture",
+      "parent_id": "furniture"
+    },
+    {
+      "id": "furniture-storage-furniture",
+      "name": "Storage Furniture",
+      "parent_id": "furniture"
+    },
+    {
+      "id": "lighting",
+      "name": "Lights & Lighting",
+      "parent_id": null
+    },
+    {
+      "id": "lighting-ceiling-lights",
+      "name": "Ceiling Lights",
+      "parent_id": "lighting"
+    },
+    {
+      "id": "lighting-table-lamps",
+      "name": "Table Lamps",
+      "parent_id": "lighting"
+    },
+    {
+      "id": "lighting-outdoor-lighting",
+      "name": "Outdoor Lighting",
+      "parent_id": "lighting"
+    },
+    {
+      "id": "lighting-led-strips",
+      "name": "LED Strips",
+      "parent_id": "lighting"
+    },
+    {
+      "id": "lighting-bulbs",
+      "name": "Bulbs",
+      "parent_id": "lighting"
+    },
+    {
+      "id": "lighting-lighting-accessories",
+      "name": "Lighting Accessories",
+      "parent_id": "lighting"
+    },
+    {
+      "id": "appliances",
+      "name": "Appliances",
+      "parent_id": null
+    },
+    {
+      "id": "appliances-kitchen-appliances",
+      "name": "Kitchen Appliances",
+      "parent_id": "appliances"
+    },
+    {
+      "id": "appliances-vacuums",
+      "name": "Vacuums",
+      "parent_id": "appliances"
+    },
+    {
+      "id": "appliances-laundry",
+      "name": "Laundry",
+      "parent_id": "appliances"
+    },
+    {
+      "id": "appliances-heating-and-cooling",
+      "name": "Heating & Cooling",
+      "parent_id": "appliances"
+    },
+    {
+      "id": "appliances-parts-and-accessories",
+      "name": "Parts & Accessories",
+      "parent_id": "appliances"
+    },
+    {
+      "id": "beauty",
+      "name": "Beauty & Personal Care",
+      "parent_id": null
+    },
+    {
+      "id": "beauty-makeup",
+      "name": "Makeup",
+      "parent_id": "beauty"
+    },
+    {
+      "id": "beauty-skin-care",
+      "name": "Skin Care",
+      "parent_id": "beauty"
+    },
+    {
+      "id": "beauty-fragrance",
+      "name": "Fragrance",
+      "parent_id": "beauty"
+    },
+    {
+      "id": "beauty-hair-care",
+      "name": "Hair Care",
+      "parent_id": "beauty"
+    },
+    {
+      "id": "beauty-nail-care",
+      "name": "Nail Care",
+      "parent_id": "beauty"
+    },
+    {
+      "id": "beauty-beauty-tools",
+      "name": "Beauty Tools",
+      "parent_id": "beauty"
+    },
+    {
+      "id": "beauty-shaving-and-grooming",
+      "name": "Shaving & Grooming",
+      "parent_id": "beauty"
+    },
+    {
+      "id": "health",
+      "name": "Health & Household",
+      "parent_id": null
+    },
+    {
+      "id": "health-personal-care",
+      "name": "Personal Care",
+      "parent_id": "health"
+    },
+    {
+      "id": "health-health-care",
+      "name": "Health Care",
+      "parent_id": "health"
+    },
+    {
+      "id": "health-wellness",
+      "name": "Wellness",
+      "parent_id": "health"
+    },
+    {
+      "id": "health-household-supplies",
+      "name": "Household Supplies",
+      "parent_id": "health"
+    },
+    {
+      "id": "health-paper-and-plastic",
+      "name": "Paper & Plastic",
+      "parent_id": "health"
+    },
+    {
+      "id": "health-medical-supplies",
+      "name": "Medical Supplies",
+      "parent_id": "health"
+    },
+    {
+      "id": "sports",
+      "name": "Sports & Outdoors",
+      "parent_id": null
+    },
+    {
+      "id": "sports-fitness",
+      "name": "Fitness",
+      "parent_id": "sports"
+    },
+    {
+      "id": "sports-team-sports",
+      "name": "Team Sports",
+      "parent_id": "sports"
+    },
+    {
+      "id": "sports-cycling",
+      "name": "Cycling",
+      "parent_id": "sports"
+    },
+    {
+      "id": "sports-camping-and-hiking",
+      "name": "Camping & Hiking",
+      "parent_id": "sports"
+    },
+    {
+      "id": "sports-fishing",
+      "name": "Fishing",
+      "parent_id": "sports"
+    },
+    {
+      "id": "sports-water-sports",
+      "name": "Water Sports",
+      "parent_id": "sports"
+    },
+    {
+      "id": "sports-outdoor-recreation",
+      "name": "Outdoor Recreation",
+      "parent_id": "sports"
+    },
+    {
+      "id": "sports-sportswear",
+      "name": "Sportswear",
+      "parent_id": "sports"
+    },
+    {
+      "id": "automotive",
+      "name": "Automotive & Motorcycle",
+      "parent_id": null
+    },
+    {
+      "id": "automotive-car-accessories",
+      "name": "Car Accessories",
+      "parent_id": "automotive"
+    },
+    {
+      "id": "automotive-car-electronics",
+      "name": "Car Electronics",
+      "parent_id": "automotive"
+    },
+    {
+      "id": "automotive-replacement-parts",
+      "name": "Replacement Parts",
+      "parent_id": "automotive"
+    },
+    {
+      "id": "automotive-motorcycle-parts",
+      "name": "Motorcycle Parts",
+      "parent_id": "automotive"
+    },
+    {
+      "id": "automotive-tools-and-equipment",
+      "name": "Tools & Equipment",
+      "parent_id": "automotive"
+    },
+    {
+      "id": "automotive-tires-and-wheels",
+      "name": "Tires & Wheels",
+      "parent_id": "automotive"
+    },
+    {
+      "id": "tools",
+      "name": "Tools & Home Improvement",
+      "parent_id": null
+    },
+    {
+      "id": "tools-power-tools",
+      "name": "Power Tools",
+      "parent_id": "tools"
+    },
+    {
+      "id": "tools-hand-tools",
+      "name": "Hand Tools",
+      "parent_id": "tools"
+    },
+    {
+      "id": "tools-hardware",
+      "name": "Hardware",
+      "parent_id": "tools"
+    },
+    {
+      "id": "tools-plumbing",
+      "name": "Plumbing",
+      "parent_id": "tools"
+    },
+    {
+      "id": "tools-electrical",
+      "name": "Electrical",
+      "parent_id": "tools"
+    },
+    {
+      "id": "tools-building-supplies",
+      "name": "Building Supplies",
+      "parent_id": "tools"
+    },
+    {
+      "id": "tools-paint-and-supplies",
+      "name": "Paint & Supplies",
+      "parent_id": "tools"
+    },
+    {
+      "id": "industrial",
+      "name": "Industrial & Scientific",
+      "parent_id": null
+    },
+    {
+      "id": "industrial-lab-supplies",
+      "name": "Lab Supplies",
+      "parent_id": "industrial"
+    },
+    {
+      "id": "industrial-test-and-measurement",
+      "name": "Test & Measurement",
+      "parent_id": "industrial"
+    },
+    {
+      "id": "industrial-industrial-hardware",
+      "name": "Industrial Hardware",
+      "parent_id": "industrial"
+    },
+    {
+      "id": "industrial-material-handling",
+      "name": "Material Handling",
+      "parent_id": "industrial"
+    },
+    {
+      "id": "industrial-safety-equipment",
+      "name": "Safety Equipment",
+      "parent_id": "industrial"
+    },
+    {
+      "id": "industrial-janitorial-supplies",
+      "name": "Janitorial Supplies",
+      "parent_id": "industrial"
+    },
+    {
+      "id": "baby",
+      "name": "Baby & Maternity",
+      "parent_id": null
+    },
+    {
+      "id": "baby-baby-clothing",
+      "name": "Baby Clothing",
+      "parent_id": "baby"
+    },
+    {
+      "id": "baby-feeding",
+      "name": "Feeding",
+      "parent_id": "baby"
+    },
+    {
+      "id": "baby-nursery",
+      "name": "Nursery",
+      "parent_id": "baby"
+    },
+    {
+      "id": "baby-diapers",
+      "name": "Diapers",
+      "parent_id": "baby"
+    },
+    {
+      "id": "baby-strollers-and-car-seats",
+      "name": "Strollers & Car Seats",
+      "parent_id": "baby"
+    },
+    {
+      "id": "baby-maternity-clothing",
+      "name": "Maternity Clothing",
+      "parent_id": "baby"
+    },
+    {
+      "id": "baby-pregnancy-and-care",
+      "name": "Pregnancy & Care",
+      "parent_id": "baby"
+    },
+    {
+      "id": "toys",
+      "name": "Toys, Kids & Hobbies",
+      "parent_id": null
+    },
+    {
+      "id": "toys-action-figures",
+      "name": "Action Figures",
+      "parent_id": "toys"
+    },
+    {
+      "id": "toys-building-sets",
+      "name": "Building Sets",
+      "parent_id": "toys"
+    },
+    {
+      "id": "toys-games-and-puzzles",
+      "name": "Games & Puzzles",
+      "parent_id": "toys"
+    },
+    {
+      "id": "toys-rc-toys",
+      "name": "RC Toys",
+      "parent_id": "toys"
+    },
+    {
+      "id": "toys-dolls",
+      "name": "Dolls",
+      "parent_id": "toys"
+    },
+    {
+      "id": "toys-learning-toys",
+      "name": "Learning Toys",
+      "parent_id": "toys"
+    },
+    {
+      "id": "toys-collectibles",
+      "name": "Collectibles",
+      "parent_id": "toys"
+    },
+    {
+      "id": "pets",
+      "name": "Pet Supplies",
+      "parent_id": null
+    },
+    {
+      "id": "pets-dogs",
+      "name": "Dogs",
+      "parent_id": "pets"
+    },
+    {
+      "id": "pets-cats",
+      "name": "Cats",
+      "parent_id": "pets"
+    },
+    {
+      "id": "pets-birds",
+      "name": "Birds",
+      "parent_id": "pets"
+    },
+    {
+      "id": "pets-fish-and-aquatic-pets",
+      "name": "Fish & Aquatic Pets",
+      "parent_id": "pets"
+    },
+    {
+      "id": "pets-small-animals",
+      "name": "Small Animals",
+      "parent_id": "pets"
+    },
+    {
+      "id": "pets-pet-food-and-care",
+      "name": "Pet Food & Care",
+      "parent_id": "pets"
+    },
+    {
+      "id": "garden",
+      "name": "Patio, Lawn & Garden",
+      "parent_id": null
+    },
+    {
+      "id": "garden-gardening",
+      "name": "Gardening",
+      "parent_id": "garden"
+    },
+    {
+      "id": "garden-outdoor-d-cor",
+      "name": "Outdoor Décor",
+      "parent_id": "garden"
+    },
+    {
+      "id": "garden-grills",
+      "name": "Grills",
+      "parent_id": "garden"
+    },
+    {
+      "id": "garden-patio-furniture",
+      "name": "Patio Furniture",
+      "parent_id": "garden"
+    },
+    {
+      "id": "garden-garden-tools",
+      "name": "Garden Tools",
+      "parent_id": "garden"
+    },
+    {
+      "id": "grocery",
+      "name": "Grocery & Gourmet Food",
+      "parent_id": null
+    },
+    {
+      "id": "grocery-snacks",
+      "name": "Snacks",
+      "parent_id": "grocery"
+    },
+    {
+      "id": "grocery-pantry",
+      "name": "Pantry",
+      "parent_id": "grocery"
+    },
+    {
+      "id": "grocery-beverages",
+      "name": "Beverages",
+      "parent_id": "grocery"
+    },
+    {
+      "id": "grocery-tea-and-coffee",
+      "name": "Tea & Coffee",
+      "parent_id": "grocery"
+    },
+    {
+      "id": "grocery-specialty-foods",
+      "name": "Specialty Foods",
+      "parent_id": "grocery"
+    },
+    {
+      "id": "office",
+      "name": "Office & School Supplies",
+      "parent_id": null
+    },
+    {
+      "id": "office-stationery",
+      "name": "Stationery",
+      "parent_id": "office"
+    },
+    {
+      "id": "office-paper",
+      "name": "Paper",
+      "parent_id": "office"
+    },
+    {
+      "id": "office-writing-supplies",
+      "name": "Writing Supplies",
+      "parent_id": "office"
+    },
+    {
+      "id": "office-office-storage",
+      "name": "Office Storage",
+      "parent_id": "office"
+    },
+    {
+      "id": "office-school-supplies",
+      "name": "School Supplies",
+      "parent_id": "office"
+    },
+    {
+      "id": "crafts",
+      "name": "Arts, Crafts & Sewing",
+      "parent_id": null
+    },
+    {
+      "id": "crafts-art-supplies",
+      "name": "Art Supplies",
+      "parent_id": "crafts"
+    },
+    {
+      "id": "crafts-sewing",
+      "name": "Sewing",
+      "parent_id": "crafts"
+    },
+    {
+      "id": "crafts-diy-craft-kits",
+      "name": "DIY Craft Kits",
+      "parent_id": "crafts"
+    },
+    {
+      "id": "crafts-beading-and-jewelry-making",
+      "name": "Beading & Jewelry Making",
+      "parent_id": "crafts"
+    },
+    {
+      "id": "crafts-fabric",
+      "name": "Fabric",
+      "parent_id": "crafts"
+    },
+    {
+      "id": "crafts-party-supplies",
+      "name": "Party Supplies",
+      "parent_id": "crafts"
+    },
+    {
+      "id": "books",
+      "name": "Books",
+      "parent_id": null
+    },
+    {
+      "id": "books-fiction",
+      "name": "Fiction",
+      "parent_id": "books"
+    },
+    {
+      "id": "books-nonfiction",
+      "name": "Nonfiction",
+      "parent_id": "books"
+    },
+    {
+      "id": "books-children-s-books",
+      "name": "Children’s Books",
+      "parent_id": "books"
+    },
+    {
+      "id": "books-textbooks",
+      "name": "Textbooks",
+      "parent_id": "books"
+    },
+    {
+      "id": "books-comics-and-graphic-novels",
+      "name": "Comics & Graphic Novels",
+      "parent_id": "books"
+    },
+    {
+      "id": "kindle",
+      "name": "Kindle & eBooks",
+      "parent_id": null
+    },
+    {
+      "id": "kindle-ebooks",
+      "name": "eBooks",
+      "parent_id": "kindle"
+    },
+    {
+      "id": "kindle-digital-reading",
+      "name": "Digital Reading",
+      "parent_id": "kindle"
+    },
+    {
+      "id": "kindle-ereaders-and-accessories",
+      "name": "eReaders & Accessories",
+      "parent_id": "kindle"
+    },
+    {
+      "id": "music",
+      "name": "Music, CDs & Vinyl",
+      "parent_id": null
+    },
+    {
+      "id": "music-vinyl",
+      "name": "Vinyl",
+      "parent_id": "music"
+    },
+    {
+      "id": "music-cds",
+      "name": "CDs",
+      "parent_id": "music"
+    },
+    {
+      "id": "music-digital-music",
+      "name": "Digital Music",
+      "parent_id": "music"
+    },
+    {
+      "id": "music-musical-instruments",
+      "name": "Musical Instruments",
+      "parent_id": "music"
+    },
+    {
+      "id": "music-studio-equipment",
+      "name": "Studio Equipment",
+      "parent_id": "music"
+    },
+    {
+      "id": "movies",
+      "name": "Movies & TV",
+      "parent_id": null
+    },
+    {
+      "id": "movies-films",
+      "name": "Films",
+      "parent_id": "movies"
+    },
+    {
+      "id": "movies-tv-shows",
+      "name": "TV Shows",
+      "parent_id": "movies"
+    },
+    {
+      "id": "movies-dvd-and-blu-ray",
+      "name": "DVD & Blu-ray",
+      "parent_id": "movies"
+    },
+    {
+      "id": "movies-digital-video",
+      "name": "Digital Video",
+      "parent_id": "movies"
+    },
+    {
+      "id": "prime",
+      "name": "Streaming & Video",
+      "parent_id": null
+    },
+    {
+      "id": "prime-streaming-video",
+      "name": "Streaming Video",
+      "parent_id": "prime"
+    },
+    {
+      "id": "prime-subscriptions",
+      "name": "Subscriptions",
+      "parent_id": "prime"
+    },
+    {
+      "id": "prime-streaming-devices",
+      "name": "Streaming Devices",
+      "parent_id": "prime"
+    },
+    {
+      "id": "gaming",
+      "name": "Video Games",
+      "parent_id": null
+    },
+    {
+      "id": "gaming-consoles",
+      "name": "Consoles",
+      "parent_id": "gaming"
+    },
+    {
+      "id": "gaming-pc-games",
+      "name": "PC Games",
+      "parent_id": "gaming"
+    },
+    {
+      "id": "gaming-console-games",
+      "name": "Console Games",
+      "parent_id": "gaming"
+    },
+    {
+      "id": "gaming-gaming-accessories",
+      "name": "Gaming Accessories",
+      "parent_id": "gaming"
+    },
+    {
+      "id": "gaming-controllers",
+      "name": "Controllers",
+      "parent_id": "gaming"
+    },
+    {
+      "id": "software",
+      "name": "Software",
+      "parent_id": null
+    },
+    {
+      "id": "software-business-software",
+      "name": "Business Software",
+      "parent_id": "software"
+    },
+    {
+      "id": "software-design-software",
+      "name": "Design Software",
+      "parent_id": "software"
+    },
+    {
+      "id": "software-security-software",
+      "name": "Security Software",
+      "parent_id": "software"
+    },
+    {
+      "id": "software-utilities",
+      "name": "Utilities",
+      "parent_id": "software"
+    },
+    {
+      "id": "gift",
+      "name": "Gift Cards & Gifts",
+      "parent_id": null
+    },
+    {
+      "id": "gift-gift-cards",
+      "name": "Gift Cards",
+      "parent_id": "gift"
+    },
+    {
+      "id": "gift-gifts-by-occasion",
+      "name": "Gifts by Occasion",
+      "parent_id": "gift"
+    },
+    {
+      "id": "gift-gift-wrap",
+      "name": "Gift Wrap",
+      "parent_id": "gift"
+    },
+    {
+      "id": "collectibles",
+      "name": "Handmade & Collectibles",
+      "parent_id": null
+    },
+    {
+      "id": "collectibles-handmade-gifts",
+      "name": "Handmade Gifts",
+      "parent_id": "collectibles"
+    },
+    {
+      "id": "collectibles-collectible-art",
+      "name": "Collectible Art",
+      "parent_id": "collectibles"
+    },
+    {
+      "id": "collectibles-vintage",
+      "name": "Vintage",
+      "parent_id": "collectibles"
+    },
+    {
+      "id": "collectibles-memorabilia",
+      "name": "Memorabilia",
+      "parent_id": "collectibles"
+    },
+    {
+      "id": "security",
+      "name": "Security & Protection",
+      "parent_id": null
+    },
+    {
+      "id": "security-cctv",
+      "name": "CCTV",
+      "parent_id": "security"
+    },
+    {
+      "id": "security-alarm-systems",
+      "name": "Alarm Systems",
+      "parent_id": "security"
+    },
+    {
+      "id": "security-door-access",
+      "name": "Door Access",
+      "parent_id": "security"
+    },
+    {
+      "id": "security-personal-protection",
+      "name": "Personal Protection",
+      "parent_id": "security"
+    },
+    {
+      "id": "security-fire-safety",
+      "name": "Fire Safety",
+      "parent_id": "security"
+    },
+    {
+      "id": "security-work-safety",
+      "name": "Work Safety",
+      "parent_id": "security"
+    },
+    {
+      "id": "weddings",
+      "name": "Weddings & Events",
+      "parent_id": null
+    },
+    {
+      "id": "weddings-wedding-dresses",
+      "name": "Wedding Dresses",
+      "parent_id": "weddings"
+    },
+    {
+      "id": "weddings-bridesmaid-dresses",
+      "name": "Bridesmaid Dresses",
+      "parent_id": "weddings"
+    },
+    {
+      "id": "weddings-formal-wear",
+      "name": "Formal Wear",
+      "parent_id": "weddings"
+    },
+    {
+      "id": "weddings-event-decorations",
+      "name": "Event Decorations",
+      "parent_id": "weddings"
+    },
+    {
+      "id": "weddings-party-favors",
+      "name": "Party Favors",
+      "parent_id": "weddings"
+    },
+    {
+      "id": "hair",
+      "name": "Hair Extensions & Wigs",
+      "parent_id": null
+    },
+    {
+      "id": "hair-wigs",
+      "name": "Wigs",
+      "parent_id": "hair"
+    },
+    {
+      "id": "hair-hair-extensions",
+      "name": "Hair Extensions",
+      "parent_id": "hair"
+    },
+    {
+      "id": "hair-hairpieces",
+      "name": "Hairpieces",
+      "parent_id": "hair"
+    },
+    {
+      "id": "hair-wig-care",
+      "name": "Wig Care",
+      "parent_id": "hair"
+    },
+    {
+      "id": "hair-styling-accessories",
+      "name": "Styling Accessories",
+      "parent_id": "hair"
+    },
+    {
+      "id": "business",
+      "name": "Business, Office & Industrial Supplies",
+      "parent_id": null
+    },
+    {
+      "id": "business-packaging",
+      "name": "Packaging",
+      "parent_id": "business"
+    },
+    {
+      "id": "business-retail-equipment",
+      "name": "Retail Equipment",
+      "parent_id": "business"
+    },
+    {
+      "id": "business-restaurant-supplies",
+      "name": "Restaurant Supplies",
+      "parent_id": "business"
+    },
+    {
+      "id": "business-commercial-machinery",
+      "name": "Commercial Machinery",
+      "parent_id": "business"
+    },
+    {
+      "id": "business-professional-supplies",
+      "name": "Professional Supplies",
+      "parent_id": "business"
+    },
+    {
+      "id": "fabric",
+      "name": "Textiles & Fabric",
+      "parent_id": null
+    },
+    {
+      "id": "fabric-apparel-fabric",
+      "name": "Apparel Fabric",
+      "parent_id": "fabric"
+    },
+    {
+      "id": "fabric-upholstery",
+      "name": "Upholstery",
+      "parent_id": "fabric"
+    },
+    {
+      "id": "fabric-yarn",
+      "name": "Yarn",
+      "parent_id": "fabric"
+    },
+    {
+      "id": "fabric-sewing-accessories",
+      "name": "Sewing Accessories",
+      "parent_id": "fabric"
+    },
+    {
+      "id": "digital",
+      "name": "Digital Services",
+      "parent_id": null
+    },
+    {
+      "id": "digital-digital-tools",
+      "name": "Digital Tools",
+      "parent_id": "digital"
+    },
+    {
+      "id": "digital-online-learning",
+      "name": "Online Learning",
+      "parent_id": "digital"
+    },
+    {
+      "id": "digital-subscriptions",
+      "name": "Subscriptions",
+      "parent_id": "digital"
+    },
+    {
+      "id": "food-service",
+      "name": "Food Service & Hospitality",
+      "parent_id": null
+    },
+    {
+      "id": "food-service-table-service",
+      "name": "Table Service",
+      "parent_id": "food-service"
+    },
+    {
+      "id": "food-service-kitchen-equipment",
+      "name": "Kitchen Equipment",
+      "parent_id": "food-service"
+    },
+    {
+      "id": "food-service-hotel-supplies",
+      "name": "Hotel Supplies",
+      "parent_id": "food-service"
+    },
+    {
+      "id": "food-service-food-storage",
+      "name": "Food Storage",
+      "parent_id": "food-service"
+    },
+    {
+      "id": "equipment",
+      "name": "Commercial Equipment & Machinery",
+      "parent_id": null
+    },
+    {
+      "id": "equipment-production-equipment",
+      "name": "Production Equipment",
+      "parent_id": "equipment"
+    },
+    {
+      "id": "equipment-pumps",
+      "name": "Pumps",
+      "parent_id": "equipment"
+    },
+    {
+      "id": "equipment-machine-parts",
+      "name": "Machine Parts",
+      "parent_id": "equipment"
+    },
+    {
+      "id": "equipment-warehouse-equipment",
+      "name": "Warehouse Equipment",
+      "parent_id": "equipment"
+    },
+    {
+      "id": "renewable",
+      "name": "Renewable Energy",
+      "parent_id": null
+    },
+    {
+      "id": "renewable-solar-panels",
+      "name": "Solar Panels",
+      "parent_id": "renewable"
+    },
+    {
+      "id": "renewable-power-storage",
+      "name": "Power Storage",
+      "parent_id": "renewable"
+    },
+    {
+      "id": "renewable-inverters",
+      "name": "Inverters",
+      "parent_id": "renewable"
+    },
+    {
+      "id": "renewable-charging-equipment",
+      "name": "Charging Equipment",
+      "parent_id": "renewable"
+    },
+    {
+      "id": "wholesale-packaging",
+      "name": "Packaging & Printing",
+      "parent_id": null
+    },
+    {
+      "id": "wholesale-packaging-boxes",
+      "name": "Boxes",
+      "parent_id": "wholesale-packaging"
+    },
+    {
+      "id": "wholesale-packaging-labels",
+      "name": "Labels",
+      "parent_id": "wholesale-packaging"
+    },
+    {
+      "id": "wholesale-packaging-bags",
+      "name": "Bags",
+      "parent_id": "wholesale-packaging"
+    },
+    {
+      "id": "wholesale-packaging-printing-supplies",
+      "name": "Printing Supplies",
+      "parent_id": "wholesale-packaging"
+    },
+    {
+      "id": "wholesale-packaging-custom-packaging",
+      "name": "Custom Packaging",
+      "parent_id": "wholesale-packaging"
+    }
+  ]
+}

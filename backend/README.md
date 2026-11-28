@@ -15,20 +15,16 @@ cargo run                 # server on 127.0.0.1:3001, GET /health -> {"status":"
 Env: `DATABASE_URL` (default `sqlite://nook.db`), `JWT_SECRET`
 (default `dev-secret-change-me` — dev only, warns in log), `PORT` (default 3001).
 
-## Seed (from the live frontend — no invented data)
+## Seed — taxonomy ONLY (W8, 2026-11-28 demo-data wipe)
 
 ```sh
-node scripts/extract-seed.mjs   # re-dumps seed-data.json from catalog.js etc.
-cargo run --bin seed             # reads seed-data.json, inserts (re-runs insert 0)
-cargo run --bin seed -- path/to/seed-data.json
+cargo run --bin seed             # reads seed-taxonomy.json, inserts categories (re-runs insert 0)
+cargo run --bin seed -- path/to/seed-taxonomy.json
 ```
 
-Seeded: 195 products, 46 departments + 256 subcategories (302 category rows),
-3 stores (urban / forma / common), 29 coupons (NOOK10 sitewide 10% cap ৳500;
-URBAN5 5% min ৳1000, FORMA8 8% min ৳1500, COMMON5 5% min ৳1000; 25 per-product),
-370 sample reviews, 2 demo users (password `Demo1234`):
-
-- buyer: `demo@nook.test` — seller: `demo-seller@nook.test` (owns the `urban` store)
+Seeded: **only the 46 departments + 256 subcategories** (302 category
+rows). No products, stores, coupons, reviews or users can be seeded from
+this repo any more — the demo seed file and extractor were deleted.
 
 ## Shared contracts for other workers
 
@@ -48,7 +44,7 @@ URBAN5 5% min ৳1000, FORMA8 8% min ৳1500, COMMON5 5% min ৳1000; 25 per-pro
   (`off` must be 0), discounts capped at subtotal (enforced by route logic,
   later worker), free-shipping threshold ৳1500, qty clamped to
   `min(99, max_per_shopper, stock)`.
-- Seeded reviews have `user_id NULL` + `reviewer_name` set (imported samples);
+- Anonymous reviews have `user_id NULL` + `reviewer_name` set;
   real user reviews always carry `user_id`. Product bundles live on the
   product row (`bundle_qty/bundle_unit/bundle_percent`); variants are
   generated dynamically by the frontend (`variantsFor`) so `product_variants`

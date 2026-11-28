@@ -6,7 +6,6 @@
 //! | `JWT_SECRET`           | **(required)**          | ≥ 32 chars; startup fails without it unless `NOOK_DEV=1` (B1-01) |
 //! | `NOOK_DEV`             | unset                   | `1` = dev-only escape: allows a missing/short `JWT_SECRET` |
 //! | `NOOK_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS origins (B1-08) |
-//! | `SEED_DEMO_USERS`      | unset                   | `1` = seed the demo accounts (B1-11); otherwise skipped |
 //! | `PORT`                 | `3001`                  | Listens on 127.0.0.1           |
 
 use std::env;
@@ -97,16 +96,6 @@ impl Config {
 /// shared/staging/production environment.
 pub fn dev_mode() -> bool {
     env::var("NOOK_DEV").map(|v| v == "1").unwrap_or(false)
-}
-
-/// Demo-user seeding gate (B1-11): demo accounts are seeded ONLY when
-/// `SEED_DEMO_USERS=1` is set. Wiring note: `seed.rs` must check this
-/// before inserting the demo users (outside this worker's files — see
-/// `scan2/workers/FX-B1-auth.md`).
-pub fn seed_demo_users_enabled() -> bool {
-    env::var("SEED_DEMO_USERS")
-        .map(|v| v == "1")
-        .unwrap_or(false)
 }
 
 /// CORS origins from `NOOK_ALLOWED_ORIGINS` (comma-separated); default is

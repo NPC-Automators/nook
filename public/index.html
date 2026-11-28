@@ -6,10 +6,10 @@
     <meta name="theme-color" content="#ffffff" />
     <meta
       name="description"
-      content="Browse Nook Market's demo catalogue and daily deals."
+      content="Browse Nook Market's catalogue and daily deals."
     />
     <meta property="og:title" content="Nook Market — Daily deals and everyday finds" />
-    <meta property="og:description" content="Browse Nook Market's demo catalogue and daily deals. Demo only — no live transactions." />
+    <meta property="og:description" content="Browse Nook Market's catalogue and daily deals." />
     <meta property="og:type" content="website" />
     <title>Nook Market — Daily deals and everyday finds</title>
     <link
@@ -23,9 +23,11 @@
     <link rel="stylesheet" href="/market-assets/suite.css" />
     <link rel="stylesheet" href="/market-assets/storefront.css" />
     <script type="module" src="/market-assets/market.js"></script>
+    <script type="module" src="/market-assets/api.js"></script>
+    <script type="module" src="/market-assets/auth.js"></script>
   </head>
   <body>
-    <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled to browse the catalogue — please enable it and reload. Demo only, no live transactions.</p></noscript>
+    <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled to browse the catalogue — please enable it and reload.</p></noscript>
     <a class="skip" href="#main">Skip to products</a>
     <header id="market-header"></header>
     <div class="workspace" id="workspace">
@@ -42,7 +44,7 @@
         <section id="hero-coupons" class="hero-coupons" aria-labelledby="hero-coupons-title">
           <div class="section-head">
             <h2 id="hero-coupons-title">Coupon codes — clip &amp; save</h2>
-            <p class="section-note">Copy a code and use it at checkout. Demo codes only.</p>
+            <p class="section-note">Copy a code and use it at checkout.</p>
           </div>
           <div class="coupon-tiles" id="coupon-tiles"></div>
         </section>
@@ -121,7 +123,7 @@
       <div class="footer-app">
         <div>
           <strong>Get the Nook app</strong>
-          <p>Shop deals on the go. This demo has no published app yet — the web store is the full experience for now.</p>
+          <p>Shop deals on the go. Nook has no published app yet — the web store is the full experience for now.</p>
         </div>
         <span class="footer-app-badges"><span>App Store — coming soon</span><span>Google Play — coming soon</span></span>
       </div>
@@ -152,15 +154,15 @@
         </nav>
         <div class="footer-social">
           <h3>Stay connected</h3>
-          <p class="muted">Demo store — Nook has no social profiles yet.</p>
+          <p class="muted">Nook has no social profiles yet.</p>
           <p class="footer-pay"><strong>Pay with</strong> Cash on delivery, cards and mobile wallets. Demo only — no live payment is collected.</p>
         </div>
       </div>
       <div class="footer-seo">
         <h3>Shop everyday finds on Nook Market</h3>
-        <p>Nook Market is a demo marketplace for Bangladesh: everyday fashion, tech, home and beauty finds from local sample stores, with daily deals, bundle pricing and wholesale options. Browse the catalogue, save products you like, and check out with demo payments — no real money moves here. Prices are shown in Bangladeshi taka (BDT) and delivery is estimated for Dhaka, Chattogram, Sylhet, Rajshahi and other districts.</p>
+        <p>Nook Market is a marketplace for Bangladesh: everyday fashion, tech, home and beauty finds from local stores, with daily deals, bundle pricing and wholesale options. Browse the catalogue, save products you like, and check out — payments are demo only, no real money moves here. Prices are shown in Bangladeshi taka (BDT) and delivery is estimated for Dhaka, Chattogram, Sylhet, Rajshahi and other districts.</p>
       </div>
-      <p class="footer-base"><span>Nook Market</span> · Interactive demo · No live transactions · <a href="/commerce.html?view=help">Customer Service</a> · <a href="/commerce.html?view=protection">Buyer Protection</a> · <a href="/commerce.html?view=seller">Sell on Nook</a> · <a href="/sitemap.xml">Sitemap</a> · <a href="/robots.txt">Robots</a></p>
+      <p class="footer-base"><span>Nook Market</span> · <a href="/commerce.html?view=help">Customer Service</a> · <a href="/commerce.html?view=protection">Buyer Protection</a> · <a href="/commerce.html?view=seller">Sell on Nook</a> · <a href="/sitemap.xml">Sitemap</a> · <a href="/robots.txt">Robots</a></p>
     </footer>
     <dialog id="panel" aria-labelledby="panel-title">
       <header class="panel-head">
@@ -189,7 +191,7 @@
       <div class="panel-body">
         <p><strong>Free shipping — on all Choice items.</strong> Every product with the yellow Choice badge ships free, with no minimum order.</p>
         <p>Choice items are picked from stores with fast dispatch and a clear returns window. If a Choice item arrives damaged or not as described, you can request a return within 7 days and get a refund to your original payment method once the return is received.</p>
-        <p class="panel-note">Demo promise for this preview store — no live shipment or payment is involved.</p>
+        <p class="panel-note">No live shipment or payment is involved — payments are demo only.</p>
         <form method="dialog"><button class="solid">Got it</button></form>
       </div>
     </dialog>

@@ -1,0 +1,124 @@
+//! Product-image uploads (W8, 2026-11-28).
+//!
+//! Files land under `backend/uploads/` (gitignored, see `.gitignore`)
+//! as `<uuid>.<ext>` and are served back at `GET /uploads/<file>`.
+//! The extension is derived from the uploaded field's `Content-Type`,
+//! never from the client-supplied filename, so a spoofed filename
+//! cannot smuggle an executable or a path traversal past the check.
+//!
+//! Limits: jpg/png/webp only, 5 MB max per file. The server is expected
+//! to run from `backend/` (the documented quick start), so the relative
+//! `uploads/` directory resolves there.
+
+use axum::body::Bytes;
+use axum::extract::Path;
+use axum::http::{header, StatusCode};
+use axum::response::IntoResponse;
+use std::path::PathBuf;
+
+/// Directory (relative to the server's working directory) holding
+/// uploaded product images.
+pub const UPLOAD_DIR: &str = "uploads";
+
+/// Max accepted image size: 5 MB.
+pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
+
+/// Map an uploaded field's MIME type to the stored file extension.
+/// `image/jpg` (non-standard but common) is accepted as jpeg.
+pub fn image_extension(content_type: &str) -> Option<&'static str> {
+    match content_type.trim().to_ascii_lowercase().as_str() {
+        "image/jpeg" | "image/jpg" => Some("jpg"),
+        "image/png" => Some("png"),
+        "image/webp" => Some("webp"),
+        _ => None,
+    }
+}
+
+/// MIME type for a stored extension (inverse of [`image_extension`]).
+pub fn mime_for_extension(ext: &str) -> &'static str {
+    match ext {
+        "png" => "image/png",
+        "webp" => "image/webp",
+        _ => "image/jpeg",
+    }
+}
+
+/// Public URL at which a stored file is served.
+pub fn upload_url(filename: &str) -> String {
+    format!("/uploads/{filename}")
+}
+
+/// Filesystem path of a stored file.
+pub fn upload_path(filename: &str) -> PathBuf {
+    PathBuf::from(UPLOAD_DIR).join(filename)
+}
+
+/// A served filename is safe only when it is a plain `<uuid>.<ext>` name:
+/// no separators, no `..`, only alphanumerics plus `-`, `_`, `.`.
+/// Anything else is rejected before it touches the filesystem.
+pub fn is_safe_upload_filename(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+}
+
+/// `GET /uploads/:file` — serve a stored product image by its filename.
+pub async fn serve_upload(Path(file): Path<String>) -> impl IntoResponse {
+    if !is_safe_upload_filename(&file) {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
+    let ext = file.rsplit('.').next().unwrap_or("");
+    if image_extension(&format!("image/{ext}")).is_none() {
+        // Unknown extension: never serve it (stored files are only
+        // jpg/png/webp, so anything else cannot be ours).
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
+    match tokio::fs::read(upload_path(&file)).await {
+        Ok(bytes) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, mime_for_extension(ext))],
+            Bytes::from(bytes),
+        )
+            .into_response(),
+        Err(_) => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extension_mapping() {
+        assert_eq!(image_extension("image/jpeg"), Some("jpg"));
+        assert_eq!(image_extension("image/jpg"), Some("jpg"));
+        assert_eq!(image_extension("image/png"), Some("png"));
+        assert_eq!(image_extension("image/webp"), Some("webp"));
+        assert_eq!(image_extension("image/gif"), None);
+        assert_eq!(image_extension("text/plain"), None);
+        assert_eq!(image_extension("IMAGE/PNG"), Some("png"));
+        assert_eq!(image_extension(""), None);
+    }
+
+    #[test]
+    fn filename_safety() {
+        assert!(is_safe_upload_filename(
+            "550e8400-e29b-41d4-a716-446655440000.png"
+        ));
+        assert!(!is_safe_upload_filename("../nook.db"));
+        assert!(!is_safe_upload_filename("a/b.png"));
+        assert!(!is_safe_upload_filename("a\\b.png"));
+        // "evil.sh" is path-safe (no traversal) but never served: the
+        // extension check in serve_upload rejects non-image extensions.
+        assert!(is_safe_upload_filename("evil.sh"));
+        assert!(!is_safe_upload_filename(""));
+    }
+
+    #[test]
+    fn upload_url_shape() {
+        assert_eq!(upload_url("abc123.jpg"), "/uploads/abc123.jpg");
+    }
+}

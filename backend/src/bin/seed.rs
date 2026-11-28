@@ -1,31 +1,43 @@
-//! `seed` binary: `cargo run --bin seed [-- seed-data.json]`
+//! `seed` binary: `cargo run --bin seed [-- seed-taxonomy.json]`
 //! Connects to DATABASE_URL (default `sqlite://nook.db`), runs migrations,
-//! then seeds from the JSON file (default `seed-data.json` in the cwd).
+//! then seeds the taxonomy (departments + subcategories) from the JSON
+//! file (default `seed-taxonomy.json` in the cwd).
+//!
+//! Taxonomy ONLY: there is no full-seed mode and no way to seed products,
+//! stores, coupons or demo users from this repo (W8, 2026-11-28 —
+//! demo-data wipe). `--taxonomy-only` is accepted as a no-op for
+//! backward compatibility; any other `--flag` fails with usage. The
+//! server never runs this binary on start.
 
 use nook_backend::config::Config;
 use nook_backend::db::connect_and_migrate;
-use nook_backend::seed::seed_from_json;
+use nook_backend::seed::seed_taxonomy;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_env_filter("info").init();
     let config = Config::from_env();
-    let path = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "seed-data.json".into());
-    let json = std::fs::read_to_string(&path).map_err(|e| {
-        anyhow::anyhow!("cannot read {path}: {e} (run `node scripts/extract-seed.mjs` first)")
-    })?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    for a in &args {
+        if a.starts_with('-') && a != "--taxonomy-only" {
+            anyhow::bail!(
+                "unknown flag {a}: the seed binary only seeds the taxonomy \
+                 (usage: cargo run --bin seed [-- seed-taxonomy.json])"
+            );
+        }
+    }
+    let path = args
+        .iter()
+        .find(|a| !a.starts_with('-'))
+        .cloned()
+        .unwrap_or_else(|| "seed-taxonomy.json".into());
+    let json =
+        std::fs::read_to_string(&path).map_err(|e| anyhow::anyhow!("cannot read {path}: {e}"))?;
     let pool = connect_and_migrate(&config.database_url).await?;
-    let counts = seed_from_json(&pool, &json).await?;
+    let counts = seed_taxonomy(&pool, &json).await?;
     tracing::info!(
-        users = counts.users,
-        stores = counts.stores,
         categories = counts.categories,
-        products = counts.products,
-        coupons = counts.coupons,
-        reviews = counts.reviews,
-        "seed complete (counts are newly inserted rows; re-runs insert 0)"
+        "taxonomy seed complete (counts are newly inserted rows; re-runs insert 0)"
     );
     Ok(())
 }

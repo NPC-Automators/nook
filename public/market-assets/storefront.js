@@ -1,6 +1,7 @@
 import { departments } from "./taxonomy.js";
-import { esc, home, read, write, url, products, productImage, cash, superDealBadge } from "./suite-data.js";
-import { ratingFor, salesFor, subResultCounts } from "./discovery.js";
+import { esc, home, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore } from "./suite-data.js";
+import { ratingFor, salesFor, fetchSubResultCounts, fetchBrands } from "./discovery.js";
+import { fetchSearchSuggestions, fetchCatalogPage, getApi, noteApiError } from "./catalog.js";
 import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber } from "./store-language.js";
 import { icons } from "./icons.js";
 
@@ -267,7 +268,6 @@ export function bindStorefrontHeader(container, onDelivery) {
      aria-expanded / aria-activedescendant keep screen readers in sync. */
   const searchInput = container.querySelector("#search");
   const suggestBox = container.querySelector("#search-suggest");
-  const brands = [...new Set(products.map((item) => item.brand).filter(Boolean))];
   let suggestActive = -1;
   const suggestOptions = () => suggestBox ? [...suggestBox.querySelectorAll("[data-suggest],[data-suggest-brand],[data-suggest-dept]")] : [];
   const closeSuggest = () => {
@@ -300,25 +300,72 @@ export function bindStorefrontHeader(container, onDelivery) {
     searchInput.setAttribute("aria-controls", "search-suggest");
     searchInput.setAttribute("aria-expanded", "false");
     searchInput.setAttribute("aria-autocomplete", "list");
-    searchInput.addEventListener("input", () => {
-      const q = searchInput.value.trim().toLowerCase();
-      if (q.length < 2) { closeSuggest(); return; }
-      const nameHits = products
-        .filter((item) => item.name.toLowerCase().includes(q))
-        .slice(0, 5);
-      const brandHits = brands.filter((brand) => brand.toLowerCase().includes(q)).slice(0, 2);
-      const deptHits = departments
-        .filter(([, name]) => name.toLowerCase().includes(q))
-        .slice(0, 2);
-      if (!nameHits.length && !brandHits.length && !deptHits.length) { closeSuggest(); return; }
+    /* Search suggestions — API-only for product/brand hits (GET
+       /search/suggestions + GET /products?q= for names with prices).
+       Department rows come from the local taxonomy (navigation, not
+       product data). No local product fallback: an unreachable API
+       means no product/brand suggestions, and the box simply stays
+       closed when nothing matches. Debounced; stale responses are
+       ignored. */
+    const deptIdForSub = (sub) => {
+      const hit = departments.find(([, , children]) =>
+        children
+          .split("|")
+          .some((child) => child.toLowerCase() === String(sub).toLowerCase()),
+      );
+      return hit?.[0] ?? "";
+    };
+    const renderSuggest = (nameHits, brandHits, deptIds) => {
+      if (!nameHits.length && !brandHits.length && !deptIds.length) {
+        closeSuggest();
+        return;
+      }
       suggestBox.innerHTML =
         nameHits.map((item, i) => `<button type="button" role="option" id="suggest-opt-${i}" aria-selected="false" data-suggest="${esc(item.name)}">${icon("magnifying-glass")}<span>${esc(item.name)}</span><small>${cash(item.price)}</small></button>`).join("") +
         brandHits.map((brand, i) => `<button type="button" role="option" id="suggest-opt-${nameHits.length + i}" aria-selected="false" data-suggest-brand="${esc(brand)}">${icon("storefront")}<span>Brand: ${esc(brand)}</span></button>`).join("") +
-        deptHits.map(([id, name], i) => `<button type="button" role="option" id="suggest-opt-${nameHits.length + brandHits.length + i}" aria-selected="false" data-suggest-dept="${id}">${icon("squares-four")}<span>${esc(departmentLabel(name, departments.findIndex(([key]) => key === id)))}</span></button>`).join("");
+        deptIds.map((id, i) => {
+          const index = departments.findIndex(([key]) => key === id);
+          if (index < 0) return "";
+          return `<button type="button" role="option" id="suggest-opt-${nameHits.length + brandHits.length + i}" aria-selected="false" data-suggest-dept="${id}">${icon("squares-four")}<span>${esc(departmentLabel(departments[index][1], index))}</span></button>`;
+        }).join("");
       suggestBox.hidden = false;
       suggestActive = -1;
       searchInput.setAttribute("aria-expanded", "true");
       searchInput.removeAttribute("aria-activedescendant");
+    };
+    let suggestSeq = 0;
+    let suggestTimer = 0;
+    searchInput.addEventListener("input", () => {
+      const q = searchInput.value.trim();
+      if (q.length < 2) { closeSuggest(); return; }
+      clearTimeout(suggestTimer);
+      const seq = ++suggestSeq;
+      suggestTimer = setTimeout(async () => {
+        const query = q.toLowerCase();
+        const deptIds = departments
+          .filter(([, name]) => name.toLowerCase().includes(query))
+          .map(([id]) => id)
+          .slice(0, 2);
+        const [sug, page] = await Promise.all([
+          fetchSearchSuggestions(query),
+          fetchCatalogPage({ q: query, per_page: 5, sort: "best_match" }),
+        ]);
+        if (seq !== suggestSeq) return;
+        const nameHits = (page?.items ?? []).slice(0, 5);
+        const brandHits = (sug?.items ?? [])
+          .filter((s) => s.type === "brand")
+          .map((s) => s.text)
+          .slice(0, 2);
+        const subDepts = (sug?.items ?? [])
+          .filter((s) => s.type === "subcategory")
+          .map((s) => deptIdForSub(s.text))
+          .filter(Boolean);
+        renderSuggest(
+          nameHits,
+          brandHits,
+          [...new Set([...deptIds, ...subDepts])].slice(0, 2),
+        );
+      }, 150);
     });
     suggestBox.addEventListener("click", (event) => {
       const hit = event.target.closest("[data-suggest],[data-suggest-brand],[data-suggest-dept]");
@@ -420,9 +467,10 @@ function buildMegaMenu(menu) {
         }).join("")}
       </ul>
       <a class="mega-all" href="${url("categories")}"><strong>${label("Browse all departments")}</strong>${icon("arrow-right")}</a>
-      <div class="mega-brands"><h4>${t("Shop by brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-list">${topBrands().map((brand) => `<a href="/?brand=${encodeURIComponent(brand)}#catalogue">${esc(brand)}</a>`).join("")}</div></div>
+      <div class="mega-brands"><h4>${t("Shop by brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-list"></div></div>
     </div>
     <div class="mega-flyout"></div>`;
+  fillMegaBrands(menu);
   menu.addEventListener("pointerover", (event) => {
     const row = event.target.closest(".mega-row");
     if (row) activateDept(menu, row.dataset.dept, row);
@@ -445,29 +493,6 @@ function buildMegaMenu(menu) {
     const next = rows[(at + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length];
     next.focus();
   });
-}
-
-/* Real top products for the department (catalogue data only, best discount
-   first) so the lower flyout area never sits empty. Departments with no
-   catalogue products simply show no picks section. */
-function topPicks(id) {
-  return products
-    .filter((item) => item.category === id && !("published" in item))
-    .sort((a, b) => (b.discount || 0) - (a.discount || 0))
-    .slice(0, 4);
-}
-
-/* Most-stocked brands in the catalogue, for the "Shop by brand" index. */
-function topBrands() {
-  const counts = new Map();
-  for (const item of products) {
-    if (!item.brand) continue;
-    counts.set(item.brand, (counts.get(item.brand) ?? 0) + 1);
-  }
-  return [...counts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 12)
-    .map(([brand]) => brand);
 }
 
 /* ---- Storefront page (live AliExpress layout) ----
@@ -572,14 +597,52 @@ export function bindStorefrontPage(container, store, items) {
   paint();
 }
 
-function renderFlyout(menu, id) {
+/* Top picks for a department, API-only: the API has no discount sort,
+   so "best discount first" is applied client-side over the category
+   page (cached 60 s per department). Empty API -> no picks. */
+const topPicksCache = new Map();
+async function fetchTopPicks(id) {
+  const cached = topPicksCache.get(id);
+  if (cached && Date.now() - cached.at < 60000) return cached.picks;
+  const page = await fetchCatalogPage({
+    category: id,
+    per_page: 100,
+    sort: "best_match",
+  });
+  const picks = [...(page.items ?? [])]
+    .sort((a, b) => (b.discount || 0) - (a.discount || 0))
+    .slice(0, 4);
+  topPicksCache.set(id, { at: Date.now(), picks });
+  return picks;
+}
+
+/* "Shop by brand" is API-only: brands come from the live catalogue
+   (discovery.js fetchBrands). The section renders empty until the
+   fetch lands — or stays empty when the catalogue has no brands yet. */
+async function fillMegaBrands(menu) {
+  const box = menu.querySelector(".mega-brand-list");
+  if (!box) return;
+  const list = await fetchBrands().catch(() => []);
+  if (!list.length) return;
+  box.innerHTML = list
+    .slice(0, 12)
+    .map(
+      (brand) =>
+        `<a href="/?brand=${encodeURIComponent(brand)}#catalogue">${esc(brand)}</a>`,
+    )
+    .join("");
+}
+
+async function renderFlyout(menu, id) {
   const index = departments.findIndex(([key]) => key === id);
   if (index < 0) return;
   const [, name, subs] = departments[index];
-  const picks = topPicks(id);
-  /* Hide subcategories with no results — the old flyout linked all of
-     them, and most opened an empty department page. */
-  const counts = subResultCounts(products, storeFor);
+  const [{ counts }, picks] = await Promise.all([
+    fetchSubResultCounts(),
+    fetchTopPicks(id),
+  ]);
+  /* The user may have hovered another department while we fetched. */
+  if (menu.dataset.active !== id) return;
   menu.querySelector(".mega-flyout").innerHTML = `
     <div class="mega-flyout-head">
       <h3>${esc(departmentLabel(name, index))}</h3>
@@ -687,4 +750,54 @@ function closeMoreMenu(container) {
   container
     .querySelector(".nav-more")
     ?.setAttribute("aria-expanded", "false");
+}
+
+/* ---- Stores (API-only, W2 rewire) ----
+   No local fallback: the store registry is the API. fetchStoresList()
+   is GET /stores (active stores + live product counts); 
+   fetchStorePageData() is GET /stores/:id, paged at 100/page until the
+   store's whole list is in — storefrontPageHTML() does its own
+   client-side sort/filter/pagination and expects the whole list, not
+   one page. On failure both return ok: false with an empty payload
+   and the caller renders its empty state ("Supplier not found" /
+   "No products match this store search."). */
+export async function fetchStoresList() {
+  const apiFn = getApi();
+  if (!apiFn) return { source: "api", ok: false, stores: [] };
+  try {
+    const page = await apiFn("/api/v1/stores?per_page=100", { auth: false });
+    const items = Array.isArray(page) ? page : (page.items ?? []);
+    return { source: "api", ok: true, stores: items.map(normalizeApiStore) };
+  } catch (error) {
+    noteApiError(error);
+    return { source: "api", ok: false, stores: [] };
+  }
+}
+export async function fetchStorePageData(storeId) {
+  const apiFn = getApi();
+  if (!apiFn) return { source: "api", ok: false, store: null, items: [] };
+  try {
+    let store = null;
+    let items = [];
+    let page = 1;
+    let totalPages = 1;
+    do {
+      const detail = await apiFn(
+        `/api/v1/stores/${encodeURIComponent(storeId)}?page=${page}&per_page=100`,
+        { auth: false },
+      );
+      if (!store)
+        store = {
+          ...normalizeApiStore(detail),
+          description: detail.description ?? "",
+        };
+      items.push(...(detail.products?.items ?? []).map(normalizeApiProduct));
+      totalPages = detail.products?.total_pages ?? 1;
+      page += 1;
+    } while (page <= totalPages);
+    return { source: "api", ok: true, store, items };
+  } catch (error) {
+    noteApiError(error);
+    return { source: "api", ok: false, store: null, items: [] };
+  }
 }

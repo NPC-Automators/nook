@@ -1568,7 +1568,7 @@ mod tests {
     fn test_user() -> AuthUser {
         AuthUser {
             user_id: "00000000-0000-4000-8000-000000000001".to_string(),
-            email: "demo@nook.test".to_string(),
+            email: "orders-test-buyer@nook.test".to_string(),
             role: "buyer".to_string(),
         }
     }
@@ -1588,7 +1588,7 @@ mod tests {
     async fn seed_shop(pool: &SqlitePool) {
         sqlx::query(
             "INSERT INTO users (id, email, password_hash, name, role)
-             VALUES ('00000000-0000-4000-8000-000000000001', 'demo@nook.test', 'x', 'Demo Buyer', 'buyer')",
+             VALUES ('00000000-0000-4000-8000-000000000001', 'orders-test-buyer@nook.test', 'x', 'Test Buyer', 'buyer')",
         )
         .execute(pool)
         .await

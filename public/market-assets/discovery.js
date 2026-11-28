@@ -1,164 +1,25 @@
 import { departmentLabel, label } from "./store-language.js";
-import { departments, departmentMap } from "./taxonomy.js";
-import { esc, stores, read, bulkUnitPrice, products } from "./suite-data.js";
+import { departments, departmentMap, normalizeApiDepartments, applyApiDepartments } from "./taxonomy.js";
+import { esc, stores, read, bulkUnitPrice, products, ensureCatalog } from "./suite-data.js";
+import { getApi, noteApiError, fetchCatalogPage } from "./catalog.js";
 
 const known = new Set(departments.map(([id]) => id));
-const brands = [
-  "3Musks Grocery",
-  "5 Core",
-  "8th Street",
-  "94MER",
-  "Adidas",
-  "Alfa Laval",
-  "Alpen",
-  "Amazon",
-  "Ames True Temper",
-  "Apna Supermarkt",
-  "Arrow",
-  "ArtZone",
-  "Ashley Furniture",
-  "Asiati",
-  "Australia - Di Pacci",
-  "AutoGrip",
-  "Avast",
-  "B R ENTERPRISES",
-  "Bachat Dukan",
-  "Bachmann",
-  "Baggit",
-  "Blaupunkt",
-  "BookHouse",
-  "BrightLite",
-  "Buckaroo",
-  "buy2fix",
-  "Bwitch",
-  "Casio",
-  "CCL Security Products",
-  "CineHome",
-  "Clarke & Clarke",
-  "Colorbar",
-  "CuddleCo",
-  "David",
-  "Disney",
-  "Diva",
-  "DKNY",
-  "Dominant",
-  "Edmund Optics",
-  "EE SCHENCK COMPANY",
-  "EnjoyPro",
-  "Fabindia",
-  "FabricHouse",
-  "Fahrradzubehor.de",
-  "Fila",
-  "FNF",
-  "Fossil",
-  "Foxx Life Sciences",
-  "Freepik",
-  "Freestyle",
-  "French Connection",
-  "GambleNeeds",
-  "GamePro",
-  "Garmin",
-  "Gas",
-  "Gay Lea",
-  "GearMustHave",
-  "GED",
-  "GiftNest",
-  "Gini",
-  "Giorgio",
-  "GreenThumb",
-  "hairbs",
-  "HairLuxe",
-  "HomeNest",
-  "HP",
-  "HYPER FX",
-  "IDshop",
-  "Image",
-  "Inkfruit",
-  "IPU",
-  "JBL",
-  "Jealous",
-  "Kiara",
-  "KidzNest",
-  "KMT",
-  "KraftHaat",
-  "Lego",
-  "LiftPro",
-  "Logitech",
-  "LOTZON",
-  "Lucera",
-  "MagniGift",
-  "Manchester",
-  "MeddeyGo.com",
-  "MediCheck",
-  "MelodySusie",
-  "Metagenics",
-  "Milwaukee",
-  "MixerRemix",
-  "Mud Pie",
-  "NEO Digital",
-  "NGK",
-  "Nike",
-  "Nook Basics",
-  "Nova",
-  "Novara Shop",
-  "NutriFarm",
-  "Obeid.Shop",
-  "P Graham Dunn",
-  "PackPro",
-  "Palm",
-  "PaperLine",
-  "PATIKIL",
-  "PawCounter.com",
-  "Peak Crusher Parts",
-  "Peter",
-  "Peter England",
-  "PetPals",
-  "PHOFAY",
-  "Phonesmark",
-  "PocketMate",
-  "Police",
-  "Porrini",
-  "Prince Lionheart",
-  "Profi Color",
-  "Puma",
-  "Pure Homewares",
-  "ReadMate",
-  "Rhino-Rack",
-  "Rocky S",
-  "SafeHand",
-  "Samsung",
-  "SecureCam",
-  "ServeWell",
-  "shopatneem",
-  "Skagen",
-  "Skateboard",
-  "SkillNest",
-  "SkyTrek",
-  "SOG",
-  "Solar Technology",
-  "Sony",
-  "SoundWave",
-  "STARS",
-  "Steuarts",
-  "SunVolt",
-  "Tbrand",
-  "The Happy Pet Store",
-  "Titan",
-  "TrailPeak",
-  "Turtle",
-  "United",
-  "Vans",
-  "Verkada",
-  "Vishudh",
-  "W",
-  "Walthers",
-  "WebSpareParts",
-  "WiiM",
-  "Wildtrak",
-  "Windlass",
-  "World Centric®",
-  "ZONESUN",
-];
+/* NO DEMO DATA: no hardcoded brand list. Brands come only from the
+   live catalogue (GET /products via ensureCatalog) — refreshBrands()
+   fills this array after hydration; until then it is empty and the
+   Brand filter offers no options. */
+export const brands = [];
+export function refreshBrands() {
+  brands.length = 0;
+  brands.push(
+    ...[...new Set(products.map((item) => item.brand).filter(Boolean))].sort(),
+  );
+  return brands;
+}
+export async function fetchBrands() {
+  await ensureCatalog();
+  return refreshBrands();
+}
 const brandOptions = (selected) =>
   brands
     .map(
@@ -595,4 +456,177 @@ export function subResultCounts(products, sellerOf) {
       counts.set(`${dept}|${sub}`, findResults(products, state, sellerOf).total);
     }
   return counts;
+}
+
+/* ---- API-backed search (W2 rewire, 2026-11-28) ----
+   NO DEMO DATA: every result comes from the API. The sync findResults()
+   above stays as the pure predicate — it now runs over API data only
+   (the hydrated catalogue, or one API page). */
+
+/* Sort mapping: frontend order -> API sort (the API also accepts the
+   frontend aliases, but the canonical values are sent). */
+const apiSortFor = (order) =>
+  ({
+    featured: "best_match",
+    low: "price_asc",
+    high: "price_desc",
+    best: "orders",
+    new: "newest",
+    rating: "rating",
+  })[order] ?? "best_match";
+
+/* Search catalogue via the API, returning the same
+   {total, pages, start, rows} shape as findResults() plus
+   {source: "api", ok}. States the API cannot express — Today's deals
+   (discount floor), On-sale, bulk unit-price filtering, attribute
+   facets, discount sort — run the same findResults() predicate over
+   the API-hydrated catalogue (ensureCatalog) instead of a local
+   snapshot. An unreachable API yields an empty result, never demo
+   data. `sellerOf` is the storeFor function; options carry the
+   pre-filters suite.js used to apply to its pool (free shipping /
+   Choice-only) so they survive as API params. */
+export async function findResultsRemote(
+  state,
+  sellerOf,
+  { choiceOnly = false, freeShipping = false, dealDept = "all" } = {},
+) {
+  const needsHydrated =
+    state.category === "deals" ||
+    state.deal ||
+    state.order === "discount" ||
+    state.bulk ||
+    Object.values(state.attrs ?? {}).some((values) => values.length);
+  if (needsHydrated) {
+    await ensureCatalog();
+    let pool = products;
+    if (choiceOnly) pool = pool.filter((item) => item.choice);
+    if (freeShipping) pool = pool.filter((item) => item.freeShipping);
+    /* Merge fix 2026-11-28 (W5 M1): the deals pill must filter the
+       Recommended grid too, and the grid must not show sold-out deals
+       — the deals carousel already applies both rules. */
+    if (state.category === "deals" || state.deal) {
+      pool = pool.filter((item) => stockFor(item) > 0);
+      if (dealDept !== "all")
+        pool = pool.filter((item) => item.category === dealDept);
+    }
+    return { ...findResults(pool, state, sellerOf), source: "api", ok: true };
+  }
+  const query = {
+    ...(state.query ? { q: state.query } : {}),
+    ...(state.category !== "all" ? { category: state.category } : {}),
+    ...(state.sub ? { sub: state.sub } : {}),
+    ...(state.brand ? { brand: state.brand } : {}),
+    ...(state.seller ? { store: state.seller } : {}),
+    ...(state.min !== "" ? { min_price: state.min } : {}),
+    ...(state.max !== "" ? { max_price: state.max } : {}),
+    ...(state.rating ? { min_rating: state.rating } : {}),
+    ...(choiceOnly ? { choice: "true" } : {}),
+    ...(freeShipping ? { free_shipping: "true" } : {}),
+    ...(state.stock ? { in_stock: "true" } : {}),
+    sort: apiSortFor(state.order),
+    page: state.page,
+    per_page: size,
+  };
+  let page = await fetchCatalogPage(query);
+  if (
+    page.ok &&
+    page.items.length === 0 &&
+    page.total > 0 &&
+    state.page > page.total_pages
+  ) {
+    /* Local findResults() clamps an over-range page to the last page;
+       mirror that instead of rendering a false empty page. */
+    state.page = Math.max(1, page.total_pages);
+    page = await fetchCatalogPage({ ...query, page: state.page });
+  }
+  return {
+    total: page.total,
+    pages: Math.max(1, page.total_pages),
+    start: (page.page - 1) * page.per_page,
+    rows: page.items,
+    source: "api",
+    ok: page.ok,
+  };
+}
+
+/* Subcategory result counts from GET /departments (one call, cached
+   60 s). The sync subResultCounts() above stays for callers that pass
+   an explicit array; new callers should use this — it is the only
+   source that reflects live API counts. Empty API -> empty map, so
+   every subcategory hides (the correct empty state). */
+let subCountsCache = null;
+let subCountsAt = 0;
+export async function fetchSubResultCounts() {
+  if (subCountsCache && Date.now() - subCountsAt < 60000)
+    return { source: "api", ok: true, counts: subCountsCache };
+  const apiFn = getApi();
+  if (!apiFn) return { source: "api", ok: false, counts: new Map() };
+  try {
+    const depts = await apiFn("/api/v1/departments", { auth: false });
+    const counts = new Map();
+    for (const dept of depts ?? [])
+      for (const sub of dept.subcategories ?? [])
+        counts.set(`${dept.id}|${sub.name}`, sub.product_count);
+    subCountsCache = counts;
+    subCountsAt = Date.now();
+    return { source: "api", ok: true, counts };
+  } catch (error) {
+    noteApiError(error);
+    return { source: "api", ok: false, counts: new Map() };
+  }
+}
+
+/* ---- API-backed departments (fetch side; taxonomy.js owns the merge)
+   fetchDepartments() returns the merged rows without touching the live
+   exports; refreshDepartments() swaps them in place (taxonomy.js
+   applyApiDepartments) so every existing importer sees the API state.
+   With an empty/unreachable API the taxonomy schema stays as-is and
+   every sub reports 0 products. */
+async function fetchRawDepartments() {
+  const apiFn = getApi();
+  if (!apiFn) return null;
+  try {
+    return await apiFn("/api/v1/departments", { auth: false });
+  } catch (error) {
+    noteApiError(error);
+    return null;
+  }
+}
+export async function fetchDepartments() {
+  const raw = await fetchRawDepartments();
+  if (raw === null)
+    return { source: "api", ok: false, departments: [], subCounts: new Map() };
+  const { departments: rows, subCounts } = normalizeApiDepartments(raw);
+  return { source: "api", ok: true, departments: rows, subCounts };
+}
+export async function refreshDepartments() {
+  const raw = await fetchRawDepartments();
+  if (raw === null)
+    return { source: "api", ok: false, subCounts: new Map() };
+  return {
+    source: "api",
+    ok: true,
+    subCounts: applyApiDepartments(raw),
+  };
+}
+/* GET /departments/:id — one department as a taxonomy row
+   [id, name, "sub|sub|…"], or null when missing/unreachable. */
+export async function fetchDepartment(id) {
+  const apiFn = getApi();
+  if (!apiFn) return null;
+  try {
+    const dept = await apiFn(
+      `/api/v1/departments/${encodeURIComponent(id)}`,
+      { auth: false },
+    );
+    if (!dept) return null;
+    return [
+      dept.id,
+      dept.name,
+      (dept.subcategories ?? []).map((s) => s.name).join("|"),
+    ];
+  } catch (error) {
+    noteApiError(error);
+    return null;
+  }
 }

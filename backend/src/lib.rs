@@ -10,3 +10,4 @@ pub mod pricing;
 pub mod routes;
 pub mod seed;
 pub mod state;
+pub mod uploads;

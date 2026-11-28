@@ -22,6 +22,8 @@ fn build_router(state: AppState, config: &Config) -> Router {
     let cors = config.cors_layer();
     Router::new()
         .route("/health", get(health))
+        // Uploaded product images (W8): stored under backend/uploads/.
+        .route("/uploads/:file", get(nook_backend::uploads::serve_upload))
         // Nest-style routers (relative paths inside).
         .nest("/api/v1/auth", nook_backend::routes::auth::router())
         .nest("/api/v1", nook_backend::routes::products::router())
