@@ -1,7 +1,7 @@
 import { available, ratingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, searchState, stateParams, searchFilters, applyFilters, filterChips, subResultCounts } from "./discovery.js";
 import { icons } from "./icons.js";
 import { label as local, t, storeLanguage, updateLanguage } from "./store-language.js";
-import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities, storefrontPageHTML, bindStorefrontPage, fetchStorePageData, aeMenuRows, wholesaleUrl } from "./storefront.js";
+import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities, storefrontPageHTML, bindStorefrontPage, fetchStorePageData, aeMenuRows, wholesaleUrl, skeletonGridHTML } from "./storefront.js";
 import { departments, departmentMap, aeBrands } from "./taxonomy.js";
 import {
   stores,
@@ -927,6 +927,7 @@ function productPage() {
     crumb([categoryName(item), home(item.category)], item.name) +
     `
   <div class="pdp">
+    ${pdpMobileGallery(item, galleryImages)}
     <div class="pdp-media">
       ${image(item) ? `<div class="pdp-thumbs" aria-label="Product gallery">${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="Product video" aria-pressed="false"><span class="video-thumb-label">▶ Video</span></button>` : ""}${galleryImages.map((src, i) => `<button type="button" class="pdp-thumb" data-do="gallery" data-value="${i}" aria-label="Product image ${i + 1} of ${galleryImages.length} — ${esc(item.name)}" aria-pressed="${i === 0}"><img src="${esc(src)}" alt=""></button>`).join("")}</div>
       <div id="pdp-main-media">${mainMediaHTML(item)}</div>` : `<div class="pdp-photo pdp-no-photo">${productImage(item)}</div>`}
@@ -966,6 +967,7 @@ function productPage() {
       <div class="buy-service"><strong>${t("Sold by", "বিক্রেতা")} ${link(store.name, url("store", { id: store.id }))}</strong><small>${t("Ships from", "পাঠানো হবে")} ${esc(store.city || "Not listed")}</small></div>
     </aside>
   </div>
+  ${pdpBuybar(item)}
   ${storeCard(item)}
   ${fbtHTML(item)}
   <section class="surface pdp-tabs" id="product-tabs">
@@ -986,6 +988,87 @@ function productPage() {
   <section class="suite-block"><div class="small-heading"><h2>More to love</h2>${link("Browse products", "/")}</div>${moreToLove.length ? tiles(moreToLove) : `<p class="muted">More recommendations will appear once sellers list products.</p>`}</section>
   <p class="pdp-belongs">This product belongs to ${link(categoryName(item), home(item.category))}${item.sub ? ` › ${link(item.sub, url("search", { department: item.category, sub: item.sub }))}` : ""}</p>`
   );
+}
+/* PK-H (#15): mobile-only swipeable gallery. Native horizontal
+   scroll-snap — no library. Rendered only when the product has
+   images; the desktop thumb grid stays the desktop gallery. A tap
+   on a slide selects it (and opens the zoom view, like the desktop
+   main photo); a swipe scrolls instead — see the pointerdown/scroll
+   handlers below. */
+function pdpMobileGallery(entry, galleryImages) {
+  if (!galleryImages.length) return "";
+  return `<div class="pdp-gallery-mobile" aria-label="Product gallery">
+    <div class="pdp-swipe" id="pdp-swipe">${galleryImages.map((src, i) => `<button type="button" class="pdp-slide" data-do="gallery-slide" data-value="${i}" aria-label="Product image ${i + 1} of ${galleryImages.length} — ${esc(entry.name)}"><img src="${esc(src)}" alt="${i === 0 ? esc(entry.name) : ""}"${i > 0 ? ' loading="lazy"' : ""}></button>`).join("")}</div>
+    <div class="pdp-gallery-foot"><div class="pdp-gallery-dots" role="tablist" aria-label="Choose image">${galleryImages.map((_, i) => `<button type="button" class="pdp-dot" data-do="gallery-dot" data-value="${i}" role="tab" aria-label="Show image ${i + 1}" aria-selected="${i === 0}"></button>`).join("")}</div><span class="pdp-gallery-count" id="pdp-gallery-count" aria-live="polite">1 / ${galleryImages.length}</span><button type="button" class="quiet pdp-gallery-zoom" data-do="zoom">Enlarge</button></div>
+  </div>`;
+}
+/* PK-H (#15): sticky buy bar — price + Add to cart / Buy now. It
+   reuses the buy box's own actions, so it always does exactly what
+   the buy box does. Hidden until the buy box scrolls away (body
+   class `pdp-buybar-on`, set by setupPdpBuybar); CSS shows it only
+   at ≤760px, where it takes the bottom nav's place. */
+function pdpBuybar(entry) {
+  return `<div class="pdp-buybar" id="pdp-buybar" aria-label="Buy this product">
+    <span class="pdp-buybar-price" id="pdp-buybar-price">${cash(pdpUnitPrice(entry, amount))}</span>
+    ${button("Add to cart", "add-detail", "", "quiet")}
+    ${button("Buy now", "buy-now", "", "solid")}
+  </div>`;
+}
+/* Keep the buy-bar price identical to the buy box's unit price. */
+function syncPdpBuybar() {
+  const price = $("pdp-buybar-price");
+  const shown = document.querySelector(".purchase-price .money");
+  if (price && shown) price.textContent = shown.textContent;
+}
+/* Keep the gallery counter, dots, desktop thumbs and main photo on
+   the same image. */
+function syncPdpGallery() {
+  if (!item) return;
+  const total = pdpGalleryImages(item).length;
+  const count = $("pdp-gallery-count");
+  if (count) count.textContent = `${galleryIndex + 1} / ${total}`;
+  document
+    .querySelectorAll(".pdp-dot")
+    .forEach((dot, i) => dot.setAttribute("aria-selected", String(i === galleryIndex)));
+  document
+    .querySelectorAll(".pdp-thumb")
+    .forEach((thumb, i) => thumb.setAttribute("aria-pressed", String(i === galleryIndex)));
+  const media = $("pdp-main-media");
+  if (media) media.innerHTML = mainMediaHTML(item);
+}
+let pdpBuybarObserver = null;
+function setupPdpBuybar() {
+  teardownPdpBuybar();
+  const bar = $("pdp-buybar");
+  const box = document.querySelector(".buy-box");
+  if (!bar || !box) return;
+  if (!("IntersectionObserver" in window)) {
+    document.body.classList.add("pdp-buybar-on");
+    return;
+  }
+  pdpBuybarObserver = new IntersectionObserver(
+    ([entry]) =>
+      document.body.classList.toggle("pdp-buybar-on", !entry.isIntersecting),
+    { threshold: 0 },
+  );
+  pdpBuybarObserver.observe(box);
+}
+function teardownPdpBuybar() {
+  if (pdpBuybarObserver) pdpBuybarObserver.disconnect();
+  pdpBuybarObserver = null;
+  document.body.classList.remove("pdp-buybar-on");
+}
+/* PK-H (#17): first-paint skeletons for commerce views — neutral
+   placeholder blocks, no fake content. Only the first paint shows
+   them; later paints are fast local re-renders. */
+function pageSkeleton(view) {
+  if (view === "product") {
+    return `<div class="skeleton-page" role="status" aria-label="Loading product"><div class="skeleton-pdp"><span class="skeleton skeleton-media"></span><div class="skeleton-stack"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-line"></span></div><div class="skeleton-stack"><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-btn"></span><span class="skeleton skeleton-btn"></span></div></div></div>`;
+  }
+  if (view === "search") {
+    return `<div class="skeleton-page" role="status" aria-label="Loading search results"><span class="skeleton skeleton-line title"></span><div class="suite-grid">${skeletonGridHTML(6)}</div></div>`;
+  }
+  return `<div class="skeleton-page" role="status" aria-label="Loading"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span></div>`;
 }
 /* PK-D: the main image follows the selected gallery thumb (no
    magnifier/zoom on hover — confirmed live, not built). */
@@ -2232,6 +2315,14 @@ function supportPage(protection = false) {
 }
 async function paint() {
   const seq = ++paintSeq;
+  /* PK-H (#17): first paint only — a neutral skeleton while the
+     page's data loads. Later paints are fast local re-renders. */
+  if (
+    seq === 1 &&
+    ["product", "search", "cart", "account", "orders", "store", "department", "categories"].includes(view)
+  ) {
+    main.innerHTML = pageSkeleton(view);
+  }
   await prefetchCommerce();
   if (seq !== paintSeq) return;
   paintHeader();
@@ -2275,6 +2366,16 @@ async function paint() {
         "Return to the marketplace.",
         actionLink("Shop now", "/"),
       ));
+  /* PK-H (#15): on a PDP the sticky buy bar watches the buy box;
+     everywhere else the bar (and its body classes) go away. */
+  if (view === "product") {
+    document.body.classList.add("is-pdp");
+    setupPdpBuybar();
+    syncPdpBuybar();
+  } else {
+    teardownPdpBuybar();
+    document.body.classList.remove("is-pdp");
+  }
   /* PK-C: infinite scroll for the search / wholesale-category pages
      (bindInfiniteScroll reads the infiniteCtx the page function set),
      and the header search pre-fill — the header input is recreated by
@@ -2363,6 +2464,8 @@ function updateAmount(input) {
       pdpUnitPrice(item, amount),
     );
   }
+  /* PK-H (#15): the sticky buy bar shows the same unit price. */
+  syncPdpBuybar();
 }
 function showForm(action, value) {
   if (action === "buyer-quote") {
@@ -2817,6 +2920,30 @@ document.addEventListener("click", (event) => {
       galleryIndex = Number(value) || 0;
       media.innerHTML = mainMediaHTML(item);
     }
+  } else if (action === "gallery-slide") {
+    /* PK-H (#15): a tap selects the image and opens the zoom view,
+       like the desktop main photo. A swipe scrolls the strip
+       instead — pointerdown recorded the strip position, so a moved
+       strip means this click was a swipe, not a tap. */
+    const strip = $("pdp-swipe");
+    if (strip && Math.abs(strip.scrollLeft - pdpSwipeStartLeft) > 8) return;
+    galleryIndex = Number(value) || 0;
+    syncPdpGallery();
+    modal(
+      item.name,
+      `<img class="zoom-image" src="${esc(pdpGallerySrc(item))}" alt="${esc(item.name)}">`,
+    );
+  } else if (action === "gallery-dot") {
+    const strip = $("pdp-swipe");
+    galleryIndex = Number(value) || 0;
+    syncPdpGallery();
+    if (strip)
+      strip.scrollTo({
+        left: galleryIndex * strip.clientWidth,
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+      });
   } else if (action === "manual" || action === "specsheet") {
     downloadGuide(item, action === "specsheet");
   } else if (action === "follow-store") {
@@ -2895,6 +3022,7 @@ document.addEventListener("click", (event) => {
     if (priceEl) priceEl.textContent = cash(pdpPrice(item));
     const buyBox = $("buy-content");
     if (buyBox) buyBox.innerHTML = buyContent();
+    syncPdpBuybar();
   } else if (action === "buy-mode") {
     buyMode = value;
     amount = value === "bulk" ? 20 : 1;
@@ -2902,6 +3030,7 @@ document.addEventListener("click", (event) => {
       .querySelectorAll(".choice-toggle button")
       .forEach((x) => x.setAttribute("aria-pressed", String(x === control)));
     $("buy-content").innerHTML = buyContent();
+    syncPdpBuybar();
   } else if (action === "product-tab") {
     event.preventDefault();
     selectTab(
@@ -3365,6 +3494,33 @@ document.addEventListener("mouseout", (event) => {
   if (simBtn && !event.relatedTarget?.closest?.(".similar-flyout"))
     hideSimilarFlyout();
 });
+
+/* PK-H (#15): swiping the mobile PDP gallery updates the counter,
+   dots and gallery index. Scroll events don't bubble, so the scroll
+   listener runs in the capture phase. pointerdown records the strip
+   position so a slide tap can tell a tap from a swipe. */
+let pdpSwipeStartLeft = 0;
+document.addEventListener("pointerdown", (event) => {
+  const strip = event.target.closest?.("#pdp-swipe");
+  if (strip) pdpSwipeStartLeft = strip.scrollLeft;
+});
+document.addEventListener(
+  "scroll",
+  (event) => {
+    const strip = event.target;
+    if (!strip || strip.id !== "pdp-swipe" || !item) return;
+    const idx = Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
+    if (
+      idx !== galleryIndex &&
+      idx >= 0 &&
+      idx < pdpGalleryImages(item).length
+    ) {
+      galleryIndex = idx;
+      syncPdpGallery();
+    }
+  },
+  true,
+);
 
 document.addEventListener("input", (event) => {
   if (event.target.id === "department-search") {

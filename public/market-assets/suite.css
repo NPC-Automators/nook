@@ -1823,3 +1823,142 @@
 .scheme-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .scheme-badges span { border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 700; background: var(--surface, #fff); }
 .account-tabs { flex-wrap: wrap; }
+
+/* ---- PK-H (#15): mobile PDP — swipeable gallery + sticky buy bar ---- */
+.pdp-gallery-mobile {
+  display: none;
+}
+.pdp-buybar {
+  display: none;
+}
+@media (max-width: 760px) {
+  /* The swipeable gallery replaces the desktop thumb grid (which
+     hides only when the mobile strip exists — no-image products
+     keep the desktop fallback). */
+  .pdp:has(.pdp-gallery-mobile) .pdp-media {
+    display: none;
+  }
+  .pdp-gallery-mobile {
+    display: block;
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .pdp-swipe {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--tile);
+  }
+  .pdp-swipe::-webkit-scrollbar {
+    display: none;
+  }
+  .pdp-slide {
+    flex: 0 0 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    border: 0;
+    background: transparent;
+    padding: 22px;
+    aspect-ratio: 1.35;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+  }
+  .pdp-slide img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    mix-blend-mode: multiply;
+  }
+  .pdp-gallery-foot {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    margin-top: 8px;
+  }
+  .pdp-gallery-dots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  .pdp-dot {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    background: none;
+    padding: 0;
+  }
+  .pdp-dot::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--line);
+  }
+  .pdp-dot[aria-selected="true"]::after {
+    background: var(--ink);
+    width: 10px;
+    height: 10px;
+  }
+  .pdp-gallery-count {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pdp-gallery-zoom {
+    min-height: 44px;
+  }
+  /* Sticky buy bar: fixed above the safe area, shown only once the
+     buy box has scrolled away (body.pdp-buybar-on). While it is
+     visible it takes the bottom nav's place, so the two never stack. */
+  .pdp-buybar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 90;
+    background: #fff;
+    border-top: 1px solid var(--line);
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -4px 16px rgb(25 25 25 / 0.08);
+    transform: translateY(110%);
+    visibility: hidden;
+    transition: transform 0.18s;
+  }
+  body.pdp-buybar-on .pdp-buybar {
+    transform: translateY(0);
+    visibility: visible;
+  }
+  body.pdp-buybar-on .mobile-bottom-nav {
+    display: none;
+  }
+  .pdp-buybar-price {
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--red);
+    margin-right: auto;
+    white-space: nowrap;
+  }
+  .pdp-buybar .quiet,
+  .pdp-buybar .solid {
+    flex: none;
+    min-height: 44px;
+  }
+  /* A PDP's bottom chrome is taller than the nav — keep the page
+     end clear of it. */
+  body.is-pdp {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+}

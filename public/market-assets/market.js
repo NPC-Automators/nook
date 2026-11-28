@@ -58,7 +58,7 @@ import {
 import { departments, departmentMap } from "./taxonomy.js";
 import { icons } from "./icons.js";
 import { label as local, t, displayNumber, departmentLabel } from "./store-language.js";
-import { storefrontHeader, bindStorefrontHeader } from "./storefront.js";
+import { storefrontHeader, bindStorefrontHeader, skeletonGridHTML, updateBottomNavCart } from "./storefront.js";
 
 const categories = {
   all: ["All products", "squares-four"],
@@ -375,6 +375,11 @@ const header = get("market-header");
 const searchOptions = new Set([...Object.keys(departmentMap), "deals"]);
 storefrontHeader(header, { home: true, department: state.category });
 bindStorefrontHeader(header);
+/* PK-H (#17): neutral skeleton cards fill the grid while the first
+   catalogue fetch is in flight — replaced by real cards (or the
+   honest empty state) in render(). */
+get("product-grid").innerHTML = skeletonGridHTML(6);
+get("product-grid").setAttribute("aria-busy", "true");
 const facets = get("search-facets");
 const facetShell = get("facet-shell");
 get("search").value = state.query;
@@ -908,12 +913,28 @@ function startFeed(pages) {
 let renderSeq = 0;
 async function render() {
   const seq = ++renderSeq;
+  /* PK-H (#17): skeletons replace the previous results while the new
+     fetch runs (filter change, sort, paging) — never stale cards
+     presented as fresh, never fake content. */
+  const grid = get("product-grid");
+  grid.innerHTML = skeletonGridHTML(6);
+  grid.setAttribute("aria-busy", "true");
+  let fetched;
+  try {
+    fetched = await findResultsRemote(state, storeFor, { choiceOnly, dealDept });
+  } catch {
+    /* Fetch failed: never leave the skeletons up as if still loading. */
+    if (seq !== renderSeq) return;
+    grid.innerHTML = `<p class="empty">Couldn't load products. Please try again.</p>`;
+    grid.removeAttribute("aria-busy");
+    return;
+  }
   const {
     rows: matches,
     total,
     start,
     pages,
-  } = await findResultsRemote(state, storeFor, { choiceOnly, dealDept });
+  } = fetched;
   if (seq !== renderSeq) return;
   const { query, category, sub } = state;
   get("search").value = query;
@@ -999,6 +1020,7 @@ async function render() {
     : apiCatalogEmpty
       ? `<p class="empty">No products yet.</p>`
       : `<p class="empty">${local("No products match. Try another search or choose a different category.")} <button type="button" class="text-button" data-clear-filters>${local("Clear filters")}</button></p>`;
+  get("product-grid").removeAttribute("aria-busy");
   markSaved();
   if (isBrowse || isCouponsView || !matches.length) stopFeed();
   else startFeed(pages);
@@ -1008,6 +1030,7 @@ async function render() {
 function countCart() {
   const count = serverCart ? Number(serverCart.item_count ?? 0) : 0;
   get("cart-count").textContent = displayNumber(count);
+  updateBottomNavCart(count);
   get("cart-button").setAttribute(
     "aria-label",
     t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`),

@@ -1237,3 +1237,295 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 .market-search { overflow: visible; }
 .market-search select { border-radius: 999px 0 0 999px; }
 .market-search button[type="submit"] { border-radius: 0 999px 999px 0; }
+
+/* ---- PK-H: mobile bottom navigation (Top-20 #1), skeletons (#17),
+   touch targets ≥44px + safe-area (#16) ---- */
+
+/* Bottom nav: hidden at desktop widths, fixed at the bottom at ≤760px.
+   It never duplicates the desktop header — the header stays as-is. */
+.mobile-bottom-nav {
+  display: none;
+}
+/* Sticky header respects the top safe area (notch) once the pages
+   opt into viewport-fit=cover. */
+.market-header {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Neutral loading skeletons (Top-20 #17): grey placeholder blocks
+   with a fixed aspect-ratio image slot — no fake names, prices or
+   images. Replaced by real data as soon as the fetch resolves. */
+.skeleton {
+  display: block;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #f0f0f0 25%, #e4e4e4 50%, #f0f0f0 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s infinite linear;
+}
+@keyframes skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.skeleton-card {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.skeleton-media {
+  aspect-ratio: 1;
+}
+.skeleton-line {
+  height: 12px;
+}
+.skeleton-line.title {
+  height: 22px;
+  width: min(420px, 80%);
+  margin-bottom: 4px;
+}
+.skeleton-line.short {
+  width: 60%;
+}
+.skeleton-line.price {
+  height: 16px;
+  width: 40%;
+}
+.skeleton-btn {
+  height: 44px;
+  border-radius: 999px;
+}
+.skeleton-page {
+  display: grid;
+  gap: 12px;
+  padding: 8px 0;
+}
+.skeleton-pdp {
+  display: grid;
+  grid-template-columns: minmax(290px, 1.15fr) minmax(270px, 1fr) minmax(264px, 0.68fr);
+  gap: clamp(14px, 2.1vw, 34px);
+  align-items: start;
+}
+.skeleton-stack {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+@media (max-width: 850px) {
+  .skeleton-pdp {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 650px) {
+  .skeleton-pdp {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .mobile-bottom-nav {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 90;
+    background: #fff;
+    border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    box-shadow: 0 -4px 16px rgb(25 25 25 / 0.08);
+  }
+  .mobile-bottom-nav a {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 56px;
+    padding: 6px 2px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #606472;
+  }
+  .mobile-bottom-nav a .glyph {
+    width: 22px;
+    height: 22px;
+  }
+  .mobile-bottom-nav a svg {
+    width: 22px;
+    height: 22px;
+  }
+  .mobile-bottom-nav a[aria-current="page"] {
+    color: var(--red);
+  }
+  .bottom-nav-badge {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 2px);
+    min-width: 18px;
+    min-height: 18px;
+    display: grid;
+    place-items: center;
+    padding: 1px 4px;
+    border-radius: 20px;
+    background: #f00633;
+    color: #fff;
+    font-size: 11px;
+    line-height: 1;
+  }
+  /* Room for the fixed nav so it never covers footer content. */
+  body {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+  /* The floating rail competes with the bottom nav — hide it here. */
+  .floating-rail,
+  .rail-reopen {
+    display: none;
+  }
+  /* Toast + install banner + left promo sit above the nav. */
+  .toast {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+  html body .nook-pwa-banner {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+  .left-ad {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+  /* ---- Touch targets ≥44px (Top-20 #16): the audited controls ---- */
+  /* Header: search bar + header actions + second nav row. */
+  .market-search {
+    height: 44px;
+  }
+  .market-header-action {
+    min-height: 44px;
+  }
+  .market-nav :is(a, button) {
+    padding: 12px 9px;
+  }
+  .market-nav .all-categories-btn {
+    height: 44px;
+  }
+  /* Homepage: icon buttons, card actions, menu, filters, sort. */
+  .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+  .save {
+    width: 44px;
+    height: 44px;
+  }
+  .strip-actions .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+  .menu-toggle {
+    min-height: 44px;
+  }
+  .category-link {
+    min-height: 44px;
+  }
+  .filter {
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+  .sort select {
+    min-height: 44px;
+  }
+  .text-button {
+    min-height: 44px;
+  }
+  .search-suggest button {
+    min-height: 44px;
+    padding: 12px 10px;
+  }
+  /* Footer links: block rows with room to tap. */
+  .footer-columns a,
+  .footer-groups a,
+  .footer-grid a {
+    padding-block: 12px;
+  }
+  .footer-link-button {
+    min-height: 44px;
+  }
+  /* Commerce: buttons, steppers, variants, tabs, buy-box rows. */
+  .quiet,
+  .solid,
+  .suite-main .quiet,
+  .suite-main .solid {
+    min-height: 44px;
+  }
+  .buy-service .quiet {
+    min-height: 44px;
+    padding: 10px 8px;
+  }
+  .qty-btn {
+    width: 44px;
+    min-height: 44px;
+  }
+  .qty-stepper input {
+    min-height: 44px;
+  }
+  .qty-stepper .quiet {
+    min-height: 44px;
+    width: 44px;
+    padding: 0;
+  }
+  .variant {
+    min-height: 44px;
+    padding: 12px 14px;
+  }
+  .choice-toggle button {
+    min-height: 44px;
+  }
+  .section-tabs button,
+  .section-tabs a {
+    min-height: 44px;
+  }
+  .result-pages a {
+    padding: 13px 14px;
+  }
+  .coupon-strip {
+    min-height: 44px;
+  }
+  .facet-shell summary {
+    padding: 14px 9px;
+  }
+  .size-guide-link {
+    min-height: 44px;
+    padding: 10px 6px;
+  }
+  .cart-line .quiet,
+  .commerce-table .quiet {
+    min-height: 44px;
+    padding: 10px 8px;
+  }
+  .pill-dark {
+    min-height: 44px;
+  }
+  .review-page-num {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .orders-search select,
+  .orders-search input[type="search"],
+  .seller-filters :is(input, select) {
+    min-height: 44px;
+  }
+  .suite-form input:not([type="hidden"]),
+  .suite-form select,
+  .suite-form textarea,
+  #modal-content > input {
+    min-height: 44px;
+  }
+  .facet-shell select,
+  .facet-shell input[type="number"] {
+    min-height: 44px;
+  }
+}

@@ -256,6 +256,80 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       <a href="${url("seller")}" class="market-sell">${label("Sell on Nook")}</a>
       <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${home(id)}">${label(text)}</a>`).join("")}</div>
     </nav>`}`;
+  renderBottomNav(count);
+}
+
+/* PK-H (Top-20 #1): mobile bottom navigation — Home / Categories /
+   Cart / Account, the core destinations. Rendered once per header
+   paint (the header is re-painted on every commerce render, so the
+   nav is re-rendered with it); CSS shows it only at ≤760px, so it
+   never duplicates the desktop header. Every item goes to a real
+   Nook view. No Messages item: Nook has no messages view (the
+   account page has no messages tab), so one would be a dead link.
+   The cart badge mirrors the header cart count; hidden at 0. */
+function bottomNavActive() {
+  const params = new URLSearchParams(location.search);
+  if (location.pathname === "/commerce.html") {
+    const view = params.get("view") || "";
+    if (view === "categories") return "categories";
+    if (view === "cart") return "cart";
+    if (view === "account") return "account";
+    return "";
+  }
+  return "home";
+}
+export function renderBottomNav(count = 0) {
+  const active = bottomNavActive();
+  const state = `${active}:${count}`;
+  let nav = document.getElementById("mobile-bottom-nav");
+  if (nav && nav.dataset.state === state) return;
+  const items = [
+    { id: "home", href: "/", label: "Home", glyph: icon("house") },
+    { id: "categories", href: url("categories"), label: "Categories", glyph: icon("squares-four") },
+    { id: "cart", href: url("cart"), label: "Cart", glyph: icon("shopping-cart-simple") },
+    { id: "account", href: url("account"), label: "Account", glyph: userSvg },
+  ];
+  const html = items
+    .map(
+      (item) =>
+        `<a href="${item.href}"${item.id === active ? ' aria-current="page"' : ""}>${item.glyph}<span>${label(item.label)}</span>${item.id === "cart" ? `<b class="bottom-nav-badge" id="bottom-nav-cart-count" aria-hidden="true"${count ? "" : " hidden"}>${displayNumber(count)}</b>` : ""}</a>`,
+    )
+    .join("");
+  if (!nav) {
+    nav = document.createElement("nav");
+    nav.id = "mobile-bottom-nav";
+    nav.className = "mobile-bottom-nav";
+    nav.setAttribute("aria-label", label("Quick navigation"));
+    document.body.append(nav);
+  }
+  nav.innerHTML = html;
+  nav.dataset.state = state;
+}
+/* Cart badge sync for pages that update the header count without a
+   full header re-paint (homepage countCart). */
+export function updateBottomNavCart(count) {
+  const badge = document.getElementById("bottom-nav-cart-count");
+  if (!badge) {
+    renderBottomNav(count);
+    return;
+  }
+  badge.textContent = displayNumber(count);
+  badge.hidden = !count;
+  const nav = document.getElementById("mobile-bottom-nav");
+  if (nav) nav.dataset.state = `${bottomNavActive()}:${count}`;
+}
+
+/* PK-H (Top-20 #17): neutral loading skeletons — grey placeholder
+   blocks with a fixed aspect-ratio image slot and text-line bars, no
+   fake product names, prices or images. Callers replace them with
+   real data as soon as the fetch resolves. Cards are aria-hidden;
+   the caller marks the grid aria-busy while they show. */
+export function skeletonGridHTML(count = 6) {
+  return Array.from(
+    { length: count },
+    () =>
+      `<div class="skeleton-card" aria-hidden="true"><span class="skeleton skeleton-media"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span></div>`,
+  ).join("");
 }
 
 export function bindStorefrontHeader(container, onDelivery) {
@@ -814,7 +888,7 @@ function storeStateFromUrl() {
   return {
     tab: storeTabs.includes(tab) ? tab : "home",
     query: params.get("SearchText") ?? "",
-    sort: storeSorts.some(([key]) => key === params.get("sort")) ? params.get("sort") : "best",
+    sort: [...storeSorts.map(([key]) => key), "price_desc"].includes(params.get("sort")) ? params.get("sort") : "best",
     page: Math.max(1, Number(params.get("page")) || 1),
     category: params.get("category") ?? "",
     brand: params.get("brand") ?? "",
@@ -1088,8 +1162,14 @@ function featuredHTML(items) {
   </section>`;
 }
 function storeSortRowHTML(state) {
+  /* Live AE: Price toggles asc ↔ desc on repeat clicks; the ↑/↓ suffix
+     shows the live direction (AE's own arrow icon never changes). */
   return `<div class="store-sorts" role="group" aria-label="Sort store products" style="margin-bottom:14px;">
-    ${storeSorts.map(([key, name]) => `<button type="button" data-store-sort="${key}" aria-pressed="${state.sort === key}">${name}</button>`).join("")}
+    ${storeSorts.map(([key, name]) => {
+      const active = key === "price" ? state.sort === "price" || state.sort === "price_desc" : state.sort === key;
+      const arrow = key === "price" && active ? (state.sort === "price_desc" ? " ↓" : " ↑") : "";
+      return `<button type="button" data-store-sort="${key}" aria-pressed="${active}">${name}${arrow}</button>`;
+    }).join("")}
   </div>`;
 }
 function storeHomeHTML(store, items, state) {
@@ -1235,6 +1315,9 @@ function storeAllItemsHTML(store, items, state) {
   const pages = Math.max(1, Math.ceil(filtered.length / STORE_PAGE_SIZE));
   const page = Math.min(Math.max(1, Number(state.page) || 1), pages);
   const rows = filtered.slice((page - 1) * STORE_PAGE_SIZE, page * STORE_PAGE_SIZE);
+  /* Numbered pagination, windowed like the Feedback tab (1–5…N) so a
+     large store never renders a wall of page buttons. */
+  const pageNums = pages <= 5 ? Array.from({ length: pages }, (_, i) => i + 1) : [1, 2, 3, 4, 5];
   const chipBtn = (key, labelText) =>
     `<button type="button" data-store-chip="${key}" aria-pressed="${state.chip === key}" style="border:1px solid ${state.chip === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;padding:6px 12px;font-size:13px;font-weight:${state.chip === key ? 800 : 650};cursor:pointer;">${labelText}</button>`;
   const leftCol = `<aside style="flex:0 0 200px;">
@@ -1256,7 +1339,11 @@ function storeAllItemsHTML(store, items, state) {
       <label class="store-search" style="max-width:420px;margin-bottom:12px;"><span class="sr-only">Search in this store</span><input type="search" data-store-search value="${esc(state.query ?? "")}" placeholder="Search in this store">${icon("magnifying-glass")}</label>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
         <div class="store-sorts" role="group" aria-label="Sort store products">
-          ${storeSorts.map(([key, name]) => `<button type="button" data-store-sort="${key}" aria-pressed="${sort === key}">${name}</button>`).join("")}
+          ${storeSorts.map(([key, name]) => {
+            const active = key === "price" ? sort === "price" || sort === "price_desc" : sort === key;
+            const arrow = key === "price" && active ? (sort === "price_desc" ? " ↓" : " ↑") : "";
+            return `<button type="button" data-store-sort="${key}" aria-pressed="${active}">${name}${arrow}</button>`;
+          }).join("")}
         </div>
         ${chipBtn("freeship", "Free shipping")}
         ${chipBtn("new", "New Arrivals")}
@@ -1269,7 +1356,8 @@ function storeAllItemsHTML(store, items, state) {
         : `<p class="empty">No products match this store search.</p>`}
       <nav class="store-pages" aria-label="Store pages">
         ${page > 1 ? `<button type="button" data-store-page="${page - 1}">‹ Previous</button>` : ""}
-        ${Array.from({ length: pages }, (_, i) => `<button type="button" data-store-page="${i + 1}" aria-current="${page === i + 1 ? "page" : "false"}">${i + 1}</button>`).join("")}
+        ${pageNums.map((n) => `<button type="button" data-store-page="${n}" aria-current="${page === n ? "page" : "false"}">${n}</button>`).join("")}
+        ${pages > 5 ? `<span aria-hidden="true">…</span><button type="button" data-store-page="${pages}" aria-current="${page === pages ? "page" : "false"}">${pages}</button>` : ""}
         ${page < pages ? `<button type="button" data-store-page="${page + 1}">Next ›</button>` : ""}
         <label class="store-goto">Go to Page <input type="number" min="1" max="${pages}" value="${page}" data-store-goto> <button type="button" data-store-goto-go>Go</button></label>
       </nav>
@@ -1287,6 +1375,7 @@ function sortStoreItems(items, sort) {
   if (sort === "orders") rows.sort((a, b) => salesFor(b) - salesFor(a));
   else if (sort === "new") rows.sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")));
   else if (sort === "price") rows.sort((a, b) => a.price - b.price);
+  else if (sort === "price_desc") rows.sort((a, b) => b.price - a.price);
   return rows;
 }
 export function storefrontPageHTML(store, items, state = {}) {
@@ -1353,6 +1442,8 @@ export function bindStorefrontPage(container, store, items) {
       else u.searchParams.delete("SearchText");
       if (state.category) u.searchParams.set("category", state.category);
       else u.searchParams.delete("category");
+      if (state.sort && state.sort !== "best") u.searchParams.set("sort", state.sort);
+      else u.searchParams.delete("sort");
       history.replaceState(null, "", u);
     } catch {}
   };
@@ -1480,8 +1571,20 @@ export function bindStorefrontPage(container, store, items) {
       paint();
       return;
     }
-    const sort = event.target.closest("[data-store-sort]");
-    if (sort) { state = { ...state, sort: sort.dataset.storeSort, page: 1 }; paint(); return; }
+    const sortBtn = event.target.closest("[data-store-sort]");
+    if (sortBtn) {
+      /* Live AE: Price toggles asc ↔ desc on repeat clicks
+         (sortType=price_asc / price_desc); other sorts are single-state.
+         A sort click also clears a filter chip, which would otherwise
+         override the sort (Top Selling forces Orders, New Arrivals
+         forces New). */
+      const key = sortBtn.dataset.storeSort;
+      const next = key === "price" ? (state.sort === "price" ? "price_desc" : "price") : key;
+      state = { ...state, sort: next, chip: "", page: 1 };
+      syncUrl();
+      paint();
+      return;
+    }
     const pageBtn = event.target.closest("[data-store-page]");
     if (pageBtn) { state = { ...state, page: Number(pageBtn.dataset.storePage) }; paint(); return; }
     if (event.target.closest("[data-store-goto-go]")) {
