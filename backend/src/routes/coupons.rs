@@ -1,0 +1,660 @@
+//! Coupons (W6).
+//!
+//! Money is INTEGER BDT taka. Read-only pricing mirror — see below.
+//!
+//! # Pricing authority
+//! Checkout (cart/checkout/orders, another worker) owns the canonical
+//! pricing math and is the authority at order time. `POST /validate` here
+//! is a READ-ONLY mirror of the same rules (scope + percent + caps) so the
+//! frontend can preview a discount; it never writes a redemption and never
+//! changes an order total. If this mirror and checkout ever disagree,
+//! checkout wins.
+//!
+//! # Rules (from `suite.js` `couponDiscountFor` + scan §1 items 2–4)
+//! * Stacked discounts are capped at the subtotal (scan §1.2); a single
+//!   coupon's discount is capped at its *eligible* subtotal here.
+//! * Scope (scan §1.3): a product coupon requires that product in the
+//!   items; a store coupon requires an item from that store.
+//! * Percent codes pay their percent — the baked flat `off` on a percent
+//!   coupon is forced to 0 / ignored (scan §1.4: 10% of ৳14,400 = ৳1,440,
+//!   not the baked ৳720). `max_discount` caps a percent coupon
+//!   (NOOK10: 10% capped at ৳500).
+//! * Flat codes pay `min(off, eligible subtotal)`.
+//!
+//! # Divergence from the frontend (documented, checkout is authority)
+//! `suite.js` computes a percent coupon on the FULL cart subtotal and
+//! checks `min_spend` against the full subtotal. This endpoint instead
+//! uses the ELIGIBLE subtotal (only the lines the coupon's scope covers)
+//! for both the percent base and the `min_spend` check, per the backend
+//! spec for this worker. For a sitewide code (e.g. NOOK10) the two agree
+//! exactly; they differ only for scoped codes on mixed carts.
+//!
+//! # Wallet
+//! `GET /api/v1/coupons` lists every active, unexpired coupon (sitewide +
+//! store + product) with `already_redeemed` for this user. Redemptions are
+//! recorded by checkout in `coupons_redemptions`; validation does NOT
+//! block an already-redeemed code (checkout owns single-use enforcement).
+
+use axum::extract::{Path, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, Row, SqlitePool};
+
+use crate::auth::AuthUser;
+use crate::error::{ApiError, Result};
+use crate::models::ApiResponse;
+use crate::state::AppState;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/coupons", get(list_coupons))
+        .route("/api/v1/coupons/validate", post(validate_coupon))
+        .route("/api/v1/coupons/:code", get(get_coupon))
+}
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, FromRow)]
+struct CouponRow {
+    id: String,
+    product_id: Option<String>,
+    store_id: Option<String>,
+    code: String,
+    kind: String,
+    percent: i64,
+    off: i64,
+    min_spend: i64,
+    scope: String,
+    max_discount: Option<i64>,
+    expires_at: Option<String>,
+    active: i64,
+}
+
+/// One priced cart line, resolved against `products`.
+#[derive(Debug, Clone)]
+struct PricedItem {
+    product_id: String,
+    store_id: String,
+    unit_price: i64,
+    qty: i64,
+}
+
+impl PricedItem {
+    fn line_total(&self) -> i64 {
+        self.unit_price.saturating_mul(self.qty)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct CouponView {
+    pub code: String,
+    pub kind: String,
+    pub percent: i64,
+    pub off: i64,
+    pub min_spend: i64,
+    pub scope: String,
+    pub store_id: Option<String>,
+    pub product_id: Option<String>,
+    pub max_discount: Option<i64>,
+    pub expires_at: Option<String>,
+    pub active: bool,
+    pub already_redeemed: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ValidateItem {
+    pub product_id: String,
+    pub qty: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ValidateRequest {
+    pub code: String,
+    #[serde(default)]
+    pub items: Vec<ValidateItem>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ValidateResult {
+    pub valid: bool,
+    pub code: String,
+    pub discount: i64,
+    pub eligible_subtotal: i64,
+    pub subtotal: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// Parse an `expires_at` value. Accepts RFC 3339, `YYYY-MM-DD HH:MM:SS`,
+/// `YYYY-MM-DDTHH:MM:SS` and bare dates. Unparsable values fail open
+/// (treated as never expiring) — seeded coupons carry NULL expiry.
+fn parse_expires(s: &str) -> Option<DateTime<Utc>> {
+    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+        return Some(dt.with_timezone(&Utc));
+    }
+    for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"] {
+        if let Ok(ndt) = NaiveDateTime::parse_from_str(s, fmt) {
+            return Some(DateTime::from_naive_utc_and_offset(ndt, Utc));
+        }
+    }
+    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+        let ndt = d.and_hms_opt(23, 59, 59)?;
+        return Some(DateTime::from_naive_utc_and_offset(ndt, Utc));
+    }
+    None
+}
+
+fn is_expired(coupon: &CouponRow) -> bool {
+    match &coupon.expires_at {
+        None => false,
+        Some(s) => match parse_expires(s) {
+            Some(exp) => exp < Utc::now(),
+            None => false,
+        },
+    }
+}
+
+async fn load_coupon(pool: &SqlitePool, code: &str) -> Result<Option<CouponRow>> {
+    let row = sqlx::query_as::<_, CouponRow>(
+        "SELECT id, product_id, store_id, code, kind, percent, off, min_spend, \
+         scope, max_discount, expires_at, active \
+         FROM product_coupons WHERE UPPER(code) = UPPER(?)",
+    )
+    .bind(code)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
+}
+
+async fn already_redeemed(pool: &SqlitePool, user_id: &str, coupon_id: &str) -> Result<bool> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM coupons_redemptions WHERE user_id = ? AND coupon_id = ?",
+    )
+    .bind(user_id)
+    .bind(coupon_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(n > 0)
+}
+
+fn to_view(row: &CouponRow, redeemed: bool) -> CouponView {
+    CouponView {
+        code: row.code.clone(),
+        kind: row.kind.clone(),
+        // Percent coupons never pay their baked flat `off` (scan §1.4).
+        percent: row.percent,
+        off: if row.kind == "percent" { 0 } else { row.off },
+        min_spend: row.min_spend,
+        scope: row.scope.clone(),
+        store_id: row.store_id.clone(),
+        product_id: row.product_id.clone(),
+        max_discount: row.max_discount,
+        expires_at: row.expires_at.clone(),
+        active: row.active != 0,
+        already_redeemed: redeemed,
+    }
+}
+
+/// Resolve cart items to priced lines. Unknown product or qty < 1 is a
+/// 400. Unit price is the frontend `effectiveUnitPrice`: the product bundle
+/// unit when the line qty reaches the bundle threshold, else retail price.
+async fn price_items(pool: &SqlitePool, items: &[ValidateItem]) -> Result<Vec<PricedItem>> {
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if item.qty < 1 {
+            return Err(ApiError::BadRequest(format!(
+                "qty must be >= 1 for product {}",
+                item.product_id
+            )));
+        }
+        let row = sqlx::query(
+            "SELECT id, store_id, price, bundle_qty, bundle_unit \
+             FROM products WHERE id = ?",
+        )
+        .bind(&item.product_id)
+        .fetch_optional(pool)
+        .await?;
+        let row = match row {
+            Some(r) => r,
+            None => {
+                return Err(ApiError::BadRequest(format!(
+                    "unknown product: {}",
+                    item.product_id
+                )))
+            }
+        };
+        let price: i64 = row.try_get("price")?;
+        let bundle_qty: Option<i64> = row.try_get("bundle_qty")?;
+        let bundle_unit: Option<i64> = row.try_get("bundle_unit")?;
+        let mut unit = price;
+        if let (Some(bq), Some(bu)) = (bundle_qty, bundle_unit) {
+            if item.qty >= bq {
+                unit = unit.min(bu);
+            }
+        }
+        out.push(PricedItem {
+            product_id: item.product_id.clone(),
+            store_id: row.try_get("store_id")?,
+            unit_price: unit,
+            qty: item.qty,
+        });
+    }
+    Ok(out)
+}
+
+/// Pure discount math, unit-testable without a DB.
+///
+/// Returns `(valid, discount, reason)`. Order mirrors the frontend:
+/// scope gate, then `min_spend`, then the amount — except the amount and
+/// the `min_spend` base are the ELIGIBLE subtotal (see module docs).
+/// `subtotal` is the full cart subtotal, returned for transparency only.
+fn compute_discount(
+    coupon: &CouponRow,
+    items: &[PricedItem],
+    subtotal: i64,
+) -> (bool, i64, Option<String>) {
+    // Scope gate: product coupon needs that product; store coupon needs an
+    // item from that store (scan §1.3).
+    let eligible: i64 = match coupon.scope.as_str() {
+        "product" => items
+            .iter()
+            .filter(|it| Some(it.product_id.as_str()) == coupon.product_id.as_deref())
+            .map(|it| it.line_total())
+            .sum(),
+        "store" => items
+            .iter()
+            .filter(|it| Some(it.store_id.as_str()) == coupon.store_id.as_deref())
+            .map(|it| it.line_total())
+            .sum(),
+        _ => subtotal, // sitewide (and any unknown scope treated as sitewide)
+    };
+    let scope_ok = match coupon.scope.as_str() {
+        "product" => items
+            .iter()
+            .any(|it| Some(it.product_id.as_str()) == coupon.product_id.as_deref()),
+        "store" => items
+            .iter()
+            .any(|it| Some(it.store_id.as_str()) == coupon.store_id.as_deref()),
+        _ => true,
+    };
+    if !scope_ok {
+        let reason = match coupon.scope.as_str() {
+            "product" => "coupon applies only when its product is in the cart".to_string(),
+            "store" => "coupon applies only when an item from its store is in the cart".to_string(),
+            _ => "coupon does not apply to this cart".to_string(),
+        };
+        return (false, 0, Some(reason));
+    }
+    if eligible < coupon.min_spend {
+        return (
+            false,
+            0,
+            Some(format!(
+                "minimum spend of ৳{} required for this coupon",
+                coupon.min_spend
+            )),
+        );
+    }
+    // Amount. Percent codes pay percent of the ELIGIBLE subtotal with the
+    // baked flat `off` forced to 0 (scan §1.4); flat codes pay
+    // min(off, eligible subtotal). Either way the discount never exceeds
+    // the eligible subtotal (scan §1.2).
+    let discount = if coupon.kind == "percent" {
+        let raw = eligible.saturating_mul(coupon.percent) / 100;
+        let capped = match coupon.max_discount {
+            Some(cap) => raw.min(cap),
+            None => raw,
+        };
+        capped.min(eligible)
+    } else {
+        coupon.off.min(eligible)
+    };
+    (true, discount.max(0), None)
+}
+
+// ---------------------------------------------------------------------------
+// Handlers (all auth required via `AuthUser`)
+// ---------------------------------------------------------------------------
+
+/// GET /api/v1/coupons — wallet: all active, unexpired coupons visible to
+/// this user (sitewide + store + product), with `already_redeemed`.
+async fn list_coupons(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<Vec<CouponView>>>> {
+    let rows = sqlx::query_as::<_, CouponRow>(
+        "SELECT id, product_id, store_id, code, kind, percent, off, min_spend, \
+         scope, max_discount, expires_at, active \
+         FROM product_coupons WHERE active = 1 ORDER BY code",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let mut out = Vec::new();
+    for row in &rows {
+        if is_expired(row) {
+            continue;
+        }
+        let redeemed = already_redeemed(&state.pool, &auth.user_id, &row.id).await?;
+        out.push(to_view(row, redeemed));
+    }
+    Ok(Json(ApiResponse::new(out)))
+}
+
+/// GET /api/v1/coupons/:code — single coupon detail (404 when unknown).
+/// Inactive/expired coupons are still returned, with their state visible.
+async fn get_coupon(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(code): Path<String>,
+) -> Result<Json<ApiResponse<CouponView>>> {
+    let row = load_coupon(&state.pool, &code)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("coupon not found: {code}")))?;
+    let redeemed = already_redeemed(&state.pool, &auth.user_id, &row.id).await?;
+    Ok(Json(ApiResponse::new(to_view(&row, redeemed))))
+}
+
+/// POST /api/v1/coupons/validate — read-only preview. Business failures
+/// (unknown/expired/inactive code, scope, min spend) return HTTP 200 with
+/// `valid: false` + `reason`; only malformed input / DB errors are HTTP
+/// errors. Checkout remains the pricing authority.
+async fn validate_coupon(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+    Json(req): Json<ValidateRequest>,
+) -> Result<Json<ApiResponse<ValidateResult>>> {
+    let code = req.code.trim().to_string();
+    if code.is_empty() {
+        return Err(ApiError::BadRequest("code is required".into()));
+    }
+    let priced = price_items(&state.pool, &req.items).await?;
+    let subtotal: i64 = priced.iter().map(|it| it.line_total()).sum();
+    let invalid = |reason: &str| {
+        Json(ApiResponse::new(ValidateResult {
+            valid: false,
+            code: code.clone(),
+            discount: 0,
+            eligible_subtotal: 0,
+            subtotal,
+            reason: Some(reason.to_string()),
+        }))
+    };
+    let coupon = match load_coupon(&state.pool, &code).await? {
+        Some(c) => c,
+        None => return Ok(invalid("coupon not found")),
+    };
+    if coupon.active == 0 {
+        return Ok(invalid("coupon is inactive"));
+    }
+    if is_expired(&coupon) {
+        return Ok(invalid("coupon has expired"));
+    }
+    let (valid, discount, reason) = compute_discount(&coupon, &priced, subtotal);
+    let eligible: i64 = match coupon.scope.as_str() {
+        "product" => priced
+            .iter()
+            .filter(|it| Some(it.product_id.as_str()) == coupon.product_id.as_deref())
+            .map(|it| it.line_total())
+            .sum(),
+        "store" => priced
+            .iter()
+            .filter(|it| Some(it.store_id.as_str()) == coupon.store_id.as_deref())
+            .map(|it| it.line_total())
+            .sum(),
+        _ => subtotal,
+    };
+    Ok(Json(ApiResponse::new(ValidateResult {
+        valid,
+        code: coupon.code,
+        discount,
+        eligible_subtotal: eligible,
+        subtotal,
+        reason,
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Tests (temp SQLite via migrations — never the real nook.db)
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::connect_and_migrate;
+
+    #[allow(clippy::too_many_arguments)]
+    fn test_coupon(
+        code: &str,
+        kind: &str,
+        percent: i64,
+        off: i64,
+        min_spend: i64,
+        scope: &str,
+        max_discount: Option<i64>,
+        product_id: Option<&str>,
+        store_id: Option<&str>,
+    ) -> CouponRow {
+        CouponRow {
+            id: format!("c-{code}"),
+            product_id: product_id.map(str::to_string),
+            store_id: store_id.map(str::to_string),
+            code: code.to_string(),
+            kind: kind.to_string(),
+            percent,
+            off,
+            min_spend,
+            scope: scope.to_string(),
+            max_discount,
+            expires_at: None,
+            active: 1,
+        }
+    }
+
+    fn item(product: &str, store: &str, unit_price: i64, qty: i64) -> PricedItem {
+        PricedItem {
+            product_id: product.to_string(),
+            store_id: store.to_string(),
+            unit_price,
+            qty,
+        }
+    }
+
+    #[test]
+    fn percent_math_ten_percent_of_14400_is_1440() {
+        // Scan §1.4 harness case: 10% of a ৳14,400 subtotal pays ৳1,440.
+        let coupon = test_coupon(
+            "XTRA10", "percent", 10, 720, 0, "sitewide", None, None, None,
+        );
+        let items = vec![item("p1", "s1", 10_000, 1), item("p2", "s1", 4_400, 1)];
+        let (valid, discount, reason) = compute_discount(&coupon, &items, 14_400);
+        assert!(valid);
+        assert!(reason.is_none());
+        assert_eq!(
+            discount, 1440,
+            "baked flat off=720 must be ignored for percent codes"
+        );
+    }
+
+    #[test]
+    fn nook10_cap_500() {
+        let coupon = test_coupon(
+            "NOOK10",
+            "percent",
+            10,
+            0,
+            0,
+            "sitewide",
+            Some(500),
+            None,
+            None,
+        );
+        let items = vec![item("p1", "s1", 14_400, 1)];
+        let (valid, discount, _) = compute_discount(&coupon, &items, 14_400);
+        assert!(valid);
+        assert_eq!(discount, 500);
+    }
+
+    #[test]
+    fn percent_without_cap_and_flat_min() {
+        let pct = test_coupon("P5", "percent", 5, 0, 0, "sitewide", None, None, None);
+        let items = vec![item("p1", "s1", 1_001, 1)];
+        assert_eq!(compute_discount(&pct, &items, 1_001).1, 50); // floor(1001*5/100)
+        let flat = test_coupon("F300", "flat", 0, 300, 0, "sitewide", None, None, None);
+        assert_eq!(compute_discount(&flat, &items, 1_001).1, 300);
+        // Flat never exceeds the eligible subtotal.
+        let small = vec![item("p1", "s1", 100, 1)];
+        assert_eq!(compute_discount(&flat, &small, 100).1, 100);
+    }
+
+    #[test]
+    fn scope_rejection_product_and_store() {
+        let prod = test_coupon(
+            "NOTE500",
+            "flat",
+            0,
+            500,
+            0,
+            "product",
+            None,
+            Some("n05"),
+            None,
+        );
+        let no_match = vec![item("n17", "s1", 7_192, 1)];
+        let (valid, discount, reason) = compute_discount(&prod, &no_match, 7_192);
+        assert!(!valid);
+        assert_eq!(discount, 0);
+        assert!(reason.unwrap().contains("product"));
+        let with_match = vec![item("n05", "s1", 19_992, 1)];
+        assert_eq!(compute_discount(&prod, &with_match, 19_992).1, 500);
+
+        let store = test_coupon(
+            "URBAN5",
+            "percent",
+            5,
+            0,
+            0,
+            "store",
+            None,
+            None,
+            Some("urban"),
+        );
+        let wrong_store = vec![item("p9", "forma", 2_000, 1)];
+        assert!(!compute_discount(&store, &wrong_store, 2_000).0);
+        let right_store = vec![item("p9", "urban", 2_000, 1)];
+        assert_eq!(compute_discount(&store, &right_store, 2_000).1, 100);
+    }
+
+    #[test]
+    fn min_spend_enforced_on_eligible_subtotal() {
+        let coupon = test_coupon("BIG", "percent", 10, 0, 1_000, "sitewide", None, None, None);
+        let small = vec![item("p1", "s1", 999, 1)];
+        let (valid, _, reason) = compute_discount(&coupon, &small, 999);
+        assert!(!valid);
+        assert!(reason.unwrap().contains("1000"));
+        let ok = vec![item("p1", "s1", 1_000, 1)];
+        assert!(compute_discount(&coupon, &ok, 1_000).0);
+    }
+
+    async fn test_pool() -> SqlitePool {
+        let dir = std::env::temp_dir().join(format!("nook-w6-coupons-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
+        let pool = connect_and_migrate(&url)
+            .await
+            .expect("migrations must run");
+        sqlx::query("INSERT INTO users (id, email, password_hash, name, role) VALUES ('u1','a@t','x','A','buyer')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO stores (id, owner_user_id, name, slug, type, status) VALUES ('s1','u1','S','s','marketplace','active')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO categories (id, name, parent_id) VALUES ('c1','C',NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO products (id, store_id, category, name, price, original) VALUES ('p1','s1','c1','P1',10000,10000), ('p2','s1','c1','P2',4400,4400)")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, max_discount, active) VALUES ('c-nook','NOOK10','percent',10,0,0,'sitewide',500,1), ('c-prod','NOTE500','flat',0,500,0,'product',NULL,1)")
+            .execute(&pool).await.unwrap();
+        sqlx::query("UPDATE product_coupons SET product_id='p1' WHERE code='NOTE500'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool
+    }
+
+    fn test_state(pool: SqlitePool) -> (AppState, AuthUser) {
+        (
+            AppState {
+                pool,
+                jwt_secret: "test-secret".into(),
+            },
+            AuthUser {
+                user_id: "u1".into(),
+                email: "a@t".into(),
+                role: "buyer".into(),
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn validate_endpoint_nook10_caps_at_500() {
+        let pool = test_pool().await;
+        let (state, auth) = test_state(pool);
+        let req = ValidateRequest {
+            code: "nook10".into(), // case-insensitive lookup
+            items: vec![
+                ValidateItem {
+                    product_id: "p1".into(),
+                    qty: 1,
+                },
+                ValidateItem {
+                    product_id: "p2".into(),
+                    qty: 1,
+                },
+            ],
+        };
+        let res = validate_coupon(State(state.clone()), auth.clone(), Json(req))
+            .await
+            .unwrap();
+        assert!(res.0.data.valid);
+        assert_eq!(res.0.data.subtotal, 14_400);
+        assert_eq!(res.0.data.discount, 500); // 10% = 1440, capped at 500
+    }
+
+    #[tokio::test]
+    async fn validate_endpoint_scope_rejection() {
+        let pool = test_pool().await;
+        let (state, auth) = test_state(pool);
+        // NOTE500 is a product coupon for p1; cart holds only p2.
+        let req = ValidateRequest {
+            code: "NOTE500".into(),
+            items: vec![ValidateItem {
+                product_id: "p2".into(),
+                qty: 1,
+            }],
+        };
+        let res = validate_coupon(State(state.clone()), auth.clone(), Json(req))
+            .await
+            .unwrap();
+        assert!(!res.0.data.valid);
+        assert_eq!(res.0.data.discount, 0);
+        assert!(res.0.data.reason.unwrap().contains("product"));
+        // Unknown code -> valid:false, not an HTTP error.
+        let req2 = ValidateRequest {
+            code: "NOPE".into(),
+            items: vec![],
+        };
+        let res2 = validate_coupon(State(state), auth, Json(req2))
+            .await
+            .unwrap();
+        assert!(!res2.0.data.valid);
+        assert_eq!(res2.0.data.reason.unwrap(), "coupon not found");
+    }
+}

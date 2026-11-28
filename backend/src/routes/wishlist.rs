@@ -1,0 +1,249 @@
+//! Wishlist (W6).
+//!
+//! `wishlists` is a bare `(user_id, product_id)` pair table (no timestamp),
+//! so list order is by product name. All endpoints are auth-required and
+//! scoped to the calling user.
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{delete, get};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use sqlx::{Row, SqlitePool};
+
+use crate::auth::AuthUser;
+use crate::error::{ApiError, Result};
+use crate::models::{ApiResponse, Paginated, Pagination};
+use crate::state::AppState;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/wishlist", get(list_wishlist).post(add_to_wishlist))
+        .route("/api/v1/wishlist/:product_id", delete(remove_from_wishlist))
+}
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct WishlistItem {
+    pub product_id: String,
+    pub store_id: String,
+    pub category: String,
+    pub name: String,
+    pub price: i64,
+    pub original: i64,
+    pub discount: i64,
+    pub rating: f64,
+    pub image_path: Option<String>,
+    pub choice: bool,
+    pub free_shipping: bool,
+    pub stock: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddWishlistRequest {
+    pub product_id: String,
+}
+
+// ---------------------------------------------------------------------------
+// Helpers (callable from tests without HTTP)
+// ---------------------------------------------------------------------------
+
+async fn product_exists(pool: &SqlitePool, product_id: &str) -> Result<bool> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE id = ?")
+        .bind(product_id)
+        .fetch_one(pool)
+        .await?;
+    Ok(n > 0)
+}
+
+async fn fetch_item(pool: &SqlitePool, product_id: &str) -> Result<WishlistItem> {
+    let row = sqlx::query(
+        "SELECT id, store_id, category, name, price, original, discount, rating, \
+         image_path, choice, free_shipping, stock FROM products WHERE id = ?",
+    )
+    .bind(product_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("product not found: {product_id}")))?;
+    Ok(WishlistItem {
+        product_id: row.try_get("id")?,
+        store_id: row.try_get("store_id")?,
+        category: row.try_get("category")?,
+        name: row.try_get("name")?,
+        price: row.try_get("price")?,
+        original: row.try_get("original")?,
+        discount: row.try_get("discount")?,
+        rating: row.try_get("rating")?,
+        image_path: row.try_get("image_path")?,
+        choice: row.try_get::<i64, _>("choice")? != 0,
+        free_shipping: row.try_get::<i64, _>("free_shipping")? != 0,
+        stock: row.try_get("stock")?,
+    })
+}
+
+/// Insert; 404 for an unknown product, 409 for a duplicate.
+async fn add_item(pool: &SqlitePool, user_id: &str, product_id: &str) -> Result<WishlistItem> {
+    if !product_exists(pool, product_id).await? {
+        return Err(ApiError::NotFound(format!(
+            "product not found: {product_id}"
+        )));
+    }
+    let already: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM wishlists WHERE user_id = ? AND product_id = ?")
+            .bind(user_id)
+            .bind(product_id)
+            .fetch_one(pool)
+            .await?;
+    if already > 0 {
+        return Err(ApiError::Conflict(format!(
+            "product {product_id} is already in the wishlist"
+        )));
+    }
+    sqlx::query("INSERT INTO wishlists (user_id, product_id) VALUES (?, ?)")
+        .bind(user_id)
+        .bind(product_id)
+        .execute(pool)
+        .await?;
+    fetch_item(pool, product_id).await
+}
+
+/// Delete; 404 when the product is not in this user's wishlist.
+async fn remove_item(pool: &SqlitePool, user_id: &str, product_id: &str) -> Result<()> {
+    let res = sqlx::query("DELETE FROM wishlists WHERE user_id = ? AND product_id = ?")
+        .bind(user_id)
+        .bind(product_id)
+        .execute(pool)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(ApiError::NotFound(format!(
+            "product {product_id} is not in the wishlist"
+        )));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Handlers (all auth required via `AuthUser`)
+// ---------------------------------------------------------------------------
+
+/// GET /api/v1/wishlist — paginated products, by product name.
+async fn list_wishlist(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<Paginated<WishlistItem>>> {
+    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wishlists WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .fetch_one(&state.pool)
+        .await?;
+    let rows = sqlx::query(
+        "SELECT p.id, p.store_id, p.category, p.name, p.price, p.original, \
+         p.discount, p.rating, p.image_path, p.choice, p.free_shipping, p.stock \
+         FROM wishlists w JOIN products p ON p.id = w.product_id \
+         WHERE w.user_id = ? ORDER BY p.name LIMIT ? OFFSET ?",
+    )
+    .bind(&auth.user_id)
+    .bind(pagination.limit() as i64)
+    .bind(pagination.offset() as i64)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(WishlistItem {
+            product_id: row.try_get("id")?,
+            store_id: row.try_get("store_id")?,
+            category: row.try_get("category")?,
+            name: row.try_get("name")?,
+            price: row.try_get("price")?,
+            original: row.try_get("original")?,
+            discount: row.try_get("discount")?,
+            rating: row.try_get("rating")?,
+            image_path: row.try_get("image_path")?,
+            choice: row.try_get::<i64, _>("choice")? != 0,
+            free_shipping: row.try_get::<i64, _>("free_shipping")? != 0,
+            stock: row.try_get("stock")?,
+        });
+    }
+    Ok(Json(Paginated::new(items, total as u64, &pagination)))
+}
+
+/// POST /api/v1/wishlist — 201 with the product; duplicate → 409.
+async fn add_to_wishlist(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<AddWishlistRequest>,
+) -> Result<(StatusCode, Json<ApiResponse<WishlistItem>>)> {
+    let item = add_item(&state.pool, &auth.user_id, req.product_id.trim()).await?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(item))))
+}
+
+/// DELETE /api/v1/wishlist/:product_id — 204; not present → 404.
+async fn remove_from_wishlist(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(product_id): Path<String>,
+) -> Result<StatusCode> {
+    remove_item(&state.pool, &auth.user_id, &product_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------
+// Tests (temp SQLite via migrations — never the real nook.db)
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::connect_and_migrate;
+
+    async fn test_pool() -> SqlitePool {
+        let dir = std::env::temp_dir().join(format!("nook-w6-wishlist-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
+        let pool = connect_and_migrate(&url)
+            .await
+            .expect("migrations must run");
+        sqlx::query("INSERT INTO users (id, email, password_hash, name, role) VALUES ('u1','a@t','x','A','buyer')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO stores (id, owner_user_id, name, slug, type, status) VALUES ('s1','u1','S','s','marketplace','active')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO categories (id, name, parent_id) VALUES ('c1','C',NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO products (id, store_id, category, name, price, original) VALUES ('p1','s1','c1','P1',100,100), ('p2','s1','c1','P2',200,200)")
+            .execute(&pool).await.unwrap();
+        pool
+    }
+
+    #[tokio::test]
+    async fn duplicate_add_is_409() {
+        let pool = test_pool().await;
+        let item = add_item(&pool, "u1", "p1").await.unwrap();
+        assert_eq!(item.product_id, "p1");
+        let err = add_item(&pool, "u1", "p1").await.unwrap_err();
+        assert!(
+            matches!(err, ApiError::Conflict(_)),
+            "duplicate must be 409, got {err}"
+        );
+        // Unknown product -> 404.
+        assert!(matches!(
+            add_item(&pool, "u1", "nope").await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn remove_then_remove_again_is_404() {
+        let pool = test_pool().await;
+        add_item(&pool, "u1", "p2").await.unwrap();
+        remove_item(&pool, "u1", "p2").await.unwrap();
+        assert!(matches!(
+            remove_item(&pool, "u1", "p2").await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+    }
+}

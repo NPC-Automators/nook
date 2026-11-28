@@ -1,0 +1,623 @@
+//! Canonical pricing math for Nook Market — the single source of truth
+//! for cart, checkout and order totals. Pure functions only (no DB, no
+//! I/O) so the coupon-validate endpoint can mirror them read-only.
+//!
+//! Money is INTEGER BDT taka (৳), never cents. All totals are floored at 0.
+//!
+//! Rules (from the frontend scan, §1 — the bugs this must NOT repeat):
+//! * Bundle price is the price charged once the bundle qty is reached;
+//!   below it, retail. (scan bug #5: bundles were display-only.)
+//! * Percent coupons pay their percent of the ELIGIBLE subtotal; any baked
+//!   flat `off` on a percent coupon is forced to 0. (scan bug #4.)
+//! * Coupons are scoped: product coupons need that product in the cart,
+//!   store coupons need an item from that store. (scan bug #3.)
+//! * Stacked discounts can never exceed the subtotal; totals never go
+//!   negative. (scan bug #2.)
+//! * Free shipping at subtotal ≥ ৳1,500 (Standard); Express is Standard +
+//!   ৳90 and is never free; Economy is ৳0 when Standard is free, else the
+//!   same as Standard. (scan bug #6.)
+//! * Qty is clamped to `min(99, max_per_shopper, stock)` everywhere.
+//!   (scan bug #7.)
+//! * Coins: 100 coins = ৳10 off.
+//!
+//! Divergences from the live frontend, decided by the W4 task spec
+//! (kept here so a later reconciliation pass can find them):
+//! * Frontend Economy (when Standard is NOT free) charges ৳40 Dhaka / ৳80
+//!   elsewhere; this module charges the Standard fee (৳60/৳120), per spec.
+//! * Frontend coins cap at 50% of the subtotal; this module caps at the
+//!   remaining total after coupons, per spec.
+//! * The frontend's silent 1% Choice-items bonus (`choiceBonus`) is NOT
+//!   part of this module or of checkout — the spec's preview/checkout
+//!   breakdown has no bonus field. If the bonus is wanted server-side,
+//!   it must be specced (which orders it lands on, how it is recorded).
+
+/// Free-shipping threshold for Standard delivery (taka).
+pub const FREE_SHIPPING_THRESHOLD: i64 = 1_500;
+/// Standard fee inside Dhaka (taka).
+pub const STANDARD_FEE_DHAKA: i64 = 60;
+/// Standard fee outside Dhaka (taka).
+pub const STANDARD_FEE_OTHER: i64 = 120;
+/// Express upcharge over Standard (taka). Express is never free.
+pub const EXPRESS_UPCHARGE: i64 = 90;
+/// Hard per-line quantity ceiling.
+pub const MAX_QTY: i64 = 99;
+/// Coins needed for one discount step.
+pub const COINS_PER_STEP: i64 = 100;
+/// Taka off per [`COINS_PER_STEP`] coins.
+pub const COINS_DISCOUNT_PER_STEP: i64 = 10;
+
+use serde::Serialize;
+
+/// A coupon, in the shape stored in `product_coupons`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Coupon {
+    pub code: String,
+    pub kind: CouponKind,
+    pub percent: i64,
+    pub off: i64,
+    pub min_spend: i64,
+    pub scope: CouponScope,
+    pub max_discount: Option<i64>,
+    pub product_id: Option<String>,
+    pub store_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CouponKind {
+    Percent,
+    Flat,
+}
+
+impl CouponKind {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "flat" => CouponKind::Flat,
+            _ => CouponKind::Percent,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CouponScope {
+    Product,
+    Store,
+    Sitewide,
+}
+
+impl CouponScope {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "product" => CouponScope::Product,
+            "store" => CouponScope::Store,
+            _ => CouponScope::Sitewide,
+        }
+    }
+}
+
+/// One cart line already priced at its effective unit price.
+/// `line_total` is the effective unit price × qty for that line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PricedLine {
+    pub product_id: String,
+    pub store_id: String,
+    pub line_total: i64,
+}
+
+/// Per-coupon result inside a checkout breakdown.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct CouponDiscount {
+    pub code: String,
+    /// Taka actually discounted (0 when the coupon does not apply).
+    pub amount: i64,
+    pub applies: bool,
+    /// Human-readable reason when `applies` is false.
+    pub reason: Option<String>,
+}
+
+/// Result of applying a set of coupons.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CouponBreakdown {
+    pub discounts: Vec<CouponDiscount>,
+    /// Sum of `discounts[*].amount`, capped at the subtotal.
+    pub total: i64,
+}
+
+/// Coins outcome: taka off and how many coins that spends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoinsOutcome {
+    pub discount: i64,
+    pub coins_spent: i64,
+}
+
+/// Unit price actually charged for one unit of a product at `qty`.
+///
+/// Bundle rule: once `qty >= bundle_qty`, the bundle unit price applies;
+/// otherwise retail. A missing/invalid bundle falls back to retail.
+pub fn effective_unit_price(
+    price: i64,
+    bundle_qty: Option<i64>,
+    bundle_unit: Option<i64>,
+    qty: i64,
+) -> i64 {
+    let retail = price.max(0);
+    match (bundle_qty, bundle_unit) {
+        (Some(bq), Some(bu)) if bq > 0 && bu >= 0 && qty >= bq => bu,
+        _ => retail,
+    }
+}
+
+/// Clamp a requested quantity to `min(99, max_per_shopper, stock)`.
+/// Returns 0 when there is no stock (caller turns that into a 400).
+pub fn clamp_qty(requested: i64, max_per_shopper: Option<i64>, stock: i64) -> i64 {
+    if stock <= 0 || requested <= 0 {
+        return 0;
+    }
+    let cap = match max_per_shopper {
+        Some(m) if m > 0 => m.min(MAX_QTY),
+        _ => MAX_QTY,
+    };
+    requested.min(cap).min(stock)
+}
+
+/// Cart subtotal: sum of effective line totals.
+pub fn subtotal(lines: &[PricedLine]) -> i64 {
+    lines.iter().map(|l| l.line_total.max(0)).sum()
+}
+
+/// Subtotal the coupon may discount, by scope. Product coupons only see
+/// lines for that product; store coupons only lines from that store;
+/// sitewide coupons see the whole cart.
+pub fn eligible_subtotal(coupon: &Coupon, lines: &[PricedLine]) -> i64 {
+    lines
+        .iter()
+        .filter(|l| match coupon.scope {
+            CouponScope::Product => coupon
+                .product_id
+                .as_deref()
+                .is_some_and(|p| p == l.product_id),
+            CouponScope::Store => coupon.store_id.as_deref().is_some_and(|s| s == l.store_id),
+            CouponScope::Sitewide => true,
+        })
+        .map(|l| l.line_total.max(0))
+        .sum()
+}
+
+/// Discount one coupon pays on this cart, or 0 when it does not apply.
+///
+/// * `min_spend` is checked against the ELIGIBLE subtotal — the same base
+///   as the percent/flat amount — exactly like `POST /api/v1/coupons/validate`
+///   (`routes::coupons::compute_discount`). This deliberately differs from
+///   the frontend `suite.js`, which checks `min_spend` against the full
+///   cart subtotal; for a sitewide code the two agree, for a scoped code
+///   on a mixed cart the eligible base is the stricter, correct one.
+///   (`cart_subtotal` is kept in the signature for the stacked-cap caller;
+///   it is not used for the `min_spend` gate.)
+/// * Percent coupons pay `percent`% of the eligible subtotal (their baked
+///   flat `off` is ignored — forced 0), capped by `max_discount`
+///   (NOOK10: 10% capped at ৳500).
+/// * Flat coupons pay `min(off, eligible subtotal)`.
+pub fn coupon_discount_for(coupon: &Coupon, lines: &[PricedLine], cart_subtotal: i64) -> i64 {
+    let _ = cart_subtotal; // min_spend is gated on the eligible subtotal, not this.
+    let eligible = eligible_subtotal(coupon, lines);
+    if eligible <= 0 || eligible < coupon.min_spend.max(0) {
+        return 0;
+    }
+    match coupon.kind {
+        CouponKind::Percent => {
+            let pct = coupon.percent.clamp(0, 100);
+            let raw = eligible * pct / 100;
+            match coupon.max_discount {
+                Some(cap) if cap >= 0 => raw.min(cap),
+                _ => raw,
+            }
+        }
+        CouponKind::Flat => coupon.off.max(0).min(eligible),
+    }
+}
+
+/// Why a coupon that pays 0 does not apply (for preview transparency).
+fn coupon_reject_reason(coupon: &Coupon, lines: &[PricedLine], _cart_subtotal: i64) -> String {
+    if eligible_subtotal(coupon, lines) < coupon.min_spend.max(0) {
+        return format!(
+            "requires an eligible subtotal of ৳{}",
+            coupon.min_spend.max(0)
+        );
+    }
+    match coupon.scope {
+        CouponScope::Product => "doesn't apply to this cart (product not in cart)".to_string(),
+        CouponScope::Store => "doesn't apply to this cart (no item from that store)".to_string(),
+        CouponScope::Sitewide => "doesn't apply to this cart".to_string(),
+    }
+}
+
+/// Apply a list of coupons (in order) and cap the combined discount at
+/// the subtotal. Each coupon's amount is capped at what remains of the
+/// subtotal after earlier coupons, so the per-coupon lines always sum to
+/// `total` — stacked coupons can never drive a total negative.
+pub fn apply_coupons(
+    coupons: &[Coupon],
+    lines: &[PricedLine],
+    cart_subtotal: i64,
+) -> CouponBreakdown {
+    let mut discounts = Vec::with_capacity(coupons.len());
+    let mut remaining = cart_subtotal.max(0);
+    for coupon in coupons {
+        let raw = coupon_discount_for(coupon, lines, cart_subtotal);
+        let amount = raw.min(remaining).max(0);
+        remaining -= amount;
+        discounts.push(CouponDiscount {
+            code: coupon.code.clone(),
+            amount,
+            applies: amount > 0,
+            reason: if amount > 0 {
+                None
+            } else {
+                Some(coupon_reject_reason(coupon, lines, cart_subtotal))
+            },
+        });
+    }
+    let total = discounts.iter().map(|d| d.amount).sum();
+    CouponBreakdown { discounts, total }
+}
+
+/// Is this city Dhaka? (case-insensitive, trimmed; anything else is
+/// "elsewhere".)
+pub fn is_dhaka(city: &str) -> bool {
+    city.trim().eq_ignore_ascii_case("dhaka")
+}
+
+/// Standard shipping fee: FREE at subtotal ≥ ৳1,500, else ৳60 Dhaka /
+/// ৳120 elsewhere.
+pub fn standard_shipping_fee(cart_subtotal: i64, city: &str) -> i64 {
+    if cart_subtotal >= FREE_SHIPPING_THRESHOLD {
+        0
+    } else if is_dhaka(city) {
+        STANDARD_FEE_DHAKA
+    } else {
+        STANDARD_FEE_OTHER
+    }
+}
+
+/// Shipping fee for a method: `standard` | `express` | `economy`
+/// (anything else behaves as Standard).
+/// * Standard: free at ≥ ৳1,500, else ৳60/৳120.
+/// * Express: Standard + ৳90 — never free (free Standard still costs ৳90).
+/// * Economy: ৳0 when Standard is free, else the same as Standard.
+pub fn shipping_fee_for(cart_subtotal: i64, city: &str, method: &str) -> i64 {
+    let std = standard_shipping_fee(cart_subtotal, city);
+    match method.trim().to_ascii_lowercase().as_str() {
+        "express" => std + EXPRESS_UPCHARGE,
+        "economy" => {
+            if std == 0 {
+                0
+            } else {
+                std
+            }
+        }
+        _ => std,
+    }
+}
+
+/// Coins discount: 100 coins = ৳10 off, capped at `remaining`
+/// (the total after coupons). Returns the taka off and the coins spent.
+/// Spend conversion follows the frontend checkout rule: the taka discount
+/// × 10 coins (so a ৳35 discount spends 350 coins — the cap at the
+/// remaining total is what breaks the 100-coin step, not the conversion).
+/// `remaining` excludes shipping — coins never pay for delivery.
+pub fn coins_discount(balance: i64, remaining: i64) -> CoinsOutcome {
+    if balance < COINS_PER_STEP || remaining <= 0 {
+        return CoinsOutcome {
+            discount: 0,
+            coins_spent: 0,
+        };
+    }
+    let steps = balance / COINS_PER_STEP;
+    let discount = (steps * COINS_DISCOUNT_PER_STEP).min(remaining);
+    let coins_spent = discount * COINS_PER_STEP / COINS_DISCOUNT_PER_STEP;
+    CoinsOutcome {
+        discount,
+        coins_spent,
+    }
+}
+
+/// Grand total, floored at 0: subtotal − coupon discounts − coins + shipping.
+pub fn grand_total(cart_subtotal: i64, discount_total: i64, coins: i64, shipping_fee: i64) -> i64 {
+    (cart_subtotal - discount_total - coins + shipping_fee).max(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(product: &str, store: &str, total: i64) -> PricedLine {
+        PricedLine {
+            product_id: product.to_string(),
+            store_id: store.to_string(),
+            line_total: total,
+        }
+    }
+
+    fn percent_coupon(code: &str, percent: i64) -> Coupon {
+        Coupon {
+            code: code.to_string(),
+            kind: CouponKind::Percent,
+            percent,
+            off: 0,
+            min_spend: 0,
+            scope: CouponScope::Sitewide,
+            max_discount: None,
+            product_id: None,
+            store_id: None,
+        }
+    }
+
+    // --- effective_unit_price ---
+
+    #[test]
+    fn bundle_price_applies_at_threshold_only() {
+        // s46: retail 553, bundle 2 × 499.
+        assert_eq!(effective_unit_price(553, Some(2), Some(499), 1), 553);
+        assert_eq!(effective_unit_price(553, Some(2), Some(499), 2), 499);
+        assert_eq!(effective_unit_price(553, Some(2), Some(499), 5), 499);
+    }
+
+    #[test]
+    fn no_bundle_means_retail() {
+        assert_eq!(effective_unit_price(1000, None, None, 10), 1000);
+        assert_eq!(effective_unit_price(1000, Some(3), None, 3), 1000);
+        assert_eq!(effective_unit_price(1000, None, Some(800), 3), 1000);
+    }
+
+    // --- clamp_qty ---
+
+    #[test]
+    fn qty_clamp_respects_all_caps() {
+        assert_eq!(clamp_qty(5, None, 100), 5);
+        assert_eq!(clamp_qty(150, None, 1000), 99); // hard cap
+        assert_eq!(clamp_qty(50, Some(1), 100), 1); // max-per-shopper (scan #7)
+        assert_eq!(clamp_qty(50, Some(3), 2), 2); // stock
+        assert_eq!(clamp_qty(5, None, 0), 0); // out of stock
+        assert_eq!(clamp_qty(0, None, 10), 0);
+        assert_eq!(clamp_qty(-3, None, 10), 0);
+    }
+
+    // --- coupons ---
+
+    #[test]
+    fn percent_coupon_scales_with_subtotal() {
+        // Scan #4: 10% of 14,400 pays 1,440 — never a baked flat value.
+        let c = percent_coupon("NOOK10", 10);
+        let lines = vec![line("p1", "urban", 14_400)];
+        assert_eq!(coupon_discount_for(&c, &lines, 14_400), 1_440);
+        // And it scales with the eligible subtotal, not stays flat.
+        let half = vec![line("p1", "urban", 7_200)];
+        assert_eq!(coupon_discount_for(&c, &half, 7_200), 720);
+    }
+
+    #[test]
+    fn percent_coupon_ignores_baked_flat_off() {
+        let mut c = percent_coupon("XTRA10", 10);
+        c.off = 720; // baked flat from the product's own price — must be ignored
+        let lines = vec![line("p1", "urban", 14_400)];
+        assert_eq!(coupon_discount_for(&c, &lines, 14_400), 1_440);
+    }
+
+    #[test]
+    fn nook10_cap_500() {
+        let mut c = percent_coupon("NOOK10", 10);
+        c.max_discount = Some(500);
+        let lines = vec![line("p1", "urban", 71_030)];
+        assert_eq!(coupon_discount_for(&c, &lines, 71_030), 500);
+        let small = vec![line("p1", "urban", 4_000)];
+        assert_eq!(coupon_discount_for(&c, &small, 4_000), 400);
+    }
+
+    #[test]
+    fn flat_coupon_capped_at_eligible_subtotal() {
+        let c = Coupon {
+            code: "BIG500".into(),
+            kind: CouponKind::Flat,
+            percent: 0,
+            off: 500,
+            min_spend: 0,
+            scope: CouponScope::Sitewide,
+            max_discount: None,
+            product_id: None,
+            store_id: None,
+        };
+        let lines = vec![line("p1", "urban", 300)];
+        assert_eq!(coupon_discount_for(&c, &lines, 300), 300);
+        let big = vec![line("p1", "urban", 2_000)];
+        assert_eq!(coupon_discount_for(&c, &big, 2_000), 500);
+    }
+
+    #[test]
+    fn scope_rejection_product_and_store() {
+        let mut product_c = Coupon {
+            code: "SLEEP100".into(),
+            kind: CouponKind::Flat,
+            percent: 0,
+            off: 100,
+            min_spend: 0,
+            scope: CouponScope::Product,
+            max_discount: None,
+            product_id: Some("s75".into()),
+            store_id: None,
+        };
+        let wrong_product = vec![line("other", "urban", 5_000)];
+        assert_eq!(coupon_discount_for(&product_c, &wrong_product, 5_000), 0);
+        let right = vec![line("s75", "urban", 5_000)];
+        assert_eq!(coupon_discount_for(&product_c, &right, 5_000), 100);
+
+        let mut store_c = percent_coupon("URBAN5", 5);
+        store_c.scope = CouponScope::Store;
+        store_c.store_id = Some("urban".into());
+        store_c.min_spend = 1_000;
+        // Same product, different store: the store coupon must not apply.
+        let wrong_store = vec![line("other", "forma", 5_000)];
+        assert_eq!(coupon_discount_for(&store_c, &wrong_store, 5_000), 0);
+        assert_eq!(coupon_discount_for(&store_c, &right, 5_000), 250);
+        // min_spend is checked against the ELIGIBLE subtotal (same as the
+        // validate endpoint), not the full cart: 900 of eligible urban
+        // lines is below the 1,000 minimum even on a 5,000 cart.
+        let small = vec![line("s75", "urban", 900)];
+        assert_eq!(coupon_discount_for(&store_c, &small, 5_000), 0);
+        product_c.min_spend = 0;
+        assert_eq!(coupon_discount_for(&product_c, &right, 5_000), 100);
+    }
+
+    #[test]
+    fn min_spend_uses_eligible_subtotal_not_full_cart() {
+        // URBAN5 needs 1,000 of ELIGIBLE (urban) spend. Mixed cart totals
+        // 5,500 — above the minimum — but only 500 of it is urban, so the
+        // coupon pays 0. This is where the frontend (full-subtotal check)
+        // and the backend validate endpoint disagree; checkout follows
+        // validate.
+        let mut c = percent_coupon("URBAN5", 5);
+        c.scope = CouponScope::Store;
+        c.store_id = Some("urban".into());
+        c.min_spend = 1_000;
+        let mixed = vec![line("p1", "urban", 500), line("p2", "forma", 5_000)];
+        assert_eq!(coupon_discount_for(&c, &mixed, 5_500), 0);
+        let enough = vec![line("p1", "urban", 1_000), line("p2", "forma", 5_000)];
+        assert_eq!(coupon_discount_for(&c, &enough, 6_000), 50);
+    }
+
+    #[test]
+    fn stacked_coupons_capped_at_subtotal_never_negative() {
+        // Scan #2: 700 subtotal + NOTE500+DRILL500+BLOCKS300 used to total -540.
+        let mk = |code: &str, off: i64| Coupon {
+            code: code.into(),
+            kind: CouponKind::Flat,
+            percent: 0,
+            off,
+            min_spend: 0,
+            scope: CouponScope::Sitewide,
+            max_discount: None,
+            product_id: None,
+            store_id: None,
+        };
+        let coupons = vec![
+            mk("NOTE500", 500),
+            mk("DRILL500", 500),
+            mk("BLOCKS300", 300),
+        ];
+        let lines = vec![line("p1", "urban", 700)];
+        let b = apply_coupons(&coupons, &lines, 700);
+        assert_eq!(b.total, 700);
+        assert_eq!(b.discounts.iter().map(|d| d.amount).sum::<i64>(), 700);
+        assert_eq!(grand_total(700, b.total, 0, 0), 0);
+        assert_eq!(grand_total(700, b.total, 0, 60), 60);
+    }
+
+    #[test]
+    fn percent_coupon_only_discounts_eligible_lines() {
+        let mut c = percent_coupon("URBAN5", 5);
+        c.scope = CouponScope::Store;
+        c.store_id = Some("urban".into());
+        let lines = vec![line("p1", "urban", 1_000), line("p2", "forma", 9_000)];
+        // 5% of the 1,000 eligible, not of the 10,000 cart.
+        assert_eq!(coupon_discount_for(&c, &lines, 10_000), 50);
+    }
+
+    // --- shipping ---
+
+    #[test]
+    fn free_shipping_threshold_boundary() {
+        assert_eq!(standard_shipping_fee(1_499, "Dhaka"), 60);
+        assert_eq!(standard_shipping_fee(1_500, "Dhaka"), 0);
+        assert_eq!(standard_shipping_fee(1_499, "Chattogram"), 120);
+        assert_eq!(standard_shipping_fee(1_500, "Chattogram"), 0);
+        assert_eq!(standard_shipping_fee(10_000, "Khulna"), 0);
+    }
+
+    #[test]
+    fn express_is_standard_plus_90_never_free() {
+        assert_eq!(shipping_fee_for(1_499, "Dhaka", "express"), 150);
+        assert_eq!(shipping_fee_for(1_500, "Dhaka", "express"), 90); // free Standard still +90
+        assert_eq!(shipping_fee_for(1_499, "Sylhet", "express"), 210);
+        assert_eq!(shipping_fee_for(5_000, "Sylhet", "express"), 90);
+    }
+
+    #[test]
+    fn economy_free_when_standard_free_else_same_as_standard() {
+        assert_eq!(shipping_fee_for(1_500, "Dhaka", "economy"), 0);
+        assert_eq!(shipping_fee_for(1_499, "Dhaka", "economy"), 60);
+        assert_eq!(shipping_fee_for(1_499, "Barishal", "economy"), 120);
+    }
+
+    #[test]
+    fn shipping_method_case_and_city_case_insensitive() {
+        assert_eq!(shipping_fee_for(100, "DHAKA", "Standard"), 60);
+        assert_eq!(shipping_fee_for(100, " dhaka ", "EXPRESS"), 150);
+        assert_eq!(shipping_fee_for(100, "Dhaka", "unknown"), 60);
+    }
+
+    // --- coins ---
+
+    #[test]
+    fn coins_100_equals_10_taka() {
+        assert_eq!(
+            coins_discount(100, 1_000),
+            CoinsOutcome {
+                discount: 10,
+                coins_spent: 100
+            }
+        );
+        assert_eq!(
+            coins_discount(250, 1_000),
+            CoinsOutcome {
+                discount: 20,
+                coins_spent: 200
+            }
+        );
+        assert_eq!(
+            coins_discount(99, 1_000),
+            CoinsOutcome {
+                discount: 0,
+                coins_spent: 0
+            }
+        );
+        assert_eq!(
+            coins_discount(0, 1_000),
+            CoinsOutcome {
+                discount: 0,
+                coins_spent: 0
+            }
+        );
+    }
+
+    #[test]
+    fn coins_capped_at_remaining_total() {
+        // 1,000 coins could pay 100, but only 35 remains after coupons:
+        // discount is capped at 35 and spends 35 × 10 = 350 coins.
+        assert_eq!(
+            coins_discount(1_000, 35),
+            CoinsOutcome {
+                discount: 35,
+                coins_spent: 350
+            }
+        );
+        assert_eq!(
+            coins_discount(1_000, 0),
+            CoinsOutcome {
+                discount: 0,
+                coins_spent: 0
+            }
+        );
+    }
+
+    #[test]
+    fn totals_never_negative() {
+        assert_eq!(grand_total(100, 500, 500, 0), 0);
+        assert_eq!(grand_total(0, 0, 0, 0), 0);
+        assert_eq!(grand_total(1_000, 200, 50, 60), 810);
+    }
+
+    #[test]
+    fn subtotal_sums_effective_lines() {
+        let lines = vec![line("a", "urban", 998), line("b", "forma", 2_500)];
+        assert_eq!(subtotal(&lines), 3_498);
+        assert!(subtotal(&[]).eq(&0));
+    }
+}

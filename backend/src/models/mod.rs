@@ -1,0 +1,95 @@
+//! Shared response / query types used by every route module.
+//!
+//! Envelope: success responses are `{"data": ...}` (single resource) or a
+//! [`Paginated`] page; errors are `{"error": {"code", "message"}}`
+//! (see `crate::error::ApiError`).
+
+use serde::{Deserialize, Serialize};
+
+pub mod order;
+pub mod seller;
+
+pub mod product;
+pub mod user;
+
+/// `?page=1&per_page=20` — page is 1-based, per_page defaults to 20, max 100.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Pagination {
+    #[serde(default = "default_page")]
+    pub page: u32,
+    #[serde(default = "default_per_page")]
+    pub per_page: u32,
+}
+
+fn default_page() -> u32 {
+    1
+}
+
+fn default_per_page() -> u32 {
+    20
+}
+
+impl Default for Pagination {
+    fn default() -> Self {
+        Self {
+            page: 1,
+            per_page: 20,
+        }
+    }
+}
+
+impl Pagination {
+    /// Clamped page (min 1) and per_page (1..=100).
+    pub fn normalized(&self) -> (u32, u32) {
+        (self.page.max(1), self.per_page.clamp(1, 100))
+    }
+
+    pub fn offset(&self) -> u32 {
+        let (page, per_page) = self.normalized();
+        (page - 1) * per_page
+    }
+
+    pub fn limit(&self) -> u32 {
+        self.normalized().1
+    }
+}
+
+/// A page of list results.
+#[derive(Debug, Serialize)]
+pub struct Paginated<T> {
+    pub items: Vec<T>,
+    pub total: u64,
+    pub page: u32,
+    pub per_page: u32,
+    pub total_pages: u32,
+}
+
+impl<T> Paginated<T> {
+    pub fn new(items: Vec<T>, total: u64, pagination: &Pagination) -> Self {
+        let (page, per_page) = pagination.normalized();
+        let total_pages = if total == 0 {
+            0
+        } else {
+            total.div_ceil(per_page as u64) as u32
+        };
+        Self {
+            items,
+            total,
+            page,
+            per_page,
+            total_pages,
+        }
+    }
+}
+
+/// Single-resource success envelope: `{"data": ...}`.
+#[derive(Debug, Serialize)]
+pub struct ApiResponse<T> {
+    pub data: T,
+}
+
+impl<T> ApiResponse<T> {
+    pub fn new(data: T) -> Self {
+        Self { data }
+    }
+}

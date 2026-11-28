@@ -1,0 +1,12 @@
+//! Nook Market backend library — shared by the server binary and the
+//! `seed` binary. Route handlers (later workers) build on these modules.
+
+pub mod auth;
+pub mod config;
+pub mod db;
+pub mod error;
+pub mod models;
+pub mod pricing;
+pub mod routes;
+pub mod seed;
+pub mod state;
