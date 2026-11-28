@@ -201,6 +201,101 @@ function buildCatalogDerived() {
 function displayCoupons() {
   return walletCoupons ?? couponCodes;
 }
+/* PK-F-B coupon types + Coupon Center tiles. The backend has NO type
+   field and marks no coupon "Select" (coupons.rs: scope is sitewide /
+   store / product, plus store_id / product_id / expires_at) — so type
+   is classified ONLY from real data already present: a coupon with a
+   store (store_id on wallet coupons, or the owning product's store on
+   catalogue coupons — seller product coupons always carry their
+   store_id, seller.rs insert) is a Store coupon; anything else is a
+   Platform coupon. Select is never shown: no backend coupon is one. */
+function couponStoreOf(coupon) {
+  if (coupon.store) return coupon.store;
+  if (coupon.product) return byIdOf(coupon.product)?.seller ?? null;
+  return null;
+}
+function couponTypeOf(coupon) {
+  return couponStoreOf(coupon) ? "store" : "platform";
+}
+/* Departments a coupon belongs to, from real catalogue data only:
+   a product coupon lives in its product's department; a store coupon
+   lives in every department its store sells in. Sitewide coupons
+   belong to no department (they show under "All" only). */
+function couponDeptsOf(coupon) {
+  if (coupon.product) {
+    const item = byIdOf(coupon.product);
+    return item?.category ? [item.category] : [];
+  }
+  const storeId = couponStoreOf(coupon);
+  if (!storeId) return [];
+  return [...new Set(catalog.filter((item) => item.seller === storeId).map((item) => item.category))];
+}
+/* Copy-code tile (live AliExpress correction: the Coupon Center has
+   NO Claim/Collect button — claiming = copy the code, enter it at
+   checkout). The red "Copy" pill reuses the existing [data-copy] /
+   copyCode() flow: clipboard + "Copied" feedback + live server
+   validation when signed in. Expiry shows as "Valid until <date>"
+   wherever expires_at exists (wallet coupons carry it, D-07). */
+function couponTileHTML(coupon) {
+  const type = couponTypeOf(coupon);
+  const deal = coupon.percent ? `${coupon.percent}% OFF` : coupon.off ? `${price(coupon.off)} OFF` : "";
+  const storeId = couponStoreOf(coupon);
+  const storeName = storeId ? (stores.find((store) => store.id === storeId)?.name ?? storeId) : null;
+  return `<article class="coupon-tile">
+    <div class="coupon-tile-main">
+      <span class="coupon-type-badge coupon-type--${type}">${type === "store" ? "Store" : "Platform"}</span>
+      ${deal ? `<strong>${esc(deal)}</strong>` : ""}
+      ${coupon.min ? `<small>on orders ${price(coupon.min)}+</small>` : ""}
+      ${coupon.product ? `<small>on ${esc(coupon.productName ?? coupon.product)}</small>` : storeName ? `<small>at ${esc(storeName)}</small>` : ""}
+      ${coupon.cap ? `<small>max ${price(coupon.cap)} off</small>` : ""}
+      ${coupon.expires_at ? `<small>Valid until ${esc(String(coupon.expires_at).slice(0, 10))}</small>` : ""}
+      <code>Code: ${esc(coupon.code)}</code>
+    </div>
+    <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">Copy</button>
+  </article>`;
+}
+let couponCenterDept = "all";
+function couponCenterSection() {
+  let el = get("coupon-center-view");
+  if (!el) {
+    el = document.createElement("section");
+    el.id = "coupon-center-view";
+    el.className = "coupon-center-view";
+    const anchor = get("deals-view");
+    if (anchor?.after) anchor.after(el);
+    else get("main")?.append(el);
+  }
+  return el;
+}
+/* PK-F-B — Coupon Center (?view=coupons). Platform coupons list whole;
+   store coupons get real filter pills (All + every department that
+   actually has a store coupon) with an honest empty state when a
+   filter has none. Stacking rule shown honestly: 1 platform + 1 store
+   + 1 Select — and Nook has no Select coupons yet, so in practice
+   that is 1 platform + 1 store. */
+function renderCouponCenterView(show) {
+  const el = couponCenterSection();
+  el.hidden = !show;
+  if (!show) return;
+  const coupons = displayCoupons();
+  const platform = coupons.filter((coupon) => couponTypeOf(coupon) === "platform");
+  const store = coupons.filter((coupon) => couponTypeOf(coupon) === "store");
+  const storeDepts = [...new Set(store.flatMap((coupon) => couponDeptsOf(coupon)))];
+  if (couponCenterDept !== "all" && !storeDepts.includes(couponCenterDept)) couponCenterDept = "all";
+  const shownStore = couponCenterDept === "all" ? store : store.filter((coupon) => couponDeptsOf(coupon).includes(couponCenterDept));
+  el.innerHTML = `
+    <header class="coupon-center-head">
+      <h2>Coupon Center</h2>
+      <p>Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. Nook has no Select coupons yet.</p>
+      <p><a href="/commerce.html?view=account&amp;tab=coupons">Coupons in your wallet ›</a></p>
+    </header>
+    ${!coupons.length ? `<p class="empty">No coupons right now — check back when stores add new codes.${loggedIn ? "" : " Sign in to see the coupons saved to your account."}</p>` : `
+    ${platform.length ? `<section aria-labelledby="cc-platform"><h3 id="cc-platform">Platform coupons</h3><div class="coupon-tiles">${platform.map(couponTileHTML).join("")}</div></section>` : ""}
+    <section aria-labelledby="cc-store"><h3 id="cc-store">Store coupons</h3>
+      ${!store.length ? `<p class="empty">No store coupons right now.</p>` : `<div class="coupon-pills" role="group" aria-label="Store coupon departments">${["all", ...storeDepts].map((key) => `<button type="button" class="coupon-pill" data-coupon-dept="${esc(key)}" aria-pressed="${couponCenterDept === key}">${key === "all" ? "All" : esc(departmentLabel(departmentMap[key]?.name ?? key, departments.findIndex(([id]) => id === key)))}</button>`).join("")}</div>
+      ${shownStore.length ? `<div class="coupon-tiles">${shownStore.map(couponTileHTML).join("")}</div>` : `<p class="empty">We couldn't find any coupon codes for this department yet.</p>`}`}
+    </section>`}`;
+}
 let choiceOnly = false;
 let dealDept = "all";
 /* Copy a code, then — when signed in — validate it against the live
@@ -325,7 +420,7 @@ function renderHeroCoupons() {
     <div><strong>${price(coupon.off)} OFF</strong><small>orders ${price(coupon.min)}+</small><small>Valid until ${esc(SALE_END.label)}</small><code>Code:${esc(coupon.code)}</code></div>
     <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">Copy</button>
   </article>`,
-  ).join("");
+  ).join("") + `<a class="hero-coupon-more" href="/?view=coupons#catalogue">Coupon Center ›</a>`;
 }
 function heroProductPool() {
   const byDiscount = [...catalog]
@@ -664,7 +759,8 @@ function renderDealsView() {
     </header>` : ""}
     ${coupons.length ? `<div class="coupon-carousel" aria-label="Deal coupons">
       ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}${coupon.product ? ` · on ${esc(coupon.productName)}` : coupon.store ? ` · at ${esc(coupon.storeName ?? coupon.store)}` : coupon.min ? ` · over ${price(coupon.min)}` : coupon.cap ? ` · max ${price(coupon.cap)} off` : ""}${coupon.expires_at ? ` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}` : ""} <button type="button" data-copy="${esc(coupon.code)}">Copy</button></span>`).join("")}
-    </div>` : ""}
+    </div>
+    <p class="coupon-center-link"><a href="/?view=coupons#catalogue">See all coupons in the Coupon Center ›</a></p>` : ""}
     ${deals.length ? `<div class="deal-pills" role="group" aria-label="Deal categories">${dealPills()}</div>
     <h3 class="deals-subhead">Today's deals</h3>
     <div class="rail"><div class="rail-body">
@@ -826,34 +922,43 @@ async function render() {
     state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
     state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk);
   const isDealsView = category === "deals";
-  get("sale-hero").hidden = isBrowse;
-  get("hero-shipping-strip").hidden = isBrowse;
-  get("superbuyer").hidden = isBrowse;
-  get("saver-row").hidden = isBrowse;
+  /* PK-F-B: Coupon Center (?view=coupons) — its own page over the
+     homepage shell. It is NOT a department (discovery.js searchState
+     only accepts known departments + "deals"), so the route is read
+     straight from the URL here, fresh on every render (back/forward
+     included). Hero, strips and home sections hide like a browse
+     view, and the catalogue grid below stays hidden. */
+  const isCouponsView = new URLSearchParams(location.search).get("view") === "coupons";
+  get("sale-hero").hidden = isBrowse || isCouponsView;
+  get("hero-shipping-strip").hidden = isBrowse || isCouponsView;
+  get("superbuyer").hidden = isBrowse || isCouponsView;
+  get("saver-row").hidden = isBrowse || isCouponsView;
   renderHero();
   startHeroRotation();
   renderTodayDeals();
-  get("deals").hidden = isBrowse || !hasDealCards;
-  get("department-tiles").hidden = isBrowse || !hasDeptTiles;
+  get("deals").hidden = isBrowse || isCouponsView || !hasDealCards;
+  get("department-tiles").hidden = isBrowse || isCouponsView || !hasDeptTiles;
   renderDealsView();
+  renderCouponCenterView(isCouponsView);
+  get("catalogue").hidden = isCouponsView;
   /* Reduced footer variant on SuperDeals-type pages (homepage footer
      only — the commerce footer lives in commerce.html, PK-F's file). */
   document.body.classList.toggle("reduced-footer", isDealsView);
-  if (isBrowse) {
+  if (isBrowse || isCouponsView) {
     get("recently-viewed").hidden = true;
     get("buy-again").hidden = true;
     get("bulk-saver").hidden = true;
   } else {
     renderHomeStrips();
   }
-  document.querySelector(".trending-searches").hidden = isBrowse || !hasTrending;
+  document.querySelector(".trending-searches").hidden = isBrowse || isCouponsView || !hasTrending;
   /* No catalogue, no filters: the facet form lists demo-only values
      from discovery.js, so it hides with the empty state. */
   facetShell.hidden = apiCatalogEmpty;
   const choiceFilter = get("choice-filter");
   if (choiceFilter) choiceFilter.setAttribute("aria-pressed", String(state.choice));
   get("search-department").value = searchOptions.has(category) ? category : "all";
-  document.body.classList.toggle("search-view", isBrowse);
+  document.body.classList.toggle("search-view", isBrowse || isCouponsView);
   /* PK-C (S-01): active-filter chips render at the top of the facet
      form; each chip links to the same search with that filter removed. */
   facets.innerHTML = searchFilters(state, { chipsHref: (next) => urlState(next) });
@@ -895,7 +1000,7 @@ async function render() {
       ? `<p class="empty">No products yet.</p>`
       : `<p class="empty">${local("No products match. Try another search or choose a different category.")} <button type="button" class="text-button" data-clear-filters>${local("Clear filters")}</button></p>`;
   markSaved();
-  if (isBrowse || !matches.length) stopFeed();
+  if (isBrowse || isCouponsView || !matches.length) stopFeed();
   else startFeed(pages);
 }
 
@@ -1210,6 +1315,14 @@ document.addEventListener("click", async (event) => {
     copyCode(copy.dataset.copy, copy);
     return;
   }
+  /* PK-F-B: Coupon Center store-coupon filter pills — re-render the
+     center only (no full render, so scroll position is kept). */
+  const cpill = event.target.closest("[data-coupon-dept]");
+  if (cpill) {
+    couponCenterDept = cpill.dataset.couponDept;
+    renderCouponCenterView(true);
+    return;
+  }
   const pill = event.target.closest("[data-deal-dept]");
   if (pill) {
     dealDept = pill.dataset.dealDept;
@@ -1389,6 +1502,9 @@ function refreshServerState() {
           off: coupon.kind === "percent" ? 0 : coupon.off || 0,
           min: coupon.min_spend || 0,
           cap: coupon.max_discount ?? null,
+          /* D-07: carry the expiry through so wallet coupons can show
+             "Valid until …" like catalogue coupons. */
+          expires_at: coupon.expires_at ?? null,
           scope: coupon.scope || "sitewide",
           product: coupon.product_id ?? null,
           productName: coupon.product_id
@@ -1461,3 +1577,4 @@ window.addEventListener("focus", () => {
     refreshServerState();
   }
 });
+

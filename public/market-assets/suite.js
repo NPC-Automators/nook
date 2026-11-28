@@ -1,6 +1,6 @@
 import { available, ratingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, searchState, stateParams, searchFilters, applyFilters, filterChips, subResultCounts } from "./discovery.js";
 import { icons } from "./icons.js";
-import { label as local, t } from "./store-language.js";
+import { label as local, t, storeLanguage, updateLanguage } from "./store-language.js";
 import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities, storefrontPageHTML, bindStorefrontPage, fetchStorePageData, aeMenuRows, wholesaleUrl } from "./storefront.js";
 import { departments, departmentMap, aeBrands } from "./taxonomy.js";
 import {
@@ -114,6 +114,9 @@ let authedNow = false;
 let serverCart = null, serverOrders = null, serverOrderDetails = {}, serverProfile = null;
 let serverAddresses = [], serverPayments = [], serverCoins = null, serverCoupons = null;
 let serverWishlist = null, serverNotifications = null, serverUnread = 0, serverDisputes = null;
+/* PK-F-A (#8/#13): overview order-status counts (server totals, not
+   page counts) and the full coins ledger (for the streak). */
+let serverOrderStatusCounts = null, serverCoinsLedger = null;
 let serverPreviews = null, serverPreviewError = "";
 let serverProductDetail = null, serverReviews = null, serverRelated = null;
 let serverOrderDetail = null, serverOrderProtection = null, serverPlacedOrders = [];
@@ -315,6 +318,7 @@ async function prefetchCommerce() {
     serverProfile = null; serverAddresses = []; serverPayments = [];
     serverCoins = null; serverCoupons = null; serverWishlist = null;
     serverNotifications = null; serverUnread = 0; serverDisputes = null;
+    serverOrderStatusCounts = null; serverCoinsLedger = null;
     serverPreviews = null; serverProductDetail = null; serverReviews = null; serverRelated = null;
     serverOrderDetail = null; serverOrderProtection = null; serverPlacedOrders = []; serverOrdersTotalPages = 1;
     return;
@@ -336,20 +340,27 @@ async function prefetchCommerce() {
       if (typeof s.getPaymentMethods === "function") { try { serverPayments = await s.getPaymentMethods(); } catch { serverPayments = []; } }
       if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); } catch { serverCoupons = []; } }
       await fetchCheckoutPreviews();
-      /* PK-E (C-16): auto-apply the best wallet coupon when the buyer
-         hasn't applied one — the server preview is the authority on
-         what each code pays, so this only ever applies a code the
-         server validates. */
+      /* PK-E (C-16) + PK-F-B: auto-apply the best wallet coupon of
+         EACH type when the buyer hasn't applied one — 1 platform + 1
+         store (+ 1 Select, which the backend never marks), so the
+         auto-apply respects the same stacking rule the buyer gets
+         when applying codes by hand. The server preview is the
+         authority on what each code pays, so this only ever applies
+         codes the server validates. */
       if (!appliedCoupons.length && (serverCoupons ?? []).length && typeof s.validateCoupon === "function") {
         const codes = serverCoupons.filter((w) => !w.already_redeemed).map((w) => w.code).slice(0, 6);
-        let best = null;
+        const bestByType = new Map();
         for (const code of codes) {
           try {
             const res = await s.validateCoupon(code, checkoutItemsPayload());
-            if (res?.valid && (!best || res.discount > best.discount)) best = { code, discount: res.discount };
+            if (!res?.valid) continue;
+            const type = couponTypeOfWallet(code) ?? "platform";
+            const cur = bestByType.get(type);
+            if (!cur || res.discount > cur.discount) bestByType.set(type, { code, discount: res.discount });
           } catch { /* a code that doesn't validate is simply skipped */ }
         }
-        if (best) { appliedCoupons = [best.code]; autoAppliedCoupon = best.code; await fetchCheckoutPreviews(); }
+        const best = [...bestByType.values()].sort((a, b) => b.discount - a.discount);
+        if (best.length) { appliedCoupons = best.map((b) => b.code); autoAppliedCoupon = best[0].code; await fetchCheckoutPreviews(); }
       }
     } else if (view === "orders") {
       const tab = p.get("tab") || "all";
@@ -427,6 +438,31 @@ async function prefetchCommerce() {
       if (tab === "coins" || tab === "overview") { if (typeof s.getCoins === "function") { try { serverCoins = await s.getCoins(); } catch { serverCoins = null; } } }
       if (tab === "coupons" || tab === "overview") { if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); } catch { serverCoupons = []; } } }
       if (tab === "notifications") { if (typeof s.getNotifications === "function") { try { serverNotifications = await s.getNotifications(); } catch { serverNotifications = null; } } }
+      /* PK-F-A (#8/#13): overview status counts come from the server
+         totals (per_page=1), so they are real counts, not page counts;
+         the coins tab also fetches the full ledger (limit 100) so the
+         streak can look back past the 20 recent entries. */
+      if (tab === "overview" && typeof s.getOrders === "function") {
+        try {
+          const [placed, confirmed, shipped, delivered, completed] = await Promise.all([
+            s.getOrders({ status: "placed", page: 1, per_page: 1 }),
+            s.getOrders({ status: "confirmed", page: 1, per_page: 1 }),
+            s.getOrders({ status: "shipped", page: 1, per_page: 1 }),
+            s.getOrders({ status: "delivered", page: 1, per_page: 1 }),
+            s.getOrders({ status: "completed", page: 1, per_page: 1 }),
+          ]);
+          serverOrderStatusCounts = {
+            unpaid: placed?.total ?? 0,
+            toShip: confirmed?.total ?? 0,
+            shipped: shipped?.total ?? 0,
+            toReview: (delivered?.total ?? 0) + (completed?.total ?? 0),
+          };
+        } catch { serverOrderStatusCounts = null; }
+        if (typeof s.getDisputes === "function") { try { const dp = await s.getDisputes(); serverDisputes = Array.isArray(dp) ? dp : (dp?.items ?? []); } catch { serverDisputes = []; } }
+      }
+      if (tab === "coins" && typeof c.api === "function") {
+        try { serverCoinsLedger = await c.api("/api/v1/coins/ledger?limit=100&page=1", { auth: true }); } catch { serverCoinsLedger = null; }
+      }
     } else if (view === "product" && item) {
       await loadProductServerData(item.id);
       if (typeof s.getWishlist === "function") { try { const w = await s.getWishlist(); const wl = Array.isArray(w) ? w : (w?.items ?? []); saved = new Set(wl.map((x) => x.product_id)); } catch { /* keep the in-memory set */ } }
@@ -473,6 +509,29 @@ let appliedCoupons = [];
 /* PK-E (C-16): the code auto-applied from the wallet on this checkout,
    so the page can say so honestly. Cleared when the buyer removes it. */
 let autoAppliedCoupon = null;
+/* PK-F-B coupon types + stacking (1 platform + 1 store + 1 Select).
+   The backend has NO type field and marks no coupon "Select" — a
+   wallet coupon with a store_id is a Store coupon, anything else is a
+   Platform coupon. The backend itself enforces only "up to 3 codes,
+   any 3" (orders.rs clean_coupon_codes), so the 1+1+1 composition is
+   enforced HERE, in the frontend, before validateCoupon is even
+   called. A code the wallet doesn't know has no known type — the
+   server stays the authority for it, and a backend rejection is
+   shown as-is (fetchCheckoutPreviews / doCheckout surface
+   apiErrorMessage). */
+function couponTypeOfWallet(code) {
+  const found = (serverCoupons ?? []).find((w) => String(w.code).toUpperCase() === String(code).toUpperCase());
+  if (!found) return null;
+  return found.store_id ? "store" : "platform";
+}
+const couponTypeName = (type) => (type === "store" ? "Store" : "Platform");
+/* The already-applied code blocking this one under 1+1+1, or null. */
+function couponStackConflict(code) {
+  const type = couponTypeOfWallet(code);
+  if (!type) return null;
+  const clash = appliedCoupons.find((c) => couponTypeOfWallet(c) === type);
+  return clash ? { type, clash } : null;
+}
 const knownStoreIds = () => new Set([
   ...stores.map((s) => s.id),
   ...read("seller-registered-stores", []).map((s) => s.id ?? s.slug),
@@ -1669,11 +1728,13 @@ function recordCheckoutPreview(entries, previewTotal) {
    breakdown — the preview is the authority on what each code pays. */
 function appliedCouponsHTML() {
   const preview = currentPreview();
-  /* PK-E DECISION (C-17, flagged for the parent to overrule): the
-     backend enforces "up to 3 codes, any 3" — the 1 platform + 1 store
-     + 1 Select rule is a Phase 3 backend change. The frontend displays
-     and enforces only what the backend returns. */
-  const stackNote = `<p class="muted"><small>Up to 3 codes can stack — any mix of platform, store and product codes. The server decides what each code pays.</small></p>`;
+  /* PK-F-B (supersedes the PK-E C-17 decision): the backend still
+     enforces only "up to 3 codes, any 3" (orders.rs), but the
+     frontend now enforces the real composition — 1 platform + 1 store
+     + 1 Select, never two of one type — in couponStackConflict()
+     before a code is applied. A code the wallet doesn't know has no
+     known type, so the server stays the authority for it. */
+  const stackNote = `<p class="muted"><small>Stack up to 3 codes — at most one Platform coupon, one Store coupon and one Select coupon. Nook has no Select coupons yet. The server checks each code and the checkout total is the authority.</small></p>`;
   if (!appliedCoupons.length) return `<p class="muted"><small>No coupons applied.</small></p>` + stackNote;
   const discounts = preview?.discounts ?? [];
   return `<ul class="applied-coupons">${appliedCoupons.map((code) => {
@@ -1718,7 +1779,7 @@ function checkoutPage() {
     heading("Checkout", "Preview delivery and review your order.") +
     (preview && preview.placeable === false ? `<p class="demo-note">${esc(preview.placeable_reason ?? "This order can't be placed as shown.")}</p>` : "") +
     (!preview && serverPreviewError ? `<p class="demo-note">Couldn't load the price breakdown: ${esc(serverPreviewError)}</p>` : "") +
-    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout">${note("No real payment is taken — payment methods are demo only.")}${serverAddresses.length ? `<label>${local("Delivery address")}<select id="checkout-address" name="address_id">${serverAddresses.map((a) => `<option value="${esc(a.id)}" ${a.id === addr?.id ? "selected" : ""}>${esc((a.label ?? "Address") + " — " + a.recipient + ", " + a.address_line + ", " + a.city)}</option>`).join("")}</select></label>` : `<p class="muted">No saved address yet — add one below first.</p>`}<label>Country/region<select name="country"><option value="Bangladesh" selected>Bangladesh</option></select></label>${field("Contact name*", "recipient", `required maxlength="80" autocomplete="off" value="${esc(addr?.recipient ?? "")}"`)}${field("+880 Mobile number*", "phone", `type="tel" required maxlength="20" autocomplete="off" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678" value="${esc(addr?.phone ?? "")}"`)}${field("Street, house/apartment/unit*", "address", `required maxlength="160" autocomplete="off" value="${esc(addr?.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="80" autocomplete="off" value="${esc(extras.apt ?? "")}"`)}<label>State/Province*<select name="state" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${extras.state === d ? "selected" : ""}>${d}</option>`).join("")}</select></label><label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("ZIP code*", "zip", `required maxlength="10" pattern="[0-9]{4}" title="Enter a 4-digit postcode, e.g. 1212" autocomplete="off" value="${esc(extras.zip ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${addr?.is_default ? "checked" : ""}> Set as default shipping address</label><fieldset class="ship-options-field" id="ship-options-field"><legend>Delivery options</legend>${shipOpts.map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${o.name}</strong> — ${o.fee === null ? "…" : o.fee ? cash(o.fee) : "Free"} · ${o.eta} · Get it by ${o.range}</span></label>`).join("")}</fieldset><p class="muted"><small>Delivery is charged once per order, not per store.</small></p><fieldset class="ship-options-field"><legend>Payment method</legend>${paymentOptions.map((o) => `<label class="ship-option-row"><input type="radio" name="payment" value="${esc(o.value)}" ${o.checked ? "checked" : ""}> <span>${o.label}</span></label>`).join("")}</fieldset><label class="facet-check"><input type="checkbox" name="savePayment"> Remember this payment method for next time</label><p class="muted"><small>Demo payment methods can't be saved — only a saved method can be remembered.</small></p><button class="solid" ${preview && preview.placeable === false ? "disabled" : ""}>${local("Place order")}</button></form><details class="checkout-add-address"><summary>Add new address</summary><form class="suite-form" data-form="checkout-address">${field("Label (e.g. Home)", "label", 'maxlength="40" placeholder="Home"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone", "phone", 'type="tel" required maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678"')}<label>City<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Address", "address", 'required maxlength="160"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> Make this my default address</label><button class="solid">Save address</button></form></details></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${(serverCart?.stores ?? []).map((g) => `<p class="summary-store"><span>${esc(g.store_name)}</span><strong>${money(g.store_subtotal ?? 0)}</strong></p>${g.lines.map((line) => `<p class="summary-line"><span>${esc(line.product_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""} × ${line.qty}</span>${money(line.line_total ?? 0)}</p>`).join("")}`).join("")}<p><span>${local("Subtotal")}</span><strong>${money(preview?.subtotal ?? 0)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${preview ? cash(preview.shipping_fee) : "…"}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${preview?.discount_total ? "−" + cash(preview.discount_total) : cash(0)}</strong></p><p><span>Tax (VAT)</span><strong>৳0</strong></p><p><span>Coins (${coinsBalance} available · 100 = ৳10)</span><strong id="checkout-coins">${preview?.coins_discount ? "−" + cash(preview.coins_discount) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> Use my coins at checkout</label><p><strong>${local("Total")}</strong><strong id="checkout-total">${preview ? cash(preview.total) : "…"}</strong></p><p class="muted"><small>Safe payments · Secure personal details — no real payment is taken.</small></p><p class="muted"><small id="checkout-placeable">${preview && preview.placeable === false ? esc(preview.placeable_reason ?? "") : ""}</small></p>${autoAppliedCoupon ? `<p class="muted"><small>Best coupon ${esc(autoAppliedCoupon)} applied automatically — remove it below to use a different code.</small></p>` : ""}<details class="promo-collapse"><summary>Enter promo code</summary><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form></details><div id="applied-coupons">${appliedCouponsHTML()}</div>${protectionBox()}</aside></div>`
+    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout">${note("No real payment is taken — payment methods are demo only.")}${serverAddresses.length ? `<label>${local("Delivery address")}<select id="checkout-address" name="address_id">${serverAddresses.map((a) => `<option value="${esc(a.id)}" ${a.id === addr?.id ? "selected" : ""}>${esc((a.label ?? "Address") + " — " + a.recipient + ", " + a.address_line + ", " + a.city)}</option>`).join("")}</select></label>` : `<p class="muted">No saved address yet — add one below first.</p>`}<label>Country/region<select name="country"><option value="Bangladesh" selected>Bangladesh</option></select></label>${field("Contact name*", "recipient", `required maxlength="80" autocomplete="off" value="${esc(addr?.recipient ?? "")}"`)}${field("+880 Mobile number*", "phone", `type="tel" required maxlength="20" autocomplete="off" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678" value="${esc(addr?.phone ?? "")}"`)}${field("Street, house/apartment/unit*", "address", `required maxlength="160" autocomplete="off" value="${esc(addr?.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="80" autocomplete="off" value="${esc(extras.apt ?? "")}"`)}<label>State/Province*<select name="state" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${extras.state === d ? "selected" : ""}>${d}</option>`).join("")}</select></label><label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("ZIP code*", "zip", `required maxlength="10" pattern="[0-9]{4}" title="Enter a 4-digit postcode, e.g. 1212" autocomplete="off" value="${esc(extras.zip ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${addr?.is_default ? "checked" : ""}> Set as default shipping address</label><fieldset class="ship-options-field" id="ship-options-field"><legend>Delivery options</legend>${shipOpts.map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${o.name}</strong> — ${o.fee === null ? "…" : o.fee ? cash(o.fee) : "Free"} · ${o.eta} · Get it by ${o.range}</span></label>`).join("")}</fieldset><p class="muted"><small>Delivery is charged once per order, not per store.</small></p><fieldset class="ship-options-field"><legend>Payment method</legend>${paymentOptions.map((o) => `<label class="ship-option-row"><input type="radio" name="payment" value="${esc(o.value)}" ${o.checked ? "checked" : ""}> <span>${o.label}</span></label>`).join("")}</fieldset><label class="facet-check"><input type="checkbox" name="savePayment"> Remember this payment method for next time</label><p class="muted"><small>Demo payment methods can't be saved — only a saved method can be remembered.</small></p><button class="solid" ${preview && preview.placeable === false ? "disabled" : ""}>${local("Place order")}</button></form><details class="checkout-add-address"><summary>Add new address</summary><form class="suite-form" data-form="checkout-address">${field("Label (e.g. Home)", "label", 'maxlength="40" placeholder="Home"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone", "phone", 'type="tel" required maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678"')}<label>City<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Address", "address", 'required maxlength="160"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> Make this my default address</label><button class="solid">Save address</button></form></details></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${(serverCart?.stores ?? []).map((g) => `<p class="summary-store"><span>${esc(g.store_name)}</span><strong>${money(g.store_subtotal ?? 0)}</strong></p>${g.lines.map((line) => `<p class="summary-line"><span>${esc(line.product_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""} × ${line.qty}</span>${money(line.line_total ?? 0)}</p>`).join("")}`).join("")}<p><span>${local("Subtotal")}</span><strong>${money(preview?.subtotal ?? 0)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${preview ? cash(preview.shipping_fee) : "…"}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${preview?.discount_total ? "−" + cash(preview.discount_total) : cash(0)}</strong></p><p><span>Tax (VAT)</span><strong>৳0</strong></p><p><span>Coins (${coinsBalance} available · 100 = ৳10)</span><strong id="checkout-coins">${preview?.coins_discount ? "−" + cash(preview.coins_discount) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> Use my coins at checkout</label><p><strong>${local("Total")}</strong><strong id="checkout-total">${preview ? cash(preview.total) : "…"}</strong></p><p class="muted"><small>Safe payments · Secure personal details — no real payment is taken.</small></p><p class="muted"><small id="checkout-placeable">${preview && preview.placeable === false ? esc(preview.placeable_reason ?? "") : ""}</small></p>${autoAppliedCoupon ? `<p class="muted"><small>${appliedCoupons.length > 1 ? "Best coupons applied automatically — remove one below to use a different code." : `Best coupon ${esc(autoAppliedCoupon)} applied automatically — remove it below to use a different code.`}</small></p>` : ""}<details class="promo-collapse"><summary>Enter promo code</summary><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form></details><div id="applied-coupons">${appliedCouponsHTML()}</div>${protectionBox()}</aside></div>`
   );
 }
 function fillCheckoutAddress() {
@@ -1834,6 +1895,20 @@ function disputesReportsPage() {
   );
 }
 
+/* PK-F-A (#20): build the orders CSV client-side from the loaded
+   server orders + their loaded details. Every cell is quoted, so
+   commas/quotes in names can't break the file. */
+function ordersCsv(orders) {
+  const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["Order number", "Placed", "Status", "Store", "Items", "Total (BDT)", "Payment method", "City"]];
+  for (const o of orders ?? []) {
+    const detail = serverOrderDetails[o.id];
+    const items = (detail?.items ?? []).map((it) => `${it.name} x ${it.qty}`).join("; ");
+    rows.push([o.order_number ?? o.id, String(o.placed_at ?? "").slice(0, 10), orderStatusLabel(o.status), detail?.store_name ?? "", items, o.total ?? "", o.payment_method ?? "", o.city ?? ""]);
+  }
+  return rows.map((r) => r.map(cell).join(",")).join("\n");
+}
+
 function orderPage() {
   if (!authedNow) return signInEmpty("Orders & returns", "Sign in to see your orders.");
   const data = serverOrders ?? [];
@@ -1880,6 +1955,9 @@ function orderPage() {
     return (hay.id + " " + hay.product + " " + hay.store).toLowerCase().includes(ql);
   });
   const pager = `<nav class="orders-pager"><span>Page ${pageNum} of ${serverOrdersTotalPages}</span>${pageNum > 1 ? `<a class="quiet" href="${url("orders", { tab, page: pageNum - 1, ...(q ? { q, field: qField, date: qDate } : {}) })}">← Prev</a>` : ""}${pageNum < serverOrdersTotalPages ? `<a class="quiet" href="${url("orders", { tab, page: pageNum + 1, ...(q ? { q, field: qField, date: qDate } : {}) })}">Next →</a>` : ""}</nav>`;
+  /* PK-F-A (#20): client-side CSV from the REAL loaded orders only
+     (current tab, current page) — no server endpoint involved. */
+  const csvHTML = `<div class="pdp-shortcuts">${button("Download order history (CSV)", "download-orders-csv", "", "quiet")}</div><p class="muted"><small>Exports the orders loaded on this page (current tab).</small></p>`;
   return head + (filtered.length
     ? `<div class="stack">${filtered.map((o) => {
       const detail = serverOrderDetails[o.id];
@@ -1889,7 +1967,7 @@ function orderPage() {
       const canCancel = status === "placed" || status === "confirmed";
       const eta = orderEta(o);
       return `<article class="surface pad"><div class="small-heading"><div><h2>${link(o.order_number, url("order", { id: o.id }))}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(o.city ?? "")} · ${esc(o.payment_method ?? "")}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.discount_total ? ` · Discount: −${cash(o.discount_total)}` : ""}${o.coins_discount ? ` · Coins used: −${cash(o.coins_discount)}` : ""}</p></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} each)</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") : `<p class="muted">Items couldn't be loaded for this order.</p>`}${o.recipient || o.address ? `<p class="muted"><small>Deliver to ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}, ${esc(o.city ?? "")}</small></p>` : ""}<p class="muted"><small>Delivery: ${esc(o.shipping_method)} · Shipping ${cash(o.shipping_fee)}</small></p>${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}${isDelivered ? `<p class="muted"><small>Delivery coins (+5) are granted by the server when the seller marks the order delivered.</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${dispute ? badge("Dispute: " + dispute.status, "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}${button("Reorder", "reorder", o.id)}</div></article>`;
-    }).join("")}</div>` + pager
+    }).join("")}</div>` + pager + csvHTML
     : `<div class="empty-orders"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><rect x="30" y="14" width="60" height="66" rx="6" fill="#f5f5f5" stroke="#191919" stroke-width="3"/><rect x="42" y="28" width="36" height="4" fill="#191919"/><rect x="42" y="40" width="36" height="4" fill="#c9c9c9"/><rect x="42" y="52" width="24" height="4" fill="#c9c9c9"/></svg><h2>No orders yet</h2><p class="muted">${q ? `No orders on this page match “${esc(q)}” — only the loaded page is searched.` : "Orders you place will appear here."}</p><p class="muted">Please ${button("switch account", "switch-account", "", "quiet")} or ${link("feedback", url("help"), "quiet")}</p><div class="pdp-shortcuts">${actionLink("Browse products", "/")}</div></div>`) + moreToLoveHTML;
 }
 
@@ -1919,29 +1997,115 @@ function comparisonPage() {
 function couponTerms(c) {
   const kindText = c.kind === "percent" ? `${c.percent}% off` : `${cash(c.off || 0)} off`;
   const scopeText = c.scope === "product" && c.product_id ? ` · product ${esc(c.product_id)}` : c.scope === "store" && c.store_id ? ` · store ${esc(c.store_id)}` : " · sitewide";
-  return `${kindText} · min ${cash(c.min_spend || 0)}${c.max_discount ? " · max " + cash(c.max_discount) + " off" : ""}${scopeText}${c.expires_at ? " · expires " + esc(String(c.expires_at).slice(0, 10)) : ""}${c.already_redeemed ? " · already redeemed" : ""}`;
+  return `${kindText} · min ${cash(c.min_spend || 0)}${c.max_discount ? " · max " + cash(c.max_discount) + " off" : ""}${scopeText}${c.expires_at ? " · Valid until " + esc(String(c.expires_at).slice(0, 10)) : ""}${c.already_redeemed ? " · already redeemed" : ""}`;
 }
 
+/* PK-F-B: type badge for a wallet coupon — same classification as the
+   Coupon Center (store_id present → Store, otherwise Platform; the
+   backend marks no coupon Select). */
+function couponTypeBadge(c) {
+  const type = c.store_id ? "store" : "platform";
+  return `<span class="coupon-type-badge coupon-type--${type}">${type === "store" ? "Store" : "Platform"}</span>`;
+}
 function couponsWallet() {
   const list = serverCoupons ?? [];
-  return `<section class="surface pad"><h2>Coupons wallet</h2><p class="muted">Coupons from your account. Apply up to 3 stacked codes at checkout — the server checks each code and the checkout total is the authority.</p>${list.length ? `<ul class="wallet-list">${list.map((c) => `<li><div><strong>${esc(c.code)}</strong><small>${couponTerms(c)}</small></div><div class="pdp-shortcuts">${c.already_redeemed ? badge("Redeemed") : button("Apply at checkout", "apply-coupon", c.code, "solid")}</div></li>`).join("")}</ul>` : `<p class="muted">No coupons in your wallet yet.</p>`}${actionLink("Go to checkout", url("checkout"))}</section>`;
+  return `<section class="surface pad"><h2>Coupons wallet</h2><p class="muted">Coupons from your account. Stack up to 3 codes at checkout — at most one Platform coupon, one Store coupon and one Select coupon. Nook has no Select coupons yet. The server checks each code and the checkout total is the authority.</p>${list.length ? `<ul class="wallet-list">${list.map((c) => `<li><div><strong>${esc(c.code)}</strong> ${couponTypeBadge(c)}<small>${couponTerms(c)}</small></div><div class="pdp-shortcuts">${c.already_redeemed ? badge("Redeemed") : button("Apply at checkout", "apply-coupon", c.code, "solid")}</div></li>`).join("")}</ul>` : `<p class="muted">No coupons in your wallet yet.</p>`}${actionLink("Go to checkout", url("checkout"))}</section>`;
 }
 
+/* ---- PK-F-A (#13): coins depth ----
+   Streak: consecutive Dhaka-calendar-day check-ins (same UTC+6 day
+   boundary the server enforces for check-in). A missed Dhaka day
+   resets the streak to 0; checking in today (or yesterday, if today
+   hasn't been checked in yet) keeps it alive.
+   Expiry: the backend stores NO expiry on ledger entries — there is
+   no expires_at anywhere in coins.rs — so no expiry date is invented.
+   Each earning shows its earned date and "No expiry", stated plainly.
+   Exchange: no coins-exchange endpoint exists in the backend (only
+   /coins, /coins/check-in, /coins/ledger), so the exchange is a
+   disabled state, never a faked exchange. The 100 coins = ৳10 rate
+   is Nook's own demo rate, not presented as parity. */
+function dhakaDay(iso) {
+  const ms = new Date(iso ?? "").getTime();
+  if (!Number.isFinite(ms)) return "";
+  return new Date(ms + 6 * 3600e3).toISOString().slice(0, 10);
+}
+function coinsStreak(ledger) {
+  const days = new Set((ledger ?? []).filter((h) => h.reason === "checkin").map((h) => dhakaDay(h.at)).filter(Boolean));
+  if (!days.size) return { streak: 0, checkedInToday: false };
+  const today = dhakaDay(new Date().toISOString());
+  let cursor = days.has(today) ? today : dhakaDay(new Date(Date.now() - 864e5).toISOString());
+  let streak = 0;
+  while (days.has(cursor)) {
+    streak++;
+    cursor = dhakaDay(new Date(new Date(cursor + "T00:00:00Z").getTime() - 864e5).toISOString());
+  }
+  return { streak, checkedInToday: days.has(today) };
+}
+function coinsReasonLabel(reason) {
+  return { checkin: "Daily check-in", delivery: "Delivery bonus", redeem: "Coins used at checkout", refund: "Coins refunded" }[reason] ?? reason;
+}
 function coinsWallet() {
   const balance = serverCoins?.balance ?? 0;
-  const ledger = serverCoins?.ledger ?? [];
+  const ledger = serverCoinsLedger?.items ?? serverCoins?.ledger ?? [];
   const value = Math.floor(balance / 100) * 10;
-  return `<section class="surface pad"><h2>My Coins</h2><p class="coins-balance"><strong>${balance}</strong> coins</p><p class="muted">${value ? `Worth ${cash(value)} off at checkout` : "Earn 100 coins to save ৳10 at checkout"} · 100 coins = ৳10 off at checkout.</p><div class="pdp-shortcuts">${button("Daily check-in · +20 coins", "checkin", "", "solid")}</div><h3>How to earn</h3><ul class="earn-list"><li>Daily check-in — +20 coins (once per day)</li><li>Delivery — +5 coins when the seller marks your order delivered</li></ul><h3>Recent activity</h3>${ledger.length ? `<ul class="wallet-list">${ledger.map((h) => `<li><div><strong>${esc(h.reason)}</strong><small>${esc(String(h.at ?? "").slice(0, 10))}</small></div><span>${h.delta > 0 ? "+" : ""}${h.delta}</span></li>`).join("")}</ul>` : `<p class="muted">No coin activity yet.</p>`}</section>`;
+  const { streak, checkedInToday } = coinsStreak(ledger);
+  /* The streak may run past the fetched ledger (limit 100): if every
+     fetched check-in day is in the streak and more ledger rows exist
+     beyond the fetch, the true streak could be longer — show "N+". */
+  const checkinDays = new Set(ledger.filter((h) => h.reason === "checkin").map((h) => dhakaDay(h.at)).filter(Boolean)).size;
+  const ledgerTotal = serverCoinsLedger?.total;
+  const streakCapped = streak > 0 && streak === checkinDays && ledgerTotal != null && (serverCoinsLedger?.items?.length ?? 0) < ledgerTotal;
+  return `<section class="surface pad"><h2>My Coins</h2><p class="coins-balance"><strong>${balance}</strong> coins</p><p class="muted">${value ? `Worth ${cash(value)} off at checkout` : "Earn 100 coins to save ৳10 at checkout"} · 100 coins = ৳10 off at checkout.</p><p class="coins-streak">${streak > 0 ? `🔥 ${streak}${streakCapped ? "+" : ""}-day check-in streak${checkedInToday ? " — checked in today" : " — check in today to keep it going"}` : "No check-in streak yet — check in daily to build one. A missed day resets the streak."}</p><div class="pdp-shortcuts">${button("Daily check-in · +20 coins", "checkin", "", "solid")}</div><h3>Exchange coins for coupons</h3><p class="muted">Exchange coming with the next backend update — there is no coins-exchange endpoint yet, so no exchange can run here. Coins still work at checkout: 100 coins = ৳10 off.</p><div class="pdp-shortcuts"><button type="button" class="quiet" disabled>Exchange coins (coming soon)</button></div><h3>How to earn</h3><ul class="earn-list"><li>Daily check-in — +20 coins (once per day)</li><li>Delivery — +5 coins when the seller marks your order delivered</li></ul><h3>Recent activity</h3><p class="muted"><small>Nook coins don't expire — the server stores no expiry date for earnings.</small></p>${ledger.length ? `<ul class="wallet-list">${ledger.map((h) => `<li><div><strong>${esc(coinsReasonLabel(h.reason))}</strong><small>Earned ${esc(String(h.at ?? "").slice(0, 10))} · No expiry</small></div><span>${h.delta > 0 ? "+" : ""}${h.delta}</span></li>`).join("")}</ul>` : `<p class="muted">No coin activity yet.</p>`}</section>`;
 }
 
 function paymentTab() {
   const methods = serverPayments ?? [];
-  return `<section class="surface pad"><h2>Saved payment methods</h2>${note("Demo only — only the last 4 digits are stored. No real card or wallet is charged.")}${methods.length ? `<ul class="wallet-list">${methods.map((m) => `<li><div><strong>${esc(m.label)}</strong><small>${esc(m.kind)}${m.last4 ? " ···· " + esc(m.last4) : ""}</small></div><div class="pdp-shortcuts">${m.is_default ? badge("Default") : button("Set default", "default-payment", m.id)}${button("Remove", "remove-payment", m.id)}</div></li>`).join("")}</ul>` : `<p class="muted">No payment methods saved yet.</p>`}<h3>Add a method (demo)</h3><form class="suite-form" data-form="payment"><label>Method<select name="kind"><option value="card">Card</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="cod">Cash on delivery</option></select></label>${field("Label (e.g. Visa)", "label", 'required maxlength="40"')}${field("Last 4 digits", "last4", 'maxlength="4" pattern="[0-9]{4}" inputmode="numeric"')}<button class="solid">Save payment method</button></form></section>`;
+  return `<section class="surface pad"><h2>Saved payment methods</h2>${note("Demo only — only the last 4 digits are stored. No real card or wallet is charged.")}<p class="muted"><small>Bonus balance: Nook has no bonus balance — coins are what reduce your total at checkout (100 coins = ৳10 off).</small></p><p class="scheme-badges" aria-label="Demo payment methods"><span>Visa</span><span>Mastercard</span><span>bKash</span><span>Nagad</span><span>Cash on delivery</span></p><p class="muted"><small>PCI DSS note: Nook never asks for or stores real card numbers — only the last 4 digits of a demo method are kept, and no real payment is ever taken.</small></p>${methods.length ? `<ul class="wallet-list">${methods.map((m) => `<li><div><strong>${esc(m.label)}</strong><small>${esc(m.kind)}${m.last4 ? " ···· " + esc(m.last4) : ""}</small></div><div class="pdp-shortcuts">${m.is_default ? badge("Default") : button("Set default", "default-payment", m.id)}${button("Remove", "remove-payment", m.id)}</div></li>`).join("")}</ul>` : `<p class="muted">No payment methods saved yet.</p>`}<h3>Add a method (demo)</h3><form class="suite-form" data-form="payment"><label>Method<select name="kind"><option value="card">Card</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="cod">Cash on delivery</option></select></label>${field("Label (e.g. Visa)", "label", 'required maxlength="40"')}${field("Last 4 digits", "last4", 'maxlength="4" pattern="[0-9]{4}" inputmode="numeric"')}<button class="solid">Save payment method</button></form></section>`;
 }
 
 function addressesTab() {
   const list = serverAddresses ?? [];
   return `<section class="surface pad"><h2>Saved addresses</h2>${note("Saved to your account. The default address pre-fills the checkout form.")}${list.length ? `<ul class="wallet-list">${list.map((a) => `<li><div><strong>${esc(a.label ?? "Address")}</strong><small>${esc(a.recipient)} · ${esc(a.address_line)}, ${esc(a.city)}${a.phone ? " · " + esc(a.phone) : ""}</small></div><div class="pdp-shortcuts">${a.is_default ? badge("Default") : button("Set default", "default-address", a.id)}${button("Edit", "edit-address", a.id)}${button("Remove", "remove-address", a.id)}</div></li>`).join("")}</ul>` : `<p class="muted">No addresses saved yet.</p>`}<h3>Add an address</h3><form class="suite-form" data-form="address">${field("Label (e.g. Home)", "label", 'required maxlength="40"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone (optional)", "phone", 'type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678"')}<label>City<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Address", "address", 'required maxlength="160"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> Make this my default address</label><button class="solid">Save address</button></form></section>`;
+}
+
+/* ---- PK-F-A (#8): real Settings tab ----
+   Language: English / বাংলা only (Nook is EN/BN only) via the shared
+   store-language module. Currency: BDT only, note only — no selector.
+   Notification toggles: NO backend endpoint exists for notification
+   preferences, so they persist in localStorage on this device only
+   and say so. Privacy: "Clear my data" removes buyer-side local data
+   only (listed in LOCAL_DATA_KEYS); the server account is untouched,
+   the user stays signed in, and account deletion is a separate
+   request with no self-serve flow yet. */
+const LOCAL_DATA_KEYS = ["cart-selection", "checkout-address-extras", "checkout-preview", "compare", "compared-suppliers", "delivery-city", "feedback", "followed-stores", "held-cart-lines", "messages", "notif-prefs", "orders", "quotes", "recent", "reports", "returns", "reviews", "saved-for-later", "ship-option", "use-coins", "nook-market-store-language"];
+function settingsTab() {
+  const prefs = read("notif-prefs", { orders: true, promotions: false, messages: true });
+  const lang = storeLanguage();
+  return `<section class="surface pad"><h2>Settings</h2><form class="suite-form" data-form="settings"><h3>Language</h3><p class="muted">Nook is available in English and বাংলা only.</p><fieldset class="ship-options-field"><legend>Shopping language</legend><label class="ship-option-row"><input type="radio" name="language" value="en" ${lang === "en" ? "checked" : ""}> <span>English</span></label><label class="ship-option-row"><input type="radio" name="language" value="bn" ${lang === "bn" ? "checked" : ""}> <span>বাংলা</span></label></fieldset><h3>Currency</h3><p class="muted">Prices are shown in Bangladeshi taka (৳) only — no other currency is offered.</p><h3>Notifications</h3><p class="muted">Stored on this device only — there is no notification-settings endpoint on the server yet, so these choices don't travel with your account.</p><label class="facet-check"><input type="checkbox" name="notifOrders" ${prefs.orders ? "checked" : ""}> Order updates</label><label class="facet-check"><input type="checkbox" name="notifPromotions" ${prefs.promotions ? "checked" : ""}> Deals and promotions</label><label class="facet-check"><input type="checkbox" name="notifMessages" ${prefs.messages ? "checked" : ""}> Seller messages</label><button class="solid">Save settings</button></form><h3>Privacy</h3><p class="muted">Your account data — profile, addresses, orders, coins, coupons — lives on Nook's server. This device only holds display choices (language, notification choices, cart selection, recently viewed, followed stores).</p><div class="pdp-shortcuts">${button("Clear my data", "clear-local-data", "", "quiet")}</div><p class="muted"><small>Clear my data removes the Nook data stored on this device only. Your server account and its orders are untouched, and you stay signed in. Deleting your account entirely is a separate request — there is no self-serve account deletion yet; ask through the ${link("Help Center", url("help"), "quiet")}.</small></p></section>`;
+}
+
+/* PK-F-A (#1): Overview — profile card, 4 shortcut tiles, order
+   status tiles from real server totals, and My appeal / In dispute.
+   Nook keeps appeals and returns/refunds in one disputes list, so
+   both tiles point at the real disputes list (with the open-dispute
+   count on In dispute) instead of an Alipay-style resolution centre,
+   which Nook doesn't have. */
+function overviewContent(profile) {
+  const counts = serverOrderStatusCounts;
+  const openDisputes = (serverDisputes ?? []).filter((d) => d.status === "open" || d.status === "waiting_seller").length;
+  const num = (n) => (n == null ? "" : " · " + n);
+  const statusTiles = [
+    ["Unpaid" + num(counts?.unpaid), url("orders", { tab: "to-pay" })],
+    ["To be shipped" + num(counts?.toShip), url("orders", { tab: "processing" })],
+    ["Shipped" + num(counts?.shipped), url("orders", { tab: "processed" })],
+    ["To be reviewed" + num(counts?.toReview), url("orders", { tab: "to-review" })],
+  ];
+  return `<section class="surface pad"><h2>${esc(profile.name ?? "Your account")}</h2>${profile.email ? `<p class="muted">${esc(profile.email)}</p>` : ""}<div class="pdp-shortcuts">${actionLink("Edit profile", url("account", { tab: "profile" }))}${actionLink("Settings", url("account", { tab: "settings" }))}</div></section><div class="supplier-grid">${[
+    ["Wishlist" + num(serverWishlist?.length), url("account", { tab: "saved" })],
+    ["My Coins" + (serverCoins ? " · " + serverCoins.balance + " coins" : ""), url("account", { tab: "coins" })],
+    ["My Coupons" + (serverCoupons ? " · " + serverCoupons.length + " available" : ""), url("account", { tab: "coupons" })],
+    ["Notifications" + (serverUnread ? " · " + serverUnread + " unread" : ""), url("account", { tab: "notifications" })],
+  ].map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}</div><h3>My orders</h3><div class="supplier-grid">${statusTiles.map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}</div><h3>Disputes &amp; appeals</h3><div class="supplier-grid"><a class="surface account-tile" href="${url("orders", { tab: "disputes" })}"><strong>My appeal</strong><span>↗</span></a><a class="surface account-tile" href="${url("orders", { tab: "disputes" })}"><strong>In dispute${openDisputes ? " · " + openDisputes + " open" : ""}</strong><span>↗</span></a></div><p class="muted"><small>Nook keeps appeals and returns/refunds in one disputes list — there is no separate resolution centre.</small></p><div class="supplier-grid"><a class="surface account-tile" href="${url("account", { tab: "followed" })}"><strong>Followed stores · ${followedStores.size}</strong><span>↗</span></a><a class="surface account-tile" href="${url("account", { tab: "profile" })}"><strong>Delivery profile</strong><span>↗</span></a><a class="surface account-tile" href="${url("rfq")}"><strong>Sourcing requests</strong><span>↗</span></a></div>`;
 }
 
 function accountPage() {
@@ -1957,6 +2121,7 @@ function accountPage() {
     ["coins", "My Coins"],
     ["followed", "Followed stores"],
     ["recent", "Recently viewed"],
+    ["settings", "Settings"],
   ];
   const tab = tabs.some((x) => x[0] === p.get("tab"))
     ? p.get("tab")
@@ -1990,6 +2155,8 @@ function accountPage() {
     content = couponsWallet();
   else if (tab === "coins")
     content = coinsWallet();
+  else if (tab === "settings")
+    content = settingsTab();
   else if (tab === "followed")
     content = followedStores.length
       ? `<div class="supplier-grid">${[...followedStores].map((id) => {
@@ -2000,21 +2167,7 @@ function accountPage() {
         }).join("")}</div>`
       : empty("No stores followed", "Follow a store from any product page.", actionLink("Browse products", "/"));
   else
-    content = `<div class="supplier-grid">${[
-      ["Orders & returns", url("orders")],
-      ["Wishlist · " + (serverWishlist?.length ?? 0), url("account", { tab: "saved" })],
-      ["Sourcing requests", url("rfq")],
-      ["Notifications" + (serverUnread ? " · " + serverUnread + " unread" : ""), url("account", { tab: "notifications" })],
-      ["Coupons · " + (serverCoupons?.length ?? 0) + " available", url("account", { tab: "coupons" })],
-      ["My Coins · " + (serverCoins?.balance ?? 0) + " coins", url("account", { tab: "coins" })],
-      ["Followed stores · " + followedStores.size, url("account", { tab: "followed" })],
-      ["Delivery profile", url("account", { tab: "profile" })],
-    ]
-      .map(
-        ([label, path]) =>
-          `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`,
-      )
-      .join("")}</div>`;
+    content = overviewContent(profile);
   return (
     crumb("Account") +
     heading(
@@ -2103,6 +2256,10 @@ async function paint() {
     confirmation: confirmationPage,
     "returns-policy": returnsPolicyPage,
     "disputes-reports": disputesReportsPage,
+    /* PK-F-D (moved from market.js, Wave 2 merge): IPR / Transparency / Affiliate. */
+    ipr: iprPage,
+    transparency: transparencyPage,
+    affiliate: affiliatePage,
     account: accountPage,
     compare: comparisonPage,
     help: () => supportPage(false),
@@ -2674,6 +2831,9 @@ document.addEventListener("click", (event) => {
       if (!(await ensureLoggedIn())) return;
       if (appliedCoupons.includes(value)) { notify(value + " is already applied"); return; }
       if (appliedCoupons.length >= 3) { notify("You can stack up to 3 coupons"); return; }
+      /* PK-F-B: 1 platform + 1 store + 1 Select — never two of one type. */
+      const conflict = couponStackConflict(value);
+      if (conflict) { notify(`Only one ${couponTypeName(conflict.type)} coupon can stack — ${conflict.clash} is already applied`); return; }
       const c = await loadCommerce();
       try {
         const res = await c.store.validateCoupon(value, checkoutItemsPayload());
@@ -3033,6 +3193,20 @@ document.addEventListener("click", (event) => {
         notify("Invoice downloaded");
       } catch (e) { notify(apiErrorMessage(e)); }
     })();
+  } else if (action === "download-orders-csv") {
+    /* PK-F-A (#20): CSV from the REAL loaded orders only (current tab,
+       current page) — built on this device, no server endpoint. */
+    const orders = serverOrders ?? [];
+    if (!orders.length) { notify("No orders loaded on this page to export."); return; }
+    const blob = new Blob([ordersCsv(orders)], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `nook-orders-${p.get("tab") || "all"}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    notify(`Downloaded ${orders.length} order${orders.length === 1 ? "" : "s"} (CSV)`);
   } else if (action === "evidence-add") {
     const rows = $("evidence-rows");
     if (!rows) return;
@@ -3044,6 +3218,15 @@ document.addEventListener("click", (event) => {
     rows.append(row);
   } else if (action === "evidence-remove") {
     control.closest(".evidence-row")?.remove();
+  } else if (action === "clear-local-data") {
+    /* PK-F-A (#8): confirm first. Lists exactly what goes — local
+       data only; the server account is untouched and sign-in stays. */
+    modal("Clear my data", `<p>This removes the Nook data stored on <strong>this device only</strong> — language, notification choices, cart selection, recently viewed, followed stores and other local lists.</p><p class="muted">Your server account (profile, addresses, orders, coins, coupons) is untouched, and you stay signed in. Deleting your account entirely is a separate request.</p><div class="pdp-shortcuts">${button("Yes, clear data on this device", "clear-local-data-confirm", "", "solid")}${button("Cancel", "modal-close", "", "quiet")}</div>`);
+  } else if (action === "clear-local-data-confirm") {
+    for (const key of LOCAL_DATA_KEYS) { try { localStorage.removeItem(key); } catch {} }
+    if (dialog.open) dialog.close();
+    notify("Local data cleared — your server account is untouched.");
+    location.reload();
   } else if (action === "report-centre-soon") {
     modal("Submit a Report", `<p class="muted">Nook's report centre doesn't exist yet — there is nowhere to send a report to right now. Reports are not collected anywhere; this is a placeholder for the Report Center (A-32).</p>`);
   } else if (action === "biz-verify") {
@@ -3341,6 +3524,9 @@ document.addEventListener("submit", async (event) => {
     if (!code) { $("coupon-status").textContent = "Enter a code."; return; }
     if (appliedCoupons.includes(code)) { $("coupon-status").textContent = code + " is already applied."; return; }
     if (appliedCoupons.length >= 3) { $("coupon-status").textContent = "You can stack up to 3 coupons."; return; }
+    /* PK-F-B: 1 platform + 1 store + 1 Select — never two of one type. */
+    const conflict = couponStackConflict(code);
+    if (conflict) { $("coupon-status").textContent = `Only one ${couponTypeName(conflict.type)} coupon can stack — ${conflict.clash} is already applied.`; return; }
     if (!(await ensureLoggedIn())) return;
     try {
       const res = await c.store.validateCoupon(code, checkoutItemsPayload());
@@ -3537,6 +3723,20 @@ document.addEventListener("submit", async (event) => {
     if (dialog.open) dialog.close();
     notify(status);
     return;
+  } else if (type === "settings") {
+    /* PK-F-A (#8): language via the shared module (EN/BN only);
+       notification toggles are device-local — no server endpoint
+       exists for them. No sign-in needed: these are display choices. */
+    updateLanguage(value.language === "bn" ? "bn" : "en");
+    write("notif-prefs", {
+      orders: value.notifOrders === "on",
+      promotions: value.notifPromotions === "on",
+      messages: value.notifMessages === "on",
+    });
+    status = "Settings saved on this device";
+    paint();
+    notify(status);
+    return;
   } else if (type === "profile") {
     if (!(await ensureLoggedIn())) return;
     try {
@@ -3632,3 +3832,286 @@ document.addEventListener("submit", async (event) => {
     );
   paint();
 })();
+
+/* ================= PK-F-D: IPR / Transparency Center / Affiliate =================
+   Page builders for /commerce.html?view=ipr | transparency | affiliate.
+   They mirror the returns-policy view pattern in suite.js
+   (returnsPolicyPage: crumb + heading + `.surface pad` sections, same
+   suite.css classes), and follow the live AliExpress map in
+   scan/ali-live-map.md (IPP platform 4 steps; Transparency Center nav +
+   sections; Affiliate Portals hero / 4 steps / 8 channels / 4 FAQs) —
+   with Nook's REAL numbers only, never AliExpress's figures.
+
+   HONESTY (hard rules for these pages):
+   - No backend endpoint exists for IPR reports or affiliate signups
+     (checked backend/src/routes/* 2026-11-29: no IPR/report/affiliate/
+     campaign route; seller campaigns are browser-local only). Both
+     forms therefore save a LOCAL draft (localStorage, via read/write)
+     with a generated reference number, and say so on the page — nothing
+     is sent to a review team, no submission is faked.
+   - No DSA compliance is claimed: the DSA is EU law and Nook is a
+     Bangladesh marketplace operating under Bangladesh law.
+   - No commission % rate is invented: the pilot has no rate yet —
+     "commission rates are set per campaign".
+   - No invented contact email. Support goes to the Help Center.
+   - The seller-referral programme (Seller Center → Affiliate &
+     partners) is a DIFFERENT model and is left alone, not renamed.
+   - Counts come from the live API (GET /api/v1/products total,
+     stores, departments). If the API is down the pages say so instead
+     of showing a figure.
+
+   ROUTING NOTE: moved verbatim from market.js to suite.js on 2026-11-29
+   (Wave 2 merge) — the ?view= router is the `pages` map inside paint()
+   in this file, and market.js cannot run on commerce.html (its top-level
+   homepage boot touches #market-header / #search / #sort etc., which do
+   not exist there, so the module throws during evaluation before any
+   appended code runs). The block uses only esc / read / write / stores
+   (suite-data.js) and departments (taxonomy.js) — all already imported
+   by suite.js — plus a dynamic import("./api.js") for live counts.
+   Form binding is deferred (setTimeout 0 inside each page function) so
+   it attaches after paint() sets #suite-main innerHTML; no extra
+   binding code is needed.
+   ========================================================================== */
+
+/* PK-F-D shared helpers — same markup classes as suite.js crumb/heading. */
+function pkfCrumb(title) {
+  return `<nav class="crumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">›</span><span>${esc(title)}</span></nav>`;
+}
+function pkfHeading(title, copy) {
+  return `<div class="suite-heading"><div><h1>${esc(title)}</h1>${copy ? `<p>${esc(copy)}</p>` : ""}</div></div>`;
+}
+/* Reference number, same shape as suite-data.js recordId(). */
+function pkfRef(prefix) {
+  return (
+    prefix +
+    "-" +
+    Date.now().toString(36).toUpperCase() +
+    "-" +
+    Math.random().toString(36).slice(2, 5).toUpperCase()
+  );
+}
+/* Live catalogue counts for the Transparency report and Affiliate hero.
+   Listings total comes from the public products endpoint; stores is the
+   shared API-backed store list; departments is the taxonomy list.
+   Returns live:false (with no figures) when the API cannot be reached. */
+async function pkfCounts() {
+  const fallback = { live: false, listings: null, stores: 0, departments: departments.length };
+  try {
+    const { api } = await import("./api.js");
+    const res = await api("/api/v1/products?page=1&per_page=1", { auth: false });
+    const total = Array.isArray(res) ? res.length : Number(res?.total);
+    return {
+      live: Number.isFinite(total),
+      listings: Number.isFinite(total) ? total : null,
+      stores: Array.isArray(stores) ? stores.length : 0,
+      departments: departments.length,
+    };
+  } catch {
+    return fallback;
+  }
+}
+/* Deferred form binding: page functions run while paint() still holds
+   the HTML string, so the form only exists after innerHTML is set.
+   The timer fires after that assignment. dataset.pkfBound guards
+   against double-binding across re-renders. */
+function pkfDeferBind(kind) {
+  setTimeout(() => {
+    const root = document.getElementById("suite-main") ?? document;
+    const form = root.querySelector(`form[data-pkf-form="${kind}"]`);
+    if (!form || form.dataset.pkfBound) return;
+    form.dataset.pkfBound = "1";
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (kind === "ipr") pkfSubmitIpr(form);
+      else if (kind === "affiliate") pkfSubmitAffiliate(form);
+    });
+  }, 0);
+}
+function pkfFormError(form, message) {
+  const slot = form.querySelector("[data-pkf-error]");
+  if (slot) {
+    slot.textContent = message;
+    slot.hidden = false;
+  }
+}
+function pkfValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+/* ---------- IPR: /commerce.html?view=ipr ----------
+   Live IPP platform (ipp.aidcgroup.net, per scan/ali-live-map.md) has
+   4 steps — Account Registration, IPR Authentication, Notice
+   Submission, Status Check — explained here with Nook's honest status
+   for each. Evidence limits match the live Suggestion form: max 5
+   files, 1 MB each, PNG/JPG. Files cannot be uploaded (no endpoint),
+   so only each file's name + size is recorded in the local draft, and
+   the page says so. */
+function pkfIprMineHTML() {
+  const mine = read("ipr-reports", []);
+  if (!mine.length)
+    return `<p class="muted">No IPR reports saved on this device yet.</p>`;
+  return `<ul class="pkf-list">${mine
+    .slice()
+    .reverse()
+    .map(
+      (d) =>
+        `<li><strong>${esc(d.ref)}</strong> — ${esc(d.type)} · ${esc(d.holder)} · ${esc(String(d.created_at ?? "").slice(0, 10))}<br><span class="muted">Saved on this device only — not yet submitted for review.</span></li>`,
+    )
+    .join("")}</ul>`;
+}
+async function iprPage() {
+  pkfDeferBind("ipr");
+  return (
+    pkfCrumb("Report IPR infringement") +
+    `<div class="policy-banner" role="img" aria-label="Intellectual property protection illustration"><span>🛡 Report IPR infringement</span></div>` +
+    pkfHeading(
+      "Report IPR infringement",
+      "If a listing on Nook infringes your trademark, copyright or patent, tell us here. Nook removes listings that break the rules — see Terms of Use §6.",
+    ) +
+    `<div class="policy-body">` +
+    `<section class="surface pad"><h2>How reporting works — 4 steps</h2><p class="muted">Nook follows the same four steps as the live IPP platform:</p><ol class="pkf-steps"><li><strong>1. Account Registration</strong><span>Sign in to your Nook account, or report without one — this form works for non-registered users too.</span></li><li><strong>2. IPR Authentication</strong><span>Show you hold the right: give the rights-holder name below and attach evidence (registration, licence or publication proof) — up to 5 files, 1 MB each, PNG/JPG.</span></li><li><strong>3. Notice Submission</strong><span>Submit the notice with this form. Until the review endpoint ships, the notice is saved on this device only — it is not sent to a review team yet. Keep your reference number.</span></li><li><strong>4. Status Check</strong><span>Check back with your reference number. Your saved reports on this device are listed below; live status tracking arrives with the review endpoint (Phase 3).</span></li></ol></section>` +
+    `<section class="surface pad"><h2>Submit a notice</h2><div id="pkf-ipr-form-wrap"><form class="suite-form" data-pkf-form="ipr" novalidate><label>IPR type<select name="ipr_type" required><option value="trademark">Trademark</option><option value="copyright">Copyright</option><option value="patent">Patent</option></select></label><label>Rights-holder name<input name="holder" required maxlength="200" placeholder="Person or company that owns the right"></label><label>Contact email<input name="email" type="email" required maxlength="200" placeholder="you@example.com"></label><label>Listing URL or product<input name="listing" required maxlength="500" placeholder="Paste the Nook listing link, or the product name / ID"></label><label>Description<textarea name="description" required rows="4" maxlength="2000" placeholder="What is infringed, and how? At least 20 characters."></textarea></label><label>Evidence (optional)<input name="evidence" type="file" accept="image/png,image/jpeg" multiple><small class="muted">Max 5 files, 1 MB each, PNG/JPG — same limits as the Suggestion form. File names and sizes are recorded with your draft; the files themselves are not uploaded until the review endpoint ships.</small></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">Save IPR notice</button><p class="muted"><small>Saved on this device only. Nothing is sent to a review team until the IPR review endpoint ships — the page will say so when that changes.</small></p></form></div></section>` +
+    `<section class="surface pad"><h2>My reports on this device</h2><div id="pkf-ipr-mine">${pkfIprMineHTML()}</div><p class="muted"><small>Reports are stored in this browser only. Clearing Nook's site data removes them — keep your reference number somewhere safe.</small></p></section>` +
+    `<section class="surface pad"><h2>What happens next</h2><p>When the review endpoint ships, saved notices become reviewable by Nook and the listing can be taken down while the claim is checked. Until then, you can also raise the same issue through the <a class="quiet" href="/commerce.html?view=help">Help Center</a> or open a dispute from an order at <a class="quiet" href="/commerce.html?view=disputes-reports">Disputes &amp; Reports</a>.</p></section></div>`
+  );
+}
+function pkfSubmitIpr(form) {
+  const data = new FormData(form);
+  const type = String(data.get("ipr_type") ?? "");
+  const holder = String(data.get("holder") ?? "").trim();
+  const email = String(data.get("email") ?? "").trim();
+  const listing = String(data.get("listing") ?? "").trim();
+  const description = String(data.get("description") ?? "").trim();
+  const files = Array.from(form.querySelector('input[name="evidence"]')?.files ?? []);
+  if (!["trademark", "copyright", "patent"].includes(type)) return pkfFormError(form, "Choose the IPR type.");
+  if (!holder) return pkfFormError(form, "Enter the rights-holder name.");
+  if (!pkfValidEmail(email)) return pkfFormError(form, "Enter a valid contact email.");
+  if (!listing) return pkfFormError(form, "Enter the listing URL or product name.");
+  if (description.length < 20) return pkfFormError(form, "Describe the infringement in at least 20 characters.");
+  if (files.length > 5) return pkfFormError(form, "Attach at most 5 evidence files.");
+  for (const file of files) {
+    const okType = file.type === "image/png" || file.type === "image/jpeg" || /\.(png|jpe?g)$/i.test(file.name);
+    if (!okType) return pkfFormError(form, `“${file.name}” is not a PNG or JPG file.`);
+    if (file.size > 1024 * 1024) return pkfFormError(form, `“${file.name}” is over the 1 MB limit.`);
+  }
+  const draft = {
+    ref: pkfRef("NK-IPR"),
+    type,
+    holder,
+    email,
+    listing: listing.slice(0, 500),
+    description: description.slice(0, 2000),
+    files: files.map((f) => ({ name: f.name, size: f.size })),
+    created_at: new Date().toISOString(),
+  };
+  const mine = read("ipr-reports", []);
+  mine.push(draft);
+  write("ipr-reports", mine);
+  const wrap = document.getElementById("pkf-ipr-form-wrap");
+  if (wrap)
+    wrap.innerHTML = `<div class="pkf-confirm"><h3>Notice saved — reference ${esc(draft.ref)}</h3><p>Your IPR notice (${esc(type)} — ${esc(holder)}) is saved <strong>on this device only</strong>. It has not been sent to a review team: Nook has no IPR review endpoint yet. Keep the reference number <strong>${esc(draft.ref)}</strong> — you will need it to check the status once the endpoint ships.</p>${draft.files.length ? `<p class="muted"><small>Evidence recorded by name: ${draft.files.map((f) => esc(f.name)).join(", ")} — files themselves are not uploaded yet.</small></p>` : ""}<p><a class="quiet" href="/commerce.html?view=ipr">File another notice</a></p></div>`;
+  const mineSlot = document.getElementById("pkf-ipr-mine");
+  if (mineSlot) mineSlot.innerHTML = pkfIprMineHTML();
+}
+
+/* ---------- Transparency Center: /commerce.html?view=transparency ----------
+   Mirrors the live AliExpress Transparency Center nav (Home / Policies /
+   Reports / Tools / Ad Repository) and sections (Policies, Reports,
+   Enforcement Actions, Tools, DSA-related Information) — with honest
+   Nook content. No DSA compliance is claimed (EU law; Nook is a
+   Bangladesh marketplace under Bangladesh law). No DSA audit reports
+   exist for Nook, so none are linked; the Reports section shows a real
+   first transparency report from live API counts instead. Enforcement
+   Actions shows an honest empty state, not a disabled "coming soon"
+   button. The ad repository lists live campaigns only if the API can
+   supply them — it cannot (seller campaigns are browser-local), so it
+   shows an honest empty state. */
+async function transparencyPage() {
+  const counts = await pkfCounts();
+  const reportRows = counts.live
+    ? `<tr><td>Live listings</td><td>${esc(String(counts.listings))}</td></tr><tr><td>Active stores</td><td>${esc(String(counts.stores))}</td></tr><tr><td>Browseable departments</td><td>${esc(String(counts.departments))}</td></tr>`
+    : `<tr><td>Live listings</td><td>Not available right now — the Nook server could not be reached.</td></tr><tr><td>Active stores</td><td>Not available right now.</td></tr><tr><td>Browseable departments</td><td>${esc(String(counts.departments))}</td></tr>`;
+  return (
+    pkfCrumb("Transparency Center") +
+    `<div class="policy-banner" role="img" aria-label="Transparency illustration"><span>🔍 Nook Transparency Center</span></div>` +
+    pkfHeading(
+      "Nook Transparency Center",
+      "How Nook sets its rules, enforces them, and reports on it — in plain language, with real numbers from the live marketplace.",
+    ) +
+    `<nav class="pkf-nav" aria-label="Transparency Center sections"><a href="#pkf-policies">Policies</a><a href="#pkf-reports">Reports</a><a href="#pkf-enforcement">Enforcement Actions</a><a href="#pkf-tools">Tools</a><a href="#pkf-ads">Ad Repository</a><a href="#pkf-dsa">DSA-related Information</a></nav>` +
+    `<div class="policy-body">` +
+    `<section class="surface pad" id="pkf-policies"><h2>Policies</h2><p>The rules that govern buying and selling on Nook:</p><ul class="pkf-list"><li><a class="quiet" href="/terms.html">Terms of Use</a> — accounts, buying, selling, the 5% fee on completed orders, and what may not be sold.</li><li><a class="quiet" href="/privacy.html">Privacy Policy</a> — what Nook stores, what it never collects, and how to delete your data.</li><li><a class="quiet" href="/accessibility.html">Accessibility statement</a> — keyboard shortcuts, skip links, reduced motion, and how to report an access problem.</li><li><a class="quiet" href="/commerce.html?view=returns-policy">Return &amp; refund policy</a> — Buyer Protection covers 7 days after delivery; refunds typically take 3–20 working days.</li><li><a class="quiet" href="/commerce.html?view=ipr">Intellectual Property Rules</a> — report IPR infringement; counterfeit and infringing listings are removed.</li></ul></section>` +
+    `<section class="surface pad" id="pkf-reports"><h2>Reports</h2><p class="muted">Nook's first transparency report — generated just now from live marketplace data. Nook publishes no DSA audit reports: the DSA is EU law and Nook is a Bangladesh marketplace, so those reports do not exist for Nook and are not linked here.</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Measure</th><th scope="col">Count</th></tr></thead><tbody>${reportRows}</tbody></table><p class="muted"><small>Counts are live at the time you opened this page. Order and dispute totals are not shown yet — there is no public reporting endpoint for them; they arrive with the reporting API (Phase 3), not as estimates.</small></p></section>` +
+    `<section class="surface pad" id="pkf-enforcement"><h2>Enforcement Actions</h2><div class="pkf-empty"><strong>No enforcement actions to report yet.</strong><p class="muted">Nook has not taken a published enforcement action — no listing takedown, store suspension or account action — in the period this report covers. When one happens, it will be listed here with the date, the rule broken, and the action taken.</p></div></section>` +
+    `<section class="surface pad" id="pkf-tools"><h2>Tools</h2><ul class="pkf-list"><li><strong>Open Research &amp; Transparency</strong> — Nook does not publish a research dataset yet. Catalogue counts above are the public figures available today.</li><li><strong>Advertising transparency repository</strong> — see the <a class="quiet" href="#pkf-ads">Ad Repository</a> below.</li><li><strong>Appeal / report channel</strong> — <a class="quiet" href="/commerce.html?view=ipr">Report IPR infringement</a> · <a class="quiet" href="/commerce.html?view=disputes-reports">Disputes &amp; Reports</a> (open a dispute from an order) · <a class="quiet" href="/commerce.html?view=help">Help Center</a>.</li></ul></section>` +
+    `<section class="surface pad" id="pkf-ads"><h2>Ad Repository</h2><div class="pkf-empty"><strong>No active advertising campaigns to list.</strong><p class="muted">Nook cannot list live campaigns yet: seller campaigns are currently saved in each seller's own browser, not on the Nook server, so there is no marketplace-wide campaign list to show. A server-side campaign list — and with it, a real ad repository — is Phase 3 work. Sponsored listings, when they exist, carry an “Ad” label on the listing itself.</p></div></section>` +
+    `<section class="surface pad" id="pkf-dsa"><h2>DSA-related Information</h2><p>The Digital Services Act (DSA) is European Union law. Nook Market is a marketplace for Bangladesh, operating under Bangladesh law — the DSA does not apply to Nook, and Nook does not claim DSA compliance. If Nook ever serves customers in the EU, this section will carry the DSA information that law requires. Until then, the rules that do apply are the ones in the <a class="quiet" href="/terms.html">Terms of Use</a> and <a class="quiet" href="/privacy.html">Privacy Policy</a> above.</p></section></div>`
+  );
+}
+
+/* ---------- Affiliate programme: /commerce.html?view=affiliate ----------
+   Buyer-facing page mirroring the live Affiliate Portals structure
+   (hero "Promote, earn and grow", 4 steps, 8 channels, 4 FAQs,
+   support section) — with Nook's REAL numbers only. AliExpress's
+   figures (120M+ products, up to 9%, 200+ countries) are NOT copied.
+   No product-affiliate commission rate exists in the backend, so the
+   programme is presented as an invite-only pilot with a register-
+   interest form (local draft, labelled honestly) and "commission rates
+   are set per campaign" wording. No contact email is invented. */
+const PKF_AFFILIATE_CHANNELS = [
+  "Influencer",
+  "Chat groups",
+  "Content / blog sites",
+  "Coupon sites",
+  "Price comparison sites",
+  "Cashback sites",
+  "Networks and agencies",
+  "Deal sites",
+];
+async function affiliatePage() {
+  pkfDeferBind("affiliate");
+  const counts = await pkfCounts();
+  const heroStats = counts.live
+    ? `<p class="pkf-hero-stats"><strong>${esc(String(counts.listings))} listings</strong> · <strong>${esc(String(counts.stores))} stores</strong> · <strong>${esc(String(counts.departments))} departments</strong> — live from the Nook catalogue right now.</p>`
+    : `<p class="pkf-hero-stats">A growing catalogue from Bangladeshi stores — live counts are unavailable right now because the Nook server could not be reached.</p>`;
+  return (
+    pkfCrumb("Affiliate programme") +
+    `<div class="policy-banner" role="img" aria-label="Affiliate programme illustration"><span>📣 Promote, earn and grow</span></div>` +
+    pkfHeading(
+      "Nook Affiliate Programme",
+      "Earn commission from orders you bring to Nook by joining the Nook Affiliate Programme.",
+    ) +
+    heroStats +
+    `<div class="policy-body">` +
+    `<section class="surface pad"><h2>Invite-only pilot</h2><p>Nook's product-affiliate programme is an <strong>invite-only pilot</strong>: tracking links and commission are not issued yet. Register your interest below and Nook will invite pilot publishers when the programme opens. <strong>Commission rates are set per campaign</strong> — there is no fixed rate to quote yet, and no rate is promised on this page.</p><p class="muted">This is the product-affiliate programme (promoting products for commission). Nook's separate seller-referral programme — for referring sellers — lives in Seller Center → Affiliate &amp; partners and is a different programme.</p></section>` +
+    `<section class="surface pad"><h2>Promote and earn in 4 simple steps</h2><ol class="pkf-steps"><li><strong>1. Choose products and get tracking links</strong><span>Pick products from the live Nook catalogue. Tracking links are issued when the pilot opens.</span></li><li><strong>2. Promote in your channels</strong><span>Share your links where your audience already is — any of the 8 channels below.</span></li><li><strong>3. Bring more traffic and orders</strong><span>Orders that come through your links count toward your commission.</span></li><li><strong>4. Get commission</strong><span>Commission is paid per campaign, at the rate set for that campaign. Earnings reports arrive with the pilot launch.</span></li></ol></section>` +
+    `<section class="surface pad"><h2>Channels</h2><ul class="pkf-channels">${PKF_AFFILIATE_CHANNELS.map((c) => `<li>${esc(c)}</li>`).join("")}</ul><p class="muted"><small>The 8 channels above are the ones affiliate programmes like this support. An affiliate API and real-time order pushes are not available yet — they arrive with the pilot launch (Phase 3).</small></p></section>` +
+    `<section class="surface pad"><h2>Register your interest</h2><div id="pkf-affiliate-form-wrap"><form class="suite-form" data-pkf-form="affiliate" novalidate><label>Your name<input name="name" required maxlength="200" placeholder="Your name"></label><label>Contact email<input name="email" type="email" required maxlength="200" placeholder="you@example.com"></label><label>Primary channel<select name="channel" required>${PKF_AFFILIATE_CHANNELS.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></label><label>Anything we should know? (optional)<textarea name="note" rows="3" maxlength="500" placeholder="Your audience, page or site — optional"></textarea></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">Register interest</button><p class="muted"><small>Saved on this device only. Nothing is sent to Nook yet — the programme has no signup endpoint, so Nook cannot see your interest until that ships. Keep your reference number.</small></p></form></div></section>` +
+    `<section class="surface pad faq"><h2>Frequently asked questions</h2><details><summary>How does the Affiliate Program work?</summary><p>You choose products from the Nook catalogue, share tracking links in your channels, and earn commission on the orders that come through them. Tracking links are issued when the invite-only pilot opens.</p></details><details><summary>Who can join?</summary><p>The pilot is invite-only. Anyone who can promote products to an audience in Bangladesh can register interest; Nook invites pilot publishers from the registered list when the programme opens.</p></details><details><summary>What kind of support does Nook provide?</summary><p>Product picks from the live catalogue and help through the <a class="quiet" href="/commerce.html?view=help">Help Center</a>. Personalised recommendations, exclusive codes and an affiliate API are not available yet — they arrive with the pilot launch.</p></details><details><summary>How do I join?</summary><p>Fill in the register-interest form above. Your interest is saved on this device until the signup endpoint ships; Nook will open invites from the registered list when the programme launches.</p></details></section>` +
+    `<section class="surface pad"><h2>Support</h2><p>Questions about the programme? Ask through the <a class="quiet" href="/commerce.html?view=help">Help Center</a>. Nook has no separate affiliate contact email — please do not write to any affiliate address you find for another marketplace; it will not reach Nook.</p></section></div>`
+  );
+}
+function pkfSubmitAffiliate(form) {
+  const data = new FormData(form);
+  const name = String(data.get("name") ?? "").trim();
+  const email = String(data.get("email") ?? "").trim();
+  const channel = String(data.get("channel") ?? "");
+  const note = String(data.get("note") ?? "").trim();
+  if (!name) return pkfFormError(form, "Enter your name.");
+  if (!pkfValidEmail(email)) return pkfFormError(form, "Enter a valid contact email.");
+  if (!PKF_AFFILIATE_CHANNELS.includes(channel)) return pkfFormError(form, "Choose your primary channel.");
+  const entry = {
+    ref: pkfRef("NK-AFF"),
+    name,
+    email,
+    channel,
+    note: note.slice(0, 500),
+    created_at: new Date().toISOString(),
+  };
+  const list = read("affiliate-interest", []);
+  list.push(entry);
+  write("affiliate-interest", list);
+  const wrap = document.getElementById("pkf-affiliate-form-wrap");
+  if (wrap)
+    wrap.innerHTML = `<div class="pkf-confirm"><h3>Interest registered — reference ${esc(entry.ref)}</h3><p>Thanks, ${esc(name)}. Your interest (${esc(channel)}) is saved <strong>on this device only</strong> — it has not been sent to Nook, because the programme has no signup endpoint yet. Keep the reference number <strong>${esc(entry.ref)}</strong>. When the pilot opens, Nook will invite publishers from the registered list.</p><p><a class="quiet" href="/commerce.html?view=affiliate">Register another interest</a></p></div>`;
+}

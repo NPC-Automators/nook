@@ -1817,3 +1817,9 @@
 .radar-more { font-size: 22px; min-height: 44px; }
 .radar-featured { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
 .biz-footer { margin-top: 20px; }
+
+/* PK-F-A */
+.coins-streak { font-size: 14px; font-weight: 700; margin: 8px 0; }
+.scheme-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.scheme-badges span { border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 700; background: var(--surface, #fff); }
+.account-tabs { flex-wrap: wrap; }
