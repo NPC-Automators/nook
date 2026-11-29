@@ -1166,7 +1166,7 @@ function promotionsPage(params) {
   if (sub === "follow") {
     const rewards = read("seller-follow-rewards", []);
     const coupons = cachedCoupons();
-    return head + `<p class="muted">“Follow store and get rewards”: a buyer follows your store and automatically receives a coupon. The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons in the seller API (Phase 3: follow-reward auto-issue + targeted coupons).</p>
+    return head + `<p class="muted">Set up a follow reward (auto-issue coming in Phase 3). The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons in the seller API (Phase 3: follow-reward auto-issue + targeted coupons).</p>
     <form class="suite-form" data-form="seller-follow-reward"><label>Activity name (max 32 characters, internal only)<input name="name" required maxlength="32" placeholder="Follow & get 10% off"></label><label>Reward coupon<select name="coupon">${coupons.map((c) => `<option value="${esc(c.f0)}">${esc(c.f0)}</option>`).join("") || `<option value="">No coupons yet — create one first</option>`}</select></label><label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label><button class="solid">Save activity (this browser only)</button></form>
     ${rewards.length ? table(["Activity", "Reward", "Dates", "Status"], rewards.map((r) => [esc(r.name), esc(r.coupon), esc(fmtDate(r.start) + " → " + fmtDate(r.end)), badge("Saved locally — not live", true)])) : blank("follow-reward activities")}</section>`;
   }
@@ -1342,7 +1342,7 @@ function saveMarketingCampaigns(all) {
 function marketingPage() {
   const campaigns = marketingCampaigns();
   return `<section class="surface pad"><div class="small-heading"><h2>Marketing</h2>${btn("Create campaign", "seller-campaign-new", "")}</div>
-  <p class="muted">A live (Active) campaign adds an “Ad” label to this store's listings.</p>
+  <p class="muted">A live (Active) campaign adds an “Ad” label to this store's listings in this browser only.</p>
   ${campaigns.length ? table(["Campaign", "Type", "Audience", "Budget", "Dates", "Status", "Results", "Actions"], campaigns.map((c) => [
     esc(c.f0), esc(c.type ?? "Featured listing"), esc(c.audience ?? "All shoppers"), cash(Number(c.budget || 0)),
     esc((c.start ? fmtDate(c.start) : "—") + " → " + (c.end ? fmtDate(c.end) : "—")),
@@ -1402,12 +1402,12 @@ function paymentsPage() {
 
 /* ---------- guides (§22), DS Centre, Developer ---------- */
 const GUIDE_SECTIONS = [
-  ["Basic Rules", [["How to list your first product", "Add a clear title, at least 3 photos, a price, and stock. Publish when the listing quality score reads Good."], ["Seller performance rules", "Keep response rate above 90%, on-time shipping above 95%, and dispute rate below 1% to stay in good standing."]]],
-  ["Shop Management", [["Packing & shipping checklist", "Pack in a sturdy box, include the packing slip, and hand the parcel to your courier within the handling time on your shipping template."], ["Store announcement", "Use the announcement bar on your Store profile for sales and holiday notices."]]],
-  ["Product Management", [["Listing quality", "Titles, photos, descriptions, specs, and variants all count. Listings rated Needs work rank lower in search."], ["Variants & stock", "Track stock per size or colour. Low-stock alerts use the threshold you set per product."]]],
+  ["Basic Rules", [["How to list your first product", "Add a clear title, at least 3 photos, a price, and stock. Publish when the listing quality score reads Good."], ["Seller performance rules", "Reply quickly, ship on time, and keep disputes low — good service keeps buyers coming back. Nook does not track response, shipping, or dispute rates yet, so there is no enforced performance threshold today."]]],
+  ["Shop Management", [["Packing & shipping checklist", "Pack in a sturdy box, include the packing slip, and hand the parcel to your courier within the handling time on your shipping template (shipping templates are saved in this browser only for now)."], ["Store announcement", "Use the announcement bar on your Store profile for sales and holiday notices."]]],
+  ["Product Management", [["Listing quality", "Titles, photos, descriptions, specs, and variants all count toward the listing quality score."], ["Variants & stock", "Track stock per size or colour. Low stock is flagged at 5 units or fewer."]]],
   ["Transaction Management", [["How payouts work", "Payouts go to bKash, Nagad, or your bank in 1–2 working days. The 5% marketplace fee is taken from completed orders only."], ["Return & refund rules", "15-day returns for general issues (90 days for non-receipt). Refunds go back to the original payment method within 3–20 working days."]]],
-  ["Logistics Management", [["Choosing a courier", "Pathao, Steadfast, and RedX are connected in this demo. Add the courier tracking number when you mark an order shipped."], ["Delivery windows", "Set per-zone rates and windows in Shipping templates. Free shipping over ৳2,000 is the default threshold."]]],
-  ["Violation Penalty Rules", [["What counts as a violation", "Counterfeit goods, misleading photos, late shipping, and cancelling paid orders. Repeated violations can pause a store."], ["Appeals", "Reply to the violation notice from Notifications within 7 days to appeal."]]],
+  ["Logistics Management", [["Choosing a courier", "No live courier connection exists — choose Pathao, Steadfast, or RedX per order and add the courier tracking number when you mark an order shipped."], ["Delivery windows", "Set per-zone rates and windows in Shipping templates (saved in this browser only for now). Free shipping over ৳1,500 is the default threshold."]]],
+  ["Violation Penalty Rules", [["What counts as a violation", "Counterfeit goods, misleading photos, late shipping, and cancelling paid orders. Repeated violations can pause a store."]]],
   ["Merchant Service Agreement", [["Fees on Nook", "5% on completed orders, no listing fee. Coupons and campaign fees are shown before you confirm them."], ["Your responsibilities", "Ship on time, answer buyers, and honour the return policy on your store."]]],
   ["Rule Updates", [["Latest updates", "Nook Coins launch — buyers earn coins from the daily check-in (+20) and confirmed delivery (+5); 100 coins = ৳10 off at checkout. Campaign nominations for Nook Big Sale close Dec 1."]]],
 ];
@@ -2479,11 +2479,18 @@ export function sellerSubmit(type, data, { paint, notify }) {
     const images = [...(lastProductDetail?.id === data.id ? (lastProductDetail.images ?? []) : [])].filter((u) => !removedImages.includes(u));
     if (typeof data.photoUrl === "string" && data.photoUrl.trim() && !images.includes(data.photoUrl.trim())) images.push(data.photoUrl.trim());
     const freeShipping = data.freeShipping === "on";
+    /* Price-increase fix: the backend rejects a price above `original`
+       (it defaults `original` to the old price when the field is
+       omitted), so an edit that raises the price above the current
+       original must send original = new price. Never send an original
+       below the new price. */
+    const currentOriginal = lastProductDetail?.id === data.id ? (lastProductDetail.original ?? 0) : (previous?.original ?? 0);
+    const effectiveOriginal = original > price ? original : (data.id && price > currentOriginal ? price : 0);
     const payload = {
       category: data.category, ...(sub ? { sub } : {}), name,
       ...(typeof data.brand === "string" && data.brand.trim() ? { brand: data.brand.trim().slice(0, 50) } : {}),
       description: (data.description || "").trim() || undefined,
-      price, ...(original > price ? { original } : {}),
+      price, ...(effectiveOriginal ? { original: effectiveOriginal } : {}),
       ...(data.maxPerShopper !== undefined && data.maxPerShopper !== "" && Number.isInteger(Number(data.maxPerShopper)) && Number(data.maxPerShopper) >= 1 && Number(data.maxPerShopper) <= 99 ? { max_per_shopper: Number(data.maxPerShopper) } : {}),
       ...(units !== undefined ? { stock: units } : {}),
       choice: data.choice === "on" ? freeShipping : false, free_shipping: freeShipping,

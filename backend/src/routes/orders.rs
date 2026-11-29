@@ -129,7 +129,12 @@ struct CheckoutBreakdown {
 
 #[derive(Debug, Deserialize)]
 struct CheckoutBody {
-    address_id: String,
+    /// Optional-in-struct on purpose (FIX2-B1, L2-D N10): a missing
+    /// field must be a friendly 400 ("delivery address is required"),
+    /// not Axum's raw 422 "missing field `address_id`". The handler
+    /// rejects `None`/blank below, same style as the phone error.
+    #[serde(default)]
+    address_id: Option<String>,
     phone: Option<String>,
     /// Optional city override, same as the preview body (B3-05): when
     /// given, checkout prices shipping from this city, not the address.
@@ -604,12 +609,24 @@ async fn checkout(
         }
     }
 
+    // FIX2-B1 (L2-D N10): no delivery address is a friendly 400, not
+    // a raw 422 — same style as "a phone number is required for
+    // delivery" below.
+    let Some(address_id) = body
+        .address_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Err(ApiError::BadRequest("delivery address is required".into()));
+    };
+
     // 1. Address must exist and belong to the buyer (404 otherwise).
     let addr_row = sqlx::query(
         "SELECT recipient, phone, address_line, city FROM addresses
          WHERE id = ? AND user_id = ?",
     )
-    .bind(&body.address_id)
+    .bind(address_id)
     .bind(&auth.user_id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -2175,7 +2192,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
@@ -2271,7 +2288,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01800000000".into()),
                 shipping_method: Some("express".into()),
@@ -2311,7 +2328,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -2360,7 +2377,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -2383,7 +2400,7 @@ mod tests {
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let body = || CheckoutBody {
-            address_id: "a1".into(),
+            address_id: Some("a1".into()),
             city: None,
             phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
@@ -2462,7 +2479,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
@@ -2507,7 +2524,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
@@ -2544,7 +2561,7 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert("Idempotency-Key", "key-1".parse().unwrap());
         let body = CheckoutBody {
-            address_id: "a1".into(),
+            address_id: Some("a1".into()),
             city: None,
             phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
@@ -2575,7 +2592,7 @@ mod tests {
             test_user(),
             headers,
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
@@ -2630,7 +2647,7 @@ mod tests {
             role: "buyer".to_string(),
         };
         let mk_body = |addr: &str| CheckoutBody {
-            address_id: addr.into(),
+            address_id: Some(addr.into()),
             city: None,
             phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
@@ -2676,7 +2693,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: Some("economy".into()),
@@ -2875,7 +2892,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
@@ -2935,7 +2952,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
@@ -3004,7 +3021,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -3079,7 +3096,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -3193,7 +3210,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a-nophone".into(),
+                address_id: Some("a-nophone".into()),
                 city: None,
                 phone: None,
                 shipping_method: None,
@@ -3211,7 +3228,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: None,
                 shipping_method: None,
@@ -3234,7 +3251,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -3252,7 +3269,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -3264,6 +3281,34 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(placed.data.orders.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn checkout_missing_address_id_is_friendly_400() {
+        // FIX2-B1 (L2-D N10): a checkout with no `address_id` is a
+        // friendly 400, not Axum's raw 422 "missing field `address_id`"
+        // — same style as the phone error above. Deserializing a body
+        // without the field must succeed (None), and the handler must
+        // reject it with the friendly message.
+        let body: CheckoutBody =
+            serde_json::from_str(r#"{"phone": "01700000000", "payment_method": "cod"}"#)
+                .expect("missing address_id deserializes to None");
+        assert_eq!(body.address_id, None);
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let err = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(body),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, ApiError::BadRequest(ref m) if m == "delivery address is required"),
+            "expected friendly 400, got {err}"
+        );
     }
 
     #[tokio::test]
@@ -3285,7 +3330,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -3328,7 +3373,7 @@ mod tests {
             test_user(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: "a1".into(),
+                address_id: Some("a1".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,

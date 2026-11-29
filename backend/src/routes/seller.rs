@@ -40,7 +40,7 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -106,6 +106,7 @@ pub fn router() -> Router<AppState> {
         .route("/disputes/:id/counter-offer", post(counter_offer_dispute))
         .route("/finances", get(get_finances))
         .route("/finances/withdraw", post(withdraw))
+        .route("/finances/withdrawals/:id", delete(cancel_withdrawal))
         .route("/analytics", get(get_analytics))
         .route("/coupons", get(list_coupons).post(create_coupon))
         .route("/coupons/:id", patch(update_coupon).delete(delete_coupon))
@@ -3282,6 +3283,29 @@ async fn reply_dispute(
     )))
 }
 
+/// Goods still refundable on an order: the GOODS total (`subtotal −
+/// discount_total − coins_discount`, shipping excluded) minus refunds
+/// already recorded. FIX2-B1 (L2-D N1): a refund is capped at this,
+/// never at the order TOTAL — shipping is not part of the seller's net
+/// (the 5% fee base excludes it), so refunding the shipping portion
+/// drove `net_revenue` negative. Shipping is not refunded through
+/// this path; a buyer refunded in full gets the goods total back.
+async fn goods_unrefunded(pool: &SqlitePool, order_id: &str) -> Result<i64> {
+    let row = sqlx::query(
+        "SELECT subtotal - discount_total - coins_discount AS goods, refund_total \
+         FROM orders WHERE id = ?",
+    )
+    .bind(order_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else {
+        return Err(ApiError::NotFound("order not found".into()));
+    };
+    let goods: i64 = row.try_get("goods")?;
+    let refunded: i64 = row.try_get("refund_total").unwrap_or(0);
+    Ok((goods - refunded).max(0))
+}
+
 async fn resolve_dispute(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -3317,17 +3341,18 @@ async fn resolve_dispute(
         .bind(&current.order_id)
         .fetch_one(&state.pool)
         .await?;
-    // A refund defaults to the UNREFUNDED remainder (total − already
-    // refunded), not the full order total: defaulting to the full total
-    // after a partial refund tripped the `amount > unrefunded` check
-    // and 400d a legitimate resolve.
+    // A refund defaults to the UNREFUNDED GOODS remainder (goods −
+    // already refunded), not the full order total: the goods cap
+    // (FIX2-B1 / N1) means shipping is never refunded through this
+    // path, so a "full" refund can no longer exceed the goods total
+    // and drive the seller's net negative.
+    let unrefunded_goods = goods_unrefunded(&state.pool, &current.order_id).await?;
     let refund_amount = if req.resolution == "refund" {
-        let unrefunded = (order.row.total - order.row.refund_total).max(0);
-        let amount = req.refund_amount.unwrap_or(unrefunded);
-        if amount <= 0 || amount > order.row.total - order.row.refund_total {
-            return Err(ApiError::BadRequest(
-                "refund_amount must be > 0 and no more than the unrefunded order total".into(),
-            ));
+        let amount = req.refund_amount.unwrap_or(unrefunded_goods);
+        if amount <= 0 || amount > unrefunded_goods {
+            return Err(ApiError::BadRequest(format!(
+                "refund_amount must be > 0 and no more than the unrefunded goods total (৳{unrefunded_goods}, excluding shipping)"
+            )));
         }
         Some(amount)
     } else {
@@ -3346,7 +3371,9 @@ async fn resolve_dispute(
             .fetch_one(&state.pool)
             .await?;
             let remaining_coins = (coins_used - already_refunded).max(0);
-            let unrefunded = (order.row.total - order.row.refund_total).max(1);
+            // Pro-rata against the unrefunded GOODS total (FIX2-B1):
+            // a full goods refund returns all remaining coins.
+            let unrefunded = unrefunded_goods.max(1);
             if amount >= unrefunded {
                 remaining_coins
             } else {
@@ -3507,7 +3534,8 @@ async fn dispute_messages(
 /// POST /seller/disputes/:id/counter-offer — the seller proposes a
 /// refund amount (slice B2, PK-E C-22). Only on an open dispute
 /// (`open`/`waiting_seller`/`escalated`) for the seller's own store,
-/// amount > 0 and no more than the order's unrefunded total. Sets
+/// amount > 0 and no more than the order's unrefunded GOODS total
+/// (FIX2-B1 / N1 — shipping excluded, same cap as resolve). Sets
 /// `counter_offer_*` with status `pending`; proposing again replaces
 /// the previous pending offer. The buyer accepts or rejects it at
 /// `POST /disputes/:id/counter-offer/accept|reject`. No money moves
@@ -3540,10 +3568,10 @@ async fn counter_offer_dispute(
             "cannot make a counter-offer for a cancelled order".into(),
         ));
     }
-    let unrefunded = (order.row.total - order.row.refund_total).max(0);
+    let unrefunded = goods_unrefunded(&state.pool, &current.order_id).await?;
     if req.amount > unrefunded {
         return Err(ApiError::BadRequest(format!(
-            "counter-offer amount must be no more than the unrefunded order total (৳{unrefunded})"
+            "counter-offer amount must be no more than the unrefunded goods total (৳{unrefunded}, excluding shipping)"
         )));
     }
     sqlx::query(
@@ -3589,8 +3617,13 @@ struct FinanceTotals {
 /// Combine fetched finance rows into totals. Fee policy (B4-03/B4-08,
 /// decided): fee = 5% of the GOODS total (`subtotal − discount_total −
 /// coins_discount`, shipping excluded); on a refund the fee reverses on
-/// the refunded amount and the net is floored at 0, so
-/// `net_revenue = gross − fee − refunded` still reconciles exactly.
+/// the refunded amount. FIX2-B1 (L2-D N1): both `net_revenue` and
+/// `available_balance` are floored at 0 — a refund recorded after a
+/// full-balance withdrawal (or a legacy refund that included shipping)
+/// used to drive the available balance negative (live: −95), which
+/// also rendered the withdraw modal unusable (`max="-95"`). The floor
+/// keeps the two in agreement with the per-order nets (each already
+/// floored by `net_for`): a fully-refunded order nets 0, never less.
 fn combine_finances(
     completed: Vec<(String, String, i64, i64, String)>,
     pending: Vec<(i64, i64)>,
@@ -3620,13 +3653,14 @@ fn combine_finances(
     for (goods, refund) in pending {
         pending_payout += net_for(goods, refund);
     }
-    let net_revenue = gross - fee - refunded;
+    // Floored: see doc comment above (FIX2-B1 / N1).
+    let net_revenue = (gross - fee - refunded).max(0);
     FinanceTotals {
         gross_revenue: gross,
         fee_5_percent: fee,
         net_revenue,
         pending_payout,
-        available_balance: net_revenue - withdrawn,
+        available_balance: (net_revenue - withdrawn).max(0),
         pending_withdrawals,
         per_order,
     }
@@ -3856,6 +3890,68 @@ async fn withdraw(
         "demo": true,
         "note": "Demo only — no real money moves.",
     }))))
+}
+
+/// DELETE /seller/finances/withdrawals/:id — cancel a PENDING
+/// withdrawal (FIX2-B1, L2-D N11). Pending only: an unknown id, or a
+/// withdrawal belonging to another store, is a 404 (no existence leak);
+/// a non-pending withdrawal is a 409. Cancelling frees the amount back
+/// into the available balance — the finance sums only count
+/// `pending`/`completed` withdrawals, so the row is kept for the audit
+/// trail with status `failed` rather than deleted: the
+/// `seller_withdrawals` CHECK constraint (migration 004) only allows
+/// `pending`/`completed`/`failed`, so there is no `cancelled` value to
+/// store without a table rebuild. Demo only, like the withdrawal
+/// itself — no real money moves.
+async fn cancel_withdrawal(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<WithdrawalView>>> {
+    require_seller(&auth)?;
+    let own = own_store_id(&state.pool, &auth).await?;
+    let row = sqlx::query(
+        "SELECT id, reference, store_id, amount, method, status, created_at \
+         FROM seller_withdrawals WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some(row) = row else {
+        return Err(ApiError::NotFound("withdrawal not found".into()));
+    };
+    let store_id: String = row.try_get("store_id")?;
+    if !is_admin(&auth) && own.as_deref() != Some(store_id.as_str()) {
+        return Err(ApiError::NotFound("withdrawal not found".into()));
+    }
+    let status: String = row.try_get("status")?;
+    if status != "pending" {
+        return Err(ApiError::Conflict(format!(
+            "only a pending withdrawal can be cancelled (status is '{status}')"
+        )));
+    }
+    // Atomic guard: only a still-pending row flips, so a concurrent
+    // cancel/settle cannot both win.
+    let updated = sqlx::query(
+        "UPDATE seller_withdrawals SET status = 'failed' WHERE id = ? AND status = 'pending'",
+    )
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(ApiError::Conflict(
+            "only a pending withdrawal can be cancelled".into(),
+        ));
+    }
+    Ok(Json(ApiResponse::new(WithdrawalView {
+        id: row.try_get("id")?,
+        reference: row.try_get("reference")?,
+        store_id,
+        amount: row.try_get("amount")?,
+        method: row.try_get("method")?,
+        status: "failed".to_string(),
+        created_at: row.try_get("created_at")?,
+    })))
 }
 
 // ---------------------------------------------------------------------------
@@ -4532,6 +4628,242 @@ mod tests {
         assert_eq!(fin.data.net_revenue, 0);
         assert_eq!(fin.data.available_balance, 0);
         assert_eq!(fin.data.per_order[0].net, 0);
+    }
+
+    #[tokio::test]
+    async fn finances_floored_after_refund_following_full_withdrawal() {
+        // FIX2-B1 (L2-D N1, live Demo Store repro): completed order
+        // goods ৳650 → net ৳618; withdraw the full ৳618; then a ৳100
+        // refund lands. Net drops to ৳523 but the available balance
+        // must stay ≥ 0 (it used to read −95). A legacy over-refund
+        // (refund_total = full order total incl. shipping) must floor
+        // the net at 0, not go negative.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "floor@nook.test", "floor-store").await;
+        let buyer_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, 'Buyer', 'buyer')",
+        )
+        .bind(&buyer_id)
+        .bind("buyer-floor@nook.test")
+        .bind("x")
+        .execute(&pool)
+        .await
+        .unwrap();
+        let order_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal,
+             discount_total, shipping_fee, coins_discount, total, refund_total)
+             VALUES (?, ?, ?, 'NK-9004', 'completed', 650, 0, 60, 0, 710, 0)",
+        )
+        .bind(&order_id)
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let seller = auth(&seller_id, "floor@nook.test", "seller");
+        let w = withdraw(
+            State(state.clone()),
+            seller.clone(),
+            Json(WithdrawRequest {
+                amount: 618,
+                method: Some("bKash".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(w.data["available_balance"], 0);
+        sqlx::query("UPDATE orders SET refund_total = 100 WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let fin = get_finances(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
+        assert_eq!(fin.data.net_revenue, 523);
+        assert_eq!(fin.data.available_balance, 0);
+        // Legacy over-refund (full total incl. shipping): net floors.
+        sqlx::query("UPDATE orders SET refund_total = 710 WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let fin = get_finances(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
+        assert_eq!(fin.data.net_revenue, 0);
+        assert_eq!(fin.data.available_balance, 0);
+        assert_eq!(fin.data.per_order[0].net, 0);
+    }
+
+    #[test]
+    fn combine_finances_floors_net_and_available() {
+        // Pure-function form of the N1 floor: a refund larger than the
+        // goods total (shipping included, legacy data) plus a prior
+        // withdrawal must not produce negative totals.
+        let fin = combine_finances(
+            vec![(
+                "o1".to_string(),
+                "NK-1".to_string(),
+                650,
+                710,
+                "completed".to_string(),
+            )],
+            vec![],
+            618,
+            618,
+        );
+        assert_eq!(fin.gross_revenue, 650);
+        assert_eq!(fin.net_revenue, 0);
+        assert_eq!(fin.available_balance, 0);
+        assert_eq!(fin.per_order[0].net, 0);
+    }
+
+    #[tokio::test]
+    async fn resolve_dispute_refund_capped_at_goods_total() {
+        // FIX2-B1 (L2-D N1): the test order's goods are ৳500, total
+        // ৳560 (৳60 shipping). A ৳560 refund is a 400; ৳500 is the max
+        // and lands; with no amount the default is the full goods
+        // remainder, not the order total.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "cap@nook.test", "cap-store").await;
+        let buyer_id = make_buyer(&pool, "cap-buyer@nook.test").await;
+        let seller = auth(&seller_id, "cap@nook.test", "seller");
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        let dispute_id = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let err = resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+            Json(DisputeResolveRequest {
+                resolution: "refund".into(),
+                note: None,
+                refund_amount: Some(560),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        let resolved = resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+            Json(DisputeResolveRequest {
+                resolution: "refund".into(),
+                note: None,
+                refund_amount: Some(500),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resolved.data.refund_amount, Some(500));
+        // Default (no amount) on a fresh order: full goods remainder.
+        let order2 = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        let d2 = make_dispute(&pool, &order2, &buyer_id, &store_id).await;
+        let resolved = resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(d2.clone()),
+            Json(DisputeResolveRequest {
+                resolution: "refund".into(),
+                note: None,
+                refund_amount: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resolved.data.refund_amount, Some(500));
+    }
+
+    #[tokio::test]
+    async fn cancel_withdrawal_pending_only() {
+        // FIX2-B1 (L2-D N11): a pending withdrawal cancels (200, kept
+        // as status 'failed' so the amount frees back into the
+        // available balance); a second cancel is a 409, an unknown id
+        // or another store's withdrawal is a 404.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "cx@nook.test", "cx-store").await;
+        let buyer_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, 'Buyer', 'buyer')",
+        )
+        .bind(&buyer_id)
+        .bind("buyer-cx@nook.test")
+        .bind("x")
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total)
+             VALUES (?, ?, ?, 'NK-9005', 'completed', 1000, 1000)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let seller = auth(&seller_id, "cx@nook.test", "seller");
+        let w = withdraw(
+            State(state.clone()),
+            seller.clone(),
+            Json(WithdrawRequest {
+                amount: 950,
+                method: Some("bKash".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let wid = w.data["withdrawal"]["id"]
+            .as_str()
+            .expect("withdrawal id")
+            .to_string();
+        // Another store's seller sees a 404, not a 403 (no leak).
+        let (other_id, _) = make_seller(&pool, "cx2@nook.test", "cx2-store").await;
+        assert!(matches!(
+            cancel_withdrawal(
+                State(state.clone()),
+                auth(&other_id, "cx2@nook.test", "seller"),
+                Path(wid.clone()),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        // Unknown id → 404.
+        assert!(matches!(
+            cancel_withdrawal(
+                State(state.clone()),
+                seller.clone(),
+                Path(Uuid::new_v4().to_string()),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        // Cancel → 200; the amount frees back into the balance.
+        let cancelled = cancel_withdrawal(State(state.clone()), seller.clone(), Path(wid.clone()))
+            .await
+            .unwrap();
+        assert_eq!(cancelled.data.status, "failed");
+        assert_eq!(cancelled.data.amount, 950);
+        let fin = get_finances(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
+        assert_eq!(fin.data.available_balance, 950);
+        assert_eq!(fin.data.pending_withdrawals, 0);
+        // Second cancel → 409.
+        assert!(matches!(
+            cancel_withdrawal(State(state.clone()), seller.clone(), Path(wid.clone()),)
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
     }
 
     #[tokio::test]
@@ -6678,14 +7010,17 @@ mod tests {
 
     #[tokio::test]
     async fn resolve_dispute_defaults_to_unrefunded_remainder() {
-        // S9: after a partial refund, a resolve with no refund_amount
-        // defaults to total − already refunded, not the full total.
+        // S9 (amended FIX2-B1 / N1): after a partial refund, a resolve
+        // with no refund_amount defaults to the GOODS remainder (goods
+        // 500 − already refunded 200 = 300), not the order total
+        // remainder (360) — shipping is never refunded.
         let pool = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "rem@nook.test", "rem-store").await;
         let buyer_id = make_buyer(&pool, "rem-buyer@nook.test").await;
         let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
-        // Order total is 560; record a 200 partial refund first.
+        // Order goods are 500, total 560 (60 shipping); record a 200
+        // partial refund first.
         sqlx::query("UPDATE orders SET refund_total = 200 WHERE id = ?")
             .bind(&order_id)
             .execute(&pool)
@@ -6705,14 +7040,15 @@ mod tests {
         )
         .await
         .unwrap();
-        // Default is the 360 remainder, not the 560 full total.
-        assert_eq!(resolved.data.refund_amount, Some(360));
+        // Default is the 300 goods remainder, not the 360 total
+        // remainder (and never the 560 full total).
+        assert_eq!(resolved.data.refund_amount, Some(300));
         let refund_total: i64 = sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = ?")
             .bind(&order_id)
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(refund_total, 560);
+        assert_eq!(refund_total, 500);
     }
 
     #[tokio::test]

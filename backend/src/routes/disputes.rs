@@ -656,7 +656,8 @@ async fn accept_counter_offer(
         }
     };
     let order = sqlx::query(
-        "SELECT user_id, status, total, refund_total, coins_used \
+        "SELECT user_id, status, refund_total, coins_used, \
+         subtotal - discount_total - coins_discount AS goods \
          FROM orders WHERE id = ?",
     )
     .bind(&dispute.order_id)
@@ -669,11 +670,16 @@ async fn accept_counter_offer(
             "cannot accept a counter-offer for a cancelled order".into(),
         ));
     }
-    let order_total: i64 = order.try_get("total")?;
+    // FIX2-B1 (L2-D N1): the offer is capped at the unrefunded GOODS
+    // total, not the order total — a stale offer made before the cap
+    // (or above the goods total) must not land a refund that includes
+    // shipping and drives the seller's net negative.
+    let goods: i64 = order.try_get("goods")?;
     let refund_total: i64 = order.try_get("refund_total")?;
+    let unrefunded_goods = (goods - refund_total).max(0);
     let coins_used: i64 = order.try_get("coins_used")?;
     let buyer_id: String = order.try_get("user_id")?;
-    if amount <= 0 || amount > order_total - refund_total {
+    if amount <= 0 || amount > unrefunded_goods {
         return Err(ApiError::BadRequest(
             "counter-offer amount is no longer valid for this order".into(),
         ));
@@ -689,7 +695,7 @@ async fn accept_counter_offer(
     .fetch_one(&state.pool)
     .await?;
     let remaining_coins = (coins_used - already_refunded_coins).max(0);
-    let unrefunded = (order_total - refund_total).max(1);
+    let unrefunded = unrefunded_goods.max(1);
     let refund_coins = if amount >= unrefunded {
         remaining_coins
     } else {

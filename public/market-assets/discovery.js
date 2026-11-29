@@ -829,7 +829,7 @@ const apiSortFor = (order) =>
    {total, pages, start, rows} shape as findResults() plus
    {source: "api", ok}. States the API cannot express — Today's deals
    (discount floor), On-sale, bulk unit-price filtering, attribute
-   facets, discount sort — run the same findResults() predicate over
+   facets — run the same findResults() predicate over
    the API-hydrated catalogue (ensureCatalog) instead of a local
    snapshot. An unreachable API yields an empty result, never demo
    data. `sellerOf` is the storeFor function; options carry the
@@ -842,21 +842,23 @@ export async function findResultsRemote(
 ) {
   const choice = choiceOnly || state.choice;
   const freeShip = freeShipping || state.freeship;
-  /* FE-1: a sub filter ALSO needs the hydrated path. Seller products
-     store the subcategory ID ("footwear-sneakers") while the UI sends
-     the name ("Sneakers"), and the API's ?sub= matches only
-     name-stored products today (its read-side id↔name fix is BE-1/BE-2's)
-     — sending the sub to the API returns 0 for id-stored products in
-     BOTH forms. The local findResults() predicate resolves id↔name
-     via the taxonomy, so sub searches run over the hydrated catalogue
-     until the backend fix lands; the API call below keeps `sub` for
-     the name-stored rows it can already match. */
+  /* FE-1 (fixed by backend B1, Loop 1): a sub filter used to need the
+     hydrated path because seller products store the subcategory ID
+     ("footwear-sneakers") while the UI sends the name ("Sneakers") and
+     the API's ?sub= matched only name-stored products. The backend now
+     resolves id↔name on the read side (verified live 2026-11-30:
+     ?category=men&sub=men-clothing and ?category=men&sub=Men Clothing
+     both return 16; ?sub=Sneakers and ?sub=footwear-sneakers both
+     return 28), so sub searches go through the API like any other
+     filter; the `sub` param below is passed through unchanged. */
+  /* FIX2-F2 (Loop 2): discount sort is API-expressible since backend
+     B1 (Loop 1) — products.rs maps sort=discount to p.discount DESC —
+     so it must NOT force the hydrated path; findResultsRemote below
+     sends sort=discount to the API. */
   const needsHydrated =
     state.category === "deals" ||
     state.deal ||
-    state.order === "discount" ||
     state.bulk ||
-    Boolean(state.sub) ||
     Object.values(state.attrs ?? {}).some((values) => values.length);
   if (needsHydrated) {
     await ensureCatalog();

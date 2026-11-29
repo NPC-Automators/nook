@@ -1256,7 +1256,11 @@ document.addEventListener("click", async (event) => {
         d.add
           ? now > previous
             ? "Added to your cart"
-            : "Maximum quantity reached"
+            : now === 0
+              ? "That item is no longer in stock"
+              : now < previous
+                ? `Quantity updated — only ${now} left`
+                : "Maximum quantity reached"
           : "Cart updated",
       );
     } catch (err) {

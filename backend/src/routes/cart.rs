@@ -19,7 +19,7 @@ use crate::error::{ApiError, Result};
 use crate::models::ApiResponse;
 use crate::pricing::{
     clamp_qty, coupon_expired, effective_unit_price, subtotal, Coupon, CouponKind, CouponScope,
-    PricedLine,
+    PricedLine, MAX_QTY,
 };
 use crate::state::AppState;
 
@@ -399,15 +399,63 @@ pub struct CartResponse {
     /// an item vanished instead of it silently disappearing.
     #[serde(default)]
     pub unavailable: Vec<UnavailableLine>,
+    /// FIX2-B1 (L2-D N2): the quantity the shopper asked for, present
+    /// ONLY when this write clamped it down (stock cap, per-shopper
+    /// cap, or the 99 hard cap) — so the UI can say the quantity was
+    /// reduced instead of silently serving fewer items. Omitted when
+    /// nothing was clamped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clamped_from: Option<i64>,
+    /// Human-readable form of the clamp above; same presence rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
+}
+
+/// A clamp applied by one cart write: the requested line quantity and
+/// the notice explaining the reduction.
+#[derive(Debug, Clone)]
+struct ClampNotice {
+    clamped_from: i64,
+    notice: String,
+}
+
+/// Describe a clamp, or `None` when the requested quantity survived
+/// intact. `requested` is the line quantity before clamping (existing
+/// line + newly requested, for an add; the new quantity, for an
+/// update); `clamped` is the quantity actually stored.
+fn clamp_notice(
+    requested: i64,
+    clamped: i64,
+    max_per_shopper: Option<i64>,
+    stock: i64,
+) -> Option<ClampNotice> {
+    if clamped >= requested {
+        return None;
+    }
+    let per_shopper_cap = max_per_shopper.map(|m| m.min(MAX_QTY)).unwrap_or(MAX_QTY);
+    let notice = if stock <= per_shopper_cap {
+        format!("Only {clamped} in stock — quantity reduced from {requested} to {clamped}.")
+    } else if per_shopper_cap < MAX_QTY {
+        format!(
+            "Limited to {per_shopper_cap} per shopper — quantity reduced from {requested} to {clamped}."
+        )
+    } else {
+        format!("Limited to {MAX_QTY} per order — quantity reduced from {requested} to {clamped}.")
+    };
+    Some(ClampNotice {
+        clamped_from: requested,
+        notice,
+    })
 }
 
 fn cart_response(lines: &[CartLineRow]) -> CartResponse {
-    cart_response_with_unavailable(lines, vec![])
+    cart_response_with_unavailable(lines, vec![], None)
 }
 
 fn cart_response_with_unavailable(
     lines: &[CartLineRow],
     unavailable: Vec<UnavailableLine>,
+    clamp: Option<ClampNotice>,
 ) -> CartResponse {
     let mut groups: Vec<CartStoreGroup> = Vec::new();
     for line in lines {
@@ -440,11 +488,17 @@ fn cart_response_with_unavailable(
         }
     }
     let priced: Vec<PricedLine> = lines.iter().map(|l| l.priced_line()).collect();
+    let (clamped_from, notice) = match clamp {
+        Some(c) => (Some(c.clamped_from), Some(c.notice)),
+        None => (None, None),
+    };
     CartResponse {
         stores: groups,
         subtotal: subtotal(&priced),
         item_count: lines.iter().map(|l| l.qty).sum(),
         unavailable,
+        clamped_from,
+        notice,
     }
 }
 
@@ -460,6 +514,7 @@ async fn get_cart(
     Ok(Json(ApiResponse::new(cart_response_with_unavailable(
         &lines,
         unavailable,
+        None,
     ))))
 }
 
@@ -545,6 +600,14 @@ async fn add_to_cart(
     if merged <= 0 {
         return Err(ApiError::BadRequest("this item is out of stock".into()));
     }
+    // FIX2-B1 (L2-D N2): when the merge was clamped down, say so —
+    // the response carries the requested line quantity + a notice.
+    let clamp = clamp_notice(
+        existing.unwrap_or(0) + requested,
+        merged,
+        max_per_shopper,
+        avail_stock,
+    );
     if existing.is_some() {
         if let Some(variant_id) = &body.variant_id {
             sqlx::query(
@@ -577,7 +640,11 @@ async fn add_to_cart(
     }
     tx.commit().await?;
     let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
-    Ok(Json(ApiResponse::new(cart_response(&lines))))
+    Ok(Json(ApiResponse::new(cart_response_with_unavailable(
+        &lines,
+        vec![],
+        clamp,
+    ))))
 }
 
 #[derive(Debug, Deserialize)]
@@ -675,6 +742,9 @@ async fn update_cart_item(
         body.variant_id.as_deref(),
     )
     .await?;
+    // FIX2-B1 (L2-D N2): same clamp notice as the add path; a qty-0
+    // delete carries no clamp.
+    let mut clamp = None;
     if body.qty <= 0 {
         // qty 0 removes the line.
         delete_line(
@@ -689,6 +759,7 @@ async fn update_cart_item(
         if clamped <= 0 {
             return Err(ApiError::BadRequest("this item is out of stock".into()));
         }
+        clamp = clamp_notice(body.qty, clamped, max_per_shopper, stock);
         if let Some(v) = &body.variant_id {
             sqlx::query(
                 "UPDATE carts SET qty = ? WHERE user_id = ? AND product_id = ? AND variant_id = ?",
@@ -712,7 +783,11 @@ async fn update_cart_item(
     }
     tx.commit().await?;
     let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
-    Ok(Json(ApiResponse::new(cart_response(&lines))))
+    Ok(Json(ApiResponse::new(cart_response_with_unavailable(
+        &lines,
+        vec![],
+        clamp,
+    ))))
 }
 
 #[derive(Debug, Deserialize)]
@@ -749,5 +824,183 @@ async fn clear_cart(
         subtotal: 0,
         item_count: 0,
         unavailable: vec![],
+        clamped_from: None,
+        notice: None,
     })))
+}
+
+// ---------------------------------------------------------------------------
+// Tests (temp SQLite only — never the real nook.db)
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::connect_and_migrate;
+    use sqlx::SqlitePool;
+    use uuid::Uuid;
+
+    async fn test_pool() -> SqlitePool {
+        let dir = std::env::temp_dir().join(format!("nook-cart-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
+        connect_and_migrate(&url).await.expect("migrations")
+    }
+
+    fn test_state(pool: SqlitePool) -> AppState {
+        AppState {
+            pool,
+            jwt_secret: "test-secret".into(),
+        }
+    }
+
+    fn buyer() -> AuthUser {
+        AuthUser {
+            user_id: "00000000-0000-4000-8000-000000000001".to_string(),
+            email: "cart-test-buyer@nook.test".to_string(),
+            role: "buyer".to_string(),
+        }
+    }
+
+    async fn seed_shop(pool: &SqlitePool) {
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role)
+             VALUES ('00000000-0000-4000-8000-000000000001', 'cart-test-buyer@nook.test', 'x', 'Test Buyer', 'buyer')",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO stores (id, name, slug, type, status) VALUES
+             ('urban', 'Urban Thread Co.', 'urban', 'marketplace', 'active')",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO categories (id, name) VALUES ('home', 'Home')")
+            .execute(pool)
+            .await
+            .unwrap();
+        // p-stock: stock 89, no per-shopper cap. p-capped: stock 100,
+        // max 2 per shopper.
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, max_per_shopper)
+             VALUES ('p-stock', 'urban', 'home', 'Stock Widget', 100, 100, 89, NULL),
+                    ('p-capped', 'urban', 'home', 'Capped Widget', 100, 100, 100, 2)",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn add_clamped_to_stock_returns_clamped_from_and_notice() {
+        // FIX2-B1 (L2-D N2): asking for 95 of a stock-89 item used to
+        // silently store 89. The response now says so.
+        let pool = test_pool().await;
+        seed_shop(&pool).await;
+        let state = test_state(pool);
+        let resp = add_to_cart(
+            State(state),
+            buyer(),
+            Json(AddToCartBody {
+                product_id: "p-stock".into(),
+                variant_id: None,
+                qty: Some(95),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.data.clamped_from, Some(95));
+        let notice = resp.data.notice.clone().expect("notice present");
+        assert!(
+            notice.contains("89"),
+            "notice names the stored qty: {notice}"
+        );
+        assert_eq!(resp.data.stores[0].lines[0].qty, 89);
+        // Serialized form carries both fields.
+        let v = serde_json::to_value(&resp.data).unwrap();
+        assert_eq!(v["clamped_from"], 95);
+        assert!(v["notice"].as_str().unwrap().contains("89"));
+    }
+
+    #[tokio::test]
+    async fn add_unclamped_has_no_clamp_fields() {
+        let pool = test_pool().await;
+        seed_shop(&pool).await;
+        let state = test_state(pool);
+        let resp = add_to_cart(
+            State(state),
+            buyer(),
+            Json(AddToCartBody {
+                product_id: "p-stock".into(),
+                variant_id: None,
+                qty: Some(2),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.data.clamped_from, None);
+        assert_eq!(resp.data.notice, None);
+        assert_eq!(resp.data.stores[0].lines[0].qty, 2);
+        // Omitted from the JSON entirely when nothing was clamped.
+        let v = serde_json::to_value(&resp.data).unwrap();
+        assert!(v.get("clamped_from").is_none(), "clamped_from omitted");
+        assert!(v.get("notice").is_none(), "notice omitted");
+    }
+
+    #[tokio::test]
+    async fn add_clamped_by_max_per_shopper_names_the_cap() {
+        let pool = test_pool().await;
+        seed_shop(&pool).await;
+        let state = test_state(pool);
+        let resp = add_to_cart(
+            State(state),
+            buyer(),
+            Json(AddToCartBody {
+                product_id: "p-capped".into(),
+                variant_id: None,
+                qty: Some(5),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.data.clamped_from, Some(5));
+        let notice = resp.data.notice.clone().expect("notice present");
+        assert!(notice.contains("per shopper"), "notice: {notice}");
+        assert_eq!(resp.data.stores[0].lines[0].qty, 2);
+    }
+
+    #[tokio::test]
+    async fn update_clamped_returns_clamped_from() {
+        let pool = test_pool().await;
+        seed_shop(&pool).await;
+        let state = test_state(pool.clone());
+        let added = add_to_cart(
+            State(state.clone()),
+            buyer(),
+            Json(AddToCartBody {
+                product_id: "p-stock".into(),
+                variant_id: None,
+                qty: Some(2),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(added.data.clamped_from, None);
+        let updated = update_cart_item(
+            State(state),
+            buyer(),
+            Path("p-stock".to_string()),
+            Json(UpdateCartBody {
+                qty: 200,
+                variant_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated.data.clamped_from, Some(200));
+        assert!(updated.data.notice.is_some());
+        assert_eq!(updated.data.stores[0].lines[0].qty, 89);
+    }
 }
