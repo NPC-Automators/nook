@@ -437,4 +437,8 @@ pub struct Review {
     pub body: String,
     pub helpful: i64,
     pub created_at: String,
+    /// True when the reviewer bought this product in a `delivered` or
+    /// `completed` order — the "Verified purchase" marker. Seeded
+    /// (anonymous) reviews are never verified.
+    pub verified_purchase: bool,
 }
