@@ -4101,8 +4101,19 @@ document.addEventListener("submit", async (event) => {
     }
     /* PK-E (§2 #16): a saved method can be made the default (and
        remembered); a demo method cannot be saved — the form says so. */
+    /* P0 fix (rescan R-01/B-01): the backend's resolve_payment_method
+       accepts only a saved payment-method id or a bare kind
+       (bkash|nagad|card|cod). The form's demo labels ("Cash on
+       delivery (demo)" etc.) and the "Label (kind)" display string
+       are 400s, so map them here. Visible labels are unchanged —
+       only the value sent to POST /checkout changes. */
+    const DEMO_PAYMENT_KINDS = {
+      "Cash on delivery (demo)": "cod",
+      "Card (simulation)": "card",
+      "Mobile wallet (simulation)": "bkash",
+    };
     const savedMethod = String(value.payment || "").startsWith("saved:") ? (serverPayments ?? []).find((m) => m.id === String(value.payment).slice(6)) : null;
-    const paymentMethod = savedMethod ? `${savedMethod.label} (${savedMethod.kind})` : value.payment;
+    const paymentMethod = savedMethod ? savedMethod.id : (DEMO_PAYMENT_KINDS[value.payment] ?? value.payment);
     try {
       if (value.makeDefault === "on") await c.store.setDefaultAddress(addrId);
       if (savedMethod && value.savePayment === "on") await c.store.setDefaultPaymentMethod(savedMethod.id);
