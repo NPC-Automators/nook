@@ -63,6 +63,76 @@ const baseHeaders = {
 // loose one would add nothing. If the frontend is ever bundled with
 // nonces/hashes, add a real CSP then.
 const port = Number(process.env.PORT ?? 3000);
+// Seller-uploaded images live on the BACKEND (backend/uploads/, served
+// at GET /uploads/<file> there) while product pages render
+// "/uploads/<uuid>.webp" against the FRONTEND origin — a static-only
+// frontend 404s every seller image. Proxy /uploads/* to the backend
+// (BACKEND_URL, default http://localhost:3001) instead of serving
+// them from ./public/. Only safe filenames reach the backend (the
+// backend re-validates them too); anything else is a 404 here.
+const backendUrl = (process.env.BACKEND_URL ?? "http://localhost:3001").replace(
+  /\/+$/,
+  "",
+);
+const safeUploadName = (name) =>
+  name.length > 0 &&
+  name.length <= 64 &&
+  !name.includes("..") &&
+  /^[A-Za-z0-9._-]+$/.test(name);
+
+async function proxyUpload(request, response, path) {
+  const name = path.slice("/uploads/".length);
+  if (!safeUploadName(name) || name.includes("/")) {
+    await sendNotFound(response, request.method);
+    return;
+  }
+  let upstream;
+  try {
+    upstream = await fetch(`${backendUrl}/uploads/${encodeURIComponent(name)}`, {
+      method: request.method,
+      headers: {
+        ...(request.headers["if-none-match"]
+          ? { "if-none-match": request.headers["if-none-match"] }
+          : {}),
+        ...(request.headers["if-modified-since"]
+          ? { "if-modified-since": request.headers["if-modified-since"] }
+          : {}),
+      },
+    });
+  } catch {
+    const body = "Backend unavailable";
+    response
+      .writeHead(502, {
+        ...baseHeaders,
+        "Content-Type": "text/plain; charset=utf-8",
+        "Content-Length": Buffer.byteLength(body),
+        "Cache-Control": "no-cache",
+      })
+      .end(body);
+    return;
+  }
+  if (upstream.status === 404) {
+    await sendNotFound(response, request.method);
+    return;
+  }
+  const headers = {
+    ...baseHeaders,
+    "Content-Type":
+      upstream.headers.get("content-type") ?? "application/octet-stream",
+    "Cache-Control": "public, max-age=3600, must-revalidate",
+  };
+  const length = upstream.headers.get("content-length");
+  if (length) headers["Content-Length"] = length;
+  const etag = upstream.headers.get("etag");
+  if (etag) headers.ETag = etag;
+  if (request.method === "HEAD") {
+    response.writeHead(upstream.status, headers).end();
+    return;
+  }
+  const body = Buffer.from(await upstream.arrayBuffer());
+  if (!headers["Content-Length"]) headers["Content-Length"] = body.length;
+  response.writeHead(upstream.status, headers).end(body);
+}
 
 async function sendNotFound(response, method) {
   // Serve the branded HTML 404 page for unknown paths. If it cannot be
@@ -111,6 +181,12 @@ createServer(async (request, response) => {
     const path = decodeURIComponent(
       new URL(request.url, "http://localhost").pathname,
     );
+    // Seller images are proxied to the backend (see proxyUpload above);
+    // everything else is served from ./public/.
+    if (path === "/uploads" || path.startsWith("/uploads/")) {
+      await proxyUpload(request, response, path);
+      return;
+    }
     const file = resolve(root, "." + (path === "/" ? "/index.html" : path));
     if (!file.startsWith(root.endsWith(sep) ? root : root + sep)) {
       await sendNotFound(response, request.method);

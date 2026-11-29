@@ -8,7 +8,7 @@
 
 use axum::http::header;
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use nook_backend::config::Config;
@@ -43,6 +43,46 @@ async fn health() -> Json<serde_json::Value> {
     Json(json!({ "status": "ok" }))
 }
 
+/// Map plain-text client-error responses into the standard
+/// `{"error": {"code", "message"}}` envelope. Handlers already return
+/// that envelope via `ApiError`; only axum extractor rejections reach
+/// here as `text/plain` — e.g. a missing required JSON field is a 422
+/// "Failed to deserialize the JSON body into the target type: missing
+/// field `country` …", which used to leak through unenveloped.
+/// The status is preserved (400 syntax / 415 content-type / 422 data
+/// errors); only the body shape is normalised. Non-plain-text
+/// responses (JSON errors, images, empty 404s) pass through untouched.
+async fn json_rejection_envelope(
+    req: axum::http::Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    let res = next.run(req).await;
+    let status = res.status();
+    let is_plain_text = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.starts_with("text/plain"));
+    if !status.is_client_error() || !is_plain_text {
+        return res;
+    }
+    let message = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .map(|b| String::from_utf8_lossy(&b).trim().to_string())
+        .unwrap_or_default();
+    let code = match status.as_u16() {
+        400 => "bad_request",
+        415 => "unsupported_media_type",
+        422 => "unprocessable_entity",
+        _ => "bad_request",
+    };
+    (
+        status,
+        Json(json!({ "error": { "code": code, "message": message } })),
+    )
+        .into_response()
+}
+
 fn build_router(state: AppState, config: &Config) -> Router {
     let cors = config.cors_layer();
     Router::new()
@@ -65,6 +105,7 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::slice_b4::router())
         .layer(cors)
         .layer(middleware::from_fn(security_headers))
+        .layer(middleware::from_fn(json_rejection_envelope))
         .with_state(state)
 }
 
@@ -93,4 +134,50 @@ async fn main() -> anyhow::Result<()> {
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+    use axum::routing::post;
+    use serde::Deserialize;
+    use tower::ServiceExt;
+
+    #[derive(Deserialize)]
+    #[allow(dead_code)] // test fixture: the field exists only to be required
+    struct NeedsCountry {
+        country: String,
+    }
+
+    async fn needs_country(Json(_body): Json<NeedsCountry>) -> Json<serde_json::Value> {
+        Json(json!({ "ok": true }))
+    }
+
+    #[tokio::test]
+    async fn json_rejection_is_enveloped() {
+        // A missing required field is a 422 whose body must be the
+        // standard {"error": {...}} envelope, not axum's plain text.
+        let app = Router::new()
+            .route("/t", post(needs_country))
+            .layer(middleware::from_fn(json_rejection_envelope));
+        let res = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/t")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(axum::body::Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["error"]["code"], "unprocessable_entity");
+        assert!(v["error"]["message"].as_str().unwrap().contains("country"));
+    }
 }

@@ -189,10 +189,13 @@ export function promoTags(entry) {
   if (!badge && !tag) return "";
   return `<div class="pdp-promos">${badge}${tag}</div>`;
 }
-/* Sale window + NOOK10 cap, shared by every banner / tile / checkout rule so
-   the "Up to X% off" claim, the sale-end date and the cap can't drift apart
+/* Sale window, shared by every banner / tile / checkout rule so
+   the "Up to X% off" claim and the sale-end date can't drift apart
    between files. maxDiscount() is computed from the live catalogue (40% at
-   the last count) — never hardcode a bigger number in a banner. */
+   the last count) — never hardcode a bigger number in a banner.
+   NOOK10_CAP is kept as an exported constant only (legacy imports);
+   NOOK10 itself does not exist in the backend and must not be
+   advertised anywhere. */
 export const NOOK10_CAP = 500;
 export const SALE_END = { label: "Dec 4, 2026, 13:59 (GMT+6)", end: Date.parse("2026-12-04T13:59:00+06:00") };
 export const isSaleLive = () => Date.now() < SALE_END.end;
@@ -264,11 +267,14 @@ export const normalizePromoCode = (code) => String(code ?? "").trim().toUpperCas
 export const validPromoCode = (code) => /^[A-Z0-9-]{3,20}$/.test(code);
 /* Canonical promo lookup. Shape matches the entries allCoupons() builds in
    suite.js: { code, percent, off, min, cap, source } — `minimum` is kept
-   as an alias for the old shape. Covers NOOK10, every per-product coupon
+   as an alias for the old shape. Covers every per-product coupon
    and every active seller discount; unknown or malformed codes return
    null instead of a half-filled record (a NaN percent used to flow into
-   checkout totals as ৳NaN). Store coupons (URBAN5/FORMA8/COMMON5) live in
-   suite.js and are intentionally not duplicated here. */
+   checkout totals as ৳NaN). NOOK10 is NOT synthesised here: it does
+   not exist in the backend (validate → "coupon not found"), so
+   advertising it would promise a discount checkout cannot pay.
+   Store coupons (URBAN5/FORMA8/COMMON5) live in suite.js and are
+   intentionally not duplicated here. */
 /* F4-02: a seller discount only pays inside its date window and below its
    usage limit. Date-only ends are inclusive through that day; blank
    start/end means no bound; a missing limit means unlimited. */
@@ -292,8 +298,6 @@ export function sellerDiscountValid(record, now = Date.now()) {
 export function promoFor(code) {
   const normalized = normalizePromoCode(code);
   if (!validPromoCode(normalized)) return null;
-  if (normalized === "NOOK10")
-    return { code: "NOOK10", percent: 10, off: 0, min: 0, minimum: 0, cap: 500, source: "Nook welcome offer" };
   const product = products.find(
     (entry) => entry.coupon && normalizePromoCode(entry.coupon.code) === normalized,
   );
@@ -490,6 +494,14 @@ export function normalizeApiStore(s) {
     tier: s.tier ?? null,
     since: s.since ?? null,
     country: s.country ?? null,
+    /* Store detail (GET /stores/:id) carries the live feedback
+       aggregation (avg_rating / total_feedback / positive / neutral /
+       negative / positive_pct / dsr) — pass it through verbatim so
+       the store page headline can use feedback.avg_rating instead
+       of the stale catalogue `rating`. The list endpoint carries no
+       feedback, so this stays null there and callers fall back to
+       `rating`. Never invented here. */
+    feedback: s.feedback ?? null,
   };
 }
 
@@ -637,6 +649,14 @@ export async function getOrders(params) {
 export async function getOrder(id) {
   return api(`${API}/orders/${encodeURIComponent(id)}`);
 }
+/* DELETE /orders/:id — buyer soft-delete (slice B2). The order is
+   hidden from the normal list and shown only under
+   GET /orders?deleted=true. Already-deleted → 409. */
+export async function deleteOrder(id) {
+  return api(`${API}/orders/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
 export async function cancelOrder(id) {
   return api(`${API}/orders/${encodeURIComponent(id)}/cancel`, {
     method: "POST",
@@ -709,6 +729,24 @@ export async function getFollowStatus(id) {
 }
 export async function getFollowedStores(params) {
   return api(`${API}/users/me/followed-stores${qs(params)}`);
+}
+/* ---- Store feedback (slice B4) ----
+   getStoreFeedbackSummary(): GET /stores/:id/feedback-summary —
+   the authoritative counts (avg_rating, total_feedback, positive /
+   neutral / negative, positive_pct) computed live from the real
+   reviews rows. getStoreFeedback(): GET /stores/:id/feedback —
+   the review rows themselves, newest first, paginated. Callers
+   must take their COUNTS from the summary, never re-aggregate a
+   capped client-side fetch. */
+export async function getStoreFeedbackSummary(id) {
+  return api(`${API}/stores/${encodeURIComponent(id)}/feedback-summary`, {
+    auth: false,
+  });
+}
+export async function getStoreFeedback(id, params) {
+  return api(`${API}/stores/${encodeURIComponent(id)}/feedback${qs(params)}`, {
+    auth: false,
+  });
 }
 export async function submitIpr(body) {
   return api(`${API}/ipr`, { method: "POST", body });

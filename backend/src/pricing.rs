@@ -18,14 +18,14 @@
 //!   same as Standard. (scan bug #6.)
 //! * Qty is clamped to `min(99, max_per_shopper, stock)` everywhere.
 //!   (scan bug #7.)
-//! * Coins: 100 coins = ৳10 off.
+//! * Coins: 100 coins = ৳10 off, capped at the remaining total after
+//!   coupons AND at 50% of the goods subtotal (frontend rule, now
+//!   enforced server-side — see [`coins_discount`]).
 //!
 //! Divergences from the live frontend, decided by the W4 task spec
 //! (kept here so a later reconciliation pass can find them):
 //! * Frontend Economy (when Standard is NOT free) charges ৳40 Dhaka / ৳80
 //!   elsewhere; this module charges the Standard fee (৳60/৳120), per spec.
-//! * Frontend coins cap at 50% of the subtotal; this module caps at the
-//!   remaining total after coupons, per spec.
 //! * The frontend's silent 1% Choice-items bonus (`choiceBonus`) is NOT
 //!   part of this module or of checkout — the spec's preview/checkout
 //!   breakdown has no bonus field. If the bonus is wanted server-side,
@@ -397,20 +397,27 @@ pub fn shipping_fee_for(cart_subtotal: i64, city: &str, method: &str) -> i64 {
 }
 
 /// Coins discount: 100 coins = ৳10 off, capped at `remaining`
-/// (the total after coupons). Returns the taka off and the coins spent.
+/// (the total after coupons) AND at 50% of the goods subtotal
+/// (`goods_subtotal`, before coupons) — the "up to half of the order
+/// subtotal" promise in `help.js` / Eva / `routes::coins`. The 50%
+/// cap is floored to whole taka (`goods_subtotal / 2`); a small
+/// subtotal therefore caps below one full 10-taka step, and the
+/// partial step is paid exactly (same as the `remaining` cap).
+/// Returns the taka off and the coins spent.
 /// Spend conversion follows the frontend checkout rule: the taka discount
 /// × 10 coins (so a ৳35 discount spends 350 coins — the cap at the
 /// remaining total is what breaks the 100-coin step, not the conversion).
 /// `remaining` excludes shipping — coins never pay for delivery.
-pub fn coins_discount(balance: i64, remaining: i64) -> CoinsOutcome {
-    if balance < COINS_PER_STEP || remaining <= 0 {
+pub fn coins_discount(balance: i64, remaining: i64, goods_subtotal: i64) -> CoinsOutcome {
+    if balance < COINS_PER_STEP || remaining <= 0 || goods_subtotal <= 0 {
         return CoinsOutcome {
             discount: 0,
             coins_spent: 0,
         };
     }
     let steps = balance / COINS_PER_STEP;
-    let discount = (steps * COINS_DISCOUNT_PER_STEP).min(remaining);
+    let cap = remaining.min(goods_subtotal / 2);
+    let discount = (steps * COINS_DISCOUNT_PER_STEP).min(cap);
     let coins_spent = discount * COINS_PER_STEP / COINS_DISCOUNT_PER_STEP;
     CoinsOutcome {
         discount,
@@ -660,28 +667,28 @@ mod tests {
     #[test]
     fn coins_100_equals_10_taka() {
         assert_eq!(
-            coins_discount(100, 1_000),
+            coins_discount(100, 1_000, 1_000),
             CoinsOutcome {
                 discount: 10,
                 coins_spent: 100
             }
         );
         assert_eq!(
-            coins_discount(250, 1_000),
+            coins_discount(250, 1_000, 1_000),
             CoinsOutcome {
                 discount: 20,
                 coins_spent: 200
             }
         );
         assert_eq!(
-            coins_discount(99, 1_000),
+            coins_discount(99, 1_000, 1_000),
             CoinsOutcome {
                 discount: 0,
                 coins_spent: 0
             }
         );
         assert_eq!(
-            coins_discount(0, 1_000),
+            coins_discount(0, 1_000, 1_000),
             CoinsOutcome {
                 discount: 0,
                 coins_spent: 0
@@ -694,17 +701,43 @@ mod tests {
         // 1,000 coins could pay 100, but only 35 remains after coupons:
         // discount is capped at 35 and spends 35 × 10 = 350 coins.
         assert_eq!(
-            coins_discount(1_000, 35),
+            coins_discount(1_000, 35, 1_000),
             CoinsOutcome {
                 discount: 35,
                 coins_spent: 350
             }
         );
         assert_eq!(
-            coins_discount(1_000, 0),
+            coins_discount(1_000, 0, 1_000),
             CoinsOutcome {
                 discount: 0,
                 coins_spent: 0
+            }
+        );
+        // 50% of goods subtotal cap: a huge balance on a ৳1,000 order
+        // pays at most ৳500, even though ৳1,000 remains after coupons.
+        assert_eq!(
+            coins_discount(100_000, 1_000, 1_000),
+            CoinsOutcome {
+                discount: 500,
+                coins_spent: 5_000
+            }
+        );
+        // The 50% cap binds before the remaining cap: ৳35 remains on a
+        // ৳40 order, but half of 40 is 20.
+        assert_eq!(
+            coins_discount(1_000, 35, 40),
+            CoinsOutcome {
+                discount: 20,
+                coins_spent: 200
+            }
+        );
+        // Odd subtotal floors the cap: half of ৳35 is ৳17.
+        assert_eq!(
+            coins_discount(1_000, 35, 35),
+            CoinsOutcome {
+                discount: 17,
+                coins_spent: 170
             }
         );
     }

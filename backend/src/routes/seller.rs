@@ -34,7 +34,7 @@
 //! * The seeded DB has 0 orders / 0 disputes, so dashboard, finances and
 //!   analytics honestly return zeros until orders exist.
 
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
@@ -87,6 +87,7 @@ pub fn router() -> Router<AppState> {
         .route("/disputes/:id", get(get_dispute))
         .route("/disputes/:id/reply", post(reply_dispute))
         .route("/disputes/:id/resolve", post(resolve_dispute))
+        .route("/disputes/:id/escalate", post(escalate_dispute))
         .route("/disputes/:id/messages", get(dispute_messages))
         .route("/disputes/:id/counter-offer", post(counter_offer_dispute))
         .route("/finances", get(get_finances))
@@ -94,6 +95,18 @@ pub fn router() -> Router<AppState> {
         .route("/analytics", get(get_analytics))
         .route("/coupons", get(list_coupons).post(create_coupon))
         .route("/coupons/:id", patch(update_coupon).delete(delete_coupon))
+        // The documented 5 MB image limit is unreachable under Axum
+        // 0.7's 2 MiB default body limit, which rejects a 3–5 MB
+        // multipart upload before the handler ever sees it. The
+        // framework limit is therefore disabled here — NOT set to
+        // exactly 5 MiB: a 5 MiB framework cap would 413 a genuine 5 MB
+        // image (multipart framing pushes it over) and any oversize
+        // upload, so the handler's own `image too large (max 5 MB)`
+        // 400 could never surface. The handler enforces the 5 MB cap
+        // itself while streaming (it bails as soon as the running total
+        // passes the cap), so an unbounded upload cannot buffer
+        // unbounded memory.
+        .layer(DefaultBodyLimit::disable())
 }
 
 // ---------------------------------------------------------------------------
@@ -155,6 +168,13 @@ fn check_store_ownership(
 }
 
 fn store_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoreView> {
+    // The migration-011 profile columns are read best-effort so a
+    // store row from a DB that predates 011 still maps (NULLs).
+    let categories_json: Option<String> = row.try_get("categories").unwrap_or(None);
+    let categories: Vec<String> = categories_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default();
     Ok(StoreView {
         id: row.try_get("id")?,
         owner_user_id: row.try_get("owner_user_id")?,
@@ -170,6 +190,16 @@ fn store_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoreView> {
         rating: row.try_get("rating")?,
         followers: row.try_get("followers")?,
         created_at: row.try_get("created_at")?,
+        country: row.try_get("country").unwrap_or(None),
+        seller_type: row.try_get("seller_type").unwrap_or(None),
+        company_name: row.try_get("company_name").unwrap_or(None),
+        company_address: row.try_get("company_address").unwrap_or(None),
+        tax_number: row.try_get("tax_number").unwrap_or(None),
+        rep_name: row.try_get("rep_name").unwrap_or(None),
+        rep_id: row.try_get("rep_id").unwrap_or(None),
+        brand_auth: row.try_get::<i64, _>("brand_auth").unwrap_or(0) != 0,
+        brand_type: row.try_get("brand_type").unwrap_or(None),
+        categories,
     })
 }
 
@@ -192,6 +222,8 @@ struct StatusFilter {
 
 /// Seller order-list filters (slice B2, PK-E C-32): same search/date
 /// filters as the buyer list, scoped to the seller's own store.
+/// Pagination is kept flat here, NOT `#[serde(flatten)]` — flattened
+/// structs fail to parse `?page=2&per_page=20` under serde_urlencoded.
 #[derive(Debug, Deserialize)]
 struct SellerOrderListQuery {
     #[serde(default)]
@@ -202,8 +234,18 @@ struct SellerOrderListQuery {
     from: Option<String>,
     #[serde(default)]
     to: Option<String>,
-    #[serde(flatten)]
-    pagination: Pagination,
+    #[serde(default = "default_page")]
+    page: u32,
+    #[serde(default = "default_per_page")]
+    per_page: u32,
+}
+
+fn default_page() -> u32 {
+    1
+}
+
+fn default_per_page() -> u32 {
+    20
 }
 
 #[derive(Debug, Deserialize)]
@@ -272,9 +314,16 @@ async fn register(
     // state to the seller — `pending` was a dead fiction while pending
     // stores could already sell. Creating as `active` is the honest
     // behaviour until an approval flow is built as a product decision.
+    // Steps 1–2 profile fields (migration 011) are stored on the
+    // store row; `categories` as a JSON array string. All optional.
+    let categories_json = req
+        .categories
+        .as_ref()
+        .map(|c| serde_json::to_string(c).unwrap_or_else(|_| "[]".to_string()));
     sqlx::query(
-        "INSERT INTO stores (id, owner_user_id, name, slug, type, description, phone, address, payout_method, payout_account, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')",
+        "INSERT INTO stores (id, owner_user_id, name, slug, type, description, phone, address, payout_method, payout_account, status,
+         country, seller_type, company_name, company_address, tax_number, rep_name, rep_id, brand_auth, brand_type, categories)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&slug)
     .bind(&user_id)
@@ -286,6 +335,16 @@ async fn register(
     .bind(&req.store.address)
     .bind(&req.payout.method)
     .bind(&req.payout.account)
+    .bind(&req.country)
+    .bind(&req.seller_type)
+    .bind(&req.company_name)
+    .bind(&req.company_address)
+    .bind(&req.tax_number)
+    .bind(&req.rep_name)
+    .bind(&req.rep_id)
+    .bind(req.brand_auth.unwrap_or(false))
+    .bind(&req.brand_type)
+    .bind(&categories_json)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -543,10 +602,14 @@ async fn get_dashboard(
     .bind(&store_id)
     .fetch_one(&state.pool)
     .await?;
+    // Low stock, unified definition (same as inventory): product stock
+    // <= threshold OR any variant stock <= threshold.
     let low_stock_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM products WHERE store_id = ? AND deleted = 0 AND status = 'active' AND stock <= ?",
+        "SELECT COUNT(*) FROM products p WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active' \
+         AND (p.stock <= ? OR EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.stock <= ?))",
     )
     .bind(&store_id)
+    .bind(LOW_STOCK_THRESHOLD)
     .bind(LOW_STOCK_THRESHOLD)
     .fetch_one(&state.pool)
     .await?;
@@ -922,18 +985,30 @@ async fn list_products(
     let (page, per_page) = pagination.normalized();
     let offset = pagination.offset();
     // Status is derived: draft = status column; out_of_stock / low_stock
-    // from stock; active = listed with stock.
-    let (status_sql, stock_sql): (&str, &str) = match filter.status.as_deref() {
-        Some("draft") => ("AND status = 'draft'", ""),
-        Some("out_of_stock") => ("", "AND stock = 0"),
-        Some("low_stock") => ("", "AND stock > 0 AND stock <= 5"),
-        Some("active") => ("AND status = 'active'", "AND stock > 0"),
+    // from stock; active = listed with stock. `low_stock` uses the
+    // unified definition (product stock <= threshold OR any variant
+    // stock <= threshold — same as inventory), not product stock alone.
+    let (status_sql, stock_sql): (String, String) = match filter.status.as_deref() {
+        Some("draft") => ("AND status = 'draft'".to_string(), String::new()),
+        Some("out_of_stock") => (String::new(), "AND stock = 0".to_string()),
+        Some("low_stock") => (
+            String::new(),
+            format!(
+                "AND (stock <= {LOW_STOCK_THRESHOLD} OR EXISTS \
+                 (SELECT 1 FROM product_variants v WHERE v.product_id = products.id \
+                 AND v.stock <= {LOW_STOCK_THRESHOLD}))"
+            ),
+        ),
+        Some("active") => (
+            "AND status = 'active'".to_string(),
+            "AND stock > 0".to_string(),
+        ),
         Some(other) => {
             return Err(ApiError::BadRequest(format!(
                 "unknown status filter '{other}' (active|draft|out_of_stock|low_stock)"
             )));
         }
-        None => ("", ""),
+        None => (String::new(), String::new()),
     };
     let store_sql = scope.as_deref().map(|_| "AND store_id = ?").unwrap_or("");
     let count_sql = format!(
@@ -969,11 +1044,11 @@ async fn create_product(
     State(state): State<AppState>,
     auth: AuthUser,
     Json(req): Json<CreateProductRequest>,
-) -> Result<Json<ApiResponse<ProductRow>>> {
+) -> Result<(StatusCode, Json<ApiResponse<ProductRow>>)> {
     require_seller(&auth)?;
     let store_id = require_own_store(&state.pool, &auth).await?;
     let row = insert_product(&state.pool, &store_id, &req).await?;
-    Ok(Json(ApiResponse::new(row)))
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
 }
 
 async fn bulk_products(
@@ -1305,25 +1380,88 @@ async fn update_product(
     .execute(&mut *tx)
     .await?;
     if let Some(variants) = &req.variants {
-        sqlx::query("DELETE FROM product_variants WHERE product_id = ?")
-            .bind(&id)
-            .execute(&mut *tx)
-            .await?;
+        // Preserve existing variant UUIDs AND their rows: the old
+        // delete-all + re-insert kept the UUIDs but the DELETE fired
+        // `order_items.variant_id ... ON DELETE SET NULL` (and
+        // `carts.variant_id ... ON DELETE CASCADE`), so a later cancel
+        // could no longer find the variant to restore — and buyers'
+        // cart lines vanished. Sync in place instead: UPDATE rows that
+        // survive, INSERT genuinely new ones, DELETE only variants the
+        // patch truly removes.
+        // Match first by (trimmed) name; leftovers pair up by position,
+        // so a RENAMED variant keeps its UUID too (a rename is the same
+        // variant under a new name, and the cancel path still finds it).
+        // Genuinely new variants beyond the old count get fresh UUIDs,
+        // and a duplicate name in one patch reuses the id only once.
         for v in variants {
             if v.name.trim().is_empty() {
                 return Err(ApiError::BadRequest("variant name is required".into()));
             }
-            sqlx::query(
-                "INSERT INTO product_variants (id, product_id, name, price_delta, stock)
-                 VALUES (?, ?, ?, ?, ?)",
-            )
-            .bind(Uuid::new_v4().to_string())
-            .bind(&id)
-            .bind(v.name.trim())
-            .bind(v.price_delta.unwrap_or(0))
-            .bind(v.stock.unwrap_or(0))
-            .execute(&mut *tx)
-            .await?;
+        }
+        let mut ids_by_name: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        for v in &current.variants {
+            ids_by_name
+                .entry(v.name.clone())
+                .or_insert_with(|| v.id.clone());
+        }
+        let old_ids: std::collections::HashSet<String> =
+            current.variants.iter().map(|v| v.id.clone()).collect();
+        let mut reused: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut leftover_old: Vec<String> = current.variants.iter().map(|v| v.id.clone()).collect();
+        for v in variants {
+            let keep_id = ids_by_name
+                .get(v.name.trim())
+                .filter(|vid| reused.insert((*vid).clone()));
+            let variant_id = match keep_id {
+                Some(vid) => {
+                    leftover_old.retain(|id| id != vid);
+                    vid.clone()
+                }
+                // No name match: pair with the next leftover old variant
+                // (a rename), else a genuinely new variant id.
+                None => leftover_old
+                    .iter()
+                    .position(|id| !reused.contains(id))
+                    .map(|i| {
+                        let id = leftover_old.remove(i);
+                        reused.insert(id.clone());
+                        id
+                    })
+                    .unwrap_or_else(|| Uuid::new_v4().to_string()),
+            };
+            if old_ids.contains(&variant_id) {
+                sqlx::query(
+                    "UPDATE product_variants SET name = ?, price_delta = ?, stock = ? WHERE id = ?",
+                )
+                .bind(v.name.trim())
+                .bind(v.price_delta.unwrap_or(0))
+                .bind(v.stock.unwrap_or(0))
+                .bind(&variant_id)
+                .execute(&mut *tx)
+                .await?;
+            } else {
+                sqlx::query(
+                    "INSERT INTO product_variants (id, product_id, name, price_delta, stock)
+                     VALUES (?, ?, ?, ?, ?)",
+                )
+                .bind(variant_id)
+                .bind(&id)
+                .bind(v.name.trim())
+                .bind(v.price_delta.unwrap_or(0))
+                .bind(v.stock.unwrap_or(0))
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        // Delete only variants the patch truly removed. (A removed
+        // variant's order_items link is SET NULL by the FK and its cart
+        // lines CASCADE — correct, since the variant no longer exists.)
+        for old_id in &leftover_old {
+            sqlx::query("DELETE FROM product_variants WHERE id = ?")
+                .bind(old_id)
+                .execute(&mut *tx)
+                .await?;
         }
     }
     if let Some(attrs) = req.attributes.as_ref() {
@@ -1379,7 +1517,7 @@ async fn delete_product(
     check_store_ownership(&auth, &own, &Some(s))?;
     // Soft delete only when no non-cancelled order references the product.
     let referencing: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        "SELECT COUNT(DISTINCT o.id) FROM order_items oi JOIN orders o ON o.id = oi.order_id
          WHERE oi.product_id = ? AND o.status <> 'cancelled'",
     )
     .bind(&id)
@@ -1658,7 +1796,10 @@ async fn list_orders(
     // ship-by. (Buyer soft-deleted orders still appear here: deletion
     // only hides the order from the buyer's own view.)
     let _ = crate::routes::orders::sweep_overdue_orders(&state.pool).await;
-    let pagination = filter.pagination;
+    let pagination = Pagination {
+        page: filter.page,
+        per_page: filter.per_page,
+    };
     let store_sql = scope.as_deref().map(|_| "AND o.store_id = ?").unwrap_or("");
     let status_sql = filter
         .status
@@ -1840,7 +1981,10 @@ async fn get_order(
 /// Restore product + variant stock for every item of an order, inside
 /// the caller's transaction (mirrors the buyer-cancel path in
 /// `orders.rs`). Variants are matched by `variant_id` when recorded
-/// (migration 005), else best-effort by variant name (B3-11).
+/// (migration 005); when that id matches 0 rows — e.g. the variant was
+/// renamed after a variant-UUID-preserving update, or the row predates
+/// the id — fall back to a variant-name match (B3-11). `sold` is
+/// decremented by the restored quantity, floored at 0.
 async fn restore_order_stock(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     order_id: &str,
@@ -1855,33 +1999,45 @@ async fn restore_order_stock(
         let product_id: Option<String> = r.try_get("product_id")?;
         let qty: i64 = r.try_get("qty")?;
         let Some(pid) = product_id else { continue };
-        sqlx::query("UPDATE products SET stock = stock + ? WHERE id = ?")
+        // `sold` falls by the restored quantity, floored at 0.
+        sqlx::query("UPDATE products SET stock = stock + ?, sold = MAX(sold - ?, 0) WHERE id = ?")
+            .bind(qty)
             .bind(qty)
             .bind(&pid)
             .execute(&mut **tx)
             .await?;
         let variant_id: Option<String> = r.try_get("variant_id").unwrap_or(None);
-        let variant_id = match variant_id {
-            Some(vid) => Some(vid),
-            None => match r.try_get::<Option<String>, _>("variant_name")? {
-                Some(vname) => {
-                    sqlx::query_scalar(
-                        "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
-                    )
-                    .bind(&pid)
-                    .bind(&vname)
-                    .fetch_optional(&mut **tx)
-                    .await?
-                }
-                None => None,
-            },
-        };
-        if let Some(vid) = variant_id {
-            sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
+        let variant_name: Option<String> = r.try_get("variant_name").unwrap_or(None);
+        // Variant first by id; a 0-row id match falls back to the name
+        // (renamed variant / legacy row without a recorded id).
+        let mut vid = variant_id.clone();
+        if let Some(id) = &vid {
+            let hit = sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
                 .bind(qty)
-                .bind(&vid)
+                .bind(id)
                 .execute(&mut **tx)
                 .await?;
+            if hit.rows_affected() == 0 {
+                vid = None;
+            }
+        }
+        if vid.is_none() {
+            if let Some(vname) = variant_name {
+                vid = sqlx::query_scalar(
+                    "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
+                )
+                .bind(&pid)
+                .bind(&vname)
+                .fetch_optional(&mut **tx)
+                .await?;
+                if let Some(id) = &vid {
+                    sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
+                        .bind(qty)
+                        .bind(id)
+                        .execute(&mut **tx)
+                        .await?;
+                }
+            }
         }
     }
     Ok(())
@@ -1934,6 +2090,11 @@ async fn update_order_status(
         )));
     }
     let current = fetch_order_detail(&state.pool, &id).await?;
+    // A second cancel of an already-cancelled order is a 409, matching
+    // the buyer cancel path — not a 400 from the transition table.
+    if req.status == "cancelled" && current.row.status == "cancelled" {
+        return Err(ApiError::Conflict("order is already cancelled".into()));
+    }
     if !allowed_transition(&current.row.status, &req.status) {
         return Err(ApiError::BadRequest(format!(
             "cannot move order from '{}' to '{}'",
@@ -2373,10 +2534,13 @@ async fn resolve_dispute(
         .bind(&current.order_id)
         .fetch_one(&state.pool)
         .await?;
-    // A refund defaults to the full order total and is recorded on the
-    // order, so finances reflect it.
+    // A refund defaults to the UNREFUNDED remainder (total − already
+    // refunded), not the full order total: defaulting to the full total
+    // after a partial refund tripped the `amount > unrefunded` check
+    // and 400d a legitimate resolve.
     let refund_amount = if req.resolution == "refund" {
-        let amount = req.refund_amount.unwrap_or(order.row.total);
+        let unrefunded = (order.row.total - order.row.refund_total).max(0);
+        let amount = req.refund_amount.unwrap_or(unrefunded);
         if amount <= 0 || amount > order.row.total - order.row.refund_total {
             return Err(ApiError::BadRequest(
                 "refund_amount must be > 0 and no more than the unrefunded order total".into(),
@@ -2441,6 +2605,55 @@ async fn resolve_dispute(
             order.row.order_number, req.resolution
         ),
         req.note.as_deref().unwrap_or(""),
+        Some(&current.order_id),
+        Some(&format!("/disputes/{id}")),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(
+        fetch_dispute(&state.pool, &id).await?,
+    )))
+}
+
+/// POST /seller/disputes/:id/escalate — the seller sends an open
+/// dispute to mediation, mirroring the buyer escalate in
+/// `routes::disputes` (open/waiting_seller → escalated 200; already
+/// escalated / resolved / closed → 409). Escalation moves no money;
+/// it routes the dispute to mediation.
+async fn escalate_dispute(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<DisputeRow>>> {
+    require_seller(&auth)?;
+    let own = own_store_id(&state.pool, &auth).await?;
+    let store = dispute_store_id(&state.pool, &id).await?;
+    let Some(store) = store else {
+        return Err(ApiError::NotFound("dispute not found".into()));
+    };
+    check_store_ownership(&auth, &own, &store)?;
+    let current = fetch_dispute(&state.pool, &id).await?;
+    if current.status != "open" && current.status != "waiting_seller" {
+        return Err(ApiError::Conflict(format!(
+            "cannot escalate a dispute in status '{}'",
+            current.status
+        )));
+    }
+    sqlx::query(
+        "UPDATE disputes SET status = 'escalated', escalated_at = datetime('now'), \
+         updated_at = datetime('now') WHERE id = ?",
+    )
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+    let _ = notify(
+        &state.pool,
+        &current.user_id,
+        "dispute",
+        &format!(
+            "Seller escalated the dispute on order {} to mediation",
+            current.order_id
+        ),
+        "",
         Some(&current.order_id),
         Some(&format!("/disputes/{id}")),
     )
@@ -3241,7 +3454,7 @@ mod tests {
             account: RegisterAccount {
                 name: "New Seller".into(),
                 email: email.into(),
-                password: "password123".into(),
+                password: "Str0ng-Passw0rd!".into(),
                 phone: Some("01712345678".into()),
             },
             store_type: "marketplace".into(),
@@ -3257,6 +3470,16 @@ mod tests {
                 method: "bKash".into(),
                 account: Some("01712345678".into()),
             },
+            country: None,
+            seller_type: None,
+            company_name: None,
+            company_address: None,
+            tax_number: None,
+            rep_name: None,
+            rep_id: None,
+            brand_auth: None,
+            brand_type: None,
+            categories: None,
         }
     }
 
@@ -3306,7 +3529,7 @@ mod tests {
         let state = test_state(pool.clone());
         let (a_id, _) = make_seller(&pool, "a@nook.test", "store-a").await;
         let (b_id, _) = make_seller(&pool, "b@nook.test", "store-b").await;
-        let created = create_product(
+        let (status, created) = create_product(
             State(state.clone()),
             auth(&a_id, "a@nook.test", "seller"),
             Json(CreateProductRequest {
@@ -3331,6 +3554,7 @@ mod tests {
         )
         .await
         .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
         let pid = created.data.id.clone();
         // Owner can read it.
         let got = get_product(
@@ -3597,7 +3821,7 @@ mod tests {
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "upd@nook.test", "upd-store").await;
         let seller = auth(&seller_id, "upd@nook.test", "seller");
-        let created = create_product(
+        let (status, created) = create_product(
             State(state.clone()),
             seller.clone(),
             Json(CreateProductRequest {
@@ -3622,6 +3846,7 @@ mod tests {
         )
         .await
         .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
         let pid = created.data.id.clone();
         let patch = |req: UpdateProductRequest| {
             update_product(
@@ -3703,7 +3928,7 @@ mod tests {
         .await
         .unwrap();
         let seller = auth(&seller_id, "sc@nook.test", "seller");
-        let created = create_product(
+        let (status, created) = create_product(
             State(state.clone()),
             seller.clone(),
             Json(CreateProductRequest {
@@ -3728,6 +3953,7 @@ mod tests {
         )
         .await
         .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
         let pid = created.data.id.clone();
         // Buyer holds 100 coins; order spent 50 and took 2 units of stock.
         sqlx::query(
@@ -4026,7 +4252,7 @@ mod tests {
     }
 
     async fn make_product(state: &AppState, seller_id: &str, email: &str) -> String {
-        let created = create_product(
+        let (status, created) = create_product(
             State(state.clone()),
             auth(seller_id, email, "seller"),
             Json(CreateProductRequest {
@@ -4051,6 +4277,7 @@ mod tests {
         )
         .await
         .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
         created.data.id.clone()
     }
 
@@ -4411,5 +4638,455 @@ mod tests {
         .unwrap();
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].body, "hello");
+    }
+
+    #[tokio::test]
+    async fn register_rejects_common_password_and_stores_profile() {
+        // S1: "password123" is denylisted on the seller path, exactly
+        // like the buyer path.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let mut req = register_req("common@nook.test", "Common Store");
+        req.account.password = "password123".into();
+        assert!(matches!(
+            register(State(state.clone()), Json(req)).await.unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        // S1 (profile): steps 1–2 fields round-trip onto the store.
+        let mut req = register_req("prof@nook.test", "Profile Store");
+        req.country = Some("Bangladesh".into());
+        req.seller_type = Some("Business".into());
+        req.company_name = Some("Acme Ltd".into());
+        req.company_address = Some("1 Test Road, Dhaka".into());
+        req.tax_number = Some("TAX-123".into());
+        req.rep_name = Some("Rep Name".into());
+        req.rep_id = Some("ID-1".into());
+        req.brand_auth = Some(true);
+        req.brand_type = Some("Both".into());
+        req.categories = Some(vec!["women".into(), "home".into()]);
+        let ok = register(State(state.clone()), Json(req)).await.unwrap();
+        assert_eq!(ok.data.store.country.as_deref(), Some("Bangladesh"));
+        assert_eq!(ok.data.store.seller_type.as_deref(), Some("Business"));
+        assert_eq!(ok.data.store.company_name.as_deref(), Some("Acme Ltd"));
+        assert_eq!(ok.data.store.tax_number.as_deref(), Some("TAX-123"));
+        assert_eq!(ok.data.store.rep_name.as_deref(), Some("Rep Name"));
+        assert!(ok.data.store.brand_auth);
+        assert_eq!(ok.data.store.brand_type.as_deref(), Some("Both"));
+        assert_eq!(ok.data.store.categories, vec!["women", "home"]);
+    }
+
+    #[tokio::test]
+    async fn seller_escalate_dispute_flow() {
+        // S9: open → escalated 200; repeat → 409; resolved → 409.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "esc@nook.test", "esc-store").await;
+        let buyer_id = make_buyer(&pool, "esc-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        let dispute_id = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let seller = auth(&seller_id, "esc@nook.test", "seller");
+        let escalated = escalate_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(escalated.data.status, "escalated");
+        assert!(escalated.data.escalated_at.is_some());
+        assert!(matches!(
+            escalate_dispute(
+                State(state.clone()),
+                seller.clone(),
+                Path(dispute_id.clone())
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // Another store's seller → 403.
+        let (other_id, _) = make_seller(&pool, "esc2@nook.test", "esc2-store").await;
+        assert!(matches!(
+            escalate_dispute(
+                State(state.clone()),
+                auth(&other_id, "esc2@nook.test", "seller"),
+                Path(dispute_id.clone())
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Forbidden(_)
+        ));
+        // Resolved disputes cannot escalate.
+        let order2 = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        let d2 = make_dispute(&pool, &order2, &buyer_id, &store_id).await;
+        let resolved = resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(d2.clone()),
+            Json(DisputeResolveRequest {
+                resolution: "reject".into(),
+                note: None,
+                refund_amount: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resolved.data.status, "resolved");
+        assert!(matches!(
+            escalate_dispute(State(state.clone()), seller.clone(), Path(d2.clone()))
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn seller_second_cancel_is_409() {
+        // S10: a second seller cancel of an already-cancelled order is
+        // a 409, matching the buyer cancel path.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "c2@nook.test", "c2-store").await;
+        let buyer_id = make_buyer(&pool, "c2-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "placed").await;
+        let seller = auth(&seller_id, "c2@nook.test", "seller");
+        let ok = update_order_status(
+            State(state.clone()),
+            seller.clone(),
+            Path(order_id.clone()),
+            Json(UpdateOrderStatusRequest {
+                status: "cancelled".into(),
+                note: None,
+                courier: None,
+                tracking_number: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.row.status, "cancelled");
+        assert!(matches!(
+            update_order_status(
+                State(state.clone()),
+                seller.clone(),
+                Path(order_id.clone()),
+                Json(UpdateOrderStatusRequest {
+                    status: "cancelled".into(),
+                    note: None,
+                    courier: None,
+                    tracking_number: None,
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn resolve_dispute_defaults_to_unrefunded_remainder() {
+        // S9: after a partial refund, a resolve with no refund_amount
+        // defaults to total − already refunded, not the full total.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "rem@nook.test", "rem-store").await;
+        let buyer_id = make_buyer(&pool, "rem-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        // Order total is 560; record a 200 partial refund first.
+        sqlx::query("UPDATE orders SET refund_total = 200 WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let dispute_id = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let seller = auth(&seller_id, "rem@nook.test", "seller");
+        let resolved = resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+            Json(DisputeResolveRequest {
+                resolution: "refund".into(),
+                note: None,
+                refund_amount: None,
+            }),
+        )
+        .await
+        .unwrap();
+        // Default is the 360 remainder, not the 560 full total.
+        assert_eq!(resolved.data.refund_amount, Some(360));
+        let refund_total: i64 = sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = ?")
+            .bind(&order_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(refund_total, 560);
+    }
+
+    #[tokio::test]
+    async fn update_product_preserves_variant_ids_on_rename() {
+        // S2: a variant PATCH that renames a variant must keep its UUID
+        // so a later cancel still restores that variant's stock.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "var@nook.test", "var-store").await;
+        let seller = auth(&seller_id, "var@nook.test", "seller");
+        let (status, created) = create_product(
+            State(state.clone()),
+            seller.clone(),
+            Json(CreateProductRequest {
+                category: "women".into(),
+                sub: None,
+                name: "Tee".into(),
+                description: None,
+                price: 500,
+                original: None,
+                discount: None,
+                stock: Some(10),
+                brand: None,
+                choice: None,
+                free_shipping: None,
+                max_per_shopper: None,
+                attributes: None,
+                variants: Some(vec![
+                    VariantInput {
+                        name: "Red".into(),
+                        price_delta: Some(0),
+                        stock: Some(5),
+                    },
+                    VariantInput {
+                        name: "Blue".into(),
+                        price_delta: Some(0),
+                        stock: Some(5),
+                    },
+                ]),
+                images: None,
+                coupon: None,
+                status: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        let pid = created.data.id.clone();
+        let before = fetch_product_detail(&pool, &pid).await.unwrap();
+        let red_id = before
+            .variants
+            .iter()
+            .find(|v| v.name == "Red")
+            .expect("Red variant")
+            .id
+            .clone();
+        // Order FIRST (live order of events): a buyer orders Red ×2,
+        // checkout decrements variant stock 5 → 3 and raises sold to 2.
+        // The PATCH that follows must not sever the order item's link
+        // to the variant — `order_items.variant_id` is
+        // `REFERENCES product_variants(id) ON DELETE SET NULL`, so a
+        // delete-all + re-insert PATCH nulled it even when the UUID was
+        // re-inserted identically.
+        let order_id = Uuid::new_v4().to_string();
+        let buyer_id = make_buyer(&pool, "var-buyer@nook.test").await;
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total)
+             VALUES (?, ?, ?, 'NK-VAR-1', 'placed', 500, 500)",
+        )
+        .bind(&order_id)
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, variant_name, variant_id, unit_price, qty, line_total)
+             VALUES (?, ?, ?, 'Tee', 'Red', ?, 500, 2, 1000)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&order_id)
+        .bind(&pid)
+        .bind(&red_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE product_variants SET stock = 3 WHERE id = ?")
+            .bind(&red_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Pretend the order had raised `sold` by 2 at checkout.
+        sqlx::query("UPDATE products SET sold = 2 WHERE id = ?")
+            .bind(&pid)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Rename Red → Crimson, keep Blue. Both UUIDs must survive.
+        let patched = update_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+            Json(UpdateProductRequest {
+                category: None,
+                sub: None,
+                name: None,
+                description: None,
+                price: None,
+                original: None,
+                discount: None,
+                stock: None,
+                brand: None,
+                choice: None,
+                free_shipping: None,
+                max_per_shopper: None,
+                status: None,
+                attributes: None,
+                variants: Some(vec![
+                    VariantInput {
+                        name: "Crimson".into(),
+                        price_delta: Some(0),
+                        // Current post-order stock: the PATCH renames only,
+                        // it must not reset the stock to the pre-order 5.
+                        stock: Some(3),
+                    },
+                    VariantInput {
+                        name: "Blue".into(),
+                        price_delta: Some(0),
+                        stock: Some(5),
+                    },
+                ]),
+                images: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let crimson = patched
+            .data
+            .variants
+            .iter()
+            .find(|v| v.name == "Crimson")
+            .expect("Crimson variant");
+        assert_eq!(crimson.id, red_id, "renamed variant keeps its UUID");
+        // The PATCH must not have severed the order item's FK link:
+        // with the old delete-all + re-insert, the DELETE fired
+        // ON DELETE SET NULL and the item's variant_id became NULL.
+        let linked: Option<String> =
+            sqlx::query_scalar("SELECT variant_id FROM order_items WHERE order_id = ?")
+                .bind(&order_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            linked.as_deref(),
+            Some(red_id.as_str()),
+            "order item still linked to the renamed variant after PATCH"
+        );
+        // Cancel-time restore: variant stock 3 → 5, sold 2 → 0.
+        let mut tx = pool.begin().await.unwrap();
+        restore_order_stock(&mut tx, &order_id).await.unwrap();
+        tx.commit().await.unwrap();
+        let variant_stock: i64 =
+            sqlx::query_scalar("SELECT stock FROM product_variants WHERE id = ?")
+                .bind(&red_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(variant_stock, 5, "variant stock restored after rename");
+        let sold_after: i64 = sqlx::query_scalar("SELECT sold FROM products WHERE id = ?")
+            .bind(&pid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sold_after, 0, "sold decremented on restore");
+    }
+
+    #[tokio::test]
+    async fn seller_orders_parses_pagination_query() {
+        // S8-01 (seller half): `GET /seller/orders?page=1&per_page=20`
+        // used to 400 — the flattened `Pagination` could not parse the
+        // query. Flat fields parse, including search/from/to.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "pg@nook.test", "pg-store").await;
+        let token = seller_token(&seller_id, "pg@nook.test");
+        let app = test_app(state.clone());
+        for uri in [
+            "/api/v1/seller/orders?page=1&per_page=20",
+            "/api/v1/seller/orders?page=2&per_page=5&search=NK&from=2026-01-01&to=2026-12-31",
+            "/api/v1/seller/orders",
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(uri)
+                        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "GET {uri} must be 200");
+        }
+    }
+
+    #[tokio::test]
+    async fn upload_image_accepts_3mb_and_rejects_6mb() {
+        // S2: the documented 5 MB limit was unreachable under Axum 0.7's
+        // 2 MiB default body limit. A 3 MB image must reach the handler
+        // (201); a 6 MB one must hit the handler's own max-5MB 400.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "big@nook.test", "big-store").await;
+        let pid = make_product(&state, &seller_id, "big@nook.test").await;
+        let token = seller_token(&seller_id, "big@nook.test");
+        let app = test_app(state.clone());
+        let boundary = "----nooktestboundary";
+        // Valid PNG header + zero padding: the magic-byte check only
+        // reads the prefix, so padding reaches any size.
+        let mut three_mb = TINY_PNG.to_vec();
+        three_mb.resize(3 * 1024 * 1024, 0);
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/v1/seller/products/{pid}/images"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart_body(boundary, "image/png", &three_mb)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED, "3 MB upload must be 201");
+        let mut six_mb = TINY_PNG.to_vec();
+        six_mb.resize(6 * 1024 * 1024, 0);
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/v1/seller/products/{pid}/images"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart_body(boundary, "image/png", &six_mb)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "6 MB upload must be 400"
+        );
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let text = String::from_utf8_lossy(&body);
+        assert!(
+            text.contains("max 5 MB"),
+            "6 MB error must name the 5 MB limit, got: {text}"
+        );
     }
 }

@@ -43,7 +43,7 @@ use crate::state::AppState;
 
 use super::cart::{
     coins_balance, coupon_owners, fetch_coupons, load_cart_lines, load_cart_lines_with_unavailable,
-    normalize_code, CartLineRow,
+    normalize_code, CartLineRow, UnavailableLine,
 };
 use super::coins::grant_delivery_coins;
 use super::notifications::notify;
@@ -143,6 +143,12 @@ struct CheckoutBody {
 #[derive(Debug, Serialize)]
 struct CheckoutResponse {
     orders: Vec<OrderDetail>,
+    /// Cart lines that were excluded from the order because their
+    /// product is no longer available (deleted/drafted), so the UI can
+    /// show a notice naming them instead of failing the whole cart.
+    /// Omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unavailable_lines: Vec<UnavailableLine>,
 }
 
 /// Normalise + dedupe requested coupon codes (max 3 stacked, frontend rule).
@@ -374,7 +380,7 @@ async fn build_breakdown(
     let discount_total = discounts.iter().map(|d| d.amount).sum::<i64>();
     let balance = coins_balance(pool, user_id).await?;
     let coins = if use_coins {
-        coins_discount(balance, cart_subtotal - discount_total)
+        coins_discount(balance, cart_subtotal - discount_total, cart_subtotal)
     } else {
         crate::pricing::CoinsOutcome {
             discount: 0,
@@ -438,7 +444,6 @@ async fn checkout_preview(
 
 struct AddressRow {
     recipient: String,
-    phone: Option<String>,
     address_line: String,
     city: String,
 }
@@ -529,7 +534,10 @@ async fn checkout(
     if let Some(key) = &idem_key {
         if let Some(ids) = lookup_idempotency(&state.pool, &auth.user_id, key).await? {
             let orders = load_stored_orders(&state.pool, &auth.user_id, &ids).await?;
-            return Ok(Json(ApiResponse::new(CheckoutResponse { orders })));
+            return Ok(Json(ApiResponse::new(CheckoutResponse {
+                orders,
+                unavailable_lines: vec![],
+            })));
         }
     }
 
@@ -565,7 +573,10 @@ async fn checkout(
                 tx.rollback().await?;
                 if let Some(ids) = lookup_idempotency(&state.pool, &auth.user_id, key).await? {
                     let orders = load_stored_orders(&state.pool, &auth.user_id, &ids).await?;
-                    return Ok(Json(ApiResponse::new(CheckoutResponse { orders })));
+                    return Ok(Json(ApiResponse::new(CheckoutResponse {
+                        orders,
+                        unavailable_lines: vec![],
+                    })));
                 }
                 return Err(ApiError::Conflict(
                     "checkout with this Idempotency-Key is already in progress".into(),
@@ -577,7 +588,7 @@ async fn checkout(
 
     // 1. Address must exist and belong to the buyer (404 otherwise).
     let addr_row = sqlx::query(
-        "SELECT recipient, phone, address_line, city FROM addresses
+        "SELECT recipient, address_line, city FROM addresses
          WHERE id = ? AND user_id = ?",
     )
     .bind(&body.address_id)
@@ -589,7 +600,6 @@ async fn checkout(
     };
     let address = AddressRow {
         recipient: addr.try_get("recipient")?,
-        phone: addr.try_get("phone")?,
         address_line: addr.try_get("address_line")?,
         city: addr.try_get("city")?,
     };
@@ -602,15 +612,16 @@ async fn checkout(
         .filter(|c| !c.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| address.city.clone());
-    // B3-15: a phone is required (body or address) and must be a valid
-    // Bangladeshi mobile number, same rule as the frontend.
+    // B3-15: a phone is required and must be a valid Bangladeshi
+    // mobile number, same rule as the frontend. It must be supplied in
+    // the checkout body — the address's phone is NOT a fallback: a
+    // missing body phone is a 400, not a silent default.
     let phone = body
         .phone
         .as_deref()
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .map(str::to_string)
-        .or(address.phone.clone())
         .unwrap_or_default();
     if phone.is_empty() {
         return Err(ApiError::BadRequest(
@@ -631,16 +642,18 @@ async fn checkout(
 
     // 3. Cart lines + pricing (strict coupons: unknown/inapplicable → 400).
     // B3-07: a line whose product was deleted/drafted since it was added
-    // rejects the checkout instead of selling a delisted product.
+    // is EXCLUDED from the order (and named in the response) instead of
+    // failing the whole checkout — one dead line must not block the
+    // rest of the cart.
     let (lines, unavailable) = load_cart_lines_with_unavailable(&mut *tx, &auth.user_id).await?;
-    if !unavailable.is_empty() {
-        let ids: Vec<String> = unavailable.iter().map(|u| u.product_id.clone()).collect();
-        return Err(ApiError::BadRequest(format!(
-            "some items in your cart are no longer available: {}",
-            ids.join(", ")
-        )));
-    }
     if lines.is_empty() {
+        if !unavailable.is_empty() {
+            let ids: Vec<String> = unavailable.iter().map(|u| u.product_id.clone()).collect();
+            return Err(ApiError::BadRequest(format!(
+                "all items in your cart are no longer available: {}",
+                ids.join(", ")
+            )));
+        }
         return Err(ApiError::BadRequest("cart is empty".into()));
     }
     let breakdown = build_breakdown_in_tx(
@@ -1014,11 +1027,20 @@ async fn checkout(
         .await?;
     }
 
-    // 9. Clear the cart.
-    sqlx::query("DELETE FROM carts WHERE user_id = ?")
-        .bind(&auth.user_id)
-        .execute(&mut *tx)
-        .await?;
+    // 9. Clear only the ORDERED lines from the cart. Unavailable
+    // lines stay put (and are named in the response) so the buyer still
+    // sees them instead of them silently vanishing. Unavailability is a
+    // product-level property, so deleting by product id cannot touch an
+    // unavailable line.
+    if !lines.is_empty() {
+        let placeholders = lines.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let sql = format!("DELETE FROM carts WHERE user_id = ? AND product_id IN ({placeholders})");
+        let mut q = sqlx::query(&sql).bind(&auth.user_id);
+        for line in &lines {
+            q = q.bind(&line.product_id);
+        }
+        q.execute(&mut *tx).await?;
+    }
 
     // B3-06: record the created orders against the idempotency key so a
     // replay returns them (the row was reserved at the start of the tx).
@@ -1048,7 +1070,10 @@ async fn checkout(
         )
         .await;
     }
-    Ok(Json(ApiResponse::new(CheckoutResponse { orders: created })))
+    Ok(Json(ApiResponse::new(CheckoutResponse {
+        orders: created,
+        unavailable_lines: unavailable,
+    })))
 }
 
 /// Same as [`build_breakdown`] but reading inside the checkout transaction.
@@ -1124,7 +1149,7 @@ async fn build_breakdown_in_tx(
     let discount_total = breakdown.total;
     let balance = coins_balance(&mut **tx, user_id).await?;
     let coins = if use_coins {
-        coins_discount(balance, cart_subtotal - discount_total)
+        coins_discount(balance, cart_subtotal - discount_total, cart_subtotal)
     } else {
         crate::pricing::CoinsOutcome {
             discount: 0,
@@ -1155,11 +1180,13 @@ async fn resolve_payment_method(
     user_id: &str,
     payment_method: Option<String>,
 ) -> Result<String> {
+    // A missing payment_method is a 400 — it must never silently
+    // default to COD.
     let raw = payment_method
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("cod");
+        .ok_or_else(|| ApiError::BadRequest("payment_method is required".into()))?;
     if raw.len() > 80 {
         return Err(ApiError::BadRequest("payment_method is too long".into()));
     }
@@ -1201,8 +1228,29 @@ struct OrderListQuery {
     /// `?deleted=true` lists only soft-deleted orders (slice B2);
     /// default (absent/false) hides them.
     deleted: Option<bool>,
-    #[serde(flatten)]
-    pagination: Pagination,
+    /// Pagination (kept flat here, NOT `#[serde(flatten)]` — flattened
+    /// structs fail to parse `?page=2&per_page=20` under serde_urlencoded).
+    #[serde(default = "default_page")]
+    page: u32,
+    #[serde(default = "default_per_page")]
+    per_page: u32,
+}
+
+fn default_page() -> u32 {
+    1
+}
+
+fn default_per_page() -> u32 {
+    20
+}
+
+impl OrderListQuery {
+    fn pagination(&self) -> Pagination {
+        Pagination {
+            page: self.page,
+            per_page: self.per_page,
+        }
+    }
 }
 
 /// Escape a user search term for a LIKE pattern (`%`, `_` and `\` are
@@ -1290,8 +1338,9 @@ async fn list_orders(
     // stale placed order past its ship-by date.
     let _ = sweep_overdue_orders(&state.pool).await;
     let show_deleted = q.deleted.unwrap_or(false);
-    let per_page = q.pagination.normalized().1;
-    let offset = q.pagination.offset();
+    let pagination = q.pagination();
+    let per_page = pagination.normalized().1;
+    let offset = pagination.offset();
     // Dynamic WHERE, binds in fixed order: search (×4) → from → to →
     // status → limit → offset. The search matches order number / order
     // id / product name on the order / store name.
@@ -1370,7 +1419,7 @@ async fn list_orders(
     Ok(Json(Paginated::new(
         items,
         total.max(0) as u64,
-        &q.pagination,
+        &pagination,
     )))
 }
 
@@ -1628,8 +1677,10 @@ async fn delete_order(
 /// seller cancel in `routes::seller` (B3-03 / B4-02): FX-B4 calls this
 /// after its own atomic status flip, so both cancel paths restore the
 /// same way. Variant stock is restored by `variant_id` when stored
-/// (B3-11); the (product_id, name) match is only a fallback for legacy
-/// rows written before migration 005 added the column.
+/// (B3-11); when that id matches 0 rows the (product_id, name) match
+/// is the fallback — for legacy rows written before migration 005
+/// added the column, and for variants renamed after the order was
+/// placed. `sold` is decremented by the restored quantity.
 pub(crate) async fn restore_cancelled_order(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     order_id: &str,
@@ -1646,37 +1697,45 @@ pub(crate) async fn restore_cancelled_order(
         let product_id: Option<String> = r.try_get("product_id")?;
         let qty: i64 = r.try_get("qty")?;
         let Some(pid) = product_id else { continue };
-        sqlx::query("UPDATE products SET stock = stock + ? WHERE id = ?")
+        // `sold` falls by the restored quantity, floored at 0.
+        sqlx::query("UPDATE products SET stock = stock + ?, sold = MAX(sold - ?, 0) WHERE id = ?")
+            .bind(qty)
             .bind(qty)
             .bind(&pid)
             .execute(&mut **tx)
             .await?;
-        // Variant first by id, then by name (legacy fallback).
+        // Variant first by id; a 0-row id match falls back to the name
+        // (renamed variant / legacy row without a recorded id).
         let variant_id: Option<String> = r.try_get("variant_id")?;
-        let vid = match variant_id {
-            Some(id) => Some(id),
-            None => {
-                let variant_name: Option<String> = r.try_get("variant_name")?;
-                match variant_name {
-                    Some(vname) => {
-                        sqlx::query_scalar(
-                            "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
-                        )
-                        .bind(&pid)
-                        .bind(&vname)
-                        .fetch_optional(&mut **tx)
-                        .await?
-                    }
-                    None => None,
-                }
-            }
-        };
-        if let Some(vid) = vid {
-            sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
+        let variant_name: Option<String> = r.try_get("variant_name")?;
+        let mut vid = variant_id.clone();
+        if let Some(id) = &vid {
+            let hit = sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
                 .bind(qty)
-                .bind(&vid)
+                .bind(id)
                 .execute(&mut **tx)
                 .await?;
+            if hit.rows_affected() == 0 {
+                vid = None;
+            }
+        }
+        if vid.is_none() {
+            if let Some(vname) = variant_name {
+                vid = sqlx::query_scalar(
+                    "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
+                )
+                .bind(&pid)
+                .bind(&vname)
+                .fetch_optional(&mut **tx)
+                .await?;
+                if let Some(id) = &vid {
+                    sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
+                        .bind(qty)
+                        .bind(id)
+                        .execute(&mut **tx)
+                        .await?;
+                }
+            }
         }
     }
     // Refund coins spent on this order (recorded in coins_used, coin units).
@@ -1949,6 +2008,9 @@ async fn protection(
 mod tests {
     use super::*;
     use crate::db::connect_and_migrate;
+    use axum::body::Body;
+    use axum::http::{header, Request, StatusCode};
+    use tower::ServiceExt;
 
     fn test_user() -> AuthUser {
         AuthUser {
@@ -2088,7 +2150,7 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: Some(vec!["NOOK10".into()]),
                 use_coins: Some(true),
@@ -2224,11 +2286,11 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
                 use_coins: None,
-                payment_method: None,
+                payment_method: Some("cod".into()),
             }),
         )
         .await
@@ -2273,11 +2335,11 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: Some(vec!["NOPE123".into()]),
                 use_coins: None,
-                payment_method: None,
+                payment_method: Some("cod".into()),
             }),
         )
         .await
@@ -2296,7 +2358,7 @@ mod tests {
         let body = || CheckoutBody {
             address_id: "a1".into(),
             city: None,
-            phone: None,
+            phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
             coupon_codes: Some(vec!["NOOK10".into()]),
             use_coins: None,
@@ -2370,7 +2432,7 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
                 use_coins: None,
@@ -2395,8 +2457,9 @@ mod tests {
 
     #[tokio::test]
     async fn coins_used_is_exact_not_truncated() {
-        // B3-04: a ৳35 coins discount spends 350 coins (not 300), and a
-        // cancel refunds all 350.
+        // B3-04 (as amended by the 50% coins cap): a ৳35 order pays at
+        // most half its subtotal in coins — ৳17, spending 170 coins —
+        // and a cancel refunds all 170.
         let (pool, state) = test_pool().await;
         seed_shop(&pool).await;
         sqlx::query(
@@ -2414,7 +2477,7 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
                 use_coins: Some(true),
@@ -2424,12 +2487,12 @@ mod tests {
         .await
         .unwrap();
         let order = &placed.data.orders[0].order;
-        assert_eq!(order.coins_discount, 35);
-        assert_eq!(order.coins_used, 350);
+        assert_eq!(order.coins_discount, 17);
+        assert_eq!(order.coins_used, 170);
         let balance = coins_balance(&pool, "00000000-0000-4000-8000-000000000001")
             .await
             .unwrap();
-        assert_eq!(balance, 650);
+        assert_eq!(balance, 830);
         let _ = cancel_order(State(state.clone()), test_user(), Path(order.id.clone()))
             .await
             .unwrap();
@@ -2451,7 +2514,7 @@ mod tests {
         let body = CheckoutBody {
             address_id: "a1".into(),
             city: None,
-            phone: None,
+            phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
             coupon_codes: None,
             use_coins: None,
@@ -2464,7 +2527,7 @@ mod tests {
             Json(CheckoutBody {
                 address_id: body.address_id.clone(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: body.shipping_method.clone(),
                 coupon_codes: None,
                 use_coins: None,
@@ -2482,7 +2545,7 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
                 use_coins: None,
@@ -2537,7 +2600,7 @@ mod tests {
         let mk_body = |addr: &str| CheckoutBody {
             address_id: addr.into(),
             city: None,
-            phone: None,
+            phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
             coupon_codes: None,
             use_coins: None,
@@ -2583,7 +2646,7 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: Some("economy".into()),
                 coupon_codes: None,
                 use_coins: None,
@@ -2637,7 +2700,8 @@ mod tests {
             from: None,
             to: None,
             deleted: None,
-            pagination: Pagination::default(),
+            page: 1,
+            per_page: 20,
         }
     }
 
@@ -2781,7 +2845,7 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
                 use_coins: None,
@@ -2841,7 +2905,7 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
                 use_coins: None,
@@ -2910,11 +2974,11 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
                 use_coins: None,
-                payment_method: None,
+                payment_method: Some("cod".into()),
             }),
         )
         .await
@@ -2985,11 +3049,11 @@ mod tests {
             Json(CheckoutBody {
                 address_id: "a1".into(),
                 city: None,
-                phone: None,
+                phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
                 use_coins: None,
-                payment_method: None,
+                payment_method: Some("cod".into()),
             }),
         )
         .await
@@ -3034,5 +3098,198 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
+    }
+
+    fn buyer_token() -> String {
+        crate::auth::encode_token(
+            "00000000-0000-4000-8000-000000000001",
+            "orders-test-buyer@nook.test",
+            "buyer",
+            "test-secret",
+            None,
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn list_orders_parses_pagination_query() {
+        // S8-01: `GET /orders?page=1&per_page=20` used to 400 — the
+        // flattened `Pagination` could not parse the query. Flat fields
+        // parse, including search/from/to alongside pagination.
+        let (_pool, state) = test_pool().await;
+        seed_shop(&state.pool).await;
+        let app = Router::new().merge(router()).with_state(state);
+        let token = buyer_token();
+        for uri in [
+            "/api/v1/orders?page=1&per_page=20",
+            "/api/v1/orders?page=2&per_page=5&search=Widget&from=2026-01-01&to=2026-12-31",
+            "/api/v1/orders",
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(uri)
+                        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "GET {uri} must be 200");
+        }
+    }
+
+    #[tokio::test]
+    async fn checkout_requires_phone_and_payment_method() {
+        // S10 (checkout): a missing body phone or payment_method is a
+        // 400 — no silent fallback to the address phone, no silent COD.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        // No phone at all (the address HAS a phone — it must not be used).
+        let err = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: None,
+                shipping_method: None,
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // Phone present, payment missing → 400.
+        let err = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // Both present → places.
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn checkout_excludes_unavailable_lines() {
+        // S2: one dead cart line must not block the whole checkout —
+        // it is excluded and named in the response, and it stays in the
+        // cart.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        add_cart(&pool, "p2", 1).await;
+        // p2 is drafted after being added to the cart.
+        sqlx::query("UPDATE products SET status = 'draft' WHERE id = 'p2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        // Only p1's store ordered.
+        assert_eq!(placed.data.orders.len(), 1);
+        assert_eq!(placed.data.orders[0].items.len(), 1);
+        assert_eq!(
+            placed.data.orders[0].items[0].product_id.as_deref(),
+            Some("p1")
+        );
+        // The dead line is named in the response.
+        assert_eq!(placed.data.unavailable_lines.len(), 1);
+        assert_eq!(placed.data.unavailable_lines[0].product_id, "p2");
+        // p2 stays in the cart; p1 is gone.
+        let left: Vec<String> = sqlx::query_scalar(
+            "SELECT product_id FROM carts WHERE user_id = '00000000-0000-4000-8000-000000000001'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(left, vec!["p2".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn cancel_decrements_sold() {
+        // S2: checkout raises `sold`; cancel restores stock AND drops
+        // `sold` back.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 2).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a1".into(),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let order_id = placed.data.orders[0].order.id.clone();
+        let sold: i64 = sqlx::query_scalar("SELECT sold FROM products WHERE id = 'p1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sold, 2);
+        let _ = cancel_order(State(state.clone()), test_user(), Path(order_id))
+            .await
+            .unwrap();
+        let sold: i64 = sqlx::query_scalar("SELECT sold FROM products WHERE id = 'p1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sold, 0);
+        assert_eq!(product_stock(&pool, "p1").await, 10);
     }
 }

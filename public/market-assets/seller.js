@@ -119,8 +119,29 @@ async function refreshSellerTab(tab) {
       const page = await api(`${SELLER_API}/inventory?per_page=100`, { auth: true });
       saveApiCache({ inventory: page?.items ?? page ?? [] });
     } else if (tab === "orders") {
-      const page = await api(`${SELLER_API}/orders?per_page=100`, { auth: true });
-      saveApiCache({ orders: page?.items ?? page ?? [] });
+      /* FE-2 (S5): search / dates / status / page go to the server
+         (GET /seller/orders supports search, from, to, status, page,
+         per_page) — no more client-side filtering over max 100 rows. */
+      const sp = new URLSearchParams(location.search);
+      const qs = new URLSearchParams();
+      const q = (sp.get("q") ?? "").trim();
+      if (q) qs.set("search", q.slice(0, 100));
+      const st = sp.get("status") ?? "";
+      if (st) qs.set("status", st);
+      const from = sp.get("from") ?? "";
+      const to = sp.get("to") ?? "";
+      if (from) qs.set("from", from);
+      if (to) qs.set("to", to);
+      const pageNum = Math.max(1, Number(sp.get("page") ?? 1) || 1);
+      qs.set("page", String(pageNum));
+      qs.set("per_page", "20");
+      const res = await api(`${SELLER_API}/orders?${qs}`, { auth: true });
+      saveApiCache({
+        orders: res?.items ?? res ?? [],
+        ordersTotal: res?.total ?? null,
+        ordersPage: res?.page ?? pageNum,
+        ordersTotalPages: res?.total_pages ?? null,
+      });
     } else if (tab === "returns") {
       const page = await api(`${SELLER_API}/disputes?per_page=100`, { auth: true });
       saveApiCache({ disputes: page?.items ?? page ?? [] });
@@ -173,9 +194,16 @@ const mapApiOrderDetail = (d) => ({
 });
 const mapApiDispute = (d) => ({
   id: d.id, orderId: d.order_id, buyer: "Buyer", reason: d.reason, type: d.dispute_type,
-  status: d.status === "open" ? "Open" : d.status === "waiting_seller" ? "Waiting on buyer" : d.status === "resolved" ? "Resolved" : d.status === "closed" ? "Closed" : d.status,
+  status: d.status === "open" ? "Open" : d.status === "waiting_seller" ? "Waiting on buyer" : d.status === "resolved" ? "Resolved" : d.status === "closed" ? "Closed" : d.status === "escalated" ? "Escalated" : d.status,
   apiStatus: d.status, sellerReply: d.seller_reply ?? "", resolution: d.resolution ?? "",
   resolutionNote: d.resolution_note ?? "", refundAmount: d.refund_amount ?? null,
+  /* FE-2: 5-day seller-response clock + counter-offer, straight from
+     the API — both are rendered in the dispute modal. */
+  responseDueAt: d.response_due_at ?? null,
+  counterOfferAmount: d.counter_offer_amount ?? null,
+  counterOfferBy: d.counter_offer_by ?? null,
+  counterOfferStatus: d.counter_offer_status ?? null,
+  escalatedAt: d.escalated_at ?? null,
   createdAt: d.created_at ?? "", updatedAt: d.updated_at ?? "",
   messages: d.seller_reply ? [{ from: "seller", text: d.seller_reply, at: d.updated_at }] : [],
 });
@@ -224,10 +252,12 @@ async function loadRegisterDraft(email) {
     if (draft?.data) saveApiCache({ registerDraft: { email: draft.email, step: draft.step ?? 0, data: draft.data } });
   } catch { /* no server draft yet — local draft stands */ }
 }
-/* Upload a product image file. W8's endpoint contract is NOT final yet, so
-   this is the single clearly-marked integration point: it throws an honest
-   "not available yet" error instead of faking a success. Do not call any
-   other upload URL from this file. */
+/* Upload a product image file. The endpoint contract is final and live
+   (W8, landed 2026-11-28, verified): POST
+   /api/v1/seller/products/:id/images, multipart field "image", jpg/png/webp
+   only, max 5 MB -> 201 {url, filename, size_bytes, content_type}.
+   This is the single integration point — do not call any other upload
+   URL from this file. */
 async function uploadProductImage(productId, file) {
   if (!PRODUCT_IMAGE_UPLOAD) {
     throw new Error("Image upload is not available yet — the upload endpoint is still being built. The product was saved; add an image URL in the product form for now.");
@@ -836,26 +866,32 @@ function inventoryPage(params) {
 
 /* ---------- orders (§8) ---------- */
 function ordersPage(params) {
+  /* FE-2 (S5): search / status / dates are filtered on the SERVER
+     (refreshSellerTab sends search/from/to/status/page to
+     GET /seller/orders) — the rows here are already the filtered page,
+     so there is no client-side filter over them. Only the payment
+     dropdown still filters locally, over this page only, and says so. */
   const query = (params.get("q") ?? "").slice(0, 120);
   const selected = params.get("status");
-  const range = params.get("range") ?? "all";
+  const from = params.get("from") ?? "";
+  const to = params.get("to") ?? "";
   const pay = params.get("pay") ?? "";
-  let entries = allOrders().filter((order) =>
-    (!selected || orderStatus(order) === selected) &&
-    [order.number ?? order.id, order.city, order.buyer ?? ""].some((v) => v.toLowerCase().includes(query.trim().toLowerCase())) &&
-    (!pay || order.payment === pay));
-  if (range === "today") entries = entries.filter((o) => new Date(o.createdAt).toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) === todayStr());
-  if (range === "7") entries = entries.filter((o) => new Date(o.createdAt) >= new Date(Date.now() - 7 * 864e5));
-  if (range === "30") entries = entries.filter((o) => new Date(o.createdAt) >= new Date(Date.now() - 30 * 864e5));
-  const counts = (s) => allOrders().filter((o) => orderStatus(o) === s).length;
+  const pageNum = Math.max(1, Number(params.get("page") ?? apiCache().ordersPage ?? 1) || 1);
+  const totalPages = apiCache().ordersTotalPages ?? 1;
+  const total = apiCache().ordersTotal ?? null;
+  let entries = allOrders().filter((order) => (!pay || order.payment === pay));
+  const counts = (s) => entries.filter((o) => orderStatus(o) === s).length;
+  const pageParams = { ...(query ? { q: query } : {}), ...(selected ? { status: selected } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(pay ? { pay } : {}) };
+  const pager = `<nav class="orders-pager"><span>Page ${pageNum} of ${totalPages}${total != null ? ` · ${total} order${total === 1 ? "" : "s"}` : ""}</span>${pageNum > 1 ? `<a class="quiet" href="${route("orders", { ...pageParams, page: pageNum - 1 })}">← Prev</a>` : ""}${pageNum < totalPages ? `<a class="quiet" href="${route("orders", { ...pageParams, page: pageNum + 1 })}">Next →</a>` : ""}</nav>`;
   return `<section class="surface pad"><div class="small-heading"><h2>Orders</h2><span>${resultCount(entries.length)}</span></div>
-  <p class="muted">Placed (${counts("placed")}) · Confirmed (${counts("confirmed")}) · Shipped (${counts("shipped")}) · Delivered (${counts("delivered")}) · Completed (${counts("completed")}) · Cancelled (${counts("cancelled")})</p>
-  <p class="muted">Just-in-time (JIT) orders: no JIT handling exists yet (Phase 3). Packing slips print from the order detail — use “Manage” on an order, then “Print packing slip”.</p>
+  <p class="muted">On this page: Placed (${counts("placed")}) · Confirmed (${counts("confirmed")}) · Shipped (${counts("shipped")}) · Delivered (${counts("delivered")}) · Completed (${counts("completed")}) · Cancelled (${counts("cancelled")})</p>
+  <p class="muted">Search, status and dates are filtered on the server. Just-in-time (JIT) orders: no JIT handling exists yet (Phase 3). Packing slips print from the order detail — use “Manage” on an order, then “Print packing slip”.</p>
   <form class="seller-filters" role="search" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="orders">
-  <label>Order search<input type="search" name="q" value="${esc(query)}" placeholder="Order ID, buyer or destination" maxlength="120"></label>
+  <label>Order search<input type="search" name="q" value="${esc(query)}" placeholder="Order number, product or buyer name" maxlength="120"></label>
   <label>Status<select name="status"><option value="">All statuses</option>${ORDER_STATUSES.map((s) => `<option value="${s}" ${s === selected ? "selected" : ""}>${apiOrderLabel(s)}</option>`).join("")}</select></label>
-  <label>Date<select name="range">${[["all", "All dates"], ["today", "Today"], ["7", "Last 7 days"], ["30", "Last 30 days"]].map(([v, l]) => `<option value="${v}" ${v === range ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-  <label>Payment<select name="pay"><option value="">All payments</option>${["bKash", "Nagad", "Cash on delivery", "Card"].map((m) => `<option ${m === pay ? "selected" : ""}>${m}</option>`).join("")}</select></label>
+  <label>From<input type="date" name="from" value="${esc(from)}"></label>
+  <label>To<input type="date" name="to" value="${esc(to)}"></label>
+  <label>Payment (this page only)<select name="pay"><option value="">All payments</option>${["bKash", "Nagad", "Cash on delivery", "Card"].map((m) => `<option ${m === pay ? "selected" : ""}>${m}</option>`).join("")}</select></label>
   <button class="solid" type="submit">Apply filters</button><a class="quiet" href="${route("orders")}">Clear</a></form>
   <form class="suite-form" data-form="seller-orders-bulk"><input type="hidden" name="action" id="obulk-action" value=""><input type="hidden" name="ids" id="obulk-ids" value="">
   <div class="seller-bulkbar"><label>Courier <select name="courier"><option value="">—</option>${COURIERS.map((c) => `<option>${c}</option>`).join("")}</select></label>
@@ -870,7 +906,7 @@ function ordersPage(params) {
       cash(x.total), esc(x.payment ?? "—"),
       badge(apiOrderLabel(st), ["placed", "confirmed"].includes(st)),
       btn("Manage", "seller-order", x.id)];
-  })) : blank("orders")}</form></section>`;
+  })) : blank("orders")}${pager}</form></section>`;
 }
 function orderDetailHTML(order) {
   /* order is a mapped API detail (mapApiOrderDetail): items carry their own
@@ -887,7 +923,11 @@ function orderDetailHTML(order) {
   const shipFee = order.shippingFee ?? (order.city === "Dhaka" ? 60 : 120);
   const steps = ["Placed", "Confirmed", "Shipped", "Delivered"];
   const idx = { placed: 0, confirmed: 1, shipped: 2, delivered: 3, completed: 3, cancelled: -1 }[order.status] ?? 0;
-  return `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(order.buyer ?? "Buyer")} · ${esc(order.phone ?? "—")}</dd></div><div><dt>Address</dt><dd>${esc(order.address ?? order.city)}</dd></div><div><dt>Status</dt><dd>${esc(st)}</dd></div><div><dt>Payment</dt><dd>${esc(order.payment ?? "—")}</dd></div><div><dt>Tracking</dt><dd>${tracking ? esc(tracking) : ["shipped", "delivered", "completed"].includes(order.status) ? "Shipped — no tracking number recorded" : "Not shipped yet"}</dd></div></dl>
+  /* FE-2 (S9): the 5% marketplace fee for THIS order, from
+     GET /seller/finances per_order — only completed orders carry one;
+     never computed here. */
+  const feeRow = (cachedFinances()?.per_order ?? []).find((p) => p.order_id === order.id);
+  return `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(order.buyer ?? "Buyer")} · ${esc(order.phone ?? "—")}</dd></div><div><dt>Address</dt><dd>${esc(order.address ?? order.city)}</dd></div><div><dt>Status</dt><dd>${esc(st)}</dd></div><div><dt>Payment</dt><dd>${esc(order.payment ?? "—")}</dd></div><div><dt>Marketplace fee (5%)</dt><dd>${feeRow ? cash(feeRow.fee) + " — 5% of the goods total, taken from completed orders only" : "No fee recorded for this order yet — the 5% fee applies to completed orders only"}</dd></div><div><dt>Tracking</dt><dd>${tracking ? esc(tracking) : ["shipped", "delivered", "completed"].includes(order.status) ? "Shipped — no tracking number recorded" : "Not shipped yet"}</dd></div></dl>
   <ul>${lines}</ul><p>Shipping ${cash(shipFee)} · Total <strong>${cash(order.total)}</strong></p>
   <ol class="timeline">${steps.map((s, i) => `<li>${i <= idx ? `<strong>${s}</strong>` : s}</li>`).join("")}</ol>
   <div class="pdp-shortcuts"><button class="quiet" type="button" data-do="seller-ship" data-value="${esc(order.id)}">Mark shipped</button><button class="quiet" type="button" data-do="seller-deliver" data-value="${esc(order.id)}">Mark delivered</button><button class="quiet" type="button" data-do="seller-message-buyer" data-value="${esc(order.id)}">Message buyer</button><button class="quiet" type="button" data-do="seller-print-slip" data-value="${esc(order.id)}">Print packing slip</button><button class="quiet" type="button" data-do="seller-cancel-order" data-value="${esc(order.id)}">Cancel order</button><button class="quiet" type="button" data-do="seller-refund-order" data-value="${esc(order.id)}">Issue refund</button></div>`;
@@ -960,11 +1000,13 @@ function promotionsPage(params) {
     <form class="suite-form" data-form="seller-follow-reward"><label>Activity name (max 32 characters, internal only)<input name="name" required maxlength="32" placeholder="Follow & get 10% off"></label><label>Reward coupon<select name="coupon">${coupons.map((c) => `<option value="${esc(c.f0)}">${esc(c.f0)}</option>`).join("") || `<option value="">No coupons yet — create one first</option>`}</select></label><label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label><button class="solid">Save activity (this browser only)</button></form>
     ${rewards.length ? table(["Activity", "Reward", "Dates", "Status"], rewards.map((r) => [esc(r.name), esc(r.coupon), esc(fmtDate(r.start) + " → " + fmtDate(r.end)), badge("Saved locally — not live", true)])) : blank("follow-reward activities")}</section>`;
   }
-  const coins = read("seller-coins", { enabled: true, rate: 50 });
-  return head + `<p class="muted">Buyers earn 1 Nook Coin per ৳100 spent at this store.</p>
-  <form class="suite-form" data-form="seller-coins"><label class="facet-check"><input type="checkbox" name="enabled" ${coins.enabled ? "checked" : ""}> Nook Coins on at this store</label>
-  <label>Coin discount — 100 coins = ৳<input name="rate" type="number" min="10" max="500" value="${esc(coins.rate)}"></label>
-  <p class="muted">Coin totals aren’t reported by the seller API yet.</p><button class="solid">Save coin settings</button></form></section>`;
+  /* FE-2 (S6): there is no "1 coin per ৳100 spent" rule and no
+     seller-set coin rate — the platform rule is 100 coins = ৳10 off at
+     checkout, set by Nook. Nothing server-side reads a seller coin
+     form, so the form is gone; the rule is read-only text. Buyers earn
+     coins from the daily check-in (+20) and confirmed delivery (+5). */
+  return head + `<p class="muted">Nook Coins at this store — platform rule, not a seller setting: <strong>100 coins = ৳10 off</strong> at checkout. Buyers earn coins from the daily check-in (+20 coins) and confirmed delivery (+5 coins).</p>
+  <p class="muted">Coin totals aren’t reported by the seller API yet.</p></section>`;
 }
 
 /* ---------- store profile & categories (§11) ---------- */
@@ -1215,7 +1257,7 @@ const GUIDE_SECTIONS = [
   ["Logistics Management", [["Choosing a courier", "Pathao, Steadfast, and RedX are connected in this demo. Add the courier tracking number when you mark an order shipped."], ["Delivery windows", "Set per-zone rates and windows in Shipping templates. Free shipping over ৳2,000 is the default threshold."]]],
   ["Violation Penalty Rules", [["What counts as a violation", "Counterfeit goods, misleading photos, late shipping, and cancelling paid orders. Repeated violations can pause a store."], ["Appeals", "Reply to the violation notice from Notifications within 7 days to appeal."]]],
   ["Merchant Service Agreement", [["Fees on Nook", "5% on completed orders, no listing fee. Coupons and campaign fees are shown before you confirm them."], ["Your responsibilities", "Ship on time, answer buyers, and honour the return policy on your store."]]],
-  ["Rule Updates", [["Latest updates", "Nook Coins launch — buyers now earn 1 coin per ৳100 spent at your store. Campaign nominations for Nook Big Sale close Dec 1."]]],
+  ["Rule Updates", [["Latest updates", "Nook Coins launch — buyers earn coins from the daily check-in (+20) and confirmed delivery (+5); 100 coins = ৳10 off at checkout. Campaign nominations for Nook Big Sale close Dec 1."]]],
 ];
 function guidesPage(params) {
   const q = (params.get("q") ?? "").toLowerCase();
@@ -1626,15 +1668,19 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     if (!d) return false;
     const total = allOrders().find((o) => o.id === d.orderId)?.total ?? d.refundAmount ?? 0;
     const open = ["Open", "Waiting on buyer"].includes(d.status);
-    modal("Dispute — " + orderNumberFor(d.orderId), `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(d.buyer)}</dd></div><div><dt>Reason</dt><dd>${esc(d.reason)}</dd></div><div><dt>Type</dt><dd>${esc(d.type ?? "—")}</dd></div><div><dt>Status</dt><dd>${esc(d.status)}</dd></div>${d.createdAt ? `<div><dt>Opened</dt><dd>${fmtDate(d.createdAt)}</dd></div>` : ""}${total ? `<div><dt>Order total</dt><dd>${cash(total)}</dd></div>` : ""}${d.resolution ? `<div><dt>Resolution</dt><dd>${esc(d.resolution)}${d.refundAmount ? " · " + cash(d.refundAmount) : ""}</dd></div>` : ""}${d.resolutionNote ? `<div><dt>Resolution note</dt><dd>${esc(d.resolutionNote)}</dd></div>` : ""}</dl>${d.messages.map((m) => `<p class="seller-bubble ${m.from === "seller" ? "mine" : ""}">${esc(m.text)}</p>`).join("")}
+    modal("Dispute — " + orderNumberFor(d.orderId), `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(d.buyer)}</dd></div><div><dt>Reason</dt><dd>${esc(d.reason)}</dd></div><div><dt>Type</dt><dd>${esc(d.type ?? "—")}</dd></div><div><dt>Status</dt><dd>${esc(d.status)}</dd></div>${d.createdAt ? `<div><dt>Opened</dt><dd>${fmtDate(d.createdAt)}</dd></div>` : ""}${d.responseDueAt ? `<div><dt>Response due</dt><dd>${fmtDate(d.responseDueAt)} — 5-day seller-response clock; no reply by then escalates the dispute to Nook mediation automatically</dd></div>` : ""}${d.escalatedAt ? `<div><dt>Escalated</dt><dd>${fmtDate(d.escalatedAt)} — in Nook mediation</dd></div>` : ""}${d.counterOfferAmount != null ? `<div><dt>Counter-offer</dt><dd>${cash(d.counterOfferAmount)} · ${esc(d.counterOfferStatus ?? "")}</dd></div>` : ""}${total ? `<div><dt>Order total</dt><dd>${cash(total)}</dd></div>` : ""}${d.resolution ? `<div><dt>Resolution</dt><dd>${esc(d.resolution)}${d.refundAmount ? " · " + cash(d.refundAmount) : ""}</dd></div>` : ""}${d.resolutionNote ? `<div><dt>Resolution note</dt><dd>${esc(d.resolutionNote)}</dd></div>` : ""}</dl>${d.messages.map((m) => `<p class="seller-bubble ${m.from === "seller" ? "mine" : ""}">${esc(m.text)}</p>`).join("")}
     ${open ? `<form class="suite-form" data-form="seller-dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reply to buyer<textarea name="text" rows="3" required maxlength="500"></textarea></label><button class="solid">Send reply</button></form>
-    <form class="suite-form" data-form="seller-dispute-refund"><input type="hidden" name="id" value="${esc(d.id)}"><label>Offer partial refund (BDT)<input name="amount" type="number" min="1" max="1000000" required></label><button class="quiet">Offer partial refund</button></form>
-    <form class="suite-form" data-form="seller-dispute-accept"><input type="hidden" name="id" value="${esc(d.id)}"><p class="muted">Accept the dispute and refund the full order total${total ? ` (${cash(total)})` : ""}.</p><button class="solid">Accept — full refund</button></form>
+    <form class="suite-form" data-form="seller-dispute-refund"><input type="hidden" name="id" value="${esc(d.id)}"><label>Propose a partial refund (BDT)<input name="amount" type="number" min="1" max="1000000" required></label><p class="muted">This is a counter-offer — it proposes a partial refund to the buyer, who can accept or reject it. It does not settle the dispute by itself.</p><button class="quiet">Propose partial refund</button></form>
+    <form class="suite-form" data-form="seller-dispute-accept"><input type="hidden" name="id" value="${esc(d.id)}"><p class="muted">Resolve with refund (final): accept the dispute and refund the full order total${total ? ` (${cash(total)})` : ""}. This closes the dispute.</p><button class="solid">Resolve with refund (final)</button></form>
     <form class="suite-form" data-form="seller-dispute-reject"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reject reason<input name="reason" required maxlength="200" placeholder="Why is this dispute not valid?"></label><button class="quiet">Reject dispute</button></form>
     <button class="quiet" type="button" data-do="seller-dispute-escalate" data-value="${esc(d.id)}">Escalate to Nook</button>` : `<p class="muted">This dispute is ${esc(d.status.toLowerCase())} — no further action is needed.</p>`}`);
   } else if (action === "seller-dispute-escalate") {
-    /* No escalation endpoint exists in the seller API — say so, don't fake it. */
-    notify("Escalation isn't available in the seller API yet — reply to the dispute or resolve it here.");
+    /* FE-2: POST /seller/disputes/:id/escalate exists — open disputes
+       go to Nook mediation (no money moves). */
+    void runSellerMutation(
+      api(`${SELLER_API}/disputes/${encodeURIComponent(value)}/escalate`, { method: "POST", auth: true })
+        .then(() => { lastFetch["tab:returns"] = 0; return refreshSellerTab("returns"); }),
+      { notify, paint }, "Dispute escalated to Nook mediation.");
     return true;
   } else if (action === "seller-record") {
     const [tab, id] = value.split(":");
@@ -1701,8 +1747,14 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const row = allOrders().find((o) => o.id === value);
     if (!row) return false;
     modal("Manage " + row.number, `<p class="muted">Loading order…</p>`);
-    api(`${SELLER_API}/orders/${encodeURIComponent(value)}`, { auth: true })
-      .then((detail) => {
+    /* FE-2 (S9): fetch finances alongside the order so the per-order
+       5% fee can render in the detail view. */
+    Promise.all([
+      api(`${SELLER_API}/orders/${encodeURIComponent(value)}`, { auth: true }),
+      api(`${SELLER_API}/finances`, { auth: true }).catch(() => null),
+    ])
+      .then(([detail, fin]) => {
+        if (fin) saveApiCache({ finances: fin });
         const order = mapApiOrderDetail(detail);
         /* Carrier + tracking number are real order columns (slice B2);
            the history note "tracking: COURIER NUMBER" is only a
@@ -1754,6 +1806,12 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
       .catch(() => buildSlip(row));
   } else if (action === "seller-cancel-order") {
     const st = orderStatus(allOrders().find((o) => o.id === value) ?? {});
+    /* FE-2 (S5): gate on already-cancelled too — opening the modal
+       for one used to 400 on submit. */
+    if (st === "cancelled") {
+      notify("This order is already cancelled.");
+      return true;
+    }
     if (["delivered", "completed"].includes(st)) {
       notify("This order can't be cancelled — it is already " + apiOrderLabel(st).toLowerCase() + ".");
       return true;
@@ -1786,7 +1844,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     if (!c) return false;
     const storeId = activeStoreId() ?? "";
     const link = `${location.origin}/commerce.html?view=store&id=${encodeURIComponent(storeId)}&coupon=${encodeURIComponent(c.f0)}`;
-    modal("Share coupon — " + c.f0, `<p>Share this link anywhere — it opens your store with the code attached. Buyers still enter the code at checkout; the link does not auto-apply it yet (Phase 3: collect-to-wallet).</p><p><code>${esc(link)}</code></p><p class="muted">Code: ${esc(c.f0)} · ${c.kind === "percent" ? esc(c.percent) + "% off" : cash(c.off) + " off"} · Min subtotal ${cash(Number(c.minSpend || 0))}${c.expiresAt ? " · Expires " + fmtDate(c.expiresAt) : " · No expiry"}</p><p><button class="solid" type="button" data-do="seller-coupon-copy-link" data-value="${esc(link)}">Copy link</button> <button class="quiet" type="button" data-do="seller-coupon-copy-link" data-value="${esc(c.f0)}">Copy code only</button></p>`);
+    modal("Share coupon — " + c.f0, `<p>Share this link anywhere — it opens your store with the code attached. Buyers can collect the code to their wallet (POST /coupons/:code/collect) or enter it at checkout; the link itself does not auto-apply it.</p><p><code>${esc(link)}</code></p><p class="muted">Code: ${esc(c.f0)} · ${c.kind === "percent" ? esc(c.percent) + "% off" : cash(c.off) + " off"} · Min subtotal ${cash(Number(c.minSpend || 0))}${c.expiresAt ? " · Expires " + fmtDate(c.expiresAt) : " · No expiry"}</p><p><button class="solid" type="button" data-do="seller-coupon-copy-link" data-value="${esc(link)}">Copy link</button> <button class="quiet" type="button" data-do="seller-coupon-copy-link" data-value="${esc(c.f0)}">Copy code only</button></p>`);
   } else if (action === "seller-coupon-toggle") {
     const c = cachedCoupons().find((x) => x.id === value);
     if (!c) return false;
@@ -2105,13 +2163,17 @@ export function sellerSubmit(type, data, { paint, notify }) {
     })();
     return runSellerMutation(save, { notify, paint });
   } else if (type === "seller-dispute-refund") {
+    /* FE-2: proposing a partial refund is a COUNTER-OFFER, not a final
+       settlement — POST /seller/disputes/:id/counter-offer. The buyer
+       accepts or rejects it; "Resolve with refund (final)" below is
+       the separate final-settlement action. */
     const amount = Number(data.amount);
     if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) return false;
     const save = (async () => {
-      await api(`${SELLER_API}/disputes/${encodeURIComponent(data.id)}/resolve`, { method: "POST", body: { resolution: "refund", refund_amount: amount }, auth: true });
+      await api(`${SELLER_API}/disputes/${encodeURIComponent(data.id)}/counter-offer`, { method: "POST", body: { amount }, auth: true });
       lastFetch["tab:returns"] = 0;
       await refreshSellerTab("returns");
-      return "Partial refund of " + cash(amount) + " offered.";
+      return "Partial refund of " + cash(amount) + " proposed — the buyer can accept or reject it.";
     })();
     return runSellerMutation(save, { notify, paint });
   } else if (type === "seller-dispute-accept") {
@@ -2465,10 +2527,6 @@ export function sellerSubmit(type, data, { paint, notify }) {
     }
     write("seller-follow-rewards", [{ id: recordId("FLW"), name: data.name.trim().slice(0, 32), coupon: data.coupon || "", start, end, at: new Date().toISOString() }, ...read("seller-follow-rewards", [])]);
     notify("Follow-reward activity saved in this browser only — rewards are not auto-issued yet (Phase 3).");
-  } else if (type === "seller-coins") {
-    const rate = Number(data.rate);
-    if (!Number.isInteger(rate) || rate < 10 || rate > 500) return false;
-    write("seller-coins", { enabled: data.enabled === "on", rate });
   } else if (type === "seller-store-profile") {
     /* Store name/description/address live on the API store (slug is
        immutable — never sent). Local extras stay local. */

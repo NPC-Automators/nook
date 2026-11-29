@@ -1,7 +1,7 @@
 import { departments } from "./taxonomy.js";
-import { esc, home, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, SALE_END, isSaleLive } from "./suite-data.js";
-import { ratingFor, salesFor, fetchBrands } from "./discovery.js";
-import { fetchSearchSuggestions, fetchCatalogPage, fetchProductReviews, getApi, noteApiError } from "./catalog.js";
+import { esc, home, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, SALE_END, isSaleLive, getStoreFeedbackSummary, getStoreFeedback } from "./suite-data.js";
+import { ratingFor, ratingLabel, salesFor, fetchBrands } from "./discovery.js";
+import { fetchSearchSuggestions, fetchCatalogPage, getApi, noteApiError } from "./catalog.js";
 import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber } from "./store-language.js";
 import { icons } from "./icons.js";
 import { isLoggedIn, logout } from "./api.js";
@@ -854,7 +854,8 @@ function buildMegaMenu(menu) {
 
 /* ---- Storefront page (live AliExpress layout, PK-G2) ----
    Black bar (circular logo, name, centred rating/followers line, white
-   "+ FOLLOW" pill, "Contact Now", grey "Search in this store" pill) +
+   "+ FOLLOW" pill, grey "Search in this store" pill — FE-2: no
+   "Contact Now", there is no seller messaging) +
    tabs (Store Home / Products hover dropdown with second-level brand
    panel / Black Friday / Feedback) + "Discounts & coupons" carousel +
    Recently viewed + "Hot deals →" ranked list + grid blocks with
@@ -866,8 +867,12 @@ function buildMegaMenu(menu) {
    signed-in only) and per-product reviews (GET /products/:id/reviews).
    Follow is real (POST /stores/:id/follow + GET /follow-status, slice
    B4) and coupon Collect is real (POST /coupons/:code/collect, slice
-   B4). There is NO store-level review/DSR/positive-% aggregation —
-   those render as honest nulls or notes, never invented figures.
+   B4). Store-level review aggregation IS real — GET
+   /stores/:id/feedback-summary (avg_rating, total_feedback, positive /
+   neutral / negative, positive_pct) — and the Feedback tab renders
+   from it. Only the 3-dimension DSR breakdown (Item as described /
+   Communication / Shipping speed) has no endpoint yet, so that
+   renders as an honest null, never an invented figure.
    Store-design fields (banner/logo/announcement/featured/categories)
    exist only in the seller's browser localStorage ("seller-store");
    the seller API has no fields for them (SE-23).
@@ -976,7 +981,7 @@ function storeCardHTML(item) {
       ${isSaleLive() ? `<span style="color:#e00;font-size:12px;font-weight:800;">Black Friday</span>` : ""}
       <h3><a class="product-title" href="${url("product", { id: item.id })}" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(item.name)}</a></h3>
       ${superDealBadge(item)}
-      <p class="listing-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingFor(item).toFixed(1)} · ${salesFor(item)} sold</p>
+      <p class="listing-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${salesFor(item)} sold</p>
       <div class="product-bottom"><span class="money sale">${cash(item.price)}</span>${item.discount ? `<s class="old-price">${cash(item.original)}</s>` : ""}</div>
       ${save ? `<p class="save-line">Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
       ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
@@ -1027,14 +1032,20 @@ function storeLogoHTML(store) {
 }
 /* Black bar (ST-01): logo, name, centred rating/followers line (the
    reviews part links to the Feedback tab), "+ FOLLOW" / "✓ FOLLOWING",
-   "Contact Now", grey "Search in this store" pill. The followers
+   grey "Search in this store" pill. (FE-2: the old "Contact Now" link
+   is gone — it pointed at the account page and no seller messaging
+   exists.) The followers
    figure is the store detail's real follow_count (rows in
    store_follows); tier shows only when the API provides one (NULL
-   for existing stores — never invented). No positive-% figure: the
-   API serves no store-level aggregation — the real rating/followers
-   are shown instead. */
+   for existing stores — never invented). FE-1: the headline rating
+   is the live feedback.avg_rating (real reviews) when present, not
+   the stale catalogue `rating` — a store with real reviews must not
+   read "Not rated yet" in its own black bar. */
 function storeBarHTML(store, follow) {
-  const rating = store.rating ?? null;
+  const rating =
+    typeof store.feedback?.avg_rating === "number"
+      ? store.feedback.avg_rating
+      : (store.rating ?? null);
   /* Slice B4: the follow-status response carries the freshest count. */
   const followers = follow?.follow_count ?? store.follow_count ?? store.followers ?? 0;
   const stats = rating === null
@@ -1046,7 +1057,6 @@ function storeBarHTML(store, follow) {
     <p style="margin:0;text-align:center;"><button type="button" data-store-tab="feedback" title="See store feedback" style="background:none;border:0;padding:0;color:#fff;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;">${esc(stats)}</button></p>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#191919;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;">${followed ? "✓ FOLLOWING" : "+ FOLLOW"}</button>
-      <a class="store-contact" href="${url("account")}">Contact Now</a>
       <button type="button" data-store-search-pill style="flex:none;border:0;border-radius:999px;background:#555;color:#fff;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;">Search in this store</button>
     </div>
   </section>
@@ -1208,36 +1218,58 @@ function storeBlackFridayHTML(store, items, state) {
   </section>
   ${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${storeGridBlocksHTML(sortStoreItems(items, "best"), state)}`;
 }
-/* Store feedback (Y-06–Y-13): aggregated from the store's REAL product
-   reviews (GET /products/:id/reviews, newest first, paginated) — up to
-   20 products, capped at 300 reviews. Bars always sum to N because
-   they are counted from the same fetched set. The All-chip count and
-   the heading count come from that ONE source (AE's live All 7,763 vs
-   3,037 mismatch is not reproduced). What the review API has no field
+/* Store feedback (Y-06–Y-13, FE-1): counts come from the server
+   aggregation — GET /stores/:id/feedback-summary (avg_rating,
+   total_feedback, positive/neutral/negative, positive_pct) — and
+   the review rows from GET /stores/:id/feedback (paginated, newest
+   first). The old implementation re-aggregated per-product reviews
+   client-side, capped at 20 products / 300 reviews, so big stores
+   were undercounted and the headline (catalogue `rating`) could
+   contradict the positive-% below it. The list below is still
+   paged client-side over the fetched rows (at most 500, with a note
+   when the store has more — the COUNTS above are always the full
+   store total from the summary). What the feedback API has no field
    for — photos, reviewer country, variant/attribute lines, follow-up
    comments, DSR dimensions — renders as an honest disabled chip or
    "Not rated yet", never invented. */
-async function fetchStoreReviews(items) {
-  const apiFn = getApi();
-  if (!apiFn) return { ok: false, reviews: [] };
-  const byProduct = new Map(items.map((x) => [x.id, x]));
-  const all = [];
-  await Promise.all(items.slice(0, 20).map(async (item) => {
+async function fetchStoreFeedback(store) {
+  try {
+    const summary = await getStoreFeedbackSummary(store.id);
+    const total = summary?.total_feedback ?? 0;
+    const reviews = [];
     let page = 1;
     let totalPages = 1;
     do {
-      const res = await fetchProductReviews(item.id, { page, per_page: 100 });
-      if (!res.ok) break;
-      for (const r of res.items) all.push({ ...r, product: byProduct.get(item.id) });
-      totalPages = res.total_pages || 1;
+      const res = await getStoreFeedback(store.id, { page, per_page: 100 });
+      const items = Array.isArray(res) ? res : (res.items ?? []);
+      totalPages = Array.isArray(res) ? 1 : (res.total_pages ?? 1);
+      for (const r of items)
+        reviews.push({
+          id: r.id,
+          stars: r.rating,
+          title: r.title ?? "",
+          copy: r.body ?? "",
+          name: r.reviewer_name ?? "Anonymous",
+          date: String(r.created_at ?? "").slice(0, 10),
+          helpful: r.helpful ?? 0,
+          product: { id: r.product_id, name: r.product_name },
+        });
       page += 1;
-    } while (page <= totalPages && all.length < 300);
-  }));
-  return { ok: true, reviews: all };
+    } while (page <= totalPages && reviews.length < total && reviews.length < 500);
+    return { ok: true, summary, reviews, truncated: reviews.length < total };
+  } catch {
+    return { ok: false, summary: store.feedback ?? null, reviews: [] };
+  }
 }
 function storeFeedbackHTML(store, items, state) {
-  const fb = state._fb ?? { status: "idle", reviews: [] };
-  const rating = store.rating ?? null;
+  const fb = state._fb ?? { status: "idle", reviews: [], summary: null };
+  /* FE-1: headline rating is the live feedback mean (summary first,
+     then the detail's embedded feedback, then the catalogue rating). */
+  const summary = fb.summary ?? store.feedback ?? null;
+  const rating =
+    typeof summary?.avg_rating === "number"
+      ? summary.avg_rating
+      : (store.rating ?? null);
   const left = `<section aria-label="Store credibility" style="flex:0 0 260px;">
     <h2 style="margin:0 0 4px;font-size:18px;">${esc(store.name)}</h2>
     ${store.description ? `<p class="muted" style="font-size:13px;">${esc(store.description)}</p>` : ""}
@@ -1248,18 +1280,22 @@ function storeFeedbackHTML(store, items, state) {
       <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>Communication</dt><dd style="margin:0;">Not rated yet</dd></div>
       <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>Shipping speed</dt><dd style="margin:0;">Not rated yet</dd></div>
     </dl>
-    <p class="muted" style="font-size:12px;">The 3-dimension breakdown needs a store-rating aggregation endpoint (Phase 3) — the review API carries per-product ratings only.</p>
+    <p class="muted" style="font-size:12px;">Store feedback is aggregated by GET /stores/:id/feedback-summary (average rating, total reviews, positive %), but that summary carries no per-dimension breakdown — Item as described / Communication / Shipping speed are not reported yet.</p>
   </section>`;
   if (fb.status === "idle" || fb.status === "loading")
     return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}<section style="flex:1;min-width:260px;"><h2 style="margin:0;font-size:16px;">Customer reviews</h2><p class="muted">Loading this store's reviews…</p></section></div>`;
   if (fb.status === "error")
     return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}<section style="flex:1;min-width:260px;"><h2 style="margin:0;font-size:16px;">Customer reviews</h2><p class="muted">Couldn't load this store's reviews.</p></section></div>`;
   const reviews = fb.reviews;
-  const total = reviews.length;
-  const pos = reviews.filter((r) => r.stars >= 4).length;
-  const neu = reviews.filter((r) => r.stars === 3).length;
-  const neg = reviews.filter((r) => r.stars <= 2).length;
-  const pct = total ? (pos / total * 100).toFixed(1) : null;
+  /* FE-1: counts come from the feedback SUMMARY (the full store
+     total), never from re-counting the fetched rows — the rows may
+     be a truncated page set for a big store. Only when the summary
+     is unavailable do the rows stand in. */
+  const total = summary?.total_feedback ?? reviews.length;
+  const pos = summary?.positive ?? reviews.filter((r) => r.stars >= 4).length;
+  const neu = summary?.neutral ?? reviews.filter((r) => r.stars === 3).length;
+  const neg = summary?.negative ?? reviews.filter((r) => r.stars <= 2).length;
+  const pct = summary?.positive_pct ?? (total ? (pos / total * 100).toFixed(1) : null);
   const bar = (count, color) => `<span style="display:inline-block;width:140px;max-width:40vw;height:8px;background:#eee;border-radius:4px;overflow:hidden;vertical-align:middle;"><span style="display:block;height:8px;width:${total ? (count / total * 100).toFixed(1) : 0}%;background:${color};"></span></span>`;
   const counts = `<div style="margin:12px 0;font-size:13px;">
     <p style="margin:4px 0;font-size:18px;font-weight:800;">${pct === null ? "No reviews yet" : `${pct}% positive reviews${Number(pct) >= 90 ? " Top" : ""}`}</p>
@@ -1285,6 +1321,7 @@ function storeFeedbackHTML(store, items, state) {
   const right = `<section style="flex:1;min-width:260px;">
     <h2 style="margin:0;font-size:16px;">Customer reviews (${total})</h2>
     ${counts}
+    ${fb.truncated ? `<p class="muted" style="font-size:12px;">Showing the ${reviews.length} most recent reviews below — the counts above are the full store total.</p>` : ""}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
       ${chip("all", "All", total)}
       ${chip("photo", "Photo", 0, true, "Review photos aren't supported yet — the review API has no photo field (Phase 3).")}
@@ -1403,10 +1440,21 @@ function sortStoreItems(items, sort) {
   else if (sort === "price_desc") rows.sort((a, b) => b.price - a.price);
   return rows;
 }
+/* FE-2 (S7): Seller Info — tier / since / country from the store
+   detail (GET /stores/:id), rendered only when the API provides them;
+   NULL fields are never invented. When none are present the section
+   says so honestly instead of showing blanks. */
+function sellerInfoHTML(store) {
+  const rows = [];
+  if (store.tier) rows.push(["Tier", esc(store.tier)]);
+  if (store.since) rows.push(["Seller since", esc(String(store.since).slice(0, 10))]);
+  if (store.country) rows.push(["Country", esc(store.country)]);
+  return `<section class="surface pad" aria-label="Seller information" style="margin-bottom:14px;"><h2 style="margin:0 0 8px;font-size:16px;">Seller info</h2>${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<p class="muted">No seller details listed yet.</p>`}</section>`;
+}
 export function storefrontPageHTML(store, items, state = {}) {
   const st = { ...storeStateFromUrl(), ...state };
   if (!state._coupons) st._coupons = { status: "idle", signedIn: false, coupons: [] };
-  if (!state._fb) st._fb = { status: "idle", reviews: [] };
+  if (!state._fb) st._fb = { status: "idle", reviews: [], summary: null };
   if (!state._follow) st._follow = { status: "idle", signedIn: false, followed: false };
   const body = st.tab === "blackfriday"
     ? storeBlackFridayHTML(store, items, st)
@@ -1415,7 +1463,7 @@ export function storefrontPageHTML(store, items, state = {}) {
       : st.tab === "all-items"
         ? storeAllItemsHTML(store, items, st)
         : storeHomeHTML(store, items, st);
-  return `${storeBarHTML(store, st._follow)}${bannerHTML(store)}${announcementHTML()}${storeTabsHTML(st.tab, items)}${body}`;
+  return `${storeBarHTML(store, st._follow)}${bannerHTML(store)}${announcementHTML()}${sellerInfoHTML(store)}${storeTabsHTML(st.tab, items)}${body}`;
 }
 /* Hover-open for the Products dropdown (Y-03: opens on hover, arrow
    ⌄→^) and its second-level brand panels (Y-04). Attached after every
@@ -1458,7 +1506,7 @@ export function bindStorefrontPage(container, store, items) {
   let state = {
     ...storeStateFromUrl(),
     _coupons: { status: "idle", signedIn: false, coupons: [] },
-    _fb: { status: "idle", reviews: [] },
+    _fb: { status: "idle", reviews: [], summary: null },
     _follow: { status: "idle", signedIn: false, followed: false },
     _collected: new Set(),
   };
@@ -1489,8 +1537,10 @@ export function bindStorefrontPage(container, store, items) {
     }
     if (state.tab === "feedback" && state._fb.status === "idle") {
       state._fb.status = "loading";
-      fetchStoreReviews(items).then((res) => {
-        state._fb = res.ok ? { status: "done", reviews: res.reviews } : { status: "error", reviews: [] };
+      fetchStoreFeedback(store).then((res) => {
+        state._fb = res.ok
+          ? { status: "done", summary: res.summary, reviews: res.reviews, truncated: res.truncated }
+          : { status: "error", summary: res.summary ?? null, reviews: [] };
         paint();
       });
     }

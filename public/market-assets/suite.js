@@ -1,4 +1,4 @@
-import { available, ratingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, searchState, stateParams, searchFilters, applyFilters, filterChips, subResultCounts } from "./discovery.js";
+import { available, ratingFor, ratingLabel, reviewCountFor, liveRatingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, searchState, stateParams, searchFilters, applyFilters, filterChips, subResultCounts, normalizeSubParam } from "./discovery.js";
 import { icons } from "./icons.js";
 import { label as local, t, storeLanguage, updateLanguage } from "./store-language.js";
 import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities, storefrontPageHTML, bindStorefrontPage, fetchStorePageData, aeMenuRows, wholesaleUrl, skeletonGridHTML } from "./storefront.js";
@@ -21,7 +21,6 @@ import {
   recordId,
   reviews,
   reviewsFor,
-  questionsFor,
   variantsFor,
   cartItem,
   cartVariant,
@@ -41,7 +40,6 @@ import {
   bundleTag,
   promoTags,
   effectiveUnitPrice,
-  NOOK10_CAP,
   SALE_END,
   isSaleLive,
   maxDiscount,
@@ -64,7 +62,7 @@ import { fetchCatalogPage, fetchProductDetail, fetchRelatedProducts, fetchProduc
    "not available" notice instead of breaking the whole page. The
    server is the pricing authority: checkout totals are displayed from
    POST /checkout/preview, never recomputed locally. */
-const STORE_FNS = ["ensureCatalog","getCart","addToCart","setCartQty","removeFromCart","clearCart","checkoutPreview","doCheckout","getOrders","getOrder","cancelOrder","getInvoice","confirmReceipt","getProtection","getCoins","checkIn","exchangeCoins","getCoupons","validateCoupon","collectCoupon","getWishlist","addWishlist","removeWishlist","getProfile","updateProfile","getAddresses","addAddress","updateAddress","setDefaultAddress","deleteAddress","getPaymentMethods","addPaymentMethod","setDefaultPaymentMethod","deletePaymentMethod","getNotifications","getUnreadCount","markNotificationRead","markAllNotificationsRead","openDispute","getDisputes","getDispute","replyDispute","followStore","unfollowStore","getFollowStatus","getFollowedStores","submitIpr","getIpr","listIpr","affiliateSignup","getAffiliateMe","getPublicStats","getServiceRecords"];
+const STORE_FNS = ["ensureCatalog","getCart","addToCart","setCartQty","removeFromCart","clearCart","checkoutPreview","doCheckout","getOrders","getOrder","deleteOrder","cancelOrder","getInvoice","confirmReceipt","getProtection","getCoins","checkIn","exchangeCoins","getCoupons","validateCoupon","collectCoupon","getWishlist","addWishlist","removeWishlist","getProfile","updateProfile","getAddresses","addAddress","updateAddress","setDefaultAddress","deleteAddress","getPaymentMethods","addPaymentMethod","setDefaultPaymentMethod","deletePaymentMethod","getNotifications","getUnreadCount","markNotificationRead","markAllNotificationsRead","openDispute","getDisputes","getDispute","replyDispute","followStore","unfollowStore","getFollowStatus","getFollowedStores","getStoreFeedbackSummary","getStoreFeedback","submitIpr","getIpr","listIpr","affiliateSignup","getAffiliateMe","getPublicStats","getServiceRecords"];
 let commerce = null;
 let commerceMissing = [];
 async function loadCommerce() {
@@ -129,6 +127,9 @@ let serverOrderStatusCounts = null, serverCoinsLedger = null;
    response), shown in the coins tab until the next paint clears it. */
 let lastExchange = null;
 let serverPreviews = null, serverPreviewError = "";
+/* FE-2: server notification prefs (GET/PATCH /users/me/notifications)
+   and the ids of the signed-in buyer's own reviews (PATCH /reviews/:id). */
+let serverNotifPrefs = null, serverOwnReviewIds = new Set();
 let serverProductDetail = null, serverReviews = null, serverRelated = null;
 let serverOrderDetail = null, serverOrderProtection = null, serverPlacedOrders = [];
 let serverOrdersTotalPages = 1;
@@ -269,6 +270,12 @@ function trackingFromHistory(detail) {
   }
   return null;
 }
+/* FE-2 (S5): printable HTML invoice from GET /orders/:id/invoice JSON. */
+function invoicePrintHTML(inv, fallbackId) {
+  const rows = (inv.items ?? []).map((it) => `<tr><td>${esc(it.name)}</td><td>${it.qty}</td><td>${cash(it.unit_price ?? 0)}</td><td>${cash(it.line_total)}</td></tr>`).join("");
+  const discounts = (inv.discounts ?? []).map((d) => `<tr><td colspan="3">Discount ${esc(d.code)}</td><td>${d.amount != null ? "−" + cash(d.amount) : "—"}</td></tr>`).join("");
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Invoice ${esc(inv.order_number ?? fallbackId)}</title><style>body{font-family:sans-serif;color:#111;margin:24px}h1{font-size:22px}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #999;padding:6px 8px;text-align:left}th{background:#f0f0f0}.totals td{font-weight:700}.muted{color:#555}.cancelled{color:#b00020;font-weight:700}@media print{body{margin:0}.no-print{display:none!important}}</style></head><body><h1>Nook Market — Invoice</h1>${inv.cancelled ? `<p class="cancelled">This order was cancelled — do not pay this invoice.</p>` : ""}<p>Order: <strong>${esc(inv.order_number ?? fallbackId)}</strong><br>Status: ${esc(inv.status ?? "")}<br>Placed: ${esc(String(inv.placed_at ?? "").slice(0, 10))}<br>Payment: ${esc(inv.payment_method ?? "—")}</p><p>Buyer: ${esc(inv.buyer?.name ?? inv.buyer?.recipient ?? "")}${inv.buyer?.email ? " · " + esc(inv.buyer.email) : ""}<br>${esc(inv.buyer?.address ?? "")}${inv.buyer?.city ? ", " + esc(inv.buyer.city) : ""}<br>Store: ${esc(inv.store?.name ?? "")}</p><table><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Total</th></tr>${rows}</table><table class="totals"><tr><td colspan="3">Subtotal</td><td>${cash(inv.subtotal ?? 0)}</td></tr>${discounts}<tr><td colspan="3">Shipping (${esc(inv.shipping_method ?? "")})</td><td>${cash(inv.shipping_fee ?? 0)}</td></tr><tr><td colspan="3">Tax (VAT) — no VAT is collected on Nook yet</td><td>${cash(inv.tax ?? 0)}</td></tr><tr><td colspan="3">Coins discount</td><td>${inv.coins_discount ? "−" + cash(inv.coins_discount) : cash(0)}</td></tr><tr><td colspan="3">Total</td><td>${cash(inv.total ?? 0)}</td></tr></table><p class="muted">Demo document — no real payment was taken.</p><p class="no-print"><button onclick="window.print()">Print invoice</button></p><script>window.onload=function(){window.print()}</script></body></html>`;
+}
 function selectedCheckoutAddressId() {
   const sel = $("checkout-address");
   if (sel?.value) return sel.value;
@@ -311,6 +318,19 @@ async function loadProductServerData(id) {
     try { const d = await cat.fetchProductDetail(id); if (d?.ok && d.item) serverProductDetail = d.item; } catch { /* keep null */ }
   }
   try { const r = await cat.fetchProductReviews(id); serverReviews = r?.items ?? []; reviewTotal = r?.total ?? serverReviews.length; reviewTotalPages = Math.max(1, r?.total_pages ?? 1); } catch { serverReviews = []; reviewTotal = 0; reviewTotalPages = 1; }
+  /* FE-2: which of these reviews are the signed-in buyer's own
+     (PATCH /reviews/:id allows only the owner). The normalised
+     reviews carry no user_id, so read the raw rows + /auth/me here. */
+  serverOwnReviewIds = new Set();
+  try {
+    const apiMod = await import("./api.js");
+    if (apiMod.isLoggedIn()) {
+      const me = await apiMod.api("/api/v1/auth/me", { auth: true });
+      const raw = await apiMod.api(`/api/v1/products/${encodeURIComponent(id)}/reviews?per_page=20`, { auth: false });
+      const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
+      if (me?.id) serverOwnReviewIds = new Set(items.filter((r) => r.user_id === me.id).map((r) => r.id));
+    }
+  } catch { serverOwnReviewIds = new Set(); }
   try { const rel = await cat.fetchRelatedProducts(id); serverRelated = rel?.items ?? []; } catch { serverRelated = []; }
 }
 function orderStatusLabel(status) {
@@ -326,7 +346,15 @@ function storeFollowCount(store) {
   return typeof store.follow_count === "number" ? store.follow_count : (typeof store.followers === "number" ? store.followers : 0);
 }
 function storeRatingText(store) {
-  const rating = typeof store.rating === "number" ? store.rating : null;
+  /* FE-1: the store detail's live feedback.avg_rating (real reviews)
+     wins over the stale catalogue `rating` — a store with real
+     reviews must not read "Not rated yet". */
+  const feedbackRating =
+    typeof store.feedback?.avg_rating === "number"
+      ? store.feedback.avg_rating
+      : null;
+  const rating =
+    feedbackRating ?? (typeof store.rating === "number" ? store.rating : null);
   const followers = storeFollowCount(store);
   return rating === null ? `Not rated yet · ${followers} followers` : `${rating.toFixed(1)} / 5 · ${followers} followers`;
 }
@@ -390,28 +418,48 @@ async function prefetchCommerce() {
       serverOrders = [];
       serverOrderDetails = {};
       serverOrdersTotalPages = 1;
-      /* PK-E (C-32): status tabs use the server ?status= filter;
+      /* PK-E (C-32) + FE-1: status tabs use the server ?status= filter;
          Completed merges the delivered + completed lists (the backend
-         takes one status per call). Deleted orders have no server
-         support — the tab renders an honest empty state instead. */
-      if (tab !== "deleted" && typeof s.getOrders === "function") {
+         takes one status per call). Search (?search=) and the date
+         range (?from=/?to=, YYYY-MM-DD) are sent to the backend too —
+         the old client-side filter over the loaded page is gone.
+         Deleted orders are a real server list (?deleted=true), not a
+         dead end: the soft-delete endpoint exists (DELETE /orders/:id)
+         and deleted rows are hidden from every other list. */
+      const orderSearch = (p.get("q") || "").trim();
+      const orderFrom = /^\d{4}-\d{2}-\d{2}$/.test(p.get("from") || "") ? p.get("from") : "";
+      const orderTo = /^\d{4}-\d{2}-\d{2}$/.test(p.get("to") || "") ? p.get("to") : "";
+      const orderFilters = {
+        ...(orderSearch ? { search: orderSearch } : {}),
+        ...(orderFrom ? { from: orderFrom } : {}),
+        ...(orderTo ? { to: orderTo } : {}),
+      };
+      if (typeof s.getOrders === "function") {
         try {
           const single = { "to-pay": "placed", processing: "confirmed", processed: "shipped" }[tab];
-          if (single) {
-            const pg = await s.getOrders({ status: single, page: pageNum, per_page: 20 });
+          if (tab === "deleted") {
+            const pg = await s.getOrders({ ...orderFilters, deleted: true, page: pageNum, per_page: 20 });
+            serverOrders = pg?.items ?? pg ?? [];
+            serverOrdersTotalPages = pg?.total_pages ?? 1;
+          } else if (single) {
+            const pg = await s.getOrders({ ...orderFilters, status: single, page: pageNum, per_page: 20 });
             serverOrders = pg?.items ?? pg ?? [];
             serverOrdersTotalPages = pg?.total_pages ?? 1;
           } else if (tab === "completed" || tab === "to-review") {
-            const [a, b] = await Promise.all([s.getOrders({ status: "delivered", page: pageNum, per_page: 20 }), s.getOrders({ status: "completed", page: pageNum, per_page: 20 })]);
+            const [a, b] = await Promise.all([s.getOrders({ ...orderFilters, status: "delivered", page: pageNum, per_page: 20 }), s.getOrders({ ...orderFilters, status: "completed", page: pageNum, per_page: 20 })]);
             serverOrders = [...(a?.items ?? []), ...(b?.items ?? [])].sort((x, y) => String(y.placed_at ?? "").localeCompare(String(x.placed_at ?? "")));
             serverOrdersTotalPages = Math.max(a?.total_pages ?? 1, b?.total_pages ?? 1);
           } else {
-            const pg = await s.getOrders({ page: pageNum, per_page: 20 });
+            const pg = await s.getOrders({ ...orderFilters, page: pageNum, per_page: 20 });
             serverOrders = pg?.items ?? pg ?? [];
             serverOrdersTotalPages = pg?.total_pages ?? 1;
           }
         } catch { serverOrders = []; serverOrdersTotalPages = 1; }
-        await Promise.all((serverOrders || []).map(async (o) => { try { serverOrderDetails[o.id] = await s.getOrder(o.id); } catch { /* items stay hidden; track modal reports it */ } }));
+        /* Deleted orders are 404 on GET /orders/:id by design, so
+           their item details stay hidden — the list rows render from
+           the list fields only. */
+        if (tab !== "deleted")
+          await Promise.all((serverOrders || []).map(async (o) => { try { serverOrderDetails[o.id] = await s.getOrder(o.id); } catch { /* items stay hidden; track modal reports it */ } }));
       }
       if (typeof s.getDisputes === "function") { try { const dp = await s.getDisputes(); serverDisputes = Array.isArray(dp) ? dp : (dp?.items ?? []); } catch { serverDisputes = []; } }
     } else if (view === "order") {
@@ -421,7 +469,7 @@ async function prefetchCommerce() {
       if (id && typeof s.getOrder === "function") {
         try { serverOrderDetail = await s.getOrder(id); } catch { serverOrderDetail = null; }
         if (typeof c.api === "function") {
-          try { const prot = await c.api(`/orders/${encodeURIComponent(id)}/protection`, { auth: true }); serverOrderProtection = prot ?? null; } catch { serverOrderProtection = null; }
+          try { const prot = await c.api(`/api/v1/orders/${encodeURIComponent(id)}/protection`, { auth: true }); serverOrderProtection = prot ?? null; } catch { serverOrderProtection = null; }
         }
       }
       if (typeof s.getDisputes === "function") { try { const dp = await s.getDisputes(); serverDisputes = Array.isArray(dp) ? dp : (dp?.items ?? []); } catch { serverDisputes = []; } }
@@ -460,6 +508,8 @@ async function prefetchCommerce() {
       if (tab === "coins" || tab === "overview") { if (typeof s.getCoins === "function") { try { serverCoins = await s.getCoins(); } catch { serverCoins = null; } } }
       if (tab === "coupons" || tab === "overview") { if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); } catch { serverCoupons = []; } } }
       if (tab === "notifications") { if (typeof s.getNotifications === "function") { try { serverNotifications = await s.getNotifications(); } catch { serverNotifications = null; } } }
+      /* FE-2: Settings tab reads the real notification prefs. */
+      if (tab === "settings" && typeof c.api === "function") { try { serverNotifPrefs = await c.api("/api/v1/users/me/notifications", { auth: true }); } catch { serverNotifPrefs = null; } }
       /* PK-F-A (#8/#13): overview status counts come from the server
          totals (per_page=1), so they are real counts, not page counts;
          the coins tab also fetches the full ledger (limit 100) so the
@@ -474,7 +524,7 @@ async function prefetchCommerce() {
             s.getOrders({ status: "completed", page: 1, per_page: 1 }),
           ]);
           serverOrderStatusCounts = {
-            unpaid: placed?.total ?? 0,
+            placed: placed?.total ?? 0,
             toShip: confirmed?.total ?? 0,
             shipped: shipped?.total ?? 0,
             toReview: (delivered?.total ?? 0) + (completed?.total ?? 0),
@@ -719,7 +769,7 @@ function richCard(entry) {
   const save = (entry.original || entry.price) - entry.price;
   const sold = salesFor(entry);
   const tagline = (entry.description ?? "").split(". ")[0];
-  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">Black Friday</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">WELCOME DEAL · Free shipping</span>` : ""}<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="Add ${esc(entry.name)} to cart">${ico("shopping-cart-simple")}</button><span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">See preview</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">Similar items</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a>${tagline ? `<p class="rich-tagline">${esc(tagline)}</p>` : ""}<p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${ratingFor(entry).toFixed(1)} · ${sold ? sold.toLocaleString() + " sold" : "New listing"}</p><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p>${save > 0 ? `<p class="save-line">Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}</p>` : ""}${entry.choice ? `<p class="coins-note">Extra 5% off with coins</p>` : ""}${entry.freeShipping ? `<p class="ship-note">Free shipping</p>` : `<p class="muted">${deliveryLine()}</p>`}<button type="button" class="quiet rich-fraud" data-do="report-fraud" data-value="${esc(entry.id)}">Report fraud item</button></div></article>`;
+  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">Black Friday</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">WELCOME DEAL · Free shipping</span>` : ""}<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="Add ${esc(entry.name)} to cart">${ico("shopping-cart-simple")}</button><span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">See preview</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">Similar items</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a>${tagline ? `<p class="rich-tagline">${esc(tagline)}</p>` : ""}<p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${ratingLabel(entry)} · ${sold ? sold.toLocaleString() + " sold" : "New listing"}</p><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p>${save > 0 ? `<p class="save-line">Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}</p>` : ""}${entry.choice ? `<p class="coins-note">Extra 5% off with coins</p>` : ""}${entry.freeShipping ? `<p class="ship-note">Free shipping</p>` : `<p class="muted">${deliveryLine()}</p>`}<button type="button" class="quiet rich-fraud" data-do="report-fraud" data-value="${esc(entry.id)}">Report fraud item</button></div></article>`;
 }
 function protectionBox() {
   /* Slice B2 (X-09): Buyer Protection is 15 days for general issues
@@ -966,10 +1016,12 @@ function productPage() {
   const galleryImages = pdpGalleryImages(item);
   const vSave = (item.original || pdpPrice(item)) - pdpPrice(item);
   const firstCoupon = item.coupon ?? (item.apiCoupons ?? [])[0] ?? null;
-  /* Catalogue `reviews` is the display figure (normalizeApiProduct
-     maps reviews_count -> reviews); the reviews-table total is only a
-     fallback (it holds real user reviews only). */
-  const reviewCount = typeof item.reviews === "number" ? item.reviews : (typeof item.reviews_count === "number" ? item.reviews_count : (reviewTotal || reviewsFor(item).length));
+  /* FE-1: the catalogue figure wins only when it is positive; a
+     0/absent catalogue count with real reviews below it shows the
+     live total instead, and the header rating is the live mean
+     (liveRatingFor) — never a stale "0.0 · 0 Reviews". */
+  const reviewCount = reviewCountFor(item, reviewTotal);
+  const pdpRating = liveRatingFor(item, serverReviews, serverProductDetail?.sample_review_summary);
   buyMode = p.get("mode") === "bulk" ? "bulk" : "retail";
   amount = buyMode === "bulk" ? 20 : 1;
   /* The two rails used to draw from the same pool, so "Customers also
@@ -990,12 +1042,11 @@ function productPage() {
     <div class="pdp-info">
       <div class="meta-row">${badge(categoryName(item))}${link(store.name, url("store", { id: store.id }))}</div>
       <h1>${esc(item.name)}</h1>
-      <div class="review-link">${item.seller && typeof item.rating !== "number" ? `<a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>` : `<span class="stars" aria-label="${ratingFor(item).toFixed(1)} out of 5 stars">${stars(ratingFor(item))}</span><strong>${ratingFor(item).toFixed(1)}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${reviewCount} Reviews</a>`}<span class="muted">· ${soldText(salesFor(item))}</span><span class="muted">· SKU ${esc(item.id.toUpperCase())}</span></div>
+      <div class="review-link">${pdpRating > 0 ? `<span class="stars" aria-label="${pdpRating.toFixed(1)} out of 5 stars">${stars(pdpRating)}</span><strong>${pdpRating.toFixed(1)}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${reviewCount} Reviews</a>` : `<span class="muted">Not rated</span><a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>`}<span class="muted">· ${soldText(salesFor(item))}</span><span class="muted">· SKU ${esc(item.id.toUpperCase())}</span></div>
       <div class="pdp-price-box">
         ${item.discount ? `<p class="welcome-label">Welcome deal</p>` : ""}
         <div class="pdp-price"><span class="money${item.discount ? " sale" : ""}" id="pdp-price-value">${cash(pdpPrice(item))}</span> ${item.discount ? `<s>${cash(item.original)}</s> ${badge(item.discount + "% off", "red")}` : ""}</div>
         ${vSave > 0 ? `<p class="save-line big">Save ${cash(vSave)}${item.discount ? ` (~${item.discount}% off)` : ""}</p>` : ""}
-        <p class="new-shopper-line">New shoppers save up to ${cash(NOOK10_CAP)} with NOOK10</p>
         ${item.choice ? `<p class="choice-deal-line">Limited deal on Choice items</p>` : ""}
         ${item.choice ? `<span class="choice-badge">Choice</span>` : ""}
         <p class="tax-line">Tax excluded, add at checkout if applicable</p>
@@ -1158,7 +1209,7 @@ function fbtHTML(entry) {
 /* AE anchor tabs first (Reviews with its count, Specifications,
    Description, Store, More to love); Nook's own tabs follow. */
 function pdpTabEntries() {
-  const total = typeof item?.reviews === "number" ? item.reviews : (typeof item?.reviews_count === "number" ? item.reviews_count : (reviewTotal || reviewsFor(item ?? {}).length));
+  const total = reviewCountFor(item ?? {}, reviewTotal);
   return [
     ["overview", "Description"],
     ["specs", "Specifications"],
@@ -1166,24 +1217,37 @@ function pdpTabEntries() {
     ["supplier", "Store"],
     ["more", "More to love"],
     ["shipping", "Shipping & returns"],
-    ["questions", "Q&A"],
     ["wholesale", "Wholesale pricing"],
   ];
 }
 function storeCard(entry) {
   const store = storeFor(entry);
   const isF = followedStores.has(store.id);
-  const rating = typeof store.rating === "number" ? store.rating : null;
-  return `<section class="surface store-card" aria-label="Store information"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)} · Since ${store.since}</p><p class="store-rating-line"><a href="${url("store", { id: store.id })}">${rating === null ? "Not rated yet" : `<span class="stars">${stars(rating)}</span> <strong>${rating.toFixed(1)}</strong>`} · <strong><span class="followers-count">${storeFollowCount(store)}</span></strong> followers</a></p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}<button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button>${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? "This store has no ratings yet." : `Store rating: ${rating.toFixed(1)} / 5.`} Following a store saves it in your account.</p></section>`;
+  /* FE-1: live feedback.avg_rating wins over the stale catalogue
+     rating (same rule as storeRatingText). */
+  const rating =
+    typeof store.feedback?.avg_rating === "number"
+      ? store.feedback.avg_rating
+      : typeof store.rating === "number"
+        ? store.rating
+        : null;
+  /* FE-2: only render focus / city / since when present — an empty
+     store must not read "· · Since". */
+  const storeMeta = [store.focus, store.city, store.since ? "Since " + store.since : ""].filter((x) => String(x ?? "").trim()).map((x) => esc(x)).join(" · ");
+  return `<section class="surface store-card" aria-label="Store information"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2>${storeMeta ? `<p class="muted">${storeMeta}</p>` : ""}<p class="store-rating-line"><a href="${url("store", { id: store.id })}">${rating === null ? "Not rated yet" : `<span class="stars">${stars(rating)}</span> <strong>${rating.toFixed(1)}</strong>`} · <strong><span class="followers-count">${storeFollowCount(store)}</span></strong> followers</a></p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}<button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button>${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? "This store has no ratings yet." : `Store rating: ${rating.toFixed(1)} / 5.`} Following a store saves it in your account.</p></section>`;
 }
 
 function aiOverview(entry) {
   const store = storeFor(entry);
   const attrs = Object.entries(entry.attributes || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
+  const aiRating = liveRatingFor(entry, serverReviews, serverProductDetail?.sample_review_summary);
+  const aiReviewCount = reviewCountFor(entry, reviewTotal);
   const bullets = [
     `${entry.brand ? esc(entry.brand) + " · " : ""}${esc(entry.name)} in ${esc(categoryName(entry))}, sold by ${esc(store.name)} (${esc(store.city)}).`,
     entry.discount ? `Priced at ${cash(entry.price)}, ${entry.discount}% below the ${cash(entry.original)} list price — you save ${cash(entry.original - entry.price)}.` : `Priced at ${cash(entry.price)}.`,
-    `Rated ${ratingFor(entry).toFixed(1)} out of 5 from ${(serverProductDetail?.sample_review_summary?.total ?? reviewsFor(entry).length)} sample reviews, with ${salesFor(entry).toLocaleString()} sold.`,
+    aiRating > 0
+      ? `Rated ${aiRating.toFixed(1)} out of 5 from ${aiReviewCount} review${aiReviewCount === 1 ? "" : "s"}, with ${salesFor(entry).toLocaleString()} sold.`
+      : `Not rated yet, with ${salesFor(entry).toLocaleString()} sold.`,
     attrs ? `Key details — ${esc(attrs)}.` : "",
     entry.freeShipping ? "Free shipping on this item." : `Standard shipping from ${cash(shipping(deliveryCity()))} to ${esc(deliveryCity())}; get it by ${deliveryRange(deliveryCity()).label}.`,
     stockFor(entry) === 0 ? "Currently unavailable." : stockFor(entry) <= 5 ? `Low stock — only ${stockFor(entry)} left.` : `In stock (${stockFor(entry)} units).`,
@@ -1255,14 +1319,11 @@ function productTab(which) {
   if (which === "shipping")
     return `<h2>Shipping & returns</h2><dl class="facts"><div><dt>Standard delivery</dt><dd>3–5 days to Dhaka; 5–7 days elsewhere.</dd></div><div><dt>Shipping fee</dt><dd>Shown at checkout — the server prices it from your address.</dd></div><div><dt>Returns</dt><dd>Open a dispute from the order within the buyer-protection window after delivery — 15 days for general issues, 90 days for non-receipt.</dd></div></dl>${actionLink("Read buyer protection", url("protection"))}`;
   if (which === "reviews")
-    return `<div class="small-heading"><div><h2>${local("Customer reviews")}</h2><p class="muted">Reviews from buyers. The catalogue rating above is the display figure; the bars below are from the sample reviews on file.</p></div>${button("Write a review", "review", "", "quiet")}</div>${reviewHistogram()}${reviewPhotoStrip()}<div class="review-controls"><div class="review-chips" id="review-chips">${reviewChipsHTML()}</div><label class="inline-field">Sort <select id="review-sort"><option value="default"${reviewSort === "default" ? " selected" : ""}>Sort by default</option><option value="newest"${reviewSort === "newest" ? " selected" : ""}>Newest</option><option value="helpful"${reviewSort === "helpful" ? " selected" : ""}>Most helpful</option></select></label><label class="inline-field">Rating <select id="review-filter"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label></div><div id="review-list">${reviewList()}</div><div id="review-pager">${reviewPagerHTML()}</div>`;
-  if (which === "questions")
-    return `<div class="small-heading"><div><h2>${local("Questions & answers")}</h2><p class="muted">${questionsFor(item).length} answered questions from this listing and its department.</p></div></div><div class="qa-list"><details class="qa-item"><summary>Can I order a sample before buying in bulk?</summary><p>Yes. Open the Wholesale purchase option and choose Request a sample.</p></details>${questionsFor(item)
-      .map(
-        (x) =>
-          `<details class="qa-item"><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`,
-      )
-      .join("")}</div>`;
+    return `<div class="small-heading"><div><h2>${local("Customer reviews")}</h2><p class="muted">Reviews from buyers. The rating above is the live review mean when the catalogue has no rating of its own.</p></div>${button("Write a review", "review", "", "quiet")}</div>${reviewHistogram()}${reviewPhotoStrip()}<div class="review-controls"><div class="review-chips" id="review-chips">${reviewChipsHTML()}</div><label class="inline-field">Sort <select id="review-sort"><option value="default"${reviewSort === "default" ? " selected" : ""}>Sort by default</option><option value="newest"${reviewSort === "newest" ? " selected" : ""}>Newest</option><option value="helpful"${reviewSort === "helpful" ? " selected" : ""}>Most helpful</option></select></label><label class="inline-field">Rating <select id="review-filter"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label></div><div id="review-list">${reviewList()}</div><div id="review-pager">${reviewPagerHTML()}</div>`;
+  /* FE-1: no Q&A tab — questionsFor() is always empty (no Q&A
+     backend exists) and the old tab showed one hard-coded invented
+     answer under a "0 answered questions" heading. Removed entirely
+     rather than faked; a real Q&A backend is a follow-up decision. */
   if (which === "supplier")
     return `<h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)}</p><div class="pdp-shortcuts">${actionLink("Visit storefront", url("store", { id: store.id }))}<button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button></div>`;
   if (which === "more") {
@@ -1291,8 +1352,12 @@ function reviewHistogram() {
   const counts = [5, 4, 3, 2, 1].map((st) => s?.histogram?.[String(st)] ?? entries.filter((x) => x.stars === st).length);
   const sum = counts.reduce((a, b) => a + b, 0) || 1;
   const mean = s ? s.avg_rating : (entries.reduce((a, x) => a + x.stars, 0) / (entries.length || 1));
-  const reviewTotal = item.reviews_count ?? item.reviews ?? total;
-  return `<div class="review-histogram" aria-label="Rating breakdown"><div class="hist-summary"><strong>${ratingFor(item).toFixed(1)} / 5</strong><span class="stars">${stars(ratingFor(item))}</span><small>${reviewTotal} ratings · sample mean ${mean.toFixed(1)} from ${total} sample review${total === 1 ? "" : "s"}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}"><span>${5 - i}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${n}</span></button>`).join("")}</div></div>`;
+  /* FE-1: the headline figure is the LIVE total/mean when the
+     catalogue figures are 0/absent — the old line preferred a stale
+     0 ("0 ratings · sample mean 5.0 from 1 sample review"). */
+  const histTotal = reviewCountFor(item, total);
+  const histRating = liveRatingFor(item, entries, s);
+  return `<div class="review-histogram" aria-label="Rating breakdown"><div class="hist-summary"><strong>${histRating > 0 ? histRating.toFixed(1) + " / 5" : "Not rated"}</strong><span class="stars">${stars(histRating)}</span><small>${histTotal} ratings · mean ${mean.toFixed(1)} from ${total} review${total === 1 ? "" : "s"}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}"><span>${5 - i}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${n}</span></button>`).join("")}</div></div>`;
 }
 
 /* Photo-review strip: renders real review photos when the backend
@@ -1361,7 +1426,7 @@ function reviewList() {
     .map((entry) => {
       const text = String(entry.copy ?? "");
       const truncated = text.length > 220 && !expandedReviews.has(entry.id);
-      return `<article class="review"><span class="stars" aria-label="${entry.stars} out of 5 stars">${"★".repeat(entry.stars)}${"☆".repeat(5 - entry.stars)}</span><strong>${esc(entry.title)}</strong>${entry.variant ? `<small class="muted review-variant">Variant: ${esc(entry.variant)}</small>` : ""}<p>${esc(truncated ? text.slice(0, 220) + "…" : text)}${text.length > 220 ? ` <button type="button" class="quiet review-more-btn" data-do="review-more" data-value="${esc(entry.id)}">${truncated ? "Read more" : "Show less"}</button>` : ""}</p><small class="muted">${esc(entry.name)}${entry.date ? " · " + esc(entry.date) : ""}</small>${entry.id ? `<div class="review-actions"><button type="button" class="quiet helpful-btn" data-do="helpful" data-value="${esc(entry.id)}">Helpful (${entry.helpful ?? 0})</button><button type="button" class="quiet review-menu-btn" data-do="review-menu" data-value="${esc(entry.id)}" aria-label="More actions for this review">…</button></div>` : ""}</article>`;
+      return `<article class="review"><span class="stars" aria-label="${entry.stars} out of 5 stars">${"★".repeat(entry.stars)}${"☆".repeat(5 - entry.stars)}</span><strong>${esc(entry.title)}</strong>${entry.variant ? `<small class="muted review-variant">Variant: ${esc(entry.variant)}</small>` : ""}<p>${esc(truncated ? text.slice(0, 220) + "…" : text)}${text.length > 220 ? ` <button type="button" class="quiet review-more-btn" data-do="review-more" data-value="${esc(entry.id)}">${truncated ? "Read more" : "Show less"}</button>` : ""}</p><small class="muted">${esc(entry.name)}${entry.date ? " · " + esc(entry.date) : ""}</small>${entry.id ? `<div class="review-actions"><button type="button" class="quiet helpful-btn" data-do="helpful" data-value="${esc(entry.id)}">Helpful (${entry.helpful ?? 0})</button>${serverOwnReviewIds.has(entry.id) ? `<button type="button" class="quiet" data-do="review-edit" data-value="${esc(entry.id)}">Edit</button>` : ""}<button type="button" class="quiet review-menu-btn" data-do="review-menu" data-value="${esc(entry.id)}" aria-label="More actions for this review">…</button></div>` : ""}</article>`;
     })
     .join("");
 }
@@ -1553,7 +1618,7 @@ async function wholesaleCategoryPage() {
   const aeLabel = aeLabelFor(deptId);
   const state = searchState(new URLSearchParams(location.search));
   state.category = deptId;
-  state.sub = departmentMap[deptId]?.children.includes(p.get("sub")) ? p.get("sub") : "";
+  state.sub = normalizeSubParam(deptId, p.get("sub"));
   const res = await findResultsRemote(state, storeFor);
   const subs = departmentMap[deptId].children;
   const brands = aeBrands[deptId] ?? [];
@@ -1798,7 +1863,7 @@ function cartPage() {
   /* PK-E (D-23): Black Friday sale bar. The "›" is a plain chevron,
      not a link — its destination was never observed live. */
   const saleBar = isSaleLive() ? `<div class="cart-sale-bar"><span>Black Friday</span><span>Ends: ${esc(SALE_END.label.replace(", 2026", ""))}</span><span aria-hidden="true">›</span></div>` : "";
-  const savedSection = savedLater.length ? `<section class="surface pad suite-block"><div class="small-heading"><h2>Saved for later</h2><span class="muted">${savedLater.length} item${savedLater.length === 1 ? "" : "s"}</span></div>${savedLater.map((s, i) => {
+  const savedSection = savedLater.length ? `<section class="surface pad suite-block"><div class="small-heading"><h2>Saved for later</h2><span class="muted">${savedLater.length} item${savedLater.length === 1 ? "" : "s"}</span></div><p class="muted"><small>Saved on this device only — these items are not saved to your account and won't appear on another device.</small></p>${savedLater.map((s, i) => {
     const x = byId.get(s.product_id);
     return `<article class="cart-line">${x ? productImage(x) : ""}<div>${x ? link(x.name, url("product", { id: s.product_id })) : `<strong>${esc(s.product_name ?? s.product_id)}</strong>`}<small>${s.variant_name ? esc(s.variant_name) + " · " : ""}Qty ${s.qty}</small><div class="pdp-shortcuts">${button("Move to cart", "saved-to-cart", String(i))}${button("Move to wishlist", "saved-to-wishlist", String(i))}${button("Remove", "saved-remove", String(i))}</div></div></article>`;
   }).join("")}</section>` : "";
@@ -1914,7 +1979,8 @@ function checkoutPage() {
     ...savedPayments.map((m) => ({ value: "saved:" + m.id, label: `${esc(m.label ?? m.kind)} · ${esc(m.kind)}${m.last4 ? " •• " + esc(m.last4) : ""}${m.is_default ? " (default)" : ""}`, checked: m.is_default })),
     { value: "Cash on delivery (demo)", label: local("Cash on delivery (demo)"), checked: !savedPayments.length },
     { value: "Card (simulation)", label: local("Card (simulation)"), checked: false },
-    { value: "Mobile wallet (simulation)", label: local("Mobile wallet (simulation)"), checked: false },
+    { value: "bKash (simulation)", label: local("bKash (simulation)"), checked: false },
+    { value: "Nagad (simulation)", label: local("Nagad (simulation)"), checked: false },
   ];
   return (
     crumb(["Cart", url("cart")], "Checkout") +
@@ -2068,59 +2134,60 @@ function orderPage() {
   const tab = ["all", "to-pay", "processing", "processed", "completed", "to-review", "disputes", "deleted"].includes(p.get("tab")) ? p.get("tab") : "all";
   const pageNum = Math.max(1, Number(p.get("page") || 1) || 1);
   const q = (p.get("q") || "").trim();
-  const qField = p.get("field") || "all";
-  const qDate = p.get("date") || "all";
+  const qFrom = /^\d{4}-\d{2}-\d{2}$/.test(p.get("from") || "") ? p.get("from") : "";
+  const qTo = /^\d{4}-\d{2}-\d{2}$/.test(p.get("to") || "") ? p.get("to") : "";
   const moreToLove = topSellersInAll().slice(0, 12);
   const tabs = [["all", "View all"], ["to-pay", "To pay"], ["processing", "Processing"], ["processed", "Processed"], ["completed", "Completed"], ["to-review", "To review"], ["disputes", "Disputes"]];
   const tabsHTML = `<div class="orders-tabs">${tabs.map(([id, label]) => `<a href="${url("orders", { tab: id })}" class="${tab === id ? "active" : ""}" ${tab === id ? 'aria-current="page"' : ""}>${label}</a>`).join("")}<a href="${url("orders", { tab: "deleted" })}" class="orders-tab-deleted ${tab === "deleted" ? "active" : ""}" ${tab === "deleted" ? 'aria-current="page"' : ""}>🗑 Deleted orders</a></div>`;
-  const searchHTML = `<form class="orders-search" method="get" action="${url("orders")}"><input type="hidden" name="view" value="orders"><input type="hidden" name="tab" value="${esc(tab)}"><label class="sr-only" for="orders-field">Search field</label><select id="orders-field" name="field"><option value="all" ${qField === "all" ? "selected" : ""}>Order</option><option value="id" ${qField === "id" ? "selected" : ""}>Order ID</option><option value="product" ${qField === "product" ? "selected" : ""}>Product</option><option value="store" ${qField === "store" ? "selected" : ""}>Store name</option></select><label class="sr-only" for="orders-q">Search orders</label><input id="orders-q" type="search" name="q" value="${esc(q)}" placeholder="Order ID, product or store name"><label class="sr-only" for="orders-date">Date filter</label><select id="orders-date" name="date"><option value="all" ${qDate === "all" ? "selected" : ""}>All</option><option value="last-year" ${qDate === "last-year" ? "selected" : ""}>Last year</option></select><button class="solid" type="submit">Search</button></form>`;
+  /* FE-1: search + date range are server-side (GET /orders
+     ?search=&from=&to=) — the backend matches order number/id,
+     product name and store name in one free-text search, so there is
+     no per-field filter any more. Dates are YYYY-MM-DD on the placed
+     date. */
+  const searchHTML = `<form class="orders-search" method="get" action="${url("orders")}"><input type="hidden" name="view" value="orders"><input type="hidden" name="tab" value="${esc(tab)}"><label class="sr-only" for="orders-q">Search orders</label><input id="orders-q" type="search" name="q" value="${esc(q)}" placeholder="Order ID, product or store name"><label for="orders-from">From</label><input id="orders-from" type="date" name="from" value="${esc(qFrom)}"><label for="orders-to">To</label><input id="orders-to" type="date" name="to" value="${esc(qTo)}"><button class="solid" type="submit">Search</button></form>`;
   const moreToLoveHTML = `<section class="suite-block more-to-love"><div class="small-heading"><h2>${local("More to love")}</h2>${actionLink("See more", url("search", { sort: "sold" }))}</div>${tiles(moreToLove)}</section>`;
   const head = crumb("Orders & returns") + heading("Orders & returns", "Track your orders and manage disputes.") + protectionBox() + justPlacedBanner() + tabsHTML + searchHTML;
   if (tab === "deleted")
-    return head + `<section class="surface pad"><h2>Deleted orders</h2><p class="muted">No deleted orders. Orders can't be deleted yet — once soft-delete exists, deleted orders will appear here.</p></section>` + moreToLoveHTML;
+    return head + (data.length
+      ? `<div class="stack">${data.map((o) => `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.order_number ?? o.id)}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(o.city ?? "")} · ${esc(o.payment_method ?? "")}${o.deleted_at ? ` · Deleted ${esc(String(o.deleted_at).slice(0, 10))}` : ""}</p></div>${badge("Deleted", "red")}</div><p class="order-total">${money(o.total)}</p><p class="muted"><small>Deleted orders can't be tracked, cancelled or disputed — they are kept here for your records.</small></p></article>`).join("")}</div>` + `<nav class="orders-pager"><span>Page ${pageNum} of ${serverOrdersTotalPages}</span>${pageNum > 1 ? `<a class="quiet" href="${url("orders", { tab, page: pageNum - 1, ...(q ? { q } : {}), ...(qFrom ? { from: qFrom } : {}), ...(qTo ? { to: qTo } : {}) })}">← Prev</a>` : ""}${pageNum < serverOrdersTotalPages ? `<a class="quiet" href="${url("orders", { tab, page: pageNum + 1, ...(q ? { q } : {}), ...(qFrom ? { from: qFrom } : {}), ...(qTo ? { to: qTo } : {}) })}">Next →</a>` : ""}</nav>`
+      : `<section class="surface pad"><h2>Deleted orders</h2><p class="muted">No deleted orders yet.</p></section>`) + moreToLoveHTML;
   if (tab === "disputes")
     return head + `<section class="surface pad"><h2>Disputes</h2>${disputes.length
       ? disputes.map((d) => {
           const order = (serverOrders ?? []).find((o) => o.id === d.order_id);
           const canReply = d.status === "open" || d.status === "waiting_seller";
-          return `<article class="list-line"><div><strong>${esc(order?.order_number ?? d.order_id)}</strong><small>${esc(d.type)} · ${esc(d.reason)} · ${esc(String(d.created_at ?? "").slice(0, 10))}</small>${(d.evidence_urls ?? []).length ? `<p><small>Evidence: ${(d.evidence_urls ?? []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">evidence</a>`).join(" · ")}</small></p>` : ""}${d.seller_reply ? `<p class="store-description">Seller reply: ${esc(d.seller_reply)}</p>` : ""}${d.resolution ? `<p class="store-description">Resolution: ${esc(d.resolution)}${d.resolution_note ? " — " + esc(d.resolution_note) : ""}${d.refund_amount != null ? " · Refund " + cash(d.refund_amount) : ""}</p><p class="muted"><small>Refunds typically take 3–20 working days to reach the original payment method. ${link("Read the Return & refund policy", url("returns-policy"), "quiet")}</small></p>` : ""}${canReply ? `<form class="suite-form" data-form="dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reply<textarea name="message" required rows="2" maxlength="500" placeholder="Add more detail for the seller"></textarea></label><button class="quiet">Send reply</button></form>` : ""}</div>${badge(d.status, d.status === "open" || d.status === "waiting_seller" ? "red" : "")}</article>`;
+          /* FE-2: the 5-day seller-response clock (response_due_at),
+             the seller's pending counter-offer (accept/reject) and the
+             escalate-to-mediation button all live here. */
+          const due = d.response_due_at ? String(d.response_due_at).slice(0, 10) : "";
+          const counterPending = d.counter_offer_status === "pending" && d.counter_offer_amount != null;
+          const canEscalate = d.status === "open" || d.status === "waiting_seller";
+          return `<article class="list-line"><div><strong>${esc(order?.order_number ?? d.order_id)}</strong><small>${esc(d.type)} · ${esc(d.reason)} · ${esc(String(d.created_at ?? "").slice(0, 10))}</small>${due ? `<p class="muted"><small>Seller must respond by ${esc(due)} — 5-day clock. If the seller doesn't respond by then, the dispute escalates to Nook mediation automatically.</small></p>` : ""}${d.escalated_at ? `<p class="muted"><small>Escalated to Nook mediation on ${esc(String(d.escalated_at).slice(0, 10))}.</small></p>` : ""}${counterPending ? `<p><strong>Counter-offer: ${cash(d.counter_offer_amount)} partial refund</strong> — the seller proposed this instead of a full refund.</p><div class="pdp-shortcuts">${button("Accept counter-offer", "dispute-counter-accept", d.id, "solid")}${button("Reject counter-offer", "dispute-counter-reject", d.id, "quiet")}</div>` : d.counter_offer_status && d.counter_offer_amount != null ? `<p class="muted"><small>Counter-offer ${cash(d.counter_offer_amount)} — ${esc(d.counter_offer_status)}.</small></p>` : ""}${(d.evidence_urls ?? []).length ? `<p><small>Evidence: ${(d.evidence_urls ?? []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">evidence</a>`).join(" · ")}</small></p>` : ""}${d.seller_reply ? `<p class="store-description">Seller reply: ${esc(d.seller_reply)}</p>` : ""}${d.resolution ? `<p class="store-description">Resolution: ${esc(d.resolution)}${d.resolution_note ? " — " + esc(d.resolution_note) : ""}${d.refund_amount != null ? " · Refund " + cash(d.refund_amount) : ""}</p><p class="muted"><small>Refunds typically take 3–20 working days to reach the original payment method. ${link("Read the Return & refund policy", url("returns-policy"), "quiet")}</small></p>` : ""}${canReply ? `<form class="suite-form" data-form="dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reply<textarea name="message" required rows="2" maxlength="500" placeholder="Add more detail for the seller"></textarea></label><button class="quiet">Send reply</button></form>` : ""}${canEscalate ? `<div class="pdp-shortcuts">${button("Escalate to mediation", "dispute-escalate", d.id, "quiet")}</div><p class="muted"><small>Escalating sends the dispute to Nook mediation now — no money moves, the dispute just goes to mediation.</small></p>` : ""}</div>${badge(d.status, d.status === "open" || d.status === "waiting_seller" ? "red" : "")}</article>`;
         }).join("")
       : "<p class='muted'>No disputes opened. Use “Open dispute” on an order to start one.</p>"}</section>` + moreToLoveHTML;
-  /* PK-E (C-32): the backend has no search or date filter — the search
-     row filters the loaded page client-side, over order numbers, item
-     names and store names (details included). Server-side search is a
-     Phase 3 backend change. */
-  const ql = q.toLowerCase();
-  const oneYearAgo = Date.now() - 365 * 864e5;
-  const filtered = data.filter((o) => {
-    if (qDate === "last-year" && o.placed_at && new Date(o.placed_at).getTime() < oneYearAgo) return false;
-    if (!ql) return true;
-    const detail = serverOrderDetails[o.id];
-    const hay = {
-      id: (o.order_number ?? "") + " " + (o.id ?? ""),
-      product: (detail?.items ?? []).map((it) => it.name).join(" "),
-      store: detail?.store_name ?? "",
-    };
-    if (qField === "id") return hay.id.toLowerCase().includes(ql);
-    if (qField === "product") return hay.product.toLowerCase().includes(ql);
-    if (qField === "store") return hay.store.toLowerCase().includes(ql);
-    return (hay.id + " " + hay.product + " " + hay.store).toLowerCase().includes(ql);
-  });
-  const pager = `<nav class="orders-pager"><span>Page ${pageNum} of ${serverOrdersTotalPages}</span>${pageNum > 1 ? `<a class="quiet" href="${url("orders", { tab, page: pageNum - 1, ...(q ? { q, field: qField, date: qDate } : {}) })}">← Prev</a>` : ""}${pageNum < serverOrdersTotalPages ? `<a class="quiet" href="${url("orders", { tab, page: pageNum + 1, ...(q ? { q, field: qField, date: qDate } : {}) })}">Next →</a>` : ""}</nav>`;
+  /* FE-1: search + dates are server-side (prefetchCommerce sends
+     ?search=&from=&to= to GET /orders) — the rows here are already
+     the filtered page, so there is no client-side filter. */
+  const pageParams = {
+    ...(q ? { q } : {}),
+    ...(qFrom ? { from: qFrom } : {}),
+    ...(qTo ? { to: qTo } : {}),
+  };
+  const pager = `<nav class="orders-pager"><span>Page ${pageNum} of ${serverOrdersTotalPages}</span>${pageNum > 1 ? `<a class="quiet" href="${url("orders", { tab, page: pageNum - 1, ...pageParams })}">← Prev</a>` : ""}${pageNum < serverOrdersTotalPages ? `<a class="quiet" href="${url("orders", { tab, page: pageNum + 1, ...pageParams })}">Next →</a>` : ""}</nav>`;
   /* PK-F-A (#20): client-side CSV from the REAL loaded orders only
      (current tab, current page) — no server endpoint involved. */
   const csvHTML = `<div class="pdp-shortcuts">${button("Download order history (CSV)", "download-orders-csv", "", "quiet")}</div><p class="muted"><small>Exports the orders loaded on this page (current tab).</small></p>`;
-  return head + (filtered.length
-    ? `<div class="stack">${filtered.map((o) => {
+  return head + (data.length
+    ? `<div class="stack">${data.map((o) => {
       const detail = serverOrderDetails[o.id];
       const status = o.status;
       const isDelivered = status === "delivered" || status === "completed";
       const dispute = disputes.find((d) => d.order_id === o.id);
       const canCancel = status === "placed" || status === "confirmed";
       const eta = orderEta(o);
-      return `<article class="surface pad"><div class="small-heading"><div><h2>${link(o.order_number, url("order", { id: o.id }))}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(o.city ?? "")} · ${esc(o.payment_method ?? "")}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.discount_total ? ` · Discount: −${cash(o.discount_total)}` : ""}${o.coins_discount ? ` · Coins used: −${cash(o.coins_discount)}` : ""}</p></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} each)</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") : `<p class="muted">Items couldn't be loaded for this order.</p>`}${o.recipient || o.address ? `<p class="muted"><small>Deliver to ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}, ${esc(o.city ?? "")}</small></p>` : ""}<p class="muted"><small>Delivery: ${esc(o.shipping_method)} · Shipping ${cash(o.shipping_fee)}</small></p>${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}${isDelivered ? `<p class="muted"><small>Delivery coins (+5) are granted by the server when the seller marks the order delivered.</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${dispute ? badge("Dispute: " + dispute.status, "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}${button("Reorder", "reorder", o.id)}</div></article>`;
+      return `<article class="surface pad"><div class="small-heading"><div><h2>${link(o.order_number, url("order", { id: o.id }))}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(o.city ?? "")} · ${esc(o.payment_method ?? "")}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.discount_total ? ` · Discount: −${cash(o.discount_total)}` : ""}${o.coins_discount ? ` · Coins used: −${cash(o.coins_discount)}` : ""}</p></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} each)</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") : `<p class="muted">Items couldn't be loaded for this order.</p>`}${o.recipient || o.address ? `<p class="muted"><small>Deliver to ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}, ${esc(o.city ?? "")}</small></p>` : ""}<p class="muted"><small>Delivery: ${esc(o.shipping_method)} · Shipping ${cash(o.shipping_fee)}</small></p>${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}${isDelivered ? `<p class="muted"><small>Delivery coins (+5) are granted by the server when the seller marks the order delivered.</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${status === "shipped" || status === "delivered" ? button("Confirm receipt", "confirm-receipt", o.id, "solid") : ""}${dispute ? badge("Dispute: " + dispute.status, "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}${button("Reorder", "reorder", o.id)}${button("Delete order", "delete-order", o.id, "quiet")}</div></article>`;
     }).join("")}</div>` + pager + csvHTML
-    : `<div class="empty-orders"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><rect x="30" y="14" width="60" height="66" rx="6" fill="#f5f5f5" stroke="#191919" stroke-width="3"/><rect x="42" y="28" width="36" height="4" fill="#191919"/><rect x="42" y="40" width="36" height="4" fill="#c9c9c9"/><rect x="42" y="52" width="24" height="4" fill="#c9c9c9"/></svg><h2>No orders yet</h2><p class="muted">${q ? `No orders on this page match “${esc(q)}” — only the loaded page is searched.` : "Orders you place will appear here."}</p><p class="muted">Please ${button("switch account", "switch-account", "", "quiet")} or ${link("feedback", url("help"), "quiet")}</p><div class="pdp-shortcuts">${actionLink("Browse products", "/")}</div></div>`) + moreToLoveHTML;
+    : `<div class="empty-orders"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><rect x="30" y="14" width="60" height="66" rx="6" fill="#f5f5f5" stroke="#191919" stroke-width="3"/><rect x="42" y="28" width="36" height="4" fill="#191919"/><rect x="42" y="40" width="36" height="4" fill="#c9c9c9"/><rect x="42" y="52" width="24" height="4" fill="#c9c9c9"/></svg><h2>No orders yet</h2><p class="muted">${q || qFrom || qTo ? `No orders match this search.` : "Orders you place will appear here."}</p><p class="muted">Please ${button("switch account", "switch-account", "", "quiet")} or ${link("feedback", url("help"), "quiet")}</p><div class="pdp-shortcuts">${actionLink("Browse products", "/")}</div></div>`) + moreToLoveHTML;
 }
 
 function comparisonPage() {
@@ -2237,17 +2304,23 @@ function addressesTab() {
 /* ---- PK-F-A (#8): real Settings tab ----
    Language: English / বাংলা only (Nook is EN/BN only) via the shared
    store-language module. Currency: BDT only, note only — no selector.
-   Notification toggles: NO backend endpoint exists for notification
-   preferences, so they persist in localStorage on this device only
-   and say so. Privacy: "Clear my data" removes buyer-side local data
-   only (listed in LOCAL_DATA_KEYS); the server account is untouched,
-   the user stays signed in, and account deletion is a separate
-   request with no self-serve flow yet. */
-const LOCAL_DATA_KEYS = ["cart-selection", "checkout-address-extras", "checkout-preview", "compare", "compared-suppliers", "delivery-city", "feedback", "followed-stores", "held-cart-lines", "messages", "notif-prefs", "orders", "quotes", "recent", "reports", "returns", "reviews", "saved-for-later", "ship-option", "use-coins", "nook-market-store-language"];
+   Notification toggles: saved to the account via GET/PATCH
+   /users/me/notifications (serverNotifPrefs, fetched in
+   prefetchCommerce); localStorage "notif-prefs" is only the fallback
+   while that fetch fails. Privacy: "Clear my data" removes buyer-side
+   local data only (listed in LOCAL_DATA_KEYS); the server account is
+   untouched, the user stays signed in. Account deletion is self-serve
+   here: DELETE /api/v1/auth/account (confirm modal first). */
+const LOCAL_DATA_KEYS = ["cart-selection", "checkout-address-extras", "checkout-preview", "compare", "compared-suppliers", "delivery-city", "feedback", "followed-stores", "held-cart-lines", "messages", "notif-prefs", "orders", "quotes", "recent", "reports", "returns", "reviews", "saved-for-later", "ship-option", "use-coins", "nook-market-store-language", "ipr-reports", "nook-eva-history", "nook-eva-rating"];
 function settingsTab() {
-  const prefs = read("notif-prefs", { orders: true, promotions: false, messages: true });
+  /* FE-2: server prefs win when loaded; the local copy is only the
+     fallback while the server fetch fails. */
+  const serverPrefs = serverNotifPrefs
+    ? { orders: serverNotifPrefs.order_updates !== false, promotions: serverNotifPrefs.promotions !== false, messages: serverNotifPrefs.messages !== false }
+    : null;
+  const prefs = serverPrefs ?? read("notif-prefs", { orders: true, promotions: false, messages: true });
   const lang = storeLanguage();
-  return `<section class="surface pad"><h2>Settings</h2><form class="suite-form" data-form="settings"><h3>Language</h3><p class="muted">Nook is available in English and বাংলা only.</p><fieldset class="ship-options-field"><legend>Shopping language</legend><label class="ship-option-row"><input type="radio" name="language" value="en" ${lang === "en" ? "checked" : ""}> <span>English</span></label><label class="ship-option-row"><input type="radio" name="language" value="bn" ${lang === "bn" ? "checked" : ""}> <span>বাংলা</span></label></fieldset><h3>Currency</h3><p class="muted">Prices are shown in Bangladeshi taka (৳) only — no other currency is offered.</p><h3>Notifications</h3><p class="muted">Stored on this device only — there is no notification-settings endpoint on the server yet, so these choices don't travel with your account.</p><label class="facet-check"><input type="checkbox" name="notifOrders" ${prefs.orders ? "checked" : ""}> Order updates</label><label class="facet-check"><input type="checkbox" name="notifPromotions" ${prefs.promotions ? "checked" : ""}> Deals and promotions</label><label class="facet-check"><input type="checkbox" name="notifMessages" ${prefs.messages ? "checked" : ""}> Seller messages</label><button class="solid">Save settings</button></form><h3>Privacy</h3><p class="muted">Your account data — profile, addresses, orders, coins, coupons — lives on Nook's server. This device only holds display choices (language, notification choices, cart selection, recently viewed, followed stores).</p><div class="pdp-shortcuts">${button("Clear my data", "clear-local-data", "", "quiet")}</div><p class="muted"><small>Clear my data removes the Nook data stored on this device only. Your server account and its orders are untouched, and you stay signed in. Deleting your account entirely is a separate request — there is no self-serve account deletion yet; ask through the ${link("Help Center", url("help"), "quiet")}.</small></p></section>`;
+  return `<section class="surface pad"><h2>Settings</h2><form class="suite-form" data-form="settings"><h3>Language</h3><p class="muted">Nook is available in English and বাংলা only.</p><fieldset class="ship-options-field"><legend>Shopping language</legend><label class="ship-option-row"><input type="radio" name="language" value="en" ${lang === "en" ? "checked" : ""}> <span>English</span></label><label class="ship-option-row"><input type="radio" name="language" value="bn" ${lang === "bn" ? "checked" : ""}> <span>বাংলা</span></label></fieldset><h3>Currency</h3><p class="muted">Prices are shown in Bangladeshi taka (৳) only — no other currency is offered.</p><h3>Notifications</h3><p class="muted">${serverNotifPrefs ? "Saved to your account — these choices travel with your account." : "Saved on this device only for now — your saved notification settings couldn't be loaded from the server."}</p><label class="facet-check"><input type="checkbox" name="notifOrders" ${prefs.orders ? "checked" : ""}> Order updates</label><label class="facet-check"><input type="checkbox" name="notifPromotions" ${prefs.promotions ? "checked" : ""}> Deals and promotions</label><label class="facet-check"><input type="checkbox" name="notifMessages" ${prefs.messages ? "checked" : ""}> Seller messages</label><button class="solid">Save settings</button></form><h3>Privacy</h3><p class="muted">Your account data — profile, addresses, orders, coins, coupons — lives on Nook's server. This device only holds display choices (language, notification choices, cart selection, recently viewed, followed stores).</p><div class="pdp-shortcuts">${button("Clear my data", "clear-local-data", "", "quiet")}</div><p class="muted"><small>Clear my data removes the Nook data stored on this device only. Your server account and its orders are untouched, and you stay signed in.</small></p><h3>Delete account</h3><p class="muted">Permanently deletes your Nook account and signs you out. This cannot be undone.</p><div class="pdp-shortcuts">${button("Delete my account", "delete-account", "", "quiet")}</div></section>`;
 }
 
 /* PK-F-A (#1): Overview — profile card, 4 shortcut tiles, order
@@ -2261,7 +2334,7 @@ function overviewContent(profile) {
   const openDisputes = (serverDisputes ?? []).filter((d) => d.status === "open" || d.status === "waiting_seller").length;
   const num = (n) => (n == null ? "" : " · " + n);
   const statusTiles = [
-    ["Unpaid" + num(counts?.unpaid), url("orders", { tab: "to-pay" })],
+    ["Placed" + num(counts?.placed), url("orders", { tab: "to-pay" })],
     ["To be shipped" + num(counts?.toShip), url("orders", { tab: "processing" })],
     ["Shipped" + num(counts?.shipped), url("orders", { tab: "processed" })],
     ["To be reviewed" + num(counts?.toReview), url("orders", { tab: "to-review" })],
@@ -2499,7 +2572,7 @@ async function paint() {
 
 function downloadGuide(entry, specsheet = false) {
   const lines = specsheet
-    ? ["NOOK MARKET — PRODUCT SPECIFICATIONS (DEMO)", "", `Product: ${entry.name}`, `SKU: ${entry.id.toUpperCase()}`, `Category: ${categoryName(entry)}`, `Brand: ${entry.brand ?? "—"}`, `Price: ${cash(entry.price)}${entry.discount ? ` (was ${cash(entry.original)}, ${entry.discount}% off)` : ""}`, `Rating: ${ratingFor(entry).toFixed(1)} / 5 · ${salesFor(entry)} sold`, `Variants: ${pdpVariantOptions(entry).map((o) => o.name).join(", ")}`, `Attributes: ${Object.entries(entry.attributes || {}).map(([k, v]) => `${k}: ${v}`).join("; ") || "—"}`, `Seller: ${storeFor(entry).name} (${storeFor(entry).city})`, "", "Generated on this device from the listing. Demo document — not an official manufacturer sheet."]
+    ? ["NOOK MARKET — PRODUCT SPECIFICATIONS (DEMO)", "", `Product: ${entry.name}`, `SKU: ${entry.id.toUpperCase()}`, `Category: ${categoryName(entry)}`, `Brand: ${entry.brand ?? "—"}`, `Price: ${cash(entry.price)}${entry.discount ? ` (was ${cash(entry.original)}, ${entry.discount}% off)` : ""}`, `Rating: ${ratingLabel(entry)}${ratingFor(entry) > 0 ? " / 5" : ""} · ${salesFor(entry)} sold`, `Variants: ${pdpVariantOptions(entry).map((o) => o.name).join(", ")}`, `Attributes: ${Object.entries(entry.attributes || {}).map(([k, v]) => `${k}: ${v}`).join("; ") || "—"}`, `Seller: ${storeFor(entry).name} (${storeFor(entry).city})`, "", "Generated on this device from the listing. Demo document — not an official manufacturer sheet."]
     : ["NOOK MARKET — USER MANUAL (DEMO)", "", `Product: ${entry.name}`, "", "1. Getting started", "   Check the package contents against the listing. Keep the packaging until you have tried the item.", "2. Everyday use", "   Follow the care notes for the material listed in the specifications. If anything feels wrong, stop using it and contact the seller.", "3. Cleaning & care", "   Wipe clean with a dry or slightly damp cloth unless the listing says otherwise.", "4. Returns", "   Eligible items can be returned within the 15-day Buyer Protection window (90 days for non-receipt) from Orders & returns.", "", "Generated on this device from the listing. Demo document — not an official manufacturer manual."];
   const blob = new Blob([lines.join("\n")], { type: "text/plain" });
   const a = document.createElement("a");
@@ -2586,6 +2659,15 @@ function showForm(action, value) {
     );
     return;
   }
+  if (action === "review-edit") {
+    const entry = allReviews().find((x) => x.id === value);
+    if (!entry) return;
+    modal(
+      "Edit your review",
+      `<form class="suite-form" data-form="review-edit"><input type="hidden" name="id" value="${esc(entry.id)}"><label>Rating<select name="stars">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}" ${entry.stars === n ? "selected" : ""}>${n} star${n === 1 ? "" : "s"}</option>`).join("")}</select></label>${field("Title", "title", `required maxlength="80" value="${esc(entry.title ?? "")}"`)}<label>Review<textarea name="copy" required maxlength="400" rows="3">${esc(entry.copy ?? "")}</textarea></label><p class="muted">Only your own review can be edited — the server refuses anyone else's (PATCH /reviews/:id).</p><button class="solid">Save changes</button></form>`,
+    );
+    return;
+  }
   if (action === "review") {
     modal(
       "Write a review",
@@ -2600,7 +2682,7 @@ function showForm(action, value) {
     const items = detail?.items ?? [];
     modal(
       isReturn ? "Request a return" : "Open a dispute",
-      `<form class="suite-form" data-form="dispute"><input type="hidden" name="order" value="${esc(value)}">${note("One open dispute per order — a second one is refused by the server.")}<fieldset class="ship-options-field"><legend>What do you want?</legend><label class="ship-option-row"><input type="radio" name="claimType" value="refund" ${isReturn ? "" : "checked"}> <span><strong>Refund Only</strong> — keep the item, get your money back</span></label><label class="ship-option-row"><input type="radio" name="claimType" value="return" ${isReturn ? "checked" : ""}> <span><strong>Return &amp; Refund</strong> — send the item back, then get refunded</span></label></fieldset><label>What went wrong?<select name="disputeType"><option value="not_received">Item not received</option><option value="damaged">Damaged item</option><option value="refund">Item not as described / refund</option></select></label><div id="dispute-return-fields" ${isReturn ? "" : 'hidden'}>${items.length ? `<fieldset class="ship-options-field"><legend>Which items? (return only)</legend>${items.map((it, i) => `<label class="ship-option-row"><input type="checkbox" name="item${i}" value="${esc(it.name)}" checked> <span>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty}</span></label>`).join("")}</fieldset>` : `<p class="muted"><small>Items couldn't be loaded — the return covers the whole order.</small></p>`}<fieldset class="ship-options-field"><legend>Return method</legend><label class="ship-option-row"><input type="radio" name="returnMethod" value="return-item" checked> <span>Return the item</span></label><label class="ship-option-row"><input type="radio" name="returnMethod" value="no-return"> <span>No return required</span></label></fieldset></div>${field("Refund amount (৳)", "refundAmount", `type="number" min="0" max="${orderTotal}" step="1" inputmode="numeric" placeholder="Full order total: ${orderTotal ? cash(orderTotal) : "—"}"`)}<label>Evidence links (up to 10 — photo or video URLs)<span id="evidence-rows"><span class="evidence-row"><input type="url" name="evidence0" maxlength="500" placeholder="https://…"></span></span><button type="button" class="quiet" data-do="evidence-add">+ Add another link</button></label><label>Reason<textarea name="reason" rows="3" maxlength="300" required placeholder="Describe the problem"></textarea></label><p class="muted"><small>What happens next: the seller is asked to respond. There is no 5-day seller clock, no counter-offer step and no escalate-to-mediation yet — those are still to come. If the seller doesn't respond, reply on the dispute to keep it open.</small></p><button class="solid">${isReturn ? "Request return" : "Open dispute"}</button></form>`,
+      `<form class="suite-form" data-form="dispute"><input type="hidden" name="order" value="${esc(value)}">${note("One open dispute per order — a second one is refused by the server.")}<fieldset class="ship-options-field"><legend>What do you want?</legend><label class="ship-option-row"><input type="radio" name="claimType" value="refund" ${isReturn ? "" : "checked"}> <span><strong>Refund Only</strong> — keep the item, get your money back</span></label><label class="ship-option-row"><input type="radio" name="claimType" value="return" ${isReturn ? "checked" : ""}> <span><strong>Return &amp; Refund</strong> — send the item back, then get refunded</span></label></fieldset><label>What went wrong?<select name="disputeType"><option value="not_received">Item not received</option><option value="damaged">Damaged item</option><option value="refund">Item not as described / refund</option></select></label><div id="dispute-return-fields" ${isReturn ? "" : 'hidden'}>${items.length ? `<fieldset class="ship-options-field"><legend>Which items? (return only)</legend>${items.map((it, i) => `<label class="ship-option-row"><input type="checkbox" name="item${i}" value="${esc(it.name)}" checked> <span>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty}</span></label>`).join("")}</fieldset>` : `<p class="muted"><small>Items couldn't be loaded — the return covers the whole order.</small></p>`}<fieldset class="ship-options-field"><legend>Return method</legend><label class="ship-option-row"><input type="radio" name="returnMethod" value="return-item" checked> <span>Return the item</span></label><label class="ship-option-row"><input type="radio" name="returnMethod" value="no-return"> <span>No return required</span></label></fieldset></div>${field("Refund amount (৳)", "refundAmount", `type="number" min="0" max="${orderTotal}" step="1" inputmode="numeric" placeholder="Full order total: ${orderTotal ? cash(orderTotal) : "—"}"`)}<label>Evidence links (up to 10 — photo or video URLs)<span id="evidence-rows"><span class="evidence-row"><input type="url" name="evidence0" maxlength="500" placeholder="https://…"></span></span><button type="button" class="quiet" data-do="evidence-add">+ Add another link</button></label><label>Reason<textarea name="reason" rows="3" maxlength="300" required placeholder="Describe the problem"></textarea></label><p class="muted"><small>What happens next: the seller has 5 days to respond — the deadline shows on the dispute. The seller may propose a partial refund (counter-offer), which you can accept or reject. If the seller doesn't respond within 5 days the dispute escalates to Nook mediation automatically, or you can escalate it yourself any time from the Disputes tab.</small></p><button class="solid">${isReturn ? "Request return" : "Open dispute"}</button></form>`,
     );
     return;
   }
@@ -2697,7 +2779,7 @@ function quickViewHTML() {
     <div class="qv-media"><div class="qv-main">${imgs[qv.img] ? `<img src="${esc(imgs[qv.img])}" alt="${esc(entry.name)}">` : productImage(entry, entry.name)}</div><div class="qv-thumbs">${imgs.map((src, i) => `<button type="button" class="qv-thumb${i === qv.img ? " selected" : ""}" data-do="qv-thumb" data-value="${i}" aria-label="Preview image ${i + 1}"><img src="${esc(src)}" alt=""></button>`).join("")}</div></div>
     <div class="qv-center">
       <h2 class="qv-title">${esc(entry.name)}</h2>
-      <p class="qv-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${ratingFor(entry).toFixed(1)} · ${entry.reviews ?? entry.reviews_count ?? 0} Reviews | ${soldText(salesFor(entry))}</p>
+      <p class="qv-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${ratingLabel(entry)}${ratingFor(entry) > 0 ? ` · ${entry.reviews ?? entry.reviews_count ?? 0} Reviews` : ""} | ${soldText(salesFor(entry))}</p>
       ${isSaleLive() && entry.discount ? `<p class="qv-bf">Black Friday</p>` : ""}
       <div class="qv-price-box"><span class="money sale" id="qv-price">${cash(qvPrice(entry))}</span>${entry.discount ? ` <s>${cash(entry.original)}</s>` : ""}${save > 0 ? `<span class="qv-save">Save ${cash(save)}</span>` : ""}</div>
       <p class="tax-line">Tax excluded, add at checkout if applicable</p>
@@ -2763,7 +2845,7 @@ function similarPanelHTML() {
   return `<div class="similar-wrap"><button type="button" class="qv-close" data-do="modal-close" aria-label="Close similar items">×</button>
   <div class="similar-tabs" role="tablist"><button type="button" data-do="similar-tab" data-value="same" aria-pressed="${sim.tab === "same"}">Same items</button><button type="button" data-do="similar-tab" data-value="similar" aria-pressed="${sim.tab === "similar"}">Similar items</button></div>
   <div class="similar-sort" role="group" aria-label="Sort similar items">${[["best", "Best matches"], ["popular", "Popular"], ["price", "Price"]].map(([v, l]) => `<button type="button" data-do="similar-sort" data-value="${v}" aria-pressed="${sim.sort === v}">${l}</button>`).join("")}</div>
-  <div class="similar-grid">${sorted.length ? sorted.map((x) => `<article class="similar-card"><a href="${url("product", { id: x.id })}"><span class="similar-thumb">${productImage(x, "")}</span>${badgeFor(x) ? `<span class="similar-badge">${esc(badgeFor(x))}</span>` : ""}<h3>${esc(x.name)}</h3><p class="rich-meta"><span class="stars">${stars(ratingFor(x))}</span> ${ratingFor(x).toFixed(1)} · ${soldText(salesFor(x))}</p><p class="rich-price"><span class="money sale">${cash(x.price)}</span>${x.discount ? ` <s>${cash(x.original)}</s>` : ""}</p></a></article>`).join("") : `<p class="muted">${sim.tab === "same" ? "No other sellers offer this exact item on Nook yet." : "No similar items found."}</p>`}</div></div>`;
+  <div class="similar-grid">${sorted.length ? sorted.map((x) => `<article class="similar-card"><a href="${url("product", { id: x.id })}"><span class="similar-thumb">${productImage(x, "")}</span>${badgeFor(x) ? `<span class="similar-badge">${esc(badgeFor(x))}</span>` : ""}<h3>${esc(x.name)}</h3><p class="rich-meta"><span class="stars">${stars(ratingFor(x))}</span> ${ratingLabel(x)} · ${soldText(salesFor(x))}</p><p class="rich-price"><span class="money sale">${cash(x.price)}</span>${x.discount ? ` <s>${cash(x.original)}</s>` : ""}</p></a></article>`).join("") : `<p class="muted">${sim.tab === "same" ? "No other sellers offer this exact item on Nook yet." : "No similar items found."}</p>`}</div></div>`;
 }
 async function openSimilarPanel(id) {
   let entry = byId.get(id) ?? null;
@@ -3329,7 +3411,7 @@ document.addEventListener("click", (event) => {
       write("saved-for-later", saved);
       cartSelection.delete(value);
       write("cart-selection", [...cartSelection]);
-      notify("Saved for later");
+      notify("Saved for later on this device only");
       paint();
     })();
   } else if (action === "saved-to-cart" || action === "saved-to-wishlist" || action === "saved-remove") {
@@ -3398,39 +3480,23 @@ document.addEventListener("click", (event) => {
       catch { notify("Copy this tracking number: " + value); }
     })();
   } else if (action === "invoice-download") {
+    /* FE-2 (S5): printable HTML invoice from the backend's invoice
+       JSON — replaces the fabricated .txt download. Print stylesheet
+       keeps only the invoice on paper. */
     void (async () => {
       if (!(await ensureLoggedIn())) return;
       const c = await loadCommerce();
       try {
         const inv = await c.store.getInvoice(value);
-        const lines = [
-          "NOOK MARKET — INVOICE (DEMO)",
-          "",
-          `Order: ${inv.order_number ?? value}`,
-          `Status: ${inv.status ?? ""}${inv.cancelled ? " (cancelled — not payable)" : ""}`,
-          `Placed: ${String(inv.placed_at ?? "").slice(0, 10)}`,
-          `Payment: ${inv.payment_method ?? "—"}`,
-          "",
-          ...(inv.items ?? []).map((it) => `${it.name} × ${it.qty} — ${cash(it.line_total)}`),
-          "",
-          `Subtotal: ${cash(inv.subtotal ?? 0)}`,
-          `Discounts: ${(inv.discounts ?? []).map((d) => d.code + (d.amount != null ? " −" + cash(d.amount) : "")).join(", ") || "—"}`,
-          `Shipping (${inv.shipping_method ?? ""}): ${cash(inv.shipping_fee ?? 0)}`,
-          `Tax (VAT): ${cash(inv.tax ?? 0)} — no VAT is collected on Nook yet`,
-          `Coins discount: ${inv.coins_discount ? "−" + cash(inv.coins_discount) : cash(0)}`,
-          `Total: ${cash(inv.total ?? 0)}`,
-          "",
-          "Generated on this device from the order. Demo document — no real payment was taken.",
-        ];
-        const blob = new Blob([lines.join("\n")], { type: "text/plain" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = (inv.order_number ?? value) + "-invoice.txt";
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-        notify("Invoice downloaded");
+        const html = invoicePrintHTML(inv, value);
+        const w = window.open("", "_blank");
+        if (w) {
+          w.document.write(html);
+          w.document.close();
+        } else {
+          modal("Invoice " + (inv.order_number ?? value), `<div class="invoice-print">${html.replace(/^<!DOCTYPE html>[\s\S]*?<body>/, "").replace(/<\/body>[\s\S]*$/, "")}</div><p class="muted">Pop-ups are blocked in this browser — use your browser's Print command from this page.</p>`);
+        }
+        notify("Invoice opened for printing");
       } catch (e) { notify(apiErrorMessage(e)); }
     })();
   } else if (action === "download-orders-csv") {
@@ -3493,7 +3559,7 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       if (typeof c.api === "function") {
         try {
-          const prot = await c.api(`/orders/${value}/protection`, { auth: true });
+          const prot = await c.api(`/api/v1/orders/${value}/protection`, { auth: true });
           protectionNote = prot?.note ? `<p class="muted">${esc(prot.note)}</p>` : "";
         } catch { /* protection stays hidden */ }
       }
@@ -3526,6 +3592,19 @@ document.addEventListener("click", (event) => {
       catch (e) { notify(apiErrorStatus(e) === 409 ? "This order can no longer be cancelled." : apiErrorMessage(e)); return; }
       paint();
     })();
+  } else if (action === "delete-order") {
+    /* FE-1: buyer soft-delete — DELETE /orders/:id hides the order
+       from every list; it reappears only under the Deleted orders tab
+       (?deleted=true). Deleting does not cancel, refund or restore
+       stock — that is the cancel path's job. */
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      if (!confirm("Delete this order? It will move to Deleted orders.")) return;
+      const c = await loadCommerce();
+      try { await c.store.deleteOrder(value); notify("Order deleted"); }
+      catch (e) { notify(apiErrorStatus(e) === 409 ? "This order is already deleted." : apiErrorMessage(e)); return; }
+      paint();
+    })();
   } else if (action === "confirm-receipt") {
     /* Slice B2: POST /orders/:id/confirm-receipt — buyer only, own
        order, from shipped/delivered → completed; grants the +5
@@ -3543,6 +3622,40 @@ document.addEventListener("click", (event) => {
       }
       paint();
     })();
+  } else if (action === "dispute-escalate") {
+    /* FE-2: POST /disputes/:id/escalate — buyer sends an open dispute
+       to mediation (open/waiting_seller -> escalated; no money moves). */
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const c = await loadCommerce();
+      try {
+        if (typeof c.api !== "function") throw new Error("API unavailable");
+        await c.api(`/api/v1/disputes/${encodeURIComponent(value)}/escalate`, { method: "POST", auth: true });
+        const dp = await c.store.getDisputes();
+        serverDisputes = Array.isArray(dp) ? dp : (dp?.items ?? []);
+        notify("Dispute escalated to Nook mediation.");
+      } catch (e) { notify(apiErrorMessage(e)); return; }
+      paint();
+    })();
+  } else if (action === "dispute-counter-accept" || action === "dispute-counter-reject") {
+    /* FE-2: buyer accepts/rejects the seller's pending counter-offer. */
+    void (async () => {
+      if (!(await ensureLoggedIn())) return;
+      const c = await loadCommerce();
+      const verb = action === "dispute-counter-accept" ? "accept" : "reject";
+      try {
+        if (typeof c.api !== "function") throw new Error("API unavailable");
+        await c.api(`/api/v1/disputes/${encodeURIComponent(value)}/counter-offer/${verb}`, { method: "POST", auth: true });
+        const dp = await c.store.getDisputes();
+        serverDisputes = Array.isArray(dp) ? dp : (dp?.items ?? []);
+        notify(verb === "accept" ? "Counter-offer accepted — dispute resolved with that refund." : "Counter-offer rejected — the dispute stays open.");
+      } catch (e) { notify(apiErrorMessage(e)); return; }
+      paint();
+    })();
+  } else if (action === "delete-account") {
+    /* FE-2: DELETE /api/v1/auth/account requires the current password
+       in the body, so the confirm step is a password form. */
+    modal("Delete my account?", `<p>This <strong>permanently deletes your Nook account</strong> — profile, addresses, coins, coupons and saved data. This cannot be undone.</p><form class="suite-form" data-form="delete-account-confirm"><label>Current password (to confirm)<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label><button class="solid">Yes, delete my account</button> ${button("Cancel", "modal-close", "", "quiet")}</form>`);
   } else if (action === "invoice") {
     void (async () => {
       if (!(await ensureLoggedIn())) return;
@@ -3550,7 +3663,7 @@ document.addEventListener("click", (event) => {
       try {
         const inv = await c.store.getInvoice(value);
         modal("Invoice " + (inv.order_number ?? value),
-          `<p class="muted">Invoice data (JSON) — no PDF is available for this order.</p><dl class="facts"><div><dt>Order</dt><dd>${esc(inv.order_number ?? "")}</dd></div><div><dt>Status</dt><dd>${esc(inv.status ?? "")}${inv.cancelled ? " (cancelled — not payable)" : ""}</dd></div><div><dt>Placed</dt><dd>${esc(String(inv.placed_at ?? "").slice(0, 10))}</dd></div><div><dt>Subtotal</dt><dd>${cash(inv.subtotal ?? 0)}</dd></div><div><dt>Discounts</dt><dd>${(inv.discounts ?? []).map((d) => esc(d.code) + (d.amount != null ? " −" + cash(d.amount) : "")).join(", ") || "—"}</dd></div><div><dt>Shipping (${esc(inv.shipping_method ?? "")})</dt><dd>${cash(inv.shipping_fee ?? 0)}</dd></div><div><dt>Tax (VAT)</dt><dd>${cash(inv.tax ?? 0)} — no VAT is collected on Nook yet</dd></div><div><dt>Coins discount</dt><dd>${inv.coins_discount ? "−" + cash(inv.coins_discount) : cash(0)}</dd></div><div><dt>Total</dt><dd>${cash(inv.total ?? 0)}</dd></div><div><dt>Payment</dt><dd>${esc(inv.payment_method ?? "—")}</dd></div></dl>${(inv.items ?? []).map((it) => `<p>${esc(it.name)} × ${it.qty} — ${cash(it.line_total)}</p>`).join("")}<div class="pdp-shortcuts">${button("Download invoice (.txt)", "invoice-download", value)}</div>`);
+          `<p class="muted">Printable invoice — use “Print invoice” below for a print-friendly copy.</p><dl class="facts"><div><dt>Order</dt><dd>${esc(inv.order_number ?? "")}</dd></div><div><dt>Status</dt><dd>${esc(inv.status ?? "")}${inv.cancelled ? " (cancelled — not payable)" : ""}</dd></div><div><dt>Placed</dt><dd>${esc(String(inv.placed_at ?? "").slice(0, 10))}</dd></div><div><dt>Subtotal</dt><dd>${cash(inv.subtotal ?? 0)}</dd></div><div><dt>Discounts</dt><dd>${(inv.discounts ?? []).map((d) => esc(d.code) + (d.amount != null ? " −" + cash(d.amount) : "")).join(", ") || "—"}</dd></div><div><dt>Shipping (${esc(inv.shipping_method ?? "")})</dt><dd>${cash(inv.shipping_fee ?? 0)}</dd></div><div><dt>Tax (VAT)</dt><dd>${cash(inv.tax ?? 0)} — no VAT is collected on Nook yet</dd></div><div><dt>Coins discount</dt><dd>${inv.coins_discount ? "−" + cash(inv.coins_discount) : cash(0)}</dd></div><div><dt>Total</dt><dd>${cash(inv.total ?? 0)}</dd></div><div><dt>Payment</dt><dd>${esc(inv.payment_method ?? "—")}</dd></div></dl>${(inv.items ?? []).map((it) => `<p>${esc(it.name)} × ${it.qty} — ${cash(it.line_total)}</p>`).join("")}<div class="pdp-shortcuts">${button("Print invoice", "invoice-download", value, "solid")}</div>`);
       } catch (e) { notify(apiErrorMessage(e)); }
     })();
   } else if (action === "notif-read") {
@@ -3571,7 +3684,7 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       if (typeof c.api !== "function") { notify("Helpful votes aren't available yet."); return; }
       try {
-        await c.api(`/reviews/${value}/helpful`, { method: "POST", auth: true });
+        await c.api(`/api/v1/reviews/${value}/helpful`, { method: "POST", auth: true });
         notify("Thanks for your feedback");
         await loadProductServerData(item.id);
         selectTab("reviews");
@@ -3992,11 +4105,26 @@ document.addEventListener("submit", async (event) => {
     if (!updateQuote(value.id, { decision: value.decision }, (request) => request.offer && !request.decision)) return;
     paint();
     status = "Offer " + value.decision.toLowerCase();
+  } else if (type === "review-edit") {
+    if (!(await ensureLoggedIn())) return;
+    if (!value.id) return;
+    try {
+      await c.api(`/api/v1/reviews/${encodeURIComponent(value.id)}`, { method: "PATCH", body: { rating: Number(value.stars), title: String(value.title || "").trim(), body: String(value.copy || "").trim() }, auth: true });
+      status = "Review updated";
+    } catch (e) {
+      notify(apiErrorMessage(e));
+      return;
+    }
+    if (item) await loadProductServerData(item.id);
+    selectTab("reviews");
+    if (dialog.open) dialog.close();
+    notify(status);
+    return;
   } else if (type === "review") {
     if (!(await ensureLoggedIn())) return;
     if (!item) return;
     try {
-      await c.api(`/products/${item.id}/reviews`, { method: "POST", body: { rating: Number(value.stars), title: String(value.title || "").trim(), body: String(value.copy || "").trim() }, auth: true });
+      await c.api(`/api/v1/products/${item.id}/reviews`, { method: "POST", body: { rating: Number(value.stars), title: String(value.title || "").trim(), body: String(value.copy || "").trim() }, auth: true });
       status = "Review posted";
     } catch (e) {
       notify(apiErrorMessage(e));
@@ -4059,18 +4187,45 @@ document.addEventListener("submit", async (event) => {
     notify(status);
     return;
   } else if (type === "settings") {
-    /* PK-F-A (#8): language via the shared module (EN/BN only);
-       notification toggles are device-local — no server endpoint
-       exists for them. No sign-in needed: these are display choices. */
+    /* FE-2: language via the shared module (EN/BN only); notification
+       toggles save to the account (PATCH /users/me/notifications) and
+       mirror to localStorage only as a fallback. */
     updateLanguage(value.language === "bn" ? "bn" : "en");
-    write("notif-prefs", {
-      orders: value.notifOrders === "on",
+    const prefsPatch = {
+      order_updates: value.notifOrders === "on",
       promotions: value.notifPromotions === "on",
       messages: value.notifMessages === "on",
+    };
+    write("notif-prefs", {
+      orders: prefsPatch.order_updates,
+      promotions: prefsPatch.promotions,
+      messages: prefsPatch.messages,
     });
-    status = "Settings saved on this device";
+    try {
+      if (typeof c.api === "function") {
+        serverNotifPrefs = await c.api("/api/v1/users/me/notifications", { method: "PATCH", body: prefsPatch, auth: true });
+        status = "Settings saved to your account";
+      } else status = "Settings saved on this device";
+    } catch (e) {
+      notify(apiErrorMessage(e));
+      status = "Language saved; notification settings couldn't reach the server — kept on this device";
+    }
     paint();
     notify(status);
+    return;
+  } else if (type === "delete-account-confirm") {
+    /* FE-2: DELETE /api/v1/auth/account {password} — wrong password
+       is 401, a store with live orders is 409. Then sign out locally. */
+    if (!(await ensureLoggedIn())) return;
+    const pw = String(value.password || "");
+    if (!pw) { notify("Enter your current password to confirm deletion."); return; }
+    try {
+      await c.api("/api/v1/auth/account", { method: "DELETE", body: { password: pw }, auth: true });
+    } catch (e) { notify(apiErrorMessage(e)); return; }
+    try { const apiMod = await import("./api.js"); await apiMod.logout(); } catch { /* already signed out server-side */ }
+    if (dialog.open) dialog.close();
+    notify("Your account was deleted.");
+    location.href = "/";
     return;
   } else if (type === "profile") {
     if (!(await ensureLoggedIn())) return;
@@ -4110,6 +4265,8 @@ document.addEventListener("submit", async (event) => {
     const DEMO_PAYMENT_KINDS = {
       "Cash on delivery (demo)": "cod",
       "Card (simulation)": "card",
+      "bKash (simulation)": "bkash",
+      "Nagad (simulation)": "nagad",
       "Mobile wallet (simulation)": "bkash",
     };
     const savedMethod = String(value.payment || "").startsWith("saved:") ? (serverPayments ?? []).find((m) => m.id === String(value.payment).slice(6)) : null;

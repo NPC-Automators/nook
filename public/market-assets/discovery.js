@@ -248,6 +248,74 @@ export const PRICE_PRESETS = [
 ];
 export const pricePresetFor = (min, max) =>
   PRICE_PRESETS.find((p) => String(p.min) === String(min ?? "") && String(p.max) === String(max ?? ""))?.value ?? "all";
+/* ---- Subcategory id ↔ name (FE-1, 2026-11-29) ----
+   Seller-created products store the subcategory ID in `sub`
+   ("footwear-sneakers") — the seller API validates `sub` against the
+   categories table by id — while the UI (taxonomy children, URLs)
+   uses the NAME ("Sneakers"). Both forms must match on both paths.
+   The authoritative map comes from GET /departments (id + name per
+   sub), cached by refreshDepartments()/fetchSubResultCounts(); the
+   slug fallback (`<dept>-<slugified-name>`) covers names before the
+   API map has loaded. `&` slugifies to "and" ("Sandals & Slides" →
+   footwear-sandals-and-slides), matching the backend ids. */
+const subIdToName = new Map();
+const subNameToId = new Map();
+export function cacheSubIds(apiDepartments) {
+  for (const dept of apiDepartments ?? [])
+    for (const sub of dept.subcategories ?? []) {
+      if (!sub?.id || !sub?.name) continue;
+      subIdToName.set(sub.id, sub.name);
+      subNameToId.set(`${dept.id}|${String(sub.name).toLowerCase()}`, sub.id);
+    }
+}
+export const slugSub = (name) =>
+  String(name ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+/* The display NAME for a stored sub value (id or name). Unknown ids
+   are returned unchanged so an exact-id comparison still works. */
+export function resolveSubName(dept, sub) {
+  const value = String(sub ?? "");
+  if (!value) return "";
+  const known = subIdToName.get(value);
+  if (known) return known;
+  if (dept && value.startsWith(dept + "-")) {
+    const slug = value.slice(dept.length + 1);
+    const child = (departmentMap[dept]?.children ?? []).find(
+      (c) => slugSub(c) === slug,
+    );
+    if (child) return child;
+  }
+  return value;
+}
+/* The stored ID for a display name (or the value itself when it is
+   already an id). */
+export function resolveSubId(dept, sub) {
+  const value = String(sub ?? "");
+  if (!value) return "";
+  if (subIdToName.has(value)) return value;
+  const known =
+    dept && subNameToId.get(`${dept}|${value.toLowerCase()}`);
+  if (known) return known;
+  return dept ? `${dept}-${slugSub(value)}` : value;
+}
+/* Normalise a ?sub= URL value to the display name the rest of the UI
+   uses, accepting either form; "" when it matches nothing in the
+   department (an id for this department is kept as-is so the exact-id
+   match in findResults still applies). */
+export function normalizeSubParam(dept, raw) {
+  const value = String(raw ?? "");
+  if (!value || !dept) return "";
+  const name = resolveSubName(dept, value);
+  if ((departmentMap[dept]?.children ?? []).includes(name)) return name;
+  if ((departmentMap[dept]?.children ?? []).includes(value)) return value;
+  if (value.startsWith(dept + "-")) return value;
+  return "";
+}
 export function searchState(params) {
   const cat = params.get("department");
   const minRaw = number(params.get("min"));
@@ -255,9 +323,7 @@ export function searchState(params) {
   const brandRaw = (params.get("brand") || "").slice(0, 30);
   return {
     category: known.has(cat) || cat === "deals" ? cat : "all",
-    sub: departmentMap[cat]?.children.includes(params.get("sub"))
-      ? params.get("sub")
-      : "",
+    sub: normalizeSubParam(cat, params.get("sub")),
     query: (params.get("q") || "").slice(0, 140),
     order: sorting.includes(params.get("sort"))
       ? params.get("sort")
@@ -516,19 +582,71 @@ export function applyFilters(state, form) {
    the catalogue value is weighted by its review total (at least 1), each
    local review counts once. A listing with no catalogue rating takes the
    mean of the local reviews; with no reviews at all the old behaviour
-   (catalogue rating, or the synthetic fallback) is unchanged. */
+   (catalogue rating, or the synthetic fallback) is unchanged.
+   FE-1 (2026-11-29): when the catalogue rating is 0/absent but the
+   product detail carries a live `sample_review_summary` (mean/count
+   over the real reviews table), the live mean wins — otherwise a
+   product with a real 5★ review below it displays "0.0". A product
+   with no catalogue rating AND no live reviews is genuinely unrated
+   and returns 0; callers must render that as "Not rated" (ratingLabel),
+   never "0.0". */
 export const ratingFor = (product) => {
+  const sample = product.sample_review_summary;
+  const sampleMean =
+    sample &&
+    typeof sample.total === "number" &&
+    sample.total > 0 &&
+    typeof sample.avg_rating === "number"
+      ? sample.avg_rating
+      : null;
   const base =
-    typeof product.rating === "number"
+    typeof product.rating === "number" && product.rating > 0
       ? product.rating
-      : product.seller
-        ? 0
-        : 4.2 + (Number(product.id.slice(-2)) % 9) / 10;
+      : (sampleMean ??
+        (product.seller
+          ? 0
+          : 4.2 + (Number(product.id.slice(-2)) % 9) / 10));
   const mine = read("reviews", []).filter((r) => r.item === product.id);
   if (!mine.length) return base;
   if (!base) return Math.round((mine.reduce((s, r) => s + r.stars, 0) / mine.length) * 10) / 10;
   const weight = Math.max(1, typeof product.reviews === "number" ? product.reviews : 1);
   return Math.round(((base * weight + mine.reduce((s, r) => s + r.stars, 0)) / (weight + mine.length)) * 10) / 10;
+};
+/* "Not rated" instead of "0.0": ratingFor() returns 0 only for a
+   seller product with no catalogue rating and no live reviews. */
+export const ratingLabel = (product) => {
+  const r = ratingFor(product);
+  return r > 0 ? r.toFixed(1) : "Not rated";
+};
+/* Live review count: the catalogue figure wins when it is positive;
+   when it is 0/absent the live total (fetched reviews, or the detail's
+   sample summary) wins instead of the stale 0. */
+export const reviewCountFor = (product, liveTotal) => {
+  const catalogue =
+    typeof product.reviews === "number"
+      ? product.reviews
+      : typeof product.reviews_count === "number"
+        ? product.reviews_count
+        : 0;
+  if (catalogue > 0) return catalogue;
+  if (typeof liveTotal === "number" && liveTotal > 0) return liveTotal;
+  const sampleTotal = product.sample_review_summary?.total;
+  return typeof sampleTotal === "number" && sampleTotal > 0 ? sampleTotal : 0;
+};
+/* Live rating for a PDP: the catalogue rating when positive, else the
+   live mean from the fetched reviews / sample summary, else 0
+   (unrated). `liveReviews` is the fetched review list (local shape
+   {stars}), `sample` the detail's sample_review_summary. */
+export const liveRatingFor = (product, liveReviews, sample) => {
+  if (typeof product.rating === "number" && product.rating > 0)
+    return ratingFor(product);
+  const s = sample ?? product.sample_review_summary;
+  if (s && typeof s.total === "number" && s.total > 0 && typeof s.avg_rating === "number")
+    return Math.round(s.avg_rating * 10) / 10;
+  const rows = Array.isArray(liveReviews) ? liveReviews : [];
+  if (rows.length)
+    return Math.round((rows.reduce((a, r) => a + (r.stars ?? r.rating ?? 0), 0) / rows.length) * 10) / 10;
+  return ratingFor(product);
 };
 export const salesFor = (product) =>
   typeof product.sold === "number"
@@ -545,13 +663,27 @@ export const available = (product) => product.published !== false && stockFor(pr
 export function findResults(products, state, sellerOf) {
   const sub = state.sub.toLowerCase();
   const subExact = state.sub;
+  /* FE-1: the sub filter may arrive as a name ("Sneakers") while the
+     product stores the id ("footwear-sneakers"), or vice versa — match
+     either form (plus the stored value's resolved name). */
+  const subName = state.sub ? resolveSubName(state.category, state.sub) : "";
+  const subId = state.sub ? resolveSubId(state.category, state.sub) : "";
   const matchSub = sub
     ? new RegExp(
         aliases[sub] ??
+          aliases[subName.toLowerCase()] ??
           sub.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/s$/, ""),
         "i",
       )
     : null;
+  const subMatches = (item) => {
+    if (!matchSub) return true;
+    if (item.sub === subExact || item.sub === subName || item.sub === subId)
+      return true;
+    if (item.sub && resolveSubName(item.category, item.sub) === subName)
+      return true;
+    return matchSub.test(item.name.toLowerCase());
+  };
   /* Free-text tokens match a normalised haystack (brand, description,
      department display name and attribute values included — previously
      only name, seller, category id and sub were searched, so "suede"
@@ -591,7 +723,7 @@ export function findResults(products, state, sellerOf) {
         (state.category === "deals"
           ? item.discount >= 25
           : item.category === state.category)) &&
-      (!matchSub || item.sub === subExact || matchSub.test(name)) &&
+      (!matchSub || subMatches(item)) &&
       tokens.every(
         (token) =>
           wordHit(token) ||
@@ -709,11 +841,21 @@ export async function findResultsRemote(
 ) {
   const choice = choiceOnly || state.choice;
   const freeShip = freeShipping || state.freeship;
+  /* FE-1: a sub filter ALSO needs the hydrated path. Seller products
+     store the subcategory ID ("footwear-sneakers") while the UI sends
+     the name ("Sneakers"), and the API's ?sub= matches only
+     name-stored products today (its read-side id↔name fix is BE-1/BE-2's)
+     — sending the sub to the API returns 0 for id-stored products in
+     BOTH forms. The local findResults() predicate resolves id↔name
+     via the taxonomy, so sub searches run over the hydrated catalogue
+     until the backend fix lands; the API call below keeps `sub` for
+     the name-stored rows it can already match. */
   const needsHydrated =
     state.category === "deals" ||
     state.deal ||
     state.order === "discount" ||
     state.bulk ||
+    Boolean(state.sub) ||
     Object.values(state.attrs ?? {}).some((values) => values.length);
   if (needsHydrated) {
     await ensureCatalog();
@@ -786,6 +928,7 @@ export async function fetchSubResultCounts() {
     for (const dept of depts ?? [])
       for (const sub of dept.subcategories ?? [])
         counts.set(`${dept.id}|${sub.name}`, sub.product_count);
+    cacheSubIds(depts);
     subCountsCache = counts;
     subCountsAt = Date.now();
     return { source: "api", ok: true, counts };
@@ -815,6 +958,7 @@ export async function fetchDepartments() {
   const raw = await fetchRawDepartments();
   if (raw === null)
     return { source: "api", ok: false, departments: [], subCounts: new Map() };
+  cacheSubIds(raw);
   const { departments: rows, subCounts } = normalizeApiDepartments(raw);
   return { source: "api", ok: true, departments: rows, subCounts };
 }
@@ -822,6 +966,7 @@ export async function refreshDepartments() {
   const raw = await fetchRawDepartments();
   if (raw === null)
     return { source: "api", ok: false, subCounts: new Map() };
+  cacheSubIds(raw);
   return {
     source: "api",
     ok: true,

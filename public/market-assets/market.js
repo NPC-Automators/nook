@@ -37,7 +37,6 @@ import {
   isLowStock,
   read,
   write,
-  NOOK10_CAP,
   SALE_END,
   isSaleLive,
 } from "./suite-data.js";
@@ -51,6 +50,7 @@ import {
   refreshDepartments,
   pageLinks,
   ratingFor,
+  ratingLabel,
   salesFor,
   stockFor,
   available,
@@ -131,7 +131,7 @@ let apiCatalogEmpty = true;
 let byId = new Map();
 let topSellingIds = new Set();
 let bestPriceIds = new Set();
-/* Catalogue-derived coupons (incl. NOOK10) — built ONLY when the API
+/* Catalogue-derived coupons — built ONLY when the API
    catalogue is non-empty. The API wallet (logged-in) wins over this
    list whenever it has loaded; see displayCoupons(). */
 let couponCodes = [];
@@ -178,21 +178,20 @@ function buildCatalogDerived() {
      Percent codes pay their percent at checkout — the baked flat `off`
      in the data is forced to 0 here so the tile can't promise a flat
      amount checkout won't pay. The product scope is carried on each
-     code (product + productName) so tiles label it honestly. On an
-     empty API there are no catalogue coupons at all — not even NOOK10,
-     which only exists when the backend actually has it. */
+     code (product + productName) so tiles label it honestly. FE-1:
+     NOOK10 is NOT synthesised — it does not exist in the backend, so
+     no tile may advertise it. Only coupons the catalogue actually
+     carries appear here. On an empty API there are no catalogue
+     coupons at all. */
   couponCodes = apiCatalogEmpty
     ? []
     : [
-        { code: "NOOK10", off: 0, percent: 10, min: 0, cap: NOOK10_CAP },
-        ...[
-          ...new Map(
-            catalog
-              .filter((item) => item.coupon?.code)
-              .map((item) => [item.coupon.code, { ...item.coupon, off: item.coupon.percent ? 0 : item.coupon.off ?? 0, product: item.id, productName: item.name }]),
-          ).values(),
-        ].sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0)),
-      ].slice(0, 6);
+        ...new Map(
+          catalog
+            .filter((item) => item.coupon?.code)
+            .map((item) => [item.coupon.code, { ...item.coupon, off: item.coupon.percent ? 0 : item.coupon.off ?? 0, product: item.id, productName: item.name }]),
+        ).values(),
+      ].sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0)).slice(0, 6);
 }
 /* Coupons to show: the API wallet when it has loaded (its scope —
    sitewide / store / product — comes from the backend), else the
@@ -587,7 +586,7 @@ function stripCard(item, action, tag) {
     <p class="strip-price"><span class="money sale">${price(headline)}</span>${bundle ? `<s>${price(item.price)}</s>` : save ? `<s>${price(item.original)}</s>` : ""}</p>
     ${save ? `<p class="save-line">Save ${price(save)}</p>` : ""}
     ${item.bundle ? `<p class="bundle-tag">Bundle: buy ${item.bundle.qty} for ${price(item.bundle.unit)} each</p>` : bundleTag(item)}
-    ${item.seller && typeof item.rating !== "number" ? "" : `<p class="strip-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingFor(item).toFixed(1)} · ${soldLabel(salesFor(item))}</p>`}
+    ${item.seller && typeof item.rating !== "number" ? "" : `<p class="strip-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}</p>`}
     ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
     ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
     ${stock === 0 ? `<p class="urgency-line">Out of stock</p>` : isLowStock(stock) ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
@@ -608,7 +607,7 @@ function bundleCard(item) {
     <a class="rail-photo" href="/commerce.html?view=product&id=${item.id}" target="_blank" rel="noopener">${photo(item)}</a>
     <h3><a href="/commerce.html?view=product&id=${item.id}" target="_blank" rel="noopener">${esc(item.name)}</a></h3>
     <p class="rail-price"><span class="money sale">${price(headline)}</span><span class="per-unit">/pc</span>${headline < item.price ? `<s>${price(item.price)}</s>` : item.original > item.price ? `<s>${price(item.original)}</s>` : ""}</p>
-    ${item.seller && typeof item.rating !== "number" ? "" : `<p class="rail-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingFor(item).toFixed(1)} · ${soldLabel(salesFor(item))}</p>`}
+    ${item.seller && typeof item.rating !== "number" ? "" : `<p class="rail-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}</p>`}
   </article>`;
 }
 function superDealCard(item) {
@@ -850,7 +849,7 @@ function productCardHTML(item) {
       </div>
       <div class="product-info"><p class="product-category">${esc(departmentLabel(categories[item.category]?.[0] || departmentMap[item.category]?.name || "Other", departments.findIndex(([id]) => id === item.category)))}</p>
         <h3><button class="product-title" type="button" data-product="${item.id}">${esc(item.name)}</button></h3>
-        <p class="listing-rating">${item.seller && typeof item.rating !== "number" ? local("New listing") : `<span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingFor(item).toFixed(1)} · ${soldLabel(salesFor(item))}`}</p>
+        <p class="listing-rating">${item.seller && typeof item.rating !== "number" ? local("New listing") : `<span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}`}</p>
         <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(state.bulk ? bulkUnitPrice(item, 20) : item.price)}</span>${state.bulk ? `<span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount ? `<s class="old-price">${price(item.original)}</s>` : ""}</div>
         ${!state.bulk && save ? `<p class="save-line">Save ${price(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + price(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
         ${couponLine(item)}
@@ -1412,7 +1411,7 @@ get("rail-feedback").addEventListener("click", () => {
 });
 /* X-19 — floating social rail contents (live AliExpress: Facebook,
    Twitter/X, Pinterest, feedback pencil, X close). The rail keeps
-   Nook's working quick actions (Cart / Messages / Coupons / Top) and
+   Nook's working quick actions (Cart / Account / Coupons / Top) and
    gains real share links for this page plus a close X. Share URLs are
    the networks' own share endpoints with this page's URL — no Nook
    social profiles are claimed (there are none yet). Close hides the

@@ -102,8 +102,8 @@ const ARTICLES = {
     "Seller Non-Response",
     "Searching & communicating",
     "seller no response not replying silent ignores messages",
-    `<p>If a seller does not reply to your message, wait <strong>48 hours</strong>. If there is still no reply after 48 hours, Nook steps in: open a dispute from the order and describe what you asked the seller. The dispute goes to the seller first, and Nook mediates if the seller still does not respond.</p>
-     <p>Open a dispute from <a href="/commerce.html?view=orders">Orders &amp; returns</a> — pick the order, choose <strong>Open dispute</strong>, and write what happened. Do not open a second dispute for the same order while one is already open.</p>`,
+    `<p>If a seller does not reply to your message, open a dispute from the order and describe what you asked. Once a dispute is open, the seller has <strong>5 days</strong> to respond — the deadline shows on the dispute. If the seller still does not respond within 5 days, the dispute escalates to Nook mediation automatically, or you can escalate it yourself any time from the Disputes tab. The seller may also propose a partial refund (a counter-offer), which you can accept or reject.</p>
+     <p>Open a dispute from <a href="/commerce.html?view=orders">Orders &amp; returns</a> — pick the order, choose <strong>Open dispute</strong>, and write what happened. Do not open a second dispute for the same order while one is already open. There is no 48-hour reply rule on Nook — the only response deadline is the 5-day dispute clock.</p>`,
   ),
   "product-issue": A(
     "Product Issue",
@@ -117,7 +117,7 @@ const ARTICLES = {
     "Speed Packages",
     "Shipping & delivery",
     "speed package fast delivery express quick shipping",
-    `<p>Track a package from <a href="/commerce.html?view=orders">My Orders</a> — open the order and choose <strong>Track order</strong>. The order page shows its current status and status history. Nook does not issue carrier tracking numbers, so there is no courier website to check: the order status on Nook is the tracking record.</p>
+    `<p>Track a package from <a href="/commerce.html?view=orders">My Orders</a> — open the order and choose <strong>Track order</strong>. The order page shows its current status and status history, plus the carrier and tracking number the seller set when they shipped it — you can check that number on the courier's own website. Nook itself doesn't issue tracking numbers; the seller adds the carrier and tracking number when marking the order shipped.</p>
      <p>Return-status updates take <strong>1–2 working days</strong> after the seller confirms they received a returned item.</p>`,
   ),
   "find-account": {
@@ -137,7 +137,7 @@ const ARTICLES = {
     "How do I delete my account?",
     "Account management",
     "delete account remove close my account erase data",
-    `<p>There is no delete-account button on Nook yet, so an account cannot be deleted from the account pages. Your orders, reviews and saved products stay attached to the account until account deletion exists.</p>`,
+    `<p>Yes — delete your account from <a href="/commerce.html?view=account&tab=settings">Account → Settings → Delete my account</a>. You confirm once, and the account is permanently deleted and you are signed out. This cannot be undone.</p>`,
   ),
   "acct-find": {
     title: "How can I find my account?",
@@ -149,7 +149,7 @@ const ARTICLES = {
     "I forgot my password. How can I reset it?",
     "Account management",
     "forgot password reset password change password locked out",
-    `<p>There is no password-reset flow on Nook yet — no reset email is sent and no reset link exists. If you cannot sign in, you will need to create a new account with a different email address until password reset is added.</p>`,
+    `<p>Password reset exists on the server, but no email is configured yet, so no reset email can be sent — reset is unavailable until email delivery is added. If you cannot sign in, you will need to create a new account with a different email address for now.</p>`,
   ),
   "acct-register": A(
     "How do I register on Nook?",
@@ -162,7 +162,7 @@ const ARTICLES = {
     "How do I manage my account?",
     "Account management",
     "manage account settings profile account center",
-    `<p>Open <a href="/commerce.html?view=account">Account center</a>. It has tabs for Overview, Saved products, Addresses, Payment methods, Coins, Coupons and Notifications. Your name and profile details live under the profile section of the Account center.</p>`,
+    `<p>Open <a href="/commerce.html?view=account">Account center</a>. It has 11 tabs: Overview, Wishlist, Profile, Addresses, Payment, Notifications, My Coupons, My Coins, Followed stores, Recently viewed and Settings. Your name and profile details live under the Profile tab.</p>`,
   ),
   "acct-unsubscribe": A(
     "How do I unsubscribe from email notifications?",
@@ -248,7 +248,7 @@ const ARTICLES = {
     "When will seller ship the goods?",
     "Shipping & delivery",
     "when will seller ship goods dispatch ship date",
-    `<p>There is no fixed ship-by deadline for sellers on Nook — the order detail page says so plainly. The seller confirms the order and then ships it; the order status changes to Shipped when they do. If an order sits on Placed for a long time with no movement, message the seller from the order, or open a dispute if the seller does not respond within 48 hours.</p>`,
+    `<p>Every order gets a fixed ship-by deadline: <strong>ship by 3 days after the order was placed</strong>. The deadline shows on the order detail page. The seller confirms the order and then ships it; the order status changes to Shipped when they do. An order still unshipped past its ship-by date is auto-cancelled. If an order sits on Placed with no movement, message the seller from the order, or open a dispute — once a dispute is open the seller has 5 days to respond.</p>`,
   ),
   "ship-faster": A(
     "How to make my packages arrive faster?",
@@ -342,7 +342,7 @@ const ARTICLES = {
     "How can I contact the seller?",
     "Searching & communicating",
     "contact seller message seller chat seller talk to seller",
-    `<p>Use the <strong>Message</strong> button on the product page (under “Sold by”) or on the store page, or <strong>Message seller</strong> on the order detail page. Messages are saved as drafts on this device in the demo — the seller is not messaged in real time. For anything that needs an answer, the dispute on the order is the channel that gets a seller response: sellers are expected to reply within 48 hours.</p>`,
+    `<p>Use the <strong>Message</strong> button on the product page (under “Sold by”) or on the store page, or <strong>Message seller</strong> on the order detail page. Messages are saved as drafts on this device in the demo — the seller is not messaged in real time. For anything that needs an answer, the dispute on the order is the channel that gets a seller response: once a dispute is open the seller has 5 days to respond, and the dispute escalates to Nook mediation if they don't.</p>`,
   ),
   "find-item": A(
     "How can I find a specific item?",
@@ -354,7 +354,7 @@ const ARTICLES = {
     "How can I check if a seller is reliable?",
     "Searching & communicating",
     "check seller reliable trustworthy seller rating feedback",
-    `<p>Open the store page: it shows the store's rating (when it has one) and follower count. Nook does not yet show store feedback history or detailed seller scores — that is planned work. Until then, the store rating, the product reviews on the listing, and whether the seller replies within 48 hours are the signals available.</p>`,
+    `<p>Open the store page: it shows the store's rating (when it has one), follower count, and feedback history — buyer reviews for the store with an average rating and a positive-feedback share. The product reviews on each listing are another signal. There is no 48-hour reply rule to judge a seller by; the dispute on an order carries a 5-day seller-response clock.</p>`,
   ),
   /* Coupons & promotions */
   "coupon-apply": A(
@@ -379,7 +379,7 @@ const ARTICLES = {
     "Do you have an Affiliate Program?",
     "Coupons & promotions",
     "affiliate program earn commission promote products referral",
-    `<p>Nook has no buyer-facing affiliate programme yet. Sellers have a referral programme in the Seller Center (inviting another seller earns a referral reward). A product-promotion affiliate model does not exist on Nook.</p>`,
+    `<p>Yes — Nook has a buyer-facing affiliate programme (invite-only pilot). Sign up from the <a href="/commerce.html?view=affiliate">Affiliate page</a> with your name, email and channel; approval is manual, and your affiliate code shows in your account once approved. You earn commission on sales made through your code — the rate is set per campaign, so no fixed rate is promised here.</p>`,
   ),
   "coupon-coins": A(
     "How do coins work?",
@@ -404,7 +404,7 @@ const ARTICLES = {
     "How do I change feedback?",
     "Feedback",
     "change feedback edit review update review correct review",
-    `<p>There is no edit button for a posted review on Nook yet, so a posted review cannot be changed from the product or account pages. If a review needs correcting, leave the correct detail in a new review on the same product.</p>`,
+    `<p>Yes — open the product page, find your own review in the reviews section and choose <strong>Edit</strong>. You can change the star rating, title and text; only your own reviews show the Edit button, and the server refuses edits to anyone else's review.</p>`,
   ),
   "feedback-hidden": A(
     "Why my feedback is not displayed?",
@@ -584,7 +584,14 @@ async function renderPicker(kind, host) {
     <div class="help-picker-detail" id="help-picker-detail"></div>`;
 }
 
+/* FE-2 (S8): the order's real carrier / tracking_number fields win —
+   the seller sets them when marking the order shipped. The history-note
+   "tracking: ..." parse is only a fallback for orders shipped before
+   those fields existed. */
 function trackingFromHistory(detail) {
+  const o = detail?.order ?? detail ?? {};
+  if (o.tracking_number)
+    return { courier: o.carrier ?? "", number: o.tracking_number };
   for (const h of detail?.history ?? []) {
     const m = String(h.note ?? "").match(/tracking:\s*(.+)/i);
     if (m) {
@@ -739,7 +746,7 @@ function helpHomeHTML() {
   </section>
   <section class="help-section help-more" aria-label="Need more help?">
     <h2>Need more help?</h2>
-    <p><a class="solid" href="${helpUrl({ section: "eva" })}">Online Service 24/7</a>
+    <p><a class="solid" href="${helpUrl({ section: "eva" })}">Ask Eva — automated help</a>
     <a class="quiet" href="${helpUrl({ section: "records" })}">Service Records</a></p>
     <p class="muted">Online Service is Eva, Nook's automated help assistant — not a human agent.</p>
   </section>
@@ -824,7 +831,7 @@ function indexHTML() {
           <ul>${ids.map((id) => `<li><a href="${articleUrl(id)}">${esc(articleTitle(id))}</a></li>`).join("")}</ul>
         </section>`,
       ).join("")}
-      <p><a class="quiet" href="${helpUrl({ section: "eva" })}">Online Service 24/7</a></p>
+      <p><a class="quiet" href="${helpUrl({ section: "eva" })}">Ask Eva — automated help</a></p>
     </div>
   </div>
 </div>`;
@@ -962,9 +969,9 @@ function evaFreeText(text) {
   if (/coin/.test(q))
     return Promise.resolve("Coins: +20 a day from check-in in Account center → Coins, +5 when a delivery is confirmed. 100 coins are worth ৳10 off at checkout, up to half of the order subtotal.");
   if (/(seller|no repl|not respond|ignor)/.test(q))
-    return Promise.resolve("If a seller does not reply within 48 hours, Nook steps in: open a dispute from the order and describe what you asked the seller.");
+    return Promise.resolve("If a seller does not reply, open a dispute from the order and describe what you asked the seller. Once a dispute is open the seller has 5 days to respond; if they don't, it escalates to Nook mediation automatically.");
   if (/(account|password|sign in|login|register)/.test(q))
-    return Promise.resolve("Account help is in the Help Center under Account management. Note: Nook has no password-reset flow yet, and accounts cannot be deleted from the account pages.");
+    return Promise.resolve("Account help is in the Help Center under Account management. Note: password reset exists on the server but no email is configured yet, so reset is unavailable until email delivery is added. You can delete your account from Account → Settings → Delete my account.");
   if (/(human|agent|person|real person|call|phone|email)/.test(q))
     return Promise.resolve("I am Eva, an automated help assistant — there is no human agent or phone/email support on Nook. I can look up your real orders, refunds and disputes, and the Help Center articles cover the rest.");
   return Promise.resolve("I am Eva, an automated assistant. I can look up your orders, refunds and disputes, and help with returns, cancellations, coupons and coins. Pick one of the topics above, or try rephrasing — for example “where is my order” or “check my refund”.");
@@ -992,7 +999,7 @@ async function evaHandleInput(text, scope) {
   } else if (clean === "Check Refund") {
     answer = await evaAnswer("refund");
   } else if (clean === "Dispute") {
-    answer = "To open a dispute, go to Orders & returns, pick the order, and choose Open dispute. Describe the problem and add photos as evidence. The seller is expected to reply within 48 hours; Nook mediates if they do not.";
+    answer = "To open a dispute, go to Orders & returns, pick the order, and choose Open dispute. Describe the problem and add photos as evidence. The seller has 5 days to respond; if they don't, the dispute escalates to Nook mediation automatically — or escalate it yourself from the Disputes tab.";
   } else {
     answer = await evaFreeText(clean);
   }
@@ -1026,7 +1033,7 @@ function evaFullHTML() {
   <section class="eva-full">
     <header class="eva-full-head">
       <span class="eva-avatar" aria-hidden="true">E</span>
-      <div><h1>Eva</h1><p class="muted">7*24 hours · Automated help — not a human agent</p></div>
+      <div><h1>Eva</h1><p class="muted">24/7 · Automated help — not a human agent</p></div>
       <button type="button" class="quiet" data-eva-rate>${rated ? `You rated ${rated}/5 — thanks` : "Rate"}</button>
     </header>
     <p><button type="button" class="quiet" data-eva-history-toggle>view history messages</button></p>

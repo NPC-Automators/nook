@@ -13,6 +13,7 @@
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::auth::validate_password;
 use crate::error::ApiError;
 
 /// 5% marketplace fee on a goods total (integer taka, truncated).
@@ -213,6 +214,34 @@ pub struct RegisterRequest {
     pub agreement_accepted: bool,
     pub store: RegisterStore,
     pub payout: RegisterPayout,
+    /// Step 1: seller's country (stored on the store; the `country`
+    /// column itself came from migration 010).
+    #[serde(default)]
+    pub country: Option<String>,
+    /// Step 1: 'Individual' or 'Business'.
+    #[serde(default)]
+    pub seller_type: Option<String>,
+    /// Step 1, business sellers only.
+    #[serde(default)]
+    pub company_name: Option<String>,
+    #[serde(default)]
+    pub company_address: Option<String>,
+    #[serde(default)]
+    pub tax_number: Option<String>,
+    /// Step 1, business sellers only: legal representative.
+    #[serde(default)]
+    pub rep_name: Option<String>,
+    #[serde(default)]
+    pub rep_id: Option<String>,
+    /// Step 1: sells other brands and holds brand authorisation.
+    #[serde(default)]
+    pub brand_auth: Option<bool>,
+    /// Step 2: 'Own brand' | 'Other brands' | 'Both'.
+    #[serde(default)]
+    pub brand_type: Option<String>,
+    /// Step 2: category enrollment — up to 3 department ids.
+    #[serde(default)]
+    pub categories: Option<Vec<String>>,
 }
 
 /// Validate a registration request (all 5 steps, server-side).
@@ -224,11 +253,10 @@ pub fn validate_register(req: &RegisterRequest) -> Result<String, ApiError> {
     if !valid_email(&req.account.email) {
         return Err(ApiError::BadRequest("account email is invalid".into()));
     }
-    if req.account.password.len() < 8 {
-        return Err(ApiError::BadRequest(
-            "password must be at least 8 characters".into(),
-        ));
-    }
+    // Same password policy as the buyer path (B1-09): 8–128 chars and
+    // the common-password denylist — a seller "password123" must 400
+    // exactly like a buyer one does.
+    validate_password(&req.account.password)?;
     if let Some(phone) = &req.account.phone {
         if !valid_bd_phone(phone) {
             return Err(ApiError::BadRequest(
@@ -269,6 +297,53 @@ pub fn validate_register(req: &RegisterRequest) -> Result<String, ApiError> {
         }
     }
     validate_payout(&req.payout.method, req.payout.account.as_deref())?;
+    // Steps 1–2 profile fields (migration 011): all optional, but a
+    // supplied value must be in shape — capped lengths, known enums,
+    // at most 3 enrolled categories.
+    let capped = |v: &Option<String>, max: usize, name: &str| -> Result<(), ApiError> {
+        if let Some(s) = v {
+            if s.chars().count() > max {
+                return Err(ApiError::BadRequest(format!(
+                    "{name} must be at most {max} characters"
+                )));
+            }
+        }
+        Ok(())
+    };
+    capped(&req.country, 80, "country")?;
+    if let Some(t) = &req.seller_type {
+        if t != "Individual" && t != "Business" {
+            return Err(ApiError::BadRequest(
+                "seller_type must be 'Individual' or 'Business'".into(),
+            ));
+        }
+    }
+    capped(&req.company_name, 120, "company_name")?;
+    capped(&req.company_address, 200, "company_address")?;
+    capped(&req.tax_number, 40, "tax_number")?;
+    capped(&req.rep_name, 80, "rep_name")?;
+    capped(&req.rep_id, 40, "rep_id")?;
+    if let Some(b) = &req.brand_type {
+        if b != "Own brand" && b != "Other brands" && b != "Both" {
+            return Err(ApiError::BadRequest(
+                "brand_type must be 'Own brand', 'Other brands' or 'Both'".into(),
+            ));
+        }
+    }
+    if let Some(cats) = &req.categories {
+        if cats.len() > 3 {
+            return Err(ApiError::BadRequest(
+                "at most 3 categories can be enrolled".into(),
+            ));
+        }
+        for c in cats {
+            if c.trim().is_empty() || c.chars().count() > 80 {
+                return Err(ApiError::BadRequest(
+                    "category must be a non-empty id (max 80 characters)".into(),
+                ));
+            }
+        }
+    }
     Ok(slug)
 }
 
@@ -297,6 +372,17 @@ pub struct StoreView {
     pub rating: Option<f64>,
     pub followers: i64,
     pub created_at: String,
+    /// Registration profile (migration 011, steps 1–2): all optional.
+    pub country: Option<String>,
+    pub seller_type: Option<String>,
+    pub company_name: Option<String>,
+    pub company_address: Option<String>,
+    pub tax_number: Option<String>,
+    pub rep_name: Option<String>,
+    pub rep_id: Option<String>,
+    pub brand_auth: bool,
+    pub brand_type: Option<String>,
+    pub categories: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1276,7 +1362,7 @@ mod tests {
             account: RegisterAccount {
                 name: "Test Seller".into(),
                 email: "t@nook.test".into(),
-                password: "password123".into(),
+                password: "Str0ng-Passw0rd!".into(),
                 phone: Some("01712345678".into()),
             },
             store_type: "marketplace".into(),
@@ -1292,6 +1378,16 @@ mod tests {
                 method: "bKash".into(),
                 account: Some("01712345678".into()),
             },
+            country: None,
+            seller_type: None,
+            company_name: None,
+            company_address: None,
+            tax_number: None,
+            rep_name: None,
+            rep_id: None,
+            brand_auth: None,
+            brand_type: None,
+            categories: None,
         };
         let err = validate_register(&req).unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)));
@@ -1300,6 +1396,45 @@ mod tests {
 
     #[test]
     fn register_validation_ok_resolves_slug() {
+        let mut req = RegisterRequest {
+            account: RegisterAccount {
+                name: "Test Seller".into(),
+                email: "t@nook.test".into(),
+                password: "Str0ng-Passw0rd!".into(),
+                phone: None,
+            },
+            store_type: "direct".into(),
+            agreement_accepted: true,
+            store: RegisterStore {
+                name: "My Cool Store".into(),
+                slug: None,
+                description: None,
+                phone: None,
+                address: None,
+            },
+            payout: RegisterPayout {
+                method: "Nagad".into(),
+                account: Some("01812345678".into()),
+            },
+            country: None,
+            seller_type: None,
+            company_name: None,
+            company_address: None,
+            tax_number: None,
+            rep_name: None,
+            rep_id: None,
+            brand_auth: None,
+            brand_type: None,
+            categories: None,
+        };
+        assert_eq!(validate_register(&req).unwrap(), "my-cool-store");
+        req.store.slug = Some("Custom-Slug".into());
+        assert_eq!(validate_register(&req).unwrap(), "custom-slug");
+    }
+
+    #[test]
+    fn register_validation_rejects_common_password() {
+        // Same denylist as the buyer path: "password123" must 400.
         let mut req = RegisterRequest {
             account: RegisterAccount {
                 name: "Test Seller".into(),
@@ -1320,10 +1455,40 @@ mod tests {
                 method: "Nagad".into(),
                 account: Some("01812345678".into()),
             },
+            country: None,
+            seller_type: None,
+            company_name: None,
+            company_address: None,
+            tax_number: None,
+            rep_name: None,
+            rep_id: None,
+            brand_auth: None,
+            brand_type: None,
+            categories: None,
         };
-        assert_eq!(validate_register(&req).unwrap(), "my-cool-store");
-        req.store.slug = Some("Custom-Slug".into());
-        assert_eq!(validate_register(&req).unwrap(), "custom-slug");
+        assert!(matches!(
+            validate_register(&req),
+            Err(ApiError::BadRequest(_))
+        ));
+        // A strong password + the full steps 1–2 profile validates.
+        req.account.password = "Str0ng-Passw0rd!".into();
+        req.country = Some("Bangladesh".into());
+        req.seller_type = Some("Business".into());
+        req.company_name = Some("Acme Ltd".into());
+        req.company_address = Some("1 Test Road, Dhaka".into());
+        req.tax_number = Some("TAX-123".into());
+        req.rep_name = Some("Rep Name".into());
+        req.rep_id = Some("ID-1".into());
+        req.brand_auth = Some(true);
+        req.brand_type = Some("Both".into());
+        req.categories = Some(vec!["women".into(), "home".into()]);
+        assert!(validate_register(&req).is_ok());
+        // Bad enum / too many categories → 400.
+        req.brand_type = Some("Whatever".into());
+        assert!(validate_register(&req).is_err());
+        req.brand_type = Some("Both".into());
+        req.categories = Some(vec!["a".into(), "b".into(), "c".into(), "d".into()]);
+        assert!(validate_register(&req).is_err());
     }
 
     #[test]

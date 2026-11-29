@@ -167,13 +167,16 @@ mod tests {
     #[tokio::test]
     async fn taxonomy_only_seeds_categories_and_nothing_else() {
         let pool = test_pool().await;
+        // Migration 012 seeds the two hero coupons, so the baseline
+        // is 2 — `seed_taxonomy` must not add any of its own.
+        let coupons_before = count(&pool, "product_coupons").await;
         let counts = seed_taxonomy(&pool, MINI_JSON).await.unwrap();
         assert_eq!(counts.categories, 2);
         assert_eq!(count(&pool, "categories").await, 2);
         assert_eq!(count(&pool, "products").await, 0);
         assert_eq!(count(&pool, "stores").await, 0);
         assert_eq!(count(&pool, "users").await, 0);
-        assert_eq!(count(&pool, "product_coupons").await, 0);
+        assert_eq!(count(&pool, "product_coupons").await, coupons_before);
         // Re-run is idempotent: 0 newly inserted rows.
         let again = seed_taxonomy(&pool, MINI_JSON).await.unwrap();
         assert_eq!(again.categories, 0);

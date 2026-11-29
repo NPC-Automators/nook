@@ -3,7 +3,21 @@
 // in localStorage under "nook-token" only — passwords are never stored.
 // Other workers code against this exact contract; do not rename exports.
 
-export const API_BASE = "http://localhost:3001";
+export const API_BASE = (() => {
+  // Derive the backend origin from the page host so a split deployment
+  // (frontend on one port, backend on 3001 of the SAME host) works
+  // without a hardcoded host. On localhost this is unchanged:
+  // http://localhost:3001.
+  try {
+    const host =
+      typeof location !== "undefined" && location.hostname
+        ? location.hostname
+        : "";
+    return host ? `http://${host}:3001` : "http://localhost:3001";
+  } catch {
+    return "http://localhost:3001";
+  }
+})();
 
 const TOKEN_KEY = "nook-token";
 

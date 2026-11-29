@@ -32,8 +32,11 @@
 //! # Wallet
 //! `GET /api/v1/coupons` lists every active, unexpired coupon (sitewide +
 //! store + product) with `already_redeemed` for this user. Redemptions are
-//! recorded by checkout in `coupons_redemptions`; validation does NOT
-//! block an already-redeemed code (checkout owns single-use enforcement).
+//! recorded by checkout in `coupons_redemptions`; validation DOES block
+//! an already-redeemed code for the requesting user (valid:false with a
+//! redeemed reason) — checkout still owns single-use enforcement at
+//! order time, but the preview must not promise a discount the buyer
+//! cannot use.
 
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
@@ -120,7 +123,7 @@ pub struct CouponView {
     pub stacking_type: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct ValidateItem {
     pub product_id: String,
     pub qty: i64,
@@ -442,7 +445,7 @@ async fn get_coupon(
 /// errors. Checkout remains the pricing authority.
 async fn validate_coupon(
     State(state): State<AppState>,
-    _auth: AuthUser,
+    auth: AuthUser,
     Json(req): Json<ValidateRequest>,
 ) -> Result<Json<ApiResponse<ValidateResult>>> {
     let code = req.code.trim().to_string();
@@ -467,7 +470,7 @@ async fn validate_coupon(
     };
     // A coupon bound to another user (coins-exchange issue) is
     // indistinguishable from unknown for this user.
-    if bound_to_other_user(&state.pool, &coupon.id, &_auth.user_id).await? {
+    if bound_to_other_user(&state.pool, &coupon.id, &auth.user_id).await? {
         return Ok(invalid("coupon not found"));
     }
     if coupon.active == 0 {
@@ -475,6 +478,11 @@ async fn validate_coupon(
     }
     if is_expired(&coupon) {
         return Ok(invalid("coupon has expired"));
+    }
+    // A code this user already redeemed must not validate again:
+    // the preview would promise a discount checkout refuses.
+    if already_redeemed(&state.pool, &auth.user_id, &coupon.id).await? {
+        return Ok(invalid("coupon already redeemed"));
     }
     let (valid, discount, reason) = compute_discount(&coupon, &priced, subtotal);
     let eligible: i64 = match coupon.scope.as_str() {
@@ -736,5 +744,81 @@ mod tests {
             .unwrap();
         assert!(!res2.0.data.valid);
         assert_eq!(res2.0.data.reason.unwrap(), "coupon not found");
+    }
+
+    #[tokio::test]
+    async fn validate_rejects_already_redeemed() {
+        let pool = test_pool().await;
+        sqlx::query(
+            "INSERT INTO coupons_redemptions (id, user_id, coupon_id, order_id) \
+             VALUES ('r1', 'u1', 'c-nook', NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (state, auth) = test_state(pool);
+        let req = ValidateRequest {
+            code: "NOOK10".into(),
+            items: vec![ValidateItem {
+                product_id: "p1".into(),
+                qty: 1,
+            }],
+        };
+        let res = validate_coupon(State(state.clone()), auth.clone(), Json(req))
+            .await
+            .unwrap();
+        assert!(!res.0.data.valid);
+        assert_eq!(res.0.data.discount, 0);
+        assert!(res.0.data.reason.unwrap().contains("already redeemed"));
+    }
+
+    #[tokio::test]
+    async fn hero_black_friday_codes_exist() {
+        // Migration 012: the hero-advertised NOOKBF500 / NOOKBF370 are
+        // real platform coupons (flat, with the advertised minimums).
+        let pool = test_pool().await;
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock) \
+             VALUES ('p3', 's1', 'c1', 'Cheap', 1000, 1000, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (state, auth) = test_state(pool);
+        let big = vec![ValidateItem {
+            product_id: "p1".into(), // ৳10,000 ≥ both minimums
+            qty: 1,
+        }];
+        for (code, off) in [("NOOKBF500", 500), ("NOOKBF370", 370)] {
+            let res = validate_coupon(
+                State(state.clone()),
+                auth.clone(),
+                Json(ValidateRequest {
+                    code: code.into(),
+                    items: big.clone(),
+                }),
+            )
+            .await
+            .unwrap();
+            assert!(res.0.data.valid, "{code} must validate");
+            assert_eq!(res.0.data.discount, off);
+        }
+        // Below the minimum spend the code is honestly invalid.
+        let small = vec![ValidateItem {
+            product_id: "p3".into(), // ৳1,000 < 1,850
+            qty: 1,
+        }];
+        let res = validate_coupon(
+            State(state),
+            auth,
+            Json(ValidateRequest {
+                code: "NOOKBF370".into(),
+                items: small,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(!res.0.data.valid);
+        assert!(res.0.data.reason.unwrap().contains("1850"));
     }
 }

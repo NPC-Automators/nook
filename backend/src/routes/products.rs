@@ -6,7 +6,11 @@
 //! Frontend semantics mirrored from `public/market-assets/`:
 //! departments are `categories` rows with `parent_id IS NULL`,
 //! subcategories are their children, and a product's `sub` stores the
-//! subcategory NAME (e.g. "Sneakers"), not its id. Default sort
+//! subcategory NAME (e.g. "Sneakers") — except seller-created rows,
+//! which store the subcategory ID verbatim (e.g.
+//! "footwear-sneakers"). Reads match EITHER form (see
+//! [`resolve_filters`] / [`apply_filters`] and the department counts):
+//! old id-stored rows and name-stored rows both resolve. Default sort
 //! (`best_match`) is `sold DESC`, matching the frontend's "featured"/"best".
 
 use axum::extract::{Path, Query, State};
@@ -106,6 +110,10 @@ struct ListFilters {
     q: Option<String>,
     category: Option<String>,
     sub_name: Option<String>,
+    /// The raw subcategory ID, set only when `sub` was given as an id:
+    /// reads match `p.sub` by name OR by id, because seller-created
+    /// rows store the id verbatim while catalogue rows store the name.
+    sub_id: Option<String>,
     /// Parent department id of the resolved subcategory, set only when
     /// `sub` was given as a subcategory id (round-2 fix B2-13): the
     /// sub filter is then scoped to its own department, so a sub name
@@ -120,6 +128,10 @@ struct ListFilters {
     free_shipping: bool,
     in_stock: bool,
     sort: String,
+    /// Attribute facets (`?attr_Color=Red`, grouped by key; repeated
+    /// values for one key are OR, different keys are AND), from
+    /// `product_attributes` — see [`apply_filters`].
+    attrs: Vec<(String, Vec<String>)>,
 }
 
 fn parse_bool(v: &Option<String>) -> bool {
@@ -174,8 +186,18 @@ fn apply_filters<'a>(
         qb.push_bind(c.clone());
     }
     if let Some(s) = &f.sub_name {
-        qb.push(" AND LOWER(p.sub) = LOWER(");
+        // Match `sub` by name OR by id: catalogue rows store the name
+        // ("Sneakers"), seller-created rows store the id verbatim
+        // ("footwear-sneakers"). Without the OR, id-stored rows could
+        // never match and the filter returned 0 in every form.
+        qb.push(" AND (LOWER(p.sub) = LOWER(");
         qb.push_bind(s.clone());
+        qb.push(")");
+        if let Some(id) = &f.sub_id {
+            qb.push(" OR LOWER(p.sub) = LOWER(");
+            qb.push_bind(id.clone());
+            qb.push(")");
+        }
         qb.push(")");
     }
     if let Some(parent) = &f.sub_parent {
@@ -212,16 +234,40 @@ fn apply_filters<'a>(
     if f.in_stock {
         qb.push(" AND p.stock > 0");
     }
+    // Attribute facets: `product_attributes` is a (product_id, key,
+    // value) table, not a JSON column. One EXISTS per key; repeated
+    // values for the same key are OR, different keys are AND.
+    for (key, values) in &f.attrs {
+        qb.push(" AND EXISTS (SELECT 1 FROM product_attributes pa WHERE pa.product_id = p.id AND LOWER(pa.key) = LOWER(");
+        qb.push_bind(key.clone());
+        qb.push(") AND LOWER(pa.value) IN (");
+        for (i, v) in values.iter().enumerate() {
+            if i > 0 {
+                qb.push(", ");
+            }
+            qb.push("LOWER(");
+            qb.push_bind(v.clone());
+            qb.push(")");
+        }
+        qb.push("))");
+    }
     qb
 }
 
-async fn resolve_filters(pool: &sqlx::SqlitePool, q: &ProductListQuery) -> Result<ListFilters> {
+async fn resolve_filters(
+    pool: &sqlx::SqlitePool,
+    q: &ProductListQuery,
+    raw_query: &[(String, String)],
+) -> Result<ListFilters> {
     // `sub` may be a subcategory id ("footwear-sneakers") or its name
-    // ("Sneakers"); products store the name, so resolve ids to names.
-    // An id match also yields the parent department, which scopes the
-    // filter (B2-13). A bare-name match cannot be scoped: the same name
-    // exists under several departments, so no parent is recorded.
-    let (sub_name, sub_parent) = match &q.sub {
+    // ("Sneakers"). Products store either form (catalogue rows the
+    // name, seller-created rows the id verbatim), so resolve ids to
+    // names AND keep the raw id: `apply_filters` matches `p.sub`
+    // against both. An id match also yields the parent department,
+    // which scopes the filter (B2-13). A bare-name match cannot be
+    // scoped: the same name exists under several departments, so no
+    // parent is recorded.
+    let (sub_name, sub_parent, sub_id) = match &q.sub {
         Some(s) => {
             let by_id: Option<(String, Option<String>)> =
                 sqlx::query_as("SELECT name, parent_id FROM categories WHERE id = ?")
@@ -229,19 +275,25 @@ async fn resolve_filters(pool: &sqlx::SqlitePool, q: &ProductListQuery) -> Resul
                     .fetch_optional(pool)
                     .await?;
             match by_id {
-                Some((name, parent)) => (Some(name), parent),
+                Some((name, parent)) => (Some(name), parent, Some(s.clone())),
                 None => {
-                    let name: Option<String> = sqlx::query_scalar(
-                        "SELECT name FROM categories WHERE LOWER(name) = LOWER(?)",
+                    // A bare name must also resolve to its id, or the
+                    // id-stored rows would never match a name filter
+                    // (the OR in `apply_filters` needs `sub_id`).
+                    let row: Option<(String, String)> = sqlx::query_as(
+                        "SELECT id, name FROM categories WHERE LOWER(name) = LOWER(?)",
                     )
                     .bind(s)
                     .fetch_optional(pool)
                     .await?;
-                    (Some(name.unwrap_or_else(|| s.clone())), None)
+                    match row {
+                        Some((id, name)) => (Some(name), None, Some(id)),
+                        None => (Some(s.clone()), None, None),
+                    }
                 }
             }
         }
-        None => (None, None),
+        None => (None, None, None),
     };
     // `store` may be a store id or slug.
     let store_id = match &q.store {
@@ -265,6 +317,7 @@ async fn resolve_filters(pool: &sqlx::SqlitePool, q: &ProductListQuery) -> Resul
             .filter(|s| !s.is_empty()),
         category: q.category.clone(),
         sub_name,
+        sub_id,
         sub_parent,
         brand: q.brand.clone(),
         store_id,
@@ -275,7 +328,35 @@ async fn resolve_filters(pool: &sqlx::SqlitePool, q: &ProductListQuery) -> Resul
         free_shipping: parse_bool(&q.free_shipping),
         in_stock: parse_bool(&q.in_stock),
         sort: q.sort.clone().unwrap_or_else(|| "best_match".to_string()),
+        attrs: attr_filters(raw_query),
     })
+}
+
+/// Group the raw `attr_<Key>=<value>` query params by key, in
+/// first-seen order (repeated values for one key are kept: they are
+/// OR'd in `apply_filters`). Non-`attr_` params and empty values are
+/// ignored.
+fn attr_filters(raw_query: &[(String, String)]) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for (k, v) in raw_query {
+        let Some(key) = k.strip_prefix("attr_") else {
+            continue;
+        };
+        let key = key.trim();
+        let value = v.trim();
+        if key.is_empty() || value.is_empty() {
+            continue;
+        }
+        match out.iter_mut().find(|(k, _)| k == key) {
+            Some((_, values)) => {
+                if !values.iter().any(|x| x == value) {
+                    values.push(value.to_string());
+                }
+            }
+            None => out.push((key.to_string(), vec![value.to_string()])),
+        }
+    }
+    out
 }
 
 /// Public visibility predicate for products (round-2 fix B2-01):
@@ -321,8 +402,9 @@ async fn list_products_page(
 async fn list_products(
     State(state): State<AppState>,
     Query(query): Query<ProductListQuery>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Paginated<ProductSummary>>> {
-    let filters = resolve_filters(&state.pool, &query).await?;
+    let filters = resolve_filters(&state.pool, &query, &raw_query).await?;
     Ok(Json(
         list_products_page(&state.pool, &filters, &query.pagination()).await?,
     ))
@@ -478,8 +560,8 @@ async fn department_with_subs(pool: &sqlx::SqlitePool, dept_id: &str) -> Result<
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("department {dept_id} not found")))?;
     let subs: Vec<Subcategory> = sqlx::query_as(
-        "SELECT c.id, c.name, COUNT(p.id) AS product_count FROM categories c \
-         LEFT JOIN products p ON p.category = c.parent_id AND p.sub = c.name \
+        "SELECT c.id, c.name, COUNT(DISTINCT p.id) AS product_count FROM categories c \
+         LEFT JOIN products p ON p.category = c.parent_id AND (p.sub = c.name OR p.sub = c.id) \
          AND p.deleted = 0 AND p.status = 'active' \
          WHERE c.parent_id = ? GROUP BY c.id, c.name ORDER BY c.name",
     )
@@ -514,8 +596,8 @@ async fn list_departments(
             .fetch_all(&state.pool)
             .await?;
     let subs: Vec<SubcategoryRow> = sqlx::query_as(
-        "SELECT c.parent_id AS dept_id, c.id, c.name, COUNT(p.id) AS product_count \
-         FROM categories c LEFT JOIN products p ON p.category = c.parent_id AND p.sub = c.name \
+        "SELECT c.parent_id AS dept_id, c.id, c.name, COUNT(DISTINCT p.id) AS product_count \
+         FROM categories c LEFT JOIN products p ON p.category = c.parent_id AND (p.sub = c.name OR p.sub = c.id) \
          AND p.deleted = 0 AND p.status = 'active' \
          WHERE c.parent_id IS NOT NULL GROUP BY c.parent_id, c.id, c.name \
          ORDER BY c.parent_id, c.name",
@@ -662,17 +744,28 @@ async fn list_stores(
     )))
 }
 
+/// Query params for the store detail page beyond pagination: `sort`
+/// (same values as the products list — best_match, price_asc,
+/// price_desc, rating, newest, orders — plus the frontend aliases;
+/// unknown values fall back to best_match in `sort_sql`).
+#[derive(Debug, Deserialize, Default)]
+struct StoreDetailQuery {
+    pub sort: Option<String>,
+}
+
 async fn get_store(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Query(pagination): Query<Pagination>,
+    Query(sort_q): Query<StoreDetailQuery>,
 ) -> Result<Json<ApiResponse<StoreDetail>>> {
     let row = store_row_or_404(&state.pool, &id).await?;
     let store_id: String = row.try_get("id")?;
-    let filters = ListFilters {
+    let mut filters = ListFilters {
         store_id: Some(store_id.clone()),
         ..ListFilters::default()
     };
+    filters.sort = sort_q.sort.unwrap_or_else(|| "best_match".to_string());
     let products = list_products_page(&state.pool, &filters, &pagination).await?;
     let feedback = store_feedback_summary(&state.pool, &store_id).await?;
     let follow_count: i64 =
@@ -804,10 +897,11 @@ async fn list_store_products(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Query(query): Query<ProductListQuery>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Paginated<ProductSummary>>> {
     let row = store_row_or_404(&state.pool, &id).await?;
     let store_id: String = row.try_get("id")?;
-    let mut filters = resolve_filters(&state.pool, &query).await?;
+    let mut filters = resolve_filters(&state.pool, &query, &raw_query).await?;
     filters.store_id = Some(store_id);
     Ok(Json(
         list_products_page(&state.pool, &filters, &query.pagination()).await?,
@@ -822,7 +916,10 @@ async fn review_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<Review> 
     sqlx::query_as::<_, Review>(
         "SELECT r.id, r.product_id, r.user_id, \
          COALESCE(r.reviewer_name, u.name, 'Anonymous') AS reviewer_name, \
-         r.rating, r.title, r.body, r.helpful, r.created_at \
+         r.rating, r.title, r.body, r.helpful, r.created_at, \
+         EXISTS (SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id = o.id \
+          WHERE o.user_id = r.user_id AND oi.product_id = r.product_id \
+          AND o.status IN ('delivered', 'completed')) AS verified_purchase \
          FROM reviews r LEFT JOIN users u ON u.id = r.user_id WHERE r.id = ?",
     )
     .bind(id)
@@ -854,7 +951,10 @@ async fn list_reviews(
     let items: Vec<Review> = sqlx::query_as(
         "SELECT r.id, r.product_id, r.user_id, \
          COALESCE(r.reviewer_name, u.name, 'Anonymous') AS reviewer_name, \
-         r.rating, r.title, r.body, r.helpful, r.created_at \
+         r.rating, r.title, r.body, r.helpful, r.created_at, \
+         EXISTS (SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id = o.id \
+          WHERE o.user_id = r.user_id AND oi.product_id = r.product_id \
+          AND o.status IN ('delivered', 'completed')) AS verified_purchase \
          FROM reviews r LEFT JOIN users u ON u.id = r.user_id \
          WHERE r.product_id = ? ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
     )
@@ -919,6 +1019,23 @@ async fn create_review(
     }
     validate_review_text(body.title.as_deref(), Some(&body.body))?;
     product_row_or_404(&state.pool, &product_id).await?;
+    // Verified-purchase gate: only a buyer with a delivered or
+    // completed order containing this product may review it, so store
+    // feedback cannot come from someone who never bought it. A merely
+    // placed/shipped order does not qualify.
+    let purchased: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM orders o JOIN order_items oi ON oi.order_id = o.id \
+         WHERE o.user_id = ? AND oi.product_id = ? AND o.status IN ('delivered', 'completed')",
+    )
+    .bind(&auth.user_id)
+    .bind(&product_id)
+    .fetch_one(&state.pool)
+    .await?;
+    if purchased == 0 {
+        return Err(ApiError::Forbidden(
+            "you can only review products from a delivered or completed order".into(),
+        ));
+    }
     let existing: Option<String> =
         sqlx::query_scalar("SELECT id FROM reviews WHERE product_id = ? AND user_id = ?")
             .bind(&product_id)
@@ -1154,6 +1271,31 @@ mod tests {
         }
     }
 
+    /// A completed order for `u-buyer` containing `product_id`, so the
+    /// buyer passes the verified-purchase review gate.
+    async fn seed_completed_order(pool: &sqlx::SqlitePool, product_id: &str) {
+        let order_id = format!("o-{product_id}");
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES (?, 'u-buyer', 'urban', ?, 'completed', 100, 100)",
+        )
+        .bind(&order_id)
+        .bind(format!("NK-{product_id}"))
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES (?, ?, ?, 'item', 100, 1, 100)",
+        )
+        .bind(format!("oi-{product_id}"))
+        .bind(&order_id)
+        .bind(product_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
     fn list_q() -> ProductListQuery {
         ProductListQuery {
             page: 1,
@@ -1173,7 +1315,10 @@ mod tests {
         q.brand = Some("puma".into());
         q.page = 1;
         q.per_page = 1;
-        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
         assert_eq!(page.total, 2);
         assert_eq!(page.total_pages, 2);
         assert_eq!(page.items.len(), 1);
@@ -1184,7 +1329,10 @@ mod tests {
         q.min_price = Some(1000);
         q.max_price = Some(2000);
         q.sort = Some("price_asc".into());
-        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].id, "f53759");
 
@@ -1192,7 +1340,10 @@ mod tests {
         for sub in ["Sneakers", "footwear-sneakers"] {
             let mut q = list_q();
             q.sub = Some(sub.into());
-            let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+            let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+                .await
+                .unwrap()
+                .0;
             assert_eq!(page.total, 1, "sub={sub}");
             assert_eq!(page.items[0].id, "f9204");
         }
@@ -1202,7 +1353,10 @@ mod tests {
         // price that applies only at qty >= bundle qty (2).
         let mut q = list_q();
         q.q = Some("coaster".into());
-        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].price, 999);
         assert_eq!(page.items[0].bundle_unit_price, Some(499));
@@ -1211,14 +1365,20 @@ mod tests {
         // max_per_shopper is exposed (B2-10): f9204 is capped at 1.
         let mut q = list_q();
         q.q = Some("Puma Future".into());
-        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].max_per_shopper, Some(1));
 
         // Unknown category yields an empty page, not an error.
         let mut q = list_q();
         q.category = Some("nope".into());
-        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
         assert_eq!(page.total, 0);
         assert_eq!(page.total_pages, 0);
         std::fs::remove_dir_all(&dir).ok();
@@ -1306,6 +1466,7 @@ mod tests {
     async fn review_create_duplicate_409_and_patch() {
         let (pool, dir) = test_pool().await;
         fixture(&pool).await;
+        seed_completed_order(&pool, "f9204").await;
         let st = state(pool);
         let created = create_review(
             State(st.clone()),
@@ -1322,6 +1483,10 @@ mod tests {
         assert_eq!(created.0, StatusCode::CREATED);
         let review = created.1 .0.data;
         assert_eq!(review.reviewer_name, "Buyer One");
+        assert!(
+            review.verified_purchase,
+            "buyer with a completed order gets the verified marker"
+        );
         // Sample summary reflects the reviews table only (seeded 5 + new
         // 4 = 4.5, count 2) — and the catalogue figures are untouched
         // by the review (B2-02/B2-04): f9204 keeps rating 4.0, count 0.
@@ -1427,6 +1592,7 @@ mod tests {
         // Posting a genuine review must NOT shrink those figures.
         let (pool, dir) = test_pool().await;
         fixture(&pool).await;
+        seed_completed_order(&pool, "x1055").await;
         let st = state(pool);
         let created = create_review(
             State(st.clone()),
@@ -1469,7 +1635,10 @@ mod tests {
             .unwrap();
         let mut q = list_q();
         q.q = Some("coaster".into());
-        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
         assert_eq!(page.total, 0, "deleted product must not be listed");
         let err = get_product(State(st.clone()), Path("x1".into()))
             .await
@@ -1507,13 +1676,228 @@ mod tests {
         let mut q = list_q();
         q.sub = Some("footwear-sneakers".into());
         q.category = Some("men".into());
-        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
         assert_eq!(page.total, 0, "Sneakers belong to footwear, not men");
         let mut q = list_q();
         q.sub = Some("footwear-sneakers".into());
-        let page = list_products(State(st.clone()), Query(q)).await.unwrap().0;
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].id, "f9204");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn sub_filter_matches_id_stored_rows_and_counts_them() {
+        // Seller-created rows store the subcategory ID verbatim
+        // ("footwear-sneakers") while catalogue rows store the name
+        // ("Sneakers"): both forms must match, in the list and in the
+        // department counts.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, sub, name, description, price, original, discount, rating, reviews_count, sold, stock, brand, choice, free_shipping, image_path, created_at) \
+             VALUES ('f-id', 'urban', 'footwear', 'footwear-sneakers', 'ID-stored sneaker', 'd', 1000, 1000, 0, 4.0, 0, 1, 10, 'Puma', 0, 0, '/img.webp', '2026-01-01')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let st = state(pool);
+        for sub in ["Sneakers", "footwear-sneakers"] {
+            let mut q = list_q();
+            q.sub = Some(sub.into());
+            let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+                .await
+                .unwrap()
+                .0;
+            assert_eq!(page.total, 2, "sub={sub} must find both stored forms");
+            let ids: Vec<&str> = page.items.iter().map(|p| p.id.as_str()).collect();
+            assert!(ids.contains(&"f9204") && ids.contains(&"f-id"));
+        }
+        let dept = get_department(State(st.clone()), Path("footwear".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        let sneakers = dept
+            .subcategories
+            .iter()
+            .find(|s| s.name == "Sneakers")
+            .unwrap();
+        assert_eq!(
+            sneakers.product_count, 2,
+            "department count must include id-stored rows"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn review_requires_completed_order_and_marks_verified() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool.clone());
+        // No order at all: 403.
+        let err = create_review(
+            State(st.clone()),
+            Path("f9204".into()),
+            buyer(),
+            Json(CreateReview {
+                rating: 5,
+                title: None,
+                body: "Great".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
+        // A merely placed order does not qualify either.
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('o-placed', 'u-buyer', 'urban', 'NK-placed', 'placed', 100, 100)",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('oi-placed', 'o-placed', 'f9204', 'item', 100, 1, 100)",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let err = create_review(
+            State(st.clone()),
+            Path("f9204".into()),
+            buyer(),
+            Json(CreateReview {
+                rating: 5,
+                title: None,
+                body: "Great".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
+        // After a completed order: 201 with the verified marker, and
+        // the list shows it too.
+        seed_completed_order(&pool, "f9204").await;
+        let created = create_review(
+            State(st.clone()),
+            Path("f9204".into()),
+            buyer(),
+            Json(CreateReview {
+                rating: 5,
+                title: None,
+                body: "Great".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(created.0, StatusCode::CREATED);
+        assert!(created.1 .0.data.verified_purchase);
+        let listed = list_reviews(
+            State(st.clone()),
+            Path("f9204".into()),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        let mine = listed
+            .items
+            .iter()
+            .find(|r| r.user_id.as_deref() == Some("u-buyer"))
+            .unwrap();
+        assert!(mine.verified_purchase);
+        // Seeded anonymous reviews are never verified.
+        assert!(listed
+            .items
+            .iter()
+            .all(|r| r.user_id.is_some() || !r.verified_purchase));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn attr_filter_matches_only_matching_products() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        sqlx::query(
+            "INSERT INTO product_attributes (product_id, key, value) VALUES \
+             ('f9204', 'Color', 'Red'), ('f53759', 'Color', 'Blue')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let st = state(pool);
+        let attr = |v: &str| vec![("attr_Color".to_string(), v.to_string())];
+        let page = list_products(State(st.clone()), Query(list_q()), Query(attr("Red")))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "f9204");
+        let page = list_products(State(st.clone()), Query(list_q()), Query(attr("Blue")))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "f53759");
+        let page = list_products(State(st.clone()), Query(list_q()), Query(attr("Green")))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 0, "no product is Green");
+        // Case-insensitive key and value.
+        let page = list_products(
+            State(st.clone()),
+            Query(list_q()),
+            Query(vec![("attr_color".to_string(), "red".to_string())]),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "f9204");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn store_detail_honors_sort_param() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        // Default: best_match (sold DESC) → f9204 first.
+        let detail = get_store(
+            State(st.clone()),
+            Path("urban".into()),
+            Query(Pagination::default()),
+            Query(StoreDetailQuery::default()),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(detail.products.items[0].id, "f9204");
+        // price_asc: cheapest first (x1 at ৳999).
+        let detail = get_store(
+            State(st.clone()),
+            Path("urban".into()),
+            Query(Pagination::default()),
+            Query(StoreDetailQuery {
+                sort: Some("price_asc".into()),
+            }),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(detail.products.items[0].id, "x1");
+        assert_eq!(detail.products.items[0].price, 999);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1537,6 +1921,7 @@ mod tests {
             State(st.clone()),
             Path("urban".into()),
             Query(Pagination::default()),
+            Query(StoreDetailQuery::default()),
         )
         .await
         .unwrap()
@@ -1621,6 +2006,7 @@ mod tests {
             State(st.clone()),
             Path("pending-co".into()),
             Query(Pagination::default()),
+            Query(StoreDetailQuery::default()),
         )
         .await
         .unwrap_err();
