@@ -1,10 +1,11 @@
 //! Taxonomy seeding from `seed-taxonomy.json` — departments +
-//! subcategories ONLY, plus an opt-in demo seller (see below). There is
-//! deliberately no other seed data in this repo: no demo products,
-//! coupons, reviews or other users can be seeded from here (W8,
-//! 2026-11-28 — demo-data wipe). The empty-DB site needs the taxonomy
+//! subcategories ONLY, plus an opt-in demo seller (see below) and the
+//! Wave 3 product catalog from `seed-catalog.json` (see
+//! [`seed_products`]). There is deliberately no other seed data in this
+//! repo: no demo coupons, reviews or other users can be seeded from here
+//! (W8, 2026-11-28 — demo-data wipe). The empty-DB site needs the taxonomy
 //! so a seller can post a product (product create validates the
-//! category), while listings stay empty.
+//! category), while listings stay empty unless the catalog is seeded.
 //!
 //! Run: `cargo run --bin seed` (from `backend/`; reads
 //! `seed-taxonomy.json`) or `cargo run --bin seed -- path/to/file.json`.
@@ -47,6 +48,16 @@ pub struct SeedCounts {
     pub categories: u64,
     /// Demo seller accounts newly created (0 or 1; 0 on re-runs).
     pub demo_users: u64,
+    /// Catalog products newly inserted (0 on re-runs).
+    pub products: u64,
+    /// Catalog variant rows newly inserted.
+    pub variants: u64,
+    /// Catalog attribute rows newly inserted.
+    pub attributes: u64,
+    /// Catalog image rows newly inserted.
+    pub images: u64,
+    /// Demo-store rows newly created (0 or 1; 0 when it already existed).
+    pub stores: u64,
 }
 
 /// Demo seller credentials (slice B1). DEMO ONLY — clearly fake domain,
@@ -97,6 +108,206 @@ pub async fn seed_demo_seller(pool: &SqlitePool) -> Result<u64> {
     .await?;
     tx.commit().await?;
     Ok(1)
+}
+
+/// Whole shape of `backend/seed-catalog.json`: the owning store slug plus
+/// the product list. Produced by the Wave 3 catalog merge
+/// (`scan/catalog-build/wave3-merge-log.txt`); every product was validated
+/// at merge time (department id, subcategory NAME, money, discount, caps)
+/// and every image re-verified (local files on disk, remote URLs 200 +
+/// `image/*`).
+#[derive(Debug, Deserialize)]
+struct CatalogData {
+    store: String,
+    products: Vec<CatalogProduct>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CatalogProduct {
+    id: String,
+    category: String,
+    sub: Option<String>,
+    name: String,
+    #[serde(default)]
+    description: String,
+    price: i64,
+    original: i64,
+    discount: i64,
+    #[serde(default)]
+    rating: f64,
+    #[serde(default)]
+    reviews_count: i64,
+    #[serde(default)]
+    sold: i64,
+    #[serde(default)]
+    stock: i64,
+    brand: Option<String>,
+    #[serde(default)]
+    choice: bool,
+    #[serde(default)]
+    free_shipping: bool,
+    max_per_shopper: Option<i64>,
+    #[serde(default)]
+    images: Vec<String>,
+    #[serde(default)]
+    variants: Vec<CatalogVariant>,
+    #[serde(default)]
+    attributes: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CatalogVariant {
+    name: String,
+    #[serde(default)]
+    price_delta: i64,
+    #[serde(default)]
+    stock: i64,
+}
+
+/// Make sure the catalog's store row exists and is `active`, so public
+/// endpoints serve its products. The store needs an owner user
+/// (`stores.owner_user_id` FK, nullable): attach to the demo seller when
+/// it already exists, otherwise create the demo seller account + store via
+/// [`seed_demo_seller`]. If the account exists but its store row is gone
+/// (e.g. wiped), re-create just the store row against that owner.
+/// Returns 1 when a store row was newly created, 0 when it already existed.
+async fn ensure_catalog_store(pool: &SqlitePool, slug: &str) -> Result<u64> {
+    let existing: Option<String> =
+        sqlx::query_scalar("SELECT id FROM stores WHERE id = ? OR slug = ?")
+            .bind(slug)
+            .bind(slug)
+            .fetch_optional(pool)
+            .await?;
+    if existing.is_some() {
+        return Ok(0);
+    }
+    // Creates the demo seller user + its `demo-store` row when neither
+    // exists; a no-op (returns 0) when the user already exists.
+    seed_demo_seller(pool).await?;
+    let created: Option<String> =
+        sqlx::query_scalar("SELECT id FROM stores WHERE id = ? OR slug = ?")
+            .bind(slug)
+            .bind(slug)
+            .fetch_optional(pool)
+            .await?;
+    if created.is_some() {
+        // The store row now exists and did not before this call.
+        return Ok(1);
+    }
+    // The account exists but its store row is gone: re-create just the
+    // store row against that owner.
+    let owner: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+        .bind(DEMO_SELLER_EMAIL)
+        .fetch_optional(pool)
+        .await?;
+    let r = sqlx::query(
+        "INSERT OR IGNORE INTO stores (id, owner_user_id, name, slug, type, status) \
+         VALUES (?, ?, ?, ?, 'marketplace', 'active')",
+    )
+    .bind(slug)
+    .bind(&owner)
+    .bind(DEMO_SELLER_STORE_NAME)
+    .bind(slug)
+    .execute(pool)
+    .await?;
+    Ok(r.rows_affected())
+}
+
+/// Seed catalog products from a `seed-catalog.json` file's contents.
+/// Per product, in its own transaction: insert into `products`
+/// (`status='active'`, `deleted=0`, `image_path` = first image URL),
+/// `product_variants`, `product_attributes` and `product_images`
+/// (`position` = image index). Idempotent: the product insert is
+/// `INSERT OR IGNORE` and child rows use deterministic ids
+/// (`<product-id>:v<n>` / `<product-id>:img<n>`) with `INSERT OR IGNORE`,
+/// so a re-run inserts 0 new rows. Products whose department id is not
+/// in `categories` are skipped (counted in the log, never inserted) so a
+/// stale catalog file cannot break the FK.
+pub async fn seed_products(pool: &SqlitePool, json: &str) -> Result<SeedCounts> {
+    let data: CatalogData = serde_json::from_str(json)
+        .map_err(|e| crate::error::ApiError::Internal(format!("invalid seed-catalog.json: {e}")))?;
+    let mut counts = SeedCounts::default();
+    counts.stores += ensure_catalog_store(pool, &data.store).await?;
+    for p in &data.products {
+        let dept: Option<String> = sqlx::query_scalar("SELECT id FROM categories WHERE id = ?")
+            .bind(&p.category)
+            .fetch_optional(pool)
+            .await?;
+        if dept.is_none() {
+            tracing::warn!(product = %p.id, category = %p.category, "skipping catalog product: unknown department");
+            continue;
+        }
+        let mut tx = pool.begin().await?;
+        let r = sqlx::query(
+            "INSERT OR IGNORE INTO products (id, store_id, category, sub, name, description, \
+             price, original, discount, rating, reviews_count, sold, stock, brand, choice, \
+             free_shipping, max_per_shopper, image_path, status, deleted) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 0)",
+        )
+        .bind(&p.id)
+        .bind(&data.store)
+        .bind(&p.category)
+        .bind(&p.sub)
+        .bind(&p.name)
+        .bind(&p.description)
+        .bind(p.price)
+        .bind(p.original)
+        .bind(p.discount)
+        .bind(p.rating)
+        .bind(p.reviews_count)
+        .bind(p.sold)
+        .bind(p.stock)
+        .bind(&p.brand)
+        .bind(p.choice)
+        .bind(p.free_shipping)
+        .bind(p.max_per_shopper)
+        .bind(p.images.first())
+        .execute(&mut *tx)
+        .await?;
+        let inserted = r.rows_affected();
+        counts.products += inserted;
+        if inserted > 0 {
+            for (i, v) in p.variants.iter().enumerate() {
+                let r = sqlx::query(
+                    "INSERT OR IGNORE INTO product_variants (id, product_id, name, price_delta, stock) \
+                     VALUES (?, ?, ?, ?, ?)",
+                )
+                .bind(format!("{}:v{i}", p.id))
+                .bind(&p.id)
+                .bind(&v.name)
+                .bind(v.price_delta)
+                .bind(v.stock)
+                .execute(&mut *tx)
+                .await?;
+                counts.variants += r.rows_affected();
+            }
+            for (k, v) in &p.attributes {
+                let r = sqlx::query(
+                    "INSERT OR IGNORE INTO product_attributes (product_id, key, value) VALUES (?, ?, ?)",
+                )
+                .bind(&p.id)
+                .bind(k)
+                .bind(v)
+                .execute(&mut *tx)
+                .await?;
+                counts.attributes += r.rows_affected();
+            }
+            for (i, url) in p.images.iter().enumerate() {
+                let r = sqlx::query(
+                    "INSERT OR IGNORE INTO product_images (id, product_id, url, position) VALUES (?, ?, ?, ?)",
+                )
+                .bind(format!("{}:img{i}", p.id))
+                .bind(&p.id)
+                .bind(url)
+                .bind(i as i64)
+                .execute(&mut *tx)
+                .await?;
+                counts.images += r.rows_affected();
+            }
+        }
+        tx.commit().await?;
+    }
+    Ok(counts)
 }
 
 /// Insert the taxonomy (departments + subcategories) from the taxonomy
@@ -209,5 +420,93 @@ mod tests {
         assert_eq!(seed_demo_seller(&pool).await.unwrap(), 0);
         assert_eq!(count(&pool, "users").await, 1);
         assert_eq!(count(&pool, "stores").await, 1);
+    }
+
+    const MINI_CATALOG_JSON: &str = r#"{
+        "store": "demo-store",
+        "products": [
+            {
+                "id": "cat-local-1", "category": "dept-a", "sub": "Sub A1",
+                "name": "Local Photo Product", "description": "d",
+                "price": 500, "original": 1000, "discount": 50,
+                "rating": 4.5, "reviews_count": 3, "sold": 9, "stock": 12,
+                "brand": "TestBrand", "choice": true, "free_shipping": true,
+                "images": ["/market-assets/products/cat-local-1.webp"],
+                "variants": [{"name": "S", "price_delta": 0, "stock": 5}],
+                "attributes": {"Color": "Red"}
+            },
+            {
+                "id": "cat-remote-1", "category": "dept-a", "sub": "Sub A1",
+                "name": "Remote Photo Product", "description": "d",
+                "price": 700, "original": 1000, "discount": 30,
+                "rating": 4.0, "reviews_count": 1, "sold": 2, "stock": 4,
+                "images": ["https://example.com/a.jpg", "https://example.com/b.jpg"],
+                "variants": [],
+                "attributes": {}
+            },
+            {
+                "id": "cat-bad-dept", "category": "no-such-dept", "sub": "X",
+                "name": "Bad Dept Product", "description": "d",
+                "price": 100, "original": 100, "discount": 0,
+                "images": ["/market-assets/products/x.webp"],
+                "variants": [], "attributes": {}
+            }
+        ]
+    }"#;
+
+    #[tokio::test]
+    async fn catalog_seed_inserts_products_variants_attributes_images() {
+        let pool = test_pool().await;
+        seed_taxonomy(&pool, MINI_JSON).await.unwrap();
+        let counts = seed_products(&pool, MINI_CATALOG_JSON).await.unwrap();
+        // Store auto-created (with the demo seller owner); 2 valid
+        // products inserted, the unknown-department one skipped.
+        assert_eq!(counts.stores, 1);
+        assert_eq!(counts.products, 2);
+        assert_eq!(counts.variants, 1);
+        assert_eq!(counts.attributes, 1);
+        assert_eq!(counts.images, 3);
+        assert_eq!(count(&pool, "products").await, 2);
+        assert_eq!(count(&pool, "product_variants").await, 1);
+        assert_eq!(count(&pool, "product_attributes").await, 1);
+        assert_eq!(count(&pool, "product_images").await, 3);
+        assert_eq!(count(&pool, "stores").await, 1);
+        assert_eq!(count(&pool, "users").await, 1);
+        // Store is active; products are active + not deleted; the first
+        // image URL is the product's image_path (local + remote alike).
+        let row = sqlx::query(
+            "SELECT p.status, p.deleted, p.image_path, p.rating, p.sold, s.status \
+             FROM products p JOIN stores s ON s.id = p.store_id WHERE p.id = 'cat-remote-1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        use sqlx::Row;
+        assert_eq!(row.try_get::<String, _>("status").unwrap(), "active");
+        assert_eq!(row.try_get::<i64, _>("deleted").unwrap(), 0);
+        assert_eq!(
+            row.try_get::<String, _>("image_path").unwrap(),
+            "https://example.com/a.jpg"
+        );
+        assert_eq!(row.try_get::<f64, _>("rating").unwrap(), 4.0);
+        assert_eq!(row.try_get::<i64, _>("sold").unwrap(), 2);
+        assert_eq!(row.try_get::<String, _>(5).unwrap(), "active");
+        // Image positions follow the JSON order.
+        let pos: i64 = sqlx::query_scalar(
+            "SELECT position FROM product_images WHERE product_id = 'cat-remote-1' AND url = 'https://example.com/b.jpg'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(pos, 1);
+        // Re-run is idempotent: 0 newly inserted rows anywhere.
+        let again = seed_products(&pool, MINI_CATALOG_JSON).await.unwrap();
+        assert_eq!(again.stores, 0);
+        assert_eq!(again.products, 0);
+        assert_eq!(again.variants, 0);
+        assert_eq!(again.attributes, 0);
+        assert_eq!(again.images, 0);
+        assert_eq!(count(&pool, "products").await, 2);
+        assert_eq!(count(&pool, "product_images").await, 3);
     }
 }

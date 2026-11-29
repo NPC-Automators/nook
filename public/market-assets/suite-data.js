@@ -100,8 +100,10 @@ export const image = (item) => {
   );
   if (uploaded) return uploaded;
   // API-hydrated products carry the full server image path
-  // ("/market-assets/products/<id>.webp"); it wins over the id-derived path.
-  if (item.image_path && String(item.image_path).startsWith("/"))
+  // ("/market-assets/products/<id>.webp") or a remote https image URL
+  // (Wave 3 catalog: Hugging Face `resolve/main/...` URLs); either wins
+  // over the id-derived path.
+  if (item.image_path && /^(?:\/|https?:\/\/)/.test(String(item.image_path)))
     return item.image_path;
   return item.seller && !item.photo && "published" in item
     ? ""
