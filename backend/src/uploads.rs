@@ -23,6 +23,21 @@ pub const UPLOAD_DIR: &str = "uploads";
 /// Max accepted image size: 5 MB.
 pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 
+/// Max accepted verification-video size: 50 MB (KYC, 2026-11-29).
+pub const MAX_VIDEO_BYTES: usize = 50 * 1024 * 1024;
+
+/// Directory (relative to the server's working directory) holding KYC
+/// documents, one subdirectory per store id. KYC files are NEVER served
+/// by `GET /uploads/:file` — only through the private
+/// `GET /api/v1/seller/kyc/documents/:id/file` endpoint.
+pub const KYC_UPLOAD_DIR: &str = "uploads/kyc";
+
+/// Filesystem path of a KYC document for a store. `file_name` must be a
+/// server-generated `<uuid>.<ext>` name, never a client filename.
+pub fn kyc_upload_path(store_id: &str, file_name: &str) -> PathBuf {
+    PathBuf::from(KYC_UPLOAD_DIR).join(store_id).join(file_name)
+}
+
 /// Map an uploaded field's MIME type to the stored file extension.
 /// `image/jpg` (non-standard but common) is accepted as jpeg.
 pub fn image_extension(content_type: &str) -> Option<&'static str> {
@@ -53,6 +68,31 @@ pub fn image_extension_from_bytes(bytes: &[u8]) -> Option<&'static str> {
         return Some("webp");
     }
     None
+}
+
+/// Detect a verification-video format from its MAGIC BYTES (KYC,
+/// 2026-11-29). The multipart `Content-Type` is attacker-controlled, so
+/// it must never be the only check — exactly like images above.
+/// MP4: bytes 4–7 are `ftyp` (box size at 0–3). WebM: EBML header
+/// `1A 45 DF A3`. Returns the extension, or `None`.
+pub fn video_extension_from_bytes(bytes: &[u8]) -> Option<&'static str> {
+    // WebM / Matroska: EBML header.
+    if bytes.len() >= 4 && bytes[..4] == [0x1A, 0x45, 0xDF, 0xA3] {
+        return Some("webm");
+    }
+    // MP4: 4-byte box size, then "ftyp".
+    if bytes.len() >= 8 && &bytes[4..8] == b"ftyp" {
+        return Some("mp4");
+    }
+    None
+}
+
+/// MIME type for a stored video extension.
+pub fn mime_for_video_extension(ext: &str) -> &'static str {
+    match ext {
+        "webm" => "video/webm",
+        _ => "video/mp4",
+    }
 }
 
 /// MIME type for a stored extension (inverse of [`image_extension`]).
@@ -158,6 +198,36 @@ mod tests {
         assert_eq!(image_extension_from_bytes(&[]), None);
         // Truncated PNG signature is not a PNG.
         assert_eq!(image_extension_from_bytes(&[0x89, 0x50, 0x4E]), None);
+    }
+
+    #[test]
+    fn video_magic_bytes_detection() {
+        // Real signatures: MP4 (box size + ftyp) and WebM (EBML header).
+        assert_eq!(
+            video_extension_from_bytes(&[
+                0, 0, 0, 24, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm'
+            ]),
+            Some("mp4")
+        );
+        assert_eq!(
+            video_extension_from_bytes(&[0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x00, 0x00, 0x00]),
+            Some("webm")
+        );
+        // Attacker payloads and images must NOT match as video.
+        assert_eq!(
+            video_extension_from_bytes(b"<script>alert(1)</script>"),
+            None
+        );
+        assert_eq!(video_extension_from_bytes(b"GIF89a"), None);
+        assert_eq!(
+            video_extension_from_bytes(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+            None
+        );
+        assert_eq!(video_extension_from_bytes(&[]), None);
+        // Truncated ftyp box is not an MP4.
+        assert_eq!(video_extension_from_bytes(&[0, 0, 0, 24, b'f', b't']), None);
+        assert_eq!(mime_for_video_extension("mp4"), "video/mp4");
+        assert_eq!(mime_for_video_extension("webm"), "video/webm");
     }
 
     #[test]

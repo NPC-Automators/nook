@@ -297,9 +297,37 @@ pub fn validate_register(req: &RegisterRequest) -> Result<String, ApiError> {
         }
     }
     validate_payout(&req.payout.method, req.payout.account.as_deref())?;
-    // Steps 1–2 profile fields (migration 011): all optional, but a
-    // supplied value must be in shape — capped lengths, known enums,
-    // at most 3 enrolled categories.
+    validate_store_profile_fields(
+        &req.country,
+        &req.seller_type,
+        &req.company_name,
+        &req.company_address,
+        &req.tax_number,
+        &req.rep_name,
+        &req.rep_id,
+        &req.brand_type,
+        &req.categories,
+    )?;
+    Ok(slug)
+}
+
+/// Validate the steps 1–2 registration profile fields (migration 011):
+/// all optional, but a supplied value must be in shape — capped lengths,
+/// known enums, at most 3 enrolled categories. Shared by
+/// [`validate_register`] and the `PATCH /store` handler so a seller can
+/// correct these fields after registration under the same rules.
+#[allow(clippy::too_many_arguments)]
+pub fn validate_store_profile_fields(
+    country: &Option<String>,
+    seller_type: &Option<String>,
+    company_name: &Option<String>,
+    company_address: &Option<String>,
+    tax_number: &Option<String>,
+    rep_name: &Option<String>,
+    rep_id: &Option<String>,
+    brand_type: &Option<String>,
+    categories: &Option<Vec<String>>,
+) -> Result<(), ApiError> {
     let capped = |v: &Option<String>, max: usize, name: &str| -> Result<(), ApiError> {
         if let Some(s) = v {
             if s.chars().count() > max {
@@ -310,27 +338,27 @@ pub fn validate_register(req: &RegisterRequest) -> Result<String, ApiError> {
         }
         Ok(())
     };
-    capped(&req.country, 80, "country")?;
-    if let Some(t) = &req.seller_type {
+    capped(country, 80, "country")?;
+    if let Some(t) = seller_type {
         if t != "Individual" && t != "Business" {
             return Err(ApiError::BadRequest(
                 "seller_type must be 'Individual' or 'Business'".into(),
             ));
         }
     }
-    capped(&req.company_name, 120, "company_name")?;
-    capped(&req.company_address, 200, "company_address")?;
-    capped(&req.tax_number, 40, "tax_number")?;
-    capped(&req.rep_name, 80, "rep_name")?;
-    capped(&req.rep_id, 40, "rep_id")?;
-    if let Some(b) = &req.brand_type {
+    capped(company_name, 120, "company_name")?;
+    capped(company_address, 200, "company_address")?;
+    capped(tax_number, 40, "tax_number")?;
+    capped(rep_name, 80, "rep_name")?;
+    capped(rep_id, 40, "rep_id")?;
+    if let Some(b) = brand_type {
         if b != "Own brand" && b != "Other brands" && b != "Both" {
             return Err(ApiError::BadRequest(
                 "brand_type must be 'Own brand', 'Other brands' or 'Both'".into(),
             ));
         }
     }
-    if let Some(cats) = &req.categories {
+    if let Some(cats) = categories {
         if cats.len() > 3 {
             return Err(ApiError::BadRequest(
                 "at most 3 categories can be enrolled".into(),
@@ -344,7 +372,7 @@ pub fn validate_register(req: &RegisterRequest) -> Result<String, ApiError> {
             }
         }
     }
-    Ok(slug)
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -383,6 +411,9 @@ pub struct StoreView {
     pub brand_auth: bool,
     pub brand_type: Option<String>,
     pub categories: Vec<String>,
+    /// Seller verification (KYC, migration 013): always present, defaults
+    /// to `pending` for a store with no `seller_kyc` row.
+    pub kyc: KycSummary,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -425,6 +456,151 @@ pub struct UpdateStoreRequest {
     pub payout_method: Option<String>,
     #[serde(default)]
     pub payout_account: Option<String>,
+    /// Registration profile fields (migration 011): a seller may correct
+    /// these after registration; validated by the same rules as
+    /// `validate_register`.
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub seller_type: Option<String>,
+    #[serde(default)]
+    pub company_name: Option<String>,
+    #[serde(default)]
+    pub company_address: Option<String>,
+    #[serde(default)]
+    pub tax_number: Option<String>,
+    #[serde(default)]
+    pub rep_name: Option<String>,
+    #[serde(default)]
+    pub rep_id: Option<String>,
+    #[serde(default)]
+    pub brand_auth: Option<bool>,
+    #[serde(default)]
+    pub brand_type: Option<String>,
+    #[serde(default)]
+    pub categories: Option<Vec<String>>,
+}
+
+// ---------------------------------------------------------------------------
+// KYC — seller verification (migration 013, 2026-11-29)
+// ---------------------------------------------------------------------------
+
+/// KYC document kinds, in the exact strings stored in the DB.
+pub const KYC_KINDS: [&str; 5] = [
+    "nid_front",
+    "nid_back",
+    "owner_photo",
+    "verification_video",
+    "trade_license",
+];
+
+/// The five kinds that must all have a current document before a store
+/// is `under_review`. `trade_license` is required for every seller in
+/// v1 (an individual without one uploads their shop/store certificate
+/// in the same slot).
+pub const REQUIRED_KYC_KINDS: [&str; 5] = KYC_KINDS;
+
+/// True when `kind` is one of the five KYC document kinds.
+pub fn valid_kyc_kind(kind: &str) -> bool {
+    KYC_KINDS.contains(&kind)
+}
+
+/// True when the kind is the verification video (mp4/webm, 50 MB cap);
+/// every other kind is an image (jpg/png/webp, 5 MB cap).
+pub fn kyc_kind_is_video(kind: &str) -> bool {
+    kind == "verification_video"
+}
+
+/// KYC verification statuses (exact strings, do not rename).
+pub const KYC_STATUS_PENDING: &str = "pending";
+pub const KYC_STATUS_UNDER_REVIEW: &str = "under_review";
+pub const KYC_STATUS_APPROVED: &str = "approved";
+pub const KYC_STATUS_REJECTED: &str = "rejected";
+
+/// Compact KYC status block embedded in `StoreView` (the seller
+/// full-profile read): one call gives store + profile + KYC status.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KycSummary {
+    pub status: String,
+    pub rejection_reason: Option<String>,
+    pub submitted_at: Option<String>,
+    pub reviewed_at: Option<String>,
+}
+
+impl Default for KycSummary {
+    fn default() -> Self {
+        Self {
+            status: KYC_STATUS_PENDING.to_string(),
+            rejection_reason: None,
+            submitted_at: None,
+            reviewed_at: None,
+        }
+    }
+}
+
+/// One KYC document row as returned to the owner/admin. Never includes
+/// `file_path` or a URL: the file is retrievable only via the private
+/// file endpoint.
+#[derive(Debug, Clone, Serialize)]
+pub struct KycDocumentView {
+    pub id: String,
+    pub kind: String,
+    pub file_name: String,
+    pub content_type: String,
+    pub size_bytes: i64,
+    pub is_demo: bool,
+    pub created_at: String,
+}
+
+/// Full KYC state for a store (`GET /api/v1/seller/kyc`).
+#[derive(Debug, Clone, Serialize)]
+pub struct KycView {
+    pub store_id: String,
+    pub status: String,
+    pub rejection_reason: Option<String>,
+    pub submitted_at: Option<String>,
+    pub reviewed_at: Option<String>,
+    pub reviewed_by: Option<String>,
+    pub updated_at: Option<String>,
+    pub documents: Vec<KycDocumentView>,
+    pub missing_kinds: Vec<String>,
+    /// True only when status is `rejected` and the document set is
+    /// complete — the resubmit precondition.
+    pub can_resubmit: bool,
+}
+
+/// Admin review decision body (`POST /admin/kyc/:store_id/review`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct KycReviewRequest {
+    pub decision: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// One verification record as returned by the admin list/detail
+/// endpoints. No file bytes, no file paths.
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminKycRecord {
+    pub store_id: String,
+    pub store_name: String,
+    pub store_slug: String,
+    pub owner_email: Option<String>,
+    pub status: String,
+    pub rejection_reason: Option<String>,
+    pub submitted_at: Option<String>,
+    pub reviewed_at: Option<String>,
+    pub reviewed_by: Option<String>,
+    pub documents: Vec<KycDocumentView>,
+}
+
+/// Admin list response (`GET /api/v1/seller/admin/kyc`).
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminKycList {
+    pub items: Vec<AdminKycRecord>,
+    pub total: u64,
+    pub page: u32,
+    pub per_page: u32,
+    pub total_pages: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -1489,6 +1665,91 @@ mod tests {
         req.brand_type = Some("Both".into());
         req.categories = Some(vec!["a".into(), "b".into(), "c".into(), "d".into()]);
         assert!(validate_register(&req).is_err());
+    }
+
+    #[test]
+    fn kyc_kind_rules() {
+        assert_eq!(REQUIRED_KYC_KINDS.len(), 5);
+        for kind in KYC_KINDS {
+            assert!(valid_kyc_kind(kind));
+        }
+        assert!(!valid_kyc_kind("nid"));
+        assert!(!valid_kyc_kind("passport"));
+        assert!(!valid_kyc_kind(""));
+        assert!(kyc_kind_is_video("verification_video"));
+        assert!(!kyc_kind_is_video("nid_front"));
+        assert!(!kyc_kind_is_video("trade_license"));
+        // A missing KYC row reads as pending, never as an error.
+        assert_eq!(KycSummary::default().status, "pending");
+        assert_eq!(KycSummary::default().rejection_reason, None);
+    }
+
+    #[test]
+    fn store_profile_fields_validation() {
+        let ok = || {
+            validate_store_profile_fields(
+                &Some("Bangladesh".into()),
+                &Some("Business".into()),
+                &Some("Acme Ltd".into()),
+                &None,
+                &None,
+                &None,
+                &None,
+                &Some("Both".into()),
+                &Some(vec!["women".into()]),
+            )
+        };
+        assert!(ok().is_ok());
+        // Bad enums and too many categories are 400s.
+        assert!(validate_store_profile_fields(
+            &None,
+            &Some("Sole".into()),
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+        )
+        .is_err());
+        assert!(validate_store_profile_fields(
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+            &Some("Whatever".into()),
+            &None,
+        )
+        .is_err());
+        assert!(validate_store_profile_fields(
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+            &Some(vec!["a".into(), "b".into(), "c".into(), "d".into()]),
+        )
+        .is_err());
+        // Over-long company name is a 400.
+        assert!(validate_store_profile_fields(
+            &None,
+            &None,
+            &Some("x".repeat(121)),
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+            &None,
+        )
+        .is_err());
     }
 
     #[test]

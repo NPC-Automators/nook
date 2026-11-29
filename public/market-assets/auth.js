@@ -6,19 +6,19 @@
 // 401 handler), so there is no static import cycle.
 //
 // Demo seller login (2026-11-29): the sign-in form — and only the sign-in
-// form — also shows a clearly-labelled one-click "Demo seller login"
-// button plus the demo credentials in plain sight, so the user can log in
-// with one click or type them manually. It logs in through the REAL JWT
-// auth API (POST /api/v1/auth/login); there is no demo bypass, no
-// hardcoded token and no demo endpoint. After a demo login the browser
-// lands on the Seller Center (/commerce.html?view=seller).
-//   How to enable the demo account (backend, slice B1 — see
-//   backend/BACKEND.md "Demo seller"): run the seed binary with
-//   SEED_DEMO_USERS=1 (e.g. `SEED_DEMO_USERS=1 cargo run --bin seed`
-//   from backend/). Without that env var the account does not exist and
-//   the button's login fails with the normal "invalid email or password"
-//   error. Demo only: the account's store/listings are clearly demo data
-//   (email demo-seller@nook.demo, store "Demo Store").
+// form — also shows clearly-labelled one-click demo login buttons plus
+// the demo credentials in plain sight, so the user can log in with one
+// click or type them manually. It logs in through the REAL JWT auth API
+// (POST /api/v1/auth/login); there is no demo bypass, no hardcoded token
+// and no demo endpoint. After a demo login the browser lands on the
+// Seller Center (/commerce.html?view=seller).
+//   How to enable the demo accounts (contract §6.5): run the
+//   demo-seller runbook (scripts/create-demo-sellers.sh) once against the
+//   backend — it creates all three demo sellers through the real
+//   registration + KYC + review workflow. Without that run the accounts
+//   do not exist and the buttons' logins fail with the normal "invalid
+//   email or password" error. Demo only: the accounts' stores/listings
+//   are clearly demo data (emails demo-*@nook.demo).
 
 import { isLoggedIn, login, register } from "./api.js";
 
@@ -26,6 +26,18 @@ import { isLoggedIn, login, register } from "./api.js";
 // domain; never use in production. Must match backend/src/seed.rs.
 const DEMO_SELLER_EMAIL = "demo-seller@nook.demo";
 const DEMO_SELLER_PASSWORD = "Demo-Seller-2026!";
+// Demo sellers #2/#3 (contract §6.5): created through the real
+// registration + KYC + review workflow by the demo-seller runbook
+// (scripts/create-demo-sellers.sh), never by seed. All three share the
+// documented demo password. Until the runbook has been run once against
+// a database, these logins fail with "invalid email or password".
+const DEMO_DIRECT_EMAIL = "demo-direct-seller@nook.demo";
+const DEMO_BUSINESS_EMAIL = "demo-business-seller@nook.demo";
+const DEMO_ACCOUNTS = [
+  { email: DEMO_SELLER_EMAIL, label: "Demo seller login — Demo Store (verified)", store: "Demo Store" },
+  { email: DEMO_DIRECT_EMAIL, label: "Demo direct seller login — Demo Direct Store (pending verification)", store: "Demo Direct Store" },
+  { email: DEMO_BUSINESS_EMAIL, label: "Demo business seller login — Demo Business Store (verification rejected)", store: "Demo Business Store" },
+];
 
 // The two pages each ship their own dialog; pick whichever exists.
 // index.html:    #panel        (#panel-title / #panel-body)
@@ -65,10 +77,10 @@ function render(mode) {
     // modal only opens logged-out, but guard anyway so the button can
     // never appear for an already-logged-in user).
     (isLogin && !isLoggedIn()
-      ? `<div data-demo-login><hr><p class="panel-note"><strong>Demo seller login</strong> — demo account, no real data. One click signs in as the demo seller and opens the Seller Center.</p>` +
-        `<p class="panel-note">Email: <code>${DEMO_SELLER_EMAIL}</code><br>Password: <code>${DEMO_SELLER_PASSWORD}</code></p>` +
-        `<button class="solid" type="button" data-demo-seller-login>Demo seller login — demo account, no real data</button>` +
-        `<p class="panel-note">Demo only — this account exists only when the backend was seeded with <code>SEED_DEMO_USERS=1</code>. Its store (“Demo Store”) and listings are demo data.</p></div>`
+      ? `<div data-demo-login><hr><p class="panel-note"><strong>Demo seller login</strong> — demo accounts, no real data. One click signs in as a demo seller and opens the Seller Center.</p>` +
+        `<p class="panel-note">Password (all demo sellers): <code>${DEMO_SELLER_PASSWORD}</code></p>` +
+        DEMO_ACCOUNTS.map((a) => `<button class="solid" type="button" data-demo-login-btn="${a.email}">${a.label} — demo account, no real data</button>`).join("") +
+        `<p class="panel-note">Demo only — these accounts exist only after the demo-seller runbook has been run once against this backend (<code>scripts/create-demo-sellers.sh</code>). Their stores and listings are demo data.</p></div>`
       : "") +
     `<p class="panel-note">${isLogin ? "New to Nook? " : "Already have an account? "}<button class="text-button" type="button" data-auth-switch>${isLogin ? "Create an account" : "Sign in"}</button></p>` +
     `</form>`;
@@ -84,29 +96,29 @@ function render(mode) {
     render(isLogin ? "register" : "login");
   });
 
-  // One-click demo seller login: real JWT login with the demo credentials,
-  // then straight to the Seller Center. No token is hardcoded and no auth
-  // step is skipped — a missing/unseeded demo account fails here with the
-  // backend's normal error, shown in the form like any failed sign-in.
-  const demoBtn = body.querySelector("[data-demo-seller-login]");
-  if (demoBtn) {
-    demoBtn.addEventListener("click", async () => {
+  // One-click demo seller logins: real JWT login with the demo
+  // credentials, then straight to the Seller Center. No token is
+  // hardcoded and no auth step is skipped — a missing demo account fails
+  // here with the backend's normal error, shown in the form like any
+  // failed sign-in.
+  body.querySelectorAll("[data-demo-login-btn]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
       if (isLoggedIn()) return;
       errorEl.hidden = true;
-      demoBtn.disabled = true;
+      btn.disabled = true;
       try {
-        await login(DEMO_SELLER_EMAIL, DEMO_SELLER_PASSWORD);
+        await login(btn.getAttribute("data-demo-login-btn"), DEMO_SELLER_PASSWORD);
         dialog.close();
         currentMode = null;
         window.dispatchEvent(new CustomEvent("nook:auth-changed"));
         location.href = "/commerce.html?view=seller";
       } catch (err) {
-        showError(err?.message || "Demo login failed. The demo account exists only when the backend was seeded with SEED_DEMO_USERS=1.");
+        showError(err?.message || "Demo login failed. The demo accounts exist only after the demo-seller runbook (scripts/create-demo-sellers.sh) has been run once against this backend.");
       } finally {
-        demoBtn.disabled = false;
+        btn.disabled = false;
       }
     });
-  }
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -117,15 +129,34 @@ function render(mode) {
       const data = new FormData(form);
       const email = String(data.get("email") || "").trim();
       const password = String(data.get("password") || "");
+      const name = String(data.get("name") || "").trim();
+      const phone = String(data.get("phone") || "").trim();
+      /* Client-side validation with clear errors — the server re-validates
+         everything and is the authority; this only catches typos early. */
+      if (!/^\S+@\S+\.\S+$/.test(email)) {
+        showError("Enter a valid email address, e.g. you@example.com.");
+        return;
+      }
       if (isLogin) {
+        if (!password) {
+          showError("Enter your password.");
+          return;
+        }
         await login(email, password);
       } else {
-        await register({
-          email,
-          password,
-          name: String(data.get("name") || "").trim(),
-          phone: String(data.get("phone") || "").trim() || undefined,
-        });
+        if (!name) {
+          showError("Enter your full name.");
+          return;
+        }
+        if (password.length < 8 || password.length > 128) {
+          showError("Password must be 8–128 characters.");
+          return;
+        }
+        if (phone && !/^01[3-9]\d{8}$/.test(phone)) {
+          showError("Phone must be a BD mobile number, e.g. 01712345678.");
+          return;
+        }
+        await register({ email, password, name, phone: phone || undefined });
       }
       dialog.close();
       currentMode = null;

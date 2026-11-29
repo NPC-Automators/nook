@@ -22,9 +22,11 @@
 //!   capped at 64 KB, drafts older than 30 days are purged on read/write.
 //!   There is still no out-of-band channel (no email service), so a
 //!   magic-link flow is out of scope — residual risk, see BACKEND.md.
-//! * New stores are created `active` (no approval flow exists and the
-//!   frontend never shows a pending state — the `pending` fiction was
-//!   dropped in round-2 fixes, B4-06).
+//! * New stores are created `active`, but publishing is gated on KYC:
+//!   a store whose verification is not `approved` can only create
+//!   `draft` products (see `KYC_GATE_MESSAGE`); the gate is at publish
+//!   time, and review is via the admin `/admin/kyc` endpoints
+//!   (migration 013).
 //! * Withdrawals are DEMO ONLY — a `seller_withdrawals` row with status
 //!   `pending`; no real money moves.
 //! * Orders have no tracking-number column, so a tracking number supplied
@@ -34,14 +36,17 @@
 //! * The seeded DB has 0 orders / 0 disputes, so dashboard, finances and
 //!   analytics honestly return zeros until orders exist.
 
+use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
+use axum::response::IntoResponse;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Row, SqlitePool};
+use std::path::PathBuf;
 use uuid::Uuid;
 
 use crate::auth::{encode_token, hash_password, require_role, AuthUser, ROLE_SELLER};
@@ -50,8 +55,9 @@ use crate::models::seller::*;
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::state::AppState;
 use crate::uploads::{
-    image_extension, image_extension_from_bytes, upload_path, upload_url, MAX_IMAGE_BYTES,
-    UPLOAD_DIR,
+    image_extension, image_extension_from_bytes, kyc_upload_path, mime_for_extension,
+    mime_for_video_extension, upload_path, upload_url, video_extension_from_bytes, KYC_UPLOAD_DIR,
+    MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, UPLOAD_DIR,
 };
 
 use super::cart::coins_balance;
@@ -63,6 +69,13 @@ pub fn router() -> Router<AppState> {
         .route("/register", post(register))
         .route("/register/draft", post(save_draft).get(get_draft))
         .route("/store", get(get_store).patch(update_store))
+        .route("/kyc", get(get_kyc))
+        .route("/kyc/documents", post(upload_kyc_document))
+        .route("/kyc/documents/:id/file", get(serve_kyc_document))
+        .route("/kyc/resubmit", post(resubmit_kyc))
+        .route("/admin/kyc", get(list_kyc_admin))
+        .route("/admin/kyc/:store_id", get(get_kyc_admin))
+        .route("/admin/kyc/:store_id/review", post(review_kyc_admin))
         .route("/dashboard", get(get_dashboard))
         .route("/products", get(list_products).post(create_product))
         .route("/products/bulk", post(bulk_products))
@@ -200,14 +213,30 @@ fn store_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoreView> {
         brand_auth: row.try_get::<i64, _>("brand_auth").unwrap_or(0) != 0,
         brand_type: row.try_get("brand_type").unwrap_or(None),
         categories,
+        // KYC status (migration 013): best-effort so a store row from a
+        // DB that predates 013, or a store with no seller_kyc row yet,
+        // still maps — it reads as `pending`.
+        kyc: KycSummary {
+            status: row
+                .try_get::<Option<String>, _>("kyc_status")
+                .unwrap_or(None)
+                .unwrap_or_else(|| KYC_STATUS_PENDING.to_string()),
+            rejection_reason: row.try_get("kyc_rejection_reason").unwrap_or(None),
+            submitted_at: row.try_get("kyc_submitted_at").unwrap_or(None),
+            reviewed_at: row.try_get("kyc_reviewed_at").unwrap_or(None),
+        },
     })
 }
 
 async fn fetch_store(pool: &SqlitePool, store_id: &str) -> Result<StoreView> {
-    let row = sqlx::query("SELECT * FROM stores WHERE id = ?")
-        .bind(store_id)
-        .fetch_optional(pool)
-        .await?;
+    let row = sqlx::query(
+        "SELECT s.*, k.status AS kyc_status, k.rejection_reason AS kyc_rejection_reason,
+                k.submitted_at AS kyc_submitted_at, k.reviewed_at AS kyc_reviewed_at
+         FROM stores s LEFT JOIN seller_kyc k ON k.store_id = s.id WHERE s.id = ?",
+    )
+    .bind(store_id)
+    .fetch_optional(pool)
+    .await?;
     match row {
         Some(r) => store_view_from_row(&r),
         None => Err(ApiError::NotFound("store not found".into())),
@@ -347,6 +376,14 @@ async fn register(
     .bind(&categories_json)
     .execute(&mut *tx)
     .await?;
+    // KYC record (migration 013): a store is born `pending` — the
+    // verification flow starts after registration with the returned
+    // JWT. `GET /kyc` treats a missing row as pending too, so this is
+    // belt-and-braces for stores created here.
+    sqlx::query("INSERT OR IGNORE INTO seller_kyc (store_id, status) VALUES (?, 'pending')")
+        .bind(&slug)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     // Drafts for this e-mail are spent once registration succeeds.
     sqlx::query("DELETE FROM seller_drafts WHERE email = ?")
@@ -547,9 +584,35 @@ async fn update_store(
     if req.payout_method.is_some() || req.payout_account.is_some() {
         validate_payout(merged_method, merged_account)?;
     }
+    // Registration profile fields (migration 011): validated by the
+    // same rules as `validate_register`, against the merged values so
+    // a partial patch cannot leave an invalid combination behind.
+    let merged_categories: Option<Vec<String>> = match &req.categories {
+        Some(c) => Some(c.clone()),
+        None => Some(current.categories.clone()),
+    };
+    validate_store_profile_fields(
+        &req.country.clone().or(current.country.clone()),
+        &req.seller_type.clone().or(current.seller_type.clone()),
+        &req.company_name.clone().or(current.company_name.clone()),
+        &req.company_address
+            .clone()
+            .or(current.company_address.clone()),
+        &req.tax_number.clone().or(current.tax_number.clone()),
+        &req.rep_name.clone().or(current.rep_name.clone()),
+        &req.rep_id.clone().or(current.rep_id.clone()),
+        &req.brand_type.clone().or(current.brand_type.clone()),
+        &merged_categories,
+    )?;
+    let categories_json = merged_categories
+        .as_ref()
+        .map(|c| serde_json::to_string(c).unwrap_or_else(|_| "[]".to_string()));
     sqlx::query(
         "UPDATE stores SET name = ?, description = ?, phone = ?, address = ?,
-         payout_method = ?, payout_account = ? WHERE id = ?",
+         payout_method = ?, payout_account = ?,
+         country = ?, seller_type = ?, company_name = ?, company_address = ?,
+         tax_number = ?, rep_name = ?, rep_id = ?, brand_auth = ?, brand_type = ?,
+         categories = ? WHERE id = ?",
     )
     .bind(req.name.as_deref().unwrap_or(&current.name))
     .bind(
@@ -569,11 +632,659 @@ async fn update_store(
             .as_deref()
             .or(current.payout_account.as_deref()),
     )
+    .bind(req.country.as_deref().or(current.country.as_deref()))
+    .bind(
+        req.seller_type
+            .as_deref()
+            .or(current.seller_type.as_deref()),
+    )
+    .bind(
+        req.company_name
+            .as_deref()
+            .or(current.company_name.as_deref()),
+    )
+    .bind(
+        req.company_address
+            .as_deref()
+            .or(current.company_address.as_deref()),
+    )
+    .bind(req.tax_number.as_deref().or(current.tax_number.as_deref()))
+    .bind(req.rep_name.as_deref().or(current.rep_name.as_deref()))
+    .bind(req.rep_id.as_deref().or(current.rep_id.as_deref()))
+    .bind(req.brand_auth.unwrap_or(current.brand_auth))
+    .bind(req.brand_type.as_deref().or(current.brand_type.as_deref()))
+    .bind(&categories_json)
     .bind(&store_id)
     .execute(&state.pool)
     .await?;
     Ok(Json(ApiResponse::new(
         fetch_store(&state.pool, &store_id).await?,
+    )))
+}
+
+// ---------------------------------------------------------------------------
+// KYC — seller verification (migration 013, 2026-11-29)
+// ---------------------------------------------------------------------------
+
+/// Exact message the frontend keys off when publishing is gated.
+pub const KYC_GATE_MESSAGE: &str =
+    "seller verification (KYC) is required before publishing products";
+
+/// A store's KYC status; a missing `seller_kyc` row reads as `pending`
+/// (never a 404) — that is how pre-013 stores and the demo store read.
+async fn kyc_status(pool: &SqlitePool, store_id: &str) -> Result<String> {
+    let row: Option<String> =
+        sqlx::query_scalar("SELECT status FROM seller_kyc WHERE store_id = ?")
+            .bind(store_id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.unwrap_or_else(|| KYC_STATUS_PENDING.to_string()))
+}
+
+async fn kyc_approved(pool: &SqlitePool, store_id: &str) -> Result<bool> {
+    Ok(kyc_status(pool, store_id).await? == KYC_STATUS_APPROVED)
+}
+
+/// 403 unless the store's KYC is `approved` — the publish gate (§4.5).
+async fn require_publish_allowed(pool: &SqlitePool, store_id: &str) -> Result<()> {
+    if kyc_approved(pool, store_id).await? {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden(KYC_GATE_MESSAGE.into()))
+    }
+}
+
+fn kyc_doc_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<KycDocumentView> {
+    let is_demo: i64 = row.try_get("is_demo")?;
+    Ok(KycDocumentView {
+        id: row.try_get("id")?,
+        kind: row.try_get("kind")?,
+        file_name: row.try_get("file_name")?,
+        content_type: row.try_get("content_type")?,
+        size_bytes: row.try_get("size_bytes")?,
+        is_demo: is_demo != 0,
+        created_at: row.try_get("created_at")?,
+    })
+}
+
+/// Current (non-superseded) documents for a store, oldest first.
+async fn current_kyc_documents(pool: &SqlitePool, store_id: &str) -> Result<Vec<KycDocumentView>> {
+    let rows = sqlx::query(
+        "SELECT * FROM seller_kyc_documents
+         WHERE store_id = ? AND superseded_at IS NULL ORDER BY created_at, rowid",
+    )
+    .bind(store_id)
+    .fetch_all(pool)
+    .await?;
+    rows.iter().map(kyc_doc_view_from_row).collect()
+}
+
+fn kyc_missing_kinds(documents: &[KycDocumentView]) -> Vec<String> {
+    REQUIRED_KYC_KINDS
+        .iter()
+        .filter(|k| !documents.iter().any(|d| &d.kind == *k))
+        .map(|k| (*k).to_string())
+        .collect()
+}
+
+/// Full KYC state for a store. A missing row reads as `pending` with
+/// zero documents — never a 404.
+async fn fetch_kyc_view(pool: &SqlitePool, store_id: &str) -> Result<KycView> {
+    let row = sqlx::query("SELECT * FROM seller_kyc WHERE store_id = ?")
+        .bind(store_id)
+        .fetch_optional(pool)
+        .await?;
+    let documents = current_kyc_documents(pool, store_id).await?;
+    let missing_kinds = kyc_missing_kinds(&documents);
+    let (status, rejection_reason, submitted_at, reviewed_at, reviewed_by, updated_at) = match &row
+    {
+        Some(r) => (
+            r.try_get::<String, _>("status")?,
+            r.try_get::<Option<String>, _>("rejection_reason")?,
+            r.try_get::<Option<String>, _>("submitted_at")?,
+            r.try_get::<Option<String>, _>("reviewed_at")?,
+            r.try_get::<Option<String>, _>("reviewed_by")?,
+            r.try_get::<Option<String>, _>("updated_at")?,
+        ),
+        None => (KYC_STATUS_PENDING.to_string(), None, None, None, None, None),
+    };
+    let can_resubmit = status == KYC_STATUS_REJECTED && missing_kinds.is_empty();
+    Ok(KycView {
+        store_id: store_id.to_string(),
+        status,
+        rejection_reason,
+        submitted_at,
+        reviewed_at,
+        reviewed_by,
+        updated_at,
+        documents,
+        missing_kinds,
+        can_resubmit,
+    })
+}
+
+async fn get_kyc(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<KycView>>> {
+    require_seller(&auth)?;
+    let store_id = require_own_store(&state.pool, &auth).await?;
+    Ok(Json(ApiResponse::new(
+        fetch_kyc_view(&state.pool, &store_id).await?,
+    )))
+}
+
+/// `POST /api/v1/seller/kyc/documents` — upload one KYC document.
+///
+/// Multipart, one file per call: text field `kind` (one of the five
+/// kinds) + file field `file` (named `file`, NOT `image`, so this
+/// handler can never be confused with the product-image one).
+/// Images jpg/png/webp ≤ 5 MB; the verification video mp4/webm ≤ 50 MB.
+/// Type is decided by MAGIC BYTES, never by the client Content-Type.
+/// The stored filename is server-generated `<uuid>.<ext>`; the
+/// response carries no file path and no URL — the file is retrievable
+/// only via the private file endpoint.
+async fn upload_kyc_document(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    mut multipart: Multipart,
+) -> Result<(StatusCode, Json<ApiResponse<KycDocumentView>>)> {
+    require_seller(&auth)?;
+    let store_id = require_own_store(&state.pool, &auth).await?;
+    // Demo marker (contract §3.5): decided server-side from the JWT
+    // email, never from a client field — see the INSERT below.
+    let is_demo = auth.email.ends_with("@nook.demo");
+    let mut kind: Option<String> = None;
+    let mut file: Option<(String, Vec<u8>)> = None;
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::BadRequest(format!("invalid multipart body: {e}")))?
+    {
+        match field.name() {
+            Some("kind") => {
+                let text = field
+                    .text()
+                    .await
+                    .map_err(|e| ApiError::BadRequest(format!("invalid kind field: {e}")))?;
+                kind = Some(text.trim().to_string());
+            }
+            Some("file") => {
+                // Stream with a running total. The hard cap while
+                // streaming is the video cap (50 MB) — the kind field
+                // may arrive after the file field, so the per-kind
+                // 5 MB image cap is enforced after the loop.
+                let declared = field.content_type().unwrap_or("").to_string();
+                let mut bytes = Vec::new();
+                while let Some(chunk) = field.chunk().await.map_err(|e| {
+                    ApiError::BadRequest(format!("failed to read uploaded file: {e}"))
+                })? {
+                    bytes.extend_from_slice(&chunk);
+                    if bytes.len() > MAX_VIDEO_BYTES {
+                        return Err(ApiError::BadRequest("video too large (max 50 MB)".into()));
+                    }
+                }
+                file = Some((declared, bytes));
+            }
+            _ => continue,
+        }
+    }
+    let kind = kind
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| ApiError::BadRequest("kind is required".into()))?;
+    if !valid_kyc_kind(&kind) {
+        return Err(ApiError::BadRequest(format!(
+            "unknown KYC document kind '{kind}'"
+        )));
+    }
+    let Some((_declared, bytes)) = file else {
+        return Err(ApiError::BadRequest(
+            "missing multipart field \"file\"".into(),
+        ));
+    };
+    if bytes.is_empty() {
+        return Err(ApiError::BadRequest("uploaded file is empty".into()));
+    }
+    let is_video = kyc_kind_is_video(&kind);
+    if is_video {
+        if bytes.len() > MAX_VIDEO_BYTES {
+            return Err(ApiError::BadRequest("video too large (max 50 MB)".into()));
+        }
+    } else if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(ApiError::BadRequest("image too large (max 5 MB)".into()));
+    }
+    // Magic-byte check: the declared Content-Type is attacker-controlled
+    // and is ignored for the type decision; the bytes must be a real
+    // image/video of the kind's family.
+    let (ext, content_type): (&str, String) = if is_video {
+        match video_extension_from_bytes(&bytes) {
+            Some(ext) => (ext, mime_for_video_extension(ext).to_string()),
+            None => {
+                return Err(ApiError::BadRequest(
+                    "uploaded file is not a valid video (mp4 or webm only)".into(),
+                ));
+            }
+        }
+    } else {
+        match image_extension_from_bytes(&bytes) {
+            Some(ext) => (ext, mime_for_extension(ext).to_string()),
+            None => {
+                return Err(ApiError::BadRequest(
+                    "uploaded file is not a valid image (jpg, png or webp only)".into(),
+                ));
+            }
+        }
+    };
+    let file_name = format!("{}.{ext}", Uuid::new_v4());
+    let file_path = format!("kyc/{store_id}/{file_name}");
+    let dir = PathBuf::from(KYC_UPLOAD_DIR).join(&store_id);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| ApiError::Internal(format!("cannot create upload dir: {e}")))?;
+    if let Err(e) = tokio::fs::write(kyc_upload_path(&store_id, &file_name), &bytes).await {
+        return Err(ApiError::Internal(format!(
+            "cannot store uploaded document: {e}"
+        )));
+    }
+    // Insert the row + supersede the previous current row of the same
+    // kind + advance the status, in one transaction. On DB failure the
+    // orphan file is removed so storage and DB cannot diverge.
+    let doc_id = Uuid::new_v4().to_string();
+    let insert = async {
+        let mut tx = state.pool.begin().await?;
+        sqlx::query("INSERT OR IGNORE INTO seller_kyc (store_id, status) VALUES (?, 'pending')")
+            .bind(&store_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE seller_kyc_documents SET superseded_at = datetime('now')
+             WHERE store_id = ? AND kind = ? AND superseded_at IS NULL",
+        )
+        .bind(&store_id)
+        .bind(&kind)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO seller_kyc_documents
+             (id, store_id, kind, file_path, file_name, content_type, size_bytes, is_demo)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&doc_id)
+        .bind(&store_id)
+        .bind(&kind)
+        .bind(&file_path)
+        .bind(&file_name)
+        .bind(&content_type)
+        .bind(bytes.len() as i64)
+        // Demo marker (contract §3.5): the server decides this, never the
+        // client — a document counts as demo data exactly when the
+        // uploading seller's account is a demo account (@nook.demo).
+        // The demo-seller runbook (scripts/create-demo-sellers.sh) logs
+        // in as demo-*@nook.demo, so its placeholder files land with
+        // is_demo=1; a real seller's uploads can never set the flag.
+        .bind(is_demo as i64)
+        .execute(&mut *tx)
+        .await?;
+        // Status advance: a completed set flips `pending` →
+        // `under_review`. A `rejected` seller stays `rejected` until
+        // they explicitly resubmit (§4.3) — an upload alone must not
+        // silently flip them back into review. `under_review` refreshes
+        // `submitted_at`; `approved` is untouched.
+        // NOTE: these reads go through the transaction — a separate
+        // pool connection could not see the row just inserted above.
+        let status_row: Option<String> =
+            sqlx::query_scalar("SELECT status FROM seller_kyc WHERE store_id = ?")
+                .bind(&store_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let status = status_row.unwrap_or_else(|| KYC_STATUS_PENDING.to_string());
+        let kinds: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT kind FROM seller_kyc_documents
+             WHERE store_id = ? AND superseded_at IS NULL",
+        )
+        .bind(&store_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let complete = REQUIRED_KYC_KINDS
+            .iter()
+            .all(|k| kinds.iter().any(|d| d == *k));
+        match status.as_str() {
+            KYC_STATUS_PENDING if complete => {
+                sqlx::query(
+                    "UPDATE seller_kyc SET status = 'under_review',
+                     submitted_at = datetime('now'), updated_at = datetime('now')
+                     WHERE store_id = ?",
+                )
+                .bind(&store_id)
+                .execute(&mut *tx)
+                .await?;
+            }
+            KYC_STATUS_UNDER_REVIEW => {
+                sqlx::query(
+                    "UPDATE seller_kyc SET submitted_at = datetime('now'),
+                     updated_at = datetime('now') WHERE store_id = ?",
+                )
+                .bind(&store_id)
+                .execute(&mut *tx)
+                .await?;
+            }
+            _ => {}
+        }
+        tx.commit().await?;
+        Ok::<(), ApiError>(())
+    }
+    .await;
+    if let Err(e) = insert {
+        let _ = tokio::fs::remove_file(kyc_upload_path(&store_id, &file_name)).await;
+        return Err(e);
+    }
+    let row = sqlx::query("SELECT * FROM seller_kyc_documents WHERE id = ?")
+        .bind(&doc_id)
+        .fetch_one(&state.pool)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(kyc_doc_view_from_row(&row)?)),
+    ))
+}
+
+/// `GET /api/v1/seller/kyc/documents/:id/file` — serve one KYC document
+/// to its owner seller or an admin only. Another seller gets 404 (never
+/// 403), so document ids cannot be used as an existence oracle.
+/// Superseded documents remain servable (audit trail).
+async fn serve_kyc_document(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse> {
+    require_seller(&auth)?;
+    let row = sqlx::query("SELECT * FROM seller_kyc_documents WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&state.pool)
+        .await?;
+    let Some(row) = row else {
+        return Err(ApiError::NotFound("document not found".into()));
+    };
+    let doc_store: String = row.try_get("store_id")?;
+    if !is_admin(&auth) {
+        let own = own_store_id(&state.pool, &auth).await?;
+        if own.as_deref() != Some(doc_store.as_str()) {
+            return Err(ApiError::NotFound("document not found".into()));
+        }
+    }
+    let file_path: String = row.try_get("file_path")?;
+    // The stored path is server-generated, but never trust a DB value
+    // blindly: it must stay inside uploads/kyc/ with a safe filename.
+    if file_path.contains("..") || !file_path.starts_with("kyc/") {
+        return Err(ApiError::NotFound("document not found".into()));
+    }
+    let content_type: String = row.try_get("content_type")?;
+    let path = PathBuf::from(UPLOAD_DIR).join(&file_path);
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => Ok((
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, content_type),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+                (header::CONTENT_SECURITY_POLICY, "sandbox".to_string()),
+                (header::CONTENT_DISPOSITION, "inline".to_string()),
+            ],
+            Bytes::from(bytes),
+        )
+            .into_response()),
+        Err(_) => Err(ApiError::NotFound("document not found".into())),
+    }
+}
+
+/// `POST /api/v1/seller/kyc/resubmit` — a rejected seller asks for
+/// re-review with a complete document set. Lands directly in
+/// `under_review`; the stale rejection reason is cleared.
+async fn resubmit_kyc(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<KycView>>> {
+    require_seller(&auth)?;
+    let store_id = require_own_store(&state.pool, &auth).await?;
+    let view = fetch_kyc_view(&state.pool, &store_id).await?;
+    match view.status.as_str() {
+        KYC_STATUS_APPROVED => {
+            return Err(ApiError::Conflict("kyc already approved".into()));
+        }
+        KYC_STATUS_PENDING | KYC_STATUS_UNDER_REVIEW => {
+            if view.missing_kinds.is_empty() {
+                return Err(ApiError::Conflict("kyc already under review".into()));
+            }
+            return Err(ApiError::BadRequest(format!(
+                "missing documents: {}",
+                view.missing_kinds.join(", ")
+            )));
+        }
+        KYC_STATUS_REJECTED if !view.missing_kinds.is_empty() => {
+            return Err(ApiError::BadRequest(format!(
+                "missing documents: {}",
+                view.missing_kinds.join(", ")
+            )));
+        }
+        _ => {}
+    }
+    sqlx::query(
+        "UPDATE seller_kyc SET status = 'under_review', rejection_reason = NULL,
+         submitted_at = datetime('now'), updated_at = datetime('now') WHERE store_id = ?",
+    )
+    .bind(&store_id)
+    .execute(&state.pool)
+    .await?;
+    Ok(Json(ApiResponse::new(
+        fetch_kyc_view(&state.pool, &store_id).await?,
+    )))
+}
+
+// ---------------------------------------------------------------------------
+// KYC admin review (endpoints only — no admin UI exists)
+// ---------------------------------------------------------------------------
+
+fn require_admin(user: &AuthUser) -> Result<()> {
+    require_role(user, &["admin"])
+}
+
+#[derive(Debug, Deserialize)]
+struct AdminKycQuery {
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default = "default_page")]
+    page: u32,
+    #[serde(default = "default_per_page")]
+    per_page: u32,
+}
+
+async fn admin_kyc_record(pool: &SqlitePool, store_id: &str) -> Result<AdminKycRecord> {
+    let store = fetch_store(pool, store_id).await?;
+    let owner_email: Option<String> = sqlx::query_scalar("SELECT email FROM users WHERE id = ?")
+        .bind(store.owner_user_id.as_deref().unwrap_or(""))
+        .fetch_optional(pool)
+        .await?;
+    let view = fetch_kyc_view(pool, store_id).await?;
+    Ok(AdminKycRecord {
+        store_id: store_id.to_string(),
+        store_name: store.name,
+        store_slug: store.slug,
+        owner_email,
+        status: view.status,
+        rejection_reason: view.rejection_reason,
+        submitted_at: view.submitted_at,
+        reviewed_at: view.reviewed_at,
+        reviewed_by: view.reviewed_by,
+        documents: view.documents,
+    })
+}
+
+/// `GET /api/v1/seller/admin/kyc?status=&page=&per_page=` — list
+/// verification records, newest `submitted_at` first (NULLs last).
+async fn list_kyc_admin(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<AdminKycQuery>,
+) -> Result<Json<ApiResponse<AdminKycList>>> {
+    require_admin(&auth)?;
+    if let Some(s) = &q.status {
+        if !matches!(
+            s.as_str(),
+            "pending" | "under_review" | "approved" | "rejected"
+        ) {
+            return Err(ApiError::BadRequest(format!("unknown kyc status '{s}'")));
+        }
+    }
+    let page = q.page.max(1);
+    let per_page = q.per_page.clamp(1, 100);
+    let offset = (page - 1) * per_page;
+    // A store with no seller_kyc row reads as `pending` — include it
+    // when the filter is unset or `pending`.
+    let status_sql = match q.status.as_deref() {
+        Some(s) if s != "pending" => "AND COALESCE(k.status, 'pending') = ?".to_string(),
+        Some(_) => "AND COALESCE(k.status, 'pending') = 'pending'".to_string(),
+        None => String::new(),
+    };
+    let count_sql = format!(
+        "SELECT COUNT(*) FROM stores s LEFT JOIN seller_kyc k ON k.store_id = s.id
+         WHERE 1 = 1 {status_sql}"
+    );
+    let mut count_q = sqlx::query_scalar::<_, i64>(&count_sql);
+    if let Some(s) = &q.status {
+        if s != "pending" {
+            count_q = count_q.bind(s);
+        }
+    }
+    let total = count_q.fetch_one(&state.pool).await? as u64;
+    let list_sql = format!(
+        "SELECT s.id FROM stores s LEFT JOIN seller_kyc k ON k.store_id = s.id
+         WHERE 1 = 1 {status_sql}
+         ORDER BY (k.submitted_at IS NULL), k.submitted_at DESC, s.id
+         LIMIT ? OFFSET ?"
+    );
+    let mut list_q = sqlx::query(&list_sql);
+    if let Some(s) = &q.status {
+        if s != "pending" {
+            list_q = list_q.bind(s);
+        }
+    }
+    let rows = list_q
+        .bind(per_page as i64)
+        .bind(offset as i64)
+        .fetch_all(&state.pool)
+        .await?;
+    let mut items = Vec::new();
+    for r in &rows {
+        let id: String = r.try_get("id")?;
+        items.push(admin_kyc_record(&state.pool, &id).await?);
+    }
+    let total_pages = total.div_ceil(per_page as u64);
+    Ok(Json(ApiResponse::new(AdminKycList {
+        items,
+        total,
+        page,
+        per_page,
+        total_pages,
+    })))
+}
+
+async fn get_kyc_admin(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(store_id): Path<String>,
+) -> Result<Json<ApiResponse<AdminKycRecord>>> {
+    require_admin(&auth)?;
+    Ok(Json(ApiResponse::new(
+        admin_kyc_record(&state.pool, &store_id).await?,
+    )))
+}
+
+/// `POST /api/v1/seller/admin/kyc/:store_id/review` — approve or reject.
+/// Review does NOT change `stores.status`: the KYC gate works at
+/// publish time, not by suspending the store.
+async fn review_kyc_admin(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(store_id): Path<String>,
+    Json(req): Json<KycReviewRequest>,
+) -> Result<Json<ApiResponse<AdminKycRecord>>> {
+    require_admin(&auth)?;
+    // Unknown store → 404 (fetch_store errors first).
+    let _store = fetch_store(&state.pool, &store_id).await?;
+    let decision = req.decision.trim().to_ascii_lowercase();
+    if decision != "approve" && decision != "reject" {
+        return Err(ApiError::BadRequest(
+            "decision must be 'approve' or 'reject'".into(),
+        ));
+    }
+    let status = kyc_status(&state.pool, &store_id).await?;
+    match decision.as_str() {
+        "approve" => match status.as_str() {
+            KYC_STATUS_APPROVED => {
+                return Err(ApiError::Conflict("kyc already approved".into()));
+            }
+            KYC_STATUS_REJECTED => {
+                return Err(ApiError::Conflict(
+                    "kyc was rejected; the seller must resubmit before it can be approved".into(),
+                ));
+            }
+            _ => {}
+        },
+        "reject" => {
+            match status.as_str() {
+                KYC_STATUS_APPROVED => {
+                    return Err(ApiError::Conflict("kyc already approved".into()));
+                }
+                KYC_STATUS_REJECTED => {
+                    return Err(ApiError::Conflict("kyc already rejected".into()));
+                }
+                _ => {}
+            }
+            let reason = req.reason.as_deref().unwrap_or("").trim();
+            if reason.is_empty() {
+                return Err(ApiError::BadRequest(
+                    "a rejection reason is required".into(),
+                ));
+            }
+            if reason.chars().count() > 500 {
+                return Err(ApiError::BadRequest(
+                    "rejection reason must be at most 500 characters".into(),
+                ));
+            }
+        }
+        _ => unreachable!(),
+    }
+    sqlx::query(
+        "INSERT INTO seller_kyc (store_id, status) VALUES (?, 'pending')
+         ON CONFLICT(store_id) DO NOTHING",
+    )
+    .bind(&store_id)
+    .execute(&state.pool)
+    .await?;
+    if decision == "approve" {
+        sqlx::query(
+            "UPDATE seller_kyc SET status = 'approved', rejection_reason = NULL,
+             reviewed_by = ?, reviewed_at = datetime('now'), updated_at = datetime('now')
+             WHERE store_id = ?",
+        )
+        .bind(&auth.user_id)
+        .bind(&store_id)
+        .execute(&state.pool)
+        .await?;
+    } else {
+        let reason = req.reason.as_deref().unwrap_or("").trim().to_string();
+        sqlx::query(
+            "UPDATE seller_kyc SET status = 'rejected', rejection_reason = ?,
+             reviewed_by = ?, reviewed_at = datetime('now'), updated_at = datetime('now')
+             WHERE store_id = ?",
+        )
+        .bind(&reason)
+        .bind(&auth.user_id)
+        .bind(&store_id)
+        .execute(&state.pool)
+        .await?;
+    }
+    Ok(Json(ApiResponse::new(
+        admin_kyc_record(&state.pool, &store_id).await?,
     )))
 }
 
@@ -771,6 +1482,10 @@ async fn insert_product(
             0
         }
     });
+    // The `active` default here is only a fallback: both callers
+    // (create + bulk) rewrite `req.status` to the *effective* status
+    // through the KYC publish gate first — an omitted status reaches
+    // here as `draft` for an unapproved seller, never as `active`.
     let status = req.status.clone().unwrap_or_else(|| "active".to_string());
     let id = Uuid::new_v4().to_string();
     let mut tx = pool.begin().await?;
@@ -1047,7 +1762,28 @@ async fn create_product(
 ) -> Result<(StatusCode, Json<ApiResponse<ProductRow>>)> {
     require_seller(&auth)?;
     let store_id = require_own_store(&state.pool, &auth).await?;
-    let row = insert_product(&state.pool, &store_id, &req).await?;
+    validate_product(&req)?;
+    // Publish gate (§4.5): the *effective* resulting status is gated,
+    // never a silent default. An omitted `status` is `active` only for
+    // an approved seller and `draft` otherwise, so an unapproved seller
+    // can never publish by omitting the field.
+    let approved = kyc_approved(&state.pool, &store_id).await?;
+    let effective = match req.status.as_deref() {
+        Some(s) => s.to_string(),
+        None => {
+            if approved {
+                "active".to_string()
+            } else {
+                "draft".to_string()
+            }
+        }
+    };
+    if effective == "active" {
+        require_publish_allowed(&state.pool, &store_id).await?;
+    }
+    let mut gated = req.clone();
+    gated.status = Some(effective);
+    let row = insert_product(&state.pool, &store_id, &gated).await?;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(row))))
 }
 
@@ -1068,8 +1804,31 @@ async fn bulk_products(
     }
     let mut created = Vec::new();
     let mut failed = Vec::new();
+    // The publish gate applies per item (§4.5): an item that would
+    // publish without approval lands in `failed[]` with the gate
+    // message; draft items succeed. The whole batch never fails.
+    let approved = kyc_approved(&state.pool, &store_id).await?;
     for (i, item) in req.products.iter().enumerate() {
-        match insert_product(&state.pool, &store_id, item).await {
+        let effective = match item.status.as_deref() {
+            Some(s) => s.to_string(),
+            None => {
+                if approved {
+                    "active".to_string()
+                } else {
+                    "draft".to_string()
+                }
+            }
+        };
+        if effective == "active" && !approved {
+            failed.push(BulkFailed {
+                index: i,
+                error: KYC_GATE_MESSAGE.to_string(),
+            });
+            continue;
+        }
+        let mut gated = item.clone();
+        gated.status = Some(effective);
+        match insert_product(&state.pool, &store_id, &gated).await {
             Ok(row) => created.push(row),
             Err(e) => failed.push(BulkFailed {
                 index: i,
@@ -1253,7 +2012,7 @@ async fn update_product(
     let Some(s) = store else {
         return Err(ApiError::NotFound("product not found".into()));
     };
-    check_store_ownership(&auth, &own, &Some(s))?;
+    check_store_ownership(&auth, &own, &Some(s.clone()))?;
     if let Some(name) = &req.name {
         if name.trim().is_empty() || name.len() > 120 {
             return Err(ApiError::BadRequest(
@@ -1287,6 +2046,13 @@ async fn update_product(
         }
     }
     let current = fetch_product_detail(&state.pool, &id).await?;
+    // Publish gate (§4.5): only a transition INTO `active` is gated.
+    // A price-only (or any non-status) edit on an already-live product
+    // is allowed, and a draft stays editable — the gate never strands
+    // a seller mid-edit.
+    if req.status.as_deref() == Some("active") && current.row.status != "active" {
+        require_publish_allowed(&state.pool, &s).await?;
+    }
     let price = req.price.unwrap_or(current.row.price);
     let original = req.original.unwrap_or(current.row.original);
     // B4-07: run the same validation as create on the MERGED
@@ -4283,6 +5049,1091 @@ mod tests {
 
     fn seller_token(seller_id: &str, email: &str) -> String {
         crate::auth::encode_token(seller_id, email, "seller", "test-secret", None).unwrap()
+    }
+
+    // --- KYC (migration 013, 2026-11-29) ---------------------------------
+
+    fn admin_token(admin_id: &str, email: &str) -> String {
+        crate::auth::encode_token(admin_id, email, "admin", "test-secret", None).unwrap()
+    }
+
+    async fn make_admin(pool: &SqlitePool, email: &str) -> String {
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, 'Admin', 'admin')",
+        )
+        .bind(&id)
+        .bind(email)
+        .bind("x")
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    /// Approve a store's KYC directly in the test DB (the handler-level
+    /// equivalent of an admin review — tests only, never a product path).
+    async fn approve_kyc(pool: &SqlitePool, store_id: &str) {
+        sqlx::query(
+            "INSERT INTO seller_kyc (store_id, status, submitted_at, reviewed_at)
+             VALUES (?, 'approved', datetime('now'), datetime('now'))
+             ON CONFLICT(store_id) DO UPDATE SET status = 'approved'",
+        )
+        .bind(store_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    /// Minimal MP4 (box size + `ftyp`) and WebM (EBML header) byte
+    /// prefixes — the handlers only check magic bytes, so these suffice.
+    const TINY_MP4: &[u8] = &[
+        0, 0, 0, 24, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm', 0, 0, 0, 0,
+    ];
+    const TINY_WEBM: &[u8] = &[0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x00, 0x00, 0x00];
+
+    fn kyc_multipart_body(
+        boundary: &str,
+        kind: Option<&str>,
+        filename: &str,
+        content_type: &str,
+        bytes: &[u8],
+    ) -> Vec<u8> {
+        let mut body = Vec::new();
+        if let Some(kind) = kind {
+            body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+            body.extend_from_slice(b"Content-Disposition: form-data; name=\"kind\"\r\n\r\n");
+            body.extend_from_slice(kind.as_bytes());
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n")
+                .as_bytes(),
+        );
+        body.extend_from_slice(format!("Content-Type: {content_type}\r\n\r\n").as_bytes());
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        body
+    }
+
+    async fn kyc_upload(
+        app: &Router,
+        token: &str,
+        kind: Option<&str>,
+        filename: &str,
+        content_type: &str,
+        bytes: &[u8],
+    ) -> (StatusCode, serde_json::Value) {
+        let boundary = "----nookkycboundary";
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/seller/kyc/documents")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(kyc_multipart_body(
+                        boundary,
+                        kind,
+                        filename,
+                        content_type,
+                        bytes,
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = resp.status();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        (status, v)
+    }
+
+    fn cleanup_kyc_files(store_id: &str) {
+        let _ = std::fs::remove_dir_all(PathBuf::from(KYC_UPLOAD_DIR).join(store_id));
+    }
+
+    fn product_req(status: Option<&str>) -> CreateProductRequest {
+        CreateProductRequest {
+            category: "women".into(),
+            sub: None,
+            name: "Kurta".into(),
+            description: None,
+            price: 1500,
+            original: None,
+            discount: None,
+            stock: Some(10),
+            brand: None,
+            choice: None,
+            free_shipping: None,
+            max_per_shopper: None,
+            attributes: None,
+            variants: None,
+            images: None,
+            coupon: None,
+            status: status.map(|s| s.to_string()),
+        }
+    }
+
+    #[tokio::test]
+    async fn kyc_new_store_reads_pending_with_all_kinds_missing() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let ok = register(
+            State(state.clone()),
+            Json(register_req("kyc-new@nook.test", "Kyc New Store")),
+        )
+        .await
+        .unwrap();
+        let seller = auth(&ok.data.user.id, "kyc-new@nook.test", "seller");
+        // Registration creates the pending KYC row.
+        let row: Option<String> =
+            sqlx::query_scalar("SELECT status FROM seller_kyc WHERE store_id = ?")
+                .bind(&ok.data.store.slug)
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        assert_eq!(row.as_deref(), Some("pending"));
+        // GET /kyc: pending, all five kinds missing, cannot resubmit.
+        let view = get_kyc(State(state.clone()), seller.clone()).await.unwrap();
+        assert_eq!(view.data.status, "pending");
+        assert_eq!(view.data.missing_kinds.len(), 5);
+        assert!(!view.data.can_resubmit);
+        assert!(view.data.documents.is_empty());
+        // GET /store carries the kyc block (the full-profile read).
+        let store = get_store(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
+        assert_eq!(store.data.kyc.status, "pending");
+        assert_eq!(store.data.kyc.rejection_reason, None);
+        // A store with NO row at all still reads as pending, not 404.
+        let (other_id, other_slug) = make_seller(&pool, "kyc-norow@nook.test", "kyc-norow").await;
+        sqlx::query("DELETE FROM seller_kyc WHERE store_id = ?")
+            .bind(&other_slug)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let view = get_kyc(
+            State(state.clone()),
+            auth(&other_id, "kyc-norow@nook.test", "seller"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(view.data.status, "pending");
+    }
+
+    #[tokio::test]
+    async fn kyc_upload_flow_flips_to_under_review_and_supersedes() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "kyc-flow@nook.test", "kyc-flow").await;
+        let token = seller_token(&seller_id, "kyc-flow@nook.test");
+        let app = test_app(state.clone());
+        // Four kinds → still pending; the fifth completes the set.
+        let kinds: [(&str, &[u8], &str); 4] = [
+            ("nid_front", TINY_PNG, "image/png"),
+            ("nid_back", TINY_PNG, "image/png"),
+            ("owner_photo", TINY_PNG, "image/png"),
+            ("trade_license", TINY_PNG, "image/png"),
+        ];
+        for (kind, bytes, ct) in kinds {
+            let (status, v) = kyc_upload(&app, &token, Some(kind), "doc.png", ct, bytes).await;
+            assert_eq!(status, StatusCode::CREATED, "{kind}: {v}");
+            assert!(v["data"]["file_path"].is_null(), "no file_path leaks: {v}");
+            assert!(v["data"]["url"].is_null(), "no URL leaks: {v}");
+            assert_eq!(v["data"]["kind"], kind);
+            assert_eq!(v["data"]["is_demo"], false);
+        }
+        let view = get_kyc(
+            State(state.clone()),
+            auth(&seller_id, "kyc-flow@nook.test", "seller"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(view.data.status, "pending");
+        assert_eq!(
+            view.data.missing_kinds,
+            vec!["verification_video".to_string()]
+        );
+        let (status, v) = kyc_upload(
+            &app,
+            &token,
+            Some("verification_video"),
+            "vid.mp4",
+            "video/mp4",
+            TINY_MP4,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{v}");
+        let view = get_kyc(
+            State(state.clone()),
+            auth(&seller_id, "kyc-flow@nook.test", "seller"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(view.data.status, "under_review");
+        assert!(view.data.submitted_at.is_some());
+        assert!(view.data.missing_kinds.is_empty());
+        // Re-upload nid_front: old row superseded, new row current.
+        let old_id = view
+            .data
+            .documents
+            .iter()
+            .find(|d| d.kind == "nid_front")
+            .unwrap()
+            .id
+            .clone();
+        let (status, v) = kyc_upload(
+            &app,
+            &token,
+            Some("nid_front"),
+            "n2.png",
+            "image/png",
+            TINY_PNG,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{v}");
+        let new_id = v["data"]["id"].as_str().unwrap().to_string();
+        assert_ne!(old_id, new_id);
+        let superseded: Option<String> =
+            sqlx::query_scalar("SELECT superseded_at FROM seller_kyc_documents WHERE id = ?")
+                .bind(&old_id)
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        assert!(superseded.is_some());
+        let current: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM seller_kyc_documents
+             WHERE store_id = ? AND kind = 'nid_front' AND superseded_at IS NULL",
+        )
+        .bind(&store_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(current, 1);
+        // Old (superseded) file still servable by its id — owner only.
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri(format!("/api/v1/seller/kyc/documents/{old_id}/file"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        // Another seller gets 404, never 403.
+        let (other_id, _) = make_seller(&pool, "kyc-other@nook.test", "kyc-other").await;
+        let other_token = seller_token(&other_id, "kyc-other@nook.test");
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri(format!("/api/v1/seller/kyc/documents/{old_id}/file"))
+                    .header(header::AUTHORIZATION, format!("Bearer {other_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        // Admin can fetch any document.
+        let admin_id = make_admin(&pool, "kyc-admin@nook.test").await;
+        let admin = admin_token(&admin_id, "kyc-admin@nook.test");
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri(format!("/api/v1/seller/kyc/documents/{old_id}/file"))
+                    .header(header::AUTHORIZATION, format!("Bearer {admin}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        // KYC files are NOT publicly servable via /uploads/.
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri(format!("/uploads/kyc/{store_id}/guess.png"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        cleanup_kyc_files(&store_id);
+    }
+
+    #[tokio::test]
+    async fn kyc_upload_marks_demo_accounts_is_demo() {
+        // Contract §3.5: demo document rows carry is_demo=1. The server
+        // decides this from the uploader's JWT email (@nook.demo) —
+        // never from a client field — so a real seller cannot set it.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let app = test_app(state.clone());
+        let (demo_id, demo_store) = make_seller(&pool, "kyc-demo@nook.demo", "kyc-demo").await;
+        let demo_token = seller_token(&demo_id, "kyc-demo@nook.demo");
+        let (status, v) = kyc_upload(
+            &app,
+            &demo_token,
+            Some("nid_front"),
+            "demo.png",
+            "image/png",
+            TINY_PNG,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{v}");
+        assert_eq!(v["data"]["is_demo"], true);
+        // A non-demo seller uploading the same bytes stays is_demo=false.
+        let (real_id, _) = make_seller(&pool, "kyc-real@nook.test", "kyc-real").await;
+        let real_token = seller_token(&real_id, "kyc-real@nook.test");
+        let (status, v) = kyc_upload(
+            &app,
+            &real_token,
+            Some("nid_front"),
+            "real.png",
+            "image/png",
+            TINY_PNG,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{v}");
+        assert_eq!(v["data"]["is_demo"], false);
+        cleanup_kyc_files(&demo_store);
+    }
+
+    #[tokio::test]
+    async fn kyc_upload_rejects_bad_kind_type_size_and_empty() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "kyc-bad@nook.test", "kyc-bad").await;
+        let token = seller_token(&seller_id, "kyc-bad@nook.test");
+        let app = test_app(state.clone());
+        // Bad kind → 400.
+        let (status, v) = kyc_upload(
+            &app,
+            &token,
+            Some("passport"),
+            "x.png",
+            "image/png",
+            TINY_PNG,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{v}");
+        // Text bytes labelled image/png → 400 (magic bytes rule).
+        let (status, _) = kyc_upload(
+            &app,
+            &token,
+            Some("nid_front"),
+            "evil.png",
+            "image/png",
+            b"<script>alert(1)</script>",
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        // Image bytes as the video kind → 400, and vice versa.
+        let (status, _) = kyc_upload(
+            &app,
+            &token,
+            Some("verification_video"),
+            "v.mp4",
+            "video/mp4",
+            TINY_PNG,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = kyc_upload(
+            &app,
+            &token,
+            Some("nid_front"),
+            "n.mp4",
+            "image/png",
+            TINY_MP4,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        // Empty file → 400.
+        let (status, _) =
+            kyc_upload(&app, &token, Some("nid_front"), "e.png", "image/png", &[]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        // Missing file field → 400 (kind-only body).
+        let boundary = "----nookkycboundary";
+        let mut body = Vec::new();
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            b"Content-Disposition: form-data; name=\"kind\"\r\n\r\nnid_front\r\n",
+        );
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/seller/kyc/documents")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        // Oversized image (> 5 MB, PNG magic + padding) → 400 naming 5 MB.
+        let mut big = TINY_PNG.to_vec();
+        big.resize(MAX_IMAGE_BYTES + 1, 0);
+        let (status, v) = kyc_upload(
+            &app,
+            &token,
+            Some("nid_front"),
+            "big.png",
+            "image/png",
+            &big,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{v}");
+        assert!(
+            v["error"]["message"].as_str().unwrap().contains("5 MB"),
+            "oversize error must name the 5 MB cap: {v}"
+        );
+        // Unauthenticated upload → 401.
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/seller/kyc/documents")
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(kyc_multipart_body(
+                        boundary,
+                        Some("nid_front"),
+                        "doc.png",
+                        "image/png",
+                        TINY_PNG,
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        cleanup_kyc_files(&store_id);
+    }
+
+    #[tokio::test]
+    async fn kyc_admin_review_and_resubmit_flow() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "kyc-rev@nook.test", "kyc-rev").await;
+        let seller = auth(&seller_id, "kyc-rev@nook.test", "seller");
+        let admin_id = make_admin(&pool, "kyc-rev-admin@nook.test").await;
+        let admin = auth(&admin_id, "kyc-rev-admin@nook.test", "admin");
+        // Seller calling admin endpoints → 403.
+        let err = list_kyc_admin(
+            State(state.clone()),
+            seller.clone(),
+            Query(AdminKycQuery {
+                status: None,
+                page: 1,
+                per_page: 20,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
+        // Admin list shows the pending store; unknown status filter → 400.
+        let list = list_kyc_admin(
+            State(state.clone()),
+            admin.clone(),
+            Query(AdminKycQuery {
+                status: Some("pending".into()),
+                page: 1,
+                per_page: 20,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(list.data.total, 1);
+        assert_eq!(list.data.items[0].store_slug, "kyc-rev");
+        assert_eq!(list.data.items[0].status, "pending");
+        assert!(matches!(
+            list_kyc_admin(
+                State(state.clone()),
+                admin.clone(),
+                Query(AdminKycQuery {
+                    status: Some("bogus".into()),
+                    page: 1,
+                    per_page: 20,
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        // Unknown store → 404 on detail and review.
+        assert!(matches!(
+            get_kyc_admin(State(state.clone()), admin.clone(), Path("no-store".into()))
+                .await
+                .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        // Reject without a reason → 400; with a reason → rejected.
+        let err = review_kyc_admin(
+            State(state.clone()),
+            admin.clone(),
+            Path(store_id.clone()),
+            Json(KycReviewRequest {
+                decision: "reject".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        let err = review_kyc_admin(
+            State(state.clone()),
+            admin.clone(),
+            Path(store_id.clone()),
+            Json(KycReviewRequest {
+                decision: "maybe".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        let rejected = review_kyc_admin(
+            State(state.clone()),
+            admin.clone(),
+            Path(store_id.clone()),
+            Json(KycReviewRequest {
+                decision: "reject".into(),
+                reason: Some("The trade license photo was unreadable.".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(rejected.data.status, "rejected");
+        assert_eq!(
+            rejected.data.rejection_reason.as_deref(),
+            Some("The trade license photo was unreadable.")
+        );
+        assert_eq!(
+            rejected.data.reviewed_by.as_deref(),
+            Some(admin_id.as_str())
+        );
+        assert!(rejected.data.reviewed_at.is_some());
+        // Reject of a rejected store → 409; approve of a rejected store → 409.
+        assert!(matches!(
+            review_kyc_admin(
+                State(state.clone()),
+                admin.clone(),
+                Path(store_id.clone()),
+                Json(KycReviewRequest {
+                    decision: "reject".into(),
+                    reason: Some("again".into()),
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        assert!(matches!(
+            review_kyc_admin(
+                State(state.clone()),
+                admin.clone(),
+                Path(store_id.clone()),
+                Json(KycReviewRequest {
+                    decision: "approve".into(),
+                    reason: None,
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // Resubmit with an incomplete set → 400 naming the missing kinds.
+        let err = resubmit_kyc(State(state.clone()), seller.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert!(err.to_string().contains("nid_front"));
+        // Complete the set via uploads (rejected stays rejected on upload).
+        let token = seller_token(&seller_id, "kyc-rev@nook.test");
+        let app = test_app(state.clone());
+        for (kind, bytes, ct) in [
+            ("nid_front", TINY_PNG, "image/png"),
+            ("nid_back", TINY_PNG, "image/png"),
+            ("owner_photo", TINY_PNG, "image/png"),
+            ("trade_license", TINY_PNG, "image/png"),
+        ] {
+            let (status, v) = kyc_upload(&app, &token, Some(kind), "d.png", ct, bytes).await;
+            assert_eq!(status, StatusCode::CREATED, "{v}");
+        }
+        let (status, _) = kyc_upload(
+            &app,
+            &token,
+            Some("verification_video"),
+            "v.webm",
+            "video/webm",
+            TINY_WEBM,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let view = get_kyc(State(state.clone()), seller.clone()).await.unwrap();
+        assert_eq!(
+            view.data.status, "rejected",
+            "upload alone must not flip rejected"
+        );
+        assert!(view.data.can_resubmit);
+        // Resubmit → under_review, reason cleared.
+        let resub = resubmit_kyc(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
+        assert_eq!(resub.data.status, "under_review");
+        assert_eq!(resub.data.rejection_reason, None);
+        // Resubmit while under review with a complete set → 409.
+        assert!(matches!(
+            resubmit_kyc(State(state.clone()), seller.clone())
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // Approve → approved; approve again → 409.
+        let approved = review_kyc_admin(
+            State(state.clone()),
+            admin.clone(),
+            Path(store_id.clone()),
+            Json(KycReviewRequest {
+                decision: "approve".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(approved.data.status, "approved");
+        assert_eq!(approved.data.rejection_reason, None);
+        assert!(matches!(
+            review_kyc_admin(
+                State(state.clone()),
+                admin.clone(),
+                Path(store_id.clone()),
+                Json(KycReviewRequest {
+                    decision: "approve".into(),
+                    reason: None,
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // Resubmit when approved → 409.
+        assert!(matches!(
+            resubmit_kyc(State(state.clone()), seller.clone())
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        cleanup_kyc_files(&store_id);
+    }
+
+    #[tokio::test]
+    async fn kyc_publish_gate_blocks_unapproved_publishing() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "kyc-gate@nook.test", "kyc-gate").await;
+        let seller = auth(&seller_id, "kyc-gate@nook.test", "seller");
+        // Explicit active → 403 with the exact gate message.
+        let err = create_product(
+            State(state.clone()),
+            seller.clone(),
+            Json(product_req(Some("active"))),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
+        assert_eq!(err.to_string(), format!("forbidden: {KYC_GATE_MESSAGE}"));
+        // Omitted status → created as a draft, never as active.
+        let (status, created) = create_product(
+            State(state.clone()),
+            seller.clone(),
+            Json(product_req(None)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created.data.status, "draft");
+        let pid = created.data.id.clone();
+        // Bulk: the draft succeeds, the active item lands in failed[].
+        let bulk = bulk_products(
+            State(state.clone()),
+            seller.clone(),
+            Json(BulkProductsRequest {
+                products: vec![product_req(Some("draft")), product_req(Some("active"))],
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bulk.data.created.len(), 1);
+        assert_eq!(bulk.data.failed.len(), 1);
+        assert_eq!(bulk.data.failed[0].index, 1);
+        assert_eq!(bulk.data.failed[0].error, KYC_GATE_MESSAGE);
+        // PATCH draft → active → 403; price-only PATCH on the draft → 200.
+        let mut patch = UpdateProductRequest {
+            category: None,
+            sub: None,
+            name: None,
+            description: None,
+            price: None,
+            original: None,
+            discount: None,
+            stock: None,
+            brand: None,
+            choice: None,
+            free_shipping: None,
+            max_per_shopper: None,
+            status: Some("active".into()),
+            attributes: None,
+            variants: None,
+            images: None,
+        };
+        let err = update_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+            Json(patch.clone()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
+        patch.status = None;
+        patch.price = Some(1200);
+        let ok = update_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+            Json(patch),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.row.price, 1200);
+        assert_eq!(ok.data.row.status, "draft");
+        // After approval: create-as-active works, and draft → active works.
+        approve_kyc(&pool, "kyc-gate").await;
+        let (status, created) = create_product(
+            State(state.clone()),
+            seller.clone(),
+            Json(product_req(Some("active"))),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created.data.status, "active");
+        let ok = update_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+            Json(UpdateProductRequest {
+                category: None,
+                sub: None,
+                name: None,
+                description: None,
+                price: None,
+                original: None,
+                discount: None,
+                stock: None,
+                brand: None,
+                choice: None,
+                free_shipping: None,
+                max_per_shopper: None,
+                status: Some("active".into()),
+                attributes: None,
+                variants: None,
+                images: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.row.status, "active");
+    }
+
+    #[tokio::test]
+    async fn kyc_product_update_covers_all_fields() {
+        // Audit proof for §4: PATCH edits name, price, stock, description,
+        // category, images (replace), variants (add/remove/rename) and
+        // status — all real, all guarded, all persisted.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        sqlx::query("INSERT OR IGNORE INTO categories (id, name, parent_id) VALUES ('electronics', 'Electronics', NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (seller_id, store_id) = make_seller(&pool, "kyc-upd@nook.test", "kyc-upd").await;
+        approve_kyc(&pool, &store_id).await;
+        let seller = auth(&seller_id, "kyc-upd@nook.test", "seller");
+        let mut req = product_req(Some("draft"));
+        req.description = Some("Original description".into());
+        req.brand = Some("BrandA".into());
+        req.attributes = Some(json!({"material": "cotton"}));
+        req.variants = Some(vec![
+            VariantInput {
+                name: "S".into(),
+                price_delta: Some(0),
+                stock: Some(5),
+            },
+            VariantInput {
+                name: "M".into(),
+                price_delta: Some(100),
+                stock: Some(3),
+            },
+        ]);
+        req.images = Some(vec!["https://example.com/a.jpg".into()]);
+        let (status, created) = create_product(State(state.clone()), seller.clone(), Json(req))
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        let pid = created.data.id.clone();
+        let before = get_product(State(state.clone()), seller.clone(), Path(pid.clone()))
+            .await
+            .unwrap();
+        let s_id = before
+            .data
+            .variants
+            .iter()
+            .find(|v| v.name == "S")
+            .unwrap()
+            .id
+            .clone();
+        // PATCH everything at once: rename S→Small (same UUID), drop M,
+        // add L, change category/brand/images/status.
+        let patched = update_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+            Json(UpdateProductRequest {
+                category: Some("electronics".into()),
+                sub: None,
+                name: Some("Renamed Kurta".into()),
+                description: Some("New description".into()),
+                price: Some(1800),
+                original: Some(2400),
+                discount: None,
+                stock: Some(42),
+                brand: Some("BrandB".into()),
+                choice: Some(true),
+                free_shipping: Some(true),
+                max_per_shopper: None,
+                status: Some("active".into()),
+                attributes: Some(json!({"material": "silk", "fit": "slim"})),
+                variants: Some(vec![
+                    VariantInput {
+                        name: "Small".into(),
+                        price_delta: Some(0),
+                        stock: Some(7),
+                    },
+                    VariantInput {
+                        name: "L".into(),
+                        price_delta: Some(200),
+                        stock: Some(2),
+                    },
+                ]),
+                images: Some(vec![
+                    "https://example.com/b.jpg".into(),
+                    "https://example.com/c.jpg".into(),
+                ]),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(patched.data.row.name, "Renamed Kurta");
+        assert_eq!(patched.data.row.price, 1800);
+        assert_eq!(patched.data.row.stock, 42);
+        assert_eq!(patched.data.row.category, "electronics");
+        assert_eq!(patched.data.row.brand.as_deref(), Some("BrandB"));
+        assert_eq!(patched.data.row.status, "active");
+        assert_eq!(patched.data.description, "New description");
+        assert_eq!(
+            patched.data.images,
+            vec!["https://example.com/b.jpg", "https://example.com/c.jpg"]
+        );
+        assert_eq!(patched.data.attributes["material"], "silk");
+        assert_eq!(patched.data.variants.len(), 2);
+        // The renamed variant kept its UUID; M is gone; L is new.
+        assert!(patched
+            .data
+            .variants
+            .iter()
+            .any(|v| v.id == s_id && v.name == "Small"));
+        assert!(!patched.data.variants.iter().any(|v| v.name == "M"));
+        assert!(patched.data.variants.iter().any(|v| v.name == "L"));
+        // Single-image add via the image endpoint lands in images[].
+        let token = seller_token(&seller_id, "kyc-upd@nook.test");
+        let boundary = "----nooktestboundary";
+        let app = test_app(state.clone());
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/v1/seller/products/{pid}/images"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart_body(boundary, "image/png", TINY_PNG)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let detail = get_product(State(state.clone()), seller.clone(), Path(pid.clone()))
+            .await
+            .unwrap();
+        assert_eq!(detail.data.images.len(), 3);
+        assert!(detail.data.images[2].starts_with("/uploads/"));
+        let filename = detail.data.images[2].trim_start_matches("/uploads/");
+        let _ = std::fs::remove_file(crate::uploads::upload_path(filename));
+        // Another seller's PATCH → 403.
+        let (other_id, _) = make_seller(&pool, "kyc-upd2@nook.test", "kyc-upd2").await;
+        let err = update_product(
+            State(state.clone()),
+            auth(&other_id, "kyc-upd2@nook.test", "seller"),
+            Path(pid.clone()),
+            Json(UpdateProductRequest {
+                category: None,
+                sub: None,
+                name: Some("Hijacked".into()),
+                description: None,
+                price: None,
+                original: None,
+                discount: None,
+                stock: None,
+                brand: None,
+                choice: None,
+                free_shipping: None,
+                max_per_shopper: None,
+                status: None,
+                attributes: None,
+                variants: None,
+                images: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
+    }
+
+    #[tokio::test]
+    async fn update_store_accepts_profile_fields() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "prof-upd@nook.test", "prof-upd").await;
+        let seller = auth(&seller_id, "prof-upd@nook.test", "seller");
+        let ok = update_store(
+            State(state.clone()),
+            seller.clone(),
+            Json(UpdateStoreRequest {
+                name: None,
+                description: None,
+                phone: None,
+                address: Some("Dhaka".into()),
+                slug: None,
+                payout_method: None,
+                payout_account: None,
+                country: Some("Bangladesh".into()),
+                seller_type: Some("Business".into()),
+                company_name: Some("Acme Ltd".into()),
+                company_address: Some("1 Test Road".into()),
+                tax_number: Some("TAX-9".into()),
+                rep_name: Some("Rep".into()),
+                rep_id: Some("ID-9".into()),
+                brand_auth: Some(true),
+                brand_type: Some("Both".into()),
+                categories: Some(vec!["women".into(), "electronics".into()]),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.country.as_deref(), Some("Bangladesh"));
+        assert_eq!(ok.data.seller_type.as_deref(), Some("Business"));
+        assert_eq!(ok.data.company_name.as_deref(), Some("Acme Ltd"));
+        assert_eq!(ok.data.tax_number.as_deref(), Some("TAX-9"));
+        assert!(ok.data.brand_auth);
+        assert_eq!(ok.data.categories, vec!["women", "electronics"]);
+        // Bad enum → 400; slug → 400; too many categories → 400.
+        let err = update_store(
+            State(state.clone()),
+            seller.clone(),
+            Json(UpdateStoreRequest {
+                name: None,
+                description: None,
+                phone: None,
+                address: None,
+                slug: None,
+                payout_method: None,
+                payout_account: None,
+                country: None,
+                seller_type: Some("Sole".into()),
+                company_name: None,
+                company_address: None,
+                tax_number: None,
+                rep_name: None,
+                rep_id: None,
+                brand_auth: None,
+                brand_type: None,
+                categories: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        let err = update_store(
+            State(state.clone()),
+            seller.clone(),
+            Json(UpdateStoreRequest {
+                name: None,
+                description: None,
+                phone: None,
+                address: None,
+                slug: Some("new-slug".into()),
+                payout_method: None,
+                payout_account: None,
+                country: None,
+                seller_type: None,
+                company_name: None,
+                company_address: None,
+                tax_number: None,
+                rep_name: None,
+                rep_id: None,
+                brand_auth: None,
+                brand_type: None,
+                categories: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
     }
 
     #[tokio::test]

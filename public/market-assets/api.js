@@ -172,6 +172,61 @@ export async function register({ email, password, name, phone }) {
   return result;
 }
 
+/**
+ * KYC (seller verification) — contract §4.1–4.3, frontend §6.2.
+ * The backend worker builds these endpoints to the same contract; the
+ * shapes below follow the contract exactly. Files are NOT sent through
+ * api() (JSON-only) — uploadKycDocument uses raw fetch multipart,
+ * mirroring uploadProductImage in seller.js.
+ */
+
+/** GET /api/v1/seller/kyc -> {store_id, status, rejection_reason, submitted_at, reviewed_at, reviewed_by, updated_at, documents, missing_kinds, can_resubmit}. */
+export async function getKyc() {
+  return api("/api/v1/seller/kyc", { auth: true });
+}
+
+/** POST /api/v1/seller/kyc/resubmit (no body) -> the GET /kyc shape. */
+export async function resubmitKyc() {
+  return api("/api/v1/seller/kyc/resubmit", { method: "POST", body: {}, auth: true });
+}
+
+/**
+ * POST /api/v1/seller/kyc/documents — multipart fields `kind` + `file`,
+ * 201 {id, store_id, kind, file_name, content_type, size_bytes, is_demo,
+ * created_at}. No file path or URL is returned (KYC files are private).
+ * @param {string} kind one of nid_front | nid_back | owner_photo | verification_video | trade_license
+ */
+export async function uploadKycDocument(kind, file) {
+  const form = new FormData();
+  form.append("kind", kind);
+  form.append("file", file);
+  const token = getToken();
+  let res;
+  try {
+    res = await fetch(`${API_BASE}/api/v1/seller/kyc/documents`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+  } catch (err) {
+    throw new ApiError(0, "network_error", err?.message || "Could not reach the Nook server.");
+  }
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { json = null; }
+  if (!res.ok) {
+    const errBody = json && typeof json === "object" ? json.error : null;
+    const message = errBody?.message || res.statusText || `Upload failed with status ${res.status}`;
+    if (res.status === 401) {
+      clearToken();
+      window.dispatchEvent(new CustomEvent("nook:auth-required"));
+      import("./auth.js").then((m) => m.showLogin()).catch(() => {});
+    }
+    throw new ApiError(res.status, errBody?.code || `http_${res.status}`, message);
+  }
+  return json && typeof json === "object" && "data" in json ? json.data : json;
+}
+
 /** Clear the stored token. No backend call. Dispatches "nook:auth-changed". */
 export async function logout() {
   clearToken();

@@ -1,4 +1,4 @@
-import { api, ApiError, API_BASE, getToken, setToken, me } from "./api.js";
+import { api, ApiError, API_BASE, getToken, setToken, me, getKyc, resubmitKyc, uploadKycDocument } from "./api.js";
 import { showLogin, showRegister, requireAuth } from "./auth.js";
 import { products as catalogProducts } from "./catalog.js";
 import { departments, departmentMap } from "./taxonomy.js";
@@ -154,6 +154,9 @@ async function refreshSellerTab(tab) {
     } else if (tab === "store-profile") {
       await refreshSellerStore();
       return;
+    } else if (tab === "verification") {
+      await refreshKyc();
+      return;
     } else return;
     repaintSeller();
   } catch (err) {
@@ -288,6 +291,156 @@ async function uploadProductImage(productId, file) {
   }
   return json && typeof json === "object" && "data" in json ? json.data : json;
 }
+/* ---------- KYC (seller verification, contract §3–§4, frontend §6.1–6.2)
+   Five document kinds, all required for a complete set. Images
+   jpg/png/webp ≤ 5 MB; verification video mp4/webm ≤ 50 MB (frontend
+   advises ≤ 60 s and shows the duration when the browser can read it).
+   No NID number is ever collected, displayed or logged — verification is
+   document-image based only (contract §3.4). Uploads go through
+   uploadKycDocument() in api.js (raw fetch multipart, fields kind+file);
+   they never go through the draft system (scrubDraft strips files). */
+const KYC_KINDS = [
+  { kind: "nid_front", label: "NID card — front", accept: "image/jpeg,image/png,image/webp", acceptAttr: "image/*", maxBytes: 5 * 1024 * 1024, maxLabel: "5 MB", type: "image" },
+  { kind: "nid_back", label: "NID card — back", accept: "image/jpeg,image/png,image/webp", acceptAttr: "image/*", maxBytes: 5 * 1024 * 1024, maxLabel: "5 MB", type: "image" },
+  { kind: "owner_photo", label: "Owner photo", accept: "image/jpeg,image/png,image/webp", acceptAttr: "image/*", maxBytes: 5 * 1024 * 1024, maxLabel: "5 MB", type: "image" },
+  { kind: "verification_video", label: "Verification video", accept: "video/mp4,video/webm", acceptAttr: "video/mp4,video/webm", maxBytes: 50 * 1024 * 1024, maxLabel: "50 MB", type: "video" },
+  { kind: "trade_license", label: "Store certificate / trade license", accept: "image/jpeg,image/png,image/webp", acceptAttr: "image/*", maxBytes: 5 * 1024 * 1024, maxLabel: "5 MB", type: "image" },
+];
+const KYC_KIND_LABEL = Object.fromEntries(KYC_KINDS.map((k) => [k.kind, k.label]));
+const KYC_GATE_MESSAGE = "seller verification (KYC) is required before publishing products";
+const kycKindMeta = (kind) => KYC_KINDS.find((k) => k.kind === kind);
+/* Client-side type/size check before any upload — the server re-checks
+   by magic bytes and is the authority; this only saves a wasted upload. */
+function validateKycFile(kind, file) {
+  const meta = kycKindMeta(kind);
+  if (!meta) return "Unknown document type.";
+  if (!file || file.size === 0) return "Choose a file first — empty files are not accepted.";
+  if (file.size > meta.maxBytes) return `${meta.label} is too large (max ${meta.maxLabel}) — pick a smaller file.`;
+  if (meta.type === "image" && !/^image\/(jpeg|png|webp)$/.test(file.type || "")) return `${meta.label} must be a JPG, PNG or WebP image.`;
+  if (meta.type === "video" && !/^video\/(mp4|webm)$/.test(file.type || "")) return `Verification video must be MP4 or WebM.`;
+  return null;
+}
+const fmtBytes = (n) => (n >= 1024 * 1024 ? (n / (1024 * 1024)).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+const cachedKyc = () => apiCache().kyc ?? cachedStore()?.kyc ?? null;
+const kycStatus = () => cachedKyc()?.status ?? "pending";
+const kycApproved = () => kycStatus() === "approved";
+async function refreshKyc() {
+  if (!isSellerRole() && !getToken()) return;
+  if (!shouldRefresh("kyc")) return;
+  lastFetch.kyc = Date.now();
+  try {
+    const kyc = await getKyc();
+    saveApiCache({ kyc });
+    repaintSeller();
+  } catch (err) {
+    if (apiErrStatus(err) === 401) void loadMe(); /* 404 = no store yet; leave cache */
+  }
+}
+/* Per-kind upload state shown next to each file input (uploading / done /
+   error). Keyed by kind so the verification tab and the step-6 form share
+   the same state object. */
+const kycUploadState = {};
+/* Called from inline onchange handlers on KYC file inputs (the modal /
+   step-6 form is rendered by innerHTML, so the handler lives on window).
+   Validates, uploads, then refreshes the KYC cache so the banner, the
+   step-6 list and the verification tab all show the new document. */
+window.nookKycUpload = async (input) => {
+  const kind = input?.dataset?.kycKind;
+  const file = input?.files?.[0];
+  const statusEl = input?.closest("[data-kyc-row]")?.querySelector("[data-kyc-status]");
+  const setStatus = (text) => { if (statusEl) statusEl.textContent = text; };
+  if (!kind || !file) return;
+  const err = validateKycFile(kind, file);
+  if (err) {
+    kycUploadState[kind] = { state: "error", message: err };
+    setStatus("Error — " + err);
+    input.value = "";
+    return;
+  }
+  kycUploadState[kind] = { state: "uploading", name: file.name };
+  let note = `Uploading ${file.name} (${fmtBytes(file.size)})…`;
+  if (kycKindMeta(kind)?.type === "video") {
+    /* Show the selected video's duration when the browser can read it
+       (advisory only — no duration check server-side in v1). */
+    try {
+      const url = URL.createObjectURL(file);
+      const dur = await new Promise((resolve) => {
+        const v = document.createElement("video");
+        v.preload = "metadata";
+        v.onloadedmetadata = () => { const d = v.duration; URL.revokeObjectURL(url); resolve(Number.isFinite(d) ? d : null); };
+        v.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+        v.src = url;
+      });
+      if (dur != null) note += ` Duration ${Math.round(dur)}s${dur > 60 ? " — over the advised 60 s, keep it short" : ""}.`;
+    } catch { /* duration is advisory; upload anyway */ }
+  }
+  setStatus(note);
+  try {
+    const doc = await uploadKycDocument(kind, file);
+    kycUploadState[kind] = { state: "done", name: doc?.file_name ?? file.name };
+    /* textContent (setStatus) is safe as-is — no HTML escaping here. */
+    setStatus(`Uploaded — ${doc?.file_name ?? file.name} (${fmtBytes(doc?.size_bytes ?? file.size)}).`);
+    lastFetch.kyc = 0;
+    await refreshKyc();
+  } catch (e) {
+    const msg = apiErrMessage(e);
+    kycUploadState[kind] = { state: "error", message: msg };
+    setStatus("Error — " + msg);
+    input.value = "";
+  }
+};
+const kycStatusChip = (kyc) => {
+  const status = kyc?.status ?? "pending";
+  const map = {
+    pending: ["Pending", "Upload your documents to get verified."],
+    under_review: ["Under review", "We are reviewing your documents."],
+    approved: ["Verified seller", "Verification approved — you can publish products."],
+    rejected: ["Rejected", "Verification was rejected — see the reason and resubmit."],
+  };
+  const [label, hint] = map[status] ?? map.pending;
+  return { label, hint, status };
+};
+function kycBannerHTML() {
+  const kyc = cachedKyc();
+  if (!kyc && !cachedStore()) return "";
+  const { label, hint, status } = kycStatusChip(kyc);
+  const reason = status === "rejected" && kyc?.rejection_reason ? ` Reason: ${esc(kyc.rejection_reason)}` : "";
+  const missing = (kyc?.missing_kinds ?? []).length ? ` Missing: ${(kyc.missing_kinds ?? []).map((k) => esc(KYC_KIND_LABEL[k] ?? k)).join(", ")}.` : "";
+  return `<section class="surface pad kyc-banner"><p><strong>Verification: ${esc(label)}</strong> — ${esc(hint)}${reason}${missing} <a class="quiet" href="${route("verification")}">Verification (KYC) ›</a></p></section>`;
+}
+function kycDocRow(doc) {
+  return `<tr><td>${esc(KYC_KIND_LABEL[doc.kind] ?? doc.kind)}</td><td>${esc(doc.file_name ?? "—")}${doc.is_demo ? " " + badge("Demo") : ""}</td><td>${fmtBytes(doc.size_bytes ?? 0)}</td><td>${doc.created_at ? fmtDate(doc.created_at) : "—"}</td><td><button class="quiet" type="button" data-do="seller-kyc-view" data-value="${esc(doc.id)}">View</button></td></tr>`;
+}
+function verificationPage() {
+  const kyc = cachedKyc();
+  void refreshKyc();
+  const { label, hint, status } = kycStatusChip(kyc);
+  const docs = kyc?.documents ?? [];
+  const missing = kyc?.missing_kinds ?? KYC_KINDS.map((k) => k.kind);
+  const canResubmit = kyc?.can_resubmit === true;
+  const uploadedKinds = new Set(docs.map((d) => d.kind));
+  return `<section class="surface pad"><div class="small-heading"><h2>Verification (KYC)</h2><span>${badge(label, status === "rejected" || status === "pending")}</span></div>
+  <p class="muted">${esc(hint)} Your store opens immediately and drafts can be prepared at once — publishing goes live after verification is approved.</p>
+  <dl class="facts">
+    <div><dt>Status</dt><dd>${esc(label)}</dd></div>
+    ${kyc?.submitted_at ? `<div><dt>Submitted</dt><dd>${fmtDate(kyc.submitted_at)}</dd></div>` : ""}
+    ${kyc?.reviewed_at ? `<div><dt>Reviewed</dt><dd>${fmtDate(kyc.reviewed_at)}</dd></div>` : ""}
+    ${status === "rejected" && kyc?.rejection_reason ? `<div><dt>Rejection reason</dt><dd>${esc(kyc.rejection_reason)}</dd></div>` : ""}
+    <div><dt>Missing documents</dt><dd>${missing.length ? missing.map((k) => esc(KYC_KIND_LABEL[k] ?? k)).join(", ") : "None — document set complete."}</dd></div>
+  </dl>
+  ${!kyc ? `<p class="muted">Loading verification status…</p>` : ""}
+  <h3>Documents</h3>
+  ${docs.length ? table(["Document", "File", "Size", "Uploaded", "View"], docs.map(kycDocRow)) : `<p class="muted">No documents uploaded yet.</p>`}
+  <h3>Upload / re-upload</h3>
+  <p class="muted">Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence.</p>
+  ${KYC_KINDS.map((meta) => {
+    const done = uploadedKinds.has(meta.kind);
+    const st = kycUploadState[meta.kind];
+    return `<div data-kyc-row><label>${esc(meta.label)}${done ? " ✓ uploaded" : ""}<input type="file" data-kyc-kind="${meta.kind}" accept="${meta.acceptAttr}" onchange="window.nookKycUpload(this)"><small class="muted">${meta.type === "video" ? "MP4 or WebM, max 50 MB, advised ≤ 60 s." : "JPG, PNG or WebP, max 5 MB."}</small></label><p class="muted" data-kyc-status>${st ? esc(st.state === "error" ? "Error — " + st.message : st.state === "uploading" ? "Uploading " + (st.name ?? "") + "…" : "Uploaded — " + (st.name ?? "")) : done ? "Uploaded." : "Not uploaded yet."}</p></div>`;
+  }).join("")}
+  <div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-kyc-resubmit" data-value="" ${canResubmit ? "" : "disabled"}>Resubmit for review</button>${canResubmit ? "" : `<small class="muted">${status === "approved" ? "Already approved — no resubmission needed." : status === "under_review" ? "Already under review." : "Resubmit is available after a rejection, once all 5 documents are uploaded."}</small>`}</div>
+  </section>`;
+}
 /* Run an async seller mutation from a synchronous submit handler: the
    submit returns false (the dialog stays open), the mutation closes the
    open dialog itself on success and repaints. */
@@ -351,6 +504,7 @@ const groups = [
     "Store",
     [
       ["store-profile", "Store profile"],
+      ["verification", "Verification (KYC)"],
       ["store-categories", "Store categories"],
       ["collections", "Collections"],
       ["content", "Content"],
@@ -561,6 +715,7 @@ export function sellerPage(params) {
   const current = Object.hasOwn(labels, tab) ? tab : "overview";
   void refreshSellerTab(current);
   void refreshSellerStore();
+  void refreshKyc();
   const query = params.get("adminq")?.slice(0, 120).trim();
   const title = query ? "Search Seller Center" : labels[current];
   const store = activeStore();
@@ -571,7 +726,7 @@ export function sellerPage(params) {
   const unread = read("seller-notifications", []).filter((n) => !n.read).length;
   const ratingText = store.rating != null ? `★ ${Number(store.rating).toFixed(1)}` : "★ —";
   const followersText = `${(store.followers ?? 0).toLocaleString("en-BD")} followers`;
-  return `<div class="seller-layout"><aside class="surface seller-sidebar" aria-label="Seller Center navigation"><div class="seller-brand"><span class="seller-avatar" ${storeExtras.logo ? `style="background-image:url('${esc(storeExtras.logo)}');background-size:cover;color:transparent"` : ""}>${esc(store.initial ?? storeInitials(store.name))}</span><div><strong>${esc(store.name)}</strong><small>${esc(store.type ?? "Marketplace Store")} · ${ratingText} · ${followersText}</small><small><a href="${url("store", { id: store.id })}">View storefront ↗</a>${owned.length > 1 ? ` · <a href="#" data-do="seller-switch-store" data-value="">Switch store</a>` : ""}</small></div></div>${groups.map(([gtitle, tabs]) => `<nav aria-label="${gtitle}"><p>${gtitle}</p>${tabs.map(([id, name]) => `<a href="${route(id)}" aria-current="${id === current ? "page" : "false"}">${name}${id === "messages" && inboxThreads().some((t) => t.unread) ? " ●" : ""}${id === "notifications" && unread ? ` (${unread})` : ""}</a>`).join("")}</nav>`).join("")}<p class="muted seller-side-foot"><a href="${url("seller-register")}">+ Open a store</a></p></aside><section class="seller-content"><div class="suite-heading"><div><h1>${title}</h1><p>${esc(store.name)} · Manage your store.</p></div><div class="pdp-shortcuts"><a class="quiet" href="${route("notifications")}">🔔 Notifications${unread ? ` (${unread})` : ""}</a><a class="quiet" href="/">View marketplace ↗</a></div></div>${welcome ? `<p class="seller-welcome">Welcome to Nook! Your store is live.</p>` : ""}<form class="seller-filters seller-search" action="/commerce.html" role="search" aria-label="Seller Center search"><input type="hidden" name="view" value="seller"><label>Search Seller Center<input type="search" name="adminq" value="${esc(query)}" placeholder="Products, orders, messages, coupons or payouts" maxlength="120" required></label><button class="solid" type="submit">Search workspace</button></form>${query ? adminSearch(query) : content(current, params)}</section></div>`;
+  return `<div class="seller-layout"><aside class="surface seller-sidebar" aria-label="Seller Center navigation"><div class="seller-brand"><span class="seller-avatar" ${storeExtras.logo ? `style="background-image:url('${esc(storeExtras.logo)}');background-size:cover;color:transparent"` : ""}>${esc(store.initial ?? storeInitials(store.name))}</span><div><strong>${esc(store.name)}</strong><small>${esc(store.type ?? "Marketplace Store")} · ${ratingText} · ${followersText}</small><small><a href="${url("store", { id: store.id })}">View storefront ↗</a>${owned.length > 1 ? ` · <a href="#" data-do="seller-switch-store" data-value="">Switch store</a>` : ""}</small></div></div>${groups.map(([gtitle, tabs]) => `<nav aria-label="${gtitle}"><p>${gtitle}</p>${tabs.map(([id, name]) => `<a href="${route(id)}" aria-current="${id === current ? "page" : "false"}">${name}${id === "messages" && inboxThreads().some((t) => t.unread) ? " ●" : ""}${id === "notifications" && unread ? ` (${unread})` : ""}</a>`).join("")}</nav>`).join("")}<p class="muted seller-side-foot"><a href="${url("seller-register")}">+ Open a store</a></p></aside><section class="seller-content"><div class="suite-heading"><div><h1>${title}</h1><p>${esc(store.name)} · Manage your store.</p></div><div class="pdp-shortcuts"><a class="quiet" href="${route("notifications")}">🔔 Notifications${unread ? ` (${unread})` : ""}</a><a class="quiet" href="/">View marketplace ↗</a></div></div>${welcome ? `<p class="seller-welcome">${kycApproved() ? "Welcome to Nook! Your store is live." : "Welcome to Nook! Your store is open — complete verification to publish products."}</p>` : ""}${kycBannerHTML()}<form class="seller-filters seller-search" action="/commerce.html" role="search" aria-label="Seller Center search"><input type="hidden" name="view" value="seller"><label>Search Seller Center<input type="search" name="adminq" value="${esc(query)}" placeholder="Products, orders, messages, coupons or payouts" maxlength="120" required></label><button class="solid" type="submit">Search workspace</button></form>${query ? adminSearch(query) : content(current, params)}</section></div>`;
 }
 
 function adminSearch(query) {
@@ -595,15 +750,22 @@ function adminSearch(query) {
   }${rows.length > 30 ? "<p class='muted'>Showing the first 30 matches.</p>" : ""}</section>`;
 }
 
-/* ---------- registration (5 steps, SELLER-SPEC §3) ---------- */
+/* ---------- registration (6 steps incl. KYC, SELLER-SPEC §3 + KYC contract §6.1) ---------- */
 export function sellerRegisterPage(params) {
-  const step = Math.min(5, Math.max(1, Number(params.get("step") || 1) || 1));
+  const step = Math.min(6, Math.max(1, Number(params.get("step") || 1) || 1));
+  /* Step 6 needs the registered store/me in cache to enable its uploads —
+     kick off the loads on a fresh page load (repaint when they land). */
+  if (step === 6) {
+    void loadMe();
+    void refreshSellerStore();
+    void refreshKyc();
+  }
   /* Draft: the server copy (GET /seller/register/draft, keyed by email) is
      the base, the local draft is the working copy on top of it. */
   const serverDraft = apiCache().registerDraft?.data ?? {};
   const draft = { ...serverDraft, ...read("seller-register-draft", {}) };
   if (draft.email) void loadRegisterDraft(draft.email);
-  const steps = ["Account", "Store type", "Agreement", "Store info", "Payout & setup"];
+  const steps = ["Account", "Store type", "Agreement", "Store info", "Payout & setup", "Verification (KYC)"];
   const pill = `<div class="seller-steps" role="list">${steps.map((s, i) => `<span role="listitem" class="${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}">${i + 1}. ${s}</span>`).join("")}</div>`;
   /* Back submits the current step's form with intent=back (formNoValidate,
      so empty required fields don't block it) — the submit handler saves
@@ -611,7 +773,7 @@ export function sellerRegisterPage(params) {
   const back = step > 1 ? `<button type="button" class="quiet" onclick="var f=this.closest('section').querySelector('form');var b=document.createElement('button');b.type='submit';b.name='intent';b.value='back';b.formNoValidate=true;b.style.display='none';f.append(b);b.click()">← Back</button>` : "";
   let body = "";
   if (step === 1) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="1">
-    <label>Country<select name="country">${["Bangladesh", "India", "Pakistan", "Nepal", "Sri Lanka", "United Kingdom", "United States", "United Arab Emirates", "Other"].map((c) => `<option ${c === (draft.country ?? "Bangladesh") ? "selected" : ""}>${c}</option>`).join("")}</select><small class="muted">Country cannot be changed after registration. It is saved in your draft for now — the seller API does not store a country field yet, so it is not sent to the server (Phase 3).</small></label>
+    <label>Country<select name="country">${["Bangladesh", "India", "Pakistan", "Nepal", "Sri Lanka", "United Kingdom", "United States", "United Arab Emirates", "Other"].map((c) => `<option ${c === (draft.country ?? "Bangladesh") ? "selected" : ""}>${c}</option>`).join("")}</select><small class="muted">Country cannot be changed after registration. It is saved with your store on registration.</small></label>
     <label>Full name<input name="name" required maxlength="80" value="${esc(draft.name ?? "")}"></label>
     <label>Email<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}"></label>
     <label>Email verification code<input name="emailCode" maxlength="6" inputmode="numeric" placeholder="6-digit code" value="${esc(draft.emailCode ?? "")}"><small class="muted">Email verification codes are not available yet — Nook has no email service connected, so no code is sent (Phase 3). Your email is checked for format only. <button class="quiet" type="button" data-do="seller-send-email-code" data-value="">Send code</button></small></label>
@@ -620,7 +782,7 @@ export function sellerRegisterPage(params) {
     <label>Confirm password<input name="passwordConfirm" type="password" required minlength="8" maxlength="80" value="${esc(draft.passwordConfirm ?? "")}"><small class="muted">Must match the password above.</small></label>
     <fieldset><legend>Seller type</legend><label class="facet-check"><input type="radio" name="sellerType" value="Individual" ${draft.sellerType !== "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display='none'"> Individual</label><label class="facet-check"><input type="radio" name="sellerType" value="Business" ${draft.sellerType === "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display=''"> Business</label></fieldset>
     <fieldset id="biz-fields" style="display:${draft.sellerType === "Business" ? "" : "none"}"><legend>Business details (business sellers only)</legend>
-    <p class="muted">Business-enterprise fields are collected here for review. The seller API does not store them yet, so they are kept in your draft only (Phase 3).</p>
+    <p class="muted">Business details are saved with your store on registration.</p>
     <label>Company name<input name="companyName" maxlength="120" value="${esc(draft.companyName ?? "")}"></label>
     <label>Registration address<input name="companyAddress" maxlength="200" value="${esc(draft.companyAddress ?? "")}"></label>
     <label>Tax number<input name="taxNumber" maxlength="40" value="${esc(draft.taxNumber ?? "")}"></label>
@@ -633,7 +795,7 @@ export function sellerRegisterPage(params) {
     <label class="seller-type-card"><input type="radio" name="storeType" value="Marketplace Store" ${draft.storeType === "Marketplace Store" ? "checked" : ""}><strong>Marketplace Store</strong><span class="muted">Standard — zero listing fee, low commission.</span></label>
     <p class="muted">Pick carefully — the wrong type may need a fresh application.</p>
     <fieldset><legend>What will you sell?</legend><label class="facet-check"><input type="radio" name="brandType" value="Own brand" ${draft.brandType !== "Other brands" && draft.brandType !== "Both" ? "checked" : ""}> My own brand</label><label class="facet-check"><input type="radio" name="brandType" value="Other brands" ${draft.brandType === "Other brands" ? "checked" : ""}> Other brands (brand authorisation needed)</label><label class="facet-check"><input type="radio" name="brandType" value="Both" ${draft.brandType === "Both" ? "checked" : ""}> Both</label></fieldset>
-    <fieldset><legend>Category enrollment — departments you plan to sell in</legend><p class="muted">Pick up to 3. Category admission is not enforced by the seller API yet — any department can be listed in today (Phase 3).</p>${departments.slice(0, 12).map(([k, l]) => `<label class="facet-check"><input type="checkbox" name="catplan_${k}" ${(draft["catplan_" + k] ?? "") === "on" ? "checked" : ""}> ${esc(l)}</label>`).join("")}</fieldset>
+    <fieldset><legend>Category enrollment — departments you plan to sell in</legend><p class="muted">Pick up to 3. They are saved with your store on registration.</p>${departments.slice(0, 12).map(([k, l]) => `<label class="facet-check"><input type="checkbox" name="catplan_${k}" ${(draft["catplan_" + k] ?? "") === "on" ? "checked" : ""}> ${esc(l)}</label>`).join("")}</fieldset>
     <p class="muted">Nook charges no annual service fee — only the 5% marketplace fee on completed orders.</p>
     <button class="solid">Continue →</button></form>`;
   else if (step === 3) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="3">
@@ -646,9 +808,9 @@ export function sellerRegisterPage(params) {
     <label>Main department<select name="department">${departments.map(([k, l]) => `<option value="${k}" ${k === (draft.department ?? departments[0][0]) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
     <label>City<select name="city">${CITIES.map((c) => `<option ${c === draft.city ? "selected" : ""}>${c}</option>`).join("")}</select></label>
     <label>Short description<textarea name="description" rows="3" maxlength="200">${esc(draft.description ?? "")}</textarea></label>
-    ${uploadField("licenseData", "Business license (optional — stored in your browser only; it is NOT sent to the server, no licence-upload endpoint exists yet)")}
+    <p class="muted">Your store certificate / trade license is uploaded in the next step — Verification (KYC).</p>
     <button class="solid">Continue →</button></form>`;
-  else {
+  else if (step === 5) {
     const templates = read("seller-shipping-templates", []);
     body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="5">
     <fieldset><legend>Payout method</legend>
@@ -664,13 +826,34 @@ export function sellerRegisterPage(params) {
     <label class="facet-check"><input type="checkbox" name="firstCoupon" ${draft.firstCoupon ? "checked" : ""}> Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)</label>
     <label class="facet-check"><input type="checkbox" name="choiceOn" ${draft.choiceOn ? "checked" : ""}> Turn on Nook Choice for eligible products</label>
     <label>Shipping template<select name="shippingTemplate">${templates.map((t) => `<option value="${esc(t.id)}" ${t.id === draft.shippingTemplate ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
-    <p class="muted">You can publish your first product from the Seller Center after your store opens.</p>
+    <p class="muted">Your store opens immediately. You can prepare draft listings right away; publishing goes live after verification (KYC) is approved — the next step.</p>
     <button class="solid">Open my store</button></form>`;
+  } else {
+    /* Step 6 — Verification (KYC). The store already exists (step 5
+       returned the token); each file uploads on selection via
+       window.nookKycUpload, never through the draft system. Skippable:
+       "Upload later from Seller Center" just navigates away. */
+    void refreshKyc();
+    const kyc = cachedKyc();
+    const registered = Boolean(getToken() && (cachedStore() || apiCache().me));
+    const uploadedKinds = new Set((kyc?.documents ?? []).map((d) => d.kind));
+    body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="6">
+    <h3>Verification (KYC)</h3>
+    ${registered ? "" : `<p class="muted">Complete steps 1–5 first — your store is created there, then you verify it here.</p>`}
+    ${kyc ? `<p class="muted">Verification status: <strong>${esc(kycStatusChip(kyc).label)}</strong>${kyc?.missing_kinds?.length ? " — still missing: " + kyc.missing_kinds.map((k) => esc(KYC_KIND_LABEL[k] ?? k)).join(", ") : " — document set complete."}</p>` : `<p class="muted">Upload each document below. Uploads start as soon as you pick a file.</p>`}
+    <p class="muted">Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence.</p>
+    ${KYC_KINDS.map((meta) => {
+      const done = uploadedKinds.has(meta.kind);
+      const st = kycUploadState[meta.kind];
+      return `<div data-kyc-row><label>${esc(meta.label)}${done ? " ✓ uploaded" : ""}<input type="file" data-kyc-kind="${meta.kind}" accept="${meta.acceptAttr}" onchange="window.nookKycUpload(this)" ${registered ? "" : "disabled"}><small class="muted">${meta.type === "video" ? "MP4 or WebM, max 50 MB, advised ≤ 60 s." : "JPG, PNG or WebP, max 5 MB."}</small></label><p class="muted" data-kyc-status>${st ? esc(st.state === "error" ? "Error — " + st.message : st.state === "uploading" ? "Uploading " + (st.name ?? "") + "…" : "Uploaded — " + (st.name ?? "")) : done ? "Uploaded." : "Not uploaded yet."}</p></div>`;
+    }).join("")}
+    <button class="solid">Continue to Seller Center</button>
+    <p class="muted"><button class="quiet" type="button" data-do="seller-kyc-skip" data-value="">Upload later from Seller Center</button> — skipping does not block your store; you can finish verification any time from the Verification (KYC) tab.</p></form>`;
   }
-  return `<div class="seller-register"><div class="suite-heading"><div><h1>Sell on Nook</h1><p>Open your store in five quick steps.</p></div><a class="quiet" href="/">Back to marketplace ↗</a></div>
-  <section class="surface pad"><h2>Start selling in 5 steps</h2><ol class="seller-steps-diagram"><li><strong>01 Register</strong><span>Create your seller account</span></li><li><strong>02 Wait for review approval</strong><span>On Nook there is no review wait — stores open immediately. Nook does not yet have the 2–3 business day review other marketplaces use.</span></li><li><strong>03 List your first product</strong><span>Add a title, photos, price and stock</span></li><li><strong>04 Fulfill your first order</strong><span>Ship on time and answer the buyer</span></li><li><strong>05 Grow</strong><span>Coupons, campaigns and Nook Choice</span></li></ol><p class="muted">Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.</p>
+  return `<div class="seller-register"><div class="suite-heading"><div><h1>Sell on Nook</h1><p>Open your store in six quick steps.</p></div><a class="quiet" href="/">Back to marketplace ↗</a></div>
+  <section class="surface pad"><h2>Start selling in 6 steps</h2><ol class="seller-steps-diagram"><li><strong>01 Register</strong><span>Create your seller account</span></li><li><strong>02 Verify (KYC)</strong><span>Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval</span></li><li><strong>03 List your first product</strong><span>Add a title, photos, price and stock — save it as a draft right away</span></li><li><strong>04 Publish after approval</strong><span>Once verification is approved, your listings go live</span></li><li><strong>05 Fulfill your first order</strong><span>Ship on time and answer the buyer</span></li><li><strong>06 Grow</strong><span>Coupons, campaigns and Nook Choice</span></li></ol><p class="muted">Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.</p>
   <h3>Seller success stories</h3><p class="muted">No seller success stories have been published yet — stories from Nook sellers will appear here when they are.</p></section>
-  <p class="seller-demo-note">Your store opens immediately — new stores are active, no approval wait. <button class="quiet" type="button" data-do="seller-dismiss-note" data-value="">Dismiss</button></p>
+  <p class="seller-demo-note">Your store opens immediately. You can prepare draft listings right away; publishing goes live after verification (KYC) is approved. <button class="quiet" type="button" data-do="seller-dismiss-note" data-value="">Dismiss</button></p>
   ${pill}<section class="surface pad seller-step">${body}${back}</section>
   ${step === 4 && draft.storeName ? `<section class="surface pad"><h2>Review summary</h2><dl class="facts"><div><dt>Account</dt><dd>${esc(draft.name ?? "")} · ${esc(draft.email ?? "")} · ${esc(draft.phone ?? "")} (${esc(draft.sellerType ?? "Individual")})</dd></div><div><dt>Store type</dt><dd>${esc(draft.storeType ?? "")}</dd></div><div><dt>Store</dt><dd>${esc(draft.storeName)} · ${esc(draft.department ?? "")} · ${esc(draft.city ?? "")}</dd></div></dl></section>` : ""}</div>`;
 }
@@ -819,7 +1002,7 @@ function productsPage(params) {
     })) : blank("products")}</section>`;
   }
   return `<section class="surface pad"><div class="small-heading"><h2>Products</h2><div class="pdp-shortcuts">${btn("Add product", "seller-product-edit", "")}<button class="quiet" type="button" data-do="seller-bulk-upload" data-value="">Bulk upload</button><button class="quiet" type="button" data-do="seller-bulk-price" data-value="">Bulk price change</button><button class="quiet" type="button" data-do="seller-material-centre" data-value="">Material Center</button><button class="quiet" type="button" data-do="seller-export-products" data-value="">Export CSV</button></div></div>
-  <p>${chip("Active", all.filter((x) => x.published && x.stock > 0).length)} ${chip("Draft", all.filter((x) => !x.published).length)} ${chip("Low stock", all.filter((x) => x.stock > 0 && x.stock <= 5).length)} ${chip("Out of stock", all.filter((x) => x.stock === 0).length)} <span class="suite-badge red">Under Review: —</span> <span class="suite-badge red">Failed: —</span> <span class="suite-badge red">Offline: —</span> <small class="muted">No review workflow exists yet — listings go live the moment you publish them (Phase 3: Under Review / Failed / Offline states).</small></p>
+  <p>${chip("Active", all.filter((x) => x.published && x.stock > 0).length)} ${chip("Draft", all.filter((x) => !x.published).length)} ${chip("Low stock", all.filter((x) => x.stock > 0 && x.stock <= 5).length)} ${chip("Out of stock", all.filter((x) => x.stock === 0).length)} <small class="muted">Publishing needs approved verification (KYC) — until then listings save as Draft. See the Verification (KYC) tab.</small></p>
   <p><a class="quiet" href="${route("products", { sub: "diagnosis" })}">Product diagnosis — needs-work list ›</a></p>
   <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="products">
   <label>Search<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="Name or SKU" maxlength="120"></label>
@@ -1018,6 +1201,7 @@ function storeProfilePage() {
   const banners = [["black", "Black"], ["red", "Nook red"], ["grey", "Dark grey"]];
   return `<section class="surface pad"><div class="small-heading"><h2>Store profile</h2><a class="quiet" href="${url("store", { id: store.id })}">Preview storefront ↗</a></div>
   <p class="muted">Name, description and city below save to the server. Banner, logo, announcement bar, featured products and store categories are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser when present and labels them browser-only; another browser or device won’t see them.</p>
+  <p>Verification: <strong>${esc(kycStatusChip(cachedKyc()).label)}</strong> — ${esc(kycStatusChip(cachedKyc()).hint)} <a class="quiet" href="${route("verification")}">Verification (KYC) ›</a></p>
   ${extras.banner && extras.banner.startsWith("data:") ? `<img class="seller-banner" src="${extras.banner}" alt="Store banner preview">` : `<div class="seller-banner seller-banner-${extras.banner || "black"}">${esc(store.name)}</div>`}
   <form class="suite-form" data-form="seller-store-profile">
   <label>Store name<input name="name" required maxlength="40" value="${esc(store.name)}"></label>
@@ -1358,6 +1542,7 @@ function developerPage() {
     ["Finances & analytics", "GET /api/v1/seller/finances · POST /api/v1/seller/finances/withdraw (demo only — no real money moves) · GET /api/v1/seller/analytics"],
     ["Coupons", "GET /api/v1/seller/coupons · POST /api/v1/seller/coupons · PATCH /api/v1/seller/coupons/{id}"],
     ["Product images (upload)", "POST /api/v1/seller/products/{id}/images — multipart field “image”, JPG/PNG/WebP only, max 5 MB → 201 {url, filename, size_bytes, content_type}. Served at GET /uploads/<file>. Seller role, own product only."],
+    ["Verification (KYC)", "GET /api/v1/seller/kyc · POST /api/v1/seller/kyc/documents (multipart fields “kind” + “file”; images JPG/PNG/WebP ≤ 5 MB, video MP4/WebM ≤ 50 MB → 201, no file path or URL in the response) · GET /api/v1/seller/kyc/documents/{id}/file (owner or admin only) · POST /api/v1/seller/kyc/resubmit. Publishing a product (status active) needs KYC approved — otherwise 403 “seller verification (KYC) is required before publishing products”; drafts are always allowed."],
   ];
   return `<section class="surface pad"><h2>Developer & API</h2><p class="muted">Reference for Nook’s seller APIs. No calls are made from this page.</p>
   ${sections.map(([t, b]) => `<h3>${esc(t)}</h3><p><code>${esc(b)}</code></p>`).join("")}
@@ -1421,6 +1606,7 @@ function content(tab, params) {
   if (tab === "discounts") return promotionsPage({ ...params, get: (k) => (k === "sub" ? "coupons" : params.get(k)) });
   if (tab === "campaigns") return promotionsPage({ ...params, get: (k) => (k === "sub" ? "campaigns" : params.get(k)) });
   if (tab === "store-profile") return storeProfilePage();
+  if (tab === "verification") return verificationPage();
   if (tab === "store-categories") return storeCategoriesPage();
   if (tab === "finances") return financesPage();
   if (tab === "shipping") return shippingPage();
@@ -1504,12 +1690,12 @@ function productEditModal(record) {
     <div data-ptab-panel="basic">
     <label>Product name<input name="name" required maxlength="120" value="${esc(record?.name ?? "")}" oninput="var c=this.closest('form').querySelector('#title-count');if(c)c.textContent=this.value.length+'/120'"><small class="muted"><span id="title-count">${(record?.name ?? "").length}/120</span> — aim for 79–120 characters: Brand + key feature + model/type. No “Hot Sale”, “Best Quality” or keyword stuffing.</small></label>
     <label>Brand<input name="brand" maxlength="50" placeholder="Brand name, or “No Brand”" value="${esc(record?.brand ?? "")}"><small class="muted">Use “No Brand” for unbranded goods. Selling a registered brand you do not own can get the listing removed.</small></label>
-    <label>Department<select name="category">${departments.map(([key, label]) => `<option value="${key}" ${key === record?.category ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
+    <label>Department<select name="category" onchange="window.nookProductCategory(this)">${departments.map(([key, label]) => `<option value="${key}" ${key === record?.category ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
     <label>Subcategory<select name="subcategory">${subsFor(record?.category ?? "women").map((s) => `<option ${s === record?.subcategoryName ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
     <p><button class="quiet" type="button" onclick="window.nookSuggestCategory(this)">Suggest category from title</button> <small class="muted" id="cat-suggest-note"></small></p>
     <label>Image URL<input name="photoUrl" maxlength="500" placeholder="https://…" value=""><small class="muted">Added to the product’s images on save.</small></label>
     <label>Upload image<input type="file" name="photoFile" accept="image/*"><small class="muted">JPG/PNG/WebP, max 5 MB. At least 1 image required; 1:1 or 3:4, minimum 800×800 recommended, no watermarks or promo text. The first image is the main image. Uploads after the product is saved (POST /api/v1/seller/products/:id/images → 201).</small></label>
-    ${images.length ? `<p>${images.map((u) => `<img src="${esc(u)}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:8px">`).join("")}</p>` : ""}
+    ${images.length ? `<p>${images.map((u) => `<img src="${esc(u)}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:8px">`).join("")}</p><fieldset><legend>Remove images</legend><p class="muted">Tick an image to remove it on save.</p>${images.map((u, i) => `<label class="facet-check"><input type="checkbox" name="rmimg${i}" value="${esc(u)}"> Remove image ${i + 1}</label>`).join("")}</fieldset>` : ""}
     <p class="muted">Marketing images (1:1 white-background + 3:4 scene) and product video are not supported by the seller API yet (Phase 3).</p>
     </div>
     <div data-ptab-panel="price" style="display:none">
@@ -1526,7 +1712,7 @@ function productEditModal(record) {
     <div data-ptab-panel="logistics" style="display:none">
     <p class="muted">Shipping templates live on the Shipping &amp; delivery tab (this browser only) and are not bound to listings yet — the seller API has no shipping-template field on products (Phase 3). Declare shipment within 2 business days of payment.</p>
     <label>Processing / handling time<select name="processingDays">${["1", "2", "3", "5", "7"].map((d) => `<option value="${d}" ${String(ex.processingDays ?? "1") === d ? "selected" : ""}>${d} business day${d === "1" ? "" : "s"}</option>`).join("")}</select><small class="muted">Kept in this browser only (Phase 3).</small></label>
-    ${record ? "" : '<label>Available units<input name="units" type="number" min="0" max="999999" value="0" required></label>'}
+    <label>Available units<input name="units" type="number" min="0" max="999999" value="${esc(record?.stock ?? 0)}" required><small class="muted">Stock for this listing — saved to the server on both new and existing products.</small></label>
     </div>
     <div data-ptab-panel="detail" style="display:none">
     <fieldset><legend>Specifications (up to 4 rows)</legend>${[0, 1, 2, 3].map((i) => `<label>Spec ${i + 1} — key<input name="skey${i}" maxlength="40" value="${esc(specs[i]?.k ?? "")}"></label><label>Value<input name="sval${i}" maxlength="80" value="${esc(specs[i]?.v ?? "")}"></label>`).join("")}</fieldset>
@@ -1536,7 +1722,7 @@ function productEditModal(record) {
     <div data-ptab-panel="other" style="display:none">
     <label class="facet-check"><input type="checkbox" name="freeShipping" ${record?.freeShipping ? "checked" : ""}> Free shipping</label>
     <label class="facet-check"><input type="checkbox" name="choice" ${record?.choice ? "checked" : ""}> Nook Choice badge (needs free shipping on)</label>
-    <label>Listing status<select name="published"><option value="no">Draft</option><option value="yes" ${record?.published ? "selected" : ""}>Published</option></select><small class="muted">Published listings go live immediately — there is no review step yet (Phase 3: Under Review / Failed states).</small></label>
+    <label>Listing status<select name="published"><option value="no">Draft</option><option value="yes" ${record?.published ? "selected" : ""}>Published</option></select><small class="muted">${kycApproved() ? "Publishing is available — your verification is approved." : "Publishing needs approved verification (KYC) — until then, save as Draft. Drafts can be prepared at once; publishing goes live after approval."}</small></label>
     ${record ? `<p class="muted">Listing quality: <strong>${qualityScore(record).label} ${qualityScore(record).score}/100</strong> — ${esc(qualityScore(record).hint)}</p>` : ""}
     </div>
     <button class="solid">Save product</button></form>`;
@@ -1551,6 +1737,17 @@ window.nookProductTab = (btn, tab) => {
   if (!form) return;
   form.querySelectorAll("[data-ptab-btn]").forEach((b) => b.classList.toggle("on", b === btn));
   form.querySelectorAll("[data-ptab-panel]").forEach((p) => { p.style.display = p.dataset.ptabPanel === tab ? "" : "none"; });
+};
+/* Rebuild the subcategory list when the department changes in the product
+   modal — before this fix the list stayed built for the department shown
+   at open, so a changed department silently dropped the subcategory on
+   save (the submit handler already dropped stale subs). */
+window.nookProductCategory = (select) => {
+  const form = select?.closest("form");
+  const subSel = form?.querySelector('select[name="subcategory"]');
+  if (!form || !subSel) return;
+  const subs = subsFor(select.value);
+  subSel.innerHTML = subs.map((s) => `<option>${esc(s)}</option>`).join("");
 };
 window.nookSuggestCategory = (btn) => {
   const form = btn?.closest("form");
@@ -1595,6 +1792,45 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   }
   if (action === "seller-dismiss-note") {
     document.querySelector(".seller-demo-note")?.remove();
+    return true;
+  }
+  if (action === "seller-kyc-skip") {
+    /* Step 6 is skippable — the store already exists; verification can be
+       finished any time from the Verification (KYC) tab. */
+    location.href = url("seller", { tab: "verification" });
+    return true;
+  }
+  if (action === "seller-kyc-resubmit") {
+    /* POST /kyc/resubmit — only valid when rejected with a complete set
+       (server enforces it; the button is disabled otherwise). */
+    void runSellerMutation(
+      resubmitKyc().then((kyc) => {
+        saveApiCache({ kyc });
+        lastFetch.kyc = 0;
+        return "Resubmitted — your documents are under review again.";
+      }),
+      { notify, paint },
+    );
+    return true;
+  }
+  if (action === "seller-kyc-view") {
+    /* KYC files are private: the file endpoint needs a Bearer token, so a
+       plain <a href> would 401. Fetch with the token and open the bytes
+       as a blob URL in a new tab instead. */
+    const token = getToken();
+    fetch(`${API_BASE}/api/v1/seller/kyc/documents/${encodeURIComponent(value)}/file`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(res.status === 404 ? "Document not found." : `Could not open the document (HTTP ${res.status}).`);
+        return res.blob();
+      })
+      .then((blob) => {
+        const blobUrl = URL.createObjectURL(blob);
+        window.open(blobUrl, "_blank", "noopener");
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+      })
+      .catch((err) => notify(err?.message || "Could not open the document."));
     return true;
   }
   if (action === "seller-ds-image-search") {
@@ -1689,6 +1925,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const record = list(tab).find((x) => x.id === id) ?? (config.singleton ? list(tab)[0] : undefined) ?? {};
     modal(config.action, `<form class="suite-form" data-form="seller-record"><input type="hidden" name="tab" value="${tab}"><input type="hidden" name="id" value="${esc(record.id ?? "")}">${editFields(config.fields, record)}<button class="solid">Save changes</button></form>`);
   } else if (action === "seller-product-edit") {
+    void refreshKyc(); /* so the publish-gate note in the modal is current */
     if (!value) {
       modal("Add product", productEditModal(null));
       return true;
@@ -2087,14 +2324,28 @@ export function sellerSubmit(type, data, { paint, notify }) {
         }
         draft.payoutDetail = draft.payoutMobile;
       }
+      const categories = departments.map(([k]) => k).filter((k) => draft["catplan_" + k] === "on").slice(0, 3);
       const payload = {
         account: { name: draft.name.trim(), email: draft.email.trim().toLowerCase(), password: draft.password, phone: draft.phone },
         store_type: draft.storeType === "Nook Direct Store" ? "direct" : "marketplace",
         agreement_accepted: true,
         store: { name: draft.storeName.trim(), slug: draft.slug, description: (draft.description || "").trim() || undefined, phone: draft.phone, address: draft.city },
         payout: { method: draft.payoutMethod, account: draft.payoutMethod === "Bank transfer" ? draft.accountNumber : draft.payoutMobile },
+        /* Steps 1–2 profile fields (migration 011) — these were collected
+           in steps 1–2 but silently dropped from the payload before this
+           fix. All optional server-side; send only what was given. */
+        ...(draft.country ? { country: draft.country } : {}),
+        ...(draft.sellerType ? { seller_type: draft.sellerType } : {}),
+        ...(draft.companyName?.trim() ? { company_name: draft.companyName.trim() } : {}),
+        ...(draft.companyAddress?.trim() ? { company_address: draft.companyAddress.trim() } : {}),
+        ...(draft.taxNumber?.trim() ? { tax_number: draft.taxNumber.trim() } : {}),
+        ...(draft.repName?.trim() ? { rep_name: draft.repName.trim() } : {}),
+        ...(draft.repId?.trim() ? { rep_id: draft.repId.trim() } : {}),
+        ...(draft.brandAuth === "on" ? { brand_auth: true } : draft.brandAuth === true ? { brand_auth: true } : {}),
+        ...(draft.brandType ? { brand_type: draft.brandType } : {}),
+        ...(categories.length ? { categories } : {}),
       };
-      /* Real registration: the server validates all 5 steps, creates the
+      /* Real registration: the server validates steps 1–5, creates the
          user + store (active immediately, no approval flow) and returns
          {user, store, token}. Errors (incl. the neutral 409 for a taken
          email/slug) surface honestly via notify. */
@@ -2124,15 +2375,30 @@ export function sellerSubmit(type, data, { paint, notify }) {
             await api(`${SELLER_API}/coupons`, { method: "POST", body: { code: "WELCOME10", kind: "percent", percent: 10, off: 0, min_spend: 1000, max_discount: 0, expires_at: expiry, scope: "store" }, auth: true });
           } catch { /* first coupon is best-effort — registration already succeeded */ }
         }
-        location.href = url("seller", { tab: "overview" });
-        return "Welcome to Nook — your store is live.";
+        /* Registration succeeded — go to step 6 (Verification / KYC).
+           The store is open; KYC uploads happen there per file. */
+        location.href = url("seller-register", { step: 6 });
+        return "Welcome to Nook — your store is open. Now verify it (step 6).";
       })();
       doRegister.catch((err) => notify(apiErrMessage(err)));
       return false;
+    } else if (step === 6) {
+      /* Step 6 — Verification (KYC). No registration call: the account
+         already exists and uploads happen per-file on selection. Deep-link
+         guard: step 6 requires a completed registration (stored token). */
+      if (!getToken()) {
+        notify("Complete steps 1–5 first — your store is created there, then you verify it here.");
+        location.href = url("seller-register", { step: 1 });
+        return true;
+      }
+      lastFetch.kyc = 0;
+      void refreshKyc();
+      location.href = url("seller", { tab: "verification" });
+      return true;
     }
     write("seller-register-draft", draft);
     void saveRegisterDraft(step, draft.email, draft);
-    if (step < 5) location.href = url("seller-register", { step: step + 1 });
+    if (step < 6) location.href = url("seller-register", { step: step + 1 });
     return true;
   } else if (type === "seller-quote") {
     /* No quote-offer endpoint exists in the seller API — don't pretend the
@@ -2208,10 +2474,18 @@ export function sellerSubmit(type, data, { paint, notify }) {
     const name = (data.name || "").trim();
     const price = Number(data.price);
     const original = Number(data.original || 0);
-    const units = previous ? undefined : Number(data.units || 0);
-    if (!name || !Object.hasOwn(departmentMap, data.category) ||
-        !Number.isInteger(price) || price < 1 || price > 1000000 ||
-        (data.id && !previous) || (units !== undefined && (!Number.isInteger(units) || units < 0 || units > 999999))) return false;
+    /* Stock is editable on new AND existing products (the modal used to
+       hide the stock field for edits, so stock could never be changed
+       there). Units come from the form in both cases now. */
+    const units = Number(data.units ?? 0);
+    /* The list cache may not hold the product being edited (e.g. opened
+       from Diagnosis) — the detail opened for editing is proof enough. */
+    const editingKnown = Boolean(previous) || lastProductDetail?.id === data.id;
+    if (!name) { notify("Enter a product name."); return false; }
+    if (!Object.hasOwn(departmentMap, data.category)) { notify("Choose a department."); return false; }
+    if (!Number.isInteger(price) || price < 1 || price > 1000000) { notify("Enter a price between ৳1 and ৳1,000,000."); return false; }
+    if (data.id && !editingKnown) { notify("That product could not be loaded — reopen it from the Products list and try again."); return false; }
+    if (!Number.isInteger(units) || units < 0 || units > 999999) { notify("Available units must be between 0 and 999,999."); return false; }
     const variants = [0, 1, 2].map((i) => ({ name: (data["vname" + i] || "").trim(), options: (data["vopts" + i] || "").split(",").map((o) => o.trim()).filter(Boolean) })).filter((v) => v.name && v.options.length);
     if (variants.length > 3) return false;
     const specs = [0, 1, 2, 3].map((i) => ({ k: (data["skey" + i] || "").trim(), v: (data["sval" + i] || "").trim() })).filter((s) => s.k && s.v);
@@ -2240,8 +2514,10 @@ export function sellerSubmit(type, data, { paint, notify }) {
     };
     const hasLocalExtras = Object.values(localExtras.skus).some(Boolean) || Object.keys(localExtras.variantDims).length > 0 || localExtras.tiers.some(Boolean) || localExtras.moq || localExtras.weightKg || localExtras.dimensions || (localExtras.processingDays && localExtras.processingDays !== "1");
     /* Existing images survive an edit — list rows carry none, so they come
-       from the detail opened for editing (lastProductDetail). */
-    const images = [...(lastProductDetail?.id === data.id ? (lastProductDetail.images ?? []) : [])];
+       from the detail opened for editing (lastProductDetail). Images
+       ticked "Remove" in the modal are dropped here. */
+    const removedImages = Object.keys(data).filter((k) => k.startsWith("rmimg")).map((k) => data[k]).filter(Boolean);
+    const images = [...(lastProductDetail?.id === data.id ? (lastProductDetail.images ?? []) : [])].filter((u) => !removedImages.includes(u));
     if (typeof data.photoUrl === "string" && data.photoUrl.trim() && !images.includes(data.photoUrl.trim())) images.push(data.photoUrl.trim());
     const freeShipping = data.freeShipping === "on";
     const payload = {
@@ -2257,6 +2533,17 @@ export function sellerSubmit(type, data, { paint, notify }) {
       ...(images.length ? { images } : {}),
       status: data.published === "yes" ? "active" : "draft",
     };
+    /* Publish gate (contract §4.5/§6.1): publishing requires KYC
+       approved. When the KYC status is known and not approved, show the
+       gate message inline and force the save as draft. When the status is
+       unknown (not loaded yet), submit as asked — a backend 403 carries
+       the exact gate message verbatim via runSellerMutation's notify. */
+    let gateNote = "";
+    if (payload.status === "active" && cachedKyc() && !kycApproved()) {
+      payload.status = "draft";
+      gateNote = " Publishing needs approved verification — saved as Draft for now.";
+      notify(KYC_GATE_MESSAGE + " — saved as Draft for now. Finish verification from the Verification (KYC) tab.");
+    }
     /* The file input only arrives here if suite.js's form-data collection
        includes File objects — if it doesn't, no upload is attempted and the
        product still saves with its image URL (see merge note). */
@@ -2280,7 +2567,7 @@ export function sellerSubmit(type, data, { paint, notify }) {
       lastFetch["tab:products"] = 0;
       lastFetch["tab:inventory"] = 0;
       await refreshSellerTab("products");
-      return (data.id ? "Product updated." : "Product saved as " + (payload.status === "active" ? "active." : "draft.")) + uploadNote;
+      return (data.id ? "Product updated." : "Product saved as " + (payload.status === "active" ? "active." : "draft.")) + gateNote + uploadNote;
     })();
     return runSellerMutation(save, { notify, paint });
   } else if (type === "seller-delete") {

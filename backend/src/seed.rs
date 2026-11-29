@@ -1,9 +1,10 @@
 //! Taxonomy seeding from `seed-taxonomy.json` — departments +
-//! subcategories ONLY, plus an opt-in demo seller (see below) and the
-//! Wave 3 product catalog from `seed-catalog.json` (see
-//! [`seed_products`]). There is deliberately no other seed data in this
-//! repo: no demo coupons, reviews or other users can be seeded from here
-//! (W8, 2026-11-28 — demo-data wipe). The empty-DB site needs the taxonomy
+//! subcategories ONLY — plus the Wave 3 product catalog from
+//! `seed-catalog.json` (see [`seed_products`], test-fixture-only:
+//! never run `--catalog` to populate a database the user will see).
+//! There is deliberately no other seed data in this repo: no demo
+//! coupons, reviews or other users can be seeded from here (W8,
+//! 2026-11-28 — demo-data wipe). The empty-DB site needs the taxonomy
 //! so a seller can post a product (product create validates the
 //! category), while listings stay empty unless the catalog is seeded.
 //!
@@ -12,12 +13,13 @@
 //! Safe to re-run: every insert is `INSERT OR IGNORE`, so a second run
 //! changes nothing. The server never runs this binary on start.
 //!
-//! Demo seller (slice B1): with `SEED_DEMO_USERS=1` the seed binary
-//! ALSO creates one demo seller account + its store, so the one-click
-//! demo seller login has something to log into. The gate is OFF by
-//! default — without the env var, no user is created at all. The
-//! credentials are clearly demo-only (`demo-seller@nook.demo`,
-//! documented in BACKEND.md) and must never be used in production.
+//! Demo sellers are NOT seeded (retired 2026-11-29, seller-KYC rebuild):
+//! the old `seed_demo_seller` / `SEED_DEMO_USERS=1` path was removed —
+//! demo accounts come only from the real-workflow runbook
+//! `scripts/create-demo-sellers.sh` (register -> login -> KYC upload ->
+//! admin review through the real API). The one exception is the demo
+//! admin (`create_demo_admin`, `--create-demo-admin`): no UI can create
+//! the first admin, so the operator creates it once with that flag.
 //!
 //! NOTE: all SQL here uses runtime `sqlx::query` + `.bind()`, never the
 //! `query!` macros — builds must not need a live database at compile time.
@@ -46,8 +48,6 @@ struct SeedCategory {
 #[derive(Debug, Default)]
 pub struct SeedCounts {
     pub categories: u64,
-    /// Demo seller accounts newly created (0 or 1; 0 on re-runs).
-    pub demo_users: u64,
     /// Catalog products newly inserted (0 on re-runs).
     pub products: u64,
     /// Catalog variant rows newly inserted.
@@ -60,53 +60,39 @@ pub struct SeedCounts {
     pub stores: u64,
 }
 
-/// Demo seller credentials (slice B1). DEMO ONLY — clearly fake domain,
-/// documented in BACKEND.md, created only when `SEED_DEMO_USERS=1`.
-/// Never use these in production; never seed a real user's credentials.
-pub const DEMO_SELLER_EMAIL: &str = "demo-seller@nook.demo";
-pub const DEMO_SELLER_PASSWORD: &str = "Demo-Seller-2026!";
-pub const DEMO_SELLER_NAME: &str = "Demo Seller";
-pub const DEMO_SELLER_STORE_NAME: &str = "Demo Store";
-pub const DEMO_SELLER_STORE_SLUG: &str = "demo-store";
+/// Demo admin credentials (KYC review, 2026-11-29). DEMO ONLY — the
+/// admin review endpoints (`POST /admin/kyc/:store_id/review`) need an
+/// `admin` account, and no UI can create the first one, so the operator
+/// creates it once with `cargo run --bin seed -- --create-demo-admin`.
+/// Never on server start, never in the taxonomy/catalog seed path, and
+/// never use these in production.
+pub const DEMO_ADMIN_EMAIL: &str = "admin@nook.demo";
+pub const DEMO_ADMIN_PASSWORD: &str = "Demo-Admin-2026!";
+pub const DEMO_ADMIN_NAME: &str = "Demo Admin";
 
-/// Create the demo seller account + its store, idempotently: if the
-/// email already exists, nothing is changed (in particular the password
-/// is NOT reset on re-runs). Returns 1 when a new account was created,
-/// 0 when it already existed. Only call when the `SEED_DEMO_USERS=1`
-/// gate is on — the caller (`bin/seed.rs`) enforces that.
-pub async fn seed_demo_seller(pool: &SqlitePool) -> Result<u64> {
+/// Create the demo admin account, idempotently: if the email already
+/// exists, nothing is changed (in particular the password is NOT reset
+/// on re-runs). Returns 1 when a new account was created, 0 when it
+/// already existed. The admin has no store; it exists only to call the
+/// KYC review endpoints.
+pub async fn create_demo_admin(pool: &SqlitePool) -> Result<u64> {
     let existing: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
-        .bind(DEMO_SELLER_EMAIL)
+        .bind(DEMO_ADMIN_EMAIL)
         .fetch_optional(pool)
         .await?;
     if existing.is_some() {
         return Ok(0);
     }
-    let hash = hash_password(DEMO_SELLER_PASSWORD)?;
-    let user_id = Uuid::new_v4().to_string();
-    let mut tx = pool.begin().await?;
+    let hash = hash_password(DEMO_ADMIN_PASSWORD)?;
     sqlx::query(
-        "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, 'seller')",
+        "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, 'admin')",
     )
-    .bind(&user_id)
-    .bind(DEMO_SELLER_EMAIL)
+    .bind(Uuid::new_v4().to_string())
+    .bind(DEMO_ADMIN_EMAIL)
     .bind(&hash)
-    .bind(DEMO_SELLER_NAME)
-    .execute(&mut *tx)
+    .bind(DEMO_ADMIN_NAME)
+    .execute(pool)
     .await?;
-    // Store id = slug, matching the seller-registration convention.
-    // Created `active` (B4-06: no approval flow exists).
-    sqlx::query(
-        "INSERT INTO stores (id, owner_user_id, name, slug, type, status) \
-         VALUES (?, ?, ?, ?, 'marketplace', 'active')",
-    )
-    .bind(DEMO_SELLER_STORE_SLUG)
-    .bind(&user_id)
-    .bind(DEMO_SELLER_STORE_NAME)
-    .bind(DEMO_SELLER_STORE_SLUG)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
     Ok(1)
 }
 
@@ -165,12 +151,13 @@ struct CatalogVariant {
 }
 
 /// Make sure the catalog's store row exists and is `active`, so public
-/// endpoints serve its products. The store needs an owner user
-/// (`stores.owner_user_id` FK, nullable): attach to the demo seller when
-/// it already exists, otherwise create the demo seller account + store via
-/// [`seed_demo_seller`]. If the account exists but its store row is gone
-/// (e.g. wiped), re-create just the store row against that owner.
-/// Returns 1 when a store row was newly created, 0 when it already existed.
+/// endpoints serve its products. The store is created OWNERLESS
+/// (`owner_user_id` NULL — the column is nullable): the catalog seed is
+/// a test-fixture helper only, and since the 2026-11-29 retirement of
+/// `seed_demo_seller` no seed path creates a seller account. On a
+/// database the user will see, the catalog is re-created through the
+/// real workflow (runbook-created approved demo seller), never via this
+/// seed — see `scripts/create-demo-sellers.sh` and the contract §6.6.
 async fn ensure_catalog_store(pool: &SqlitePool, slug: &str) -> Result<u64> {
     let existing: Option<String> =
         sqlx::query_scalar("SELECT id FROM stores WHERE id = ? OR slug = ?")
@@ -181,32 +168,12 @@ async fn ensure_catalog_store(pool: &SqlitePool, slug: &str) -> Result<u64> {
     if existing.is_some() {
         return Ok(0);
     }
-    // Creates the demo seller user + its `demo-store` row when neither
-    // exists; a no-op (returns 0) when the user already exists.
-    seed_demo_seller(pool).await?;
-    let created: Option<String> =
-        sqlx::query_scalar("SELECT id FROM stores WHERE id = ? OR slug = ?")
-            .bind(slug)
-            .bind(slug)
-            .fetch_optional(pool)
-            .await?;
-    if created.is_some() {
-        // The store row now exists and did not before this call.
-        return Ok(1);
-    }
-    // The account exists but its store row is gone: re-create just the
-    // store row against that owner.
-    let owner: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
-        .bind(DEMO_SELLER_EMAIL)
-        .fetch_optional(pool)
-        .await?;
     let r = sqlx::query(
         "INSERT OR IGNORE INTO stores (id, owner_user_id, name, slug, type, status) \
-         VALUES (?, ?, ?, ?, 'marketplace', 'active')",
+         VALUES (?, NULL, ?, ?, 'marketplace', 'active')",
     )
     .bind(slug)
-    .bind(&owner)
-    .bind(DEMO_SELLER_STORE_NAME)
+    .bind("Demo Store")
     .bind(slug)
     .execute(pool)
     .await?;
@@ -394,34 +361,6 @@ mod tests {
         assert_eq!(count(&pool, "categories").await, 2);
     }
 
-    #[tokio::test]
-    async fn demo_seller_seed_is_idempotent_and_can_log_in() {
-        use crate::auth::verify_password;
-        let pool = test_pool().await;
-        assert_eq!(seed_demo_seller(&pool).await.unwrap(), 1);
-        assert_eq!(count(&pool, "users").await, 1);
-        assert_eq!(count(&pool, "stores").await, 1);
-        let row = sqlx::query(
-            "SELECT u.role, u.password_hash, s.slug, s.status FROM users u \
-             JOIN stores s ON s.owner_user_id = u.id WHERE u.email = ?",
-        )
-        .bind(DEMO_SELLER_EMAIL)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        use sqlx::Row;
-        assert_eq!(row.try_get::<String, _>("role").unwrap(), "seller");
-        assert_eq!(row.try_get::<String, _>("slug").unwrap(), "demo-store");
-        assert_eq!(row.try_get::<String, _>("status").unwrap(), "active");
-        let hash: String = row.try_get("password_hash").unwrap();
-        assert!(hash.starts_with("$argon2id$"));
-        assert!(verify_password(DEMO_SELLER_PASSWORD, &hash).unwrap());
-        // Re-run: no duplicate, password untouched.
-        assert_eq!(seed_demo_seller(&pool).await.unwrap(), 0);
-        assert_eq!(count(&pool, "users").await, 1);
-        assert_eq!(count(&pool, "stores").await, 1);
-    }
-
     const MINI_CATALOG_JSON: &str = r#"{
         "store": "demo-store",
         "products": [
@@ -459,8 +398,9 @@ mod tests {
         let pool = test_pool().await;
         seed_taxonomy(&pool, MINI_JSON).await.unwrap();
         let counts = seed_products(&pool, MINI_CATALOG_JSON).await.unwrap();
-        // Store auto-created (with the demo seller owner); 2 valid
-        // products inserted, the unknown-department one skipped.
+        // Store auto-created (ownerless — no seed path creates a seller
+        // account any more, 2026-11-29 retirement); 2 valid products
+        // inserted, the unknown-department one skipped.
         assert_eq!(counts.stores, 1);
         assert_eq!(counts.products, 2);
         assert_eq!(counts.variants, 1);
@@ -471,7 +411,7 @@ mod tests {
         assert_eq!(count(&pool, "product_attributes").await, 1);
         assert_eq!(count(&pool, "product_images").await, 3);
         assert_eq!(count(&pool, "stores").await, 1);
-        assert_eq!(count(&pool, "users").await, 1);
+        assert_eq!(count(&pool, "users").await, 0);
         // Store is active; products are active + not deleted; the first
         // image URL is the product's image_path (local + remote alike).
         let row = sqlx::query(

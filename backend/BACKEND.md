@@ -30,7 +30,6 @@ Environment:
 | `DATABASE_URL` | `sqlite://nook.db` | Migrations auto-run on start |
 | `JWT_SECRET` | **(required)** | ≥ 32 chars; startup fails without it unless `NOOK_DEV=1` (round-2 fix B1-01 — no default secret ships) |
 | `NOOK_DEV` | unset | `1` = dev-only escape: allows a missing/short `JWT_SECRET`. Never set outside local dev |
-| `SEED_DEMO_USERS` | unset | `1` = the `seed` binary ALSO creates the demo seller account (slice B1; off by default — no user is seeded without it). Demo login: `demo-seller@nook.demo` / `Demo-Seller-2026!` (demo only, never production) |
 | `NOOK_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS origins (B1-08) |
 | `PORT` | `3001` | |
 | `RUST_LOG` | `nook_backend=info,tower_http=info` | |
@@ -50,37 +49,115 @@ so a seller can post a product (create validates the category). The
 server never seeds on start. `--taxonomy-only` is accepted as a no-op;
 any other seed flag fails with usage.
 
-### Demo seller (slice B1, 2026-11-29 — opt-in only)
+### Demo sellers — real-workflow runbook ONLY (2026-11-29, seller-KYC rebuild)
+
+Demo sellers are **never seeded**. The old `seed_demo_seller` /
+`SEED_DEMO_USERS=1` path was retired 2026-11-29 (removed from
+`src/seed.rs` + `src/bin/seed.rs`); the seed binary creates no user
+accounts at all except the one-off demo admin below. Demo accounts come
+only from the runbook `scripts/create-demo-sellers.sh`, which creates
+them through the real registration + KYC + admin-review API flow
+against a running backend on a fresh DB (taxonomy only):
 
 ```sh
-SEED_DEMO_USERS=1 cargo run --bin seed   # taxonomy + demo seller
+# 1. fresh DB + taxonomy + demo admin (same DATABASE_URL throughout)
+DATABASE_URL=sqlite:///tmp/nook-demo/test.db?mode=rwc cargo run --bin seed -- seed-taxonomy.json
+DATABASE_URL=sqlite:///tmp/nook-demo/test.db?mode=rwc cargo run --bin seed -- --create-demo-admin
+# 2. backend on that DB (from a scratch cwd so uploads stay out of the repo)
+DATABASE_URL=sqlite:///tmp/nook-demo/test.db?mode=rwc NOOK_DEV=1 PORT=3001 cargo run --bin nook-backend
+# 3. runbook (from the repo root; BASE_URL defaults to http://127.0.0.1:3001)
+scripts/create-demo-sellers.sh
 ```
 
-With `SEED_DEMO_USERS=1` the seed binary also creates one demo seller
-account + its store (idempotent — re-runs create nothing and never reset
-the password). **Demo login: email `demo-seller@nook.demo`, password
-`Demo-Seller-2026!`** (store `Demo Store`, slug `demo-store`, role
-`seller`, status `active`). Without the env var no user is created at
-all. These are clearly demo-only credentials (`.demo` domain); never
-use them in production and never seed a real user's credentials.
-(Correction to the round-2 report: it claimed the `SEED_DEMO_USERS`
-gate was wired in `seed.rs`, but the W8 wipe had removed the demo-user
-code entirely — slice B1 re-created the gate.)
+| Email | Store (slug / type) | KYC state |
+|---|---|---|
+| `demo-seller@nook.demo` | Demo Store (`demo-store` / marketplace) | **approved** — full document set, can publish |
+| `demo-direct-seller@nook.demo` | Demo Direct Store (`demo-direct-store` / direct) | **pending** — only `nid_front` + `owner_photo` uploaded |
+| `demo-business-seller@nook.demo` | Demo Business Store (`demo-business-store` / marketplace) | **rejected** — full set, demo reason stored; resubmit loop proven by the runbook |
+
+All three share password **`Demo-Seller-2026!`** (shown in the
+one-click demo logins in `public/market-assets/auth.js`, which work
+only after the runbook has been run once against that backend).
+Profile fields are complete for all three (country Bangladesh,
+seller_type, brand, categories from the real taxonomy, phone, address,
+payout; business seller also company / tax / rep fields). KYC
+documents are generated DEMO placeholders ("DEMO — NOT A REAL
+DOCUMENT" rendered on the file, no NID number anywhere); the server
+marks their rows `is_demo=1` because the uploader is a `@nook.demo`
+account (decided server-side from the JWT email, never from a client
+field). Re-running the runbook is safe: register gets the neutral 409
+and it continues with login; uploads supersede; reviews are skipped
+when the store is already in its target state.
+
+### Demo admin — KYC review only (2026-11-29, one-off operator step)
+
+No UI can create the first admin, so the operator creates the demo
+admin once with the seed binary (never on server start, never in the
+taxonomy/catalog seed path):
+
+```sh
+cargo run --bin seed -- --create-demo-admin
+```
+
+**Demo admin login: email `admin@nook.demo`, password
+`Demo-Admin-2026!`** (role `admin`, no store). It exists only to call
+the KYC review endpoints (`GET /seller/admin/kyc`, `POST
+/seller/admin/kyc/:store_id/review`). Idempotent — re-runs create nothing and
+never reset the password. Demo-only credentials; never use them in
+production. The demo sellers are created by the runbook above (not by
+the seed), each with its KYC documents uploaded through the real
+endpoints and reviewed by this demo admin.
+
+### Demo catalog — real-workflow importer ONLY (2026-11-29)
+
+`backend/seed-catalog.json` (725 products, 1,431 images) is **source data
+only**. The `--catalog` flag of the seed binary is **test-fixture-only**:
+its unit tests in `src/seed.rs` depend on it, but it must NEVER be run
+to populate a database the user will see — it inserts products with raw
+SQL, bypassing registration, KYC and the publish gate, and creates an
+ownerless `demo-store` row. The site shows ONLY products created through
+the real workflow, via `scripts/populate-demo-catalog.sh`, which logs in
+as the KYC-approved Demo Store and replays the catalog through
+`POST /api/v1/seller/products` + `POST /api/v1/seller/products/:id/images`
+(remote HF URLs go in the create payload; local repo files upload as
+multipart; missing local files are logged to a missing-assets report,
+never hidden; zero-image products stay `draft`). It is idempotent — a
+second run creates zero duplicates (server-side dedupe on
+name+category+price, plus a state file mapping catalog id → product id) —
+and it verifies each batch live (storefront + PDP + search + every image
+URL serving HTTP 200 + DB rows) before continuing to the next batch.
+
+```sh
+# Full sequence on your PC (fresh DB; same DATABASE_URL throughout):
+DATABASE_URL="sqlite:/tmp/nook-demo/nook.db" JWT_SECRET="<32+ chars, keep secret>"
+DATABASE_URL=<redacted>
+DATABASE_URL=<redacted>
+# backend on that DB, from a scratch cwd so uploads stay out of the repo:
+cd /tmp/nook-demo/server
+DATABASE_URL=<redacted>
+# runbook, then importer (from the repo root):
+scripts/create-demo-sellers.sh
+NOOK_DB_PATH=/tmp/nook-demo/nook.db scripts/populate-demo-catalog.sh
+# Re-running the importer is safe (zero duplicates); --verify-only
+# re-checks every imported product live without creating anything.
+# Logs: /tmp/nook-populate-<timestamp>.log (per-product lines + summary);
+# state file: scripts/.populate-demo-catalog-state.json (local only, never pushed).
+```
+
+Known limitation: the product-create API has no fields for the catalog's
+`rating` / `reviews_count` / `sold` display figures, so workflow-created
+products show 0 / 0 / 0 for those (the DB defaults). Only the retired
+seed-direct path could carry them.
 
 ## Checks
 
 ```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test            # 145 tests (2026-11-29, slice B3 run): 144 passed, 1 failed —
-                      # the failure is slice B2's `overdue_unshipped_order_auto_cancels_on_read`
-                      # (list_orders counts cancelled orders, so its `total == 1` expectation
-                      # cannot pass as written; unrelated to coupons/coins — see report).
-                      # B3 added 11 tests: 4 stacking (pricing) + 5 exchange/expiry (coins)
-                      # + migration-table assertions (db). Baseline before B3 was 109.
-                      # B1 added 8 tests: 3 password-reset + 2 account-deletion (auth),
-                      # 2 address/notif-prefs (account), 1 demo-seller seed (seed).
-                      # All 8 pass; full-suite count above (145) already includes them.
+cargo test            # 180 tests, all passing (2026-11-29, seller-KYC final
+                      # worker run: 179 lib + 1 binary; the old B2
+                      # `overdue_unshipped_order_auto_cancels_on_read` failure
+                      # noted here before no longer reproduces).
 cargo build
 ```
 
@@ -454,13 +531,20 @@ landing 007–009 do not collide). Router: `routes::slice_b4::router()`
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/register` | Validates **all 5 steps** server-side: account (name/email/password ≥ 8/BD phone), `store_type` direct\|marketplace, `agreement_accepted: true`, store (name, unique slug), payout (`method` = `bKash`/`Nagad`/`Bank transfer`, account). E-mail is normalised (trim + lowercase); email/slug conflicts share one neutral 409. Creates user (role seller) + store (`active` — no approval flow exists; see below) in one transaction → `{user, store, token}` |
+| POST | `/register` | Validates **all 5 steps** server-side: account (name/email/password ≥ 8/BD phone), `store_type` direct\|marketplace, `agreement_accepted: true`, store (name, unique slug), payout (`method` = `bKash`/`Nagad`/`Bank transfer`, account). E-mail is normalised (trim + lowercase); email/slug conflicts share one neutral 409. Creates user (role seller) + store (`active` — see KYC below) in one transaction → `{user, store, token}`. Registration also creates the store's KYC record (`pending`) |
 | POST/GET | `/register/draft` | Per-step draft save/load (keyed by email, no auth — pre-registration flow). Password-like keys are stripped server-side, payload capped at 64 KB/step, drafts older than 30 days purged on read/write. Residual risk: email-only keying, no out-of-band channel yet (no email service) — full magic-link auth is out of scope |
-| GET/PATCH | `/store` | Own store profile; slug immutable; PATCH re-validates payout method/account against the registration whitelist |
+| GET/PATCH | `/store` | Own store profile, incl. a `kyc` block (`{status, rejection_reason, submitted_at, reviewed_at}`; status reads `pending` when no KYC row exists); slug immutable; PATCH re-validates payout method/account against the registration whitelist, and now also accepts the migration-011 profile fields (`country`, `seller_type`, `company_name`, `company_address`, `tax_number`, `rep_name`, `rep_id`, `brand_auth`, `brand_type`, `categories`) under the same validation as registration |
+| GET | `/kyc` | Own KYC state: `{store_id, status, rejection_reason, submitted_at, reviewed_at, reviewed_by, updated_at, documents: [{id, kind, file_name, content_type, size_bytes, is_demo, created_at}], missing_kinds, can_resubmit}`. Missing row → `pending` with zero documents (never 404). No file paths or URLs in any KYC response |
+| POST | `/kyc/documents` | **KYC document upload (2026-11-29):** multipart fields `kind` + `file`. Kinds: `nid_front`, `nid_back`, `owner_photo`, `verification_video`, `trade_license` (all five required for a complete set). Images jpg/png/webp ≤ 5 MB; video mp4/webm ≤ 50 MB; type decided by **magic bytes**, never Content-Type. Stored as `<uuid>.<ext>` under `uploads/kyc/<store_id>/` (gitignored); re-uploading a kind supersedes the previous row (kept for audit). A completed set flips `pending` → `under_review`; `rejected` stays `rejected` until resubmit; `approved` is untouched by uploads. 201 `{id, store_id, kind, file_name, content_type, size_bytes, is_demo, created_at}` — no path, no URL |
+| GET | `/kyc/documents/:id/file` | Private serve of one KYC document: owner seller or admin only; another seller → 404 (never 403, so ids are not an existence oracle); superseded documents remain servable. `nosniff` + sandboxed CSP + `inline`. KYC files are **never** served by `GET /uploads/:file` (a direct `/uploads/kyc/…` guess → 404) |
+| POST | `/kyc/resubmit` | Rejected seller with a complete set asks for re-review → `under_review`, rejection reason cleared. Approved → 409; pending/under-review with a complete set → 409; incomplete set → 400 `missing documents: <kinds>` |
+| GET | `/admin/kyc?status=&page=&per_page=` | **Admin only** (seller → 403). Lists verification records, newest `submitted_at` first (NULLs last); a store with no KYC row reads as `pending`. Items carry store name/slug, owner e-mail, status, reviewer fields and current documents — no file bytes |
+| GET | `/admin/kyc/:store_id` | One verification record (same shape as a list item); unknown store → 404 |
+| POST | `/admin/kyc/:store_id/review` | **Admin only.** `{decision: "approve" \| "reject", reason?}`. Approve only from `pending`/`under_review` (rejected → 409, approved → 409); reject requires a non-empty reason (max 500 chars) → 400 otherwise. Sets `reviewed_by`/`reviewed_at`. Review does **not** change `stores.status` — the gate works at publish time |
 | GET | `/dashboard` | Real aggregates: products, orders, revenue (goods − 5% fee − refunds), pending orders, low stock (≤ 5, active products only), recent orders |
-| GET/POST | `/products` | Own-store products; create accepts variants, attributes, images, optional coupon. Create 400s when `original < price`, when a supplied `discount` disagrees with price/original, or when `sub` is not a subcategory of `category` |
-| POST | `/products/bulk` | `{created, failed: [{index, error}]}` |
-| GET/PATCH/DELETE | `/products/:id` | PATCH validates the merged product (same rules as create, incl. variant bounds and `max_per_shopper` 1–99) before the transaction. Delete is soft (`deleted=1`); 409 if a non-cancelled order references it |
+| GET/POST | `/products` | Own-store products; create accepts variants, attributes, images, optional coupon. Create 400s when `original < price`, when a supplied `discount` disagrees with price/original, or when `sub` is not a subcategory of `category`. **KYC publish gate:** creating as `active` requires KYC `approved`, else 403 `seller verification (KYC) is required before publishing products`; an omitted `status` is `active` for an approved seller and `draft` otherwise — drafts are always allowed |
+| POST | `/products/bulk` | `{created, failed: [{index, error}]}` — per item: an item that would publish without approval lands in `failed[]` with the gate message; draft items succeed |
+| GET/PATCH/DELETE | `/products/:id` | PATCH validates the merged product (same rules as create, incl. variant bounds and `max_per_shopper` 1–99) before the transaction; edits name, price, stock, description, category/sub, brand, choice, free-shipping, max-per-shopper, status, attributes, variants (UUID-preserving sync: rename keeps the id, removed variants are deleted, new ones get fresh ids) and images (replaced wholesale when supplied; single-image add via `POST /products/:id/images`). **Publish gate:** only a transition *into* `active` is gated — price-only or other non-status edits on live or draft products are not. Delete is soft (`deleted=1`); 409 if a non-cancelled order references it |
 | POST | `/products/:id/images` | **Product-image upload (W8):** multipart field `image`, jpg/png/webp only, ≤ 5 MB, **magic bytes verified against the declared type** (2026-11-29 audit — Content-Type alone is attacker-controlled) → 201 `{url, filename, size_bytes, content_type}`. Stored as `<uuid>.<ext>` under `backend/uploads/` (gitignored) and served at `GET /uploads/<file>` with `nosniff` + sandboxed CSP; the URL is appended to the product's `product_images` and becomes the thumbnail when the product has none. Seller role + own product only (other store → 403, unknown → 404); extension comes from the field's `Content-Type`, never the client filename; served filenames are restricted to safe `<uuid>.<ext>` names |
 | GET | `/inventory?low_stock_only=&page=&per_page=` | Paginated; variants fetched in one query |
 | PATCH | `/inventory/:product_id`, `/inventory/variants/:variant_id` | `{stock}` |
@@ -501,6 +585,30 @@ landing 007–009 do not collide). Router: `routes::slice_b4::router()`
   → 404. Test data (seller + buyer + product + image file) deleted
   afterwards; DB left with taxonomy only + W7's smoke store/accounts
   (coordinator to clean). `cargo test` 109 passed, fmt + clippy clean.
+
+- **KYC seller verification (2026-11-29):** migration `013_seller_kyc`
+  (`seller_kyc` + `seller_kyc_documents`); `POST /kyc/documents`
+  (magic-byte image/video validation, 5 MB / 50 MB caps, supersede on
+  re-upload, no file path or URL in any response), `GET /kyc`,
+  `GET /kyc/documents/:id/file` (owner/admin only, other seller → 404),
+  `POST /kyc/resubmit`, admin list/detail/review endpoints, `GET /store`
+  gains the `kyc` block, `PATCH /store` gains the migration-011 profile
+  fields, and the publish gate (drafts always allowed; `active` requires
+  KYC `approved`, else 403 with the exact message; omitted `status` is
+  `draft` for unapproved sellers). Demo admin via
+  `cargo run --bin seed -- --create-demo-admin` (`admin@nook.demo` /
+  `Demo-Admin-2026!`, demo only). `is_demo` on KYC document rows is
+  decided server-side from the uploader's JWT email (`@nook.demo`
+  accounts only — a real seller's uploads can never set it). Demo
+  sellers are created only by the runbook
+  `scripts/create-demo-sellers.sh` (register → login → KYC upload →
+  admin review through the real API; approved / pending / rejected
+  states); the old `seed_demo_seller` / `SEED_DEMO_USERS` path was
+  retired in the same change and the catalog seed now creates its store
+  ownerless. `cargo test` 179 passed, fmt + clippy
+  clean. Live smoke on a fresh /tmp DB: register → KYC upload ×5 →
+  `under_review` → admin approve → publish allowed; reject → resubmit →
+  approve; pending seller publish → 403.
 
 ## Frontend integration (next step — NOT done yet)
 
