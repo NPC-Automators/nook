@@ -11,7 +11,10 @@
  *  - Navigations: network-first, falling back to the cached shell so the
  *    site still opens offline.
  */
-const CACHE_VERSION = "nook-v1";
+/* P0-RENDER 2026-11-30: v2 drops the v1 cache, which holds the pre-fix
+   (blank-render) JS — the old service worker served it stale-while-
+   revalidate, so a version bump is the only way to evict it. */
+const CACHE_VERSION = "nook-v2";
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 

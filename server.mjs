@@ -40,12 +40,16 @@ const compressible = new Set([
 ]);
 const GZIP_MIN_BYTES = 1024;
 // HTML/XML/TXT change most often and are tiny; revalidate every load.
-// Versioned-looking static assets (css/js/fonts/images) may be cached
-// for an hour — ETag + must-revalidate keep them fresh after that.
+// JS/CSS are the app itself — a stale copy strands the whole site on a
+// blank page (P0-RENDER 2026-11-30), so they are never cached either.
+// Images/fonts may be cached for an hour — ETag + must-revalidate keep
+// them fresh after that.
 function cacheControl(type) {
   return type.startsWith("text/html") ||
     type.startsWith("application/xml") ||
-    type.startsWith("text/plain")
+    type.startsWith("text/plain") ||
+    type.startsWith("text/javascript") ||
+    type.startsWith("text/css")
     ? "no-cache"
     : "public, max-age=3600, must-revalidate";
 }

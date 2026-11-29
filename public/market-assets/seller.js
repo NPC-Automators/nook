@@ -47,7 +47,13 @@ const apiErrStatus = (err) => err?.status ?? err?.statusCode ?? null;
    Skipped while a modal dialog is open so a refresh never wipes typed input. */
 function repaintSeller() {
   const mainEl = document.getElementById("suite-main");
-  if (!mainEl || document.querySelector("dialog[open]")) return;
+  if (!mainEl) return;
+  /* An open dialog (e.g. the sign-in modal the API 401 handler opens)
+     must not freeze the page on the "Checking your account…" placeholder:
+     dialogs live outside #suite-main, so replacing the main content
+     cannot close one. Only skip the repaint when a dialog is open AND the
+     main already shows real content (a form the user may be filling in). */
+  if (document.querySelector("dialog[open]") && !document.getElementById("seller-gate-loading")) return;
   const params = new URLSearchParams(location.search);
   const view = params.get("view");
   try {
@@ -702,6 +708,12 @@ export function sellerPage(params) {
     }
     return `<section class="surface pad"><h1>Welcome to Nook Seller Center</h1><p>Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only.</p><p><button class="solid" type="button" data-do="seller-sign-in" data-value="">Sign in</button> <a class="solid" href="${url("seller-register")}">Register — open a store</a></p><p><button class="solid" type="button" data-do="seller-demo-login" data-value="">Try the demo seller — one click, no sign-up</button></p><p class="muted">Sign-in uses the same Nook account as buying. There is no separate seller password — sellers sign in with their Nook email and password. The demo seller is a ready demo account: one click signs you in as the Demo Store seller and opens the Seller Center.</p></section>`;
   }
+  /* Role not known yet (loadMe() is resolving it in the background):
+     show a neutral loading state, NEVER the full Seller Center shell —
+     the shell's store comes from a baseStores[0] fallback and would
+     present another store as if it were yours. */
+  if (gate === "unknown")
+    return `<section class="surface pad" id="seller-gate-loading"><h1>Seller Center</h1><p class="muted">Checking your account…</p></section>`;
   const tab = params.get("tab");
   const current = Object.hasOwn(labels, tab) ? tab : "overview";
   void refreshSellerTab(current);

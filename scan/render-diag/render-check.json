@@ -1,0 +1,58 @@
+{
+  "home-local": {
+    "url": "http://127.0.0.1:3000/",
+    "consoleErrors": [],
+    "pageErrors": [
+      "TypeError: home is not a function"
+    ],
+    "failedRequests": [],
+    "failedResponses": [],
+    "title": "Nook Market — Daily deals and everyday finds",
+    "bodyTextLen": 1911,
+    "headerText": "",
+    "productCards": 0,
+    "skeletons": 0,
+    "mainText": "Today’s deals\nSuperBuyer\nTax exemptions\nExpress payment\nFinancial support\nShop now\n728\nProducts listed\n46\nDepartments\n4\nDemo stores\nMore to love\n\nSort by\nFeatured\nPrice: low to high\nPrice: high to low\nBiggest discount\nAvg. customer review\nNewest arrivals\nBest sellers\nSearch filters",
+    "dialogPresent": true
+  },
+  "home-live": {
+    "url": "https://qfabo-87-81-243-119.run.pinggy-free.link/",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [
+      "https://qfabo-87-81-243-119.run.pinggy-free.link/ :: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "failedResponses": [],
+    "gotoError": "Error: page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://qfabo-87-81-243-119.run.pinggy-free.link/\nCall log:\n  - navigating to \"https://qfabo-87-81-243-119.run.pinggy-free.link/\", waiting until \"domcontentloaded\"\n"
+  },
+  "home-live-deals": {
+    "url": "https://qfabo-87-81-243-119.run.pinggy-free.link/?department=deals#catalogue",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [
+      "https://qfabo-87-81-243-119.run.pinggy-free.link/?department=deals :: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "failedResponses": [],
+    "gotoError": "Error: page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://qfabo-87-81-243-119.run.pinggy-free.link/?department=deals#catalogue\nCall log:\n  - navigating to \"https://qfabo-87-81-243-119.run.pinggy-free.link/?department=deals#catalogue\", waiting until \"domcontentloaded\"\n"
+  },
+  "account-live": {
+    "url": "https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=account",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [
+      "https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=account :: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "failedResponses": [],
+    "gotoError": "Error: page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=account\nCall log:\n  - navigating to \"https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=account\", waiting until \"domcontentloaded\"\n"
+  },
+  "seller-live": {
+    "url": "https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=seller",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [
+      "https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=seller :: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "failedResponses": [],
+    "gotoError": "Error: page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=seller\nCall log:\n  - navigating to \"https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=seller\", waiting until \"domcontentloaded\"\n"
+  }
+}

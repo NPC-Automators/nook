@@ -1,5 +1,5 @@
 import { departments } from "./taxonomy.js";
-import { esc, home, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, SALE_END, isSaleLive, getStoreFeedbackSummary, getStoreFeedback } from "./suite-data.js";
+import { esc, home as homeUrl, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, SALE_END, isSaleLive, getStoreFeedbackSummary, getStoreFeedback } from "./suite-data.js";
 import { ratingFor, ratingLabel, salesFor, fetchBrands } from "./discovery.js";
 import { fetchSearchSuggestions, fetchCatalogPage, getApi, noteApiError } from "./catalog.js";
 import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber } from "./store-language.js";
@@ -259,10 +259,10 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>
       <a class="nav-superdeals" href="/?department=deals&disableNav=YES#catalogue" target="_blank" rel="noopener">SuperDeals</a>
       <a href="${url("wholesale")}">${label("Nook Business")}</a>
-      ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${home(id)}">${esc(aeMenuLabel(id))}</a>`).join("")}
+      ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${homeUrl(id)}">${esc(aeMenuLabel(id))}</a>`).join("")}
       <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">More <span class="nav-caret">⌄</span></button>
       <a href="${url("seller")}" class="market-sell">${label("Sell on Nook")}</a>
-      <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${home(id)}">${label(text)}</a>`).join("")}</div>
+      <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${label(text)}</a>`).join("")}</div>
     </nav>`}`;
   renderBottomNav(count);
 }
@@ -1846,7 +1846,7 @@ function flyoutTilesHTML(id, subs) {
   return flyoutSections(id, subs).map(([heading, rows]) => `
     ${heading ? `<h4 class="mega-flyout-group">${esc(heading)}</h4>` : ""}
     <div class="mega-flyout-tiles">
-      ${rows.map((child) => `<a class="mega-tile" href="${home(id, child)}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${esc(child)}</span></a>`).join("")}
+      ${rows.map((child) => `<a class="mega-tile" href="${homeUrl(id, child)}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${esc(child)}</span></a>`).join("")}
     </div>`).join("");
 }
 
@@ -1866,14 +1866,14 @@ function renderFlyout(menu, id) {
   flyout.innerHTML = `
     <div class="mega-flyout-head">
       <h3>${esc(departmentLabel(name, index))}</h3>
-      <a href="${home(id)}">${t("Shop all", "সব দেখুন")}${icon("arrow-right")}</a>
+      <a href="${homeUrl(id)}">${t("Shop all", "সব দেখুন")}${icon("arrow-right")}</a>
     </div>
     <h4 class="mega-flyout-group">${t("Recommended", "প্রস্তাবিত")}</h4>
     <div class="mega-recommended">
       <a class="mega-tile" href="/?feed=best#catalogue"><span class="mega-tile-img">${icon("sparkle")}</span><span>${label("Best Sellers")}</span></a>
       <a class="mega-tile" href="/?feed=new#catalogue"><span class="mega-tile-img">${icon("plus")}</span><span>${label("New Arrivals")}</span></a>
       <a class="mega-tile" href="/?department=deals#catalogue"><span class="mega-tile-img">${icon("lightning")}</span><span>SuperDeals</span></a>
-      <a class="mega-tile" href="${home(id)}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${t("Shop all", "সব দেখুন")}</span></a>
+      <a class="mega-tile" href="${homeUrl(id)}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${t("Shop all", "সব দেখুন")}</span></a>
     </div>
     ${flyoutTilesHTML(id, subList)}
     <div class="mega-flyout-brands"><p class="mega-loading">${t("Loading…", "লোড হচ্ছে…")}</p></div>

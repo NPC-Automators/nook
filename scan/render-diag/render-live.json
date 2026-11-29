@@ -1,0 +1,39 @@
+{
+  "home-live": {
+    "url": "https://qfabo-87-81-243-119.run.pinggy-free.link/",
+    "pageErrors": [],
+    "failedRequests": [
+      "https://qfabo-87-81-243-119.run.pinggy-free.link/ :: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "error": "Error: page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://qfabo-87-81-243-119.run.pinggy-free.link/\nCall log:\n  - navigating to \"https://qfabo-87-81-243-119.run.pinggy-free.link/\", waiting until \"domcontentloaded\"\n"
+  },
+  "deals-live": {
+    "url": "https://qfabo-87-81-243-119.run.pinggy-free.link/?department=deals#catalogue",
+    "pageErrors": [],
+    "failedRequests": [
+      "https://qfabo-87-81-243-119.run.pinggy-free.link/?department=deals :: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "error": "Error: page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://qfabo-87-81-243-119.run.pinggy-free.link/?department=deals#catalogue\nCall log:\n  - navigating to \"https://qfabo-87-81-243-119.run.pinggy-free.link/?department=deals#catalogue\", waiting until \"domcontentloaded\"\n"
+  },
+  "account-live": {
+    "url": "https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=account",
+    "pageErrors": [],
+    "failedRequests": [
+      "https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=account :: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "error": "Error: page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=account\nCall log:\n  - navigating to \"https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=account\", waiting until \"domcontentloaded\"\n"
+  },
+  "seller-demo-login-live": {
+    "url": "https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=seller",
+    "pageErrors": [],
+    "error": "Error: page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=seller\nCall log:\n  - navigating to \"https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=seller\", waiting until \"domcontentloaded\"\n"
+  },
+  "pdp-live": {
+    "url": "https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=product&id=5fc492bb-982e-45b5-bd21-2cda89b61609",
+    "pageErrors": [],
+    "failedRequests": [
+      "https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=product&id=5fc492bb-982e-45b5-bd21-2cda89b61609 :: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "error": "Error: page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=product&id=5fc492bb-982e-45b5-bd21-2cda89b61609\nCall log:\n  - navigating to \"https://qfabo-87-81-243-119.run.pinggy-free.link/commerce.html?view=product&id=5fc492bb-982e-45b5-bd"
+  }
+}
