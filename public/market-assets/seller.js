@@ -1,5 +1,5 @@
-import { api, ApiError, API_BASE, getToken, setToken, me, getKyc, resubmitKyc, uploadKycDocument } from "./api.js";
-import { showLogin, showRegister, requireAuth } from "./auth.js";
+import { api, ApiError, API_BASE, getToken, setToken, logout, me, getKyc, resubmitKyc, uploadKycDocument } from "./api.js";
+import { showLogin, showRegister, requireAuth, demoSellerLogin } from "./auth.js";
 import { products as catalogProducts } from "./catalog.js";
 import { departments, departmentMap } from "./taxonomy.js";
 import {
@@ -632,20 +632,11 @@ const slugIsTaken = (slug) =>
 
 /* API-only: orders come from GET /seller/orders (cached, see refreshSellerTab). */
 const allOrders = () => cachedOrders();
-const inboxThreads = () => {
-  const threads = read("seller-messages", []);
-  const drafts = read("messages", []).filter((m) => m.supplier === activeStoreId());
-  let changed = false;
-  for (const d of drafts) {
-    if (!threads.some((t) => t.id === "TH-DRAFT-" + d.id)) {
-      threads.unshift({ id: "TH-DRAFT-" + d.id, buyer: "Buyer (from storefront)", orderId: "—", unread: true,
-        messages: [{ from: "buyer", text: d.message, at: new Date().toISOString() }] });
-      changed = true;
-    }
-  }
-  if (changed) write("seller-messages", threads);
-  return threads;
-};
+/* No seller inbox exists yet: buyer–seller messaging has no server
+   endpoint (Phase 3: messaging API), so there are no threads to list —
+   the Messages tab says so honestly instead of showing localStorage
+   threads that were never sent anywhere. */
+const inboxThreads = () => [];
 const qualityScore = (p) => {
   let score = 0;
   const hints = [];
@@ -703,13 +694,13 @@ export function sellerPage(params) {
      sees the registration flow, a logged-out visitor gets the login UI. */
   const gate = sellerGate();
   if (gate === "buyer")
-    return `<p class="seller-welcome">You’re signed in as a buyer — open a store to use the Seller Center.</p>` + sellerRegisterPage(params);
+    return `<p class="seller-welcome">You’re signed in as a buyer — open a store to use the Seller Center.</p><p><button class="solid" type="button" data-do="seller-demo-login" data-value="">Or try the demo seller — one click, no sign-up</button></p><p class="muted">Trying the demo seller signs you out of your buyer account first, then signs you in as the Demo Store seller.</p>` + sellerRegisterPage(params);
   if (gate === "logged-out") {
     if (!loginPrompted) {
       loginPrompted = true;
       try { requireAuth(); } catch { /* auth UI unavailable; the button below still works */ }
     }
-    return `<section class="surface pad"><h1>Welcome to Nook Seller Center</h1><p>Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only.</p><p><button class="solid" type="button" data-do="seller-sign-in" data-value="">Sign in</button> <a class="solid" href="${url("seller-register")}">Register — open a store</a></p><p class="muted">Sign-in uses the same Nook account as buying. There is no separate seller password — sellers sign in with their Nook email and password.</p></section>`;
+    return `<section class="surface pad"><h1>Welcome to Nook Seller Center</h1><p>Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only.</p><p><button class="solid" type="button" data-do="seller-sign-in" data-value="">Sign in</button> <a class="solid" href="${url("seller-register")}">Register — open a store</a></p><p><button class="solid" type="button" data-do="seller-demo-login" data-value="">Try the demo seller — one click, no sign-up</button></p><p class="muted">Sign-in uses the same Nook account as buying. There is no separate seller password — sellers sign in with their Nook email and password. The demo seller is a ready demo account: one click signs you in as the Demo Store seller and opens the Seller Center.</p></section>`;
   }
   const tab = params.get("tab");
   const current = Object.hasOwn(labels, tab) ? tab : "overview";
@@ -735,8 +726,6 @@ function adminSearch(query) {
     ...Object.entries(labels).map(([id, name]) => ["Navigation", name, route(id)]),
     ...listings().map((entry) => ["Product", entry.name, entry.draft ? route("products") : url("product", { id: entry.id }), entry.id]),
     ...allOrders().map((order) => ["Order", order.id + " · " + (order.buyer ?? ""), url("seller", { tab: "orders", q: order.id }), order.city]),
-    ...read("quotes", []).map((request) => ["Sourcing", request.id + " · " + request.product, route("b2b")]),
-    ...inboxThreads().map((t) => ["Message", t.buyer + " · " + (t.orderId ?? ""), route("messages", { thread: t.id })]),
     ...cachedCoupons().map((d) => ["Coupon", String(d.f0 ?? ""), route("discounts")]),
     ...(cachedFinances()?.per_order ?? []).map((p) => ["Transaction", p.order_number + " · net " + cash(p.net), route("finances")]),
   ].filter(([type, name, , hint]) => {
@@ -775,8 +764,7 @@ export function sellerRegisterPage(params) {
   if (step === 1) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="1">
     <label>Country<select name="country">${["Bangladesh", "India", "Pakistan", "Nepal", "Sri Lanka", "United Kingdom", "United States", "United Arab Emirates", "Other"].map((c) => `<option ${c === (draft.country ?? "Bangladesh") ? "selected" : ""}>${c}</option>`).join("")}</select><small class="muted">Country cannot be changed after registration. It is saved with your store on registration.</small></label>
     <label>Full name<input name="name" required maxlength="80" value="${esc(draft.name ?? "")}"></label>
-    <label>Email<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}"></label>
-    <label>Email verification code<input name="emailCode" maxlength="6" inputmode="numeric" placeholder="6-digit code" value="${esc(draft.emailCode ?? "")}"><small class="muted">Email verification codes are not available yet — Nook has no email service connected, so no code is sent (Phase 3). Your email is checked for format only. <button class="quiet" type="button" data-do="seller-send-email-code" data-value="">Send code</button></small></label>
+    <label>Email<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}"><small class="muted">No verification email is sent yet — email service coming. Your email is checked for format only.</small></label>
     <label>Phone (BD mobile)<input name="phone" required maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.phone ?? "")}"></label>
     <label>Password<input name="password" type="password" required minlength="8" maxlength="80" value="${esc(draft.password ?? "")}"><small class="muted">At least 8 characters. Your password is only sent when you finish step 5 — never in a saved draft.</small></label>
     <label>Confirm password<input name="passwordConfirm" type="password" required minlength="8" maxlength="80" value="${esc(draft.passwordConfirm ?? "")}"><small class="muted">Must match the password above.</small></label>
@@ -795,11 +783,11 @@ export function sellerRegisterPage(params) {
     <label class="seller-type-card"><input type="radio" name="storeType" value="Marketplace Store" ${draft.storeType === "Marketplace Store" ? "checked" : ""}><strong>Marketplace Store</strong><span class="muted">Standard — zero listing fee, low commission.</span></label>
     <p class="muted">Pick carefully — the wrong type may need a fresh application.</p>
     <fieldset><legend>What will you sell?</legend><label class="facet-check"><input type="radio" name="brandType" value="Own brand" ${draft.brandType !== "Other brands" && draft.brandType !== "Both" ? "checked" : ""}> My own brand</label><label class="facet-check"><input type="radio" name="brandType" value="Other brands" ${draft.brandType === "Other brands" ? "checked" : ""}> Other brands (brand authorisation needed)</label><label class="facet-check"><input type="radio" name="brandType" value="Both" ${draft.brandType === "Both" ? "checked" : ""}> Both</label></fieldset>
-    <fieldset><legend>Category enrollment — departments you plan to sell in</legend><p class="muted">Pick up to 3. They are saved with your store on registration.</p>${departments.slice(0, 12).map(([k, l]) => `<label class="facet-check"><input type="checkbox" name="catplan_${k}" ${(draft["catplan_" + k] ?? "") === "on" ? "checked" : ""}> ${esc(l)}</label>`).join("")}</fieldset>
+    <fieldset><legend>Category enrollment — departments you plan to sell in</legend><p class="muted">Pick up to 3. They are saved with your store on registration.</p>${departments.map(([k, l]) => `<label class="facet-check"><input type="checkbox" name="catplan_${k}" ${(draft["catplan_" + k] ?? "") === "on" ? "checked" : ""}> ${esc(l)}</label>`).join("")}</fieldset>
     <p class="muted">Nook charges no annual service fee — only the 5% marketplace fee on completed orders.</p>
     <button class="solid">Continue →</button></form>`;
   else if (step === 3) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="3">
-    <div class="seller-terms"><h3>Seller Terms — summary</h3><ul><li><strong>Fees:</strong> 5% marketplace fee on completed orders. No listing fee.</li><li><strong>Returns:</strong> 15-day returns for general issues (90 days for non-receipt); refund to the original payment method within 3 working days.</li><li><strong>Prohibited items:</strong> no counterfeit, unsafe, or illegal goods.</li><li><strong>Payouts:</strong> bKash, Nagad, or bank transfer, in 1–2 working days.</li></ul><p><a href="${url("help")}">Read the full terms in Help ↗</a></p></div>
+    <div class="seller-terms"><h3>Seller Terms — summary</h3><ul><li><strong>Fees:</strong> 5% marketplace fee on the goods total of completed orders (shipping excluded). No listing fee.</li><li><strong>Verification:</strong> KYC verification is required before your listings can be published.</li><li><strong>Disputes:</strong> a buyer dispute starts a 5-day seller-response clock — no reply by then escalates the dispute to Nook mediation.</li><li><strong>Returns:</strong> 15-day returns for general issues (90 days for non-receipt); refund to the original payment method within 3–20 working days.</li><li><strong>Prohibited items:</strong> no counterfeit, unsafe, or illegal goods.</li><li><strong>Payouts:</strong> bKash, Nagad, or bank transfer, in 1–2 working days.</li></ul><p><a href="/seller-terms.html">Read the full Seller Terms ↗</a></p></div>
     <label class="facet-check"><input type="checkbox" name="agreed" ${draft.agreed ? "checked" : ""}> I have read and agree to Nook's Seller Terms</label>
     <button class="solid">Continue →</button></form>`;
   else if (step === 4) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="4">
@@ -895,12 +883,11 @@ function overviewPage(params) {
   return stats() + `<div class="metric-grid">${[
     ["Today's sales", cash(todaySales), "Today · Asia/Dhaka"],
     ["Today's orders", todaysOrders, "Today · Asia/Dhaka"],
-    ["Store visitors (today)", "—", "Not tracked by the seller API"],
     ["Available balance", balance ? cash(balance.available_balance) : "—", "Completed orders, after the 5% fee"],
   ].map(([name, val, note]) => `<article class="surface metric"><span>${name}</span><strong>${val}</strong><small>${note}</small></article>`).join("")}</div>`
     + (alerts.length ? `<section class="surface pad seller-alerts">${alerts.map(([text, tab]) => `<a class="seller-alert" href="${route(tab)}">⚠ ${esc(text)} ›</a>`).join("")}</section>` : "")
     + trend(days)
-    + `<div class="split seller-overview"><section class="surface pad"><h2>Store tasks</h2><div class="task-links"><a href="#" data-do="seller-product-edit" data-value="">Add product <span>↗</span></a><a href="${route("orders")}">Review orders <span>↗</span></a><a href="${route("messages")}">Answer messages <span>↗</span></a><a href="${route("discounts")}">Create coupon <span>↗</span></a><a href="${route("finances")}">View payouts <span>↗</span></a></div></section><section class="surface pad"><h2>Performance at a glance</h2>${[["Seller rating", "—"], ["Response rate", "—"], ["On-time shipping", "—"], ["Dispute rate", "—"]].map(([n, v]) => `<p><span>${n}</span><strong>${v}</strong></p><div class="seller-bar"><i style="width:0%"></i></div>`).join("")}<p class="muted">Live performance metrics aren’t reported by the seller API yet.</p></section></div>`
+    + `<section class="surface pad"><h2>Store tasks</h2><div class="task-links"><a href="#" data-do="seller-product-edit" data-value="">Add product <span>↗</span></a><a href="${route("orders")}">Review orders <span>↗</span></a><a href="${route("messages")}">Answer messages <span>↗</span></a><a href="${route("discounts")}">Create coupon <span>↗</span></a><a href="${route("finances")}">View payouts <span>↗</span></a></div></section>`
     + `<div class="split seller-overview"><section class="surface pad"><h2>Recent orders</h2>${ordersTable(recent.slice(0, 5), true)}</section><section class="surface pad"><h2>Top products this week</h2>${top.length ? top.map((p) => `<p class="seller-top"><span>${esc(p.name)}</span><strong>${p.qty ?? 0} sold · ${cash(p.revenue ?? 0)}</strong></p>`).join("") : `<p class="muted">No sales yet.</p>`}</section></div>`;
 }
 function ordersTable(entries, withBuyer = false) {
@@ -1125,7 +1112,7 @@ function returnsPage(params) {
   const rows = read("returns", []).map((r) => ({ order: r.order, reason: r.reason, status: returnStatus(r), refund: r.refund ?? "", photos: "", at: "" }));
   const allDisputes = cachedDisputes();
   const openCount = allDisputes.filter((d) => ["Open", "Waiting on buyer"].includes(d.status)).length;
-  const policy = read("seller-return-policy", "15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3 working days.");
+  const policy = read("seller-return-policy", "15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days.");
   if (sub === "disputes") {
     return `<section class="surface pad"><div class="small-heading"><h2>Returns & disputes</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">Returns</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">Disputes (${openCount} open)</a></div></div>
     ${!cacheReady("disputes") ? `<p class="muted">Loading disputes…</p>` : allDisputes.length ? table(["Dispute", "Order", "Buyer", "Reason", "Status", "Action"], allDisputes.map((d) => [esc(String(d.id).slice(0, 8)), esc(orderNumberFor(d.orderId)), esc(d.buyer), esc(d.reason), badge(d.status, ["Open", "Waiting on buyer"].includes(d.status)), btn("Open dispute", "seller-dispute", d.id)])) : blank("disputes")}</section>`;
@@ -1254,31 +1241,12 @@ function analyticsPage(params) {
 }
 
 /* ---------- messages (§13) ---------- */
-function messagesPage(params) {
-  const threads = inboxThreads();
-  const filter = params.get("filter") ?? "all";
-  const q = (params.get("q") ?? "").toLowerCase();
-  const activeId = params.get("thread");
-  let shown = threads;
-  if (filter === "unread") shown = shown.filter((t) => t.unread);
-  if (filter === "orders") shown = shown.filter((t) => t.orderId && t.orderId !== "—");
-  if (filter === "presale") shown = shown.filter((t) => !t.orderId || t.orderId === "—");
-  if (q) shown = shown.filter((t) => (t.buyer + " " + (t.orderId ?? "")).toLowerCase().includes(q));
-  const active = threads.find((t) => t.id === activeId) ?? shown[0];
-  const order = active?.orderId ? allOrders().find((o) => o.id === active.orderId) : null;
-  return `<div class="split seller-messages"><section class="surface pad"><div class="small-heading"><h2>Messages</h2></div>
-  <p class="muted">Messages are stored in this browser only — there is no server inbox yet, no auto-reply rules, no read receipts, no photo attachments and no measured response rate (Phase 3: messaging API). Canned replies below are manual, not automatic.</p>
-  <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="messages">
-  <label>Search<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="Buyer or order" maxlength="80"></label>
-  <label>Filter<select name="filter">${[["all", "All"], ["unread", "Unread"], ["orders", "Orders"], ["presale", "Pre-sale questions"]].map(([v, l]) => `<option value="${v}" ${v === filter ? "selected" : ""}>${l}</option>`).join("")}</select></label><button class="solid" type="submit">Apply</button></form>
-  ${shown.length ? shown.map((t) => `<a class="seller-thread ${active?.id === t.id ? "on" : ""}" href="${route("messages", { thread: t.id })}"><span class="seller-avatar">${esc(storeInitials(t.buyer))}</span><span><strong>${esc(t.buyer)}${t.unread ? " ●" : ""}</strong><small>${t.orderId && t.orderId !== "—" ? esc(t.orderId) + " · " : ""}${esc(t.messages.at(-1)?.text ?? "")}</small></span></a>`).join("") : blank("messages")}</section>
-  <section class="surface pad">${active ? `
-    ${order ? `<div class="seller-order-chip"><strong>Order ${esc(order.number ?? order.id)}</strong><span class="muted">${esc(order.itemCount ?? 0)} item${(order.itemCount ?? 0) === 1 ? "" : "s"} · ${cash(order.total)} · ${esc(apiOrderLabel(orderStatus(order)))}</span><a class="quiet" href="${route("orders", { q: order.number ?? order.id })}">View order ↗</a></div>` : ""}
-    <div class="seller-chat">${active.messages.map((m) => `<p class="seller-bubble ${m.from === "seller" ? "mine" : ""}">${esc(m.text)}<small>${fmtDate(m.at)}</small></p>`).join("")}</div>
-    <form class="suite-form" data-form="seller-message-reply"><input type="hidden" name="thread" value="${esc(active.id)}">
-    <label>Canned reply<select id="canned" onchange="var t=this.closest('form').querySelector('textarea[name=text]');if(this.value)t.value=this.value"><option value="">Choose a canned reply…</option><option>Thanks for reaching out — your order ships within 24 hours.</option><option>Your tracking number is on the way — I will share it here as soon as the courier picks up.</option><option>Happy to help — could you share a photo?</option></select></label>
-    <label>Reply<textarea name="text" rows="3" required maxlength="500"></textarea></label>
-    <button class="solid">Send reply</button> <button class="quiet" type="button" data-do="seller-attach-note" data-value="${esc(active.id)}">Attach photo (demo)</button></form>` : blank("conversations")}</section></div>`;
+/* No messaging API exists yet — no server inbox, no threads, no replies.
+   Show that honestly instead of localStorage threads that were never
+   sent anywhere (Phase 3: messaging API). */
+function messagesPage() {
+  return `<section class="surface pad"><div class="small-heading"><h2>Messages</h2></div>
+  <p class="muted">Buyer–seller messaging isn’t available yet — there is no server inbox, so no messages can be sent or received here. Buyers cannot message this store yet, and there are no auto-reply rules, read receipts, photo attachments or measured response rate (Phase 3: messaging API).</p></section>`;
 }
 
 /* ---------- customers & reviews (§14, §17 feedback) ---------- */
@@ -1437,7 +1405,7 @@ const GUIDE_SECTIONS = [
   ["Basic Rules", [["How to list your first product", "Add a clear title, at least 3 photos, a price, and stock. Publish when the listing quality score reads Good."], ["Seller performance rules", "Keep response rate above 90%, on-time shipping above 95%, and dispute rate below 1% to stay in good standing."]]],
   ["Shop Management", [["Packing & shipping checklist", "Pack in a sturdy box, include the packing slip, and hand the parcel to your courier within the handling time on your shipping template."], ["Store announcement", "Use the announcement bar on your Store profile for sales and holiday notices."]]],
   ["Product Management", [["Listing quality", "Titles, photos, descriptions, specs, and variants all count. Listings rated Needs work rank lower in search."], ["Variants & stock", "Track stock per size or colour. Low-stock alerts use the threshold you set per product."]]],
-  ["Transaction Management", [["How payouts work", "Payouts go to bKash, Nagad, or your bank in 1–2 working days. The 5% marketplace fee is taken from completed orders only."], ["Return & refund rules", "15-day returns for general issues (90 days for non-receipt). Refunds go back to the original payment method within 3 working days."]]],
+  ["Transaction Management", [["How payouts work", "Payouts go to bKash, Nagad, or your bank in 1–2 working days. The 5% marketplace fee is taken from completed orders only."], ["Return & refund rules", "15-day returns for general issues (90 days for non-receipt). Refunds go back to the original payment method within 3–20 working days."]]],
   ["Logistics Management", [["Choosing a courier", "Pathao, Steadfast, and RedX are connected in this demo. Add the courier tracking number when you mark an order shipped."], ["Delivery windows", "Set per-zone rates and windows in Shipping templates. Free shipping over ৳2,000 is the default threshold."]]],
   ["Violation Penalty Rules", [["What counts as a violation", "Counterfeit goods, misleading photos, late shipping, and cancelling paid orders. Repeated violations can pause a store."], ["Appeals", "Reply to the violation notice from Notifications within 7 days to appeal."]]],
   ["Merchant Service Agreement", [["Fees on Nook", "5% on completed orders, no listing fee. Coupons and campaign fees are shown before you confirm them."], ["Your responsibilities", "Ship on time, answer buyers, and honour the return policy on your store."]]],
@@ -1576,20 +1544,11 @@ function abandonedPage() {
   }</section>`;
 }
 function records(tab) {
-  const config = configurations[tab];
-  const entries = list(tab);
-  return `<section class="surface pad"><div class="small-heading"><h2>${esc(labels[tab])}</h2><div class="pdp-shortcuts">${tab === "online-store" && activeStoreId() ? `<a class="quiet" href="${url("store", { id: activeStoreId() })}">Preview storefront ↗</a>` : ""}${btn(config.action, "seller-record", tab)}</div></div><p class="muted">${config.intro}</p>${
-    entries.length
-      ? table(
-          [...config.fields.map((x) => x[0]), "Status", "Action"],
-          entries.map((x) => [
-            ...config.fields.map((_, i) => esc(x["f" + i] ?? "—")),
-            badge(tab === "online-store" ? "Visible in local storefront" : x.active ? "Active" : "Local draft", Boolean(x.active)),
-            btn("Edit", "seller-record", tab + ":" + x.id),
-          ]),
-        )
-      : "<div class='record-empty'>" + blank(labels[tab] + " records") + "</div>"
-  }</section>`;
+  /* These tabs have no server support yet — no drafts, collections,
+     content, markets, storefront records, retail locations or apps.
+     Show that honestly instead of localStorage records that exist
+     only in this browser and are never saved anywhere (Phase 3). */
+  return `<section class="surface pad"><div class="small-heading"><h2>${esc(labels[tab])}</h2></div><p class="muted">${esc(labels[tab])} isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).</p></section>`;
 }
 function content(tab, params) {
   if (tab === "overview") return overviewPage(params);
@@ -1622,16 +1581,12 @@ function content(tab, params) {
   if (tab === "ds-centre") return dsCentrePage(params);
   if (tab === "developer") return developerPage();
   if (tab === "b2b") {
-    const rows = read("quotes", []);
-    return `<section class="surface pad"><div class="small-heading"><h2>Quote inbox</h2><a class="quiet" href="${url("rfq")}">Buyer quote form</a></div>${
-      rows.length
-        ? table(["Request", "Product", "Quantity", "Destination", "Status", "Action"], rows.map((q) => [
-            esc(q.id), esc(q.product), esc(q.quantity), esc(q.destination),
-            badge(quoteStatus(q), !q.offer),
-            btn(q.offer ? "View offer" : "Review request", "seller-quote", q.id),
-          ]))
-        : blank("quote requests")
-    }</section>`;
+    /* No B2B quote endpoint exists in the seller API — no quote inbox,
+       no buyer requests, no offers. Say so instead of listing
+       localStorage quotes that were never sent anywhere. The buyer
+       quote form itself lives in suite.js. */
+    return `<section class="surface pad"><div class="small-heading"><h2>Quote inbox</h2></div>
+    <p class="muted">Wholesale &amp; B2B quotes aren’t available yet — there is no quote inbox and no request-for-quote endpoint, so no buyer quote requests arrive here and no offers can be sent (Phase 3: B2B quote API).</p></section>`;
   }
   return records(tab);
 }
@@ -1790,6 +1745,22 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     showLogin();
     return true;
   }
+  if (action === "seller-demo-login") {
+    /* One-click demo seller login from the Seller Center landing: a
+       signed-in buyer is signed out first, then the real JWT demo
+       login runs (auth.js) and lands on the Seller Center. */
+    const run = (async () => {
+      try {
+        if (getToken()) await logout();
+        meRole = "logged-out";
+        await demoSellerLogin();
+      } catch (err) {
+        notify(err?.message || "Demo login failed. Please try again.");
+      }
+    })();
+    void run;
+    return true;
+  }
   if (action === "seller-dismiss-note") {
     document.querySelector(".seller-demo-note")?.remove();
     return true;
@@ -1835,12 +1806,6 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   }
   if (action === "seller-ds-image-search") {
     notify("Search by image isn't available yet — no image-recognition service (Phase 3). Use text search instead.");
-    return true;
-  }
-  if (action === "seller-send-email-code") {
-    /* No email service is connected, so no code can be sent — say so
-       instead of pretending a code is on its way (SE-01, Phase 3). */
-    notify("Email verification isn't available yet — Nook has no email service connected, so no code was sent. Your email is checked for format only.");
     return true;
   }
   if (action === "seller-coupon-copy-link") {
@@ -2018,15 +1983,10 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
         .then(() => { lastFetch["tab:orders"] = 0; return refreshSellerTab("orders"); }),
       { notify, paint }, value + " marked delivered.");
   } else if (action === "seller-message-buyer") {
-    const order = allOrders().find((o) => o.id === value);
-    if (!order) return false;
-    const threads = read("seller-messages", []);
-    let thread = threads.find((t) => t.orderId === value);
-    if (!thread) {
-      thread = { id: recordId("TH"), buyer: order.buyer ?? "Buyer", orderId: value, unread: false, messages: [] };
-      write("seller-messages", [thread, ...threads]);
-    }
-    location.href = route("messages", { thread: thread.id });
+    /* No messaging API exists — don't create a localStorage thread that
+       pretends a conversation exists. */
+    notify("Messaging isn't available yet — there is no server inbox, so you can't message this buyer (Phase 3: messaging API).");
+    return true;
   } else if (action === "seller-print-slip") {
     const row = allOrders().find((o) => o.id === value);
     if (!row) return false;
@@ -2199,7 +2159,6 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     <label>Provider (optional)<input name="provider" maxlength="80" value="${esc(m?.f1 ?? "")}"></label><button class="solid">Save</button></form>`);
   } else if (action === "seller-mark-all-read") {
     write("seller-notifications", read("seller-notifications", []).map((n) => ({ ...n, read: true })));
-    write("seller-messages", read("seller-messages", []).map((t) => ({ ...t, unread: false })));
     notify("All notifications marked read.");
     paint();
   } else if (action === "seller-attach-note") {
@@ -2848,12 +2807,10 @@ export function sellerSubmit(type, data, { paint, notify }) {
     if (!cat.name) return false;
     write("seller-store", { ...extras, storeCategories: [cat, ...(extras.storeCategories ?? []).filter((c) => c.id !== data.id)] });
   } else if (type === "seller-message-reply") {
-    const threads = read("seller-messages", []);
-    const i = threads.findIndex((t) => t.id === data.thread);
-    if (i < 0 || !data.text?.trim()) return false;
-    threads[i] = { ...threads[i], unread: false, messages: [...threads[i].messages, { from: "seller", text: data.text.trim(), at: new Date().toISOString() }] };
-    write("seller-messages", threads);
-    notify("Reply sent.");
+    /* The reply form no longer renders (no inbox exists) — never store a
+       reply locally and pretend it was sent. */
+    notify("Messaging isn't available yet — this reply was not sent (Phase 3: messaging API).");
+    return false;
   } else if (type === "seller-feedback-reply") {
     const replies = read("seller-feedback-replies", {});
     replies[data.index] = (data.reply || "").trim();

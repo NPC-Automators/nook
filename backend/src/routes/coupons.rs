@@ -452,7 +452,30 @@ async fn validate_coupon(
     if code.is_empty() {
         return Err(ApiError::BadRequest("code is required".into()));
     }
-    let priced = price_items(&state.pool, &req.items).await?;
+    // FIX-B1: with no `items`, validate against the authenticated
+    // user's server cart instead of scoring an empty cart (which
+    // misleadingly reported scope/min-spend failures for a code that
+    // would apply to their real cart). No cart either → 400.
+    let items: Vec<ValidateItem> = if req.items.is_empty() {
+        let cart_rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT product_id, qty FROM carts WHERE user_id = ? ORDER BY product_id",
+        )
+        .bind(&auth.user_id)
+        .fetch_all(&state.pool)
+        .await?;
+        if cart_rows.is_empty() {
+            return Err(ApiError::BadRequest(
+                "items required: provide items or add products to your cart".into(),
+            ));
+        }
+        cart_rows
+            .into_iter()
+            .map(|(product_id, qty)| ValidateItem { product_id, qty })
+            .collect()
+    } else {
+        req.items
+    };
+    let priced = price_items(&state.pool, &items).await?;
     let subtotal: i64 = priced.iter().map(|it| it.line_total()).sum();
     let invalid = |reason: &str| {
         Json(ApiResponse::new(ValidateResult {
@@ -735,9 +758,14 @@ mod tests {
         assert_eq!(res.0.data.discount, 0);
         assert!(res.0.data.reason.unwrap().contains("product"));
         // Unknown code -> valid:false, not an HTTP error.
+        // (Items must be given: empty items with an empty server cart
+        // is a 400, FIX-B1 — the code lookup is never reached.)
         let req2 = ValidateRequest {
             code: "NOPE".into(),
-            items: vec![],
+            items: vec![ValidateItem {
+                product_id: "p1".into(),
+                qty: 1,
+            }],
         };
         let res2 = validate_coupon(State(state), auth, Json(req2))
             .await
@@ -770,6 +798,45 @@ mod tests {
         assert!(!res.0.data.valid);
         assert_eq!(res.0.data.discount, 0);
         assert!(res.0.data.reason.unwrap().contains("already redeemed"));
+    }
+
+    #[tokio::test]
+    async fn validate_without_items_uses_server_cart() {
+        // FIX-B1: no `items` → the user's server cart is scored; an
+        // empty cart with no items → 400 "items required".
+        let pool = test_pool().await;
+        let (state, auth) = test_state(pool);
+        let err = validate_coupon(
+            State(state.clone()),
+            auth.clone(),
+            Json(ValidateRequest {
+                code: "NOOK10".into(),
+                items: vec![],
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(ref m) if m.contains("items required")));
+        sqlx::query(
+            "INSERT INTO carts (user_id, product_id, variant_id, qty) \
+             VALUES ('u1', 'p1', NULL, 1), ('u1', 'p2', NULL, 1)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let res = validate_coupon(
+            State(state.clone()),
+            auth.clone(),
+            Json(ValidateRequest {
+                code: "NOOK10".into(),
+                items: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.0.data.valid);
+        assert_eq!(res.0.data.subtotal, 14_400);
+        assert_eq!(res.0.data.discount, 500);
     }
 
     #[tokio::test]

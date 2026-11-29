@@ -3,21 +3,14 @@
 // in localStorage under "nook-token" only — passwords are never stored.
 // Other workers code against this exact contract; do not rename exports.
 
-export const API_BASE = (() => {
-  // Derive the backend origin from the page host so a split deployment
-  // (frontend on one port, backend on 3001 of the SAME host) works
-  // without a hardcoded host. On localhost this is unchanged:
-  // http://localhost:3001.
-  try {
-    const host =
-      typeof location !== "undefined" && location.hostname
-        ? location.hostname
-        : "";
-    return host ? `http://${host}:3001` : "http://localhost:3001";
-  } catch {
-    return "http://localhost:3001";
-  }
-})();
+// LIVE DEPLOYMENT NOTE (2026-11-29, local-only, NOT pushed): the browser
+// talks to the backend through the FRONTEND origin (same-origin /api/*),
+// not http://<host>:3001. A public tunnel exposes only port 3000, and a
+// page served over https may not call an http://host:3001 API (mixed
+// content) — so API_BASE is empty and server.mjs proxies /api/* to the
+// backend. On a plain localhost run this changes nothing (the proxy
+// forwards to http://localhost:3001 as before).
+export const API_BASE = "";
 
 const TOKEN_KEY = "nook-token";
 

@@ -69,6 +69,7 @@ pub fn router() -> Router<AppState> {
         .route("/register", post(register))
         .route("/register/draft", post(save_draft).get(get_draft))
         .route("/store", get(get_store).patch(update_store))
+        .route("/me", get(get_me))
         .route("/kyc", get(get_kyc))
         .route("/kyc/documents", post(upload_kyc_document))
         .route("/kyc/documents/:id/file", get(serve_kyc_document))
@@ -530,6 +531,22 @@ async fn get_draft_inner(
 // ---------------------------------------------------------------------------
 
 async fn get_store(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<StoreView>>> {
+    require_seller(&auth)?;
+    let store_id = require_own_store(&state.pool, &auth).await?;
+    Ok(Json(ApiResponse::new(
+        fetch_store(&state.pool, &store_id).await?,
+    )))
+}
+
+/// GET /seller/me — the authenticated seller's own profile/store
+/// summary (FIX-B1: the route did not exist, 404 empty body).
+/// Reuses the exact `GET /seller/store` shape (`StoreView`) — no new
+/// fields are invented. A seller with no store yet gets the same 404
+/// as `/store`; a non-seller gets a 403.
+async fn get_me(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<StoreView>>> {
@@ -5180,6 +5197,32 @@ mod tests {
             coupon: None,
             status: status.map(|s| s.to_string()),
         }
+    }
+
+    #[tokio::test]
+    async fn seller_me_returns_own_store_profile() {
+        // FIX-B1: GET /seller/me returns the seller's own store
+        // profile (same shape as GET /seller/store); a buyer gets 403.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let ok = register(
+            State(state.clone()),
+            Json(register_req("me@nook.test", "Me Store")),
+        )
+        .await
+        .unwrap();
+        let seller = auth(&ok.data.user.id, "me@nook.test", "seller");
+        let me = get_me(State(state.clone()), seller.clone()).await.unwrap();
+        assert_eq!(me.data.id, ok.data.store.id);
+        assert_eq!(me.data.name, "Me Store");
+        assert_eq!(me.data.slug, ok.data.store.slug);
+        let err = get_me(
+            State(state.clone()),
+            auth("some-buyer", "b@nook.test", "buyer"),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
     }
 
     #[tokio::test]

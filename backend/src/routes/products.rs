@@ -39,6 +39,7 @@ pub fn router() -> Router<AppState> {
         .route("/products", get(list_products))
         .route("/products/:id", get(get_product))
         .route("/products/:id/related", get(related_products))
+        .route("/products/:id/qa", get(list_product_qa))
         .route(
             "/products/:id/reviews",
             get(list_reviews).post(create_review),
@@ -76,7 +77,7 @@ pub struct ProductListQuery {
     pub choice: Option<String>,
     pub free_shipping: Option<String>,
     pub in_stock: Option<String>,
-    /// best_match (default) | price_asc | price_desc | rating | newest | orders.
+    /// best_match (default) | price_asc | price_desc | rating | newest | orders | discount.
     /// Frontend aliases accepted: featured→best_match, low→price_asc,
     /// high→price_desc, best→orders, new→newest.
     pub sort: Option<String>,
@@ -86,6 +87,10 @@ pub struct ProductListQuery {
     pub page: u32,
     #[serde(default = "default_per_page")]
     pub per_page: u32,
+    /// `?limit=` alias for `per_page` (FIX-B1): when present it wins
+    /// over `per_page`, so `?limit=5` pages like `?per_page=5`.
+    #[serde(default)]
+    pub limit: Option<u32>,
 }
 
 fn default_page() -> u32 {
@@ -100,7 +105,7 @@ impl ProductListQuery {
     fn pagination(&self) -> Pagination {
         Pagination {
             page: self.page,
-            per_page: self.per_page,
+            per_page: self.limit.unwrap_or(self.per_page),
         }
     }
 }
@@ -110,10 +115,13 @@ struct ListFilters {
     q: Option<String>,
     category: Option<String>,
     sub_name: Option<String>,
-    /// The raw subcategory ID, set only when `sub` was given as an id:
-    /// reads match `p.sub` by name OR by id, because seller-created
-    /// rows store the id verbatim while catalogue rows store the name.
-    sub_id: Option<String>,
+    /// The raw subcategory IDs matching `sub`, when it resolved to one
+    /// or more `categories` rows: reads match `p.sub` by name OR by any
+    /// of these ids, because seller-created rows store the id verbatim
+    /// while catalogue rows store the name. A bare name shared by
+    /// several departments resolves to ALL of them (FIX-B1) — the ids
+    /// are OR'd, never an arbitrary first row.
+    sub_ids: Vec<String>,
     /// Parent department id of the resolved subcategory, set only when
     /// `sub` was given as a subcategory id (round-2 fix B2-13): the
     /// sub filter is then scoped to its own department, so a sub name
@@ -157,13 +165,17 @@ fn sort_sql(sort: &str) -> &'static str {
     // Every arm ends with `p.id ASC`: without a deterministic
     // tiebreaker, LIMIT/OFFSET paging can duplicate/skip rows tied on
     // the sort keys (round-2 fix B2-06).
+    // Best Match (FIX-B1) is a blend, NOT the `orders` ranking: sold
+    // weighted by rating, then recency — so it orders differently from
+    // pure `sold DESC` while still surfacing proven sellers.
     match sort {
         "price_asc" | "low" => "p.price ASC, p.sold DESC, p.id ASC",
         "price_desc" | "high" => "p.price DESC, p.sold DESC, p.id ASC",
         "rating" => "p.rating DESC, p.sold DESC, p.id ASC",
         "newest" | "new" => "p.created_at DESC, p.id ASC",
         "orders" | "best" => "p.sold DESC, p.rating DESC, p.id ASC",
-        _ => "p.sold DESC, p.rating DESC, p.id ASC", // best_match / featured / default
+        "discount" => "p.discount DESC, p.sold DESC, p.id ASC",
+        _ => "(p.sold * p.rating) DESC, p.created_at DESC, p.id ASC", // best_match / featured / default
     }
 }
 
@@ -186,14 +198,16 @@ fn apply_filters<'a>(
         qb.push_bind(c.clone());
     }
     if let Some(s) = &f.sub_name {
-        // Match `sub` by name OR by id: catalogue rows store the name
-        // ("Sneakers"), seller-created rows store the id verbatim
-        // ("footwear-sneakers"). Without the OR, id-stored rows could
-        // never match and the filter returned 0 in every form.
+        // Match `sub` by name OR by any resolved id: catalogue rows
+        // store the name ("Sneakers"), seller-created rows store the id
+        // verbatim ("footwear-sneakers"). Without the OR, id-stored
+        // rows could never match and the filter returned 0 in every
+        // form. A bare name shared by several departments matches all
+        // of them (every resolved id is OR'd in).
         qb.push(" AND (LOWER(p.sub) = LOWER(");
         qb.push_bind(s.clone());
         qb.push(")");
-        if let Some(id) = &f.sub_id {
+        for id in &f.sub_ids {
             qb.push(" OR LOWER(p.sub) = LOWER(");
             qb.push_bind(id.clone());
             qb.push(")");
@@ -254,20 +268,113 @@ fn apply_filters<'a>(
     qb
 }
 
+/// Normalize a display name for comparison (FIX-B1): lowercase,
+/// curly quotes → straight, possessive `'s` dropped, `&` → "and",
+/// other punctuation → spaces, whitespace collapsed. So "Men’s
+/// Fashion", "Men's Fashion" and "Men Fashion" all normalize to
+/// "men fashion".
+fn norm_name(s: &str) -> String {
+    let lowered = s
+        .to_lowercase()
+        .replace(['’', '‘'], "'")
+        .replace('&', " and ");
+    let no_possessive = lowered.replace("'s ", " ").replace("'s", "");
+    no_possessive
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 async fn resolve_filters(
     pool: &sqlx::SqlitePool,
     q: &ProductListQuery,
     raw_query: &[(String, String)],
 ) -> Result<ListFilters> {
+    // FIX-B1: `category` may be a department id ("men") or its display
+    // name ("Men", "Men Fashion" — the stored name is "Men’s Fashion",
+    // curly apostrophe included). Resolve a name to its id — the old
+    // code passed the raw value straight into `p.category = ?`, so
+    // `?category=Men` returned 0 while the id form returned 88. Match
+    // order: exact id, normalized full name, then a UNIQUE first word
+    // ("Men" → "Men’s Fashion"; first words are unique across the 46
+    // departments). An unknown value is kept raw so the list is simply
+    // empty (no 404 on a list endpoint).
+    let (dept_id, dept_words): (Option<String>, Option<Vec<String>>) = match &q.category {
+        Some(c) => {
+            let by_id: Option<String> =
+                sqlx::query_scalar("SELECT id FROM categories WHERE id = ? AND parent_id IS NULL")
+                    .bind(c)
+                    .fetch_optional(pool)
+                    .await?;
+            match by_id {
+                Some(id) => {
+                    let name: Option<String> = sqlx::query_scalar(
+                        "SELECT name FROM categories WHERE id = ? AND parent_id IS NULL",
+                    )
+                    .bind(&id)
+                    .fetch_optional(pool)
+                    .await?;
+                    let words =
+                        name.map(|n| norm_name(&n).split(' ').map(str::to_string).collect());
+                    (Some(id), words)
+                }
+                None => {
+                    let depts: Vec<(String, String)> =
+                        sqlx::query_as("SELECT id, name FROM categories WHERE parent_id IS NULL")
+                            .fetch_all(pool)
+                            .await?;
+                    let want = norm_name(c);
+                    let exact = depts.iter().find(|(_, n)| norm_name(n) == want);
+                    match exact {
+                        Some((id, name)) => (
+                            Some(id.clone()),
+                            Some(norm_name(name).split(' ').map(str::to_string).collect()),
+                        ),
+                        None => {
+                            let firsts: Vec<&(String, String)> = depts
+                                .iter()
+                                .filter(|(_, n)| {
+                                    norm_name(n).split(' ').next() == Some(want.as_str())
+                                })
+                                .collect();
+                            if firsts.len() == 1 {
+                                (
+                                    Some(firsts[0].0.clone()),
+                                    Some(
+                                        norm_name(&firsts[0].1)
+                                            .split(' ')
+                                            .map(str::to_string)
+                                            .collect(),
+                                    ),
+                                )
+                            } else {
+                                (Some(c.clone()), None)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None => (None, None),
+    };
     // `sub` may be a subcategory id ("footwear-sneakers") or its name
     // ("Sneakers"). Products store either form (catalogue rows the
     // name, seller-created rows the id verbatim), so resolve ids to
     // names AND keep the raw id: `apply_filters` matches `p.sub`
     // against both. An id match also yields the parent department,
-    // which scopes the filter (B2-13). A bare-name match cannot be
-    // scoped: the same name exists under several departments, so no
-    // parent is recorded.
-    let (sub_name, sub_parent, sub_id) = match &q.sub {
+    // which scopes the filter (B2-13). A bare name is resolved WITHIN
+    // the requested department when one is present (FIX-B1): the same
+    // name under another department no longer wins as an arbitrary
+    // first row. Without a department, a name shared by several
+    // departments resolves to ALL of them (every id is OR'd in
+    // `apply_filters`), never just the first. Names compare
+    // normalized (see `norm_name`), and a sub typed with its
+    // department's word in front ("Men Clothing" for "Clothing" under
+    // Men’s Fashion) is retried with those words stripped.
+    let (sub_name, sub_parent, sub_ids) = match &q.sub {
         Some(s) => {
             let by_id: Option<(String, Option<String>)> =
                 sqlx::query_as("SELECT name, parent_id FROM categories WHERE id = ?")
@@ -275,25 +382,66 @@ async fn resolve_filters(
                     .fetch_optional(pool)
                     .await?;
             match by_id {
-                Some((name, parent)) => (Some(name), parent, Some(s.clone())),
+                Some((name, parent)) => (Some(name), parent, vec![s.clone()]),
                 None => {
-                    // A bare name must also resolve to its id, or the
-                    // id-stored rows would never match a name filter
-                    // (the OR in `apply_filters` needs `sub_id`).
-                    let row: Option<(String, String)> = sqlx::query_as(
-                        "SELECT id, name FROM categories WHERE LOWER(name) = LOWER(?)",
+                    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+                        "SELECT id, name, parent_id FROM categories \
+                         WHERE parent_id IS NOT NULL ORDER BY id",
                     )
-                    .bind(s)
-                    .fetch_optional(pool)
+                    .fetch_all(pool)
                     .await?;
-                    match row {
-                        Some((id, name)) => (Some(name), None, Some(id)),
-                        None => (Some(s.clone()), None, None),
+                    let want = norm_name(s);
+                    let mut matches: Vec<&(String, String, Option<String>)> = rows
+                        .iter()
+                        .filter(|(_, n, _)| norm_name(n) == want)
+                        .collect();
+                    // Within-department first: keep only the rows
+                    // under the requested department when any exist.
+                    if let Some(d) = &dept_id {
+                        let scoped: Vec<&(String, String, Option<String>)> = matches
+                            .iter()
+                            .filter(|(_, _, p)| p.as_deref() == Some(d.as_str()))
+                            .copied()
+                            .collect();
+                        if !scoped.is_empty() {
+                            matches = scoped;
+                        }
+                    }
+                    if matches.is_empty() {
+                        if let Some(words) = &dept_words {
+                            let mut parts: Vec<&str> = want.split(' ').collect();
+                            let total = parts.len();
+                            while parts.len() > 1 && words.iter().any(|w| w == parts[0]) {
+                                parts.remove(0);
+                            }
+                            if parts.len() < total {
+                                let stripped = parts.join(" ");
+                                matches = rows
+                                    .iter()
+                                    .filter(|(_, n, p)| {
+                                        p.as_deref() == dept_id.as_deref()
+                                            && norm_name(n) == stripped
+                                    })
+                                    .collect();
+                            }
+                        }
+                    }
+                    if matches.is_empty() {
+                        (Some(s.clone()), None, Vec::new())
+                    } else {
+                        let name = matches[0].1.clone();
+                        let parent = if matches.len() == 1 {
+                            matches[0].2.clone()
+                        } else {
+                            None
+                        };
+                        let ids = matches.iter().map(|(id, _, _)| id.clone()).collect();
+                        (Some(name), parent, ids)
                     }
                 }
             }
         }
-        None => (None, None, None),
+        None => (None, None, Vec::new()),
     };
     // `store` may be a store id or slug.
     let store_id = match &q.store {
@@ -315,9 +463,9 @@ async fn resolve_filters(
             .as_ref()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
-        category: q.category.clone(),
+        category: dept_id,
         sub_name,
-        sub_id,
+        sub_ids,
         sub_parent,
         brand: q.brand.clone(),
         store_id,
@@ -520,6 +668,40 @@ async fn get_product(
         store,
         sample_review_summary: summary_review,
     })))
+}
+
+/// One answered product question (migration 014, FIX-B1).
+/// `answer` is NULL until the seller answers; the list shows answered
+/// rows only in practice, but the column stays nullable so an
+/// unanswered question is representable without inventing an answer.
+#[derive(Debug, serde::Serialize, sqlx::FromRow)]
+pub struct ProductQa {
+    pub id: String,
+    pub product_id: String,
+    pub question: String,
+    pub answer: Option<String>,
+    pub created_at: String,
+}
+
+/// GET /api/v1/products/:id/qa — the product's answered questions
+/// (FIX-B1: Q&A was removed entirely; this restores the read side
+/// only). Returns an empty array when the product has no Q&As — no
+/// fake questions are ever seeded. There is deliberately NO
+/// ask-question endpoint here, matching AliExpress: ~3 answers shown,
+/// no ask control.
+async fn list_product_qa(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<Vec<ProductQa>>>> {
+    product_row_or_404(&state.pool, &id).await?;
+    let items: Vec<ProductQa> = sqlx::query_as(
+        "SELECT id, product_id, question, answer, created_at FROM product_qa \
+         WHERE product_id = ? ORDER BY created_at ASC, id ASC",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(ApiResponse::new(items)))
 }
 
 async fn related_products(
@@ -1381,6 +1563,139 @@ mod tests {
             .0;
         assert_eq!(page.total, 0);
         assert_eq!(page.total_pages, 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn fix_b1_name_resolution_limit_sort_and_qa() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        // Same sub name under a second department, so bare-name
+        // resolution is genuinely ambiguous without a department.
+        sqlx::query(
+            "INSERT INTO categories (id, name, parent_id) VALUES ('men-tableware', 'Tableware', 'men')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, sub, name, description, price, original, discount, rating, reviews_count, sold, stock, brand, choice, free_shipping, bundle_qty, bundle_unit, image_path, created_at) VALUES ('m1', 'urban', 'men', 'Tableware', 'Men tableware set', 'd', 2000, 2000, 0, 5.0, 0, 1000, 10, 'TestBrand', 0, 0, NULL, NULL, '/img.webp', '2026-01-01')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let st = state(pool);
+
+        // Department display name resolves (was 0 before FIX-B1).
+        for cat in ["Men Fashion", "men", "MEN FASHION", "Men", "Men’s Fashion"] {
+            let mut q = list_q();
+            q.category = Some(cat.into());
+            let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+                .await
+                .unwrap()
+                .0;
+            assert_eq!(page.total, 2, "category={cat}");
+        }
+        // Sub typed with its department's word in front resolves too.
+        let mut q = list_q();
+        q.category = Some("men".into());
+        q.sub = Some("Men T-shirts & Polos".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "f53759");
+        // Sub display name resolves within the department.
+        let mut q = list_q();
+        q.category = Some("men".into());
+        q.sub = Some("Tableware".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "m1");
+        // Same bare sub name WITHOUT a department matches all of them.
+        let mut q = list_q();
+        q.sub = Some("Tableware".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 3);
+        // `?limit=` is an alias for `per_page`.
+        let mut q = list_q();
+        q.limit = Some(2);
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 5);
+        assert_eq!(page.items.len(), 2);
+        assert_eq!(page.per_page, 2);
+        // Best Match is NOT the orders ranking: m1 (sold 1000 ×
+        // rating 5.0) outranks f9204 (sold 1240 × 4.0) on Best Match,
+        // while orders puts f9204 first.
+        let mut q = list_q();
+        q.sort = Some("best_match".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.items[0].id, "m1");
+        let mut q = list_q();
+        q.sort = Some("orders".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.items[0].id, "f9204");
+        // `discount` sort works.
+        sqlx::query("UPDATE products SET discount = 30 WHERE id = 'x1'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE products SET discount = 10 WHERE id = 'f9204'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let mut q = list_q();
+        q.sort = Some("discount".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.items[0].id, "x1");
+        // Q&A: empty list for a product with no Q&As, no fake rows.
+        let qa = list_product_qa(State(st.clone()), Path("f9204".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(qa.is_empty());
+        sqlx::query(
+            "INSERT INTO product_qa (id, product_id, question, answer) VALUES ('qa1', 'f9204', 'Is it waterproof?', 'Yes, the upper is water-resistant.')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let qa = list_product_qa(State(st.clone()), Path("f9204".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(qa.len(), 1);
+        assert_eq!(qa[0].question, "Is it waterproof?");
+        assert_eq!(
+            qa[0].answer.as_deref(),
+            Some("Yes, the upper is water-resistant.")
+        );
+        // Unknown product → 404.
+        let err = list_product_qa(State(st.clone()), Path("missing".into()))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
         std::fs::remove_dir_all(&dir).ok();
     }
 

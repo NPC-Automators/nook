@@ -81,6 +81,11 @@ mod tests {
             // Slice B1 (migration 009): password-reset tokens + notification prefs.
             "password_reset_tokens",
             "notification_preferences",
+            // KYC (migration 013): verification record + documents.
+            "seller_kyc",
+            "seller_kyc_documents",
+            // Product Q&A (migration 014, FIX-B1).
+            "product_qa",
             // 007 (B3 coupons/coins): exchange + user-bound coupons.
             "coin_exchanges",
             "user_coupons",

@@ -134,6 +134,68 @@ async function proxyUpload(request, response, path) {
   response.writeHead(upstream.status, headers).end(body);
 }
 
+async function proxyApi(request, response, target) {
+  // Forward any method + body to the backend and return its response.
+  // Hop-by-hop headers are stripped; Authorization passes through (JWT
+  // auth lives on the backend). Bodies are buffered (API payloads and
+  // uploads are small — 5 MB max server-side).
+  let body;
+  if (!["GET", "HEAD"].includes(request.method)) {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    body = Buffer.concat(chunks);
+  }
+  let upstream;
+  try {
+    const headers = { ...request.headers };
+    delete headers.host;
+    delete headers.connection;
+    delete headers["content-length"];
+    upstream = await fetch(`${backendUrl}${target}`, {
+      method: request.method,
+      headers,
+      body,
+    });
+  } catch {
+    const text = "Backend unavailable";
+    response
+      .writeHead(502, {
+        ...baseHeaders,
+        "Content-Type": "text/plain; charset=utf-8",
+        "Content-Length": Buffer.byteLength(text),
+        "Cache-Control": "no-cache",
+      })
+      .end(text);
+    return;
+  }
+  const payload = Buffer.from(await upstream.arrayBuffer());
+  const headers = {
+    ...baseHeaders,
+    "Content-Type":
+      upstream.headers.get("content-type") ?? "application/json",
+    "Cache-Control": "no-cache",
+    "Content-Length": payload.length,
+  };
+  response.writeHead(upstream.status, headers);
+  if (request.method === "HEAD") response.end();
+  else response.end(payload);
+}
+
+function sendRedirect(response, location) {
+  // FIX-B1 (2026-11-30): /help and /returns-policy redirect to the
+  // matching commerce view. 302 (temporary): the target view may move.
+  const body = `Redirecting to ${location}`;
+  response
+    .writeHead(302, {
+      ...baseHeaders,
+      Location: location,
+      "Content-Type": "text/plain; charset=utf-8",
+      "Content-Length": Buffer.byteLength(body),
+      "Cache-Control": "no-cache",
+    })
+    .end(body);
+}
+
 async function sendNotFound(response, method) {
   // Serve the branded HTML 404 page for unknown paths. If it cannot be
   // read for any reason, fall back to the plain-text response.
@@ -165,6 +227,14 @@ async function sendNotFound(response, method) {
 }
 
 createServer(async (request, response) => {
+  const url = new URL(request.url, "http://localhost");
+  const path = decodeURIComponent(url.pathname);
+  // API calls are proxied to the backend (see proxyApi above) so the
+  // browser never needs a direct :3001 connection (tunnel + https).
+  if (path === "/api" || path.startsWith("/api/")) {
+    await proxyApi(request, response, path + url.search);
+    return;
+  }
   if (!["GET", "HEAD"].includes(request.method)) {
     const body = "Method not allowed";
     response
@@ -178,9 +248,16 @@ createServer(async (request, response) => {
     return;
   }
   try {
-    const path = decodeURIComponent(
-      new URL(request.url, "http://localhost").pathname,
-    );
+    // FIX-B1 redirects (see sendRedirect): short help/policy URLs
+    // land on the matching commerce view instead of 404ing.
+    if (path === "/help") {
+      sendRedirect(response, "/commerce.html?view=help");
+      return;
+    }
+    if (path === "/returns-policy") {
+      sendRedirect(response, "/commerce.html?view=returns-policy");
+      return;
+    }
     // Seller images are proxied to the backend (see proxyUpload above);
     // everything else is served from ./public/.
     if (path === "/uploads" || path.startsWith("/uploads/")) {

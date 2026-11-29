@@ -52,6 +52,8 @@ async fn health() -> Json<serde_json::Value> {
 /// The status is preserved (400 syntax / 415 content-type / 422 data
 /// errors); only the body shape is normalised. Non-plain-text
 /// responses (JSON errors, images, empty 404s) pass through untouched.
+/// FIX-B1: a plain-text 404 (e.g. `GET /uploads/<missing>`) maps to
+/// code "not_found", not the old catch-all "bad_request".
 async fn json_rejection_envelope(
     req: axum::http::Request<axum::body::Body>,
     next: Next,
@@ -72,6 +74,7 @@ async fn json_rejection_envelope(
         .unwrap_or_default();
     let code = match status.as_u16() {
         400 => "bad_request",
+        404 => "not_found",
         415 => "unsupported_media_type",
         422 => "unprocessable_entity",
         _ => "bad_request",
@@ -179,5 +182,35 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["error"]["code"], "unprocessable_entity");
         assert!(v["error"]["message"].as_str().unwrap().contains("country"));
+    }
+
+    #[tokio::test]
+    async fn plain_text_404_maps_to_not_found_code() {
+        // FIX-B1: GET /uploads/<missing> is a plain-text 404 from
+        // serve_upload; the envelope must say "not_found", not
+        // "bad_request".
+        async fn missing() -> (StatusCode, &'static str) {
+            (StatusCode::NOT_FOUND, "not found")
+        }
+        let app = Router::new()
+            .route("/t", get(missing))
+            .layer(middleware::from_fn(json_rejection_envelope));
+        let res = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("GET")
+                    .uri("/t")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["error"]["code"], "not_found");
+        assert_eq!(v["error"]["message"], "not found");
     }
 }

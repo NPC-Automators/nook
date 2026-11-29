@@ -35,9 +35,19 @@ const DEMO_DIRECT_EMAIL = "demo-direct-seller@nook.demo";
 const DEMO_BUSINESS_EMAIL = "demo-business-seller@nook.demo";
 const DEMO_ACCOUNTS = [
   { email: DEMO_SELLER_EMAIL, label: "Demo seller login — Demo Store (verified)", store: "Demo Store" },
-  { email: DEMO_DIRECT_EMAIL, label: "Demo direct seller login — Demo Direct Store (pending verification)", store: "Demo Direct Store" },
-  { email: DEMO_BUSINESS_EMAIL, label: "Demo business seller login — Demo Business Store (verification rejected)", store: "Demo Business Store" },
+  { email: DEMO_DIRECT_EMAIL, label: "Demo direct seller login — Demo Direct Store (pending verification) (demo store — no products yet)", store: "Demo Direct Store" },
+  { email: DEMO_BUSINESS_EMAIL, label: "Demo business seller login — Demo Business Store (verification rejected) (demo store — no products yet)", store: "Demo Business Store" },
 ];
+
+/** One-click demo seller login, also used by the Seller Center landing
+ * (seller.js): real JWT login as a demo seller, then straight to the
+ * Seller Center. Throws the backend error when the login fails, like
+ * any failed sign-in. */
+export async function demoSellerLogin(email = DEMO_SELLER_EMAIL) {
+  await login(email, DEMO_SELLER_PASSWORD);
+  window.dispatchEvent(new CustomEvent("nook:auth-changed"));
+  location.href = "/commerce.html?view=seller";
+}
 
 // The two pages each ship their own dialog; pick whichever exists.
 // index.html:    #panel        (#panel-title / #panel-body)
@@ -80,7 +90,7 @@ function render(mode) {
       ? `<div data-demo-login><hr><p class="panel-note"><strong>Demo seller login</strong> — demo accounts, no real data. One click signs in as a demo seller and opens the Seller Center.</p>` +
         `<p class="panel-note">Password (all demo sellers): <code>${DEMO_SELLER_PASSWORD}</code></p>` +
         DEMO_ACCOUNTS.map((a) => `<button class="solid" type="button" data-demo-login-btn="${a.email}">${a.label} — demo account, no real data</button>`).join("") +
-        `<p class="panel-note">Demo only — these accounts exist only after the demo-seller runbook has been run once against this backend (<code>scripts/create-demo-sellers.sh</code>). Their stores and listings are demo data.</p></div>`
+        `<p class="panel-note">Demo accounts are ready on this site — one click signs in. Their stores and listings are demo data.</p></div>`
       : "") +
     `<p class="panel-note">${isLogin ? "New to Nook? " : "Already have an account? "}<button class="text-button" type="button" data-auth-switch>${isLogin ? "Create an account" : "Sign in"}</button></p>` +
     `</form>`;
@@ -107,13 +117,11 @@ function render(mode) {
       errorEl.hidden = true;
       btn.disabled = true;
       try {
-        await login(btn.getAttribute("data-demo-login-btn"), DEMO_SELLER_PASSWORD);
+        await demoSellerLogin(btn.getAttribute("data-demo-login-btn"));
         dialog.close();
         currentMode = null;
-        window.dispatchEvent(new CustomEvent("nook:auth-changed"));
-        location.href = "/commerce.html?view=seller";
       } catch (err) {
-        showError(err?.message || "Demo login failed. The demo accounts exist only after the demo-seller runbook (scripts/create-demo-sellers.sh) has been run once against this backend.");
+        showError(err?.message || "Demo login failed. Please try again.");
       } finally {
         btn.disabled = false;
       }

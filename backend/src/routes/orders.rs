@@ -312,6 +312,23 @@ async fn build_breakdown(
                 if redeemed_ids.contains(&db.id) {
                     placeable = false;
                     placeable_reason = Some(format!("coupon {code} was already redeemed"));
+                    if strict_coupons {
+                        return Err(ApiError::BadRequest(format!(
+                            "coupon {code} was already redeemed"
+                        )));
+                    }
+                    // FIX-B1: preview must not promise a discount
+                    // checkout refuses. Report the code as
+                    // non-applying with amount 0 and do NOT add it to
+                    // `coupons`, so `apply_coupons` cannot price it
+                    // with applies:true.
+                    discounts.push(crate::pricing::CouponDiscount {
+                        code: code.clone(),
+                        amount: 0,
+                        applies: false,
+                        reason: Some("coupon already redeemed".to_string()),
+                    });
+                    continue;
                 }
                 coupons.push(db.coupon.clone());
             }
@@ -444,6 +461,7 @@ async fn checkout_preview(
 
 struct AddressRow {
     recipient: String,
+    phone: Option<String>,
     address_line: String,
     city: String,
 }
@@ -588,7 +606,7 @@ async fn checkout(
 
     // 1. Address must exist and belong to the buyer (404 otherwise).
     let addr_row = sqlx::query(
-        "SELECT recipient, address_line, city FROM addresses
+        "SELECT recipient, phone, address_line, city FROM addresses
          WHERE id = ? AND user_id = ?",
     )
     .bind(&body.address_id)
@@ -600,6 +618,7 @@ async fn checkout(
     };
     let address = AddressRow {
         recipient: addr.try_get("recipient")?,
+        phone: addr.try_get("phone")?,
         address_line: addr.try_get("address_line")?,
         city: addr.try_get("city")?,
     };
@@ -612,16 +631,24 @@ async fn checkout(
         .filter(|c| !c.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| address.city.clone());
-    // B3-15: a phone is required and must be a valid Bangladeshi
-    // mobile number, same rule as the frontend. It must be supplied in
-    // the checkout body — the address's phone is NOT a fallback: a
-    // missing body phone is a 400, not a silent default.
+    // B3-15 (amended FIX-B1): a phone is required and must be a valid
+    // Bangladeshi mobile number, same rule as the frontend. The body
+    // phone wins; when it is absent, the saved address's phone is the
+    // fallback — a checkout with no phone anywhere is still a 400.
     let phone = body
         .phone
         .as_deref()
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .map(str::to_string)
+        .or_else(|| {
+            address
+                .phone
+                .as_deref()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(str::to_string)
+        })
         .unwrap_or_default();
     if phone.is_empty() {
         return Err(ApiError::BadRequest(
@@ -2416,6 +2443,11 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("already redeemed"));
+        // FIX-B1: the redeemed code's discount must not claim applies.
+        assert_eq!(preview.data.discounts.len(), 1);
+        assert!(!preview.data.discounts[0].applies);
+        assert_eq!(preview.data.discounts[0].amount, 0);
+        assert_eq!(preview.data.discount_total, 0);
     }
 
     #[tokio::test]
@@ -3142,13 +3174,39 @@ mod tests {
 
     #[tokio::test]
     async fn checkout_requires_phone_and_payment_method() {
-        // S10 (checkout): a missing body phone or payment_method is a
-        // 400 — no silent fallback to the address phone, no silent COD.
+        // S10 (checkout, amended FIX-B1): a missing payment_method is
+        // a 400 — no silent COD. A missing body phone falls back to
+        // the saved address's phone; only no phone anywhere is a 400.
         let (pool, state) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
-        // No phone at all (the address HAS a phone — it must not be used).
+        // No phone anywhere: address without a phone + no body phone.
+        sqlx::query(
+            "INSERT INTO addresses (id, user_id, recipient, phone, address_line, city, is_default)
+             VALUES ('a-nophone', '00000000-0000-4000-8000-000000000001', 'Demo Buyer', NULL, '9 Test Road', 'Dhaka', 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let err = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: "a-nophone".into(),
+                city: None,
+                phone: None,
+                shipping_method: None,
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // No body phone, but the address (a1) HAS one → places, using it.
+        let placed = checkout(
             State(state.clone()),
             test_user(),
             HeaderMap::new(),
@@ -3163,8 +3221,13 @@ mod tests {
             }),
         )
         .await
-        .unwrap_err();
-        assert!(matches!(err, ApiError::BadRequest(_)));
+        .unwrap();
+        assert_eq!(placed.data.orders.len(), 1);
+        assert_eq!(
+            placed.data.orders[0].order.phone.as_deref(),
+            Some("01700000000")
+        );
+        add_cart(&pool, "p1", 1).await;
         // Phone present, payment missing → 400.
         let err = checkout(
             State(state.clone()),

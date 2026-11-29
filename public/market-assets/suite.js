@@ -756,9 +756,10 @@ function deliveryLine() {
    when the product carries a welcomeDeal flag (none do today — the
    strip never renders invented deals), white circular cart button
    bottom-right on the image, 2-line title, grey tagline, sold + stars,
-   large red bold sale price, struck old price + "saved", "Extra 5% off
-   with coins" on Choice items (AE copy — no Nook coins rule backs the
-   5%, see report), green "Free shipping" when freeShipping, hover
+   large red bold sale price, struck old price + "saved", "Pay with
+   coins at checkout" on Choice items (honest wording — no Nook rule
+   promises an extra 5% off with coins), green "Free shipping" when
+   freeShipping, hover
    lifts the card and reveals "See preview" + "Similar items" BUTTONS
    ONLY (PK-D wires the quick-view modal and similar-items panel), and
    a "Report fraud item" call site (PK-D owns the shared control).
@@ -769,7 +770,7 @@ function richCard(entry) {
   const save = (entry.original || entry.price) - entry.price;
   const sold = salesFor(entry);
   const tagline = (entry.description ?? "").split(". ")[0];
-  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">Black Friday</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">WELCOME DEAL · Free shipping</span>` : ""}<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="Add ${esc(entry.name)} to cart">${ico("shopping-cart-simple")}</button><span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">See preview</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">Similar items</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a>${tagline ? `<p class="rich-tagline">${esc(tagline)}</p>` : ""}<p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${ratingLabel(entry)} · ${sold ? sold.toLocaleString() + " sold" : "New listing"}</p><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p>${save > 0 ? `<p class="save-line">Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}</p>` : ""}${entry.choice ? `<p class="coins-note">Extra 5% off with coins</p>` : ""}${entry.freeShipping ? `<p class="ship-note">Free shipping</p>` : `<p class="muted">${deliveryLine()}</p>`}<button type="button" class="quiet rich-fraud" data-do="report-fraud" data-value="${esc(entry.id)}">Report fraud item</button></div></article>`;
+  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">Black Friday</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">WELCOME DEAL · Free shipping</span>` : ""}<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="Add ${esc(entry.name)} to cart">${ico("shopping-cart-simple")}</button><span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">See preview</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">Similar items</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a>${tagline ? `<p class="rich-tagline">${esc(tagline)}</p>` : ""}<p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${ratingLabel(entry)} · ${sold ? sold.toLocaleString() + " sold" : "New listing"}</p><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p>${save > 0 ? `<p class="save-line">Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}</p>` : ""}${entry.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}${entry.freeShipping ? `<p class="ship-note">Free shipping</p>` : `<p class="muted">${deliveryLine()}</p>`}<button type="button" class="quiet rich-fraud" data-do="report-fraud" data-value="${esc(entry.id)}">Report fraud item</button></div></article>`;
 }
 function protectionBox() {
   /* Slice B2 (X-09): Buyer Protection is 15 days for general issues
@@ -797,6 +798,39 @@ let chosenVariant = null,
   reviewTotal = 0,
   reviewKind = "all",
   reviewKeyword = "";
+/* F2-08: "Write a review" is gated on a delivered/completed order for
+   this product (the server 403s a review without one). The check runs
+   when the reviews tab opens; until it passes, the button stays
+   disabled with the honest reason. Checked once per product. */
+let reviewEligible = false,
+  reviewEligibilityProductId = null;
+async function checkReviewEligibility() {
+  if (!item || reviewEligibilityProductId === item.id) return;
+  reviewEligibilityProductId = item.id;
+  reviewEligible = false;
+  if (!authedNow) return;
+  try {
+    const c = await loadCommerce();
+    const s = c.store;
+    if (typeof s.getOrders !== "function" || typeof s.getOrder !== "function") return;
+    for (const status of ["delivered", "completed"]) {
+      const pg = await s.getOrders({ status, page: 1, per_page: 50 });
+      for (const o of pg?.items ?? pg ?? []) {
+        try {
+          const d = await s.getOrder(o.id);
+          if ((d?.items ?? []).some((it) => it.product_id === item.id)) {
+            reviewEligible = true;
+            return;
+          }
+        } catch {
+          /* Keep checking the other orders. */
+        }
+      }
+    }
+  } catch {
+    /* Stays ineligible; the button explains why. */
+  }
+}
 const expandedReviews = new Set();
 /* The detail row (real variants/images/store/coupons) when loaded,
    else the catalogue row. */
@@ -1044,13 +1078,12 @@ function productPage() {
       <h1>${esc(item.name)}</h1>
       <div class="review-link">${pdpRating > 0 ? `<span class="stars" aria-label="${pdpRating.toFixed(1)} out of 5 stars">${stars(pdpRating)}</span><strong>${pdpRating.toFixed(1)}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${reviewCount} Reviews</a>` : `<span class="muted">Not rated</span><a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>`}<span class="muted">· ${soldText(salesFor(item))}</span><span class="muted">· SKU ${esc(item.id.toUpperCase())}</span></div>
       <div class="pdp-price-box">
-        ${item.discount ? `<p class="welcome-label">Welcome deal</p>` : ""}
         <div class="pdp-price"><span class="money${item.discount ? " sale" : ""}" id="pdp-price-value">${cash(pdpPrice(item))}</span> ${item.discount ? `<s>${cash(item.original)}</s> ${badge(item.discount + "% off", "red")}` : ""}</div>
         ${vSave > 0 ? `<p class="save-line big">Save ${cash(vSave)}${item.discount ? ` (~${item.discount}% off)` : ""}</p>` : ""}
         ${item.choice ? `<p class="choice-deal-line">Limited deal on Choice items</p>` : ""}
         ${item.choice ? `<span class="choice-badge">Choice</span>` : ""}
         <p class="tax-line">Tax excluded, add at checkout if applicable</p>
-        <p class="coins-earn-line">You'll earn 5 coins when this order is delivered</p>
+        <p class="coins-earn-line">You'll earn 5 coins when this order is delivered (once per order)</p>
         ${firstCoupon ? `<button type="button" class="coupon-strip" data-do="pdp-coupon" data-value="${esc(firstCoupon.code)}"><span>${firstCoupon.percent ? firstCoupon.percent + "% off" : cash(firstCoupon.off || 0) + " off"}${firstCoupon.min ? " on " + cash(firstCoupon.min) : ""}</span><span aria-hidden="true">›</span></button>` : ""}
       </div>
       ${promoTags(item)}
@@ -1064,7 +1097,7 @@ function productPage() {
       <div class="pdp-shortcuts">${button("See specifications", "product-tab", "specs")}${button(saved.has(item.id) ? "Saved to wishlist" : "Save to wishlist", "save", item.id)}${button(compared.has(item.id) ? "Remove from comparison" : "Compare product", "compare", item.id)}${button("Share", "share-sns", item.id)}${button("Copy product link", "share")}<button type="button" class="quiet" data-do="report-fraud" data-value="${esc(item.id)}">Report this item</button></div>
     </div>
     <aside class="surface buy-box" aria-label="${local("Purchase options")}">
-      <div class="buy-soldby"><span>Sold By ${link(store.name, url("store", { id: store.id }))} ›</span><button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button></div>
+      <div class="buy-soldby"><span>Sold By ${link(store.name, url("store", { id: store.id }))} ›</span></div>
       <div class="choice-toggle">${["retail", "bulk"].map((mode) => `<button type="button" data-do="buy-mode" data-value="${mode}" aria-pressed="${mode === buyMode}">${local(mode === "bulk" ? "Wholesale" : "Retail")}</button>`).join("")}</div>
       <div id="buy-content">${buyContent()}</div>
       ${serviceCommitmentHTML(item)}
@@ -1187,7 +1220,7 @@ function mainMediaHTML(entry) {
    link and the security line — all from Nook's own data. */
 function serviceCommitmentHTML(entry) {
   const std = shipOptionsFor(deliveryCity(), entry).find((o) => o.id === "standard");
-  return `<div class="service-commitment"><strong>Service commitment</strong><p>Shipping ${std && std.fee ? cash(std.fee) : "Free"}</p><p>Delivery ${deliveryRange(deliveryCity()).label}</p><p>${link("Return & refund policy ›", url("protection"))}</p><p>Security & Privacy — Safe payments · Secure personal details</p></div>`;
+  return `<div class="service-commitment"><strong>Service commitment</strong><p>Shipping ${std && std.fee ? cash(std.fee) + " (estimated)" : "Free"}</p><p>Delivery ${deliveryRange(deliveryCity()).label}</p><p>${link("Return & refund policy ›", url("protection"))}</p><p>Security & Privacy — Safe payments · Secure personal details</p></div>`;
 }
 function fbtCompanions(entry) {
   const store = storeFor(entry);
@@ -1214,6 +1247,7 @@ function pdpTabEntries() {
     ["overview", "Description"],
     ["specs", "Specifications"],
     ["reviews", `Customer Reviews (${total})`],
+    ["qa", "Questions & Answers"],
     ["supplier", "Store"],
     ["more", "More to love"],
     ["shipping", "Shipping & returns"],
@@ -1234,7 +1268,7 @@ function storeCard(entry) {
   /* FE-2: only render focus / city / since when present — an empty
      store must not read "· · Since". */
   const storeMeta = [store.focus, store.city, store.since ? "Since " + store.since : ""].filter((x) => String(x ?? "").trim()).map((x) => esc(x)).join(" · ");
-  return `<section class="surface store-card" aria-label="Store information"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2>${storeMeta ? `<p class="muted">${storeMeta}</p>` : ""}<p class="store-rating-line"><a href="${url("store", { id: store.id })}">${rating === null ? "Not rated yet" : `<span class="stars">${stars(rating)}</span> <strong>${rating.toFixed(1)}</strong>`} · <strong><span class="followers-count">${storeFollowCount(store)}</span></strong> followers</a></p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}<button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button>${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? "This store has no ratings yet." : `Store rating: ${rating.toFixed(1)} / 5.`} Following a store saves it in your account.</p></section>`;
+  return `<section class="surface store-card" aria-label="Store information"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2>${storeMeta ? `<p class="muted">${storeMeta}</p>` : ""}<p class="store-rating-line"><a href="${url("store", { id: store.id })}">${rating === null ? "Not rated yet" : `<span class="stars">${stars(rating)}</span> <strong>${rating.toFixed(1)}</strong>`} · <strong><span class="followers-count">${storeFollowCount(store)}</span></strong> followers</a></p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? "This store has no ratings yet." : `Store rating: ${rating.toFixed(1)} / 5.`} Following a store saves it in your account.</p></section>`;
 }
 
 function aiOverview(entry) {
@@ -1319,13 +1353,15 @@ function productTab(which) {
   if (which === "shipping")
     return `<h2>Shipping & returns</h2><dl class="facts"><div><dt>Standard delivery</dt><dd>3–5 days to Dhaka; 5–7 days elsewhere.</dd></div><div><dt>Shipping fee</dt><dd>Shown at checkout — the server prices it from your address.</dd></div><div><dt>Returns</dt><dd>Open a dispute from the order within the buyer-protection window after delivery — 15 days for general issues, 90 days for non-receipt.</dd></div></dl>${actionLink("Read buyer protection", url("protection"))}`;
   if (which === "reviews")
-    return `<div class="small-heading"><div><h2>${local("Customer reviews")}</h2><p class="muted">Reviews from buyers. The rating above is the live review mean when the catalogue has no rating of its own.</p></div>${button("Write a review", "review", "", "quiet")}</div>${reviewHistogram()}${reviewPhotoStrip()}<div class="review-controls"><div class="review-chips" id="review-chips">${reviewChipsHTML()}</div><label class="inline-field">Sort <select id="review-sort"><option value="default"${reviewSort === "default" ? " selected" : ""}>Sort by default</option><option value="newest"${reviewSort === "newest" ? " selected" : ""}>Newest</option><option value="helpful"${reviewSort === "helpful" ? " selected" : ""}>Most helpful</option></select></label><label class="inline-field">Rating <select id="review-filter"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label></div><div id="review-list">${reviewList()}</div><div id="review-pager">${reviewPagerHTML()}</div>`;
-  /* FE-1: no Q&A tab — questionsFor() is always empty (no Q&A
-     backend exists) and the old tab showed one hard-coded invented
-     answer under a "0 answered questions" heading. Removed entirely
-     rather than faked; a real Q&A backend is a follow-up decision. */
+    return `<div class="small-heading"><div><h2>${local("Customer reviews")}</h2><p class="muted">Reviews from buyers. The rating above is the live review mean when the catalogue has no rating of its own.</p></div>${reviewEligible ? button("Write a review", "review", "", "quiet") : `<button type="button" class="quiet" disabled>Write a review</button><p class="muted">You can review after your order is delivered${authedNow ? "" : " — sign in first"}.</p>`}</div>${reviewHistogram()}${reviewPhotoStrip()}<div class="review-controls"><div class="review-chips" id="review-chips">${reviewChipsHTML()}</div><label class="inline-field">Sort <select id="review-sort"><option value="default"${reviewSort === "default" ? " selected" : ""}>Sort by default</option><option value="newest"${reviewSort === "newest" ? " selected" : ""}>Newest</option><option value="helpful"${reviewSort === "helpful" ? " selected" : ""}>Most helpful</option></select></label><label class="inline-field">Rating <select id="review-filter"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label></div><div id="review-list">${reviewList()}</div><div id="review-pager">${reviewPagerHTML()}</div>`;
+  /* F2-21: Buyer Questions & Answers — calls GET
+     /api/v1/products/:id/qa (B1) via loadProductQA() when the tab
+     opens. Until that endpoint lands, the fetch fails and the honest
+     empty state renders; no answers are ever seeded or invented. */
+  if (which === "qa")
+    return `<h2>Buyer Questions &amp; Answers</h2><div id="qa-list"><p class="muted">Loading questions…</p></div>`;
   if (which === "supplier")
-    return `<h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)}</p><div class="pdp-shortcuts">${actionLink("Visit storefront", url("store", { id: store.id }))}<button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button></div>`;
+    return `<h2>${esc(store.name)}</h2><p class="muted">${esc(store.focus)} · ${esc(store.city)}</p><div class="pdp-shortcuts">${actionLink("Visit storefront", url("store", { id: store.id }))}</div>`;
   if (which === "more") {
     const loved = [...products].sort((a, b) => salesFor(b) - salesFor(a)).filter((other) => other.id !== item.id).slice(0, 12);
     return `<h2>More to love</h2>${loved.length ? tiles(loved) : `<p class="muted">More recommendations will appear once sellers list products.</p>`}`;
@@ -1416,6 +1452,31 @@ async function refreshReviewList() {
   if (pager) pager.innerHTML = reviewPagerHTML();
 }
 
+/* F2-21: Q&A for the PDP — GET /api/v1/products/:id/qa. Answers are
+   rendered as returned; an empty list or a failed fetch (endpoint not
+   live yet) renders the honest empty state, never invented Q&A. */
+async function loadProductQA() {
+  const host = $("qa-list");
+  if (!host || !item) return;
+  const empty = `<p class="muted">No questions answered yet.</p>`;
+  try {
+    const c = await loadCommerce();
+    if (typeof c.api !== "function") {
+      host.innerHTML = empty;
+      return;
+    }
+    const res = await c.api(`/api/v1/products/${encodeURIComponent(item.id)}/qa`);
+    const rows = res?.items ?? res?.questions ?? res?.qa ?? (Array.isArray(res) ? res : []);
+    if (!rows.length) {
+      host.innerHTML = empty;
+      return;
+    }
+    host.innerHTML = `<ul class="qa-list">${rows.map((q) => `<li><p><strong>Q:</strong> ${esc(q.question ?? q.q ?? "")}</p>${q.answer ?? q.a ? `<p><strong>A:</strong> ${esc(q.answer ?? q.a)}</p>` : `<p class="muted">Not answered yet.</p>`}</li>`).join("")}</ul>`;
+  } catch {
+    host.innerHTML = empty;
+  }
+}
+
 function reviewList() {
   let entries = allReviews().filter((x) => reviewFilter === "all" || x.stars === Number(reviewFilter));
   if (reviewKind === "photo") entries = entries.filter((x) => (x.photos?.length ?? 0) > 0);
@@ -1443,7 +1504,18 @@ function selectTab(which, scroll = false) {
     if (f) f.value = reviewFilter;
     const s = $("review-sort");
     if (s) s.value = reviewSort;
+    /* F2-08: run the delivered-order check, then re-render the tab so
+       the gated button enables when the buyer qualifies. */
+    void checkReviewEligibility().then(() => {
+      if (!$("review-list")) return;
+      $("product-tab-content").innerHTML = productTab("reviews");
+      const f2 = $("review-filter");
+      if (f2) f2.value = reviewFilter;
+      const s2 = $("review-sort");
+      if (s2) s2.value = reviewSort;
+    });
   }
+  if (which === "qa") void loadProductQA();
   if (scroll) $("product-tabs").scrollIntoView({ block: "start" });
 }
 /* ---- PK-C search / listing / wholesale (Phase 2, Wave 2 slot 1) ----
@@ -1475,8 +1547,10 @@ const brandInitials = (brand) =>
     .map((w) => w[0])
     .join("")
     .toUpperCase() || "•";
-/* 3-control sort toolbar (S-20): Best Match / Orders / Price with an
-   ↑↓ toggle. hrefFor(sort) returns the href for that sort (page reset). */
+/* 6-control sort toolbar (S-20, F2-10): Best Match / Orders / Price
+   with an ↑↓ toggle, Discount, Newest, Rating. hrefFor(sort) returns the href
+   for that sort (page reset). "new", "rating" and "discount" are backend sorts
+   (sort_sql). */
 function sortToolbar(state, hrefFor) {
   const price =
     state.order === "low"
@@ -1486,7 +1560,7 @@ function sortToolbar(state, hrefFor) {
         : ["low", "Price"];
   const item = (sort, labelText, active) =>
     `<a class="sort-link${active ? " active" : ""}" href="${esc(hrefFor(sort))}" aria-current="${active ? "true" : "false"}">${labelText}</a>`;
-  return `<div class="sort-toolbar" role="group" aria-label="Sort results">${item("featured", "Best Match", state.order === "featured")}${item("best", "Orders", state.order === "best")}${item(price[0], price[1], state.order === "low" || state.order === "high")}</div>`;
+  return `<div class="sort-toolbar" role="group" aria-label="Sort results">${item("featured", "Best Match", state.order === "featured")}${item("best", "Orders", state.order === "best")}${item(price[0], price[1], state.order === "low" || state.order === "high")}${item("discount", "Discount", state.order === "discount")}${item("new", "Newest", state.order === "new")}${item("rating", "Rating", state.order === "rating")}</div>`;
 }
 /* SEO block below the grid ("Results for <Category>"). */
 function seoResultsBlock(subject) {
@@ -1560,7 +1634,7 @@ async function searchPage() {
     crumb("Search results") +
     (state.sub ? blackFridayBanner() : "") +
     `<h1 class="search-title">${state.query ? `Results for “${esc(state.query)}”` : state.sub ? esc(state.sub) : "Search results"}</h1>` +
-    `<div class="search-layout"><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form><div>${filterChips(state, (next) => searchHref(next))}${sortToolbar(state, (sort) => searchHref({ ...state, sort }))}${res.rows.length ? `<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(subject)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
+    `<div class="search-layout"><div><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form><p class="muted">No rated products yet — the ★★★★ &amp; up rating filter has nothing to match.</p></div><div>${filterChips(state, (next) => searchHref(next))}${sortToolbar(state, (sort) => searchHref({ ...state, sort }))}${res.rows.length ? `<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(subject)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
   );
 }
 /* ---- PK-C department landing (calp-plus template, reports 18/23/
@@ -1904,8 +1978,9 @@ function topSellersInAll() {
 const shipping = (city) => (city === "Dhaka" ? 60 : 120);
 const deliveryText = (city) =>
   (city === "Dhaka" ? t("Estimated 3–5 days", "আনুমানিক ৩–৫ দিন") : t("Estimated 5–7 days", "আনুমানিক ৫–৭ দিন")) +
-  " · " +
-  cash(shipping(city));
+  " · from " +
+  cash(shipping(city)) +
+  " (estimated)";
 /* Seller Center reads the latest checkout preview from localStorage to
    show an "incomplete checkout" — this is a deliberate cross-file
    handoff, fed with the SERVER preview total, never a local recompute. */
@@ -2081,7 +2156,7 @@ function orderDetailPage() {
   return (
     crumb(["Orders", url("orders")], "Order details") +
     heading(d.order_number, `${d.store_name ? esc(d.store_name) + " · " : ""}${d.placed_at ? fmtOrderDate(new Date(d.placed_at)) : ""}`) +
-    `<div class="split summary-split"><section class="surface pad"><div class="small-heading"><div><h2>Items</h2></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${(d.items ?? []).map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} each)</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") || `<p class="muted">No items recorded for this order.</p>`}<h3>Status timeline</h3>${(d.history ?? []).length ? `<ol class="order-timeline">${d.history.map((h) => `<li><strong>${esc(orderStatusLabel(h.status))}</strong> · ${esc(String(h.at ?? "").slice(0, 10))}${h.note ? ` — ${esc(h.note)}` : ""}</li>`).join("")}</ol>` : `<p class="muted">No status history recorded yet.</p>`}${shipBy ? `<p class="muted"><small>Seller must ship by ${esc(shipBy)} — an order still unshipped past that date is auto-cancelled.</small></p>` : `<p class="muted"><small>No ship-by deadline is set for this order — the seller has no processing deadline to meet, and no auto-cancel applies yet.</small></p>`}<h3>Delivery</h3><p class="muted"><small>Deliver to ${esc(d.recipient ?? "")}${d.phone ? " · " + esc(d.phone) : ""}${d.address ? " — " + esc(d.address) : ""}, ${esc(d.city ?? "")}</small></p><p class="muted"><small>Delivery: ${esc(d.shipping_method)} · Shipping ${cash(d.shipping_fee)}</small></p>${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}${track ? `<p class="muted"><small>Tracking: ${track.courier ? esc(track.courier) + " · " : ""}${esc(track.number)}</small></p>` : `<p class="muted"><small>No tracking number has been added for this order yet.</small></p>`}<div class="pdp-shortcuts">${button("Track order", "track", d.id)}${button("Invoice", "invoice", d.id)}${canCancel ? button("Cancel order", "cancel-order", d.id) : ""}${canConfirmReceipt ? button("Confirm receipt", "confirm-receipt", d.id, "solid") : ""}${dispute ? badge("Dispute: " + dispute.status, "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", d.id)}${isDelivered ? button("Request a return", "return", d.id) : ""}${button("Reorder", "reorder", d.id)}${button("Message seller", "message-seller", d.store_id ?? d.id)}</div></section><aside class="surface pad order-summary"><h2>Order summary</h2><p><span>Subtotal</span><strong>${money((d.items ?? []).reduce((s, it) => s + (it.line_total ?? 0), 0))}</strong></p><p><span>Delivery</span><strong>${cash(d.shipping_fee)}</strong></p><p><span>Discount</span><strong>${d.discount_total ? "−" + cash(d.discount_total) : cash(0)}</strong></p><p><span>Tax (VAT)</span><strong>৳0</strong></p><p><span>Coins</span><strong>${d.coins_discount ? "−" + cash(d.coins_discount) : cash(0)}</strong></p><p><strong>Total</strong><strong>${money(d.total)}</strong></p><p class="muted"><small>Paid with ${esc(d.payment_method ?? "—")}. No real payment was taken.</small></p><h3>Buyer Protection</h3>${prot ? `<p>${prot.covered ? `Covered — ${coverageDays} day${coverageDays === 1 ? "" : "s"} of general protection left.` : esc(prot.note ?? "Not covered.")}</p><p class="muted"><small>${prot.eligible_actions?.length ? "You can: " + prot.eligible_actions.join(", ") + "." : ""} General issues: ${generalDays} days after delivery${coverageDays != null ? ` (${coverageDays} day${coverageDays === 1 ? "" : "s"} left)` : ""} · Non-receipt: ${nonReceiptWindow} days${nonReceiptDays != null ? ` (${nonReceiptDays} day${nonReceiptDays === 1 ? "" : "s"} left)` : ""} — ${link("Return & refund policy", url("returns-policy"), "quiet")}.</small></p>` : `<p class="muted">Protection status couldn't be loaded.</p>`}</aside></div>`
+    `<div class="split summary-split"><section class="surface pad"><div class="small-heading"><div><h2>Items</h2></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${(d.items ?? []).map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} × ${it.qty} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} each)</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") || `<p class="muted">No items recorded for this order.</p>`}<h3>Status timeline</h3>${(d.history ?? []).length ? `<ol class="order-timeline">${d.history.map((h) => `<li><strong>${esc(orderStatusLabel(h.status))}</strong> · ${esc(String(h.at ?? "").slice(0, 10))}${h.note ? ` — ${esc(h.note)}` : ""}</li>`).join("")}</ol>` : `<p class="muted">No status history recorded yet.</p>`}${shipBy ? `<p class="muted"><small>Seller must ship by ${esc(shipBy)} — an order still unshipped past that date is auto-cancelled.</small></p>` : `<p class="muted"><small>No ship-by deadline is set for this order — the seller has no processing deadline to meet, and no auto-cancel applies yet.</small></p>`}<h3>Delivery</h3><p class="muted"><small>Deliver to ${esc(d.recipient ?? "")}${d.phone ? " · " + esc(d.phone) : ""}${d.address ? " — " + esc(d.address) : ""}, ${esc(d.city ?? "")}</small></p><p class="muted"><small>Delivery: ${esc(d.shipping_method)} · Shipping ${cash(d.shipping_fee)}</small></p>${eta ? `<p class="muted"><small>Get it by ${esc(eta)}</small></p>` : ""}${track ? `<p class="muted"><small>Tracking: ${track.courier ? esc(track.courier) + " · " : ""}${esc(track.number)}</small></p>` : `<p class="muted"><small>No tracking number has been added for this order yet.</small></p>`}<div class="pdp-shortcuts">${button("Track order", "track", d.id)}${button("Invoice", "invoice", d.id)}${canCancel ? button("Cancel order", "cancel-order", d.id) : ""}${canConfirmReceipt ? button("Confirm receipt", "confirm-receipt", d.id, "solid") : ""}${dispute ? badge("Dispute: " + dispute.status, "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", d.id)}${isDelivered ? button("Request a return", "return", d.id) : ""}${button("Reorder", "reorder", d.id)}</div></section><aside class="surface pad order-summary"><h2>Order summary</h2><p><span>Subtotal</span><strong>${money((d.items ?? []).reduce((s, it) => s + (it.line_total ?? 0), 0))}</strong></p><p><span>Delivery</span><strong>${cash(d.shipping_fee)}</strong></p><p><span>Discount</span><strong>${d.discount_total ? "−" + cash(d.discount_total) : cash(0)}</strong></p><p><span>Tax (VAT)</span><strong>৳0</strong></p><p><span>Coins</span><strong>${d.coins_discount ? "−" + cash(d.coins_discount) : cash(0)}</strong></p><p><strong>Total</strong><strong>${money(d.total)}</strong></p><p class="muted"><small>Paid with ${esc(d.payment_method ?? "—")}. No real payment was taken.</small></p><h3>Buyer Protection</h3>${prot ? `<p>${prot.covered ? `Covered — ${coverageDays} day${coverageDays === 1 ? "" : "s"} of general protection left.` : esc(prot.note ?? "Not covered.")}</p><p class="muted"><small>${prot.eligible_actions?.length ? "You can: " + prot.eligible_actions.join(", ") + "." : ""} General issues: ${generalDays} days after delivery${coverageDays != null ? ` (${coverageDays} day${coverageDays === 1 ? "" : "s"} left)` : ""} · Non-receipt: ${nonReceiptWindow} days${nonReceiptDays != null ? ` (${nonReceiptDays} day${nonReceiptDays === 1 ? "" : "s"} left)` : ""} — ${link("Return & refund policy", url("returns-policy"), "quiet")}.</small></p>` : `<p class="muted">Protection status couldn't be loaded.</p>`}</aside></div>`
   );
 }
 
@@ -2094,7 +2169,7 @@ function returnsPolicyPage() {
     crumb("Return & Refund policy") +
     `<div class="policy-banner" role="img" aria-label="Returns and refunds illustration"><span>↩ Returns &amp; Refunds</span></div>` +
     heading("Return&Refund policy", "How returns and refunds work on Nook — modelled on AliExpress's policy.") +
-    `<div class="policy-body"><section class="surface pad"><h2>Buyer Protection</h2><p>After you confirm receipt, you usually have <strong>15 days</strong> to open a dispute if the item is not as described or never arrives. The exact window depends on your country:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Country / region</th><th scope="col">Non-receipt</th><th scope="col">Other reasons</th></tr></thead><tbody><tr><td>Spain</td><td>15 days</td><td>15 days</td></tr><tr><td>South Korea</td><td>15 days</td><td>15 days</td></tr><tr><td>United Kingdom, Australia, Canada, France and 30+ countries</td><td>30 days</td><td>30 days</td></tr><tr><td>Bangladesh and other countries</td><td><strong>90 days</strong></td><td><strong>15 days</strong></td></tr></tbody></table><p class="muted"><small>Bangladesh falls under "Other countries": 90 days to report non-receipt, 15 days for other reasons.</small></p><div class="policy-divergence"><strong>Nook today:</strong> Buyer Protection on Nook covers <strong>15 days after delivery</strong> for general issues and <strong>90 days</strong> for non-receipt — the same windows AliExpress shows for Bangladesh.</div></section><section class="surface pad"><h2>How to return an item</h2><ol><li>Open the order and choose <strong>Request a return</strong> (or open a dispute from the order).</li><li>Pick the items, the reason, and whether you want a refund only or a return &amp; refund.</li><li>If a return is needed, send the item back as instructed and add the tracking number.</li><li>The seller confirms the return; the refund follows.</li></ol><p>Returns and refunds are managed from the ${link("Returns/refunds page", url("orders", { tab: "disputes" }), "quiet")} and from each order's detail page.</p></section><section class="surface pad"><h2>Refund timing</h2><p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method, depending on the bank or wallet.</p><ul><li><strong>Local sellers:</strong> refund within 5 days after the seller receives the returned item.</li><li><strong>Cross-border sellers:</strong> refund within 5 days of the seller agreeing to the return.</li><li>Nook takes no real payments yet, so no money moves in the demo — the timing above is the policy to match when payments go live.</li></ul></section><section class="surface pad"><h2>Free returns — exclusions</h2><p>Free returns do not apply to:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Category</th><th scope="col">Examples</th></tr></thead><tbody><tr><td>Formal clothing</td><td>Dresses, suits, formal attire</td></tr><tr><td>Hair</td><td>Human hair wigs</td></tr><tr><td>Accessories &amp; luggage</td><td>Shoes, bags &amp; luggage</td></tr><tr><td>Electronics</td><td>Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles</td></tr></tbody></table></section></div>`
+    `<div class="policy-body"><section class="surface pad"><h2>Buyer Protection</h2><p>After you confirm receipt, you usually have <strong>15 days</strong> to open a dispute if the item is not as described or never arrives. The exact window depends on your country:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Country / region</th><th scope="col">Non-receipt</th><th scope="col">Other reasons</th></tr></thead><tbody><tr><td>Spain</td><td>15 days</td><td>15 days</td></tr><tr><td>South Korea</td><td>15 days</td><td>15 days</td></tr><tr><td>United Kingdom, Australia, Canada, France and 30+ countries</td><td>30 days</td><td>30 days</td></tr><tr><td>Bangladesh and other countries</td><td><strong>90 days</strong></td><td><strong>15 days</strong></td></tr></tbody></table><p class="muted"><small>Bangladesh falls under "Other countries": 90 days to report non-receipt, 15 days for other reasons.</small></p><div class="policy-divergence"><strong>Nook today:</strong> Buyer Protection on Nook covers <strong>15 days after delivery</strong> for general issues and <strong>90 days</strong> for non-receipt — the same windows AliExpress shows for Bangladesh.</div></section><section class="surface pad"><h2>How to return an item</h2><ol><li>Open the order and choose <strong>Request a return</strong> (or open a dispute from the order).</li><li>Pick the items, the reason, and whether you want a refund only or a return &amp; refund.</li><li>If a return is needed, send the item back as instructed and add the tracking number.</li><li>The seller confirms the return; the refund follows.</li></ol><p>Returns and refunds are managed from the ${link("Returns/refunds page", url("orders", { tab: "disputes" }), "quiet")} and from each order's detail page.</p></section><section class="surface pad"><h2>Refund timing</h2><p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method, depending on the bank or wallet.</p><ul><li><strong>Local and cross-border sellers:</strong> once the refund is approved, it takes 3–20 working days to reach the original payment method.</li><li>Nook takes no real payments yet, so no money moves in the demo — the timing above is the policy to match when payments go live.</li></ul></section><section class="surface pad"><h2>Free returns — exclusions</h2><p>Free returns do not apply to:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Category</th><th scope="col">Examples</th></tr></thead><tbody><tr><td>Formal clothing</td><td>Dresses, suits, formal attire</td></tr><tr><td>Hair</td><td>Human hair wigs</td></tr><tr><td>Accessories &amp; luggage</td><td>Shoes, bags &amp; luggage</td></tr><tr><td>Electronics</td><td>Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles</td></tr></tbody></table></section></div>`
   );
 }
 
@@ -2108,7 +2183,7 @@ function disputesReportsPage() {
   return (
     crumb("Disputes & Reports") +
     heading("Disputes & Reports", "Open a dispute about an order, or report a problem.") +
-    `<div class="disputes-nav"><article class="surface pad"><h2>Open Dispute</h2><p class="muted">Something wrong with an order — not delivered, damaged, or not as described. Try messaging the seller first; if that doesn't resolve it, open a dispute from the order.</p>${actionLink("Go to my orders", url("orders", { tab: "disputes" }))}</article><article class="surface pad"><h2>Submit a Report</h2><p class="muted">Report a listing, a store, or behaviour that breaks the rules.</p>${button("Submit a Report", "report-centre-soon", "")}</article></div>` +
+    `<div class="disputes-nav"><article class="surface pad"><h2>Open Dispute</h2><p class="muted">Something wrong with an order — not delivered, damaged, or not as described. Seller messaging isn't available on Nook yet, so open a dispute from the order: once a dispute is open the seller has 5 days to respond.</p>${actionLink("Go to my orders", url("orders", { tab: "disputes" }))}</article><article class="surface pad"><h2>Submit a Report</h2><p class="muted">Report a listing, a store, or behaviour that breaks the rules.</p>${button("Submit a Report", "report-centre-soon", "")}</article></div>` +
     `<p class="muted"><small>Disputes live on the order they belong to — see the ${link("Disputes tab", url("orders", { tab: "disputes" }), "quiet")} for disputes you already opened. The Report Center is a separate surface for reports and appeals.</small></p>`
   );
 }
@@ -2137,7 +2212,7 @@ function orderPage() {
   const qFrom = /^\d{4}-\d{2}-\d{2}$/.test(p.get("from") || "") ? p.get("from") : "";
   const qTo = /^\d{4}-\d{2}-\d{2}$/.test(p.get("to") || "") ? p.get("to") : "";
   const moreToLove = topSellersInAll().slice(0, 12);
-  const tabs = [["all", "View all"], ["to-pay", "To pay"], ["processing", "Processing"], ["processed", "Processed"], ["completed", "Completed"], ["to-review", "To review"], ["disputes", "Disputes"]];
+  const tabs = [["all", "View all"], ["to-pay", "Placed"], ["processing", "Processing"], ["processed", "Processed"], ["completed", "Completed"], ["to-review", "To review"], ["disputes", "Disputes"]];
   const tabsHTML = `<div class="orders-tabs">${tabs.map(([id, label]) => `<a href="${url("orders", { tab: id })}" class="${tab === id ? "active" : ""}" ${tab === id ? 'aria-current="page"' : ""}>${label}</a>`).join("")}<a href="${url("orders", { tab: "deleted" })}" class="orders-tab-deleted ${tab === "deleted" ? "active" : ""}" ${tab === "deleted" ? 'aria-current="page"' : ""}>🗑 Deleted orders</a></div>`;
   /* FE-1: search + date range are server-side (GET /orders
      ?search=&from=&to=) — the backend matches order number/id,
@@ -2232,7 +2307,7 @@ function couponTypeBadge(c) {
 }
 function couponsWallet() {
   const list = serverCoupons ?? [];
-  return `<section class="surface pad"><h2>Coupons wallet</h2><p class="muted">Coupons from your account. At checkout at most one Platform coupon, one Store coupon and one Select coupon can stack — the server refuses two codes from the same bucket (the preview marks the order unplaceable and names the bucket; checkout refuses with a 400). The checkout total is the authority.</p>${list.length ? `<ul class="wallet-list">${list.map((c) => `<li><div><strong>${esc(c.code)}</strong> ${couponTypeBadge(c)}<small>${couponTerms(c)}</small></div><div class="pdp-shortcuts">${c.already_redeemed ? badge("Redeemed") : button("Apply at checkout", "apply-coupon", c.code, "solid")}</div></li>`).join("")}</ul>` : `<p class="muted">No coupons in your wallet yet.</p>`}${actionLink("Go to checkout", url("checkout"))}</section>`;
+  return `<section class="surface pad"><h2>Coupons wallet</h2><p class="muted">Coupons from your account. At checkout at most one Platform coupon, one Store coupon and one Select coupon can stack — the server refuses two codes from the same bucket (the preview marks the order unplaceable and names the bucket; checkout refuses with a 400). The checkout total is the authority.</p>${list.length ? `<ul class="wallet-list">${list.map((c) => `<li><div><strong>${esc(c.code)}</strong> ${couponTypeBadge(c)}<small>${couponTerms(c)}</small></div><div class="pdp-shortcuts">${c.already_redeemed ? badge("Redeemed") : button("Apply at checkout", "apply-coupon", c.code, "solid") + button("Copy code", "pdp-coupon", c.code, "quiet")}</div></li>`).join("")}</ul>` : `<p class="muted">No coupons in your wallet yet.</p>`}${actionLink("Go to checkout", url("checkout"))}</section>`;
 }
 
 /* ---- Slice B3: coins depth ----
@@ -2324,11 +2399,11 @@ function settingsTab() {
 }
 
 /* PK-F-A (#1): Overview — profile card, 4 shortcut tiles, order
-   status tiles from real server totals, and My appeal / In dispute.
-   Nook keeps appeals and returns/refunds in one disputes list, so
-   both tiles point at the real disputes list (with the open-dispute
-   count on In dispute) instead of an Alipay-style resolution centre,
-   which Nook doesn't have. */
+   status tiles from real server totals, and In dispute. Nook keeps
+   appeals and returns/refunds in one disputes list, so the single
+   tile points at the real disputes list (with the open-dispute
+   count) instead of an Alipay-style resolution centre, which Nook
+   doesn't have. (F2-11: the duplicate "My appeal" tile is gone.) */
 function overviewContent(profile) {
   const counts = serverOrderStatusCounts;
   const openDisputes = (serverDisputes ?? []).filter((d) => d.status === "open" || d.status === "waiting_seller").length;
@@ -2344,7 +2419,7 @@ function overviewContent(profile) {
     ["My Coins" + (serverCoins ? " · " + serverCoins.balance + " coins" : ""), url("account", { tab: "coins" })],
     ["My Coupons" + (serverCoupons ? " · " + serverCoupons.length + " available" : ""), url("account", { tab: "coupons" })],
     ["Notifications" + (serverUnread ? " · " + serverUnread + " unread" : ""), url("account", { tab: "notifications" })],
-  ].map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}</div><h3>My orders</h3><div class="supplier-grid">${statusTiles.map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}</div><h3>Disputes &amp; appeals</h3><div class="supplier-grid"><a class="surface account-tile" href="${url("orders", { tab: "disputes" })}"><strong>My appeal</strong><span>↗</span></a><a class="surface account-tile" href="${url("orders", { tab: "disputes" })}"><strong>In dispute${openDisputes ? " · " + openDisputes + " open" : ""}</strong><span>↗</span></a></div><p class="muted"><small>Nook keeps appeals and returns/refunds in one disputes list — there is no separate resolution centre.</small></p><div class="supplier-grid"><a class="surface account-tile" href="${url("account", { tab: "followed" })}"><strong>Followed stores · ${followedStores.size}</strong><span>↗</span></a><a class="surface account-tile" href="${url("account", { tab: "profile" })}"><strong>Delivery profile</strong><span>↗</span></a><a class="surface account-tile" href="${url("rfq")}"><strong>Sourcing requests</strong><span>↗</span></a></div>`;
+  ].map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}</div><h3>My orders</h3><div class="supplier-grid">${statusTiles.map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}</div><h3>Disputes &amp; appeals</h3><div class="supplier-grid"><a class="surface account-tile" href="${url("orders", { tab: "disputes" })}"><strong>In dispute${openDisputes ? " · " + openDisputes + " open" : ""}</strong><span>↗</span></a></div><p class="muted"><small>Nook keeps appeals and returns/refunds in one disputes list — there is no separate resolution centre.</small></p><div class="supplier-grid"><a class="surface account-tile" href="${url("account", { tab: "followed" })}"><strong>Followed stores · ${followedStores.size}</strong><span>↗</span></a><a class="surface account-tile" href="${url("account", { tab: "profile" })}"><strong>Delivery profile</strong><span>↗</span></a><a class="surface account-tile" href="${url("rfq")}"><strong>Sourcing requests</strong><span>↗</span></a></div>`;
 }
 
 function accountPage() {
@@ -2669,6 +2744,13 @@ function showForm(action, value) {
     return;
   }
   if (action === "review") {
+    if (!reviewEligible) {
+      modal(
+        "Write a review",
+        `<p class="muted">You can review after your order is delivered. ${authedNow ? "No delivered or completed order for this item was found on your account." : "Sign in first — reviews are only open to buyers whose order for this item was delivered."}</p>`,
+      );
+      return;
+    }
     modal(
       "Write a review",
       `<form class="suite-form" data-form="review"><label>Rating<select name="stars"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label>${field("Title", "title", 'required maxlength="80"')}<label>Review<textarea name="copy" required maxlength="400" rows="3"></textarea></label><p class="muted">Photos can't be attached yet — the review API accepts text only.</p><button class="solid">Post review</button></form>`,
@@ -2706,7 +2788,7 @@ function showForm(action, value) {
   }
 }
 
-/* ---- PK-D modals: Share to SNS, Report fraud, Message seller,
+/* ---- PK-D modals: Share to SNS, Report fraud,
    Size guide, See preview (quick view), Similar items panel ----
    All open over the current page; none changes the URL. */
 
@@ -2733,15 +2815,6 @@ function openReportModal(productId) {
   modal(
     "Report this item",
     `<form class="suite-form" data-form="report"><input type="hidden" name="product" value="${esc(productId ?? "")}"><p class="muted">${entry ? `Reporting: ${esc(entry.name)}` : "Report a listing you believe breaks Nook's rules."}</p><label>What is wrong?<select name="type"><option value="counterfeit">Counterfeit / fake item</option><option value="prohibited">Prohibited item</option><option value="misleading">Misleading listing</option><option value="other">Something else</option></select></label><label>Details<textarea name="details" rows="3" maxlength="300" placeholder="Describe the problem"></textarea></label><p class="muted">Nook doesn't have a report centre yet — your report is saved on this device only and nothing is sent.</p><button class="solid">Submit report</button></form>`,
-  );
-}
-/* Message seller: no messaging backend exists (Phase 3), so the button
-   opens an honest notice instead of a dead chat. */
-function openMessageModal(storeId) {
-  const store = stores.find((s) => s.id === storeId);
-  modal(
-    "Message seller",
-    `<p class="muted">Seller messaging isn't available on Nook yet — there is no message centre. ${store ? `You can visit ${esc(store.name)} or open a dispute from an order if something goes wrong.` : ""}</p>`,
   );
 }
 /* Size guide: no seller size-chart data exists (Phase 3) — honest
@@ -2783,13 +2856,13 @@ function quickViewHTML() {
       ${isSaleLive() && entry.discount ? `<p class="qv-bf">Black Friday</p>` : ""}
       <div class="qv-price-box"><span class="money sale" id="qv-price">${cash(qvPrice(entry))}</span>${entry.discount ? ` <s>${cash(entry.original)}</s>` : ""}${save > 0 ? `<span class="qv-save">Save ${cash(save)}</span>` : ""}</div>
       <p class="tax-line">Tax excluded, add at checkout if applicable</p>
-      <p class="coins-earn-line">You'll earn 5 coins when this order is delivered</p>
+      <p class="coins-earn-line">You'll earn 5 coins when this order is delivered (once per order)</p>
       ${coupon ? `<button type="button" class="coupon-strip" data-do="pdp-coupon" data-value="${esc(coupon.code)}"><span>${coupon.percent ? coupon.percent + "% off" : cash(coupon.off || 0) + " off"}${coupon.min ? " on " + cash(coupon.min) : ""}</span><span aria-hidden="true">›</span></button>` : ""}
       <p class="choice-heading">${dim}: <strong id="qv-variant-label">${esc(qv.variant?.name ?? "")}</strong></p>
       <div class="variant-row">${options.map((opt) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="qv-variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${qv.variant?.name === opt.name}"${opt.stock === 0 ? " disabled" : ""}>${esc(opt.name)}</button>`).join("")}</div>
     </div>
     <div class="qv-right">
-      <p class="qv-soldby">Sold By ${link(store.name, url("store", { id: store.id }))} <button type="button" class="quiet" data-do="message-seller" data-value="${esc(store.id)}">Message</button></p>
+      <p class="qv-soldby">Sold By ${link(store.name, url("store", { id: store.id }))}</p>
       <div class="service-commitment"><strong>Service commitment</strong><p>Shipping ${std && std.fee ? cash(std.fee) : "Free"}</p><p>Delivery ${deliveryRange(deliveryCity()).label}</p><p>${link("Return & refund policy", url("protection"))}</p><p>Security & Privacy — Safe payments · Secure personal details</p></div>
       <label class="quantity-label">Quantity <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qv-qty" data-value="-1" aria-label="Decrease quantity">−</button><input type="number" id="qv-qty-input" min="1" max="${Math.max(1, stock)}" value="${qv.qty}"><button type="button" class="qty-btn" data-do="qv-qty" data-value="1" aria-label="Increase quantity">+</button></span></label>
       <p class="muted">${stock} available</p>
@@ -2965,8 +3038,6 @@ document.addEventListener("click", (event) => {
     openShareModal(byId.get(value) ?? item);
   } else if (action === "report-fraud") {
     openReportModal(value || item?.id);
-  } else if (action === "message-seller") {
-    openMessageModal(value);
   } else if (action === "size-guide") {
     openSizeGuide();
   } else if (action === "see-preview") {
@@ -3066,9 +3137,22 @@ document.addEventListener("click", (event) => {
     const list = $("review-list");
     if (list) list.innerHTML = reviewList();
   } else if (action === "review-menu") {
-    /* The "…" menu on a review card: reporting the review goes
-       through the shared report control. */
-    openReportModal(item?.id);
+    /* F2-06: the "…" menu on a review card — a small menu with
+       "Report this review", carrying the REVIEW id (not the product
+       id). There is no review-report endpoint yet, so reporting opens
+       an honest notice instead of a fake submission. */
+    modal(
+      "Review options",
+      `<div class="pdp-shortcuts"><button type="button" class="quiet" data-do="review-report" data-value="${esc(value)}">Report this review</button></div>`,
+    );
+  } else if (action === "review-report") {
+    /* No POST /reviews/:id/report endpoint exists yet: say so
+       honestly and offer the listing report instead — never a fake
+       "report sent". The review id arrived as the menu value. */
+    modal(
+      "Report this review",
+      `<p class="muted">Review reporting isn't available on Nook yet — there is no review-report endpoint. If the review breaks the rules, you can report the listing instead.</p><div class="pdp-shortcuts"><button type="button" class="quiet" data-do="report-fraud" data-value="${esc(item?.id ?? "")}">Report this listing</button></div>`,
+    );
   } else if (action === "fbt-add-all") {
     void (async () => {
       if (!(await ensureLoggedIn())) return;

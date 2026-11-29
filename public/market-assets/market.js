@@ -273,7 +273,10 @@ function couponCenterSection() {
    actually has a store coupon) with an honest empty state when a
    filter has none. Stacking rule shown honestly: 1 platform + 1 store
    + 1 Select — the server enforces it (preview placeable:false, or a
-   checkout 400 naming the bucket) and Select coupons now exist. */
+   checkout 400 naming the bucket). F2-18: no Select coupon exists in
+   the live DB yet (is_select=0 on every product coupon), so the
+   Select section only renders when a coupon actually carries the
+   type — the stacking rule is real, the coupons are not here yet. */
 function renderCouponCenterView(show) {
   const el = couponCenterSection();
   el.hidden = !show;
@@ -857,7 +860,7 @@ function productCardHTML(item) {
         ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
         ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
         ${stock === 0 ? `<p class="urgency-line">Out of stock</p>` : lowStock ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
-        <p class="listing-seller">${t("Sold by", "বিক্রেতা")} ${esc(storeFor(item).name)}</p>
+        <p class="listing-seller">${t("Sold by", "বিক্রেতা")} <a href="/commerce.html?view=store&id=${esc(storeFor(item).id)}">${esc(storeFor(item).name)}</a></p>
         ${state.bulk || !available(item) ? `<button class="result-action${state.bulk ? " result-bulk" : ""}" type="button" ${state.bulk
           ? `data-product="${item.id}">${local("See wholesale pricing")}`
           : `data-product="${item.id}">${local("Check availability")}`}</button>` : ""}
@@ -985,7 +988,7 @@ async function render() {
   document.body.classList.toggle("search-view", isBrowse || isCouponsView);
   /* PK-C (S-01): active-filter chips render at the top of the facet
      form; each chip links to the same search with that filter removed. */
-  facets.innerHTML = searchFilters(state, { chipsHref: (next) => urlState(next) });
+  facets.innerHTML = searchFilters(state, { chipsHref: (next) => urlState(next) }) + `<p class="muted">No rated products yet — the ★★★★ &amp; up rating filter has nothing to match.</p>`;
   get("purchase-modes").hidden = !isBrowse;
   get("purchase-modes").innerHTML = [
     ["Retail results", false],

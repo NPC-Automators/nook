@@ -118,7 +118,7 @@ const ARTICLES = {
     "Shipping & delivery",
     "speed package fast delivery express quick shipping",
     `<p>Track a package from <a href="/commerce.html?view=orders">My Orders</a> — open the order and choose <strong>Track order</strong>. The order page shows its current status and status history, plus the carrier and tracking number the seller set when they shipped it — you can check that number on the courier's own website. Nook itself doesn't issue tracking numbers; the seller adds the carrier and tracking number when marking the order shipped.</p>
-     <p>Return-status updates take <strong>1–2 working days</strong> after the seller confirms they received a returned item.</p>`,
+     <p>Return status updates after the seller confirms they received a returned item.</p>`,
   ),
   "find-account": {
     title: "Find Account",
@@ -248,7 +248,7 @@ const ARTICLES = {
     "When will seller ship the goods?",
     "Shipping & delivery",
     "when will seller ship goods dispatch ship date",
-    `<p>Every order gets a fixed ship-by deadline: <strong>ship by 3 days after the order was placed</strong>. The deadline shows on the order detail page. The seller confirms the order and then ships it; the order status changes to Shipped when they do. An order still unshipped past its ship-by date is auto-cancelled. If an order sits on Placed with no movement, message the seller from the order, or open a dispute — once a dispute is open the seller has 5 days to respond.</p>`,
+    `<p>Orders placed now get a ship-by deadline: <strong>ship by 3 days after the order was placed</strong>. The deadline shows on the order detail page. (Older orders placed before the deadline rule may have none.) The seller confirms the order and then ships it; the order status changes to Shipped when they do. An order still unshipped past its ship-by date is auto-cancelled. If an order sits on Placed with no movement, open a dispute — once a dispute is open the seller has 5 days to respond.</p>`,
   ),
   "ship-faster": A(
     "How to make my packages arrive faster?",
@@ -261,7 +261,7 @@ const ARTICLES = {
     "Already dropped off the package but the page still shows it as not returned?",
     "Returns",
     "dropped off package returned not returned status not updated",
-    `<p>The return status updates only when the seller confirms they received the package. Return-status updates take <strong>1–2 working days</strong> after the seller confirms receipt. If it has been longer than that, check the dispute for the order in <a href="/commerce.html?view=orders&tab=disputes">Orders &amp; returns → Disputes</a> and reply there.</p>`,
+    `<p>The return status updates only when the seller confirms they received the package. If the status still has not updated after the seller confirms receipt, check the dispute for the order in <a href="/commerce.html?view=orders&tab=disputes">Orders &amp; returns → Disputes</a> and reply there.</p>`,
   ),
   "return-label": A(
     "How to use this Free returns label/QR code?",
@@ -342,7 +342,7 @@ const ARTICLES = {
     "How can I contact the seller?",
     "Searching & communicating",
     "contact seller message seller chat seller talk to seller",
-    `<p>Use the <strong>Message</strong> button on the product page (under “Sold by”) or on the store page, or <strong>Message seller</strong> on the order detail page. Messages are saved as drafts on this device in the demo — the seller is not messaged in real time. For anything that needs an answer, the dispute on the order is the channel that gets a seller response: once a dispute is open the seller has 5 days to respond, and the dispute escalates to Nook mediation if they don't.</p>`,
+    `<p>Seller messaging isn't available on Nook yet — there is no message centre, and the Message buttons have been removed. For anything that needs an answer, open a dispute from the order: once a dispute is open the seller has 5 days to respond, and the dispute escalates to Nook mediation if they don't.</p>`,
   ),
   "find-item": A(
     "How can I find a specific item?",
@@ -373,7 +373,7 @@ const ARTICLES = {
     "How can I get coupon codes and other discounts?",
     "Coupons & promotions",
     "get coupon codes discounts where coupons free coupons",
-    `<p>Coupons you own live in <a href="/commerce.html?view=account&tab=coupons">Account center → Coupons</a>. Deal codes are also shown as copy-code tiles on the homepage sale hero and the SuperDeals page — copy the code and enter it at checkout. There is no separate “claim” button: copying the code is how you take it.</p>`,
+    `<p>Coupons you own live in <a href="/commerce.html?view=account&tab=coupons">Account center → Coupons</a>. On a store page, use the <strong>Collect</strong> button on a coupon tile to save it to your wallet. Deal codes are also shown as copy-code tiles on the homepage sale hero and the SuperDeals page — copy the code and enter it at checkout. There is no separate “claim” button on those tiles: copying the code is how you take it.</p>`,
   ),
   "coupon-affiliate": A(
     "Do you have an Affiliate Program?",
@@ -580,8 +580,35 @@ async function renderPicker(kind, host) {
     cancel: "Choose an order to cancel",
   };
   host.innerHTML = `<p class="muted">${esc(titles[kind] || "Choose an order")}</p>
+    <form class="help-order-lookup" data-help-order-lookup><label class="sr-only" for="help-order-lookup">Find an older order by number</label><input id="help-order-lookup" name="order" type="search" placeholder="Find an older order by number" autocomplete="off"><button class="quiet" type="submit">Find</button></form>
+    <p class="muted" data-help-order-lookup-note>Showing your 20 most recent orders.</p>
     <div class="help-order-list">${orders.map(orderLine).join("")}</div>
     <div class="help-picker-detail" id="help-picker-detail"></div>`;
+}
+
+/* F2-20: the picker lists only the 20 most recent orders — look up an
+   older one by order number via the server free-text search (?search=
+   matches order number/id, product name and store name). */
+async function lookupOrderByNumber(form) {
+  const term = (form.querySelector("input")?.value ?? "").trim();
+  const host = form.parentElement;
+  const list = host?.querySelector(".help-order-list");
+  const note = host?.querySelector("[data-help-order-lookup-note]");
+  if (!term || !list) return;
+  list.innerHTML = `<p class="muted">Searching…</p>`;
+  try {
+    const pg = await getOrders({ search: term, page: 1, per_page: 5 });
+    const items = Array.isArray(pg) ? pg : (pg?.items ?? []);
+    if (!items.length) {
+      list.innerHTML = `<p class="help-empty">No order matches “${esc(term)}”.</p>`;
+      if (note) note.textContent = "No match — check the order number and try again.";
+      return;
+    }
+    list.innerHTML = items.map(orderLine).join("");
+    if (note) note.textContent = `${items.length} match${items.length === 1 ? "" : "es"} for “${term}”.`;
+  } catch {
+    list.innerHTML = `<p class="help-empty">Couldn't search orders — try again.</p>`;
+  }
 }
 
 /* FE-2 (S8): the order's real carrier / tracking_number fields win —
@@ -762,7 +789,15 @@ function renderSearchResults(query) {
     host.innerHTML = "";
     return;
   }
-  const hits = searchIndex().filter((a) => a.hay.includes(q));
+  /* F2-19: tokenize — rank by how many query words match, so
+     "refund delay bank" finds the refund articles instead of
+     matching nothing on the whole phrase. */
+  const words = q.split(/\s+/).filter(Boolean);
+  const hits = searchIndex()
+    .map((a) => ({ a, score: words.filter((w) => a.hay.includes(w)).length }))
+    .filter((x) => x.score > 0)
+    .sort((x, y) => y.score - x.score || x.a.title.localeCompare(y.a.title))
+    .map((x) => x.a);
   host.hidden = false;
   host.innerHTML = hits.length
     ? `<ul>${hits.map((a) => `<li><a href="${articleUrl(a.id)}">${esc(a.title)}</a> <small class="muted">· ${esc(a.group)}</small></li>`).join("")}</ul>`
@@ -799,11 +834,11 @@ function articleHTML(id) {
 
 const RECOVERY_TEXT = {
   email:
-    "Finding your account by email address is not available in the demo — Nook has no account-recovery flow yet, and no recovery email is sent.",
+    "Reset exists on the server, but no email is configured yet, so reset is unavailable for now — no reset email can be sent.",
   phone:
-    "Finding your account by phone number is not available in the demo — Nook has no account-recovery flow yet, and no recovery code is sent.",
+    "There is no phone-based recovery. Reset exists on the server, but no email is configured yet, so reset is unavailable for now — no recovery code is sent.",
   order:
-    "Finding your account by order information is not available in the demo — Nook has no account-recovery flow yet. Your orders are listed in Orders & returns when you are signed in.",
+    "There is no account lookup by order information. Reset exists on the server, but no email is configured yet, so reset is unavailable for now. Your orders are listed in Orders & returns when you are signed in.",
 };
 
 /* ---- All-categories index ---- */
@@ -1211,9 +1246,13 @@ document.addEventListener("click", async (event) => {
 });
 
 document.addEventListener("submit", (event) => {
-  const form = event.target.closest("[data-help-search-form],[data-eva-form]");
+  const form = event.target.closest("[data-help-search-form],[data-eva-form],[data-help-order-lookup]");
   if (!form) return;
   event.preventDefault();
+  if (form.hasAttribute("data-help-order-lookup")) {
+    void lookupOrderByNumber(form);
+    return;
+  }
   if (form.hasAttribute("data-help-search-form")) {
     renderSearchResults(form.querySelector("input")?.value ?? "");
     return;

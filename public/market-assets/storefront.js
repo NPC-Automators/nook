@@ -101,6 +101,10 @@ const flyoutGroups = {
 };
 
 const icon = (name) => `<span class="glyph" style="--icon:url('${icons[name]}')" aria-hidden="true"></span>`;
+/* Credit-card glyph (B-P2-10): icons.js ships no card/wallet icon, so the
+   Payment menu item uses this inline SVG mask — same .glyph mechanism
+   (background currentColor + mask): a card with a stripe cut out. */
+const cardIcon = `<span class="glyph" style="--icon:url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMTYgNDBINDBhMTYgMTYgMCAwIDAtMTYgMTZ2MTQ0YTE2IDE2IDAgMCAwIDE2IDE2aDE3NmExNiAxNiAwIDAgMCAxNi0xNlY1NmExNiAxNiAwIDAgMC0xNi0xNlpNMjQgOTZoMjA4djI0SDI0WiIvPjwvc3ZnPg==')" aria-hidden="true"></span>`;
 export const deliveryCities = ["Dhaka", "Chattogram", "Sylhet", "Rajshahi", "Other district"];
 export const deliveryCity = () => {
   const stored = read("delivery-city", deliveryCities[0]);
@@ -159,6 +163,10 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
   const params = new URLSearchParams(location.search);
   const simpleHeader = params.get("view") === "cart" || params.get("disableNav") === "YES";
   const loggedIn = (() => { try { return isLoggedIn(); } catch { return false; } })();
+  /* Seller role from the Seller Center's cached profile (seller.js
+     caches GET /auth/me in "seller-api-cache"): only a signed-in
+     seller/admin sees "Seller Center" instead of "Seller Log In". */
+  const isSeller = (() => { try { return ["seller", "admin"].includes(read("seller-api-cache", {})?.me?.role); } catch { return false; } })();
   container.innerHTML = `
     <div class="market-header-main">
       <a href="/" class="market-logo" aria-label="Nook Market home">nook<span>.</span></a>
@@ -217,7 +225,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
             <a href="${url("orders")}">${icon("package")}<span>${label("My Orders")}</span></a>
             <a href="${url("account", { tab: "coins" })}">${icon("sparkle")}<span>${label("My Coins")}</span></a>
             <a href="${url("account")}">${icon("list")}<span>${label("My Account")}</span></a>
-            <a href="${url("account", { tab: "payment" })}">${icon("shopping-cart-simple")}<span>${label("Payment")}</span></a>
+            <a href="${url("account", { tab: "payment" })}">${cardIcon}<span>${label("Payment")}</span></a>
             <a href="${url("account", { tab: "saved" })}">${icon("heart")}<span>${label("Wish List")}</span></a>
             <a class="account-authed-only" href="${url("account", { tab: "followed" })}">${icon("storefront")}<span>${label("My Favorite Stores")}</span></a>
             <a href="${url("account", { tab: "coupons" })}">${icon("plus")}<span>${label("My Coupons")}</span></a>
@@ -227,7 +235,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
             <a href="${url("account", { tab: "settings" })}"><span>${label("Settings")}</span></a>
             <a href="${url("wholesale")}"><span>${label("Nook Business")}</span></a>
             <a href="${url("seller", { tab: "ds-centre" })}"><span>${label("DS Center")}</span></a>
-            <a href="${url("seller")}"><span>${label("Seller Log In")}</span></a>
+            <a href="${url("seller")}"><span>${label(isSeller ? "Seller Center" : "Seller Log In")}</span></a>
           </div>
           <hr class="account-div">
           <div class="account-group">
@@ -1208,7 +1216,9 @@ function storeSortRowHTML(state) {
   </div>`;
 }
 function storeHomeHTML(store, items, state) {
-  return `${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
+  /* Same "N items" count the all-items tab shows (no filters on Home,
+     so the total is the store's item count). */
+  return `${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}<p class="store-count">${items.length} item${items.length === 1 ? "" : "s"}</p>${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
 }
 function storeBlackFridayHTML(store, items, state) {
   return `<section aria-label="Black Friday" style="background:#191919;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
@@ -1218,6 +1228,23 @@ function storeBlackFridayHTML(store, items, state) {
   </section>
   ${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${storeGridBlocksHTML(sortStoreItems(items, "best"), state)}`;
 }
+/* Windowed page numbers around the current page: 1 … p−1, p, p+1 … N,
+   so a large store never renders a wall of page buttons. Gaps render
+   as "…"; the current page carries aria-current="page". */
+const windowedPageNums = (pages, page) => {
+  if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
+  return [...new Set([1, pages, page - 1, page, page + 1])].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+};
+const pageNumButtons = (nums, page, attr) => {
+  let out = "";
+  let prev = 0;
+  for (const n of nums) {
+    if (prev && n > prev + 1) out += `<span aria-hidden="true">…</span>`;
+    out += `<button type="button" data-${attr}="${n}" aria-current="${page === n ? "page" : "false"}">${n}</button>`;
+    prev = n;
+  }
+  return out;
+};
 /* Store feedback (Y-06–Y-13, FE-1): counts come from the server
    aggregation — GET /stores/:id/feedback-summary (avg_rating,
    total_feedback, positive/neutral/negative, positive_pct) — and
@@ -1317,7 +1344,7 @@ function storeFeedbackHTML(store, items, state) {
   const pages = Math.max(1, Math.ceil(filtered.length / STORE_FB_PAGE_SIZE));
   const page = Math.min(Math.max(1, Number(state.fbPage) || 1), pages);
   const rows = filtered.slice((page - 1) * STORE_FB_PAGE_SIZE, page * STORE_FB_PAGE_SIZE);
-  const pageNums = pages <= 5 ? Array.from({ length: pages }, (_, i) => i + 1) : [1, 2, 3, 4, 5];
+  const pageNums = windowedPageNums(pages, page);
   const right = `<section style="flex:1;min-width:260px;">
     <h2 style="margin:0;font-size:16px;">Customer reviews (${total})</h2>
     ${counts}
@@ -1342,8 +1369,7 @@ function storeFeedbackHTML(store, items, state) {
           <p style="margin:0;">${esc(r.copy)}</p>
         </article>`).join("")}
         <nav class="store-pages" aria-label="Review pages" style="margin-top:14px;">
-          ${pageNums.map((n) => `<button type="button" data-store-fb-page="${n}" aria-current="${page === n ? "page" : "false"}">${n}</button>`).join("")}
-          ${pages > 5 ? `<span aria-hidden="true">…</span><button type="button" data-store-fb-page="${pages}" aria-current="${page === pages ? "page" : "false"}">${pages}</button>` : ""}
+          ${pageNumButtons(pageNums, page, "store-fb-page")}
           <label class="store-goto">Go to Page <input type="number" min="1" max="${pages}" value="${page}" data-store-fb-goto> <button type="button" data-store-fb-goto-go>Go</button></label>
         </nav>`}
   </section>`;
@@ -1377,9 +1403,9 @@ function storeAllItemsHTML(store, items, state) {
   const pages = Math.max(1, Math.ceil(filtered.length / STORE_PAGE_SIZE));
   const page = Math.min(Math.max(1, Number(state.page) || 1), pages);
   const rows = filtered.slice((page - 1) * STORE_PAGE_SIZE, page * STORE_PAGE_SIZE);
-  /* Numbered pagination, windowed like the Feedback tab (1–5…N) so a
-     large store never renders a wall of page buttons. */
-  const pageNums = pages <= 5 ? Array.from({ length: pages }, (_, i) => i + 1) : [1, 2, 3, 4, 5];
+  /* Numbered pagination, windowed around the current page (1 … p−1,
+     p, p+1 … N) so a large store never renders a wall of page buttons. */
+  const pageNums = windowedPageNums(pages, page);
   const chipBtn = (key, labelText) =>
     `<button type="button" data-store-chip="${key}" aria-pressed="${state.chip === key}" style="border:1px solid ${state.chip === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;padding:6px 12px;font-size:13px;font-weight:${state.chip === key ? 800 : 650};cursor:pointer;">${labelText}</button>`;
   const leftCol = `<aside style="flex:0 0 200px;">
@@ -1418,8 +1444,7 @@ function storeAllItemsHTML(store, items, state) {
         : `<p class="empty">No products match this store search.</p>`}
       <nav class="store-pages" aria-label="Store pages">
         ${page > 1 ? `<button type="button" data-store-page="${page - 1}">‹ Previous</button>` : ""}
-        ${pageNums.map((n) => `<button type="button" data-store-page="${n}" aria-current="${page === n ? "page" : "false"}">${n}</button>`).join("")}
-        ${pages > 5 ? `<span aria-hidden="true">…</span><button type="button" data-store-page="${pages}" aria-current="${page === pages ? "page" : "false"}">${pages}</button>` : ""}
+        ${pageNumButtons(pageNums, page, "store-page")}
         ${page < pages ? `<button type="button" data-store-page="${page + 1}">Next ›</button>` : ""}
         <label class="store-goto">Go to Page <input type="number" min="1" max="${pages}" value="${page}" data-store-goto> <button type="button" data-store-goto-go>Go</button></label>
       </nav>

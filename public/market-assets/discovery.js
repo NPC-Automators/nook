@@ -820,6 +820,7 @@ const apiSortFor = (order) =>
     low: "price_asc",
     high: "price_desc",
     best: "orders",
+    discount: "discount",
     new: "newest",
     rating: "rating",
   })[order] ?? "best_match";
