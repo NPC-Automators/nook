@@ -1,0 +1,242 @@
+{
+  "errors": [],
+  "results": {
+    "en-1280": {
+      "adminq": {
+        "w": 832,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "rules": [
+          {
+            "sel": ".suite-main input:not([type=\"checkbox\"]), .suite-main select, .suite-form input:not([type=\"hidden\"]), .suite-form select, .suite-form textarea, #modal-content > input",
+            "minHeight": "40px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": null,
+            "href": "suite.css"
+          }
+        ]
+      },
+      "q": {
+        "w": 315,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "rules": [
+          {
+            "sel": ".suite-main input:not([type=\"checkbox\"]), .suite-main select, .suite-form input:not([type=\"hidden\"]), .suite-form select, .suite-form textarea, #modal-content > input",
+            "minHeight": "40px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": null,
+            "href": "suite.css"
+          }
+        ]
+      },
+      "catSelect": {
+        "h": 44,
+        "minH": "44px"
+      },
+      "statusSelect": {
+        "h": 44,
+        "minH": "44px"
+      },
+      "addProduct": {
+        "text": "Add product",
+        "h": 44,
+        "minH": "44px"
+      }
+    },
+    "en-390": {
+      "adminq": {
+        "w": 340,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "rules": [
+          {
+            "sel": ".suite-main input:not([type=\"checkbox\"]), .suite-main select, .suite-form input:not([type=\"hidden\"]), .suite-form select, .suite-form textarea, #modal-content > input",
+            "minHeight": "40px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".orders-search select, .orders-search input[type=\"search\"], .seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": "(max-width: 760px)",
+            "href": "storefront.css"
+          }
+        ]
+      },
+      "q": {
+        "w": 334,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "rules": [
+          {
+            "sel": ".suite-main input:not([type=\"checkbox\"]), .suite-main select, .suite-form input:not([type=\"hidden\"]), .suite-form select, .suite-form textarea, #modal-content > input",
+            "minHeight": "40px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".orders-search select, .orders-search input[type=\"search\"], .seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": "(max-width: 760px)",
+            "href": "storefront.css"
+          }
+        ]
+      },
+      "catSelect": {
+        "h": 44,
+        "minH": "44px"
+      },
+      "statusSelect": {
+        "h": 44,
+        "minH": "44px"
+      },
+      "addProduct": {
+        "text": "Add product",
+        "h": 44,
+        "minH": "44px"
+      }
+    },
+    "bn-1280": {
+      "adminq": {
+        "w": 847,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "rules": [
+          {
+            "sel": ".suite-main input:not([type=\"checkbox\"]), .suite-main select, .suite-form input:not([type=\"hidden\"]), .suite-form select, .suite-form textarea, #modal-content > input",
+            "minHeight": "40px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": null,
+            "href": "suite.css"
+          }
+        ]
+      },
+      "q": {
+        "w": 278,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "rules": [
+          {
+            "sel": ".suite-main input:not([type=\"checkbox\"]), .suite-main select, .suite-form input:not([type=\"hidden\"]), .suite-form select, .suite-form textarea, #modal-content > input",
+            "minHeight": "40px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": null,
+            "href": "suite.css"
+          }
+        ]
+      },
+      "catSelect": {
+        "h": 44,
+        "minH": "44px"
+      },
+      "statusSelect": {
+        "h": 44,
+        "minH": "44px"
+      },
+      "addProduct": null
+    },
+    "bn-390": {
+      "adminq": {
+        "w": 340,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "rules": [
+          {
+            "sel": ".suite-main input:not([type=\"checkbox\"]), .suite-main select, .suite-form input:not([type=\"hidden\"]), .suite-form select, .suite-form textarea, #modal-content > input",
+            "minHeight": "40px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".orders-search select, .orders-search input[type=\"search\"], .seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": "(max-width: 760px)",
+            "href": "storefront.css"
+          }
+        ]
+      },
+      "q": {
+        "w": 334,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "rules": [
+          {
+            "sel": ".suite-main input:not([type=\"checkbox\"]), .suite-main select, .suite-form input:not([type=\"hidden\"]), .suite-form select, .suite-form textarea, #modal-content > input",
+            "minHeight": "40px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": null,
+            "href": "suite.css"
+          },
+          {
+            "sel": ".orders-search select, .orders-search input[type=\"search\"], .seller-filters :is(input, select)",
+            "minHeight": "44px",
+            "media": "(max-width: 760px)",
+            "href": "storefront.css"
+          }
+        ]
+      },
+      "catSelect": {
+        "h": 44,
+        "minH": "44px"
+      },
+      "statusSelect": {
+        "h": 44,
+        "minH": "44px"
+      },
+      "addProduct": null
+    }
+  },
+  "demoLogin": 200
+}

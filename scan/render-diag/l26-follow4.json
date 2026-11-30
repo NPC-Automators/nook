@@ -1,0 +1,65 @@
+{
+  "loop": 26,
+  "lane": "follow4",
+  "errors": [],
+  "services": {
+    "detailsPresent": true,
+    "buttons": [
+      {
+        "txt": "Financial services",
+        "val": "financial"
+      },
+      {
+        "txt": "Item analysis",
+        "val": "analysis"
+      },
+      {
+        "txt": "Dropshipping API",
+        "val": "api"
+      },
+      {
+        "txt": "RFQ for product sourcing",
+        "val": "rfq"
+      },
+      {
+        "txt": "Tips for starting your business",
+        "val": "tips"
+      }
+    ],
+    "financial": {
+      "label": "Financial services",
+      "modal": {
+        "title": "Financial services",
+        "text": "Financial services\n×\n\nFinancial services leads to an Auto-pay activation page — auto-pay activation isn't available in Nook yet."
+      }
+    },
+    "analysis": {
+      "label": "Item analysis",
+      "modal": {
+        "title": "Item analysis",
+        "text": "Item analysis\n×\n\nItem analysis leads to the dropshipping enrollment gate — enrollment isn't open in Nook yet."
+      }
+    },
+    "api": {
+      "label": "Dropshipping API",
+      "modal": {
+        "title": "Dropshipping API",
+        "text": "Dropshipping API\n×\n\nNook has no public Dropshipping API yet."
+      }
+    },
+    "rfq": {
+      "label": "RFQ for product sourcing",
+      "modal": null
+    },
+    "tips": {
+      "label": "Tips for starting your business",
+      "modal": null
+    },
+    "bnApi": "Dropshipping API\n×\n\nNook has no public Dropshipping API yet."
+  },
+  "orderResidue": {
+    "status": 200,
+    "has0192": false,
+    "snippet": "{\"items\":[{\"id\":\"e9c1a2a2-feaa-42f1-9d14-829b558f6204\",\"order_number\":\"NK-20261130-0086\",\"status\":\"delivered\",\"subtotal\":380,\"discount_total\":0,\"shipping_fee\":60,\"total\":440,\"refund_total\":0,\"recipient\":\"R2 Buyer\",\"city\":\"Dhaka\",\"payment_method\":\"cod\",\"shipping_method\":\"standard\",\"carrier\":\"Pathao\",\"tracking_number\":\"R2TRACK123\",\"ship_by\":\"2026-12-03 12:32:33\",\"deleted\":false,\"item_count\":1,\"place"
+  }
+}

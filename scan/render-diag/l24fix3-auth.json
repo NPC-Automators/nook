@@ -1,0 +1,301 @@
+{
+  "errors": [],
+  "dialogs": {
+    "signin-bn@1280": {
+      "clicked": "সাইন ইন",
+      "title": "নুকে সাইন ইন করুন",
+      "bnChars": 360,
+      "fullText": "নুকে সাইন ইন করুন | ইমেইল | পাসওয়ার্ড | সাইন ইন |  | ডেমো বিক্রেতা লগইন — ডেমো অ্যাকাউন্ট, আসল তথ্য নয়। এক ক্লিকে ডেমো বিক্রেতা হিসেবে সাইন ইন হবে এবং বিক্রেতা কেন্দ্র খুলবে। |  | পাসওয়ার্ড (সব ডেমো বিক্রেতার জন্য): Demo-Seller-2026! |  | ডেমো বিক্রেতা লগইন — Demo Store (যাচাইকৃত) | ডেমো ডিরেক্ট বিক্রেতা লগইন — Demo Direct Store (যাচাইকরণ মুলতুবি) | ডেমো বিজনেস বিক্রেতা লগইন — Demo Business Store (যাচাইকরণ প্রত্যাখ্যাত) |  | এই সাইটে ডেমো অ্যাকাউন্ট প্রস্তুত — এক ক্লিকে সাইন ইন হবে। তাদের দোকান ও তালিকা ডেমো তথ্য। |  | Nook-এ নতুন? অ্যাকাউন্ট তৈরি করুন",
+      "placeholders": [
+        "you@example.com",
+        "কমপক্ষে ৮ অক্ষর"
+      ],
+      "enCount": 1,
+      "enItems": [
+        {
+          "tag": "code",
+          "text": "Demo-Seller-2026!"
+        }
+      ],
+      "enPlaceholders": [
+        "you@example.com"
+      ]
+    },
+    "register-bn@1280": {
+      "clicked": "রেজিস্টার",
+      "title": "আপনার Nook অ্যাকাউন্ট তৈরি করুন",
+      "bnChars": 99,
+      "fullText": "আপনার Nook অ্যাকাউন্ট তৈরি করুন | পুরো নাম | ইমেইল | পাসওয়ার্ড | ফোন (ঐচ্ছিক) | অ্যাকাউন্ট তৈরি করুন |  | ইতিমধ্যে অ্যাকাউন্ট আছে? সাইন ইন",
+      "placeholders": [
+        "আপনার নাম",
+        "you@example.com",
+        "কমপক্ষে ৮ অক্ষর",
+        "01XXXXXXXXX"
+      ],
+      "enCount": 0,
+      "enItems": [],
+      "enPlaceholders": [
+        "you@example.com",
+        "01XXXXXXXXX"
+      ]
+    },
+    "signin-bn@390": {
+      "clicked": "সাইন ইন",
+      "title": "নুকে সাইন ইন করুন",
+      "bnChars": 360,
+      "fullText": "নুকে সাইন ইন করুন | ইমেইল | পাসওয়ার্ড | সাইন ইন |  | ডেমো বিক্রেতা লগইন — ডেমো অ্যাকাউন্ট, আসল তথ্য নয়। এক ক্লিকে ডেমো বিক্রেতা হিসেবে সাইন ইন হবে এবং বিক্রেতা কেন্দ্র খুলবে। |  | পাসওয়ার্ড (সব ডেমো বিক্রেতার জন্য): Demo-Seller-2026! |  | ডেমো বিক্রেতা লগইন — Demo Store (যাচাইকৃত) | ডেমো ডিরেক্ট বিক্রেতা লগইন — Demo Direct Store (যাচাইকরণ মুলতুবি) | ডেমো বিজনেস বিক্রেতা লগইন — Demo Business Store (যাচাইকরণ প্রত্যাখ্যাত) |  | এই সাইটে ডেমো অ্যাকাউন্ট প্রস্তুত — এক ক্লিকে সাইন ইন হবে। তাদের দোকান ও তালিকা ডেমো তথ্য। |  | Nook-এ নতুন? অ্যাকাউন্ট তৈরি করুন",
+      "placeholders": [
+        "you@example.com",
+        "কমপক্ষে ৮ অক্ষর"
+      ],
+      "enCount": 1,
+      "enItems": [
+        {
+          "tag": "code",
+          "text": "Demo-Seller-2026!"
+        }
+      ],
+      "enPlaceholders": [
+        "you@example.com"
+      ]
+    },
+    "register-bn@390": {
+      "clicked": "রেজিস্টার",
+      "title": "আপনার Nook অ্যাকাউন্ট তৈরি করুন",
+      "bnChars": 99,
+      "fullText": "আপনার Nook অ্যাকাউন্ট তৈরি করুন | পুরো নাম | ইমেইল | পাসওয়ার্ড | ফোন (ঐচ্ছিক) | অ্যাকাউন্ট তৈরি করুন |  | ইতিমধ্যে অ্যাকাউন্ট আছে? সাইন ইন",
+      "placeholders": [
+        "আপনার নাম",
+        "you@example.com",
+        "কমপক্ষে ৮ অক্ষর",
+        "01XXXXXXXXX"
+      ],
+      "enCount": 0,
+      "enItems": [],
+      "enPlaceholders": [
+        "you@example.com",
+        "01XXXXXXXXX"
+      ]
+    },
+    "signin-en@1280": {
+      "clicked": "Sign in",
+      "title": "Sign in to Nook",
+      "bnChars": 0,
+      "fullText": "Sign in to Nook | Email | Password | Sign in |  | Demo seller login — demo accounts, no real data. One click signs in as a demo seller and opens the Seller Center. |  | Password (all demo sellers): Demo-Seller-2026! |  | Demo seller login — Demo Store (verified) | Demo direct seller login — Demo Direct Store (pending verification) | Demo business seller login — Demo Business Store (verification rejected) |  | Demo accounts are ready on this site — one click signs in. Their stores and listings are demo data. |  | New to Nook? Create an account",
+      "placeholders": [
+        "you@example.com",
+        "At least 8 characters"
+      ],
+      "enCount": 12,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Sign in to Nook"
+        },
+        {
+          "tag": "label",
+          "text": "Password"
+        },
+        {
+          "tag": "p",
+          "text": "— demo accounts, no real data. One click signs in as a demo seller and opens the Seller Center."
+        },
+        {
+          "tag": "strong",
+          "text": "Demo seller login"
+        },
+        {
+          "tag": "p",
+          "text": "Password (all demo sellers):"
+        },
+        {
+          "tag": "code",
+          "text": "Demo-Seller-2026!"
+        },
+        {
+          "tag": "button",
+          "text": "Demo seller login — Demo Store (verified)"
+        },
+        {
+          "tag": "button",
+          "text": "Demo direct seller login — Demo Direct Store (pending verification)"
+        },
+        {
+          "tag": "button",
+          "text": "Demo business seller login — Demo Business Store (verification rejected)"
+        },
+        {
+          "tag": "p",
+          "text": "Demo accounts are ready on this site — one click signs in. Their stores and listings are demo data."
+        },
+        {
+          "tag": "p",
+          "text": "New to Nook?"
+        },
+        {
+          "tag": "button",
+          "text": "Create an account"
+        }
+      ],
+      "enPlaceholders": [
+        "you@example.com",
+        "At least 8 characters"
+      ]
+    },
+    "register-en@1280": {
+      "clicked": "Register",
+      "title": "Create your Nook account",
+      "bnChars": 0,
+      "fullText": "Create your Nook account | Full name | Email | Password | Phone (optional) | Create account |  | Already have an account? Sign in",
+      "placeholders": [
+        "Your name",
+        "you@example.com",
+        "At least 8 characters",
+        "01XXXXXXXXX"
+      ],
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Create your Nook account"
+        },
+        {
+          "tag": "label",
+          "text": "Full name"
+        },
+        {
+          "tag": "label",
+          "text": "Password"
+        },
+        {
+          "tag": "label",
+          "text": "Phone (optional)"
+        },
+        {
+          "tag": "button",
+          "text": "Create account"
+        },
+        {
+          "tag": "p",
+          "text": "Already have an account?"
+        }
+      ],
+      "enPlaceholders": [
+        "Your name",
+        "you@example.com",
+        "At least 8 characters",
+        "01XXXXXXXXX"
+      ]
+    },
+    "signin-en@390": {
+      "clicked": "Sign in",
+      "title": "Sign in to Nook",
+      "bnChars": 0,
+      "fullText": "Sign in to Nook | Email | Password | Sign in |  | Demo seller login — demo accounts, no real data. One click signs in as a demo seller and opens the Seller Center. |  | Password (all demo sellers): Demo-Seller-2026! |  | Demo seller login — Demo Store (verified) | Demo direct seller login — Demo Direct Store (pending verification) | Demo business seller login — Demo Business Store (verification rejected) |  | Demo accounts are ready on this site — one click signs in. Their stores and listings are demo data. |  | New to Nook? Create an account",
+      "placeholders": [
+        "you@example.com",
+        "At least 8 characters"
+      ],
+      "enCount": 12,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Sign in to Nook"
+        },
+        {
+          "tag": "label",
+          "text": "Password"
+        },
+        {
+          "tag": "p",
+          "text": "— demo accounts, no real data. One click signs in as a demo seller and opens the Seller Center."
+        },
+        {
+          "tag": "strong",
+          "text": "Demo seller login"
+        },
+        {
+          "tag": "p",
+          "text": "Password (all demo sellers):"
+        },
+        {
+          "tag": "code",
+          "text": "Demo-Seller-2026!"
+        },
+        {
+          "tag": "button",
+          "text": "Demo seller login — Demo Store (verified)"
+        },
+        {
+          "tag": "button",
+          "text": "Demo direct seller login — Demo Direct Store (pending verification)"
+        },
+        {
+          "tag": "button",
+          "text": "Demo business seller login — Demo Business Store (verification rejected)"
+        },
+        {
+          "tag": "p",
+          "text": "Demo accounts are ready on this site — one click signs in. Their stores and listings are demo data."
+        },
+        {
+          "tag": "p",
+          "text": "New to Nook?"
+        },
+        {
+          "tag": "button",
+          "text": "Create an account"
+        }
+      ],
+      "enPlaceholders": [
+        "you@example.com",
+        "At least 8 characters"
+      ]
+    },
+    "register-en@390": {
+      "clicked": "Register",
+      "title": "Create your Nook account",
+      "bnChars": 0,
+      "fullText": "Create your Nook account | Full name | Email | Password | Phone (optional) | Create account |  | Already have an account? Sign in",
+      "placeholders": [
+        "Your name",
+        "you@example.com",
+        "At least 8 characters",
+        "01XXXXXXXXX"
+      ],
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Create your Nook account"
+        },
+        {
+          "tag": "label",
+          "text": "Full name"
+        },
+        {
+          "tag": "label",
+          "text": "Password"
+        },
+        {
+          "tag": "label",
+          "text": "Phone (optional)"
+        },
+        {
+          "tag": "button",
+          "text": "Create account"
+        },
+        {
+          "tag": "p",
+          "text": "Already have an account?"
+        }
+      ],
+      "enPlaceholders": [
+        "Your name",
+        "you@example.com",
+        "At least 8 characters",
+        "01XXXXXXXXX"
+      ]
+    }
+  }
+}

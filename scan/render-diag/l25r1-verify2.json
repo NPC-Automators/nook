@@ -1,0 +1,68 @@
+{
+ "affiliate_bn": {
+  "errs": [],
+  "heroCounts": [],
+  "fallbackShown": false
+ },
+ "wholesaleSvc_bn": {
+  "errs": [],
+  "services": [
+   "আর্থিক সেবা",
+   "আইটেম বিশ্লেষণ",
+   "ড্রপশিপিং API",
+   "পণ্য সোর্সিংয়ের জন্য RFQ",
+   "ব্যবসা শুরুর টিপস"
+  ]
+ },
+ "affiliate_en": {
+  "errs": [],
+  "heroCounts": [
+   "725 listings",
+   "12 stores",
+   "29 departments"
+  ],
+  "fallbackShown": false
+ },
+ "wholesaleSvc_en": {
+  "errs": [],
+  "services": [
+   "Financial services",
+   "Item analysis",
+   "Dropshipping API",
+   "RFQ for product sourcing",
+   "Tips for starting your business"
+  ]
+ },
+ "overflow_home_en_390": {
+  "errs": [],
+  "overflowPx": 0
+ },
+ "overflow_home_bn_390": {
+  "errs": [],
+  "overflowPx": 0
+ },
+ "overflow_wholesale_en_390": {
+  "errs": [],
+  "overflowPx": 0
+ },
+ "overflow_wholesale_bn_390": {
+  "errs": [],
+  "overflowPx": 0
+ },
+ "overflow_pdp_en_390": {
+  "errs": [],
+  "overflowPx": 0
+ },
+ "overflow_pdp_bn_390": {
+  "errs": [],
+  "overflowPx": 0
+ },
+ "overflow_categories_en_390": {
+  "errs": [],
+  "overflowPx": 0
+ },
+ "overflow_categories_bn_390": {
+  "errs": [],
+  "overflowPx": 0
+ }
+}

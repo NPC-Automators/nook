@@ -34,6 +34,14 @@
   font: 800 36px/1 Bricolage, Jakarta, sans-serif;
   letter-spacing: -.08em;
   padding-inline: 4px 10px;
+  /* Loop 24 F1 P3: the logo link was 36px tall @1280 / 29px @390 —
+     the only header control under 44px. inline-flex + min-height
+     makes the link itself a 44px touch target at both widths
+     (29px font at 390, 24px at <=360px); the header grid row is
+     60px min-height with centred items, so the layout is unchanged. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .market-logo span { color: #f00633; }
 .market-header-action {
@@ -1585,7 +1593,10 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   }
   .orders-search select,
   .orders-search input[type="search"],
-  .seller-filters :is(input, select) {
+  /* Loop 24 F2: same specificity fix as suite.css — the bare :is(input,
+     select) is (0,1,1) and lost to `.suite-main input:not([type=
+     "checkbox"])` (0,2,1, 40px) at mobile widths too. */
+  .seller-filters :is(input:not([type="hidden"]):not([type="checkbox"]), select) {
     min-height: 44px;
   }
   .suite-form input:not([type="hidden"]),
@@ -1686,8 +1697,8 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   gap: 2px;
 }
 .hero-dot {
-  width: 28px;
-  height: 28px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   border: 0;

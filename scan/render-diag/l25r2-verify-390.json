@@ -1,0 +1,42 @@
+{
+  "loop": 25,
+  "worker": "R2-390",
+  "pass": [
+    "coupon-delete-390",
+    "coupon-delete-confirm-390",
+    "big-image-390",
+    "verification-390",
+    "dept-390"
+  ],
+  "fail": [],
+  "checks": {
+    "coupon-390-created": {
+      "status": 200
+    },
+    "coupon-390-modal": {
+      "modal390": {
+        "title": "Delete coupon — L25R2390",
+        "hasConfirm": true
+      },
+      "stillThere": true
+    },
+    "coupon-390-confirmed": {
+      "gone": true
+    },
+    "big-image-390": {
+      "errText": "Image is too large (7.3 MB) — max 5 MB per image. Choose a smaller file.",
+      "errHidden": false,
+      "filesLen": 0
+    },
+    "verification-390": {
+      "fullUuid": false,
+      "shortSample": "d7b4e578….png"
+    },
+    "dept-390": {
+      "catValue": "",
+      "firstOption": "Choose a department",
+      "subText": "Choose a department first"
+    }
+  },
+  "errors": []
+}

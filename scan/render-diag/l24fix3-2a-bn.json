@@ -1,0 +1,590 @@
+{
+  "errors": [],
+  "surfaces": {
+    "register-step1@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1150,
+      "latChars": 54,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step2@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1798,
+      "latChars": 58,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step3@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1181,
+      "latChars": 75,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step4@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1619,
+      "latChars": 60,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step5@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1043,
+      "latChars": 101,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step6@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1318,
+      "latChars": 149,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-basic@1280": {
+      "overflow": 0,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "wizard-price@1280": {
+      "overflow": 0,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "wizard-logistics@1280": {
+      "overflow": 0,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "wizard-detail@1280": {
+      "overflow": 0,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "wizard-other@1280": {
+      "overflow": 0,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "ds-analysis@1280": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "ds-api@1280": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "ds-financial@1280": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "promo-coupons@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 9,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "promo-sale@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "promo-bundles@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "promo-campaigns@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "promo-follow@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "promo-coins@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step1@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1150,
+      "latChars": 54,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step2@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1798,
+      "latChars": 58,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step3@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1181,
+      "latChars": 75,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step4@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1619,
+      "latChars": 60,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step5@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1043,
+      "latChars": 101,
+      "enCount": 0,
+      "enItems": []
+    },
+    "register-step6@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 1318,
+      "latChars": 149,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-basic@390": {
+      "overflow": 0,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "wizard-price@390": {
+      "overflow": 0,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "wizard-logistics@390": {
+      "overflow": 0,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "wizard-detail@390": {
+      "overflow": 0,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "wizard-other@390": {
+      "overflow": 0,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "ds-analysis@390": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "ds-api@390": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "ds-financial@390": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "promo-coupons@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 9,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "promo-sale@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "promo-bundles@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "promo-campaigns@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "promo-follow@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "promo-coins@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    }
+  },
+  "demoLogin": 200,
+  "addProductBtn": null,
+  "wizardDialogOpen": false,
+  "campaignDialog": {
+    "clicked": false,
+    "text": null
+  }
+}

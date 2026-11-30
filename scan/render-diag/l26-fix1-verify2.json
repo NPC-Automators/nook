@@ -1,0 +1,11 @@
+{
+  "loop": 26,
+  "lane": "fix1-verify2",
+  "errors": [],
+  "addH": {
+    "h": 44,
+    "w": 393
+  },
+  "panelOpen": true,
+  "note": "Cart-empty proof deferred to verify-1 raw JSON (stores shape); see l26-fix1-verify.json cartLines — the PUT cleanup returned non-2xx and must be re-checked with the stores shape."
+}

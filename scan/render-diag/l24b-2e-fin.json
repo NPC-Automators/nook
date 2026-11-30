@@ -1,0 +1,1890 @@
+{
+  "errors": [],
+  "fin": {
+    "api": {
+      "gross_revenue": 1300,
+      "fee_5_percent": 59,
+      "net_revenue": 1141,
+      "pending_payout": 301492,
+      "available_balance": 1141,
+      "pending_withdrawals": 0,
+      "refunded_total": 100,
+      "withdrawn_total": 0,
+      "per_order": [
+        {
+          "order_id": "f8fd623d-00bd-4411-bd6d-acfaa47976a7",
+          "order_number": "NK-20261129-0013",
+          "total": 650,
+          "fee": 27,
+          "refunded": 100,
+          "net": 523,
+          "status": "completed"
+        },
+        {
+          "order_id": "20d9894a-2ad8-4c92-a9ef-178775a1dc62",
+          "order_number": "NK-20261130-0011",
+          "total": 650,
+          "fee": 32,
+          "refunded": 0,
+          "net": 618,
+          "status": "completed"
+        }
+      ]
+    },
+    "withdrawalsApi": [
+      {
+        "ref": "PY-2026-6ACBAADA",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-C7C62ABC",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-36FE6E17",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-BABB73CF",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-2EC276EE",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-A45AD9DB",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-10C4944E",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-D98A1CE4",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-E356E099",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-B5A4CFBC",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-2E575B7C",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-141016CF",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-55937104",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-DB40B858",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-B2DD24FA",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-5142E5CD",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-7DA68CFB",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-FA19DE07",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-D195F748",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-04459E74",
+        "amount": 100,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-D5F5B8C5",
+        "amount": 50,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-2388CF36",
+        "amount": 50,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-AD374063",
+        "amount": 50,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-B7CD41FF",
+        "amount": 50,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-48A28FFD",
+        "amount": 50,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-74E8F979",
+        "amount": 50,
+        "status": "cancelled"
+      },
+      {
+        "ref": "PY-2026-19B9AC56",
+        "amount": 618,
+        "status": "failed"
+      }
+    ],
+    "ui": {
+      "text": "Finances & payouts\n\nDemo Store · Manage your store.\n\n🔔 Notifications\nView marketplace ↗\n\nVerification: Verified seller — Verification approved — you can publish products. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nAvailable balance (net, completed orders)\n৳1,141\nCompleted orders, net of fee and refunds, minus withdrawals\nPending balance (all placed orders awaiting completion)\n৳301,492\nNet value of orders placed, confirmed, shipped or delivered — not yet completed · fee is 5% of the goods total, excluding shipping · moves to Available balance when the order completes\nGross revenue (completed orders, before fee)\n৳1,300\nGoods total of completed orders, before fee and refunds\nNook fee (5% of completed orders)\n৳59\n5% of the goods total on completed orders, excluding shipping\nNet revenue (completed orders, after fee & refunds)\n৳1,141\nCompleted orders · gross − fee − refunded\nRefunded (completed orders)\n৳100\nRefunds on completed orders\nWithdrawn (pending + completed)\n৳0\nPending + completed withdrawals\n\nNook charges a 5% marketplace fee on completed orders. No listing fee.\n\nPayouts\nPayout method: bKash · 01711111111\nRequest payout\n\nWithdrawals are demo only — a request records a pending payout, no real money moves. Pending withdrawals total ৳0. There is no escrow hold on Nook — completed orders count as net revenue immediately, and no payout schedule is published yet.\n\nReference\tAmount\tMethod\tStatus\tDate\tAction\nPY-2026-6ACBAADA\t৳100\tbKash\tCancelled\t12/1/2026\t—\nPY-2026-C7C62ABC\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-36FE6E17\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-BABB73CF\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-2EC276EE\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-A45AD9DB\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-10C4944E\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-D98A1CE4\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-E356E099\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-B5A4CFBC\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-2E575B7C\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-141016CF\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-55937104\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-DB40B858\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-B2DD24FA\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-5142E5CD\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-7DA68CFB\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-FA19DE07\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-D195F748\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-04459E74\t৳100\tbKash\tCancelled\t11/30/2026\t—\nPY-2026-D5F5B8C5\t৳50\tbKash\tCancelled",
+      "overflow": 0
+    },
+    "withdrawBtn": "Request payout",
+    "withdrawAmountFilled": true,
+    "withdrawSubmitted": true,
+    "newWithdrawal": {
+      "ref": "PY-2026-397D6E75",
+      "amount": 10,
+      "status": "pending"
+    },
+    "cancelClicked": true,
+    "afterCancel": {
+      "id": "76842e24-f60d-4133-bb0f-07b8195b7365",
+      "reference": "PY-2026-397D6E75",
+      "store_id": "demo-store",
+      "amount": 10,
+      "method": "bKash",
+      "status": "cancelled",
+      "created_at": "2026-11-30 19:47:47"
+    }
+  },
+  "coupon": {
+    "addBtn": "Create coupon",
+    "formFields": {
+      "inputs": [
+        "id",
+        "code",
+        "kind",
+        "percent",
+        "off",
+        "minimum",
+        "maxDiscount",
+        "expiresAt",
+        "scope",
+        "search",
+        "productId",
+        "isSelect",
+        "active"
+      ],
+      "text": "Create coupon\n×\nDiscount code\n3–20 characters, A–Z 0–9 and - only. Codes are unique across Nook.\nType\nPercentage off\nFlat amount off (BDT)\nPercentage\nFlat amount (BDT)\nPercent coupons must have a flat amount of 0; flat coupons must be over 0.\nMinimum subtotal (BDT)\nMaximum discount (BDT, 0 = no cap)"
+    },
+    "created": {
+      "id": "68e1b1a9-24ef-4917-870c-7efabe3ee493",
+      "product_id": null,
+      "store_id": "demo-store",
+      "code": "L24B10",
+      "kind": "percent",
+      "percent": 10,
+      "off": 0,
+      "min_spend": 0,
+      "scope": "store",
+      "max_discount": null,
+      "expires_at": null,
+      "active": true,
+      "is_select": false,
+      "used": 0,
+      "deleted": false
+    },
+    "editClicked": "Edit",
+    "afterEdit": {
+      "id": "68e1b1a9-24ef-4917-870c-7efabe3ee493",
+      "product_id": null,
+      "store_id": "demo-store",
+      "code": "L24B10",
+      "kind": "percent",
+      "percent": 15,
+      "off": 0,
+      "min_spend": 0,
+      "scope": "store",
+      "max_discount": null,
+      "expires_at": null,
+      "active": true,
+      "is_select": false,
+      "used": 0,
+      "deleted": false
+    },
+    "deleteClicked": "Delete",
+    "deleteDialog": null,
+    "afterDelete": null
+  },
+  "sweep": {
+    "overview@1280": {
+      "overflow": 0,
+      "h1": "Overview",
+      "smallBtns": [
+        {
+          "tag": "a",
+          "txt": "⚠ 16 orders awaiting shipment ",
+          "w": 949,
+          "h": 34,
+          "x": 280
+        },
+        {
+          "tag": "a",
+          "txt": "⚠ 58 products low on stock ›",
+          "w": 949,
+          "h": 34,
+          "x": 280
+        },
+        {
+          "tag": "a",
+          "txt": "Add product\n↗",
+          "w": 949,
+          "h": 35,
+          "x": 280
+        },
+        {
+          "tag": "a",
+          "txt": "Review orders\n↗",
+          "w": 949,
+          "h": 35,
+          "x": 280
+        },
+        {
+          "tag": "a",
+          "txt": "Answer messages\n↗",
+          "w": 949,
+          "h": 35,
+          "x": 280
+        },
+        {
+          "tag": "a",
+          "txt": "Create coupon\n↗",
+          "w": 949,
+          "h": 35,
+          "x": 280
+        },
+        {
+          "tag": "a",
+          "txt": "View payouts\n↗",
+          "w": 949,
+          "h": 35,
+          "x": 280
+        }
+      ],
+      "smallCount": 7,
+      "overEls": []
+    },
+    "notifications@1280": {
+      "overflow": 0,
+      "h1": "Notifications",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "products@1280": {
+      "overflow": 0,
+      "h1": "Products",
+      "smallBtns": [
+        {
+          "tag": "input",
+          "txt": "ea11c3ba-f35e-43f2-a7c6-85caf7",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1607
+        },
+        {
+          "tag": "input",
+          "txt": "ca76cf72-8a7e-4298-952e-0c083c",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1607
+        },
+        {
+          "tag": "input",
+          "txt": "c0ee72dc-6d6f-4f93-bb9e-6b6c4d",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1607
+        },
+        {
+          "tag": "input",
+          "txt": "5abec509-a5ad-4bd9-9c3a-30ed86",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1607
+        },
+        {
+          "tag": "input",
+          "txt": "24b12572-b791-461f-800f-c05a95",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1607
+        },
+        {
+          "tag": "input",
+          "txt": "ad835c4c-5117-4ca0-9b1f-ce2b28",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1607
+        }
+      ],
+      "smallCount": 40,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 1776
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 1776
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 1776
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 1465
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 1557
+        }
+      ]
+    },
+    "inventory@1280": {
+      "overflow": 0,
+      "h1": "Inventory",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "orders@1280": {
+      "overflow": 0,
+      "h1": "Orders",
+      "smallBtns": [
+        {
+          "tag": "select",
+          "txt": "—\nPathao\nSteadfast\nRedX",
+          "w": 105,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 194,
+          "h": 40,
+          "x": 391
+        },
+        {
+          "tag": "input",
+          "txt": "d605d9ce-9295-4bc4-8012-0ee237",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "input",
+          "txt": "e7b7a072-dfad-4744-81cd-2e397b",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "input",
+          "txt": "e0be577c-a319-4500-b499-3431db",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "input",
+          "txt": "e9c1a2a2-feaa-42f1-9d14-829b55",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "input",
+          "txt": "7b97960e-2545-4f24-bc54-721af5",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "input",
+          "txt": "b4cd6313-8c1d-46d8-85ba-d8a9b5",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "input",
+          "txt": "d9129d4f-c66d-4986-908a-db680f",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "input",
+          "txt": "a428a1eb-6fcb-455b-a1cf-d0e934",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "input",
+          "txt": "1f7bf779-63c6-4a39-a7e7-20d148",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        },
+        {
+          "tag": "input",
+          "txt": "c0740ecb-0a45-49f7-9272-e92f5e",
+          "w": 13,
+          "h": 40,
+          "x": 291
+        }
+      ],
+      "smallCount": 22,
+      "overEls": []
+    },
+    "returns@1280": {
+      "overflow": 0,
+      "h1": "Returns & disputes",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 2097
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 2097
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 2097
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 1928
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 1986
+        }
+      ]
+    },
+    "drafts@1280": {
+      "overflow": 0,
+      "h1": "Draft orders",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "abandoned@1280": {
+      "overflow": 0,
+      "h1": "Abandoned checkouts",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "messages@1280": {
+      "overflow": 0,
+      "h1": "Messages",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "customers@1280": {
+      "overflow": 0,
+      "h1": "Customer list",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "reviews@1280": {
+      "overflow": 0,
+      "h1": "Reviews",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "qa@1280": {
+      "overflow": 0,
+      "h1": "Q&A",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "analytics@1280": {
+      "overflow": 0,
+      "h1": "Analytics",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "promotions@1280": {
+      "overflow": 0,
+      "h1": "Promotions",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "marketing@1280": {
+      "overflow": 0,
+      "h1": "Marketing",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "discounts@1280": {
+      "overflow": 0,
+      "h1": "Coupons",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "campaigns@1280": {
+      "overflow": 0,
+      "h1": "Campaigns",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "affiliate@1280": {
+      "overflow": 0,
+      "h1": "Affiliate & partners",
+      "smallBtns": [
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        }
+      ],
+      "smallCount": 2,
+      "overEls": []
+    },
+    "store-profile@1280": {
+      "overflow": 0,
+      "h1": "Store profile",
+      "smallBtns": [
+        {
+          "tag": "input",
+          "txt": "Demo Store",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "demo-store",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "select",
+          "txt": "Dhaka\nChattogram\nSylhet\nRajsha",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "2018",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "select",
+          "txt": "Within 1 hour\nWithin 6 hours\nW",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "select",
+          "txt": "#181818\n#F00633\n#018942",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "select",
+          "txt": "Black\nNook red\nDark grey",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        }
+      ],
+      "smallCount": 25,
+      "overEls": []
+    },
+    "verification@1280": {
+      "overflow": 0,
+      "h1": "Verification (KYC)",
+      "smallBtns": [
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 362,
+          "h": 40,
+          "x": 466
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 362,
+          "h": 40,
+          "x": 466
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 362,
+          "h": 40,
+          "x": 447
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 362,
+          "h": 40,
+          "x": 473
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 362,
+          "h": 40,
+          "x": 562
+        }
+      ],
+      "smallCount": 5,
+      "overEls": []
+    },
+    "store-categories@1280": {
+      "overflow": 0,
+      "h1": "Store categories",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "collections@1280": {
+      "overflow": 0,
+      "h1": "Collections",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "content@1280": {
+      "overflow": 0,
+      "h1": "Content",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "markets@1280": {
+      "overflow": 0,
+      "h1": "Markets",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "finances@1280": {
+      "overflow": 0,
+      "h1": "Finances & payouts",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "shipping@1280": {
+      "overflow": 0,
+      "h1": "Shipping & delivery",
+      "smallBtns": [
+        {
+          "tag": "select",
+          "txt": "Same day\n1 day\n2 days",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "select",
+          "txt": "Dhaka\nChattogram\nSylhet\nRajsha",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        }
+      ],
+      "smallCount": 2,
+      "overEls": []
+    },
+    "payments@1280": {
+      "overflow": 0,
+      "h1": "Payments",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "performance@1280": {
+      "overflow": 0,
+      "h1": "Performance",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "staff@1280": {
+      "overflow": 0,
+      "h1": "Users & permissions",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "domains@1280": {
+      "overflow": 0,
+      "h1": "Domains",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "settings@1280": {
+      "overflow": 0,
+      "h1": "Settings",
+      "smallBtns": [
+        {
+          "tag": "input",
+          "txt": "Demo Store",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "demo-seller@nook.demo",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "BDT (৳) — fixed",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "select",
+          "txt": "English\nবাংলা",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 298
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 391
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 507
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 628
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 771
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 284
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 949,
+          "h": 40,
+          "x": 280
+        }
+      ],
+      "smallCount": 11,
+      "overEls": []
+    },
+    "online-store@1280": {
+      "overflow": 0,
+      "h1": "Online Store",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "pos@1280": {
+      "overflow": 0,
+      "h1": "Point of Sale",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "b2b@1280": {
+      "overflow": 0,
+      "h1": "Wholesale & B2B",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "apps@1280": {
+      "overflow": 0,
+      "h1": "Apps",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "guides@1280": {
+      "overflow": 0,
+      "h1": "Seller guides & policies",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "ds-centre@1280": {
+      "overflow": 0,
+      "h1": "DS Centre",
+      "smallBtns": [
+        {
+          "tag": "input",
+          "txt": "1",
+          "w": 13,
+          "h": 13,
+          "x": 895
+        }
+      ],
+      "smallCount": 1,
+      "overEls": []
+    },
+    "developer@1280": {
+      "overflow": 0,
+      "h1": "Developer & API",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "overview@390": {
+      "overflow": 0,
+      "h1": "Overview",
+      "smallBtns": [
+        {
+          "tag": "a",
+          "txt": "⚠ 15 orders awaiting shipment ",
+          "w": 334,
+          "h": 34,
+          "x": 28
+        },
+        {
+          "tag": "a",
+          "txt": "⚠ 58 products low on stock ›",
+          "w": 334,
+          "h": 34,
+          "x": 28
+        },
+        {
+          "tag": "a",
+          "txt": "Add product\n↗",
+          "w": 334,
+          "h": 35,
+          "x": 28
+        },
+        {
+          "tag": "a",
+          "txt": "Review orders\n↗",
+          "w": 334,
+          "h": 35,
+          "x": 28
+        },
+        {
+          "tag": "a",
+          "txt": "Answer messages\n↗",
+          "w": 334,
+          "h": 35,
+          "x": 28
+        },
+        {
+          "tag": "a",
+          "txt": "Create coupon\n↗",
+          "w": 334,
+          "h": 35,
+          "x": 28
+        },
+        {
+          "tag": "a",
+          "txt": "View payouts\n↗",
+          "w": 334,
+          "h": 35,
+          "x": 28
+        }
+      ],
+      "smallCount": 7,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 507
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 507
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 507
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 428
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 507
+        }
+      ]
+    },
+    "notifications@390": {
+      "overflow": 0,
+      "h1": "Notifications",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "products@390": {
+      "overflow": 0,
+      "h1": "Products",
+      "smallBtns": [
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        },
+        {
+          "tag": "a",
+          "txt": "View",
+          "w": 28,
+          "h": 15,
+          "x": 1320
+        }
+      ],
+      "smallCount": 20,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 1489
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 1489
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 1489
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 564
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 700
+        }
+      ]
+    },
+    "inventory@390": {
+      "overflow": 0,
+      "h1": "Inventory",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 883
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 883
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 883
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 417
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 485
+        }
+      ]
+    },
+    "orders@390": {
+      "overflow": 0,
+      "h1": "Orders",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 679
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 679
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 679
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 393
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 447
+        }
+      ]
+    },
+    "returns@390": {
+      "overflow": 0,
+      "h1": "Returns & disputes",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 1845
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 1845
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 1845
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 431
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 534
+        }
+      ]
+    },
+    "drafts@390": {
+      "overflow": 0,
+      "h1": "Draft orders",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "abandoned@390": {
+      "overflow": 0,
+      "h1": "Abandoned checkouts",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "messages@390": {
+      "overflow": 0,
+      "h1": "Messages",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "customers@390": {
+      "overflow": 0,
+      "h1": "Customer list",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 698
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 698
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 698
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 400
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 468
+        }
+      ]
+    },
+    "reviews@390": {
+      "overflow": 0,
+      "h1": "Reviews",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "qa@390": {
+      "overflow": 0,
+      "h1": "Q&A",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "analytics@390": {
+      "overflow": 0,
+      "h1": "Analytics",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 409
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 409
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 409
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 409
+        },
+        {
+          "tag": "tbody",
+          "cls": "",
+          "right": 409
+        }
+      ]
+    },
+    "promotions@390": {
+      "overflow": 0,
+      "h1": "Promotions",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 707
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 707
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 707
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 404
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 470
+        }
+      ]
+    },
+    "marketing@390": {
+      "overflow": 0,
+      "h1": "Marketing",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "discounts@390": {
+      "overflow": 0,
+      "h1": "Coupons",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 707
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 707
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 707
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 404
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 470
+        }
+      ]
+    },
+    "campaigns@390": {
+      "overflow": 0,
+      "h1": "Campaigns",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "affiliate@390": {
+      "overflow": 0,
+      "h1": "Affiliate & partners",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "store-profile@390": {
+      "overflow": 0,
+      "h1": "Store profile",
+      "smallBtns": [
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 32
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        }
+      ],
+      "smallCount": 13,
+      "overEls": []
+    },
+    "verification@390": {
+      "overflow": 0,
+      "h1": "Verification (KYC)",
+      "smallBtns": [
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 334,
+          "h": 40,
+          "x": 28
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 334,
+          "h": 40,
+          "x": 28
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 334,
+          "h": 40,
+          "x": 28
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 334,
+          "h": 40,
+          "x": 28
+        },
+        {
+          "tag": "input",
+          "txt": "",
+          "w": 334,
+          "h": 40,
+          "x": 28
+        }
+      ],
+      "smallCount": 5,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 758
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 758
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 758
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 566
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 620
+        }
+      ]
+    },
+    "store-categories@390": {
+      "overflow": 0,
+      "h1": "Store categories",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "collections@390": {
+      "overflow": 0,
+      "h1": "Collections",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "content@390": {
+      "overflow": 0,
+      "h1": "Content",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "markets@390": {
+      "overflow": 0,
+      "h1": "Markets",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "finances@390": {
+      "overflow": 0,
+      "h1": "Finances & payouts",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": [
+        {
+          "tag": "table",
+          "cls": "commerce-table",
+          "right": 498
+        },
+        {
+          "tag": "thead",
+          "cls": "",
+          "right": 498
+        },
+        {
+          "tag": "tr",
+          "cls": "",
+          "right": 498
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 445
+        },
+        {
+          "tag": "th",
+          "cls": "",
+          "right": 498
+        }
+      ]
+    },
+    "shipping@390": {
+      "overflow": 0,
+      "h1": "Shipping & delivery",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "payments@390": {
+      "overflow": 0,
+      "h1": "Payments",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "performance@390": {
+      "overflow": 0,
+      "h1": "Performance",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "staff@390": {
+      "overflow": 0,
+      "h1": "Users & permissions",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "domains@390": {
+      "overflow": 0,
+      "h1": "Domains",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "settings@390": {
+      "overflow": 0,
+      "h1": "Settings",
+      "smallBtns": [
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 140
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 168
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 13,
+          "h": 13,
+          "x": 47
+        },
+        {
+          "tag": "input",
+          "txt": "on",
+          "w": 7,
+          "h": 13,
+          "x": 32
+        }
+      ],
+      "smallCount": 6,
+      "overEls": []
+    },
+    "online-store@390": {
+      "overflow": 0,
+      "h1": "Online Store",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "pos@390": {
+      "overflow": 0,
+      "h1": "Point of Sale",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "b2b@390": {
+      "overflow": 0,
+      "h1": "Wholesale & B2B",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "apps@390": {
+      "overflow": 0,
+      "h1": "Apps",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "guides@390": {
+      "overflow": 0,
+      "h1": "Seller guides & policies",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    },
+    "ds-centre@390": {
+      "overflow": 0,
+      "h1": "DS Centre",
+      "smallBtns": [
+        {
+          "tag": "input",
+          "txt": "1",
+          "w": 13,
+          "h": 13,
+          "x": 32
+        }
+      ],
+      "smallCount": 1,
+      "overEls": []
+    },
+    "developer@390": {
+      "overflow": 0,
+      "h1": "Developer & API",
+      "smallBtns": [],
+      "smallCount": 0,
+      "overEls": []
+    }
+  },
+  "demoLogin": 200
+}

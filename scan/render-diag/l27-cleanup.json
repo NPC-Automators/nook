@@ -1,0 +1,15 @@
+{
+  "loop": 27,
+  "lane": "cleanup",
+  "accounts": [
+    {
+      "email": "l27a-buyer-1796073598428@nook.test",
+      "note": "concurrent worker L27-A buyer (register 21:19:59 UTC, delete 422 without password, cart held 1 item)",
+      "loginStatus": 200,
+      "hasToken": true,
+      "cartLines": 0,
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  ]
+}

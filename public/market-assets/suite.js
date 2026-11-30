@@ -1,6 +1,6 @@
 import { available, ratingFor, ratingLabel, reviewCountFor, liveRatingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, fetchDepartments, nonEmptyDepartmentCount, searchState, stateParams, searchFilters, applyFilters, filterChips, subResultCounts, normalizeSubParam } from "./discovery.js";
 import { icons } from "./icons.js";
-import { label as local, t, storeLanguage, updateLanguage, stockUnitsLabel, bnDateLabel, bnEta, bnDigits, soldLabel, reviewsLabel, pctOffLabel, itemsLabel, availableForLabel, followersLabel as bnFollowersLabel, applyStaticLabels, departmentLabel } from "./store-language.js";
+import { label as local, t, storeLanguage, updateLanguage, stockUnitsLabel, bnDateLabel, bnEta, bnDigits, soldLabel, reviewsLabel, pctOffLabel, itemsLabel, departmentsLabel, availableForLabel, followersLabel as bnFollowersLabel, applyStaticLabels, departmentLabel } from "./store-language.js";
 import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities, storefrontPageHTML, bindStorefrontPage, fetchStorePageData, aeMenuRows, wholesaleUrl, skeletonGridHTML, noImageTile } from "./storefront.js";
 import { departments, departmentMap, aeBrands } from "./taxonomy.js";
 import {
@@ -341,8 +341,15 @@ function orderEta(order) {
    shipped). This history-note parse is only a fallback for orders
    shipped before the column existed. */
 function trackingFromHistory(detail) {
-  if (detail?.carrier || detail?.tracking_number)
-    return { courier: detail.carrier ?? null, number: detail.tracking_number ?? "" };
+  /* Loop 24 F1 P2: a carrier alone must NOT return {number: ""} —
+     that rendered "Tracking number: · Pathao" with live Copy/17TRACK
+     actions on an empty number (NK-20261130-0183). Only a real
+     tracking_number returns early; a carrier alone falls through to
+     the history-note parse, and with no number anywhere the result
+     is null so both call sites show the honest "no tracking number
+     yet" state. (Same gate as help.js trackingFromHistory.) */
+  if (detail?.tracking_number)
+    return { courier: detail.carrier ?? null, number: detail.tracking_number };
   for (const h of detail?.history ?? []) {
     const m = String(h.note ?? "").match(/tracking:\s*(\S+)(?:\s+(.+))?/i);
     if (m) return { courier: (m[2] || "").trim() ? m[1] : null, number: (m[2] || "").trim() || m[1] };
@@ -1181,8 +1188,8 @@ function categoriesPage() {
   return (
     crumb("All categories") +
     heading("All categories", "Explore departments and their subcategories.") +
-    (isSaleLive() && maxDiscount() > 0 ? `<div class="bf-banner"><strong>Big Sale</strong><span>Up to ${maxDiscount()}% off</span>${actionLink("Shop deals", "/?department=deals#catalogue")}</div>` : "") +
-    `<label class="directory-search"><span>Find a category</span><input type="search" id="department-search" placeholder="Try electronics, fashion, or home"></label><p id="directory-count" class="muted" role="status"></p><div class="directory-grid" id="departments">${departmentCards("")}</div>`
+    (isSaleLive() && maxDiscount() > 0 ? `<div class="bf-banner"><strong>${local("Big Sale")}</strong><span>${t(`Up to ${maxDiscount()}% off`, `${bnDigits(maxDiscount())}% পর্যন্ত ছাড়`)}</span>${actionLink("Shop deals", "/?department=deals#catalogue")}</div>` : "") +
+    `<label class="directory-search"><span>${local("Find a category")}</span><input type="search" id="department-search" placeholder="${local("Try electronics, fashion, or home")}"></label><p id="directory-count" class="muted" role="status"></p><div class="directory-grid" id="departments">${departmentCards("")}</div>`
   );
 }
 function departmentCards(query) {
@@ -1201,7 +1208,7 @@ function departmentCards(query) {
       const count = products.filter(
         (product) => product.category === id,
       ).length;
-      return `<section class="surface department-card"><header><h2>${link(label, url("department", { id }))}</h2><small>${count ? count + " items" : "Browse department"}</small></header><div>${sub
+      return `<section class="surface department-card"><header><h2>${link(label, url("department", { id }))}</h2><small>${count ? itemsLabel(count) : local("Browse department")}</small></header><div>${sub
         .split("|")
         /* Empty subcategories are genuine catalogue gaps — don't link to a
            "0 results" dead end (149 of 256 subs are empty). */
@@ -1252,7 +1259,7 @@ function productPage() {
      0/absent catalogue count with real reviews below it shows the
      live total instead, and the header rating is the live mean
      (liveRatingFor) — never a stale "0.0 · 0 Reviews". */
-  const reviewCount = reviewCountFor(item, reviewTotal);
+  const reviewCount = reviewCountFor(item, reviewTotal, serverReviews != null);
   const pdpRating = liveRatingFor(item, serverReviews, serverProductDetail?.sample_review_summary);
   buyMode = p.get("mode") === "bulk" ? "bulk" : "retail";
   amount = buyMode === "bulk" ? 20 : 1;
@@ -1305,7 +1312,7 @@ function productPage() {
       ${serviceCommitmentHTML(item)}
       <div class="buy-service"><strong>${local("Delivery to")} <span id="ship-city">${esc(local(deliveryCity()))}</span></strong>${button("Change", "delivery")}<small id="shipping-estimate">${esc(deliveryText(deliveryCity()))}</small></div>
       ${protectionBox()}
-      <div class="buy-service"><strong>${t("Sold by", "বিক্রেতা")} ${link(store.name, url("store", { id: store.id }))}</strong><small>${t("Ships from", "পাঠানো হবে")} ${esc(store.city || "Not listed")}</small></div>
+      <div class="buy-service"><strong>${t("Sold by", "বিক্রেতা")} ${link(store.name, url("store", { id: store.id }))}</strong><small>${t("Ships from", "পাঠানো হবে")} ${esc(store.city || t("Not listed", "উল্লেখ নেই"))}</small></div>
     </aside>
   </div>
   ${pdpBuybar(item)}
@@ -1424,7 +1431,11 @@ function serviceCommitmentHTML(entry) {
   /* L8-J1: priced from the PDP line subtotal (unit × qty), like the
      ship options — "Free" only at the ৳1,500 server threshold. */
   const std = shipOptionsFor(deliveryCity(), entry, pdpUnitPrice(entry, amount) * amount).find((o) => o.id === "standard");
-  return `<div class="service-commitment"><strong>Service commitment</strong><p>Shipping ${std && std.fee ? cash(std.fee) + " (estimated)" : "Free"}</p><p>Delivery ${deliveryRange(deliveryCity()).label}</p><p>${link("Return & refund policy ›", url("protection"))}</p><p>Security & Privacy — Safe payments · Secure personal details</p></div>`;
+  /* Loop 25 F1: the whole block was hardcoded English in BN. "Shipping"
+     reuses the existing "Shipping" key (BN "ডেলিভারি"); the delivery range
+     goes through bnDateLabel like the checkout/shipping lines (:943/:1508). */
+  const scRange = deliveryRange(deliveryCity()).label;
+  return `<div class="service-commitment"><strong>${local("Service commitment")}</strong><p>${local("Shipping")} ${std && std.fee ? cash(std.fee) + " (" + local("estimated") + ")" : local("Free")}</p><p>${t(`Delivery ${scRange}`, `${bnDateLabel(scRange)} এর মধ্যে পাবেন`)}</p><p>${link(local("Return & refund policy") + " ›", url("protection"))}</p><p>${local("Security & Privacy — Safe payments · Secure personal details")}</p></div>`;
 }
 function fbtCompanions(entry) {
   const store = storeFor(entry);
@@ -1446,7 +1457,7 @@ function fbtHTML(entry) {
 /* AE anchor tabs first (Reviews with its count, Specifications,
    Description, Store, More to love); Nook's own tabs follow. */
 function pdpTabEntries() {
-  const total = reviewCountFor(item ?? {}, reviewTotal);
+  const total = reviewCountFor(item ?? {}, reviewTotal, serverReviews != null);
   return [
     ["overview", local("Description")],
     ["specs", local("Specifications")],
@@ -1487,7 +1498,7 @@ function listingOverview(entry) {
   const store = storeFor(entry);
   const attrs = Object.entries(entry.attributes || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
   const ovRating = liveRatingFor(entry, serverReviews, serverProductDetail?.sample_review_summary);
-  const ovReviewCount = reviewCountFor(entry, reviewTotal);
+  const ovReviewCount = reviewCountFor(entry, reviewTotal, serverReviews != null);
   const bullets = [
     `${entry.brand ? esc(entry.brand) + " · " : ""}${esc(entry.name)} in ${esc(categoryName(entry))}, sold by ${esc(store.name)} (${esc(store.city)}).`,
     entry.discount ? t(`Priced at ${cash(entry.price)}, ${entry.discount}% below the ${cash(entry.original)} list price — you save ${cash(entry.original - entry.price)}.`, `${cash(entry.price)} মূল্য, ${cash(entry.original)} তালিকা মূল্যের চেয়ে ${entry.discount}% কম — সাশ্রয় ${cash(entry.original - entry.price)}।`) : t(`Priced at ${cash(entry.price)}.`, `মূল্য ${cash(entry.price)}।`),
@@ -1617,7 +1628,7 @@ function reviewHistogram() {
   /* FE-1: the headline figure is the LIVE total/mean when the
      catalogue figures are 0/absent — the old line preferred a stale
      0 ("0 ratings · sample mean 5.0 from 1 sample review"). */
-  const histTotal = reviewCountFor(item, total);
+  const histTotal = reviewCountFor(item, total, serverReviews != null);
   const histRating = liveRatingFor(item, entries, s);
   return `<div class="review-histogram" aria-label="Rating breakdown"><div class="hist-summary"><strong>${histRating > 0 ? histRating.toFixed(1) + " / 5" : local("Not rated")}</strong><span class="stars">${stars(histRating)}</span><small>${t(`${histTotal} ratings · mean ${mean.toFixed(1)} from ${total} review${total === 1 ? "" : "s"}`, `${bnDigits(histTotal)}টি রেটিং · গড় ${mean.toFixed(1)}, ${bnDigits(total)}টি রিভিউ থেকে`)}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}"><span>${5 - i}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${n}</span></button>`).join("")}</div></div>`;
 }
@@ -1822,10 +1833,12 @@ function seoResultsBlock(subject) {
   return `<section class="seo-results"><h2>Results for ${esc(subject)}</h2><p>Browse ${esc(subject)} on Nook Market — compare prices, ratings and delivery options from sellers across Bangladesh. Prices include any sale discounts shown on the listing; delivery times vary by seller and city.</p></section>`;
 }
 /* Black "Big Sale" banner (L4-C P3: no end date — there is no
-   campaign end date, so none is claimed). */
+   campaign end date, so none is claimed).
+   Loop 25 R1: was hardcoded English — route through t() like the
+   categories-page banner does. */
 const saleBanner = () =>
   isSaleLive() && maxDiscount() > 0
-    ? `<div class="bf-banner wholesale-banner"><strong>Big Sale — up to ${maxDiscount()}% off</strong></div>`
+    ? `<div class="bf-banner wholesale-banner"><strong>${t(`Big Sale — up to ${maxDiscount()}% off`, `বড় সেল — ${bnDigits(maxDiscount())}% পর্যন্ত ছাড়`)}</strong></div>`
     : "";
 /* Infinite scroll (S-06) for search / wholesale-category / subcategory
    pages. The page function stashes its state in infiniteCtx; paint()
@@ -2033,7 +2046,7 @@ function wholesalePage(global = false) {
     const name = "Global shopping";
     return (
       crumb(name) +
-      `<section class="suite-banner"><div><h1>${name}</h1><p>Shop offers with international delivery options.</p></div><div>${actionLink("View delivery options", url("protection"))} ${link("Browse suppliers", url("suppliers"), "quiet")}</div></section><div class="small-heading suite-block"><h2>International offers</h2><label>Category <select id="bulk-filter"><option value="all">All categories</option>${[...new Set(list.map((x) => x.category))].map((id) => `<option value="${id}">${esc(departmentMap[id].name)}</option>`).join("")}</select></label></div><div id="bulk-grid">${tiles(list, false)}</div>`
+      `<section class="suite-banner"><div><h1>${local(name)}</h1><p>${t("Shop offers with international delivery options.", "আন্তর্জাতিক ডেলিভারি অপশনসহ অফার কিনুন।")}</p></div><div>${actionLink("View delivery options", url("protection"))} ${link("Browse suppliers", url("suppliers"), "quiet")}</div></section><div class="small-heading suite-block"><h2>${local("International offers")}</h2><label>Category <select id="bulk-filter"><option value="all">All categories</option>${[...new Set(list.map((x) => x.category))].map((id) => `<option value="${id}">${esc(departmentMap[id].name)}</option>`).join("")}</select></label></div><div id="bulk-grid">${tiles(list, false)}</div>`
     );
   }
   /* PK-E (X-01/X-03/X-04/Y-18/Y-19/Y-20): the Business buyer surface,
@@ -2073,13 +2086,13 @@ function wholesalePage(global = false) {
   const orderedAgain = orderedIds.map((id) => byId.get(id)).filter(Boolean).slice(0, 5);
   const recent = read("recent", []).map((id) => byId.get(id)).filter(Boolean);
   const orderAgainList = orderedAgain.length ? orderedAgain : recent.slice(0, 5);
-  const orderAgainLabel = orderedAgain.length ? "From your past orders" : "Based on products you viewed";
+  const orderAgainLabel = orderedAgain.length ? t("From your past orders", "আপনার আগের অর্ডার থেকে") : t("Based on products you viewed", "আপনি যে পণ্যগুলো দেখেছেন তার ভিত্তিতে");
   /* X-03: top stores by real items sold — no invented "peers bought". */
   const storeSoldAll = stores.map((s) => ({ store: s, sold: products.filter((x) => storeFor(x).id === s.id).reduce((a, x) => a + salesFor(x), 0) })).sort((a, b) => b.sold - a.sold);
   const bulkSavers = products.filter((x) => bulkUnitPrice(x, 20) < x.price).slice(0, 8);
   /* X-04 Picked for you: recently viewed first, then top sellers. */
   const picked = [...recent, ...topSellersInAll()].filter((x, i, arr) => arr.indexOf(x) === i).slice(0, 18);
-  const pickedLabel = recent.length ? "Based on products you viewed" : "Popular right now";
+  const pickedLabel = recent.length ? t("Based on products you viewed", "আপনি যে পণ্যগুলো দেখেছেন তার ভিত্তিতে") : t("Popular right now", "এখন জনপ্রিয়");
   /* Y-19 Shop Radar: TOP store logos + featured store card. */
   const radarLogos = radarExpanded ? stores : storeSoldAll.slice(0, 7).map((s) => s.store);
   const featured = storeSoldAll[0];
@@ -2087,20 +2100,20 @@ function wholesalePage(global = false) {
   const featuredCount = featured ? products.filter((x) => storeFor(x).id === featured.store.id).length : 0;
   return (
     crumb("Wholesale marketplace") +
-    `<div class="biz-bar"><span class="biz-bar-title">Nook Business</span><details class="biz-services"><summary>Services</summary><ul>${services.map(([key, label]) => `<li><button type="button" class="quiet" data-do="biz-service" data-value="${key}">${label}</button></li>`).join("")}</ul></details>${link("Suppliers", url("suppliers"), "quiet")}${link("Request a quote", url("rfq"), "quiet")}</div>` +
-    `<section class="biz-hero"><p class="biz-hero-kicker">WHOLESALE FEST</p>${saleOff > 0 ? `<p class="biz-hero-off">Up to ${saleOff}% off</p>` : ""}</section>` +
-    `<form class="suite-form biz-search" data-form="wholesale-search"><label class="sr-only" for="biz-q">Search products</label><input id="biz-q" type="search" name="q" value="${esc(q)}" placeholder="Search products" maxlength="120"><label class="facet-check biz-ai"><input type="checkbox" name="ai" ${descOn ? "checked" : ""}> Search descriptions too</label><button type="button" class="quiet" data-do="biz-image-search" aria-label="Search by image">📷</button><button class="solid" type="submit">Search</button></form><p class="muted biz-prompts">Try: ${shownPrompts.map((pr) => `<a href="${url("wholesale", { q: pr, ai: "1" })}">${esc(pr)}</a>`).join(" · ")}</p>` +
-    (searchResults ? `<section class="suite-block"><div class="small-heading"><h2>${t(`Results for “${esc(q)}”`, `“${esc(q)}” এর ফলাফল`)}</h2><span class="muted">${searchResults.length} found · ${descOn ? "Keyword search — names and descriptions" : "Keyword search — names only"}</span></div>${searchResults.length ? tiles(searchResults, true) : `<p class="muted">No products match — try different words.</p>`}</section>` : "") +
-    `<div class="orders-tabs biz-tabs"><a href="${url("wholesale")}" class="${tab === "sourcing" ? "active" : ""}" ${tab === "sourcing" ? 'aria-current="page"' : ""}>Sourcing</a><a href="${url("wholesale", { tab: "radar" })}" class="${tab === "radar" ? "active" : ""}" ${tab === "radar" ? 'aria-current="page"' : ""}>Shop Radar</a></div>` +
+    `<div class="biz-bar"><span class="biz-bar-title">${t("Nook Business", "নুক বিজনেস")}</span><details class="biz-services"><summary>${local("Services")}</summary><ul>${services.map(([key, label]) => `<li><button type="button" class="quiet" data-do="biz-service" data-value="${key}">${local(label)}</button></li>`).join("")}</ul></details>${link(local("Suppliers"), url("suppliers"), "quiet")}${link(local("Request a quote"), url("rfq"), "quiet")}</div>` +
+    `<section class="biz-hero"><p class="biz-hero-kicker">${local("WHOLESALE FEST")}</p>${saleOff > 0 ? `<p class="biz-hero-off">${t(`Up to ${saleOff}% off`, `${bnDigits(saleOff)}% পর্যন্ত ছাড়`)}</p>` : ""}</section>` +
+    `<form class="suite-form biz-search" data-form="wholesale-search"><label class="sr-only" for="biz-q">${local("Search products")}</label><input id="biz-q" type="search" name="q" value="${esc(q)}" placeholder="${local("Search products")}" maxlength="120"><label class="facet-check biz-ai"><input type="checkbox" name="ai" ${descOn ? "checked" : ""}> ${local("Search descriptions too")}</label><button type="button" class="quiet" data-do="biz-image-search" aria-label="Search by image">📷</button><button class="solid" type="submit">${local("Search")}</button></form><p class="muted biz-prompts">${t("Try:", "চেষ্টা করুন:")} ${shownPrompts.map((pr) => `<a href="${url("wholesale", { q: pr, ai: "1" })}">${esc(local(pr))}</a>`).join(" · ")}</p>` +
+    (searchResults ? `<section class="suite-block"><div class="small-heading"><h2>${t(`Results for “${esc(q)}”`, `“${esc(q)}” এর ফলাফল`)}</h2><span class="muted">${searchResults.length} found · ${descOn ? t("Keyword search — names and descriptions", "কীওয়ার্ড খোঁজ — নাম ও বিবরণ") : t("Keyword search — names only", "কীওয়ার্ড খোঁজ — শুধু নাম")}</span></div>${searchResults.length ? tiles(searchResults, true) : `<p class="muted">${t("No products match — try different words.", "কোনো পণ্য মেলেনি — অন্য শব্দ চেষ্টা করুন।")}</p>`}</section>` : "") +
+    `<div class="orders-tabs biz-tabs"><a href="${url("wholesale")}" class="${tab === "sourcing" ? "active" : ""}" ${tab === "sourcing" ? 'aria-current="page"' : ""}>${local("Sourcing")}</a><a href="${url("wholesale", { tab: "radar" })}" class="${tab === "radar" ? "active" : ""}" ${tab === "radar" ? 'aria-current="page"' : ""}>${local("Shop Radar")}</a></div>` +
     (tab === "radar"
-      ? `<section class="surface pad suite-block"><div class="small-heading"><h2>Top stores</h2></div><div class="radar-logos">${radarLogos.map((s) => `<a class="radar-logo" href="${url("store", { id: s.id })}" title="${esc(s.name)}"><span class="seller-avatar">${esc(s.initial)}</span><small>${esc(s.name)}</small></a>`).join("")}${radarExpanded ? "" : `<button type="button" class="quiet radar-more" data-do="biz-radar-more" aria-label="Show more top stores">›</button>`}</div>${featured ? `<article class="radar-featured"><div class="small-heading"><h2>${link(featured.store.name, url("store", { id: featured.store.id }))}</h2><span class="muted">${featured.sold.toLocaleString()} sold · ${featuredCount} products</span></div><div class="suite-grid">${featuredItems.map((x) => richCard(x)).join("")}</div></article>` : ""}</section>`
-      : `<section class="surface pad suite-block"><div class="small-heading"><h2>Business benefits</h2></div><p class="muted">Bulk pricing, quotes, samples and Buyer Protection — for verified business buyers.</p><div class="pdp-shortcuts">${button("Verify identity to access benefits", "biz-verify", "")}</div><p class="muted"><small>Identity verification isn't open in Nook yet — business registration, bulk pricing tiers and tax exemption need backend support first.</small></p></section>
-      <section class="suite-block"><div class="small-heading"><h2>${local("Order it again")}</h2><span class="muted">${orderAgainLabel}</span></div>${orderAgainList.length ? tiles(orderAgainList, true) : `<p class="muted">Nothing to reorder yet — your past orders and viewed products will appear here.</p>`}</section>
-      <section class="suite-block"><div class="small-heading"><h2>Top seller picks</h2><span class="muted">Top stores by items sold</span></div><div class="supplier-grid">${storeSoldAll.slice(0, 3).map(({ store, sold }) => { const top = products.filter((x) => storeFor(x).id === store.id).sort((a, b) => salesFor(b) - salesFor(a))[0]; return `<article class="surface pad"><h2>${link(store.name, url("store", { id: store.id }))}</h2><p class="muted">${sold.toLocaleString()} items sold</p>${top ? `<p>${link(top.name, url("product", { id: top.id }))} — ${salesFor(top).toLocaleString()} sold</p>` : ""}</article>`; }).join("")}</div></section>
-      <section class="suite-block"><div class="small-heading"><h2>Bulk saver hub</h2><span class="muted">20+ units — per-unit prices for bulk orders</span></div>${bulkSavers.length ? tiles(bulkSavers, true) : `<p class="muted">No bulk savings right now.</p>`}</section>
-      <section class="suite-block"><div class="small-heading"><h2>Picked for you</h2><span class="muted">${pickedLabel}</span></div>${tiles(picked, true)}</section>`) +
-    `<div class="small-heading suite-block"><h2>Products available in bulk</h2><label>Category <select id="bulk-filter"><option value="all">All categories</option>${[...new Set(list.map((x) => x.category))].map((id) => `<option value="${id}">${esc(departmentMap[id].name)}</option>`).join("")}</select></label></div><div id="bulk-grid">${tiles(list, true)}</div>` +
-    `<p class="muted biz-footer">Nook Business — wholesale buying for registered businesses. Per-unit prices shown are the listed price at 20+ units (or a real bundle price when one applies); volume discounts are by quote.</p>`
+      ? `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Top stores")}</h2></div><div class="radar-logos">${radarLogos.map((s) => `<a class="radar-logo" href="${url("store", { id: s.id })}" title="${esc(s.name)}"><span class="seller-avatar">${esc(s.initial)}</span><small>${esc(s.name)}</small></a>`).join("")}${radarExpanded ? "" : `<button type="button" class="quiet radar-more" data-do="biz-radar-more" aria-label="Show more top stores">›</button>`}</div>${featured ? `<article class="radar-featured"><div class="small-heading"><h2>${link(featured.store.name, url("store", { id: featured.store.id }))}</h2><span class="muted">${soldLabel(featured.sold)} · ${itemsLabel(featuredCount)}</span></div><div class="suite-grid">${featuredItems.map((x) => richCard(x)).join("")}</div></article>` : ""}</section>`
+      : `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Business benefits")}</h2></div><p class="muted">${t("Bulk pricing, quotes, samples and Buyer Protection — for verified business buyers.", "বাল্ক মূল্য, দরপত্র, নমুনা ও ক্রেতা সুরক্ষা — যাচাইকৃত ব্যবসায়িক ক্রেতাদের জন্য।")}</p><div class="pdp-shortcuts">${button("Verify identity to access benefits", "biz-verify", "")}</div><p class="muted"><small>${t("Identity verification isn't open in Nook yet — business registration, bulk pricing tiers and tax exemption need backend support first.", "নুকে পরিচয় যাচাই এখনো চালু হয়নি — ব্যবসায়িক নিবন্ধন, বাল্ক মূল্যের স্তর ও কর ছাড়ের জন্য প্রথমে ব্যাকএন্ড সহায়তা দরকার।")}</small></p></section>
+      <section class="suite-block"><div class="small-heading"><h2>${local("Order it again")}</h2><span class="muted">${orderAgainLabel}</span></div>${orderAgainList.length ? tiles(orderAgainList, true) : `<p class="muted">${t("Nothing to reorder yet — your past orders and viewed products will appear here.", "এখনো আবার অর্ডার করার কিছু নেই — আপনার আগের অর্ডার ও দেখা পণ্য এখানে আসবে।")}</p>`}</section>
+      <section class="suite-block"><div class="small-heading"><h2>${local("Top seller picks")}</h2><span class="muted">${local("Top stores by items sold")}</span></div><div class="supplier-grid">${storeSoldAll.slice(0, 3).map(({ store, sold }) => { const top = products.filter((x) => storeFor(x).id === store.id).sort((a, b) => salesFor(b) - salesFor(a))[0]; return `<article class="surface pad"><h2>${link(store.name, url("store", { id: store.id }))}</h2><p class="muted">${soldLabel(sold)}</p>${top ? `<p>${link(top.name, url("product", { id: top.id }))} — ${soldLabel(salesFor(top))}</p>` : ""}</article>`; }).join("")}</div></section>
+      <section class="suite-block"><div class="small-heading"><h2>${local("Bulk saver hub")}</h2><span class="muted">${t("20+ units — per-unit prices for bulk orders", "২০+ ইউনিট — বাল্ক অর্ডারের প্রতি ইউনিটের দাম")}</span></div>${bulkSavers.length ? tiles(bulkSavers, true) : `<p class="muted">${t("No bulk savings right now.", "এখন কোনো বাল্ক সাশ্রয় নেই।")}</p>`}</section>
+      <section class="suite-block"><div class="small-heading"><h2>${local("Picked for you")}</h2><span class="muted">${pickedLabel}</span></div>${tiles(picked, true)}</section>`) +
+    `<div class="small-heading suite-block"><h2>${local("Products available in bulk")}</h2><label>${local("Category")} <select id="bulk-filter"><option value="all">${local("All categories")}</option>${[...new Set(list.map((x) => x.category))].map((id) => `<option value="${id}">${esc(departmentMap[id].name)}</option>`).join("")}</select></label></div><div id="bulk-grid">${tiles(list, true)}</div>` +
+    `<p class="muted biz-footer">${t("Nook Business — wholesale buying for registered businesses. Per-unit prices shown are the listed price at 20+ units (or a real bundle price when one applies); volume discounts are by quote.", "নুক বিজনেস — নিবন্ধিত ব্যবসার জন্য পাইকারি কেনাকাটা। দেখানো প্রতি-ইউনিটের দাম ২০+ ইউনিটের তালিকাভুক্ত দাম (বা প্রযোজ্য হলে আসল বান্ডেল দাম); পরিমাণভিত্তিক ছাড় দরপত্রে।")}</p>`
   );
 }
 
@@ -3138,7 +3151,7 @@ async function paint() {
   if (view === "store" && $("store-page") && storePageData)
     bindStorefrontPage($("store-page"), storePageData.store, storePageData.items);
   if (view === "categories")
-    $("directory-count").textContent = departments.length + " departments";
+    $("directory-count").textContent = departmentsLabel(departments.length);
   /* Loop 19 (V1 P3): hide/disable dead PDP rail arrows (no-op when
      the rail fits); re-checked on scroll/resize by updateRailArrows. */
   updateRailArrows();
@@ -3367,25 +3380,25 @@ function quickViewHTML() {
   const coupon = entry.coupon ?? (entry.apiCoupons ?? [])[0] ?? null;
   const save = (entry.original || qvPrice(entry)) - qvPrice(entry);
   return `<div class="qv-wrap"><button type="button" class="qv-close" data-do="modal-close" aria-label="Close preview">×</button><div class="qv-grid">
-    <div class="qv-media"><div class="qv-main">${imgs[qv.img] ? `<img src="${esc(imgs[qv.img])}" alt="${esc(entry.name)}">` : productImage(entry, entry.name)}</div><div class="qv-thumbs">${imgs.map((src, i) => `<button type="button" class="qv-thumb${i === qv.img ? " selected" : ""}" data-do="qv-thumb" data-value="${i}" aria-label="Preview image ${i + 1}"><img src="${esc(src)}" alt=""></button>`).join("")}</div></div>
+    <div class="qv-media"><div class="qv-main">${imgs[qv.img] ? `<img src="${esc(imgs[qv.img])}" alt="${esc(entry.name)}">` : productImage(entry, entry.name)}</div><div class="qv-thumbs">${imgs.map((src, i) => `<button type="button" class="qv-thumb${i === qv.img ? " selected" : ""}" data-do="qv-thumb" data-value="${i}" aria-label="${t(`Preview image ${i + 1}`, `পণ্যের ছবি ${bnDigits(i + 1)} দেখুন`)}"><img src="${esc(src)}" alt=""></button>`).join("")}</div></div>
     <div class="qv-center">
       <h2 class="qv-title">${esc(entry.name)}</h2>
       <p class="qv-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${local(ratingLabel(entry))}${ratingFor(entry) > 0 ? ` · ${reviewsLabel(entry.reviews ?? entry.reviews_count ?? 0)}` : ""} | ${soldLabel(salesFor(entry))}</p>
-      ${isSaleLive() && entry.discount ? `<p class="qv-bf">Sale</p>` : ""}
-      <div class="qv-price-box"><span class="money sale" id="qv-price">${cash(qvPrice(entry))}</span>${entry.discount ? ` <s>${cash(entry.original)}</s>` : ""}${save > 0 ? `<span class="qv-save">Save ${cash(save)}</span>` : ""}</div>
+      ${isSaleLive() && entry.discount ? `<p class="qv-bf">${local("Sale")}</p>` : ""}
+      <div class="qv-price-box"><span class="money sale" id="qv-price">${cash(qvPrice(entry))}</span>${entry.discount ? ` <s>${cash(entry.original)}</s>` : ""}${save > 0 ? `<span class="qv-save">${t(`Save ${cash(save)}`, `${cash(save)} সাশ্রয়`)}</span>` : ""}</div>
       <p class="tax-line">${local("Tax excluded, add at checkout if applicable")}</p>
       <p class="coins-earn-line">${local("You'll earn 5 coins when this order is delivered (once per order)")}</p>
-      ${coupon ? `<button type="button" class="coupon-strip" data-do="pdp-coupon" data-value="${esc(coupon.code)}"><span>${coupon.percent ? coupon.percent + "% off" : cash(coupon.off || 0) + " off"}${coupon.min ? " on " + cash(coupon.min) : ""}</span><span aria-hidden="true">›</span></button>` : ""}
-      <p class="choice-heading">${dim}: <strong id="qv-variant-label">${esc(qv.variant?.name ?? "")}</strong></p>
+      ${coupon ? `<button type="button" class="coupon-strip" data-do="pdp-coupon" data-value="${esc(coupon.code)}"><span>${coupon.percent ? t(`${coupon.percent}% off`, `${bnDigits(coupon.percent)}% ছাড়`) : t(`${cash(coupon.off || 0)} off`, `${cash(coupon.off || 0)} ছাড়`)}${coupon.min ? t(` on ${cash(coupon.min)}`, ` ${cash(coupon.min)} কেনাকাটায়`) : ""}</span><span aria-hidden="true">›</span></button>` : ""}
+      <p class="choice-heading">${local(dim)}: <strong id="qv-variant-label">${esc(qv.variant?.name ?? "")}</strong></p>
       <div class="variant-row">${options.map((opt) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="qv-variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${qv.variant?.name === opt.name}"${opt.stock === 0 ? " disabled" : ""}>${esc(opt.name)}</button>`).join("")}</div>
     </div>
     <div class="qv-right">
-      <p class="qv-soldby">Sold By ${link(store.name, url("store", { id: store.id }))}</p>
-      <div class="service-commitment"><strong>Service commitment</strong><p>Shipping ${std && std.fee ? cash(std.fee) : "Free"}</p><p>Delivery ${deliveryRange(deliveryCity()).label}</p><p>${link("Return & refund policy", url("protection"))}</p><p>Security & Privacy — Safe payments · Secure personal details</p></div>
-      <label class="quantity-label">Quantity <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qv-qty" data-value="-1" aria-label="Decrease quantity">−</button><input type="number" id="qv-qty-input" min="1" max="${Math.max(1, stock)}" value="${qv.qty}"><button type="button" class="qty-btn" data-do="qv-qty" data-value="1" aria-label="Increase quantity">+</button></span></label>
-      <p class="muted">${stock} available</p>
-      <button type="button" class="solid block qv-add" data-do="qv-add">Add to cart</button>
-      <div class="qv-foot"><a class="quiet" href="${url("product", { id: entry.id })}">View details</a><button type="button" class="quiet qv-heart" data-do="qv-save" data-value="${esc(entry.id)}">${saved.has(entry.id) ? "♥ Saved" : "♡ Save"}</button></div>
+      <p class="qv-soldby">${t("Sold By", "বিক্রেতা")} ${link(store.name, url("store", { id: store.id }))}</p>
+      <div class="service-commitment"><strong>${local("Service commitment")}</strong><p>${local("Shipping")} ${std && std.fee ? cash(std.fee) + " (" + local("estimated") + ")" : local("Free")}</p><p>${t(`Delivery ${deliveryRange(deliveryCity()).label}`, `${bnDateLabel(deliveryRange(deliveryCity()).label)} এর মধ্যে পাবেন`)}</p><p>${link(local("Return & refund policy") + " ›", url("protection"))}</p><p>${local("Security & Privacy — Safe payments · Secure personal details")}</p></div>
+      <label class="quantity-label">${t("Quantity", "পরিমাণ")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qv-qty" data-value="-1" aria-label="Decrease quantity">−</button><input type="number" id="qv-qty-input" min="1" max="${Math.max(1, stock)}" value="${qv.qty}"><button type="button" class="qty-btn" data-do="qv-qty" data-value="1" aria-label="Increase quantity">+</button></span></label>
+      <p class="muted">${t(`${stock} available`, `${bnDigits(stock)}টি উপলব্ধ`)}</p>
+      <button type="button" class="solid block qv-add" data-do="qv-add">${local("Add to cart")}</button>
+      <div class="qv-foot"><a class="quiet" href="${url("product", { id: entry.id })}">${local("View details")}</a><button type="button" class="quiet qv-heart" data-do="qv-save" data-value="${esc(entry.id)}">${saved.has(entry.id) ? "♥ " + local("Saved") : "♡ " + local("Save")}</button></div>
     </div>
   </div></div>`;
 }
@@ -4234,8 +4247,9 @@ document.addEventListener("click", (event) => {
     if (value === "rfq") { location.href = url("rfq"); return; }
     if (value === "tips") { location.href = url("trade"); return; }
     modal(
-      value === "financial" ? "Financial services" : value === "analysis" ? "Item analysis" : "Dropshipping API",
-      value === "financial" ? `<p class="muted">Financial services leads to an Auto-pay activation page — auto-pay activation isn't available in Nook yet.</p>` : value === "analysis" ? `<p class="muted">Item analysis leads to the dropshipping enrollment gate — enrollment isn't open in Nook yet.</p>` : `<p class="muted">Nook has no public Dropshipping API yet.</p>`,
+      /* Loop 25 F1: service modal title + body were hardcoded English. */
+      local(value === "financial" ? "Financial services" : value === "analysis" ? "Item analysis" : "Dropshipping API"),
+      value === "financial" ? `<p class="muted">${local("Financial services leads to an Auto-pay activation page — auto-pay activation isn't available in Nook yet.")}</p>` : value === "analysis" ? `<p class="muted">${local("Item analysis leads to the dropshipping enrollment gate — enrollment isn't open in Nook yet.")}</p>` : `<p class="muted">${local("Nook has no public Dropshipping API yet.")}</p>`,
     );
   } else if (action === "track") {
     void (async () => {
@@ -4482,9 +4496,9 @@ document.addEventListener(
 document.addEventListener("input", (event) => {
   if (event.target.id === "department-search") {
     $("departments").innerHTML = departmentCards(event.target.value);
-    $("directory-count").textContent =
-      $("departments").querySelectorAll(".department-card").length +
-      " departments";
+    $("directory-count").textContent = departmentsLabel(
+      $("departments").querySelectorAll(".department-card").length,
+    );
   }
 });
 document.addEventListener("change", (event) => {
@@ -5229,7 +5243,9 @@ document.addEventListener("submit", async (event) => {
 
 /* PK-F-D shared helpers — same markup classes as suite.js crumb/heading. */
 function pkfCrumb(title) {
-  return `<nav class="crumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">›</span><span>${esc(title)}</span></nav>`;
+  /* Loop 25 R1: the "Home" link was hardcoded English — the dict has
+     "Home" → "হোম", so route it through local() like crumb() does. */
+  return `<nav class="crumb" aria-label="Breadcrumb"><a href="/">${esc(local("Home"))}</a><span aria-hidden="true">›</span><span>${esc(title)}</span></nav>`;
 }
 function pkfHeading(title, copy) {
   return `<div class="suite-heading"><div><h1>${esc(title)}</h1>${copy ? `<p>${esc(copy)}</p>` : ""}</div></div>`;
@@ -5327,24 +5343,24 @@ function pkfValidEmail(value) {
    item, not something pretended to exist. */
 function iprStatusMeaning(status) {
   return {
-    received: "received — filed, waiting for a Nook admin to pick it up",
-    under_review: "under review — a Nook admin is checking the claim and the listing",
-    action_taken: "action taken — the claim was upheld and the listing was actioned",
-    rejected: "rejected — the claim did not hold; the listing stays",
-    closed: "closed — closed without action (for example withdrawn or a duplicate)",
+    received: t("received — filed, waiting for a Nook admin to pick it up", "প্রাপ্ত — জমা হয়েছে, নুকের অ্যাডমিন দেখার অপেক্ষায়"),
+    under_review: t("under review — a Nook admin is checking the claim and the listing", "পর্যালোচনাধীন — নুকের অ্যাডমিন অভিযোগ ও পণ্যটি যাচাই করছেন"),
+    action_taken: t("action taken — the claim was upheld and the listing was actioned", "ব্যবস্থা নেওয়া হয়েছে — অভিযোগ সত্য প্রমাণিত, পণ্যের বিরুদ্ধে ব্যবস্থা নেওয়া হয়েছে"),
+    rejected: t("rejected — the claim did not hold; the listing stays", "খারিজ — অভিযোগ টেকেনি; পণ্যটি থাকবে"),
+    closed: t("closed — closed without action (for example withdrawn or a duplicate)", "বন্ধ — ব্যবস্থা ছাড়াই বন্ধ (যেমন প্রত্যাহার করা বা একই অভিযোগ দুবার)"),
   }[status] ?? status;
 }
 function pkfIprMineHTML(reports, legacy) {
   const rows = (reports ?? []).map(
     (d) =>
-      `<li><strong>${esc(d.ref)}</strong> — ${esc(d.right_type)} · ${esc(d.holder_name)} · ${esc(String(d.created_at ?? "").slice(0, 10))} · status: <strong>${esc(d.status)}</strong></li>`,
+      `<li><strong>${esc(d.ref)}</strong> — ${esc(d.right_type)} · ${esc(d.holder_name)} · ${esc(String(d.created_at ?? "").slice(0, 10))} · ${t("status:", "অবস্থা:")} <strong>${esc(d.status)}</strong></li>`,
   );
   const legacyRows = (legacy ?? []).map(
     (d) =>
-      `<li><strong>${esc(d.ref)}</strong> — ${esc(d.type)} · ${esc(d.holder)} · ${esc(String(d.created_at ?? "").slice(0, 10))}<br><span class="muted">Saved on this device only — never submitted. File it again with the form above.</span></li>`,
+      `<li><strong>${esc(d.ref)}</strong> — ${esc(d.type)} · ${esc(d.holder)} · ${esc(String(d.created_at ?? "").slice(0, 10))}<br><span class="muted">${t("Saved on this device only — never submitted. File it again with the form above.", "শুধু এই ডিভাইসে সংরক্ষিত — জমা দেওয়া হয়নি। উপরের ফর্ম দিয়ে আবার জমা দিন।")}</span></li>`,
   );
   if (!rows.length && !legacyRows.length)
-    return `<p class="muted">No IPR reports yet.</p>`;
+    return `<p class="muted">${t("No IPR reports yet.", "এখনো কোনো আইপিআর প্রতিবেদন নেই।")}</p>`;
   return `<ul class="pkf-list">${rows.join("")}${legacyRows.join("")}</ul>`;
 }
 async function iprPage() {
@@ -5371,18 +5387,18 @@ async function iprPage() {
   refocusLiveField('form[data-pkf-form="ipr-lookup"]', lookupSnap.focus);
   const iprRightType = ["trademark", "copyright", "patent"].includes(iprSnap.values.right_type) ? iprSnap.values.right_type : "trademark";
   return (
-    pkfCrumb("Report IPR infringement") +
-    `<div class="policy-banner" role="img" aria-label="Intellectual property protection illustration"><span>🛡 Report IPR infringement</span></div>` +
+    pkfCrumb(t("Report IPR infringement", "আইপিআর লঙ্ঘনের অভিযোগ জানান")) +
+    `<div class="policy-banner" role="img" aria-label="${t("Intellectual property protection illustration", "মেধাস্বত্ব সুরক্ষার ছবি")}"><span>🛡 ${t("Report IPR infringement", "আইপিআর লঙ্ঘনের অভিযোগ জানান")}</span></div>` +
     pkfHeading(
-      "Report IPR infringement",
-      "If a listing on Nook infringes your trademark, copyright or patent, tell us here. Nook removes listings that break the rules — see Terms of Use §6.",
+      t("Report IPR infringement", "আইপিআর লঙ্ঘনের অভিযোগ জানান"),
+      t("If a listing on Nook infringes your trademark, copyright or patent, tell us here. Nook removes listings that break the rules — see Terms of Use §6.", "নুকে কোনো পণ্য আপনার ট্রেডমার্ক, কপিরাইট বা পেটেন্ট লঙ্ঘন করলে এখানে জানান। নিয়ম ভাঙা পণ্য নুক সরিয়ে দেয় — ব্যবহারের শর্তাবলি §6 দেখুন।"),
     ) +
     `<div class="policy-body">` +
-    `<section class="surface pad"><h2>How reporting works — 4 steps</h2><p class="muted">Nook follows the same four steps as the live IPP platform:</p><ol class="pkf-steps"><li><strong>1. Account Registration</strong><span>Sign in to your Nook account — reports are filed under your account.</span></li><li><strong>2. IPR Authentication</strong><span>Show you hold the right: give the rights-holder name below and link evidence (registration, licence or publication proof) — up to 5 links.</span></li><li><strong>3. Notice Submission</strong><span>Submit the notice with this form. It is sent to Nook and you get a reference number starting NK-IPR-… Keep it.</span></li><li><strong>4. Status Check</strong><span>Check back with your reference number using the lookup below. Your submitted reports are listed under “My reports”.</span></li></ol></section>` +
-    `<section class="surface pad"><h2>Submit a notice</h2><div id="pkf-ipr-form-wrap"><form class="suite-form" data-pkf-form="ipr" novalidate><label>IPR type<select name="right_type" required><option value="trademark"${iprRightType === "trademark" ? " selected" : ""}>Trademark</option><option value="copyright"${iprRightType === "copyright" ? " selected" : ""}>Copyright</option><option value="patent"${iprRightType === "patent" ? " selected" : ""}>Patent</option></select></label><label>Rights-holder name<input name="holder_name" required maxlength="200" placeholder="Person or company that owns the right" value="${esc(iprSnap.values.holder_name ?? "")}"></label><label>Contact email<input name="contact_email" type="email" required maxlength="200" placeholder="you@example.com" value="${esc(iprSnap.values.contact_email ?? "")}"></label><label>Listing URL or product<input name="listing" required maxlength="500" placeholder="Paste the Nook listing link, or the product name / ID" value="${esc(iprSnap.values.listing ?? "")}"></label><label>Description<textarea name="description" required rows="4" maxlength="2000" placeholder="What is infringed, and how? At least 20 characters.">${esc(iprSnap.values.description ?? "")}</textarea></label><label>Evidence links (optional)<textarea name="evidence_urls" rows="3" maxlength="2500" placeholder="One http(s) link per line, up to 5 — e.g. your registration or publication page">${esc(iprSnap.values.evidence_urls ?? "")}</textarea><small class="muted">Evidence is links only — Nook takes no file uploads here. Up to 5 http(s) URLs.</small></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">Submit IPR notice</button><p class="muted"><small>Filed under your Nook account. You need to be signed in — the form asks you to sign in if you are not.</small></p></form></div></section>` +
-    `<section class="surface pad"><h2>Check a report's status</h2><form class="suite-form" data-pkf-form="ipr-lookup" novalidate><label>Reference number<input name="ref" required maxlength="40" placeholder="NK-IPR-XXXXXXXX" value="${esc(lookupSnap.values.ref ?? "")}"></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">Check status</button></form><div id="pkf-ipr-lookup-result"></div><p class="muted"><small>Only the reporter (and Nook admins) can read a report — any other reference shows “not found”.</small></p></section>` +
-    `<section class="surface pad"><h2>My reports</h2><p class="muted">Status meanings: received — filed, waiting for review · under review — an admin is checking it · action taken — claim upheld, listing actioned · rejected — claim did not hold · closed — closed without action. A resolved report (action taken, rejected or closed) is final and cannot change again.</p><div id="pkf-ipr-mine">${reports === null ? `<p class="muted">Sign in to see the reports filed under your account.</p>` : pkfIprMineHTML(reports, legacy)}</div></section>` +
-    `<section class="surface pad"><h2>What happens next</h2><p>Your notice is filed with status <strong>received</strong>. A Nook admin reviews it through the IPR review queue (received → under review → action taken, rejected or closed) — the listing is actioned only if the claim is upheld. There is no promised review time: Nook publishes no 24–72 hour turnaround, and there is no admin review dashboard yet — admins review reports through the review API, and a dashboard for that queue is still to be decided. Check your report's status any time with the lookup above or under “My reports”. You can also raise the same issue through the <a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a> or open a dispute from an order at <a class="quiet" href="/commerce.html?view=disputes-reports">Disputes &amp; Reports</a>.</p></section></div>`
+    `<section class="surface pad"><h2>${t("How reporting works — 4 steps", "অভিযোগ যেভাবে কাজ করে — ৪ ধাপ")}</h2><p class="muted">${t("Nook follows the same four steps as the live IPP platform:", "নুক লাইভ IPP প্ল্যাটফর্মের একই চার ধাপ অনুসরণ করে:")}</p><ol class="pkf-steps"><li><strong>${t("1. Account Registration", "১. অ্যাকাউন্ট নিবন্ধন")}</strong><span>${t("Sign in to your Nook account — reports are filed under your account.", "আপনার নুক অ্যাকাউন্টে সাইন ইন করুন — প্রতিবেদন আপনার অ্যাকাউন্টে জমা হয়।")}</span></li><li><strong>${t("2. IPR Authentication", "২. আইপিআর যাচাইকরণ")}</strong><span>${t("Show you hold the right: give the rights-holder name below and link evidence (registration, licence or publication proof) — up to 5 links.", "প্রমাণ করুন অধিকার আপনার: নিচে অধিকারীর নাম দিন ও প্রমাণের লিংক দিন (নিবন্ধন, লাইসেন্স বা প্রকাশনার প্রমাণ) — সর্বোচ্চ ৫টি লিংক।")}</span></li><li><strong>${t("3. Notice Submission", "৩. বিজ্ঞপ্তি জমা")}</strong><span>${t("Submit the notice with this form. It is sent to Nook and you get a reference number starting NK-IPR-… Keep it.", "এই ফর্ম দিয়ে বিজ্ঞপ্তি জমা দিন। এটি নুকে পাঠানো হবে এবং আপনি NK-IPR-… দিয়ে শুরু হওয়া একটি রেফারেন্স নম্বর পাবেন। এটি রাখুন।")}</span></li><li><strong>${t("4. Status Check", "৪. অবস্থা যাচাই")}</strong><span>${t("Check back with your reference number using the lookup below. Your submitted reports are listed under “My reports”.", "নিচের অনুসন্ধান দিয়ে আপনার রেফারেন্স নম্বর দিয়ে আবার দেখুন। আপনার জমা দেওয়া প্রতিবেদন “আমার প্রতিবেদন”-এ তালিকাভুক্ত থাকে।")}</span></li></ol></section>` +
+    `<section class="surface pad"><h2>${t("Submit a notice", "বিজ্ঞপ্তি জমা দিন")}</h2><div id="pkf-ipr-form-wrap"><form class="suite-form" data-pkf-form="ipr" novalidate><label>${t("IPR type", "আইপিআর ধরন")}<select name="right_type" required><option value="trademark"${iprRightType === "trademark" ? " selected" : ""}>${t("Trademark", "ট্রেডমার্ক")}</option><option value="copyright"${iprRightType === "copyright" ? " selected" : ""}>${t("Copyright", "কপিরাইট")}</option><option value="patent"${iprRightType === "patent" ? " selected" : ""}>${t("Patent", "পেটেন্ট")}</option></select></label><label>${t("Rights-holder name", "অধিকারীর নাম")}<input name="holder_name" required maxlength="200" placeholder="${t("Person or company that owns the right", "যে ব্যক্তি বা প্রতিষ্ঠান অধিকারের মালিক")}" value="${esc(iprSnap.values.holder_name ?? "")}"></label><label>${t("Contact email", "যোগাযোগের ইমেইল")}<input name="contact_email" type="email" required maxlength="200" placeholder="you@example.com" value="${esc(iprSnap.values.contact_email ?? "")}"></label><label>${t("Listing URL or product", "পণ্যের URL বা পণ্য")}<input name="listing" required maxlength="500" placeholder="${t("Paste the Nook listing link, or the product name / ID", "নুক পণ্যের লিংক, অথবা পণ্যের নাম / ID পেস্ট করুন")}" value="${esc(iprSnap.values.listing ?? "")}"></label><label>${t("Description", "বিবরণ")}<textarea name="description" required rows="4" maxlength="2000" placeholder="${t("What is infringed, and how? At least 20 characters.", "কী লঙ্ঘন হয়েছে, কীভাবে? অন্তত ২০ অক্ষর।")}">${esc(iprSnap.values.description ?? "")}</textarea></label><label>${t("Evidence links (optional)", "প্রমাণের লিংক (ঐচ্ছিক)")}<textarea name="evidence_urls" rows="3" maxlength="2500" placeholder="${t("One http(s) link per line, up to 5 — e.g. your registration or publication page", "প্রতি লাইনে একটি http(s) লিংক, সর্বোচ্চ ৫টি — যেমন আপনার নিবন্ধন বা প্রকাশনার পাতা")}">${esc(iprSnap.values.evidence_urls ?? "")}</textarea><small class="muted">${t("Evidence is links only — Nook takes no file uploads here. Up to 5 http(s) URLs.", "প্রমাণ শুধু লিংক — নুক এখানে কোনো ফাইল আপলোড নেয় না। সর্বোচ্চ ৫টি http(s) URL।")}</small></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">${t("Submit IPR notice", "আইপিআর বিজ্ঞপ্তি জমা দিন")}</button><p class="muted"><small>${t("Filed under your Nook account. You need to be signed in — the form asks you to sign in if you are not.", "আপনার নুক অ্যাকাউন্টে জমা হবে। আপনাকে সাইন ইন থাকতে হবে — সাইন ইন না থাকলে ফর্ম সাইন ইন করতে বলবে।")}</small></p></form></div></section>` +
+    `<section class="surface pad"><h2>${t("Check a report's status", "প্রতিবেদনের অবস্থা দেখুন")}</h2><form class="suite-form" data-pkf-form="ipr-lookup" novalidate><label>${t("Reference number", "রেফারেন্স নম্বর")}<input name="ref" required maxlength="40" placeholder="NK-IPR-XXXXXXXX" value="${esc(lookupSnap.values.ref ?? "")}"></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">${t("Check status", "অবস্থা দেখুন")}</button></form><div id="pkf-ipr-lookup-result"></div><p class="muted"><small>${t("Only the reporter (and Nook admins) can read a report — any other reference shows “not found”.", "শুধু অভিযোগকারী (এবং নুকের অ্যাডমিন) প্রতিবেদন পড়তে পারেন — অন্য কোনো রেফারেন্সে “পাওয়া যায়নি” দেখাবে।")}</small></p></section>` +
+    `<section class="surface pad"><h2>${t("My reports", "আমার প্রতিবেদন")}</h2><p class="muted">${t("Status meanings: received — filed, waiting for review · under review — an admin is checking it · action taken — claim upheld, listing actioned · rejected — claim did not hold · closed — closed without action. A resolved report (action taken, rejected or closed) is final and cannot change again.", "অবস্থার অর্থ: প্রাপ্ত — জমা হয়েছে, পর্যালোচনার অপেক্ষায় · পর্যালোচনাধীন — অ্যাডমিন যাচাই করছেন · ব্যবস্থা নেওয়া হয়েছে — অভিযোগ সত্য প্রমাণিত, পণ্যের বিরুদ্ধে ব্যবস্থা নেওয়া হয়েছে · খারিজ — অভিযোগ টেকেনি · বন্ধ — ব্যবস্থা ছাড়াই বন্ধ। সমাধান হওয়া প্রতিবেদন (ব্যবস্থা নেওয়া, খারিজ বা বন্ধ) চূড়ান্ত এবং আর বদলাবে না।")}</p><div id="pkf-ipr-mine">${reports === null ? `<p class="muted">${t("Sign in to see the reports filed under your account.", "আপনার অ্যাকাউন্টে জমা দেওয়া প্রতিবেদন দেখতে সাইন ইন করুন।")}</p>` : pkfIprMineHTML(reports, legacy)}</div></section>` +
+    `<section class="surface pad"><h2>${t("What happens next", "এরপর কী হবে")}</h2><p>${t("Your notice is filed with status <strong>received</strong>. A Nook admin reviews it through the IPR review queue (received → under review → action taken, rejected or closed) — the listing is actioned only if the claim is upheld. There is no promised review time: Nook publishes no 24–72 hour turnaround, and there is no admin review dashboard yet — admins review reports through the review API, and a dashboard for that queue is still to be decided. Check your report's status any time with the lookup above or under “My reports”.", "আপনার বিজ্ঞপ্তি <strong>প্রাপ্ত</strong> অবস্থায় জমা হবে। নুকের অ্যাডমিন আইপিআর পর্যালোচনা সারিতে এটি দেখবেন (প্রাপ্ত → পর্যালোচনাধীন → ব্যবস্থা নেওয়া, খারিজ বা বন্ধ) — অভিযোগ সত্য প্রমাণিত হলেই পণ্যের বিরুদ্ধে ব্যবস্থা নেওয়া হবে। কোনো নির্দিষ্ট পর্যালোচনার সময় দেওয়া হয় না: নুক ২৪–৭২ ঘণ্টার সময়সীমা দেয় না, এবং অ্যাডমিন পর্যালোচনার ড্যাশবোর্ড এখনো নেই — অ্যাডমিনরা পর্যালোচনা API দিয়ে প্রতিবেদন দেখেন, আর সেই সারির ড্যাশবোর্ড এখনো সিদ্ধান্ত হয়নি। উপরের অনুসন্ধান বা “আমার প্রতিবেদন” দিয়ে যেকোনো সময় আপনার প্রতিবেদনের অবস্থা দেখুন।")} ${t("You can also raise the same issue through the ", "একই বিষয় আপনি এখান দিয়েও জানাতে পারেন: ")}<a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a> ${t("or open a dispute from an order at ", "অথবা অর্ডার থেকে বিরোধ খুলুন: ")}<a class="quiet" href="/commerce.html?view=disputes-reports">${t("Disputes & Reports", "বিরোধ ও প্রতিবেদন")}</a>.</p></section></div>`
   );
 }
 async function pkfSubmitIpr(form) {
@@ -5396,14 +5412,14 @@ async function pkfSubmitIpr(form) {
     .split(/\r?\n/)
     .map((u) => u.trim())
     .filter(Boolean);
-  if (!["trademark", "copyright", "patent"].includes(rightType)) return pkfFormError(form, "Choose the IPR type.");
-  if (!holderName) return pkfFormError(form, "Enter the rights-holder name.");
-  if (!pkfValidEmail(contactEmail)) return pkfFormError(form, "Enter a valid contact email.");
-  if (!listing) return pkfFormError(form, "Enter the listing URL or product name.");
-  if (description.length < 20 || description.length > 2000) return pkfFormError(form, "Describe the infringement in 20–2000 characters.");
-  if (evidenceUrls.length > 5) return pkfFormError(form, "At most 5 evidence links are allowed.");
+  if (!["trademark", "copyright", "patent"].includes(rightType)) return pkfFormError(form, t("Choose the IPR type.", "আইপিআর ধরন বেছে নিন।"));
+  if (!holderName) return pkfFormError(form, t("Enter the rights-holder name.", "অধিকারীর নাম লিখুন।"));
+  if (!pkfValidEmail(contactEmail)) return pkfFormError(form, t("Enter a valid contact email.", "সঠিক যোগাযোগের ইমেইল লিখুন।"));
+  if (!listing) return pkfFormError(form, t("Enter the listing URL or product name.", "পণ্যের URL বা পণ্যের নাম লিখুন।"));
+  if (description.length < 20 || description.length > 2000) return pkfFormError(form, t("Describe the infringement in 20–2000 characters.", "লঙ্ঘনটি ২০–২০০০ অক্ষরে বর্ণনা করুন।"));
+  if (evidenceUrls.length > 5) return pkfFormError(form, t("At most 5 evidence links are allowed.", "সর্বোচ্চ ৫টি প্রমাণের লিংক দেওয়া যাবে।"));
   for (const u of evidenceUrls) {
-    if (!/^https?:\/\//i.test(u)) return pkfFormError(form, `Evidence links must start with http:// or https:// — check “${u}”.`);
+    if (!/^https?:\/\//i.test(u)) return pkfFormError(form, t(`Evidence links must start with http:// or https:// — check “${u}”.`, `প্রমাণের লিংক http:// বা https:// দিয়ে শুরু হতে হবে — “${u}” দেখুন।`));
   }
   const c = await loadCommerce();
   if (!(await ensureLoggedIn())) return;
@@ -5422,7 +5438,7 @@ async function pkfSubmitIpr(form) {
   }
   const wrap = document.getElementById("pkf-ipr-form-wrap");
   if (wrap)
-    wrap.innerHTML = `<div class="pkf-confirm"><h3>Notice submitted — reference ${esc(report.ref)}</h3><p>Your IPR notice (${esc(rightType)} — ${esc(holderName)}) is filed with Nook, status <strong>${esc(report.status)}</strong>. Keep the reference number <strong>${esc(report.ref)}</strong> — use the status lookup below to check it later.</p><p><a class="quiet" href="/commerce.html?view=ipr">File another notice</a></p></div>`;
+    wrap.innerHTML = `<div class="pkf-confirm"><h3>${t(`Notice submitted — reference ${esc(report.ref)}`, `বিজ্ঞপ্তি জমা হয়েছে — রেফারেন্স ${esc(report.ref)}`)}</h3><p>${t(`Your IPR notice (${esc(rightType)} — ${esc(holderName)}) is filed with Nook, status <strong>${esc(report.status)}</strong>. Keep the reference number <strong>${esc(report.ref)}</strong> — use the status lookup below to check it later.`, `আপনার আইপিআর বিজ্ঞপ্তি (${esc(rightType)} — ${esc(holderName)}) নুকে জমা হয়েছে, অবস্থা <strong>${esc(report.status)}</strong>। রেফারেন্স নম্বর <strong>${esc(report.ref)}</strong> রাখুন — পরে দেখতে নিচের অবস্থা অনুসন্ধান ব্যবহার করুন।`)}</p><p><a class="quiet" href="/commerce.html?view=ipr">${t("File another notice", "আরেকটি বিজ্ঞপ্তি জমা দিন")}</a></p></div>`;
   const mineSlot = document.getElementById("pkf-ipr-mine");
   if (mineSlot) {
     try {
@@ -5435,22 +5451,22 @@ async function pkfLookupIpr(form) {
   const data = new FormData(form);
   const ref = String(data.get("ref") ?? "").trim();
   const slot = document.getElementById("pkf-ipr-lookup-result");
-  if (!ref) return pkfFormError(form, "Enter a reference number.");
+  if (!ref) return pkfFormError(form, t("Enter a reference number.", "রেফারেন্স নম্বর লিখুন।"));
   const c = await loadCommerce();
   if (!(await ensureLoggedIn())) {
     /* G3 Loop 5: a logged-out lookup used to return silently — the
        page never changed. Say so in the result slot (the sign-in
        dialog opens alongside via requireAuth). */
     if (slot)
-      slot.innerHTML = `<p>Sign in to check your report — IPR reports belong to the account that filed them. <button type="button" class="solid" data-do="sign-in">Sign in</button></p>`;
+      slot.innerHTML = `<p>${t("Sign in to check your report — IPR reports belong to the account that filed them.", "আপনার প্রতিবেদন দেখতে সাইন ইন করুন — আইপিআর প্রতিবেদন সেই অ্যাকাউন্টের, যে জমা দিয়েছে।")} <button type="button" class="solid" data-do="sign-in">${t("Sign in", "সাইন ইন")}</button></p>`;
     return;
   }
   try {
     const report = await c.store.getIpr(ref);
     if (slot)
-      slot.innerHTML = `<p><strong>${esc(report.ref)}</strong> — ${esc(report.right_type)} · ${esc(report.holder_name)} · filed ${esc(String(report.created_at ?? "").slice(0, 10))} · status: <strong>${esc(iprStatusMeaning(report.status))}</strong></p>`;
+      slot.innerHTML = `<p><strong>${esc(report.ref)}</strong> — ${esc(report.right_type)} · ${esc(report.holder_name)} · ${t("filed", "জমা")} ${esc(String(report.created_at ?? "").slice(0, 10))} · ${t("status:", "অবস্থা:")} <strong>${esc(iprStatusMeaning(report.status))}</strong></p>`;
   } catch (e) {
-    if (slot) slot.innerHTML = `<p class="muted">${esc(apiErrorStatus(e) === 404 ? "No report with that reference number (or it belongs to another account)." : apiErrorMessage(e))}</p>`;
+    if (slot) slot.innerHTML = `<p class="muted">${esc(apiErrorStatus(e) === 404 ? t("No report with that reference number (or it belongs to another account).", "এই রেফারেন্স নম্বরে কোনো প্রতিবেদন নেই (অথবা এটি অন্য অ্যাকাউন্টের)।") : apiErrorMessage(e))}</p>`;
   }
 }
 
@@ -5469,23 +5485,23 @@ async function pkfLookupIpr(form) {
 async function transparencyPage() {
   const counts = await pkfCounts();
   const reportRows = counts.live
-    ? `<tr><td>Live listings</td><td>${esc(String(counts.listings))}</td></tr><tr><td>Active stores</td><td>${esc(String(counts.stores))}</td></tr><tr><td>Orders placed</td><td>${esc(String(counts.orders))}</td></tr><tr><td>Reviews</td><td>${esc(String(counts.reviews))}</td></tr><tr><td>Browseable departments</td><td>${esc(String(counts.departments))}</td></tr>`
-    : `<tr><td>Live listings</td><td>Not available right now — the Nook server could not be reached.</td></tr><tr><td>Active stores</td><td>Not available right now.</td></tr><tr><td>Orders placed</td><td>Not available right now.</td></tr><tr><td>Reviews</td><td>Not available right now.</td></tr><tr><td>Browseable departments</td><td>${esc(String(counts.departments))}</td></tr>`;
+    ? `<tr><td>${t("Live listings", "লাইভ পণ্য")}</td><td>${esc(String(counts.listings))}</td></tr><tr><td>${t("Active stores", "সক্রিয় দোকান")}</td><td>${esc(String(counts.stores))}</td></tr><tr><td>${t("Orders placed", "অর্ডার দেওয়া হয়েছে")}</td><td>${esc(String(counts.orders))}</td></tr><tr><td>${t("Reviews", "রিভিউ")}</td><td>${esc(String(counts.reviews))}</td></tr><tr><td>${t("Browseable departments", "দেখা যায় এমন বিভাগ")}</td><td>${esc(String(counts.departments))}</td></tr>`
+    : `<tr><td>${t("Live listings", "লাইভ পণ্য")}</td><td>${t("Not available right now — the Nook server could not be reached.", "এখন উপলব্ধ নয় — নুক সার্ভারে পৌঁছানো যাচ্ছে না।")}</td></tr><tr><td>${t("Active stores", "সক্রিয় দোকান")}</td><td>${t("Not available right now.", "এখন উপলব্ধ নয়।")}</td></tr><tr><td>${t("Orders placed", "অর্ডার দেওয়া হয়েছে")}</td><td>${t("Not available right now.", "এখন উপলব্ধ নয়।")}</td></tr><tr><td>${t("Reviews", "রিভিউ")}</td><td>${t("Not available right now.", "এখন উপলব্ধ নয়।")}</td></tr><tr><td>${t("Browseable departments", "দেখা যায় এমন বিভাগ")}</td><td>${esc(String(counts.departments))}</td></tr>`;
   return (
-    pkfCrumb("Transparency Center") +
-    `<div class="policy-banner" role="img" aria-label="Transparency illustration"><span>🔍 Nook Transparency Center</span></div>` +
+    pkfCrumb(t("Transparency Center", "স্বচ্ছতা কেন্দ্র")) +
+    `<div class="policy-banner" role="img" aria-label="${t("Transparency illustration", "স্বচ্ছতার ছবি")}"><span>🔍 ${t("Nook Transparency Center", "নুক স্বচ্ছতা কেন্দ্র")}</span></div>` +
     pkfHeading(
-      "Nook Transparency Center",
-      "How Nook sets its rules, enforces them, and reports on it — in plain language, with real numbers from the live marketplace.",
+      t("Nook Transparency Center", "নুক স্বচ্ছতা কেন্দ্র"),
+      t("How Nook sets its rules, enforces them, and reports on it — in plain language, with real numbers from the live marketplace.", "নুক কীভাবে তার নিয়ম ঠিক করে, প্রয়োগ করে এবং তা নিয়ে প্রতিবেদন দেয় — সহজ ভাষায়, লাইভ মার্কেটপ্লেসের আসল সংখ্যাসহ।"),
     ) +
-    `<nav class="pkf-nav" aria-label="Transparency Center sections"><a href="#pkf-policies">Policies</a><a href="#pkf-reports">Reports</a><a href="#pkf-enforcement">Enforcement Actions</a><a href="#pkf-tools">Tools</a><a href="#pkf-ads">Ad Repository</a><a href="#pkf-dsa">DSA-related Information</a></nav>` +
+    `<nav class="pkf-nav" aria-label="${t("Transparency Center sections", "স্বচ্ছতা কেন্দ্রের বিভাগ")}"><a href="#pkf-policies">${t("Policies", "নীতিমালা")}</a><a href="#pkf-reports">${t("Reports", "প্রতিবেদন")}</a><a href="#pkf-enforcement">${t("Enforcement Actions", "প্রয়োগমূলক ব্যবস্থা")}</a><a href="#pkf-tools">${t("Tools", "সরঞ্জাম")}</a><a href="#pkf-ads">${t("Ad Repository", "বিজ্ঞাপন সংগ্রহশালা")}</a><a href="#pkf-dsa">${t("DSA-related Information", "DSA-সংক্রান্ত তথ্য")}</a></nav>` +
     `<div class="policy-body">` +
-    `<section class="surface pad" id="pkf-policies"><h2>Policies</h2><p>The rules that govern buying and selling on Nook:</p><ul class="pkf-list"><li><a class="quiet" href="/terms.html">Terms of Use</a> — accounts, buying, selling, the 5% fee on completed orders, and what may not be sold.</li><li><a class="quiet" href="/privacy.html">Privacy Policy</a> — what Nook stores, what it never collects, and how to delete your data.</li><li><a class="quiet" href="/accessibility.html">Accessibility statement</a> — keyboard shortcuts, skip links, reduced motion, and how to report an access problem.</li><li><a class="quiet" href="/commerce.html?view=returns-policy">Return &amp; refund policy</a> — Buyer Protection covers 15 days after delivery for general issues and 90 days for non-receipt; refunds typically take 3–20 working days.</li><li><a class="quiet" href="/commerce.html?view=ipr">Intellectual Property Rules</a> — report IPR infringement; counterfeit and infringing listings are removed.</li></ul></section>` +
-    `<section class="surface pad" id="pkf-reports"><h2>Reports</h2><p class="muted">Nook's first transparency report — generated just now from live marketplace data. Nook publishes no DSA audit reports: the DSA is EU law and Nook is a Bangladesh marketplace, so those reports do not exist for Nook and are not linked here.</p><div class="policy-table-wrap"><table class="commerce-table policy-table"><thead><tr><th scope="col">Measure</th><th scope="col">Count</th></tr></thead><tbody>${reportRows}</tbody></table></div><p class="muted"><small>Counts are live at the time you opened this page, from GET /public/stats. Dispute totals are not shown — there is no public reporting endpoint for them; they arrive with the reporting API, not as estimates.</small></p></section>` +
-    `<section class="surface pad" id="pkf-enforcement"><h2>Enforcement Actions</h2><div class="pkf-empty"><strong>No enforcement actions to report yet.</strong><p class="muted">Nook has not taken a published enforcement action — no listing takedown, store suspension or account action — in the period this report covers. When one happens, it will be listed here with the date, the rule broken, and the action taken.</p></div></section>` +
-    `<section class="surface pad" id="pkf-tools"><h2>Tools</h2><ul class="pkf-list"><li><strong>Open Research &amp; Transparency</strong> — Nook does not publish a research dataset yet. Catalogue counts above are the public figures available today.</li><li><strong>Advertising transparency repository</strong> — see the <a class="quiet" href="#pkf-ads">Ad Repository</a> below.</li><li><strong>Appeal / report channel</strong> — <a class="quiet" href="/commerce.html?view=ipr">Report IPR infringement</a> · <a class="quiet" href="/commerce.html?view=disputes-reports">Disputes &amp; Reports</a> (open a dispute from an order) · <a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a>.</li></ul></section>` +
-    `<section class="surface pad" id="pkf-ads"><h2>Ad Repository</h2><div class="pkf-empty"><strong>No active advertising campaigns to list.</strong><p class="muted">Nook cannot list live campaigns yet: seller campaigns are currently saved in each seller's own browser, not on the Nook server, so there is no marketplace-wide campaign list to show. A server-side campaign list — and with it, a real ad repository — is Phase 3 work. Sponsored listings, when they exist, carry an “Ad” label on the listing itself.</p></div></section>` +
-    `<section class="surface pad" id="pkf-dsa"><h2>DSA-related Information</h2><p>The Digital Services Act (DSA) is European Union law. Nook Market is a marketplace for Bangladesh, operating under Bangladesh law — the DSA does not apply to Nook, and Nook does not claim DSA compliance. If Nook ever serves customers in the EU, this section will carry the DSA information that law requires. Until then, the rules that do apply are the ones in the <a class="quiet" href="/terms.html">Terms of Use</a> and <a class="quiet" href="/privacy.html">Privacy Policy</a> above.</p></section></div>`
+    `<section class="surface pad" id="pkf-policies"><h2>${t("Policies", "নীতিমালা")}</h2><p>${t("The rules that govern buying and selling on Nook:", "নুকে কেনা-বেচা যে নিয়মে চলে:")}</p><ul class="pkf-list"><li><a class="quiet" href="/terms.html">${t("Terms of Use", "ব্যবহারের শর্তাবলি")}</a> — ${t("accounts, buying, selling, the 5% fee on completed orders, and what may not be sold.", "অ্যাকাউন্ট, কেনা, বেচা, সম্পন্ন অর্ডারে ৫% ফি, এবং যা বিক্রি করা যাবে না।")}</li><li><a class="quiet" href="/privacy.html">${t("Privacy Policy", "গোপনীয়তা নীতি")}</a> — ${t("what Nook stores, what it never collects, and how to delete your data.", "নুক কী সংরক্ষণ করে, কী কখনো সংগ্রহ করে না, এবং আপনার তথ্য কীভাবে মুছবেন।")}</li><li><a class="quiet" href="/accessibility.html">${t("Accessibility statement", "অ্যাক্সেসিবিলিটি বিবৃতি")}</a> — ${t("keyboard shortcuts, skip links, reduced motion, and how to report an access problem.", "কীবোর্ড শর্টকাট, স্কিপ লিংক, কম মোশন, এবং অ্যাক্সেস সমস্যা কীভাবে জানাবেন।")}</li><li><a class="quiet" href="/commerce.html?view=returns-policy">${t("Return & refund policy", "ফেরত ও রিফান্ড নীতি")}</a> — ${t("Buyer Protection covers 15 days after delivery for general issues and 90 days for non-receipt; refunds typically take 3–20 working days.", "ক্রেতা সুরক্ষা ডেলিভারির পর সাধারণ সমস্যার জন্য ১৫ দিন এবং না পাওয়ার ক্ষেত্রে ৯০ দিন পর্যন্ত — রিফান্ডে সাধারণত ৩–২০ কর্মদিবস লাগে।")}</li><li><a class="quiet" href="/commerce.html?view=ipr">${t("Intellectual Property Rules", "মেধাস্বত্ব নিয়ম")}</a> — ${t("report IPR infringement; counterfeit and infringing listings are removed.", "আইপিআর লঙ্ঘনের অভিযোগ জানান; নকল ও লঙ্ঘনকারী পণ্য সরিয়ে দেওয়া হয়।")}</li></ul></section>` +
+    `<section class="surface pad" id="pkf-reports"><h2>${t("Reports", "প্রতিবেদন")}</h2><p class="muted">${t("Nook's first transparency report — generated just now from live marketplace data. Nook publishes no DSA audit reports: the DSA is EU law and Nook is a Bangladesh marketplace, so those reports do not exist for Nook and are not linked here.", "নুকের প্রথম স্বচ্ছতা প্রতিবেদন — লাইভ মার্কেটপ্লেসের তথ্য থেকে এইমাত্র তৈরি। নুক কোনো DSA অডিট প্রতিবেদন প্রকাশ করে না: DSA ইউরোপীয় ইউনিয়নের আইন এবং নুক বাংলাদেশের মার্কেটপ্লেস, তাই সেই প্রতিবেদন নুকের জন্য নেই এবং লিংকও দেওয়া হয়নি।")}</p><div class="policy-table-wrap"><table class="commerce-table policy-table"><thead><tr><th scope="col">${t("Measure", "পরিমাপ")}</th><th scope="col">${t("Count", "সংখ্যা")}</th></tr></thead><tbody>${reportRows}</tbody></table></div><p class="muted"><small>${t("Counts are live at the time you opened this page, from GET /public/stats. Dispute totals are not shown — there is no public reporting endpoint for them; they arrive with the reporting API, not as estimates.", "আপনি পাতাটি খোলার সময়ের লাইভ সংখ্যা, GET /public/stats থেকে। বিরোধের মোট দেখানো হয় না — এর জন্য কোনো পাবলিক প্রতিবেদন এন্ডপয়েন্ট নেই; রিপোর্টিং API এলে আসবে, অনুমান হিসেবে নয়।")}</small></p></section>` +
+    `<section class="surface pad" id="pkf-enforcement"><h2>${t("Enforcement Actions", "প্রয়োগমূলক ব্যবস্থা")}</h2><div class="pkf-empty"><strong>${t("No enforcement actions to report yet.", "এখনো জানানোর মতো কোনো প্রয়োগমূলক ব্যবস্থা নেই।")}</strong><p class="muted">${t("Nook has not taken a published enforcement action — no listing takedown, store suspension or account action — in the period this report covers. When one happens, it will be listed here with the date, the rule broken, and the action taken.", "এই প্রতিবেদনের সময়কালে নুক কোনো প্রকাশিত প্রয়োগমূলক ব্যবস্থা নেয়নি — পণ্য সরানো, দোকান স্থগিত বা অ্যাকাউন্ট ব্যবস্থা কিছুই নয়। যখন হবে, তারিখ, ভাঙা নিয়ম ও নেওয়া ব্যবস্থাসহ এখানে তালিকাভুক্ত হবে।")}</p></div></section>` +
+    `<section class="surface pad" id="pkf-tools"><h2>${t("Tools", "সরঞ্জাম")}</h2><ul class="pkf-list"><li><strong>${t("Open Research & Transparency", "উন্মুক্ত গবেষণা ও স্বচ্ছতা")}</strong> — ${t("Nook does not publish a research dataset yet. Catalogue counts above are the public figures available today.", "নুক এখনো কোনো গবেষণা ডেটাসেট প্রকাশ করে না। উপরের ক্যাটালগ সংখ্যাই আজকের উপলব্ধ পাবলিক তথ্য।")}</li><li><strong>${t("Advertising transparency repository", "বিজ্ঞাপন স্বচ্ছতা সংগ্রহশালা")}</strong> — ${t("see the ", "দেখুন: ")}<a class="quiet" href="#pkf-ads">${t("Ad Repository", "বিজ্ঞাপন সংগ্রহশালা")}</a> ${t("below.", "নিচে।")}</li><li><strong>${t("Appeal / report channel", "আপিল / অভিযোগের মাধ্যম")}</strong> — <a class="quiet" href="/commerce.html?view=ipr">${t("Report IPR infringement", "আইপিআর লঙ্ঘনের অভিযোগ জানান")}</a> · <a class="quiet" href="/commerce.html?view=disputes-reports">${t("Disputes & Reports", "বিরোধ ও প্রতিবেদন")}</a> ${t("(open a dispute from an order)", "(অর্ডার থেকে বিরোধ খুলুন)")} · <a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a>.</li></ul></section>` +
+    `<section class="surface pad" id="pkf-ads"><h2>${t("Ad Repository", "বিজ্ঞাপন সংগ্রহশালা")}</h2><div class="pkf-empty"><strong>${t("No active advertising campaigns to list.", "তালিকাভুক্ত করার মতো কোনো সক্রিয় বিজ্ঞাপন ক্যাম্পেইন নেই।")}</strong><p class="muted">${t("Nook cannot list live campaigns yet: seller campaigns are currently saved in each seller's own browser, not on the Nook server, so there is no marketplace-wide campaign list to show. A server-side campaign list — and with it, a real ad repository — is Phase 3 work. Sponsored listings, when they exist, carry an “Ad” label on the listing itself.", "নুক এখনো লাইভ ক্যাম্পেইন তালিকাভুক্ত করতে পারে না: বিক্রেতাদের ক্যাম্পেইন এখন প্রত্যেক বিক্রেতার নিজের ব্রাউজারে সংরক্ষিত, নুক সার্ভারে নয়, তাই মার্কেটপ্লেসজুড়ে কোনো ক্যাম্পেইন তালিকা দেখানো যায় না। সার্ভার-ভিত্তিক ক্যাম্পেইন তালিকা — এবং তার সঙ্গে আসল বিজ্ঞাপন সংগ্রহশালা — Phase 3-এর কাজ। স্পনসর করা পণ্য থাকলে পণ্যের উপরেই “বিজ্ঞাপন” লেবেল থাকবে।")}</p></div></section>` +
+    `<section class="surface pad" id="pkf-dsa"><h2>${t("DSA-related Information", "DSA-সংক্রান্ত তথ্য")}</h2><p>${t("The Digital Services Act (DSA) is European Union law. Nook Market is a marketplace for Bangladesh, operating under Bangladesh law — the DSA does not apply to Nook, and Nook does not claim DSA compliance. If Nook ever serves customers in the EU, this section will carry the DSA information that law requires. Until then, the rules that do apply are the ones in the ", "ডিজিটাল সার্ভিসেস অ্যাক্ট (DSA) ইউরোপীয় ইউনিয়নের আইন। নুক মার্কেট বাংলাদেশের মার্কেটপ্লেস, বাংলাদেশের আইনে চলে — DSA নুকের ক্ষেত্রে প্রযোজ্য নয়, এবং নুক DSA মেনে চলার দাবি করে না। নুক কখনো EU-তে গ্রাহকদের সেবা দিলে এই বিভাগে সেই আইনের প্রয়োজনীয় DSA তথ্য থাকবে। ততদিন যে নিয়ম প্রযোজ্য তা আছে ")}<a class="quiet" href="/terms.html">${t("Terms of Use", "ব্যবহারের শর্তাবলি")}</a> ${t("and", "ও")} <a class="quiet" href="/privacy.html">${t("Privacy Policy", "গোপনীয়তা নীতি")}</a> ${t("above.", "উপরে।")}</p></section></div>`
   );
 }
 
@@ -5516,6 +5532,17 @@ const PKF_AFFILIATE_CHANNELS = [
   "Networks and agencies",
   "Deal sites",
 ];
+/* Loop 25 F1 (carry-over a): the post-submit confirm used to be replaced by
+   the enrolled section on the next repaint (~500ms in Loop 24, >=3.2s in
+   Loop 25 — timing-dependent), so the user could miss their code. Keep the
+   just-submitted confirmation visible for the rest of the visit: the submit
+   stores the record here, affiliatePage() renders it above the enrolled
+   section (which still follows, with stats), and a later visit shows the
+   enrolled section alone. */
+let affiliateJustSignedUp = null;
+function affiliateConfirmHTML(name, channel, record, already, approvalNote) {
+  return `<div class="pkf-confirm"><h3>${already ? t("Already signed up", "ইতিমধ্যে নিবন্ধিত") : t("Interest registered", "আগ্রহ নিবন্ধিত")} — ${t("code", "কোড")} ${esc(record.code ?? "")}</h3><p>${t(`Thanks, ${esc(name)}. Your signup (${esc(channel)}) is <strong>${esc(record.status ?? "pending")}</strong> — approval is manual. Your code is <strong>${esc(record.code ?? "")}</strong>; keep it. Commission rate: ${record.commission_rate == null ? "not set yet — rates are set per campaign" : esc(String(record.commission_rate))}. ${approvalNote ? esc(approvalNote) : ""}`, `ধন্যবাদ, ${esc(name)}। আপনার নিবন্ধন (${esc(channel)}) <strong>${esc(record.status ?? "pending")}</strong> অবস্থায় আছে — অনুমোদন ম্যানুয়াল। আপনার কোড <strong>${esc(record.code ?? "")}</strong>; এটি রাখুন। কমিশনের হার: ${record.commission_rate == null ? "এখনো নির্ধারিত হয়নি — হার নির্ধারণ হয় ক্যাম্পেইন অনুযায়ী" : esc(String(record.commission_rate))}। ${approvalNote ? esc(approvalNote) : ""}`)}</p></div>`;
+}
 async function affiliatePage() {
   pkfDeferBind("affiliate");
   const counts = await pkfCounts();
@@ -5536,30 +5563,40 @@ async function affiliatePage() {
       }
     }
   } catch { mine = null; stats = null; }
+  /* Loop 24 F1 P1: same late-repaint race as the IPR form (Loop 23
+     F3) — snapshot live typing BEFORE building this paint's HTML
+     (the awaits above left the previous paint's form in the DOM, so
+     the user may already have typed into it; a snapshot taken before
+     the awaits would miss that). Confirmed 3x in the Loop 24 audit:
+     filled ~1.2s → wiped by 3s; ~1.8s → wiped by 1.5s; ~2.8s →
+     wiped by 4s. See snapshotLiveForm above quoteForm. */
+  const affSnap = snapshotLiveForm('form[data-pkf-form="affiliate"]');
+  refocusLiveField('form[data-pkf-form="affiliate"]', affSnap.focus);
+  const affChannel = PKF_AFFILIATE_CHANNELS.includes(affSnap.values.channel) ? affSnap.values.channel : PKF_AFFILIATE_CHANNELS[0];
   const heroStats = counts.live
-    ? `<p class="pkf-hero-stats"><strong>${esc(String(counts.listings))} listings</strong> · <strong>${esc(String(counts.stores))} stores</strong> · <strong>${esc(String(counts.departments))} departments</strong> — live from the Nook catalogue right now.</p>`
-    : `<p class="pkf-hero-stats">A growing catalogue from Bangladeshi stores — live counts are unavailable right now because the Nook server could not be reached.</p>`;
+    ? `<p class="pkf-hero-stats">${t(`<strong>${esc(String(counts.listings))} listings</strong> · <strong>${esc(String(counts.stores))} stores</strong> · <strong>${esc(String(counts.departments))} departments</strong> — live from the Nook catalogue right now.`, `<strong>${esc(bnDigits(counts.listings))}টি পণ্য</strong> · <strong>${esc(bnDigits(counts.stores))}টি দোকান</strong> · <strong>${esc(bnDigits(counts.departments))}টি বিভাগ</strong> — এই মুহূর্তে নুক ক্যাটালগ থেকে সরাসরি।`)}</p>`
+    : `<p class="pkf-hero-stats">${t("A growing catalogue from Bangladeshi stores — live counts are unavailable right now because the Nook server could not be reached.", "বাংলাদেশি দোকানগুলোর বাড়তে থাকা ক্যাটালগ — নুক সার্ভারে পৌঁছানো যাচ্ছে না বলে এখন লাইভ সংখ্যা দেখানো যাচ্ছে না।")}</p>`;
   const signupSection = mine?.already_signed_up
-    ? `<section class="surface pad"><h2>Your affiliate signup</h2><p>Status: <strong>${esc(mine.status)}</strong> · Your code: <strong>${esc(mine.code)}</strong> · Channel: ${esc(mine.channel)}</p><p class="muted">Approval is manual — Nook will invite pilot publishers when the programme opens. Commission rate: ${mine.commission_rate == null ? "not set yet — rates are set per campaign" : esc(String(mine.commission_rate))}.</p></section>` +
+    ? (affiliateJustSignedUp ? `<section class="surface pad">${affiliateConfirmHTML(affiliateJustSignedUp.name, affiliateJustSignedUp.channel, affiliateJustSignedUp.record, affiliateJustSignedUp.already, affiliateJustSignedUp.approvalNote)}</section>` : "") + `<section class="surface pad"><h2>${t("Your affiliate signup", "আপনার অ্যাফিলিয়েট নিবন্ধন")}</h2><p>${t(`Status: <strong>${esc(mine.status)}</strong> · Your code: <strong>${esc(mine.code)}</strong> · Channel: ${esc(mine.channel)}`, `অবস্থা: <strong>${esc(mine.status)}</strong> · আপনার কোড: <strong>${esc(mine.code)}</strong> · চ্যানেল: ${esc(mine.channel)}`)}</p><p class="muted">${t(`Approval is manual — Nook will invite pilot publishers when the programme opens. Commission rate: ${mine.commission_rate == null ? "not set yet — rates are set per campaign" : esc(String(mine.commission_rate))}.`, `অনুমোদন ম্যানুয়াল — প্রোগ্রাম চালু হলে নুক পরীক্ষামূলক প্রকাশকদের আমন্ত্রণ জানাবে। কমিশনের হার: ${mine.commission_rate == null ? "এখনো নির্ধারিত হয়নি — হার নির্ধারণ হয় ক্যাম্পেইন অনুযায়ী" : esc(String(mine.commission_rate))}।`)}</p></section>` +
       (stats
-        ? `<section class="surface pad"><h2>Your affiliate stats</h2><p>Clicks: <strong>${esc(String(stats.clicks ?? 0))}</strong> · Orders: <strong>${esc(String(stats.orders ?? 0))}</strong> · Commissions earned: <strong>${cash(stats.commissions ?? 0)}</strong></p><p class="muted">${esc(stats.note ?? "Counts are real and start at 0 — no click-tracking endpoint exists yet, so no traffic has been recorded.")}</p></section>`
-        : `<section class="surface pad"><h2>Your affiliate stats</h2><p class="muted">Stats could not be loaded right now — the Nook server could not be reached. No figures are shown instead of real ones.</p></section>`)
-    : `<section class="surface pad"><h2>Register your interest</h2><div id="pkf-affiliate-form-wrap"><form class="suite-form" data-pkf-form="affiliate" novalidate><label>Your name<input name="name" required maxlength="200" placeholder="Your name"></label><label>Contact email<input name="email" type="email" required maxlength="200" placeholder="you@example.com"></label><label>Primary channel<select name="channel" required>${PKF_AFFILIATE_CHANNELS.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></label><label>Anything we should know? (optional)<textarea name="note" rows="3" maxlength="500" placeholder="Your audience, page or site — optional"></textarea></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">Register interest</button><p class="muted"><small>Sent to Nook under your account — you need to be signed in. Approval is manual; there is no fixed commission rate yet, and no rate is promised on this page.</small></p></form></div></section>`;
+        ? `<section class="surface pad"><h2>${t("Your affiliate stats", "আপনার অ্যাফিলিয়েট পরিসংখ্যান")}</h2><p>${t(`Clicks: <strong>${esc(String(stats.clicks ?? 0))}</strong> · Orders: <strong>${esc(String(stats.orders ?? 0))}</strong> · Commissions earned: <strong>${cash(stats.commissions ?? 0)}</strong>`, `ক্লিক: <strong>${esc(String(stats.clicks ?? 0))}</strong> · অর্ডার: <strong>${esc(String(stats.orders ?? 0))}</strong> · অর্জিত কমিশন: <strong>${cash(stats.commissions ?? 0)}</strong>`)}</p><p class="muted">${esc(stats.note ?? t("Counts are real and start at 0 — no click-tracking endpoint exists yet, so no traffic has been recorded.", "সংখ্যাগুলো আসল এবং ০ থেকে শুরু — ক্লিক-ট্র্যাকিং এন্ডপয়েন্ট এখনো নেই, তাই কোনো ট্র্যাফিক রেকর্ড হয়নি।"))}</p></section>`
+        : `<section class="surface pad"><h2>Your affiliate stats</h2><p class="muted">${t("Stats could not be loaded right now — the Nook server could not be reached. No figures are shown instead of real ones.", "পরিসংখ্যান এখন লোড করা যায়নি — নুক সার্ভারে পৌঁছানো যাচ্ছে না। আসল সংখ্যার বদলে কোনো সংখ্যা দেখানো হচ্ছে না।")}</p></section>`)
+    : `<section class="surface pad"><h2>${t("Register your interest", "আপনার আগ্রহ নিবন্ধন করুন")}</h2><div id="pkf-affiliate-form-wrap"><form class="suite-form" data-pkf-form="affiliate" novalidate><label>${t("Your name", "আপনার নাম")}<input name="name" required maxlength="200" placeholder="${t("Your name", "আপনার নাম")}" value="${esc(affSnap.values.name ?? "")}"></label><label>${t("Contact email", "যোগাযোগের ইমেইল")}<input name="email" type="email" required maxlength="200" placeholder="you@example.com" value="${esc(affSnap.values.email ?? "")}"></label><label>${t("Primary channel", "প্রধান চ্যানেল")}<select name="channel" required>${PKF_AFFILIATE_CHANNELS.map((c) => `<option value="${esc(c)}"${c === affChannel ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label><label>${t("Anything we should know? (optional)", "আমাদের কি কিছু জানা উচিত? (ঐচ্ছিক)")}<textarea name="note" rows="3" maxlength="500" placeholder="${t("Your audience, page or site — optional", "আপনার দর্শক, পাতা বা সাইট — ঐচ্ছিক")}">${esc(affSnap.values.note ?? "")}</textarea></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">${t("Register interest", "আগ্রহ নিবন্ধন করুন")}</button><p class="muted"><small>${t("Sent to Nook under your account — you need to be signed in. Approval is manual; there is no fixed commission rate yet, and no rate is promised on this page.", "আপনার অ্যাকাউন্টে নুকে পাঠানো হবে — আপনাকে সাইন ইন থাকতে হবে। অনুমোদন ম্যানুয়াল; এখনো কোনো নির্দিষ্ট কমিশনের হার নেই, এবং এই পাতায় কোনো হারের প্রতিশ্রুতি দেওয়া হয় না।")}</small></p></form></div></section>`;
   return (
-    pkfCrumb("Affiliate programme") +
-    `<div class="policy-banner" role="img" aria-label="Affiliate programme illustration"><span>📣 Promote, earn and grow</span></div>` +
+    pkfCrumb(t("Affiliate programme", "অ্যাফিলিয়েট প্রোগ্রাম")) +
+    `<div class="policy-banner" role="img" aria-label="Affiliate programme illustration"><span>📣 ${t("Promote, earn and grow", "প্রচার করুন, আয় করুন, বড় হোন")}</span></div>` +
     pkfHeading(
-      "Nook Affiliate Programme",
-      "Register your interest in the Nook Affiliate Programme — an invite-only pilot. Commission is only paid once the pilot opens and a campaign sets a rate; no earnings are promised here.",
+      t("Nook Affiliate Programme", "নুক অ্যাফিলিয়েট প্রোগ্রাম"),
+      t("Register your interest in the Nook Affiliate Programme — an invite-only pilot. Commission is only paid once the pilot opens and a campaign sets a rate; no earnings are promised here.", "নুক অ্যাফিলিয়েট প্রোগ্রামে আপনার আগ্রহ নিবন্ধন করুন — এটি শুধু আমন্ত্রিতদের পরীক্ষামূলক প্রোগ্রাম। পাইলট চালু হলে এবং কোনো ক্যাম্পেইন হার নির্ধারণ করলেই কমিশন দেওয়া হবে; এখানে কোনো আয়ের প্রতিশ্রুতি দেওয়া হচ্ছে না।"),
     ) +
     heroStats +
     `<div class="policy-body">` +
-    `<section class="surface pad"><h2>Invite-only pilot</h2><p>Nook's product-affiliate programme is an <strong>invite-only pilot</strong>: tracking links and commission are not issued yet. Register your interest below and Nook will invite pilot publishers when the programme opens. <strong>Commission rates are set per campaign</strong> — there is no fixed rate to quote yet, and no rate is promised on this page.</p><p class="muted">This is the product-affiliate programme (promoting products for commission). Nook's separate seller-referral programme — for referring sellers — lives in Seller Center → Affiliate &amp; partners and is a different programme.</p></section>` +
-    `<section class="surface pad"><h2>Promote and earn in 4 simple steps</h2><ol class="pkf-steps"><li><strong>1. Choose products and get tracking links</strong><span>Pick products from the live Nook catalogue. Tracking links are issued when the pilot opens.</span></li><li><strong>2. Promote in your channels</strong><span>Share your links where your audience already is — any of the 8 channels below.</span></li><li><strong>3. Bring more traffic and orders</strong><span>Once the pilot opens, orders that come through your links would count toward your commission.</span></li><li><strong>4. Get commission</strong><span>Commission would be paid per campaign, at the rate set for that campaign — if and when a campaign sets one. Earnings reports arrive with the pilot launch.</span></li></ol></section>` +
-    `<section class="surface pad"><h2>Channels</h2><ul class="pkf-channels">${PKF_AFFILIATE_CHANNELS.map((c) => `<li>${esc(c)}</li>`).join("")}</ul><p class="muted"><small>The 8 channels above are the ones affiliate programmes like this support. An affiliate API and real-time order pushes are not available yet — they arrive with the pilot launch.</small></p></section>` +
+    `<section class="surface pad"><h2>${t("Invite-only pilot", "শুধু আমন্ত্রিতদের পরীক্ষামূলক প্রোগ্রাম")}</h2><p>${t("Nook's product-affiliate programme is an <strong>invite-only pilot</strong>: tracking links and commission are not issued yet. Register your interest below and Nook will invite pilot publishers when the programme opens. <strong>Commission rates are set per campaign</strong> — there is no fixed rate to quote yet, and no rate is promised on this page.", "নুকের পণ্য-অ্যাফিলিয়েট প্রোগ্রাম একটি <strong>শুধু আমন্ত্রিতদের পরীক্ষামূলক প্রোগ্রাম</strong>: ট্র্যাকিং লিংক ও কমিশন এখনো দেওয়া হয় না। নিচে আপনার আগ্রহ নিবন্ধন করুন, প্রোগ্রাম চালু হলে নুক পরীক্ষামূলক প্রকাশকদের আমন্ত্রণ জানাবে। <strong>কমিশনের হার নির্ধারণ হয় ক্যাম্পেইন অনুযায়ী</strong> — এখনো বলার মতো কোনো নির্দিষ্ট হার নেই, এবং এই পাতায় কোনো হারের প্রতিশ্রুতি দেওয়া হয় না।")}</p><p class="muted">${t("This is the product-affiliate programme (promoting products for commission). Nook's separate seller-referral programme — for referring sellers — lives in Seller Center → Affiliate &amp; partners and is a different programme.", "এটি পণ্য-অ্যাফিলিয়েট প্রোগ্রাম (কমিশনের জন্য পণ্য প্রচার)। নুকের আলাদা বিক্রেতা-রেফারেল প্রোগ্রাম — বিক্রেতাদের রেফার করার জন্য — সেলার সেন্টার → অ্যাফিলিয়েট ও অংশীদার-এ আছে এবং এটি একটি ভিন্ন প্রোগ্রাম।")}</p></section>` +
+    `<section class="surface pad"><h2>${t("Promote and earn in 4 simple steps", "৪টি সহজ ধাপে প্রচার করুন ও আয় করুন")}</h2><ol class="pkf-steps"><li><strong>${t("1. Choose products and get tracking links", "১. পণ্য বেছে নিন ও ট্র্যাকিং লিংক পান")}</strong><span>${t("Pick products from the live Nook catalogue. Tracking links are issued when the pilot opens.", "লাইভ নুক ক্যাটালগ থেকে পণ্য বেছে নিন। পাইলট চালু হলে ট্র্যাকিং লিংক দেওয়া হবে।")}</span></li><li><strong>${t("2. Promote in your channels", "২. আপনার চ্যানেলে প্রচার করুন")}</strong><span>${t("Share your links where your audience already is — any of the 8 channels below.", "আপনার দর্শক যেখানে আছেন সেখানে আপনার লিংক শেয়ার করুন — নিচের ৮টি চ্যানেলের যেকোনোটিতে।")}</span></li><li><strong>${t("3. Bring more traffic and orders", "৩. আরও ট্র্যাফিক ও অর্ডার আনুন")}</strong><span>${t("Once the pilot opens, orders that come through your links would count toward your commission.", "পাইলট চালু হলে আপনার লিংক দিয়ে আসা অর্ডার আপনার কমিশনে গোনা হবে।")}</span></li><li><strong>${t("4. Get commission", "৪. কমিশন পান")}</strong><span>${t("Commission would be paid per campaign, at the rate set for that campaign — if and when a campaign sets one. Earnings reports arrive with the pilot launch.", "কমিশন দেওয়া হবে ক্যাম্পেইন অনুযায়ী, সেই ক্যাম্পেইনের নির্ধারিত হারে — যদি কখনো কোনো ক্যাম্পেইন হার নির্ধারণ করে। আয়ের প্রতিবেদন পাইলট চালুর সঙ্গে আসবে।")}</span></li></ol></section>` +
+    `<section class="surface pad"><h2>${t("Channels", "চ্যানেল")}</h2><ul class="pkf-channels">${PKF_AFFILIATE_CHANNELS.map((c) => `<li>${esc(c)}</li>`).join("")}</ul><p class="muted"><small>${t("The 8 channels above are the ones affiliate programmes like this support. An affiliate API and real-time order pushes are not available yet — they arrive with the pilot launch.", "উপরের ৮টি চ্যানেলই এই ধরনের অ্যাফিলিয়েট প্রোগ্রাম সমর্থন করে। অ্যাফিলিয়েট API ও রিয়েল-টাইম অর্ডার পুশ এখনো উপলব্ধ নয় — পাইলট চালুর সঙ্গে আসবে।")}</small></p></section>` +
     signupSection +
-    `<section class="surface pad faq"><h2>Frequently asked questions</h2><details><summary>How does the Affiliate Program work?</summary><p>Once the invite-only pilot opens, you would choose products from the Nook catalogue, share tracking links in your channels, and earn commission on the orders that come through them. Tracking links are issued when the pilot opens — not before.</p></details><details><summary>Who can join?</summary><p>The pilot is invite-only. Anyone who can promote products to an audience in Bangladesh can register interest; Nook invites pilot publishers from the registered list when the programme opens.</p></details><details><summary>What kind of support does Nook provide?</summary><p>Product picks from the live catalogue and help through the <a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a>. Personalised recommendations, exclusive codes and an affiliate API are not available yet — they arrive with the pilot launch.</p></details><details><summary>How do I join?</summary><p>Fill in the register-interest form above — it is sent to Nook under your account. Nook will open invites from the registered list when the programme launches.</p></details></section>` +
-    `<section class="surface pad"><h2>Support</h2><p>Questions about the programme? Ask through the <a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a>. Nook has no separate affiliate contact email — please do not write to any affiliate address you find for another marketplace; it will not reach Nook.</p></section></div>`
+    `<section class="surface pad faq"><h2>${t("Frequently asked questions", "সচরাচর জিজ্ঞাসিত প্রশ্ন")}</h2><details><summary>${t("How does the Affiliate Program work?", "অ্যাফিলিয়েট প্রোগ্রাম কীভাবে কাজ করে?")}</summary><p>${t("Once the invite-only pilot opens, you would choose products from the Nook catalogue, share tracking links in your channels, and earn commission on the orders that come through them. Tracking links are issued when the pilot opens — not before.", "শুধু আমন্ত্রিতদের পাইলট চালু হলে আপনি নুক ক্যাটালগ থেকে পণ্য বেছে নেবেন, আপনার চ্যানেলে ট্র্যাকিং লিংক শেয়ার করবেন এবং সেগুলো দিয়ে আসা অর্ডারে কমিশন পাবেন। ট্র্যাকিং লিংক পাইলট চালু হলেই দেওয়া হবে — তার আগে নয়।")}</p></details><details><summary>${t("Who can join?", "কে যোগ দিতে পারেন?")}</summary><p>${t("The pilot is invite-only. Anyone who can promote products to an audience in Bangladesh can register interest; Nook invites pilot publishers from the registered list when the programme opens.", "পাইলট শুধু আমন্ত্রিতদের জন্য। বাংলাদেশে দর্শকদের কাছে পণ্য প্রচার করতে পারেন এমন যে কেউ আগ্রহ নিবন্ধন করতে পারেন; প্রোগ্রাম চালু হলে নুক নিবন্ধিত তালিকা থেকে পরীক্ষামূলক প্রকাশকদের আমন্ত্রণ জানাবে।")}</p></details><details><summary>${t("What kind of support does Nook provide?", "নুক কী ধরনের সহায়তা দেয়?")}</summary><p>${t("Product picks from the live catalogue and help through the ", "লাইভ ক্যাটালগ থেকে পণ্য বাছাই এবং ")}<a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a>${t(" for help. Personalised recommendations, exclusive codes and an affiliate API are not available yet — they arrive with the pilot launch.", " থেকে সহায়তা। ব্যক্তিগত সুপারিশ, বিশেষ কোড ও অ্যাফিলিয়েট API এখনো উপলব্ধ নয় — পাইলট চালুর সঙ্গে আসবে।")}</p></details><details><summary>${t("How do I join?", "আমি কীভাবে যোগ দেব?")}</summary><p>${t("Fill in the register-interest form above — it is sent to Nook under your account. Nook will open invites from the registered list when the programme launches.", "উপরের আগ্রহ নিবন্ধনের ফর্মটি পূরণ করুন — এটি আপনার অ্যাকাউন্টে নুকে পাঠানো হবে। প্রোগ্রাম চালু হলে নুক নিবন্ধিত তালিকা থেকে আমন্ত্রণ খুলবে।")}</p></details></section>` +
+    `<section class="surface pad"><h2>${t("Support", "সহায়তা")}</h2><p>${t("Questions about the programme? Ask through the ", "প্রোগ্রাম সম্পর্কে প্রশ্ন আছে? এখান দিয়ে জিজ্ঞাসা করুন: ")}<a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a>. ${t("Nook has no separate affiliate contact email — please do not write to any affiliate address you find for another marketplace; it will not reach Nook.", "নুকের আলাদা কোনো অ্যাফিলিয়েট যোগাযোগের ইমেইল নেই — অন্য কোনো মার্কেটপ্লেসের অ্যাফিলিয়েট ঠিকানায় লিখবেন না; তা নুকে পৌঁছাবে না।")}</p></section></div>`
   );
 }
 async function pkfSubmitAffiliate(form) {
@@ -5568,9 +5605,9 @@ async function pkfSubmitAffiliate(form) {
   const email = String(data.get("email") ?? "").trim();
   const channel = String(data.get("channel") ?? "");
   const note = String(data.get("note") ?? "").trim();
-  if (!name) return pkfFormError(form, "Enter your name.");
-  if (!pkfValidEmail(email)) return pkfFormError(form, "Enter a valid contact email.");
-  if (!PKF_AFFILIATE_CHANNELS.includes(channel)) return pkfFormError(form, "Choose your primary channel.");
+  if (!name) return pkfFormError(form, t("Enter your name.", "আপনার নাম লিখুন।"));
+  if (!pkfValidEmail(email)) return pkfFormError(form, t("Enter a valid contact email.", "সঠিক যোগাযোগের ইমেইল লিখুন।"));
+  if (!PKF_AFFILIATE_CHANNELS.includes(channel)) return pkfFormError(form, t("Choose your primary channel.", "আপনার প্রধান চ্যানেল বেছে নিন।"));
   const c = await loadCommerce();
   if (!(await ensureLoggedIn())) return;
   let res;
@@ -5588,7 +5625,8 @@ async function pkfSubmitAffiliate(form) {
      (code/status/commission_rate) sit at the top level next to
      already_signed_up and approval_note — there is no nested record. */
   const record = res ?? {};
+  affiliateJustSignedUp = { name, channel, record, already: Boolean(res?.already_signed_up), approvalNote: res?.approval_note ?? "" };
   const wrap = document.getElementById("pkf-affiliate-form-wrap");
   if (wrap)
-    wrap.innerHTML = `<div class="pkf-confirm"><h3>${res?.already_signed_up ? "Already signed up" : "Interest registered"} — code ${esc(record.code ?? "")}</h3><p>Thanks, ${esc(name)}. Your signup (${esc(channel)}) is <strong>${esc(record.status ?? "pending")}</strong> — approval is manual. Your code is <strong>${esc(record.code ?? "")}</strong>; keep it. Commission rate: ${record.commission_rate == null ? "not set yet — rates are set per campaign" : esc(String(record.commission_rate))}. ${res?.approval_note ? esc(res.approval_note) : ""}</p><p><a class="quiet" href="/commerce.html?view=affiliate">Back to the programme</a></p></div>`;
+    wrap.innerHTML = affiliateConfirmHTML(name, channel, record, res?.already_signed_up, res?.approval_note) + `<p><a class="quiet" href="/commerce.html?view=affiliate">${t("Back to the programme", "প্রোগ্রামে ফিরে যান")}</a></p>`;
 }

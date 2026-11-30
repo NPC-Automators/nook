@@ -1,0 +1,82 @@
+{
+  "loop": 26,
+  "lane": "follow2",
+  "errors": [],
+  "previewPointer": {
+    "beforeHover": {
+      "rect": {
+        "w": 51,
+        "h": 48,
+        "x": 280,
+        "y": 1586
+      },
+      "center": {
+        "x": 306,
+        "y": 1610
+      },
+      "elementAtPoint": null,
+      "isButtonOnTop": false,
+      "pointerEvents": "none",
+      "opacity": "1",
+      "visibility": "visible",
+      "hoverOpacity": "0"
+    },
+    "afterHover": {
+      "elementAtPoint": "BUTTON.preview-btn",
+      "isButtonOnTop": true,
+      "hoverOpacity": "1"
+    },
+    "beforeUrl": "http://127.0.0.1:3000/",
+    "mouseClick": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+      "dialogOpen": false
+    }
+  },
+  "singular": {
+    "product": "Spykar Men Stripes Grey Sweaters",
+    "en": {
+      "has1Reviews": false,
+      "has1Review": true,
+      "tabLabel": "Customer Reviews (1)",
+      "reviewLine": null
+    },
+    "bn": {
+      "has1Reviews": false,
+      "hasSingular": false
+    }
+  },
+  "iprBn": "হোম\n›\nআইপিআর লঙ্ঘনের অভিযোগ জানান\n🛡 আইপিআর লঙ্ঘনের অভিযোগ জানান\nআইপিআর লঙ্ঘনের অভিযোগ জানান\n\nনুকে কোনো পণ্য আপনার ট্রেডমার্ক, কপিরাইট বা পেটেন্ট লঙ্ঘন করলে এখানে জানান। নিয়ম ভাঙা পণ্য নুক সরিয়ে দেয় — ব্যবহারের শর্তাবলি §6 দেখুন।\n\nঅভিযোগ যেভাবে কাজ করে — ৪ ধাপ\n\nনুক লাইভ IPP প্ল্যাটফর্মের একই চার ধাপ অনুসরণ করে:\n\n১. অ্যাকাউন্ট নিবন্ধন\nআপনার নুক অ্যাকাউন্টে সাইন ইন করুন — প্রতিবেদন আপনার অ্যাকাউন্টে জমা হয়।\n২. আইপিআর যাচাইকরণ\nপ্রমাণ করুন অধিকার আপনার: নিচে অধিকারীর নাম দিন ও প্রমাণের লিংক দিন (নিবন্ধন, লাইসেন্স বা প্রকাশনার প্রমাণ) — সর্বোচ্চ ৫টি লিংক।\n৩. বিজ্ঞপ্তি জমা\nএই ফর্ম দিয়ে বিজ্ঞপ্তি জমা দিন। এটি নুকে পাঠানো হবে এবং আপনি NK-IPR-… দিয়ে শুরু হওয়া একটি রেফারেন্স নম্বর পাবেন। এটি রাখুন।\n৪. অবস্থা যাচাই\nনিচের অনুসন্ধান দিয়ে আপনার রেফারেন্স নম্বর দিয়ে আবার দেখুন। আপনার জমা দেওয়া প্রতিবেদন “আমার প্রতিবেদন”-এ তালিকাভুক্ত থাকে।\nবিজ্ঞপ্তি জমা দিন\nআইপিআর ধরন\nট্রেডমার্ক\nকপিরাইট\nপেটেন্ট\nঅধিকারীর নাম\nযোগাযোগের ইমেইল\nপণ্যের URL বা পণ্য\nবিবরণ\nপ্রমাণের লিংক (ঐচ্ছিক)\nপ্রমাণ শুধু লিংক — নুক এখানে কোনো ফাইল আপলোড নেয় না। সর্বোচ্চ ৫টি http(s) URL।\nআইপিআর বিজ্ঞপ্তি জমা দিন\n\nআপনার নুক অ্যাকাউন্টে জমা হবে। আপনাকে সাইন ইন থাকতে হবে — সাইন ইন না থাকলে ফর্ম সাইন ইন করতে বলবে।\n\nপ্রতিবেদনের অব",
+  "closeX": {
+    "dialogOpen": false,
+    "mainSnippet": "Welcome to Nook Seller Center\n\nSign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee ap"
+  },
+  "flow": {
+    "register": 201,
+    "address": {
+      "status": 201,
+      "addrId": true
+    },
+    "addToCart": 200,
+    "place": {
+      "status": 405,
+      "orderNo": null,
+      "body": "{}"
+    },
+    "cleanup": {
+      "deleteStatus": 200,
+      "deleteBody": "{\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":false}}",
+      "reloginStatus": 401
+    }
+  },
+  "wholesale": {
+    "servicesBlock": "Services\nSuppliers\nRequest a quote\n\nWHOLESALE FEST\n\nUp to 55% off\n\nSearch products\nSearch descriptions too\n📷\nSearch\n\nTry: Phone cases for resale · Kitchen gadgets in bulk · LED strip lights wholesale\n\nSourcing\nShop Radar\nBusiness benefits\n\nBulk pricing, quotes, samples and Buyer Protection — for verified business buyers.\n\nVerify identity to access benefits\n\nIdentity verification isn't open in Nook yet — business registration, bulk pricing tiers and tax exemption need backend support first.\n\nOrder it again\nBased on products you viewed\n\nNothing to reorder yet — your past orders and viewed products will appear here.\n\nTop seller picks\nTop stores by items sold\nDemo Store\n\n156 sold\n\nSpykar Men Stripes Grey Sweaters — 74 sold\n\nDemo Business Store\n\n0 sold\n\nDemo Direct Store\n\n0 sold\n\nBulk saver hub\n20+ units — per-unit prices for bulk orders\n\nNo bulk savings right now.\n\nPicked for you\nPopular ri",
+    "hasDropshippingWord": false,
+    "hasApiWord": false
+  },
+  "couponCenter": {
+    "bodySnippet": "Skip to products\nnook\n.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive ",
+    "couponCards": 17,
+    "productCards": 18
+  },
+  "cleanup": {}
+}

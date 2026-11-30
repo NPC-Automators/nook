@@ -1,0 +1,194 @@
+{
+ "home_1280": {
+  "railArrows": [],
+  "tileArrows": [],
+  "viewAll": [
+   {
+    "tag": "A",
+    "t": "View all",
+    "w": 45,
+    "h": 30,
+    "cls": "text-button",
+    "display": "flex",
+    "pe": "auto",
+    "op": "1"
+   },
+   {
+    "tag": "A",
+    "t": "View all",
+    "w": 45,
+    "h": 30,
+    "cls": "text-button",
+    "display": "flex",
+    "pe": "auto",
+    "op": "1"
+   }
+  ],
+  "couponCenter": [
+   {
+    "tag": "A",
+    "t": "Coupon Center ›",
+    "w": 95,
+    "h": 18,
+    "cls": "hero-coupon-more",
+    "display": "block",
+    "pe": "auto",
+    "op": "1"
+   }
+  ],
+  "heroDots": [
+   {
+    "tag": "BUTTON",
+    "t": "",
+    "w": 44,
+    "h": 44,
+    "cls": "hero-dot is-active",
+    "display": "grid",
+    "pe": "auto",
+    "op": "1"
+   },
+   {
+    "tag": "BUTTON",
+    "t": "",
+    "w": 44,
+    "h": 44,
+    "cls": "hero-dot",
+    "display": "grid",
+    "pe": "auto",
+    "op": "1"
+   }
+  ],
+  "dots": [
+   {
+    "tag": "BUTTON",
+    "t": "",
+    "w": 44,
+    "h": 44,
+    "cls": "hero-dot is-active",
+    "display": "grid",
+    "pe": "auto",
+    "op": "1"
+   },
+   {
+    "tag": "BUTTON",
+    "t": "",
+    "w": 44,
+    "h": 44,
+    "cls": "hero-dot",
+    "display": "grid",
+    "pe": "auto",
+    "op": "1"
+   }
+  ]
+ },
+ "catSearch_1280": [
+  {
+   "id": "search",
+   "ph": "Headphones",
+   "h": 44,
+   "w": 217
+  },
+  {
+   "id": "department-search",
+   "ph": "Try electronics, fashion, or home",
+   "h": 44,
+   "w": 520
+  }
+ ],
+ "home_390": {
+  "railArrows": [],
+  "tileArrows": [],
+  "viewAll": [
+   {
+    "tag": "A",
+    "t": "View all",
+    "w": 45,
+    "h": 44,
+    "cls": "text-button",
+    "display": "flex",
+    "pe": "auto",
+    "op": "1"
+   },
+   {
+    "tag": "A",
+    "t": "View all",
+    "w": 45,
+    "h": 44,
+    "cls": "text-button",
+    "display": "flex",
+    "pe": "auto",
+    "op": "1"
+   }
+  ],
+  "couponCenter": [
+   {
+    "tag": "A",
+    "t": "Coupon Center ›",
+    "w": 95,
+    "h": 18,
+    "cls": "hero-coupon-more",
+    "display": "block",
+    "pe": "auto",
+    "op": "1"
+   }
+  ],
+  "heroDots": [
+   {
+    "tag": "BUTTON",
+    "t": "",
+    "w": 44,
+    "h": 44,
+    "cls": "hero-dot is-active",
+    "display": "grid",
+    "pe": "auto",
+    "op": "1"
+   },
+   {
+    "tag": "BUTTON",
+    "t": "",
+    "w": 44,
+    "h": 44,
+    "cls": "hero-dot",
+    "display": "grid",
+    "pe": "auto",
+    "op": "1"
+   }
+  ],
+  "dots": [
+   {
+    "tag": "BUTTON",
+    "t": "",
+    "w": 44,
+    "h": 44,
+    "cls": "hero-dot is-active",
+    "display": "grid",
+    "pe": "auto",
+    "op": "1"
+   },
+   {
+    "tag": "BUTTON",
+    "t": "",
+    "w": 44,
+    "h": 44,
+    "cls": "hero-dot",
+    "display": "grid",
+    "pe": "auto",
+    "op": "1"
+   }
+  ]
+ },
+ "catSearch_390": [
+  {
+   "id": "search",
+   "ph": "Headphones",
+   "h": 44,
+   "w": 209
+  },
+  {
+   "id": "department-search",
+   "ph": "Try electronics, fashion, or home",
+   "h": 44,
+   "w": 366
+  }
+ ]
+}

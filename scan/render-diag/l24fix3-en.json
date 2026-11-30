@@ -1,0 +1,50 @@
+{
+  "errors": [],
+  "surfaces": {
+    "en-tab-overview": {
+      "h1": "Overview",
+      "bnChars": 11,
+      "latChars": 957,
+      "head": "Overview |  | Demo Store · Manage your store. |  | 🔔 Notifications (273) | View marketplace ↗ |  | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › |  | Search Seller Center | Search workspace | Total sales (net, completed orders) | ৳1,141 | Net revenue · completed orders, after the 5% fee | Orders | 56 | All time | Products | 725 | Active listings | Pending orders | 15 | Placed + confi"
+    },
+    "en-tab-products": {
+      "h1": "Products",
+      "bnChars": 30,
+      "latChars": 4452,
+      "head": "Products |  | Demo Store · Manage your store. |  | 🔔 Notifications (273) | View marketplace ↗ |  | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › |  | Search Seller Center | Search workspace | Products | Add product | Bulk upload | Bulk price change | Material Center | Export CSV |  | Active: 706 Draft: 0 Low stock: 58 Out of stock: 19 |  | Product diagnosis — needs-work list › |  | S"
+    },
+    "en-tab-verification": {
+      "h1": "Verification (KYC)",
+      "bnChars": 0,
+      "latChars": 1127,
+      "head": "Verification (KYC) |  | Demo Store · Manage your store. |  | 🔔 Notifications (273) | View marketplace ↗ |  | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › |  | Search Seller Center | Search workspace | Verification (KYC) | Verified seller |  | Verification approved — you can publish products. Your store is created now and drafts can be prepared at once — publishing go"
+    },
+    "en-tab-guides": {
+      "h1": "Seller guides & policies",
+      "bnChars": 0,
+      "latChars": 856,
+      "head": "Seller guides & policies |  | Demo Store · Manage your store. |  | 🔔 Notifications (273) | View marketplace ↗ |  | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › |  | Search Seller Center | Search workspace | Seller guides & policies | Search guides | Search | Basic Rules | How to list your first product | Seller performance rules | Shop Management | Packing & shipping checkli"
+    },
+    "en-tab-customers": {
+      "h1": "Customer list",
+      "bnChars": 29,
+      "latChars": 1392,
+      "head": "Customer list |  | Demo Store · Manage your store. |  | 🔔 Notifications (273) | View marketplace ↗ |  | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › |  | Search Seller Center | Search workspace | Customers | 29 results |  | Buyers from your orders. Segments are by order count: New (1 order), Regular (2–4), VIP (5+). |  | Segment | All segments | New | Regular | VIP | Apply | Custome"
+    },
+    "en-tab-ds-centre": {
+      "h1": "DS Centre",
+      "bnChars": 32,
+      "latChars": 3499,
+      "head": "DS Centre |  | Demo Store · Manage your store. |  | 🔔 Notifications (273) | View marketplace ↗ |  | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › |  | Search Seller Center | Search workspace | DS Centre |  | Make dropshipping easy with Winning Products on Nook. |  | Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab "
+    },
+    "en-register-step1": {
+      "bnChars": 0,
+      "head": "Skip to content | nook | . | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Lights & Lighting | Appliances | Beauty & Personal Care | Health & Household | Sports & Outdoors | Automotive &"
+    },
+    "en-wizard-basic": {
+      "bnChars": 0,
+      "title": "Add product",
+      "head": "Add product | × | 1. Basic information | 2. Price & dimensions | 3. Logistics | 4. Detail page | 5. Other settings | Product name | 0/120 — aim for 79–120 characters: Brand + key feature + model/type. No “Hot Sale”, “Best Quality” or keyword stuffing. | Brand | Use “No Brand” for unbranded goods. Selling a registered brand you do not own can get the listing removed. | Department | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics"
+    }
+  }
+}

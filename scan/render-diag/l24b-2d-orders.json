@@ -1,0 +1,118 @@
+{
+  "errors": [],
+  "steps": {},
+  "setupRegister": 201,
+  "setupOrders": [
+    {
+      "number": "NK-20261130-0174",
+      "id": "9b00cbbf-b6aa-45fe-8743-367344a60399"
+    },
+    {
+      "number": "NK-20261130-0175",
+      "id": "75cd3f0c-8677-4ca0-b3d8-114440ee3217"
+    },
+    {
+      "number": "NK-20261130-0176",
+      "id": "cb499e05-ffd0-4425-a7d8-7e34d2e1725e"
+    }
+  ],
+  "disputeCreate": {
+    "status": 201,
+    "id": "ef050bcb-2917-4094-94f4-3dbe18548b24"
+  },
+  "manageA": true,
+  "dlgPlaced": [
+    {
+      "txt": "×",
+      "h": 35,
+      "disabled": false,
+      "do": ""
+    }
+  ],
+  "clickConfirm": "Confirm order",
+  "statusAfterConfirm": "confirmed",
+  "manageA2": true,
+  "dlgConfirmed": [
+    {
+      "txt": "×",
+      "h": 35,
+      "disabled": false,
+      "do": ""
+    }
+  ],
+  "clickShip": null,
+  "shipForm": {
+    "inputs": [
+      "id",
+      "status",
+      "courier",
+      "tracking"
+    ],
+    "text": "Manage NK-20261130-0174\n×\nBuyer\nL24B Buyer · 01712345678\nAddress\n2 Test Road\nStatus\nConfirmed\nPayment\ncod\nMarketplace fee (5%)\nNo fee recorded for this order yet — the 5% fee applies to completed orders only\nTracking\nNot shipped yet\nGold Metal Hair Claw Clip × 1 — ৳780\n\nShipping ৳60 · Total ৳840\n\nPl"
+  },
+  "statusAfterShip": "confirmed",
+  "manageA3": true,
+  "dlgShipped": [
+    {
+      "txt": "×",
+      "h": 35,
+      "disabled": false,
+      "do": ""
+    }
+  ],
+  "shippedHasCancel": false,
+  "shippedDropdown": null,
+  "manageA4": true,
+  "clickDeliver": null,
+  "statusAfterDeliver": "confirmed",
+  "manageB": true,
+  "clickCancelB": null,
+  "cancelDialogB": "Manage NK-20261130-0175\n×\nBuyer\nL24B Buyer · 01712345678\nAddress\n2 Test Road\nStatus\nPlaced\nPayment\ncod\nMarketplace fee (5%)\nNo fee recorded for this order yet — the 5% fee applies to completed orders only\nTracking\nNot shipped yet\nGold Metal Hair Claw",
+  "statusAfterCancelB": "placed",
+  "returnsOverflow": 0,
+  "disputeOpened": {
+    "txt": "Open dispute",
+    "do": "seller-dispute"
+  },
+  "disputeDialog": "Dispute — NK-20261130-0176\n×\nBuyer\nL24B Buyer\nReason\nL24B audit dispute — item not as described, want partial refund\nType\nRefund\nStatus\nOpen\nOpened\n12/1/2026\nResponse due\n12/6/2026 — 5-day seller-response clock; no reply by then escalates the dispute to Nook mediation automatically\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\nReply to buyer\nSend reply\nPropose a partial refund (BDT)\n\nThis is a counter-offer — it proposes a partial refund to the buyer, who can accept or reject it. It does not settle the dispute by itself. Maximum ৳780 — the refundable",
+  "replyClicked": "Send reply",
+  "disputeAfterReply": "Dispute — NK-20261130-0176\n×\nBuyer\nL24B Buyer\nReason\nL24B audit dispute — item not as described, want partial refund\nType\nRefund\nStatus\nOpen\nOpened\n12/1/2026\nResponse due\n12/6/2026 — 5-day seller-response clock; no reply by then escalates the dispute to Nook mediation automatically\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\nReply to buyer\nSend reply\nPropose a partial refund (BDT)\n\nThis is a counter-offer — it proposes a partial refund to the buyer, ",
+  "counterClicked": null,
+  "counterAmountFilled": true,
+  "counterSubmit": "Send reply",
+  "disputeAfterCounter": "Dispute — NK-20261130-0176\n×\nBuyer\nL24B Buyer\nReason\nL24B audit dispute — item not as described, want partial refund\nType\nRefund\nStatus\nOpen\nOpened\n12/1/2026\nResponse due\n12/6/2026 — 5-day seller-response clock; no reply by then escalates the dispute to Nook mediation automatically\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\nReply to buyer\nSend reply\nPropose a partial refund (BDT)\n\nThis is a counter-offer — it proposes a partial refund to the buyer, ",
+  "escalateClicked": "Escalate to Nook",
+  "disputeAfterEscalate": "Escalate to Nook?\n×\n\nSend this dispute about order NK-20261130-0176 to Nook mediation now?\n\nNo money moves now. Nook will review the dispute and decide — you can still reply, propose a partial refund, or resolve it afterwards, but you can't escalate again.\n\nYes, escalate now\nCancel",
+  "disputeFinal": {
+    "id": "ef050bcb-2917-4094-94f4-3dbe18548b24",
+    "order_id": "cb499e05-ffd0-4425-a7d8-7e34d2e1725e",
+    "user_id": "95c2cb55-1bff-4a22-b4cb-7f523565ba9b",
+    "store_id": "demo-store",
+    "type": "refund",
+    "status": "open",
+    "reason": "L24B audit dispute — item not as described, want partial refund",
+    "seller_reply": null,
+    "resolution": null,
+    "resolution_note": null,
+    "refund_amount": null,
+    "response_due_at": "2026-12-05 19:44:59",
+    "counter_offer_amount": null,
+    "counter_offer_by": null,
+    "counter_offer_status": null,
+    "escalated_at": null,
+    "created_at": "2026-11-30 19:44:59",
+    "updated_at": "2026-11-30 19:44:59",
+    "buyer_name": "L24B Buyer",
+    "order_number": "NK-20261130-0176"
+  },
+  "cleanup": {
+    "status": 200,
+    "j": {
+      "data": {
+        "deleted": true,
+        "orders_deleted": 3,
+        "store_deleted": false
+      }
+    }
+  }
+}

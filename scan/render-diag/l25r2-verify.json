@@ -1,0 +1,277 @@
+{
+  "loop": 25,
+  "worker": "R2",
+  "pass": [
+    "headline-round-trip-holds",
+    "headline-restored",
+    "reply-time-bn-1280",
+    "reply-time-bn-390",
+    "reply-time-en-unchanged",
+    "coupon-delete-confirms-first",
+    "coupon-delete-cancel-keeps-coupon",
+    "coupon-delete-confirm-deletes",
+    "big-image-inline-error",
+    "big-image-toast-no-raw-prefix",
+    "verification-no-full-uuid",
+    "dept-explicit-empty-choice",
+    "dept-save-blocked-no-product",
+    "headline-390-holds"
+  ],
+  "fail": [],
+  "checks": {
+    "demo-login": {
+      "status": 200,
+      "hasToken": true
+    },
+    "headline-before": {
+      "inputValue": "",
+      "extrasHeadline": null,
+      "extrasKeys": null
+    },
+    "headline-after-save": {
+      "setOk": true,
+      "clicked": true,
+      "after1s": {
+        "inputValue": "L25R2 Test Headline",
+        "extrasHeadline": "L25R2 Test Headline",
+        "extrasKeys": [
+          "logoColor",
+          "banner",
+          "announcement",
+          "announcementUntil",
+          "headline",
+          "featured"
+        ]
+      },
+      "toast1": "Saved.",
+      "after3s": {
+        "inputValue": "L25R2 Test Headline",
+        "extrasHeadline": "L25R2 Test Headline",
+        "extrasKeys": [
+          "logoColor",
+          "banner",
+          "announcement",
+          "announcementUntil",
+          "headline",
+          "featured"
+        ]
+      },
+      "toast3": "Saved."
+    },
+    "headline-after-reload": {
+      "inputValue": "L25R2 Test Headline",
+      "extrasHeadline": "L25R2 Test Headline",
+      "extrasKeys": [
+        "logoColor",
+        "banner",
+        "announcement",
+        "announcementUntil",
+        "headline",
+        "featured"
+      ]
+    },
+    "headline-after-nav-away-back": {
+      "inputValue": "L25R2 Test Headline",
+      "extrasHeadline": "L25R2 Test Headline",
+      "extrasKeys": [
+        "logoColor",
+        "banner",
+        "announcement",
+        "announcementUntil",
+        "headline",
+        "featured"
+      ]
+    },
+    "headline-restored": {
+      "prior": "",
+      "restored": {
+        "inputValue": "",
+        "extrasHeadline": "",
+        "extrasKeys": [
+          "logoColor",
+          "banner",
+          "announcement",
+          "announcementUntil",
+          "headline",
+          "featured"
+        ]
+      }
+    },
+    "reply-time-bn-1280": [
+      {
+        "value": "Within 1 hour",
+        "text": "১ ঘণ্টার মধ্যে",
+        "selected": true
+      },
+      {
+        "value": "Within 6 hours",
+        "text": "৬ ঘণ্টার মধ্যে",
+        "selected": false
+      },
+      {
+        "value": "Within 12 hours",
+        "text": "১২ ঘণ্টার মধ্যে",
+        "selected": false
+      },
+      {
+        "value": "Within 24 hours",
+        "text": "২৪ ঘণ্টার মধ্যে",
+        "selected": false
+      }
+    ],
+    "reply-time-bn-390": [
+      "১ ঘণ্টার মধ্যে",
+      "৬ ঘণ্টার মধ্যে",
+      "১২ ঘণ্টার মধ্যে",
+      "২৪ ঘণ্টার মধ্যে"
+    ],
+    "reply-time-en-1280": [
+      "Within 1 hour",
+      "Within 6 hours",
+      "Within 12 hours",
+      "Within 24 hours"
+    ],
+    "coupon-created": {
+      "createdUi": true,
+      "createdOk": true,
+      "code": "L25R2DEL"
+    },
+    "coupon-delete-click": {
+      "found": true,
+      "btn": true,
+      "nativeDialogs": [],
+      "modalAfter": {
+        "title": "Delete coupon — L25R2DEL",
+        "text": "Delete coupon — L25R2DEL\n×\n\nDelete coupon L25R2DEL? This cannot be undone. A never-used coupon is deleted and its code can be reused; a coupon that was already used is deactivated instead and its code stays reserved.\n\nDelete coupon",
+        "buttons": [
+          "×",
+          "Delete coupon"
+        ]
+      },
+      "stillThere": true
+    },
+    "coupon-delete-cancel-path": {
+      "survivesCancel": true,
+      "dialogStillOpen": false
+    },
+    "coupon-delete-confirm-path": {
+      "confirmed": true,
+      "gone": true,
+      "toast": "Coupon L25R2DEL deleted — the code can be reused."
+    },
+    "big-image-at-selection": {
+      "errText": "Image is too large (7.3 MB) — max 5 MB per image. Choose a smaller file.",
+      "errHidden": false,
+      "errVisible": true,
+      "filesLen": 0
+    },
+    "big-image-after-save": {
+      "toast": "Product saved as active.",
+      "created": true,
+      "id": "eb98389c-b5c6-479c-b9dd-242912c4fe3a",
+      "dialogStillOpen": false
+    },
+    "big-image-product-cleanup": {
+      "status": 200
+    },
+    "verification-docs": {
+      "rows": [
+        [],
+        [
+          "NID card — front",
+          "d7b4e578….png Demo",
+          "28 KB",
+          "11/29/2026",
+          "View"
+        ],
+        [
+          "NID card — back",
+          "b840ab78….png Demo",
+          "28 KB",
+          "11/29/2026",
+          "View"
+        ],
+        [
+          "Owner photo",
+          "7c119ea7….png Demo",
+          "28 KB",
+          "11/29/2026",
+          "View"
+        ],
+        [
+          "Verification video",
+          "89b8f46d….mp4 Demo",
+          "249 KB",
+          "11/29/2026",
+          "View"
+        ],
+        [
+          "Store certificate / trade license",
+          "915c5940….png Demo",
+          "29 KB",
+          "11/29/2026",
+          "View"
+        ]
+      ],
+      "fullUuidPresent": false
+    },
+    "dept-default": {
+      "catValue": "",
+      "catSelectedIndex": 0,
+      "firstOption": "Choose a department",
+      "subText": "Choose a department first"
+    },
+    "dept-save-blocked": {
+      "notify": "Choose a department.",
+      "dialogOpen": true,
+      "created": false
+    },
+    "headline-390": {
+      "before": {
+        "inputValue": "",
+        "extrasHeadline": null,
+        "extrasKeys": null
+      },
+      "after": {
+        "inputValue": "L25R2 390 Headline",
+        "extrasHeadline": "L25R2 390 Headline",
+        "extrasKeys": [
+          "logoColor",
+          "banner",
+          "announcement",
+          "announcementUntil",
+          "headline",
+          "featured"
+        ]
+      },
+      "afterReload": {
+        "inputValue": "L25R2 390 Headline",
+        "extrasHeadline": "L25R2 390 Headline",
+        "extrasKeys": [
+          "logoColor",
+          "banner",
+          "announcement",
+          "announcementUntil",
+          "headline",
+          "featured"
+        ]
+      }
+    },
+    "headline-390-restored": {
+      "prior": "",
+      "restored": {
+        "inputValue": "",
+        "extrasHeadline": "",
+        "extrasKeys": [
+          "logoColor",
+          "banner",
+          "announcement",
+          "announcementUntil",
+          "headline",
+          "featured"
+        ]
+      }
+    }
+  },
+  "errors": []
+}

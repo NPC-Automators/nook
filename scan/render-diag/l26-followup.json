@@ -1,0 +1,179 @@
+{
+  "loop": 26,
+  "lane": "followup",
+  "errors": [],
+  "preview": {
+    "inspect": {
+      "found": true,
+      "rect": {
+        "w": 51,
+        "h": 48
+      },
+      "style": {
+        "visibility": "visible",
+        "opacity": "1",
+        "pointerEvents": "none",
+        "display": "block"
+      },
+      "hoverStyle": {
+        "visibility": "visible",
+        "opacity": "0",
+        "pointerEvents": "none"
+      },
+      "atPoint": null,
+      "atIsButton": false
+    },
+    "afterHover": {
+      "opacity": "1",
+      "visibility": "visible",
+      "pointerEvents": "auto",
+      "atIsButton": true,
+      "atTag": "BUTTON.preview-btn"
+    },
+    "realClickAfterHover": {
+      "ok": true,
+      "url": "http://127.0.0.1:3000/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+      "dialogOpen": false
+    }
+  },
+  "iprBn": {
+    "url": "http://127.0.0.1:3000/ipr.html",
+    "latinStrings": [
+      "Page not found\n\nThis page doesn’t exist on Nook Market",
+      "It may have moved",
+      "or the link may be mistyped",
+      "Back to Nook Market"
+    ],
+    "hasReport": false,
+    "hasReportEn": false
+  },
+  "sourcingBn": {
+    "tabs": [
+      "সোর্সিং"
+    ],
+    "clicked": null,
+    "latinStrings": [
+      "nook",
+      "Demo Store",
+      "Spykar Men Stripes Grey Sweaters",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "unit",
+      "Red Strawberry Stud Earrings",
+      "Cute Fruit",
+      "Gold Metal Hair Claw Clip",
+      "Navy Thermal Underwear Set",
+      "Black Canned Soft Drink",
+      "Black Bow Pearl Drop Earrings",
+      "Black Velvet Bow Hair Clip",
+      "Blush Compact Set",
+      "Rosy Cheeks",
+      "White Split Air Conditioner",
+      "Pearl Necklace and Crystal Earrings Set",
+      "Gold and Black Zip-Around Wallet",
+      "Gentle Shampoo Pump Bottles",
+      "Salon Care",
+      "Red Bow Pearl Drop Earrings",
+      "Red Bow White Pom-Pom Drop Earrings",
+      "Pearl Bracelet with Heart Clasp",
+      "Pink Butterfly Hair Clips",
+      "Set of",
+      "Green Butterfly Hair Clips",
+      "Layered Beaded Necklace",
+      "Colourful",
+      "Men’s Fashion\nJewelry",
+      "Watches",
+      "Accessories\nToys",
+      "Kids",
+      "Hobbies\nHealth",
+      "Household\nBeauty",
+      "Personal Care\nHome",
+      "Kitchen\nPatio",
+      "Lawn",
+      "Garden\nFurniture\nAppliances\nLights",
+      "Lighting\nSports",
+      "Outdoors\nGrocery"
+    ],
+    "latinCount": 40
+  },
+  "affiliateRepaint": {
+    "switchControl": "BUTTON:বাংলা",
+    "latinAfterLiveSwitch": [
+      "Skip to content\nnook",
+      "Deliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes",
+      "Footwear\nJewelry",
+      "Watches",
+      "Accessories\nLuggage",
+      "Travel Gear\nElectronics\nPhones",
+      "Telecommunications\nComputers",
+      "Office",
+      "Security\nHome",
+      "Kitchen\nFurniture\nLights",
+      "Lighting\nAppliances\nBeauty",
+      "Personal Care\nHealth",
+      "Household\nSports",
+      "Outdoors\nAutomotive",
+      "Motorcycle\nMotorcycles",
+      "Powersports\nTools",
+      "Home Improvement\nBaby",
+      "Maternity\nToys",
+      "Kids",
+      "Hobbies\nPet Supplies\nPatio",
+      "Lawn",
+      "Garden\nGrocery",
+      "Gourmet Food\nOffice",
+      "School Supplies\nArts",
+      "Crafts",
+      "Sewing\nBooks\nVideo Games\nSoftware\nGift Cards",
+      "Gifts\nHandmade",
+      "Collectibles\nSecurity",
+      "Protection\nWeddings",
+      "Events\nHair Extensions"
+    ],
+    "latinAfterReloadBn": [
+      "Skip to content\nnook",
+      "Deliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes",
+      "Footwear\nJewelry",
+      "Watches",
+      "Accessories\nLuggage",
+      "Travel Gear\nElectronics\nPhones",
+      "Telecommunications\nComputers",
+      "Office",
+      "Security\nHome",
+      "Kitchen\nFurniture\nLights",
+      "Lighting\nAppliances\nBeauty",
+      "Personal Care\nHealth",
+      "Household\nSports",
+      "Outdoors\nAutomotive",
+      "Motorcycle\nMotorcycles",
+      "Powersports\nTools",
+      "Home Improvement\nBaby",
+      "Maternity\nToys",
+      "Kids",
+      "Hobbies\nPet Supplies\nPatio",
+      "Lawn",
+      "Garden\nGrocery",
+      "Gourmet Food\nOffice",
+      "School Supplies\nArts",
+      "Crafts",
+      "Sewing\nBooks\nVideo Games\nSoftware\nGift Cards",
+      "Gifts\nHandmade",
+      "Collectibles\nSecurity",
+      "Protection\nWeddings",
+      "Events\nHair Extensions"
+    ],
+    "beforeEn": false
+  },
+  "closeX": {},
+  "dropship": {
+    "svcButtons": [],
+    "clicked": false,
+    "hasDropshipping": false,
+    "hasDropshippingApi": false,
+    "snippet": "Skip to content\nnook\n.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & Motorcycle\nMotorcycles & Powersports\nTools & Home Improvement\nBaby & Maternity\nToys, Kids & Hobbies\nPet Supplies\nPatio, Lawn & Garden\nGrocery & Gourmet Food\nOffice & School Supplies\nArts, Crafts & Se"
+  },
+  "singular": {
+    "productId": null
+  },
+  "demoLogin": 401
+}

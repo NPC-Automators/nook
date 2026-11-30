@@ -1,0 +1,91 @@
+{
+  "loop": 26,
+  "lane": "B-follow",
+  "errors": {},
+  "couponDelete": {
+    "create": {
+      "clicked": true,
+      "save": true,
+      "code": "L26F504",
+      "inApi": true
+    },
+    "verify": {
+      "found": true,
+      "btn": true,
+      "nativeDialogs": [],
+      "modal": {
+        "title": "Delete coupon — L26F504",
+        "text": "Delete coupon — L26F504\n×\n\nDelete coupon L26F504? This cannot be undone. A never-used coupon is deleted and its code can be reused; a coupon that was already used is deactivated instead and its code stays reserved.\n\nDelete coupon"
+      },
+      "stillBeforeConfirm": true,
+      "dismissed": false,
+      "stillAfterDismiss": true,
+      "confirmed": {
+        "modal": true,
+        "clicked": "Delete coupon"
+      },
+      "goneAfterConfirm": true
+    }
+  },
+  "headline": {
+    "buttons": [
+      "Search workspace",
+      "Save store profile"
+    ],
+    "saved": {
+      "found": true,
+      "btn": "Save store profile"
+    },
+    "afterSave": {
+      "value": "L26F Headline Test",
+      "toast": "Saved."
+    },
+    "afterReload": "L26F Headline Test",
+    "localStorageHeadline": "L26F Headline Test",
+    "afterClear": ""
+  },
+  "replyBn": [
+    {
+      "name": "city",
+      "options": [
+        "ঢাকা",
+        "চট্টগ্রাম",
+        "সিলেট",
+        "রাজশাহী",
+        "খুলনা",
+        "বরিশাল",
+        "রংপুর",
+        "ময়মনসিংহ",
+        "অন্যান্য জেলা"
+      ]
+    },
+    {
+      "name": "reply",
+      "options": [
+        "১ ঘণ্টার মধ্যে",
+        "৬ ঘণ্টার মধ্যে",
+        "১২ ঘণ্টার মধ্যে",
+        "২৪ ঘণ্টার মধ্যে"
+      ]
+    },
+    {
+      "name": "logoColor",
+      "options": [
+        "#181818",
+        "#F00633",
+        "#018942"
+      ]
+    },
+    {
+      "name": "banner",
+      "options": [
+        "কালো",
+        "Nook লাল",
+        "গাঢ় ধূসর"
+      ]
+    }
+  ],
+  "closeX": {
+    "dialogOpen": false
+  }
+}

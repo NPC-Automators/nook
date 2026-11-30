@@ -1,0 +1,150 @@
+{
+  "findings": [],
+  "checks": {
+    "order": {
+      "status": 200,
+      "number": "NK-20261130-0168",
+      "id8": "6be15969"
+    },
+    "manage-placed": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0168",
+        "btns": [
+          "×",
+          "Confirm order",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Placed",
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "fullUuid": null,
+        "note": null
+      }
+    },
+    "manage-confirmed": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0168",
+        "btns": [
+          "×",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "fullUuid": null,
+        "note": null
+      }
+    },
+    "ship-modal": {
+      "open": true,
+      "title": "Mark shipped — NK-20261130-0168",
+      "forms": [
+        null,
+        "seller-ship"
+      ],
+      "btns": [
+        "×",
+        "Mark shipped"
+      ],
+      "fullUuid": null
+    },
+    "ship-submit": {
+      "submitted": "clicked Mark shipped"
+    },
+    "order-status-api": {
+      "status": 200,
+      "s": "shipped"
+    },
+    "manage-shipped": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0168",
+        "btns": [
+          "×",
+          "Mark delivered",
+          "Issue refund",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Shipped",
+            "Delivered"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "fullUuid": null,
+        "note": "Already shipped — this order can't be cancelled. If the buyer wants their money back, use Issue refund or open a dispute."
+      }
+    },
+    "gating-shipped-cancel-absent": {
+      "pass": true
+    },
+    "gating-shipped-markshipped-absent": {
+      "pass": true
+    },
+    "gating-shipped-dropdown": {
+      "pass": true,
+      "selects": [
+        [
+          "Shipped",
+          "Delivered"
+        ],
+        [
+          "—",
+          "Pathao",
+          "Steadfast",
+          "RedX"
+        ]
+      ]
+    },
+    "gating-shipped-no-uuid": {
+      "pass": true
+    },
+    "cleanup-buyer": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    }
+  },
+  "errors": []
+}

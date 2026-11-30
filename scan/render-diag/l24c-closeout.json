@@ -1,0 +1,111 @@
+{
+  "qa": {
+    "afterQA": "Questions & Answers | Store | More to love | Shipping & returns | Wholesale pricing | Buyer Questions & Answers | Sign in to ask a question about this item. | Sign in | Q: L14C audit test question — does this come in blue? | Awaiting an answer from the seller. | Listing overview | Summary put together from this listing’s details (price, rating, sales and options). It is not a buyer review. | Spykar · Spykar Men Stripes Grey Sweaters in Men’s Fashion, sold by Demo Store (). | Priced at ৳2,699, 50% below the ৳5,399 list price — you save ৳2,700. | Rated 5.0 out of 5 from 2 reviews, with 64 sold. | Key details — Color: Grey · Material: Acrylic · Size: S, M, L, XL. | Free shipping on orders over ৳1,500. | In stock (108 uni",
+    "askPresent": true,
+    "qaCount": "Questions & Answers"
+  },
+  "checkout": {
+    "status": 200,
+    "j": {
+      "data": {
+        "orders": [
+          {
+            "id": "c8adada0-0b75-407e-9016-8cd27aef0e35",
+            "user_id": "49b5dcaa-321d-4493-801e-020a6d1b224f",
+            "store_id": "demo-store",
+            "order_number": "NK-20261130-0172",
+            "status": "placed",
+            "subtotal": 350,
+            "discount_total": 0,
+            "shipping_fee": 60,
+            "coins_used": 0,
+            "coins_discount": 0,
+            "total": 410,
+            "refund_total": 0,
+            "recipient": "L24C Buyer4",
+            "phone": "01700000004",
+            "address": "House 12, Road 5, Dhanmondi",
+            "city": "Dhaka",
+            "shipping_method": "standard",
+            "payment_method": "cod",
+            "carrier": null,
+            "tracking_number": null,
+            "ship_by": "2026-12-03 19:40:09",
+            "deleted": false,
+            "deleted_at": null,
+            "placed_at": "2026-11-30 19:40:09",
+            "updated_at": "2026-11-30 19:40:09",
+            "store_name": "Demo Store",
+            "items": [
+              {
+                "id": "577f4301-4a84-4c5d-8516-1ce3a723f0e9",
+                "order_id": "c8adada0-0b75-407e-9016-8cd27aef0e35",
+                "product_id": "e22e72b3-a13d-49f4-ba3f-3ab1199fd56f",
+                "name": "Gentle Shampoo Pump Bottles – Salon Care",
+                "variant_name": null,
+                "variant_id": null,
+                "unit_price": 350,
+                "qty": 1,
+                "line_total": 350
+              }
+            ],
+            "history": [
+              {
+                "id": "0349c6fb-e763-4f46-a766-dba9c5b92e3c",
+                "order_id": "c8adada0-0b75-407e-9016-8cd27aef0e35",
+                "status": "placed",
+                "note": "Order placed",
+                "at": "2026-11-30 19:40:09"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "reorder": {
+    "data": {
+      "stores": [
+        {
+          "store_id": "demo-store",
+          "store_name": "Demo Store",
+          "lines": [
+            {
+              "product_id": "e22e72b3-a13d-49f4-ba3f-3ab1199fd56f",
+              "product_name": "Gentle Shampoo Pump Bottles – Salon Care",
+              "image_path": "https://huggingface.co/datasets/NexaAIalex/Shampoo/resolve/main/2022-12-04_w-2r_Vm1bQA.png",
+              "variant_id": null,
+              "variant_name": null,
+              "qty": 1,
+              "unit_price": 350,
+              "line_total": 350,
+              "stock": 242,
+              "max_per_shopper": null
+            }
+          ],
+          "store_subtotal": 350
+        }
+      ],
+      "subtotal": 350,
+      "item_count": 1,
+      "unavailable": []
+    }
+  },
+  "diagnosis": {
+    "needsWork": null,
+    "totalLine": "Total sales (net, completed orders)",
+    "len": 2155,
+    "head": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ | General | Overview | Notifications (255) | Selling | Products | Inventory | Orders | Returns & disputes | Draft orders | Abandoned checkouts | Customers | Messages | Customers | Reviews | Q&A | Growth | Analytics | Promotions | Marketing | Coupons | Campaigns | Aff"
+  },
+  "cleanup": {
+    "status": 200,
+    "j": {
+      "data": {
+        "deleted": true,
+        "orders_deleted": 1,
+        "store_deleted": false
+      }
+    },
+    "reloginStatus": 401
+  }
+}

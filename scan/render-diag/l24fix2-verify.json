@@ -1,0 +1,339 @@
+{
+  "errors": [],
+  "results": {
+    "en-1280": {
+      "products": {
+        "adminq": {
+          "h": 44,
+          "w": 832,
+          "minH": "44px"
+        },
+        "q": {
+          "h": 44,
+          "w": 315,
+          "minH": "44px"
+        },
+        "catSelect": {
+          "h": 44,
+          "w": 255,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "sortSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "addProduct": {
+          "h": 44,
+          "w": 101,
+          "minH": "44px"
+        },
+        "applyBtn": {
+          "h": 44,
+          "w": 133,
+          "minH": "44px"
+        },
+        "rowBtn": {
+          "h": 44,
+          "w": 41,
+          "minH": "44px"
+        },
+        "selCheckbox": {
+          "w": 13,
+          "h": 40,
+          "minH": "40px"
+        }
+      },
+      "inventory": {
+        "q": {
+          "h": 44,
+          "w": 730,
+          "minH": "44px"
+        },
+        "filterSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        }
+      },
+      "orders": {
+        "q": {
+          "h": 44,
+          "w": 345,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "fromDate": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "toDate": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        }
+      }
+    },
+    "en-390": {
+      "products": {
+        "adminq": {
+          "h": 44,
+          "w": 340,
+          "minH": "44px"
+        },
+        "q": {
+          "h": 44,
+          "w": 334,
+          "minH": "44px"
+        },
+        "catSelect": {
+          "h": 44,
+          "w": 255,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "sortSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "addProduct": {
+          "h": 44,
+          "w": 101,
+          "minH": "44px"
+        },
+        "applyBtn": {
+          "h": 44,
+          "w": 133,
+          "minH": "44px"
+        },
+        "rowBtn": {
+          "h": 44,
+          "w": 41,
+          "minH": "44px"
+        },
+        "selCheckbox": {
+          "w": 13,
+          "h": 44,
+          "minH": "44px"
+        }
+      },
+      "inventory": {
+        "q": {
+          "h": 44,
+          "w": 334,
+          "minH": "44px"
+        },
+        "filterSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        }
+      },
+      "orders": {
+        "q": {
+          "h": 44,
+          "w": 334,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "fromDate": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "toDate": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        }
+      }
+    },
+    "bn-1280": {
+      "products": {
+        "adminq": {
+          "h": 44,
+          "w": 847,
+          "minH": "44px"
+        },
+        "q": {
+          "h": 44,
+          "w": 278,
+          "minH": "44px"
+        },
+        "catSelect": {
+          "h": 44,
+          "w": 260,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "sortSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "addProduct": {
+          "h": 44,
+          "w": 107,
+          "minH": "44px"
+        },
+        "applyBtn": {
+          "h": 44,
+          "w": 118,
+          "minH": "44px"
+        },
+        "rowBtn": {
+          "h": 44,
+          "w": 96,
+          "minH": "44px"
+        },
+        "selCheckbox": {
+          "w": 13,
+          "h": 40,
+          "minH": "40px"
+        }
+      },
+      "inventory": {
+        "q": {
+          "h": 44,
+          "w": 698,
+          "minH": "44px"
+        },
+        "filterSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        }
+      },
+      "orders": {
+        "q": {
+          "h": 44,
+          "w": 349,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "fromDate": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "toDate": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        }
+      }
+    },
+    "bn-390": {
+      "products": {
+        "adminq": {
+          "h": 44,
+          "w": 340,
+          "minH": "44px"
+        },
+        "q": {
+          "h": 44,
+          "w": 334,
+          "minH": "44px"
+        },
+        "catSelect": {
+          "h": 44,
+          "w": 260,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "sortSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "addProduct": {
+          "h": 44,
+          "w": 107,
+          "minH": "44px"
+        },
+        "applyBtn": {
+          "h": 44,
+          "w": 118,
+          "minH": "44px"
+        },
+        "rowBtn": {
+          "h": 44,
+          "w": 96,
+          "minH": "44px"
+        },
+        "selCheckbox": {
+          "w": 13,
+          "h": 44,
+          "minH": "44px"
+        }
+      },
+      "inventory": {
+        "q": {
+          "h": 44,
+          "w": 334,
+          "minH": "44px"
+        },
+        "filterSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        }
+      },
+      "orders": {
+        "q": {
+          "h": 44,
+          "w": 334,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "fromDate": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "toDate": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        }
+      }
+    }
+  },
+  "pass": true,
+  "demoLogin": 200
+}

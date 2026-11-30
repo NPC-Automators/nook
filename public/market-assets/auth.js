@@ -21,6 +21,7 @@
 //   are clearly demo data (emails demo-*@nook.demo).
 
 import { isLoggedIn, login, register } from "./api.js";
+import { label as local } from "./store-language.js";
 
 // Demo seller credentials (slice B1). DEMO ONLY — clearly fake `.demo`
 // domain; never use in production. Must match backend/src/seed.rs.
@@ -74,29 +75,29 @@ function render(mode) {
   if (dialog.open && currentMode === mode) return true;
   currentMode = mode;
   const isLogin = mode === "login";
-  if (title) title.textContent = isLogin ? "Sign in to Nook" : "Create your Nook account";
+  if (title) title.textContent = isLogin ? local("Sign in to Nook") : local("Create your Nook account");
   body.innerHTML =
     `<form class="suite-form" data-auth-form="${mode}">` +
     (isLogin
       ? ""
-      : `<label>Full name<input name="name" type="text" autocomplete="name" required maxlength="70" placeholder="Your name"></label>`) +
-    `<label>Email<input name="email" type="email" autocomplete="email" required maxlength="120" placeholder="you@example.com"></label>` +
-    `<label>Password<input name="password" type="password" autocomplete="${isLogin ? "current-password" : "new-password"}" required minlength="8" maxlength="128" placeholder="At least 8 characters"></label>` +
+      : `<label>${local("Full name")}<input name="name" type="text" autocomplete="name" required maxlength="70" placeholder="${local("Your name")}"></label>`) +
+    `<label>${local("Email")}<input name="email" type="email" autocomplete="email" required maxlength="120" placeholder="you@example.com"></label>` +
+    `<label>${local("Password")}<input name="password" type="password" autocomplete="${isLogin ? "current-password" : "new-password"}" required minlength="8" maxlength="128" placeholder="${local("At least 8 characters")}"></label>` +
     (isLogin
       ? ""
-      : `<label>Phone (optional)<input name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="01XXXXXXXXX"></label>`) +
+      : `<label>${local("Phone (optional)")}<input name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="01XXXXXXXXX"></label>`) +
     `<p class="panel-note" role="alert" data-auth-error hidden></p>` +
-    `<button class="solid" type="submit">${isLogin ? "Sign in" : "Create account"}</button>` +
+    `<button class="solid" type="submit">${isLogin ? local("Sign in") : local("Create account")}</button>` +
     // Demo seller login: sign-in form only, and only when logged out (the
     // modal only opens logged-out, but guard anyway so the button can
     // never appear for an already-logged-in user).
     (isLogin && !isLoggedIn()
-      ? `<div data-demo-login><hr><p class="panel-note"><strong>Demo seller login</strong> — demo accounts, no real data. One click signs in as a demo seller and opens the Seller Center.</p>` +
-        `<p class="panel-note">Password (all demo sellers): <code>${DEMO_SELLER_PASSWORD}</code></p>` +
-        `<div class="demo-login-btns">` + DEMO_ACCOUNTS.map((a) => `<button class="solid" type="button" data-demo-login-btn="${a.email}">${a.label}</button>`).join("") + `</div>` +
-        `<p class="panel-note">Demo accounts are ready on this site — one click signs in. Their stores and listings are demo data.</p></div>`
+      ? `<div data-demo-login><hr><p class="panel-note"><strong>${local("Demo seller login")}</strong>${local(" — demo accounts, no real data. One click signs in as a demo seller and opens the Seller Center.")}</p>` +
+        `<p class="panel-note">${local("Password (all demo sellers): ")}<code>${DEMO_SELLER_PASSWORD}</code></p>` +
+        `<div class="demo-login-btns">` + DEMO_ACCOUNTS.map((a) => `<button class="solid" type="button" data-demo-login-btn="${a.email}">${local(a.label)}</button>`).join("") + `</div>` +
+        `<p class="panel-note">${local("Demo accounts are ready on this site — one click signs in. Their stores and listings are demo data.")}</p></div>`
       : "") +
-    `<p class="panel-note">${isLogin ? "New to Nook? " : "Already have an account? "}<button class="text-button" type="button" data-auth-switch>${isLogin ? "Create an account" : "Sign in"}</button></p>` +
+    `<p class="panel-note">${isLogin ? local("New to Nook? ") : local("Already have an account? ")}<button class="text-button" type="button" data-auth-switch>${isLogin ? local("Create an account") : local("Sign in")}</button></p>` +
     `</form>`;
 
   const form = body.querySelector("[data-auth-form]");
@@ -129,7 +130,7 @@ function render(mode) {
         dialog.close();
         currentMode = null;
       } catch (err) {
-        showError(err?.message || "Demo login failed. Please try again.");
+        showError(err?.message || local("Demo login failed. Please try again."));
       } finally {
         btn.disabled = false;
       }
@@ -150,26 +151,26 @@ function render(mode) {
       /* Client-side validation with clear errors — the server re-validates
          everything and is the authority; this only catches typos early. */
       if (!/^\S+@\S+\.\S+$/.test(email)) {
-        showError("Enter a valid email address, e.g. you@example.com.");
+        showError(local("Enter a valid email address, e.g. you@example.com."));
         return;
       }
       if (isLogin) {
         if (!password) {
-          showError("Enter your password.");
+          showError(local("Enter your password."));
           return;
         }
         await login(email, password);
       } else {
         if (!name) {
-          showError("Enter your full name.");
+          showError(local("Enter your full name."));
           return;
         }
         if (password.length < 8 || password.length > 128) {
-          showError("Password must be 8–128 characters.");
+          showError(local("Password must be 8–128 characters."));
           return;
         }
         if (phone && !/^01[3-9]\d{8}$/.test(phone)) {
-          showError("Phone must be a BD mobile number, e.g. 01712345678.");
+          showError(local("Phone must be a BD mobile number, e.g. 01712345678."));
           return;
         }
         await register({ email, password, name, phone: phone || undefined });
@@ -180,7 +181,7 @@ function render(mode) {
     } catch (err) {
       // ApiError carries the backend's message (e.g. "invalid email or
       // password"); network failures carry a plain message too.
-      showError(err?.message || "Something went wrong. Please try again.");
+      showError(err?.message || local("Something went wrong. Please try again."));
     } finally {
       submit.disabled = false;
     }

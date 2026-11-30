@@ -1,0 +1,402 @@
+{
+  "affiliate-race-run1": {
+    "filledAtMs": 2940,
+    "activeAtFill": "email",
+    "samples": {
+      "t1500": {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "focus": "email"
+      },
+      "t3000": {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "focus": "email"
+      },
+      "t5000": {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "focus": "email"
+      }
+    },
+    "survived": true,
+    "pageErrors": []
+  },
+  "affiliate-race-run2": {
+    "filledAtMs": 1415,
+    "activeAtFill": "email",
+    "samples": {
+      "t1500": {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "focus": "email"
+      },
+      "t3000": {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "focus": "email"
+      },
+      "t5000": {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "focus": "email"
+      }
+    },
+    "survived": true,
+    "pageErrors": []
+  },
+  "affiliate-race-run3": {
+    "filledAtMs": 916,
+    "activeAtFill": "email",
+    "samples": {
+      "t1500": {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "focus": "email"
+      },
+      "t3000": {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "focus": "email"
+      },
+      "t5000": {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "focus": "email"
+      }
+    },
+    "survived": true,
+    "pageErrors": []
+  },
+  "wholesale-bn-1280": {
+    "h2s": [
+      "ব্যবসায়িক সুবিধা",
+      "আবার অর্ডার করুন",
+      "সেরা বিক্রেতাদের পছন্দ",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "বাল্ক সেভার হাব",
+      "আপনার জন্য বাছাই করা",
+      "বাল্কে উপলব্ধ পণ্য"
+    ],
+    "searchLiterals": [],
+    "headerSearch": [],
+    "scrollWidth": 1280,
+    "bulkRight": 1254.4,
+    "bulkW": 290,
+    "wide": [
+      {
+        "tag": "HEADER",
+        "cls": "market-header",
+        "right": 1280,
+        "inScroll": null
+      },
+      {
+        "tag": "DIV",
+        "cls": "market-header-main",
+        "right": 1280,
+        "inScroll": null
+      },
+      {
+        "tag": "NAV",
+        "cls": "market-nav",
+        "right": 1280,
+        "inScroll": null
+      },
+      {
+        "tag": "MAIN",
+        "cls": "suite-main",
+        "right": 1280,
+        "inScroll": null
+      },
+      {
+        "tag": "FOOTER",
+        "cls": "suite-footer",
+        "right": 1280,
+        "inScroll": null
+      },
+      {
+        "tag": "A",
+        "cls": "market-sell",
+        "right": 1267.2,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "market-header-action",
+        "right": 1264.6,
+        "inScroll": null
+      },
+      {
+        "tag": "NAV",
+        "cls": "crumb",
+        "right": 1254.4,
+        "inScroll": null
+      },
+      {
+        "tag": "DIV",
+        "cls": "biz-bar",
+        "right": 1254.4,
+        "inScroll": null
+      },
+      {
+        "tag": "SECTION",
+        "cls": "biz-hero",
+        "right": 1254.4,
+        "inScroll": null
+      },
+      {
+        "tag": "FORM",
+        "cls": "suite-form",
+        "right": 1254.4,
+        "inScroll": null
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "solid",
+        "right": 1254.4,
+        "inScroll": null
+      }
+    ],
+    "hideTest": {
+      "bulk-select": 1280,
+      "bulk-label": 1280
+    },
+    "pageErrors": []
+  },
+  "wholesale-bn-390": {
+    "h2s": [
+      "ব্যবসায়িক সুবিধা",
+      "আবার অর্ডার করুন",
+      "সেরা বিক্রেতাদের পছন্দ",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "বাল্ক সেভার হাব",
+      "আপনার জন্য বাছাই করা",
+      "বাল্কে উপলব্ধ পণ্য"
+    ],
+    "searchLiterals": [],
+    "headerSearch": [],
+    "scrollWidth": 390,
+    "bulkRight": 340.7,
+    "bulkW": 290,
+    "wide": [
+      {
+        "tag": "A",
+        "cls": "market-sell",
+        "right": 1399.7,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "nav-more",
+        "right": 1278.2,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "nav-caret",
+        "right": 1268.2,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 1203.5,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 1050.8,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 951.5,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 833.3,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 721,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 601.2,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 449.8,
+        "inScroll": "NAV.market-nav"
+      }
+    ],
+    "hideTest": {
+      "bulk-select": 390,
+      "bulk-label": 390
+    },
+    "pageErrors": []
+  },
+  "wholesale-en-390": {
+    "h2s": [
+      "Business benefits",
+      "Order it again",
+      "Top seller picks",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "Bulk saver hub",
+      "Picked for you",
+      "Products available in bulk"
+    ],
+    "searchLiterals": [
+      {
+        "tag": "BUTTON",
+        "cls": "solid",
+        "parentCls": "suite-form biz-search",
+        "aria": ""
+      }
+    ],
+    "headerSearch": [
+      {
+        "tag": "LABEL",
+        "txt": "Search department",
+        "ph": ""
+      },
+      {
+        "tag": "LABEL",
+        "txt": "Search products",
+        "ph": ""
+      },
+      {
+        "tag": "H2",
+        "txt": "Search by image",
+        "ph": ""
+      },
+      {
+        "tag": "P",
+        "txt": "Tip: paste an image with CTRL+V. Image s",
+        "ph": ""
+      }
+    ],
+    "scrollWidth": 390,
+    "bulkRight": 361,
+    "bulkW": 283,
+    "wide": [
+      {
+        "tag": "A",
+        "cls": "market-sell",
+        "right": 1381,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "nav-more",
+        "right": 1274,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "nav-caret",
+        "right": 1264,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 1200,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 1068,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 951,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 828,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 682,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 585,
+        "inScroll": "NAV.market-nav"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 482,
+        "inScroll": "NAV.market-nav"
+      }
+    ],
+    "hideTest": {
+      "bulk-select": 390,
+      "bulk-label": 390
+    },
+    "pageErrors": []
+  },
+  "logo-1280": {
+    "h": 44,
+    "w": 97.6
+  },
+  "logo-390": {
+    "h": 44,
+    "w": 82.4
+  },
+  "pdp-spykar": {
+    "before": {
+      "tab": "Customer Reviews (2)",
+      "overviewBullet": "Rated 5.0 out of 5 from 2 reviews, with 66 sold.",
+      "headerLink": "2 Reviews"
+    },
+    "after": {
+      "hist": "5.0 / 5 ★★★★★ 2 ratings · mean 5.0 from 1 review",
+      "allBtn": "All (1)",
+      "reviewRows": 0
+    },
+    "apiTotal": 1,
+    "pageErrors": []
+  },
+  "pdp-bow": {
+    "before": {
+      "tab": "Customer Reviews (2)",
+      "overviewBullet": "Rated 5.0 out of 5 from 2 reviews, with 6 sold.",
+      "headerLink": "2 Reviews"
+    },
+    "after": {
+      "hist": "5.0 / 5 ★★★★★ 2 ratings · mean 5.0 from 1 review",
+      "allBtn": "All (1)",
+      "reviewRows": 0
+    },
+    "apiTotal": 1,
+    "pageErrors": []
+  }
+}

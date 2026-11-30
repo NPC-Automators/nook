@@ -1,0 +1,247 @@
+{
+  "affiliate-run1": {
+    "width": 1280,
+    "filledAtMs": 1704,
+    "wiped": false,
+    "focusHeldAtSomeSample": true,
+    "last": {
+      "name": "L24F1 Tester",
+      "email": "l24f1-aff@nook.test",
+      "focus": "email"
+    },
+    "pageErrors": []
+  },
+  "affiliate-run2": {
+    "width": 1280,
+    "filledAtMs": 1827,
+    "wiped": false,
+    "focusHeldAtSomeSample": true,
+    "last": {
+      "name": "L24F1 Tester",
+      "email": "l24f1-aff@nook.test",
+      "focus": "email"
+    },
+    "pageErrors": []
+  },
+  "affiliate-run3": {
+    "width": 1280,
+    "filledAtMs": 2828,
+    "wiped": false,
+    "focusHeldAtSomeSample": true,
+    "last": {
+      "name": "L24F1 Tester",
+      "email": "l24f1-aff@nook.test",
+      "focus": "email"
+    },
+    "pageErrors": []
+  },
+  "affiliate-run4": {
+    "width": 390,
+    "filledAtMs": 1537,
+    "wiped": false,
+    "focusHeldAtSomeSample": true,
+    "last": {
+      "name": "L24F1 Tester",
+      "email": "l24f1-aff@nook.test",
+      "focus": "email"
+    },
+    "pageErrors": []
+  },
+  "wholesale-bn-1280": {
+    "h2s": [
+      "ব্যবসায়িক সুবিধা",
+      "আবার অর্ডার করুন",
+      "সেরা বিক্রেতাদের পছন্দ",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "বাল্ক সেভার হাব",
+      "আপনার জন্য বাছাই করা",
+      "বাল্কে উপলব্ধ পণ্য"
+    ],
+    "searchLits": [],
+    "sw": 1280,
+    "iw": 1280,
+    "bulkRight": 1254.4,
+    "pageErrors": []
+  },
+  "wholesale-bn-390": {
+    "h2s": [
+      "ব্যবসায়িক সুবিধা",
+      "আবার অর্ডার করুন",
+      "সেরা বিক্রেতাদের পছন্দ",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "বাল্ক সেভার হাব",
+      "আপনার জন্য বাছাই করা",
+      "বাল্কে উপলব্ধ পণ্য"
+    ],
+    "searchLits": [],
+    "sw": 390,
+    "iw": 390,
+    "bulkRight": 340.7,
+    "pageErrors": []
+  },
+  "wholesale-en-390": {
+    "h2s": [
+      "Business benefits",
+      "Order it again",
+      "Top seller picks",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "Bulk saver hub",
+      "Picked for you",
+      "Products available in bulk"
+    ],
+    "searchLits": [
+      "BUTTON.solid"
+    ],
+    "sw": 390,
+    "iw": 390,
+    "bulkRight": 361,
+    "pageErrors": []
+  },
+  "logo-1280": 44,
+  "logo-390": 44,
+  "pdp-spykar": {
+    "before": {
+      "tab": "Customer Reviews (1)",
+      "overviewBullet": "Rated 5.0 out of 5 from 1 review, with 70 sold."
+    },
+    "after": {
+      "hist": "5.0 / 5 ★★★★★ 1 ratings · mean 5.0 from 1 review",
+      "allBtn": "All (1)"
+    },
+    "apiTotal": 1,
+    "pageErrors": []
+  },
+  "pdp-bow": {
+    "before": {
+      "tab": "Customer Reviews (1)",
+      "overviewBullet": "Rated 5.0 out of 5 from 1 review, with 6 sold."
+    },
+    "after": {
+      "hist": "5.0 / 5 ★★★★★ 1 ratings · mean 5.0 from 1 review",
+      "allBtn": "All (1)"
+    },
+    "apiTotal": 1,
+    "pageErrors": []
+  },
+  "track-carrier-only": {
+    "detailLine": {
+      "trackingLine": "No tracking number has been added for this order yet.",
+      "honestEmpty": true
+    },
+    "modal": {
+      "text": "Track NK-20261130-0183 | × |  | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. |  | Delivery: standard · 01712345678 |  | No tracking number has been added for this order yet. |  | Get it by Dec 04 - Dec 06 |  | Order placed | Confirmed | Shipped | Current status | Delivered | Completed | Order placed | 20",
+      "hasCopy": false,
+      "has17": false,
+      "hasEmptyTracking": false,
+      "honestEmpty": true
+    },
+    "pageErrors": []
+  },
+  "track-with-number": {
+    "detailLine": {
+      "trackingLine": "Tracking: Pathao · L24F1TRK001",
+      "honestEmpty": false
+    },
+    "modal": {
+      "text": "Track NK-20261130-0184 | × |  | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. |  | Delivery: standard · 01712345678 |  | Tracking number: L24F1TRK001 · Pathao |  | Copy tracking number | Track on 17TRACK |  | Get it by Dec 04 - Dec 06 |  | Order placed | Confirmed | Shipped | Current status | Delivered | ",
+      "hasCopy": true,
+      "has17": true,
+      "hasEmptyTracking": false,
+      "honestEmpty": false
+    },
+    "pageErrors": []
+  },
+  "account-1280-overview": {
+    "small": [],
+    "sampleHeights": []
+  },
+  "account-1280-coins": {
+    "small": [],
+    "sampleHeights": [
+      44,
+      44
+    ]
+  },
+  "account-1280-coupons": {
+    "small": [],
+    "sampleHeights": [
+      44,
+      44,
+      44,
+      44,
+      44,
+      44
+    ]
+  },
+  "account-1280-payment": {
+    "small": [],
+    "sampleHeights": [
+      44
+    ]
+  },
+  "account-1280-settings": {
+    "small": [],
+    "sampleHeights": [
+      44,
+      44,
+      44
+    ]
+  },
+  "account-1280-profile": {
+    "small": [],
+    "sampleHeights": [
+      44
+    ]
+  },
+  "account-1280-addresses": {
+    "small": [],
+    "sampleHeights": [
+      44,
+      44,
+      44
+    ]
+  },
+  "account-390-coins": [],
+  "sweep-home": {
+    "sw": 1280,
+    "iw": 1280,
+    "h1": "UP TO 55% OFF >",
+    "pageErrors": []
+  },
+  "sweep-search": {
+    "sw": 1280,
+    "iw": 1280,
+    "h1": "UP TO 55% OFF >",
+    "pageErrors": []
+  },
+  "sweep-deals": {
+    "sw": 1280,
+    "iw": 1280,
+    "h1": "UP TO 55% OFF >",
+    "pageErrors": []
+  },
+  "sweep-cart": {
+    "sw": 1280,
+    "iw": 1280,
+    "h1": null,
+    "pageErrors": []
+  },
+  "sweep-help": {
+    "sw": 1280,
+    "iw": 1280,
+    "h1": "Hi, how can we help you today?",
+    "pageErrors": []
+  },
+  "sweep-seller-loggedout": {
+    "sw": 1280,
+    "iw": 1280,
+    "h1": "Welcome to Nook Seller Center",
+    "pageErrors": []
+  }
+}

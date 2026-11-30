@@ -9,7 +9,7 @@ import { departments, departmentMap } from "./taxonomy.js";
 /* Loop 17 S2: the product-thumbnail placeholder is user-visible copy,
    so it goes through the Bangla dictionary (aliased — `label` and
    `local` are both taken as parameter names in this file). */
-import { label as storeLabel, displayNumber, itemsLabel } from "./store-language.js";
+import { label as storeLabel, displayNumber, itemsLabel, soldLabel, departmentLabel, reviewsLabel, followersLabel, variantNameLabel, specKeyLabel, tierLabel, removeImageLabel, totalSalesLabel, lastDaysPlacedLabel, aovNoteLabel, conversionNoteLabel, showingBuyersLabel, showingQuestionsLabel, showingReviewsLabel, helpfulLabel, businessDaysLabel, photosHintLabel, uploadedSuffixLabel, joinedProductsLabel } from "./store-language.js";
 import {
   esc,
   url,
@@ -202,11 +202,11 @@ async function refreshSellerTab(tab) {
         api(`${SELLER_API}/analytics`, { auth: true }).catch(() => null),
         api(`${SELLER_API}/finances`, { auth: true }).catch(() => null),
         /* Loop 3 W3: keep the sidebar unread badge live from the real feed. */
-        api(`/api/v1/notifications?per_page=100`, { auth: true }).catch(() => null),
+        api(`/api/v1/${storeLabel("notifications")}?per_page=100`, { auth: true }).catch(() => null),
         /* Loop 20 P3: the badge must show the TRUE unread count, not the
            unread rows inside one loaded page (the feed caps at 100/page,
            so the old badge saturated). GET /unread-count is the source. */
-        api(`/api/v1/notifications/unread-count`, { auth: true }).catch(() => null),
+        api(`/api/v1/${storeLabel("notifications")}/${storeLabel("unread")}-count`, { auth: true }).catch(() => null),
       ]);
       saveApiCache({ dashboard, ...(analytics ? { analytics } : {}), ...(finances ? { finances } : {}), ...(notifications ? { notifications } : {}), ...(unreadCount ? { notificationsUnreadCount: unreadCount.unread_count ?? null } : {}) });
     } else if (tab === "products") {
@@ -230,7 +230,7 @@ async function refreshSellerTab(tab) {
       const pageNum = Math.max(1, Number(sp.get("page") ?? 1) || 1);
       qs.set("page", String(pageNum));
       qs.set("per_page", "20");
-      const page = await api(`${SELLER_API}/products?${qs}`, { auth: true });
+      const page = await api(`${SELLER_API}/${storeLabel("products")}?${qs}`, { auth: true });
       saveApiCache({
         products: page?.items ?? page ?? [],
         productsTotal: page?.total ?? null,
@@ -355,8 +355,8 @@ async function refreshSellerTab(tab) {
          Loop 20 P3: also fetch the true unread count (the feed is
          paged at 100/page, so counting loaded rows saturates). */
       const [feed, unreadCount, notifOrders, notifDisputes] = await Promise.all([
-        api(`/api/v1/notifications?per_page=100`, { auth: true }),
-        api(`/api/v1/notifications/unread-count`, { auth: true }).catch(() => null),
+        api(`/api/v1/${storeLabel("notifications")}?per_page=100`, { auth: true }),
+        api(`/api/v1/${storeLabel("notifications")}/${storeLabel("unread")}-count`, { auth: true }).catch(() => null),
         /* Loop 23 F2: the feed's titles embed raw order UUIDs (order_id
            is null on the feed), so resolving them to NK numbers needs
            the order + dispute lists. Separate keys — never the
@@ -434,7 +434,7 @@ const mapApiOrderDetail = (d) => ({
   carrier: d.carrier ?? "", trackingNumber: d.tracking_number ?? "",
   history: d.history ?? [], _api: true,
 });
-const sellerDisputeTypeLabel = (t) => ({ refund: "Refund", return: "Return & refund", not_received: "Not received", damaged: "Damaged item" })[t] ?? String(t ?? "—");
+const sellerDisputeTypeLabel = (t) => ({ refund: storeLabel("Refund"), return: storeLabel("Return & refund"), not_received: storeLabel("Not received"), damaged: storeLabel("Damaged item") })[t] ?? String(t ?? "—");
 const mapApiDispute = (d) => ({
   id: d.id, orderId: d.order_id, orderNumber: d.order_number ?? null,
   buyer: d.buyer_name ?? "Buyer", reason: d.reason, type: d.type ?? d.dispute_type,
@@ -520,7 +520,7 @@ async function loadRegisterDraft(email) {
    URL from this file. */
 async function uploadProductImage(productId, file) {
   if (!PRODUCT_IMAGE_UPLOAD) {
-    throw new Error("Image upload is not available yet — the upload endpoint is still being built. The product was saved; add an image URL in the product form for now.");
+    throw new Error(storeLabel("Image upload is not available yet — the upload endpoint is still being built. The product was saved; add an image URL in the product form for now."));
   }
   /* NOTE: api.js is JSON-only (it stringifies every body), so a multipart
      upload cannot go through api() — it goes through raw fetch here, with
@@ -574,7 +574,7 @@ function validateKycFile(kind, file) {
   if (!file || file.size === 0) return "Choose a file first — empty files are not accepted.";
   if (file.size > meta.maxBytes) return `${meta.label} is too large (max ${meta.maxLabel}) — pick a smaller file.`;
   if (meta.type === "image" && !/^image\/(jpeg|png|webp)$/.test(file.type || "")) return `${meta.label} must be a JPG, PNG or WebP image.`;
-  if (meta.type === "video" && !/^video\/(mp4|webm)$/.test(file.type || "")) return `Verification video must be MP4 or WebM.`;
+  if (meta.type === "video" && !/^video\/(mp4|webm)$/.test(file.type || "")) return `${storeLabel("Verification video")} must be MP4 or WebM.`;
   return null;
 }
 const fmtBytes = (n) => (n >= 1024 * 1024 ? (n / (1024 * 1024)).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
@@ -610,12 +610,12 @@ window.nookKycUpload = async (input) => {
   const err = validateKycFile(kind, file);
   if (err) {
     kycUploadState[kind] = { state: "error", message: err };
-    setStatus("Error — " + err);
+    setStatus(storeLabel("Error — ") + err);
     input.value = "";
     return;
   }
   kycUploadState[kind] = { state: "uploading", name: file.name };
-  let note = `Uploading ${file.name} (${fmtBytes(file.size)})…`;
+  let note = `${storeLabel("Uploading ")}${file.name} (${fmtBytes(file.size)})…`;
   if (kycKindMeta(kind)?.type === "video") {
     /* Show the selected video's duration when the browser can read it
        (advisory only — no duration check server-side in v1). */
@@ -628,21 +628,21 @@ window.nookKycUpload = async (input) => {
         v.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
         v.src = url;
       });
-      if (dur != null) note += ` Duration ${Math.round(dur)}s${dur > 60 ? " — over the advised 60 s, keep it short" : ""}.`;
+      if (dur != null) note += ` ${storeLabel("Duration")} ${Math.round(dur)}s${dur > 60 ? storeLabel(" — over the advised 60 s, keep it short") : ""}.`;
     } catch { /* duration is advisory; upload anyway */ }
   }
   setStatus(note);
   try {
     const doc = await uploadKycDocument(kind, file);
-    kycUploadState[kind] = { state: "done", name: doc?.file_name ?? file.name };
+    kycUploadState[kind] = { state: "done", name: shortFileName(doc?.file_name ?? file.name) };
     /* textContent (setStatus) is safe as-is — no HTML escaping here. */
-    setStatus(`Uploaded — ${doc?.file_name ?? file.name} (${fmtBytes(doc?.size_bytes ?? file.size)}).`);
+    setStatus(`${storeLabel("Uploaded — ")}${shortFileName(doc?.file_name ?? file.name)} (${fmtBytes(doc?.size_bytes ?? file.size)}).`);
     lastFetch.kyc = 0;
     await refreshKyc();
   } catch (e) {
     const msg = apiErrMessage(e);
     kycUploadState[kind] = { state: "error", message: msg };
-    setStatus("Error — " + msg);
+    setStatus(storeLabel("Error — ") + msg);
     input.value = "";
   }
 };
@@ -661,12 +661,18 @@ function kycBannerHTML() {
   const kyc = cachedKyc();
   if (!kyc && !cachedStore()) return "";
   const { label, hint, status } = kycStatusChip(kyc);
-  const reason = status === "rejected" && kyc?.rejection_reason ? ` Reason: ${esc(kyc.rejection_reason)}` : "";
-  const missing = (kyc?.missing_kinds ?? []).length ? ` Missing: ${(kyc.missing_kinds ?? []).map((k) => esc(KYC_KIND_LABEL[k] ?? k)).join(", ")}.` : "";
+  const reason = status === "rejected" && kyc?.rejection_reason ? ` ${storeLabel("Reason:")} ${esc(kyc.rejection_reason)}` : "";
+  const missing = (kyc?.missing_kinds ?? []).length ? ` ${storeLabel("Missing:")} ${(kyc.missing_kinds ?? []).map((k) => esc(storeLabel(KYC_KIND_LABEL[k] ?? k))).join(", ")}.` : "";
   return `<section class="surface pad kyc-banner"><p><strong>${storeLabel("Verification")}: ${esc(storeLabel(label))}</strong> — ${esc(storeLabel(hint))}${reason}${missing} <a class="quiet" href="${route("verification")}">${storeLabel("Verification (KYC)")} ›</a></p></section>`;
 }
+const shortFileName = (name) => {
+  /* Loop 25: server-assigned filenames are raw UUIDs — show a short
+     prefix + extension instead of the full UUID. User filenames pass through. */
+  const m = /^([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.([A-Za-z0-9]+)$/.exec(String(name ?? ""));
+  return m ? `${m[1]}….${m[2]}` : (name ?? "—");
+};
 function kycDocRow(doc) {
-  return `<tr><td>${esc(KYC_KIND_LABEL[doc.kind] ?? doc.kind)}</td><td>${esc(doc.file_name ?? "—")}${doc.is_demo ? " " + badge("Demo") : ""}</td><td>${fmtBytes(doc.size_bytes ?? 0)}</td><td>${doc.created_at ? fmtDate(doc.created_at) : "—"}</td><td><button class="quiet" type="button" data-do="seller-kyc-view" data-value="${esc(doc.id)}">View</button></td></tr>`;
+  return `<tr><td>${esc(storeLabel(KYC_KIND_LABEL[doc.kind] ?? doc.kind))}</td><td>${esc(shortFileName(doc.file_name))}${doc.is_demo ? " " + badge("Demo") : ""}</td><td>${fmtBytes(doc.size_bytes ?? 0)}</td><td>${doc.created_at ? fmtDate(doc.created_at) : "—"}</td><td><button class="quiet" type="button" data-do="seller-kyc-view" data-value="${esc(doc.id)}">${storeLabel("View")}</button></td></tr>`;
 }
 function verificationPage() {
   const kyc = cachedKyc();
@@ -676,26 +682,26 @@ function verificationPage() {
   const missing = kyc?.missing_kinds ?? KYC_KINDS.map((k) => k.kind);
   const canResubmit = kyc?.can_resubmit === true;
   const uploadedKinds = new Set(docs.map((d) => d.kind));
-  return `<section class="surface pad"><div class="small-heading"><h2>Verification (KYC)</h2><span>${badge(label, status === "rejected" || status === "pending")}</span></div>
-  <p class="muted">${esc(hint)} Your store is created now and drafts can be prepared at once — publishing goes live after verification is approved.</p>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Verification (KYC)")}</h2><span>${badge(label, status === "rejected" || status === "pending")}</span></div>
+  <p class="muted">${esc(storeLabel(hint))} ${storeLabel("Your store is created now and drafts can be prepared at once — publishing goes live after verification is approved.")}</p>
   <dl class="facts">
-    <div><dt>Status</dt><dd>${esc(label)}</dd></div>
-    ${kyc?.submitted_at ? `<div><dt>Submitted</dt><dd>${fmtDate(kyc.submitted_at)}</dd></div>` : ""}
-    ${kyc?.reviewed_at ? `<div><dt>Reviewed</dt><dd>${fmtDate(kyc.reviewed_at)}</dd></div>` : ""}
-    ${status === "rejected" && kyc?.rejection_reason ? `<div><dt>Rejection reason</dt><dd>${esc(kyc.rejection_reason)}</dd></div>` : ""}
-    <div><dt>Missing documents</dt><dd>${missing.length ? missing.map((k) => esc(KYC_KIND_LABEL[k] ?? k)).join(", ") : "None — document set complete."}</dd></div>
+    <div><dt>${storeLabel("Status")}</dt><dd>${esc(storeLabel(label))}</dd></div>
+    ${kyc?.submitted_at ? `<div><dt>${storeLabel("Submitted")}</dt><dd>${fmtDate(kyc.submitted_at)}</dd></div>` : ""}
+    ${kyc?.reviewed_at ? `<div><dt>${storeLabel("Reviewed")}</dt><dd>${fmtDate(kyc.reviewed_at)}</dd></div>` : ""}
+    ${status === "rejected" && kyc?.rejection_reason ? `<div><dt>${storeLabel("Rejection reason")}</dt><dd>${esc(kyc.rejection_reason)}</dd></div>` : ""}
+    <div><dt>${storeLabel("Missing documents")}</dt><dd>${missing.length ? missing.map((k) => esc(storeLabel(KYC_KIND_LABEL[k] ?? k))).join(", ") : storeLabel("None — document set complete.")}</dd></div>
   </dl>
-  ${!kyc ? `<p class="muted">Loading verification status…</p>` : ""}
-  <h3>Documents</h3>
-  ${docs.length ? table(["Document", "File", "Size", "Uploaded", "View"], docs.map(kycDocRow)) : `<p class="muted">No documents uploaded yet.</p>`}
-  <h3>Upload / re-upload</h3>
-  <p class="muted">Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence.</p>
+  ${!kyc ? `<p class="muted">${storeLabel("Loading verification status…")}</p>` : ""}
+  <h3>${storeLabel("Documents")}</h3>
+  ${docs.length ? table(["Document", "File", "Size", "Uploaded", "View"], docs.map(kycDocRow)) : `<p class="muted">${storeLabel("No documents uploaded yet.")}</p>`}
+  <h3>${storeLabel("Upload / re-upload")}</h3>
+  <p class="muted">${storeLabel("Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence.")}</p>
   ${KYC_KINDS.map((meta) => {
     const done = uploadedKinds.has(meta.kind);
     const st = kycUploadState[meta.kind];
-    return `<div data-kyc-row><label>${esc(meta.label)}${done ? " ✓ uploaded" : ""}<input type="file" data-kyc-kind="${meta.kind}" accept="${meta.acceptAttr}" onchange="window.nookKycUpload(this)"><small class="muted">${meta.type === "video" ? "MP4 or WebM, max 50 MB, advised ≤ 60 s." : "JPG, PNG or WebP, max 5 MB."}</small></label><p class="muted" data-kyc-status>${st ? esc(st.state === "error" ? "Error — " + st.message : st.state === "uploading" ? "Uploading " + (st.name ?? "") + "…" : "Uploaded — " + (st.name ?? "")) : done ? "Uploaded." : "Not uploaded yet."}</p></div>`;
+    return `<div data-kyc-row><label>${esc(storeLabel(meta.label))}${done ? uploadedSuffixLabel() : ""}<input type="file" data-kyc-kind="${meta.kind}" accept="${meta.acceptAttr}" onchange="window.nookKycUpload(this)"><small class="muted">${meta.type === "video" ? storeLabel("MP4 or WebM, max 50 MB, advised ≤ 60 s.") : storeLabel("JPG, PNG or WebP, max 5 MB.")}</small></label><p class="muted" data-kyc-status>${st ? esc(st.state === "error" ? storeLabel("Error — ") + st.message : st.state === "uploading" ? storeLabel("Uploading ") + (st.name ?? "") + "…" : storeLabel("Uploaded — ") + (st.name ?? "")) : done ? storeLabel("Uploaded.") : storeLabel("Not uploaded yet.")}</p></div>`;
   }).join("")}
-  <div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-kyc-resubmit" data-value="" ${canResubmit ? "" : "disabled"}>Resubmit for review</button>${canResubmit ? "" : `<small class="muted">${status === "approved" ? "Already approved — no resubmission needed." : status === "under_review" ? "Already under review." : "Resubmit is available after a rejection, once all 5 documents are uploaded."}</small>`}</div>
+  <div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-kyc-resubmit" data-value="" ${canResubmit ? "" : "disabled"}>${storeLabel("Resubmit for review")}</button>${canResubmit ? "" : `<small class="muted">${status === "approved" ? storeLabel("Already approved — no resubmission needed.") : status === "under_review" ? storeLabel("Already under review.") : storeLabel("Resubmit is available after a rejection, once all 5 documents are uploaded.")}</small>`}</div>
   </section>`;
 }
 /* Run an async seller mutation from a synchronous submit handler: the
@@ -748,7 +754,7 @@ const groups = [
     "Customers",
     [
       ["messages", "Messages"],
-      ["customers", "Customers"],
+      ["customers", "Customer list"], // Loop 24 F2: was "Customers" — duplicated its own section heading; the tab is the buyer list (customersPage)
       ["reviews", "Reviews"],
       ["qa", "Q&A"],
     ],
@@ -852,7 +858,7 @@ const download = (filename, text, type = "text/csv") => {
 /* File picker that stores a data URL into a hidden field of the same form
    (local-only: no upload, file never leaves the browser). */
 const uploadField = (name, label) =>
-  `<label>${esc(label)}<input type="hidden" name="${name}"><input type="file" accept="image/*" onchange="var f=this.files[0];if(!f)return;if(f.size>300000){alert('Image too large — pick a smaller file (under 300 KB).');this.value='';return}var r=new FileReader();r.onload=function(){var h=this.closest('label').querySelector('input[type=hidden]');if(h)h.value=r.result}.bind(r);r.readAsDataURL(f)"><small class="muted">Stored in your browser only, max 300 KB.</small></label>`;
+  `<label>${esc(storeLabel(label))}<input type="hidden" name="${name}"><input type="file" accept="image/*" onchange="var f=this.files[0];if(!f)return;if(f.size>300000){alert(storeLabel('${storeLabel("Image too large — pick a smaller file (under 300 KB).")}'));this.value='';return}var r=new FileReader();r.onload=function(){var h=this.closest('label').querySelector('input[type=hidden]');if(h)h.value=r.result}.bind(r);r.readAsDataURL(f)"><small class="muted">${storeLabel("Stored in your browser only, max 300 KB.")}</small></label>`;
 
 /* ---------- stores / multi-store ---------- */
 const registeredStores = () => read("seller-registered-stores", []);
@@ -865,7 +871,6 @@ const activeStoreId = () => cachedStore()?.id ?? read("seller-active-store", nul
    the stale catalogue `followers`, and "1 follower" is singular. */
 const storeFollowCount = (store) =>
   typeof store?.follow_count === "number" ? store.follow_count : (typeof store?.followers === "number" ? store.followers : 0);
-const followersLabel = (n) => (n === 1 ? "1 follower" : `${n.toLocaleString("en-BD")} followers`);
 const activeStore = () => {
   /* Real store first (GET /seller/store, cached); the local mirror is only
      the fallback before the first fetch resolves. */
@@ -924,7 +929,7 @@ const qualityScore = (p) => {
   let score = 0;
   const hints = [];
   if (p.name) score += 20; else hints.push("Add a product title");
-  if ((p.photos?.length ?? 0) >= 3 || p.photo) score += 25; else hints.push("Add " + (3 - (p.photos?.length ?? 0)) + " more photos to reach Good");
+  if ((p.photos?.length ?? 0) >= 3 || p.photo) score += 25; else hints.push(photosHintLabel(3 - (p.photos?.length ?? 0)));
   if ((p.description ?? "").length >= 50) score += 20; else hints.push("Write a description of at least 50 characters");
   if ((p.specs?.length ?? 0) >= 3) score += 20; else hints.push("Add at least 3 specification rows");
   if ((p.variants?.length ?? 0) > 0) score += 15; else hints.push("Add size or colour variants");
@@ -977,7 +982,7 @@ export function sellerPage(params) {
      sees the registration flow, a logged-out visitor gets the login UI. */
   const gate = sellerGate();
   if (gate === "buyer")
-    return `<p class="seller-welcome">You’re signed in as a buyer — open a store to use the Seller Center.</p><p><button class="solid" type="button" data-do="seller-demo-login" data-value="" data-demo-login-btn="demo-seller@nook.demo">Or try the demo seller — one click, no sign-up</button></p><p class="muted">Trying the demo seller signs you out of your buyer account first, then signs you in as the Demo Store seller.</p>` + sellerRegisterPage(params);
+    return `<p class="seller-welcome">${storeLabel("You’re signed in as a buyer — open a store to use the Seller Center.")}</p><p><button class="solid" type="button" data-do="seller-demo-login" data-value="" data-demo-login-btn="demo-seller@nook.demo">${storeLabel("Or try the demo seller — one click, no sign-up")}</button></p><p class="muted">${storeLabel("Trying the demo seller signs you out of your buyer account first, then signs you in as the Demo Store seller.")}</p>` + sellerRegisterPage(params);
   if (gate === "logged-out") {
     /* P0-SLOW (W5) follow-up: this branch used to auto-open the
        sign-in modal (requireAuth) on every fresh visit — but the
@@ -1009,7 +1014,7 @@ export function sellerPage(params) {
   const unread = apiCache().notificationsUnreadCount ?? (cachedNotifications() ?? []).filter((n) => !n.read).length; /* Loop 20 P3: true unread count from GET /notifications/unread-count when known; the loaded page's rows are only the fallback (the feed is paged at 100). */
   const ratingText = store.rating != null ? `★ ${Number(store.rating).toFixed(1)}` : "★ —";
   const followersText = followersLabel(storeFollowCount(store));
-  return `<div class="seller-layout"><aside class="surface seller-sidebar" aria-label="Seller Center navigation"><div class="seller-brand"><span class="seller-avatar" ${storeExtras.logo ? `style="background-image:url('${esc(storeExtras.logo)}');background-size:cover;color:transparent"` : ""}>${esc(store.initial ?? storeInitials(store.name))}</span><div><strong>${esc(store.name)}</strong><small>${esc(store.type ?? "Marketplace Store")} · ${ratingText} · ${followersText}</small><small><a href="${url("store", { id: store.id })}" style="display:inline-flex;align-items:center;min-height:44px">${storeLabel("View storefront")} ↗</a>${owned.length > 1 ? ` · <a href="#" data-do="seller-switch-store" data-value="">${storeLabel("Switch store")}</a>` : ""}</small></div></div>${groups.map(([gtitle, tabs]) => `<nav aria-label="${esc(storeLabel(gtitle))}"><p>${storeLabel(gtitle)}</p>${tabs.map(([id, name]) => `<a href="${route(id)}" aria-current="${id === current ? "page" : "false"}">${storeLabel(name)}${id === "messages" && inboxThreads().some((t) => t.unread) ? " ●" : ""}${id === "notifications" && unread ? ` (${unread})` : ""}</a>`).join("")}</nav>`).join("")}<p class="muted seller-side-foot"><a href="${url("seller-register")}" style="display:inline-flex;align-items:center;min-height:44px">+ ${storeLabel("Open a store")}</a></p></aside><section class="seller-content"><div class="suite-heading"><div><h1>${storeLabel(title)}</h1><p>${esc(store.name)} · ${storeLabel("Manage your store.")}</p></div><div class="pdp-shortcuts"><a class="quiet" href="${route("notifications")}">🔔 ${storeLabel("Notifications")}${unread ? ` (${unread})` : ""}</a><a class="quiet" href="/">${storeLabel("View marketplace")} ↗</a></div></div>${welcome ? `<p class="seller-welcome">${kycApproved() ? storeLabel("Welcome to Nook! Your store is live.") : storeLabel("Welcome to Nook! Your store is open — complete verification to publish products.")}</p>` : ""}${kycBannerHTML()}<form class="seller-filters seller-search" action="/commerce.html" role="search" aria-label="Seller Center search"><input type="hidden" name="view" value="seller"><label>${storeLabel("Search Seller Center")}<input type="search" name="adminq" value="${esc(query)}" placeholder="${storeLabel("Products, orders, messages, coupons or payouts")}" maxlength="120" required></label><button class="solid" type="submit">${storeLabel("Search workspace")}</button></form>${query ? adminSearch(query) : content(current, params)}</section></div>`;
+  return `<div class="seller-layout"><aside class="surface seller-sidebar" aria-label="Seller Center navigation"><div class="seller-brand"><span class="seller-avatar" ${storeExtras.logo ? `style="background-image:url('${esc(storeExtras.logo)}');background-size:cover;color:transparent"` : ""}>${esc(store.initial ?? storeInitials(store.name))}</span><div><strong>${esc(store.name)}</strong><small>${esc(storeLabel(store.type ?? "Marketplace Store"))} · ${ratingText} · ${followersText}</small><small><a href="${url("store", { id: store.id })}" style="display:inline-flex;align-items:center;min-height:44px">${storeLabel("View storefront")} ↗</a>${owned.length > 1 ? ` · <a href="${storeLabel("#")}" data-do="seller-switch-store" data-value="">${storeLabel("Switch store")}</a>` : ""}</small></div></div>${groups.map(([gtitle, tabs]) => `<nav aria-label="${esc(storeLabel(gtitle))}"><p>${storeLabel(gtitle)}</p>${tabs.map(([id, name]) => `<a href="${route(id)}" aria-current="${id === current ? "page" : "false"}">${storeLabel(name)}${id === "messages" && inboxThreads().some((t) => t.unread) ? " ●" : ""}${id === "notifications" && unread ? ` (${unread})` : ""}</a>`).join("")}</nav>`).join("")}<p class="muted seller-side-foot"><a href="${url("seller-register")}" style="display:inline-flex;align-items:center;min-height:44px">+ ${storeLabel("Open a store")}</a></p></aside><section class="seller-content"><div class="suite-heading"><div><h1>${storeLabel(title)}</h1><p>${esc(store.name)} · ${storeLabel("Manage your store.")}</p></div><div class="pdp-shortcuts"><a class="quiet" href="${route("notifications")}">🔔 ${storeLabel("Notifications")}${unread ? ` (${unread})` : ""}</a><a class="quiet" href="/">${storeLabel("View marketplace")} ↗</a></div></div>${welcome ? `<p class="seller-welcome">${kycApproved() ? storeLabel("Welcome to Nook! Your store is live.") : storeLabel("Welcome to Nook! Your store is open — complete verification to publish products.")}</p>` : ""}${kycBannerHTML()}<form class="seller-filters seller-search" action="/commerce.html" role="search" aria-label="Seller Center search"><input type="hidden" name="view" value="seller"><label>${storeLabel("Search Seller Center")}<input type="search" name="adminq" value="${esc(query)}" placeholder="${storeLabel("Products, orders, messages, coupons or payouts")}" maxlength="120" required></label><button class="solid" type="submit">${storeLabel("Search workspace")}</button></form>${query ? adminSearch(query) : content(current, params)}</section></div>`;
 }
 
 /* Loop 5 G2: Seller Center search — products are searched on the
@@ -1025,7 +1030,7 @@ async function loadAdminSearchProducts(query) {
   const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 3);
   try {
     const pages = await Promise.all(tokens.map((t) =>
-      api(`${SELLER_API}/products?search=${encodeURIComponent(t)}&per_page=100`, { auth: true }).catch(() => null)));
+      api(`${SELLER_API}/${storeLabel("products")}?search=${encodeURIComponent(t)}&per_page=100`, { auth: true }).catch(() => null)));
     let found = null;
     for (const page of pages) {
       const items = (page?.items ?? []).map(mapApiProduct);
@@ -1058,15 +1063,15 @@ function adminSearch(query) {
   const productNote = !searched
     ? ""
     : adminSearchState.loading
-      ? `<p class="muted">Searching products across the whole store…</p>`
+      ? `<p class="muted">${storeLabel("Searching products across the whole store…")}</p>`
       : adminSearchState.error
-        ? `<p class="muted">Product search failed: ${esc(adminSearchState.error)} — navigation, orders, coupons and transactions below are still searched.</p>`
-        : `<p class="muted">${adminSearchState.total} product${adminSearchState.total === 1 ? "" : "s"} in the whole store match “${esc(query)}”${adminSearchState.total > 20 ? " — showing the first 20" : ""}.</p>`;
-  return `<section class="surface pad"><div class="small-heading"><h2>Results for “${esc(query)}”</h2><span>${resultCount(rows.length)}</span></div>${productNote}${
+        ? `<p class="muted">${storeLabel("Product search failed")}: ${esc(adminSearchState.error)} ${storeLabel("— navigation, orders, coupons and transactions below are still searched.")}</p>`
+        : `<p class="muted">${displayNumber(adminSearchState.total)} ${adminSearchState.total === 1 ? storeLabel("product in the whole store matches") : storeLabel("products in the whole store match")} “${esc(query)}”${adminSearchState.total > 20 ? ` ${storeLabel("— showing the first 20")}` : ""}.</p>`;
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Results")} for “${esc(query)}”</h2><span>${resultCount(rows.length)}</span></div>${productNote}${
     rows.length
       ? table(["Type", "Result"], rows.slice(0, 30).map(([type, name, path]) => [esc(type), `<a href="${path}">${esc(name)} ↗</a>`]))
-      : "<p class='muted'>No matches. Try a product name, order ID, or seller section.</p>"
-  }${rows.length > 30 ? "<p class='muted'>Showing the first 30 matches.</p>" : ""}</section>`;
+      : `<p class='muted'>${storeLabel("No matches. Try a product name, order ID, or seller section.")}</p>`
+  }${rows.length > 30 ? `<p class='muted'>${storeLabel("Showing the first 30 matches.")}</p>` : ""}</section>`;
 }
 
 /* ---------- registration focus + input preservation (Loop 22 Y2 P1/P2) ----------
@@ -1175,70 +1180,70 @@ export function sellerRegisterPage(params) {
      their own email at step 5, and there is no buyer→seller
      conversion endpoint. */
   const signedInBuyerNote = meRole === "buyer" && apiCache().me?.email
-    ? `<p class="seller-welcome">You’re signed in as <strong>${esc(apiCache().me.email)}</strong> — a buyer account. Opening a store creates a new account, so use a different email below: an email that already has an account can’t open a store.</p>`
+    ? `<p class="seller-welcome">${storeLabel("You’re signed in as")} <strong>${esc(apiCache().me.email)}</strong> ${storeLabel("— a buyer account. Opening a store creates a new account, so use a different email below: an email that already has an account can’t open a store.")}</p>`
     : "";
   const steps = ["Account", "Store type", "Agreement", "Store info", "Payout & setup", "Verification (KYC)"];
-  const pill = `<div class="seller-steps" role="list">${steps.map((s, i) => `<span role="listitem" class="${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}">${i + 1}. ${s}</span>`).join("")}</div>`;
+  const pill = `<div class="seller-steps" role="list">${steps.map((s, i) => `<span role="listitem" class="${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}">${i + 1}. ${storeLabel(s)}</span>`).join("")}</div>`;
   /* Back submits the current step's form with intent=back (formNoValidate,
      so empty required fields don't block it) — the submit handler saves
      the draft before navigating, so typed data is never lost. */
-  const back = step > 1 ? `<button type="button" class="quiet" onclick="var f=this.closest('section').querySelector('form');var b=document.createElement('button');b.type='submit';b.name='intent';b.value='back';b.formNoValidate=true;b.style.display='none';f.append(b);b.click()">← Back</button>` : "";
+  const back = step > 1 ? `<button type="button" class="quiet" onclick="var f=this.closest('section').querySelector('form');var b=document.createElement('button');b.type='submit';b.name='intent';b.value='back';b.formNoValidate=true;b.style.display='none';f.append(b);b.click()">${storeLabel("← Back")}</button>` : "";
   let body = "";
   if (step === 1) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="1">
     ${signedInBuyerNote}
-    <label>Country<select name="country">${["Bangladesh", "India", "Pakistan", "Nepal", "Sri Lanka", "United Kingdom", "United States", "United Arab Emirates", "Other"].map((c) => `<option ${c === (draft.country ?? "Bangladesh") ? "selected" : ""}>${c}</option>`).join("")}</select><small class="muted">Country cannot be changed after registration. It is saved with your store on registration.</small></label>
-    <label>Full name<input name="name" required maxlength="80" value="${esc(draft.name ?? "")}"></label>
-    <label>Email<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}"><small class="muted">No verification email is sent yet — email service coming. Your email is checked for format only.</small></label>
-    <label>Phone (BD mobile)<input name="phone" required maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.phone ?? "")}"></label>
-    <label>Password<input name="password" type="password" required minlength="8" maxlength="80" value="${esc(draft.password ?? "")}"><small class="muted">At least 8 characters. Your password is only sent when you finish step 5 — never in a saved draft.</small></label>
-    <label>Confirm password<input name="passwordConfirm" type="password" required minlength="8" maxlength="80" value="${esc(draft.passwordConfirm ?? "")}"><small class="muted">Must match the password above.</small></label>
-    <fieldset><legend>Seller type</legend><label class="facet-check"><input type="radio" name="sellerType" value="Individual" ${draft.sellerType !== "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display='none'"> Individual</label><label class="facet-check"><input type="radio" name="sellerType" value="Business" ${draft.sellerType === "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display=''"> Business</label></fieldset>
-    <fieldset id="biz-fields" style="display:${draft.sellerType === "Business" ? "" : "none"}"><legend>Business details (business sellers only)</legend>
-    <p class="muted">Business details are saved with your store on registration.</p>
-    <label>Company name<input name="companyName" maxlength="120" value="${esc(draft.companyName ?? "")}"></label>
-    <label>Registration address<input name="companyAddress" maxlength="200" value="${esc(draft.companyAddress ?? "")}"></label>
-    <label>Tax number<input name="taxNumber" maxlength="40" value="${esc(draft.taxNumber ?? "")}"></label>
-    <label>Legal representative — full name<input name="repName" maxlength="80" value="${esc(draft.repName ?? "")}"></label>
-    <label>Legal representative — ID / passport number<input name="repId" maxlength="40" value="${esc(draft.repId ?? "")}"></label>
-    <label class="facet-check"><input type="checkbox" name="brandAuth" ${draft.brandAuth ? "checked" : ""}> I sell other brands and have brand authorisation for them</label></fieldset>
-    <button class="solid">Continue →</button></form>`;
+    <label>${storeLabel("Country")}<select name="country">${["Bangladesh", "India", "Pakistan", "Nepal", "Sri Lanka", "United Kingdom", "United States", "United Arab Emirates", "Other"].map((c) => `<option value="${c}" ${c === (draft.country ?? "Bangladesh") ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select><small class="muted">${storeLabel("Country cannot be changed after registration. It is saved with your store on registration.")}</small></label>
+    <label>${storeLabel("Full name")}<input name="name" required maxlength="80" value="${esc(draft.name ?? "")}"></label>
+    <label>${storeLabel("Email")}<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}"><small class="muted">${storeLabel("No verification email is sent yet — email service coming. Your email is checked for format only.")}</small></label>
+    <label>${storeLabel("Phone (BD mobile)")}<input name="phone" required maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.phone ?? "")}"></label>
+    <label>${storeLabel("Password")}<input name="password" type="password" required minlength="8" maxlength="80" value="${esc(draft.password ?? "")}"><small class="muted">${storeLabel("At least 8 characters. Your password is only sent when you finish step 5 — never in a saved draft.")}</small></label>
+    <label>${storeLabel("Confirm password")}<input name="passwordConfirm" type="password" required minlength="8" maxlength="80" value="${esc(draft.passwordConfirm ?? "")}"><small class="muted">${storeLabel("Must match the password above.")}</small></label>
+    <fieldset><legend>${storeLabel("Seller type")}</legend><label class="facet-check"><input type="radio" name="sellerType" value="${storeLabel("Individual")}" ${draft.sellerType !== "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display='none'"> ${storeLabel("Individual")}</label><label class="facet-check"><input type="radio" name="sellerType" value="${storeLabel("Business")}" ${draft.sellerType === "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display=''"> ${storeLabel("Business")}</label></fieldset>
+    <fieldset id="biz-fields" style="display:${draft.sellerType === "Business" ? "" : "none"}"><legend>${storeLabel("Business details (business sellers only)")}</legend>
+    <p class="muted">${storeLabel("Business details are saved with your store on registration.")}</p>
+    <label>${storeLabel("Company name")}<input name="companyName" maxlength="120" value="${esc(draft.companyName ?? "")}"></label>
+    <label>${storeLabel("Registration address")}<input name="companyAddress" maxlength="200" value="${esc(draft.companyAddress ?? "")}"></label>
+    <label>${storeLabel("Tax number")}<input name="taxNumber" maxlength="40" value="${esc(draft.taxNumber ?? "")}"></label>
+    <label>${storeLabel("Legal representative — full name")}<input name="repName" maxlength="80" value="${esc(draft.repName ?? "")}"></label>
+    <label>${storeLabel("Legal representative — ID / passport number")}<input name="repId" maxlength="40" value="${esc(draft.repId ?? "")}"></label>
+    <label class="facet-check"><input type="checkbox" name="brandAuth" ${draft.brandAuth ? "checked" : ""}> ${storeLabel("I sell other brands and have brand authorisation for them")}</label></fieldset>
+    <button class="solid">${storeLabel("Continue →")}</button></form>`;
   else if (step === 2) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="2">
-    <label class="seller-type-card"><input type="radio" name="storeType" value="Nook Direct Store" ${draft.storeType !== "Marketplace Store" ? "checked" : ""}><strong>Nook Direct Store</strong><span class="muted">Own warehouse + fast delivery.</span></label>
-    <label class="seller-type-card"><input type="radio" name="storeType" value="Marketplace Store" ${draft.storeType === "Marketplace Store" ? "checked" : ""}><strong>Marketplace Store</strong><span class="muted">Standard — zero listing fee, low commission.</span></label>
-    <p class="muted">Pick carefully — the wrong type may need a fresh application.</p>
-    <fieldset><legend>What will you sell?</legend><label class="facet-check"><input type="radio" name="brandType" value="Own brand" ${draft.brandType !== "Other brands" && draft.brandType !== "Both" ? "checked" : ""}> My own brand</label><label class="facet-check"><input type="radio" name="brandType" value="Other brands" ${draft.brandType === "Other brands" ? "checked" : ""}> Other brands (brand authorisation needed)</label><label class="facet-check"><input type="radio" name="brandType" value="Both" ${draft.brandType === "Both" ? "checked" : ""}> Both</label></fieldset>
-    <fieldset><legend>Category enrollment — departments you plan to sell in</legend><p class="muted">Pick up to 3. They are saved with your store on registration.</p>${departments.map(([k, l]) => `<label class="facet-check"><input type="checkbox" name="catplan_${k}" ${(draft["catplan_" + k] ?? "") === "on" ? "checked" : ""}> ${esc(l)}</label>`).join("")}</fieldset>
-    <p class="muted">Nook charges no annual service fee — only the 5% marketplace fee on completed orders.</p>
-    <button class="solid">Continue →</button></form>`;
+    <label class="seller-type-card"><input type="radio" name="storeType" value="Nook Direct Store" ${draft.storeType !== "Marketplace Store" ? "checked" : ""}><strong>${storeLabel("Nook Direct Store")}</strong><span class="muted">${storeLabel("Own warehouse + fast delivery.")}</span></label>
+    <label class="seller-type-card"><input type="radio" name="storeType" value="Marketplace Store" ${draft.storeType === "Marketplace Store" ? "checked" : ""}><strong>${storeLabel("Marketplace Store")}</strong><span class="muted">${storeLabel("Standard — zero listing fee, low commission.")}</span></label>
+    <p class="muted">${storeLabel("Pick carefully — the wrong type may need a fresh application.")}</p>
+    <fieldset><legend>${storeLabel("What will you sell?")}</legend><label class="facet-check"><input type="radio" name="brandType" value="Own brand" ${draft.brandType !== "Other brands" && draft.brandType !== "Both" ? "checked" : ""}> ${storeLabel("My own brand")}</label><label class="facet-check"><input type="radio" name="brandType" value="Other brands" ${draft.brandType === "Other brands" ? "checked" : ""}> ${storeLabel("Other brands (brand authorisation needed)")}</label><label class="facet-check"><input type="radio" name="brandType" value="${storeLabel("Both")}" ${draft.brandType === "Both" ? "checked" : ""}> ${storeLabel("Both")}</label></fieldset>
+    <fieldset><legend>${storeLabel("Category enrollment — departments you plan to sell in")}</legend><p class="muted">${storeLabel("Pick up to 3. They are saved with your store on registration.")}</p>${departments.map(([k, l], di) => `<label class="facet-check"><input type="checkbox" name="catplan_${k}" ${(draft["catplan_" + k] ?? "") === "on" ? "checked" : ""}> ${esc(departmentLabel(l, di))}</label>`).join("")}</fieldset>
+    <p class="muted">${storeLabel("Nook charges no annual service fee — only the 5% marketplace fee on completed orders.")}</p>
+    <button class="solid">${storeLabel("Continue →")}</button></form>`;
   else if (step === 3) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="3">
-    <div class="seller-terms"><h3>Seller Terms — summary</h3><ul><li><strong>Fees:</strong> 5% marketplace fee on the goods total of completed orders (shipping excluded). No listing fee.</li><li><strong>Verification:</strong> KYC verification is required before your listings can be published.</li><li><strong>Disputes:</strong> a buyer dispute starts a 5-day seller-response clock — no reply by then escalates the dispute to Nook mediation.</li><li><strong>Returns:</strong> 15-day returns for general issues (90 days for non-receipt); refund to the original payment method within 3–20 working days.</li><li><strong>Prohibited items:</strong> no counterfeit, unsafe, or illegal goods.</li><li><strong>Payouts:</strong> bKash, Nagad, or bank transfer, in 1–2 working days.</li></ul><p><a href="/seller-terms.html">Read the full Seller Terms ↗</a></p></div>
-    <label class="facet-check"><input type="checkbox" name="agreed" ${draft.agreed ? "checked" : ""}> I have read and agree to Nook's Seller Terms</label>
-    <button class="solid">Continue →</button></form>`;
+    <div class="seller-terms"><h3>${storeLabel("Seller Terms — summary")}</h3><ul><li><strong>${storeLabel("Fees:")}</strong> ${storeLabel("5% marketplace fee on the goods total of completed orders (shipping excluded). No listing fee.")}</li><li><strong>${storeLabel("Verification:")}</strong> ${storeLabel("KYC verification is required before your listings can be published.")}</li><li><strong>${storeLabel("Disputes:")}</strong> ${storeLabel("a buyer dispute starts a 5-day seller-response clock — no reply by then escalates the dispute to Nook mediation.")}</li><li><strong>${storeLabel("Returns:")}</strong> ${storeLabel("15-day returns for general issues (90 days for non-receipt); refund to the original payment method within 3–20 working days.")}</li><li><strong>${storeLabel("Prohibited items:")}</strong> ${storeLabel("no counterfeit, unsafe, or illegal goods.")}</li><li><strong>${storeLabel("Payouts:")}</strong> ${storeLabel("bKash, Nagad, or bank transfer, in 1–2 working days.")}</li></ul><p><a href="/seller-terms.html">${storeLabel("Read the full Seller Terms ↗")}</a></p></div>
+    <label class="facet-check"><input type="checkbox" name="agreed" ${draft.agreed ? "checked" : ""}> ${storeLabel("I have read and agree to Nook's Seller Terms")}</label>
+    <button class="solid">${storeLabel("Continue →")}</button></form>`;
   else if (step === 4) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="4">
-    <label>Store name<input name="storeName" required minlength="3" maxlength="40" value="${esc(draft.storeName ?? "")}"></label>
-    <label>Store URL slug<input name="slug" maxlength="40" placeholder="auto from name" value="${esc(draft.slug ?? "")}"><small class="muted">Lowercase letters, numbers and hyphens only.</small></label>
-    <label>Main department<select name="department">${departments.map(([k, l]) => `<option value="${k}" ${k === (draft.department ?? departments[0][0]) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
-    <label>City<select name="city">${CITIES.map((c) => `<option ${c === draft.city ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-    <label>Short description<textarea name="description" rows="3" maxlength="200">${esc(draft.description ?? "")}</textarea></label>
-    <p class="muted">Your store certificate / trade license is uploaded in the next step — Verification (KYC).</p>
-    <button class="solid">Continue →</button></form>`;
+    <label>${storeLabel("Store name")}<input name="storeName" required minlength="3" maxlength="40" value="${esc(draft.storeName ?? "")}"></label>
+    <label>${storeLabel("Store URL slug")}<input name="slug" maxlength="40" placeholder="auto from name" value="${esc(draft.slug ?? "")}"><small class="muted">${storeLabel("Lowercase letters, numbers and hyphens only.")}</small></label>
+    <label>${storeLabel("Main department")}<select name="department">${departments.map(([k, l], di) => `<option value="${k}" ${k === (draft.department ?? departments[0][0]) ? "selected" : ""}>${esc(departmentLabel(l, di))}</option>`).join("")}</select></label>
+    <label>${storeLabel("City")}<select name="city">${CITIES.map((c) => `<option value="${c}" ${c === draft.city ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select></label>
+    <label>${storeLabel("Short description")}<textarea name="description" rows="3" maxlength="200">${esc(draft.description ?? "")}</textarea></label>
+    <p class="muted">${storeLabel("Your store certificate / trade license is uploaded in the next step — Verification (KYC).")}</p>
+    <button class="solid">${storeLabel("Continue →")}</button></form>`;
   else if (step === 5) {
     const templates = read("seller-shipping-templates", []);
     body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="5">
-    <fieldset><legend>Payout method</legend>
+    <fieldset><legend>${storeLabel("Payout method")}</legend>
     <label class="facet-check"><input type="radio" name="payoutMethod" value="bKash" ${draft.payoutMethod !== "Nagad" && draft.payoutMethod !== "Bank transfer" ? "checked" : ""}> bKash</label>
     <label class="facet-check"><input type="radio" name="payoutMethod" value="Nagad" ${draft.payoutMethod === "Nagad" ? "checked" : ""}> Nagad</label>
-    <label class="facet-check"><input type="radio" name="payoutMethod" value="Bank transfer" ${draft.payoutMethod === "Bank transfer" ? "checked" : ""}> Bank transfer</label></fieldset>
-    <label>Mobile number (bKash / Nagad)<input name="payoutMobile" maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.payoutMobile ?? "")}"><small class="muted">Required when the payout method is bKash or Nagad.</small></label>
-    <label>Bank name<input name="bankName" maxlength="80" value="${esc(draft.bankName ?? "")}"></label>
-    <label>Account name<input name="accountName" maxlength="80" value="${esc(draft.accountName ?? "")}"></label>
-    <label>Account number<input name="accountNumber" maxlength="17" value="${esc(draft.accountNumber ?? "")}"><small class="muted">Required for bank transfer payout — 10–17 digits.</small></label>
-    <p class="muted">Payouts are demo only for now — requesting a payout records a pending request, no real money moves.</p>
-    <h3>Shop setup checklist</h3>
-    <label class="facet-check"><input type="checkbox" name="firstCoupon" ${draft.firstCoupon ? "checked" : ""}> Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)</label>
-    <label class="facet-check"><input type="checkbox" name="choiceOn" ${draft.choiceOn ? "checked" : ""}> Turn on Nook Choice for eligible products</label>
-    <label>Shipping template<select name="shippingTemplate">${templates.map((t) => `<option value="${esc(t.id)}" ${t.id === draft.shippingTemplate ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
-    <button class="solid">Open my store</button></form>`;
+    <label class="facet-check"><input type="radio" name="payoutMethod" value="${storeLabel("Bank transfer")}" ${draft.payoutMethod === "Bank transfer" ? "checked" : ""}> ${storeLabel("Bank transfer")}</label></fieldset>
+    <label>${storeLabel("Mobile number (bKash / Nagad)")}<input name="payoutMobile" maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.payoutMobile ?? "")}"><small class="muted">${storeLabel("Required when the payout method is bKash or Nagad.")}</small></label>
+    <label>${storeLabel("Bank name")}<input name="bankName" maxlength="80" value="${esc(draft.bankName ?? "")}"></label>
+    <label>${storeLabel("Account name")}<input name="accountName" maxlength="80" value="${esc(draft.accountName ?? "")}"></label>
+    <label>${storeLabel("Account number")}<input name="accountNumber" maxlength="17" value="${esc(draft.accountNumber ?? "")}"><small class="muted">${storeLabel("Required for bank transfer payout — 10–17 digits.")}</small></label>
+    <p class="muted">${storeLabel("Payouts are demo only for now — requesting a payout records a pending request, no real money moves.")}</p>
+    <h3>${storeLabel("Shop setup checklist")}</h3>
+    <label class="facet-check"><input type="checkbox" name="firstCoupon" ${draft.firstCoupon ? "checked" : ""}> ${storeLabel("Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)")}</label>
+    <label class="facet-check"><input type="checkbox" name="choiceOn" ${draft.choiceOn ? "checked" : ""}> ${storeLabel("Turn on Nook Choice for eligible products")}</label>
+    <label>${storeLabel("Shipping template")}<select name="shippingTemplate">${templates.map((t) => `<option value="${esc(t.id)}" ${t.id === draft.shippingTemplate ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
+    <button class="solid">${storeLabel("Open my store")}</button></form>`;
   } else {
     /* Step 6 — Verification (KYC). The store already exists (step 5
        returned the token); each file uploads on selection via
@@ -1249,24 +1254,24 @@ export function sellerRegisterPage(params) {
     const registered = Boolean(getToken() && (cachedStore() || apiCache().me));
     const uploadedKinds = new Set((kyc?.documents ?? []).map((d) => d.kind));
     body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="6">
-    <h3>Verification (KYC)</h3>
-    ${registered ? "" : `<p class="muted">Complete steps 1–5 first — your store is created there, then you verify it here.</p>`}
-    ${kyc ? `<p class="muted">Verification status: <strong>${esc(kycStatusChip(kyc).label)}</strong>${kyc?.missing_kinds?.length ? " — still missing: " + kyc.missing_kinds.map((k) => esc(KYC_KIND_LABEL[k] ?? k)).join(", ") : " — document set complete."}</p>` : `<p class="muted">Upload each document below. Uploads start as soon as you pick a file.</p>`}
-    <p class="muted">Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence.</p>
+    <h3>${storeLabel("Verification (KYC)")}</h3>
+    ${registered ? "" : `<p class="muted">${storeLabel("Complete steps 1–5 first — your store is created there, then you verify it here.")}</p>`}
+    ${kyc ? `<p class="muted">${storeLabel("Verification status: ")}<strong>${esc(storeLabel(kycStatusChip(kyc).label))}</strong>${kyc?.missing_kinds?.length ? storeLabel(" — still missing: ") + kyc.missing_kinds.map((k) => esc(storeLabel(KYC_KIND_LABEL[k] ?? k))).join(", ") : storeLabel(" — document set complete.")}</p>` : `<p class="muted">${storeLabel("Upload each document below. Uploads start as soon as you pick a file.")}</p>`}
+    <p class="muted">${storeLabel("Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence.")}</p>
     ${KYC_KINDS.map((meta) => {
       const done = uploadedKinds.has(meta.kind);
       const st = kycUploadState[meta.kind];
-      return `<div data-kyc-row><label>${esc(meta.label)}${done ? " ✓ uploaded" : ""}<input type="file" data-kyc-kind="${meta.kind}" accept="${meta.acceptAttr}" onchange="window.nookKycUpload(this)" ${registered ? "" : "disabled"}><small class="muted">${meta.type === "video" ? "MP4 or WebM, max 50 MB, advised ≤ 60 s." : "JPG, PNG or WebP, max 5 MB."}</small></label><p class="muted" data-kyc-status>${st ? esc(st.state === "error" ? "Error — " + st.message : st.state === "uploading" ? "Uploading " + (st.name ?? "") + "…" : "Uploaded — " + (st.name ?? "")) : done ? "Uploaded." : "Not uploaded yet."}</p></div>`;
+      return `<div data-kyc-row><label>${esc(storeLabel(meta.label))}${done ? uploadedSuffixLabel() : ""}<input type="file" data-kyc-kind="${meta.kind}" accept="${meta.acceptAttr}" onchange="window.nookKycUpload(this)" ${registered ? "" : "disabled"}><small class="muted">${meta.type === "video" ? storeLabel("MP4 or WebM, max 50 MB, advised ≤ 60 s.") : storeLabel("JPG, PNG or WebP, max 5 MB.")}</small></label><p class="muted" data-kyc-status>${st ? esc(st.state === "error" ? storeLabel("Error — ") + st.message : st.state === "uploading" ? storeLabel("Uploading ") + (st.name ?? "") + "…" : storeLabel("Uploaded — ") + (st.name ?? "")) : done ? storeLabel("Uploaded.") : storeLabel("Not uploaded yet.")}</p></div>`;
     }).join("")}
-    <button class="solid">Continue to Seller Center</button>
-    <p class="muted"><button class="quiet" type="button" data-do="seller-kyc-skip" data-value="">Upload later from Seller Center</button> — skipping does not block your store; you can finish verification any time from the Verification (KYC) tab.</p></form>`;
+    <button class="solid">${storeLabel("Continue to Seller Center")}</button>
+    <p class="muted"><button class="quiet" type="button" data-do="seller-kyc-skip" data-value="">${storeLabel("Upload later from Seller Center")}</button> ${storeLabel("— skipping does not block your store; you can finish verification any time from the Verification (KYC) tab.")}</p></form>`;
   }
-  return `<div class="seller-register"><div class="suite-heading"><div><h1>Sell on Nook</h1><p>Open your store in six quick steps.</p></div><a class="quiet" href="/">Back to marketplace ↗</a></div>
-  <section class="surface pad"><h2>Start selling in 6 steps</h2><ol class="seller-steps-diagram"><li><strong>01 Register</strong><span>Create your seller account</span></li><li><strong>02 Verify (KYC)</strong><span>Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval</span></li><li><strong>03 List your first product</strong><span>Add a title, photos, price and stock — save it as a draft right away</span></li><li><strong>04 Publish after approval</strong><span>Once verification is approved, your listings go live</span></li><li><strong>05 Fulfill your first order</strong><span>Ship on time and answer the buyer</span></li><li><strong>06 Grow</strong><span>Coupons, campaigns and Nook Choice</span></li></ol><p class="muted">Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.</p>
-  <h3>Seller success stories</h3><p class="muted">No seller success stories have been published yet — stories from Nook sellers will appear here when they are.</p></section>
-  ${step === 6 && getToken() ? `<p class="seller-demo-note">Your store is created now. You can prepare draft listings right away; publishing goes live after verification (KYC) is approved. <button class="quiet" type="button" data-do="seller-dismiss-note" data-value="">Dismiss</button></p>` : ""}
+  return `<div class="seller-register"><div class="suite-heading"><div><h1>${storeLabel("Sell on Nook")}</h1><p>${storeLabel("Open your store in six quick steps.")}</p></div><a class="quiet" href="/">${storeLabel("Back to marketplace ↗")}</a></div>
+  <section class="surface pad"><h2>${storeLabel("Start selling in 6 steps")}</h2><ol class="seller-steps-diagram"><li><strong>${storeLabel("01 Register")}</strong><span>${storeLabel("Create your seller account")}</span></li><li><strong>${storeLabel("02 Verify (KYC)")}</strong><span>${storeLabel("Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval")}</span></li><li><strong>${storeLabel("03 List your first product")}</strong><span>${storeLabel("Add a title, photos, price and stock — save it as a draft right away")}</span></li><li><strong>${storeLabel("04 Publish after approval")}</strong><span>${storeLabel("Once verification is approved, your listings go live")}</span></li><li><strong>${storeLabel("05 Fulfill your first order")}</strong><span>${storeLabel("Ship on time and answer the buyer")}</span></li><li><strong>${storeLabel("06 Grow")}</strong><span>${storeLabel("Coupons, campaigns and Nook Choice")}</span></li></ol><p class="muted">${storeLabel("Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.")}</p>
+  <h3>${storeLabel("Seller success stories")}</h3><p class="muted">${storeLabel("No seller success stories have been published yet — stories from Nook sellers will appear here when they are.")}</p></section>
+  ${step === 6 && getToken() ? `<p class="seller-demo-note">${storeLabel("Your store is created now. You can prepare draft listings right away; publishing goes live after verification (KYC) is approved.")} <button class="quiet" type="button" data-do="seller-dismiss-note" data-value="">${storeLabel("Dismiss")}</button></p>` : ""}
   ${pill}<section class="surface pad seller-step">${body}${back}</section>
-  ${step === 4 && draft.storeName ? `<section class="surface pad"><h2>Review summary</h2><dl class="facts"><div><dt>Account</dt><dd>${esc(draft.name ?? "")} · ${esc(draft.email ?? "")} · ${esc(draft.phone ?? "")} (${esc(draft.sellerType ?? "Individual")})</dd></div><div><dt>Store type</dt><dd>${esc(draft.storeType ?? "")}</dd></div><div><dt>Store</dt><dd>${esc(draft.storeName)} · ${esc(draft.department ?? "")} · ${esc(draft.city ?? "")}</dd></div></dl></section>` : ""}</div>`;
+  ${step === 4 && draft.storeName ? `<section class="surface pad"><h2>${storeLabel("Review summary")}</h2><dl class="facts"><div><dt>${storeLabel("Account")}</dt><dd>${esc(draft.name ?? "")} · ${esc(draft.email ?? "")} · ${esc(draft.phone ?? "")} (${esc(storeLabel(draft.sellerType ?? "Individual"))})</dd></div><div><dt>${storeLabel("Store type")}</dt><dd>${esc(storeLabel(draft.storeType ?? ""))}</dd></div><div><dt>${storeLabel("Store")}</dt><dd>${esc(draft.storeName)} · ${esc(draft.department ?? "")} · ${esc(storeLabel(draft.city ?? ""))}</dd></div></dl></section>` : ""}</div>`;
 }
 
 /* ---------- overview / dashboard (§5) ---------- */
@@ -1285,7 +1290,7 @@ function trend(days = 14) {
   /* Loop 20 P3: only the ranges the API actually reports are offered
      (7d/14d) — the old 30d button promised a month the API never
      returns (it reports the last 14 days only). */
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Sales")} — ${storeLabel("last")} ${data.length || 14} ${storeLabel("days")}</h2><span class="pdp-shortcuts">${[7, 14].map((n) => `<a class="quiet" href="${route("overview", { days: n })}">${n}d</a>`).join("")}</span></div><p class="muted">${storeLabel("Sales data covers the last 14 days only — the seller API reports no longer range yet.")}</p>${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="Sales chart, last ${data.length} days">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${i === data.length - 1 ? storeLabel("Today") : d.date.slice(5)}</small></div>`).join("")}</div><p class="muted">${storeLabel("Gross placed orders (before fees and refunds).")}</p>` : `<p class="muted">${storeLabel("No sales yet — the chart fills in as orders arrive.")}</p>`}</section>`;
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Sales")} — ${storeLabel("last")} ${data.length || 14} ${storeLabel("days")}</h2><span class="pdp-shortcuts">${[7, 14].map((n) => `<a class="quiet" href="${route("overview", { days: n })}">${n}d</a>`).join("")}</span></div><p class="muted">${storeLabel("Sales data covers the last 14 days only — the seller API reports no longer range yet.")}</p>${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="${storeLabel("Sales chart")}, ${storeLabel("last")} ${data.length} ${storeLabel("days")}">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${i === data.length - 1 ? storeLabel("Today") : d.date.slice(5)}</small></div>`).join("")}</div><p class="muted">${storeLabel("Gross placed orders (before fees and refunds).")}</p>` : `<p class="muted">${storeLabel("No sales yet — the chart fills in as orders arrive.")}</p>`}</section>`;
 }
 function overviewPage(params) {
   const days = [7, 14].includes(Number(params.get("days"))) ? Number(params.get("days")) : 14;
@@ -1313,7 +1318,7 @@ function overviewPage(params) {
   ].map(([name, val, note]) => `<article class="surface metric"><span>${name}</span><strong>${val}</strong><small>${note}</small></article>`).join("")}</div>`
     + (alerts.length ? `<section class="surface pad seller-alerts">${alerts.map(([text, tab]) => `<a class="seller-alert" href="${route(tab)}">⚠ ${esc(text)} ›</a>`).join("")}</section>` : "")
     + trend(days)
-    + `<section class="surface pad"><h2>${storeLabel("Store tasks")}</h2><div class="task-links"><a href="#" data-do="seller-product-edit" data-value="">${storeLabel("Add product")} <span>↗</span></a><a href="${route("orders")}">${storeLabel("Review orders")} <span>↗</span></a><a href="${route("messages")}">${storeLabel("Answer messages")} <span>↗</span></a><a href="${route("discounts")}">${storeLabel("Create coupon")} <span>↗</span></a><a href="${route("finances")}">${storeLabel("View payouts")} <span>↗</span></a></div></section>`
+    + `<section class="surface pad"><h2>${storeLabel("Store tasks")}</h2><div class="task-links"><a href="${storeLabel("#")}" data-do="seller-${storeLabel("product")}-edit" data-value="">${storeLabel("Add product")} <span>↗</span></a><a href="${route("orders")}">${storeLabel("Review orders")} <span>↗</span></a><a href="${route("messages")}">${storeLabel("Answer messages")} <span>↗</span></a><a href="${route("discounts")}">${storeLabel("Create coupon")} <span>↗</span></a><a href="${route("finances")}">${storeLabel("View payouts")} <span>↗</span></a></div></section>`
     + `<div class="split seller-overview"><section class="surface pad"><h2>${storeLabel("Recent orders")}</h2>${ordersTable(recent.slice(0, 5), true)}</section><section class="surface pad"><h2>${storeLabel("Top products this week")}</h2>${top.length ? top.map((p) => `<p class="seller-top"><span>${esc(p.name)}</span><strong>${p.qty ?? 0} ${storeLabel("sold")} · ${cash(p.revenue ?? 0)}</strong></p>`).join("") : `<p class="muted">${storeLabel("No sales yet.")}</p>`}</section></div>`;
 }
 function ordersTable(entries, withBuyer = false) {
@@ -1379,7 +1384,7 @@ function productThumb(p) {
      exist, so every thumbnail 404d. A product with no image gets the
      honest "Image unavailable" placeholder, never a broken image. */
   const url = p.image_path && /^(?:\/|https?:\/\/)/.test(String(p.image_path)) ? p.image_path : null;
-  return url ? `<img src="${esc(url)}" alt="" loading="lazy">` : `<span class="product-no-image" role="img" aria-label="${storeLabel("Image unavailable")}">${storeLabel("Image unavailable")}</span>`;
+  return url ? `<img src="${esc(url)}" alt="" loading="lazy">` : `<span class="${storeLabel("product")}-no-image" role="img" aria-label="${storeLabel("Image unavailable")}">${storeLabel("Image unavailable")}</span>`;
 }
 function productsPage(params) {
   /* L4-B P1-3: rows arrive already filtered + sorted + paged from the
@@ -1433,42 +1438,42 @@ function productsPage(params) {
       ? counts.total === 0
         ? `<p class="muted">${storeLabel("You have no listings yet — add your first product to see its diagnosis here.")}</p>`
         : filter === "needs_work"
-          ? `<p class="muted">No listings need work right now — ${counts.fair} ${counts.fair === 1 ? "is" : "are"} Fair and ${counts.good} ${counts.good === 1 ? "is" : "are"} Good. Switch to All to see every listing.</p>`
-          : `<p class="muted">No ${filter === "fair" ? "Fair" : filter === "good" ? "Good" : ""} listings right now. Switch to All to see every listing.</p>`
+          ? `<p class="muted">${storeLabel("No listings need work right now —")} ${displayNumber(counts.fair)} ${storeLabel("Fair")} ${storeLabel("and")} ${displayNumber(counts.good)} ${storeLabel("Good")}. ${storeLabel("Switch to All to see every listing.")}`
+          : `<p class="muted">${storeLabel("No")} ${filter === "fair" ? storeLabel("Fair") : filter === "good" ? storeLabel("Good") : ""} ${storeLabel("listings right now. Switch to All to see every listing.")}</p>`
       : `<p class="muted">${storeLabel("No listings in this view right now. Switch to All to see every listing.")}</p>`;
-    return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Product diagnosis")}</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("products")}">All products</a></div></div>
+    return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Product diagnosis")}</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("products")}">${storeLabel("All products")}</a></div></div>
     <p class="muted">${storeLabel("Listings with missing photos, descriptions, specs or variants — each row names the exact missing field and links to the listing to fix it. Diagnosis covers every product in your store: scores are computed on the server from the real listing detail, not the loaded page.")}</p>
     ${counts ? `<p>${chip("Needs work", counts.needs_work)} ${chip("Fair", counts.fair)} ${chip("Good", counts.good)} ${chip("Total", counts.total)}</p>` : ""}
     <p>${filterLink("needs_work", "Needs work")} · ${filterLink("fair", "Fair")} · ${filterLink("good", "Good")} · ${filterLink("all", "All")}</p>
-    ${diagnosisState.loading || diagnosisState.key !== key ? `<p class="muted">${storeLabel("Loading diagnosis…")}</p>` : diagnosisState.error ? `<p class="muted">Diagnosis failed: ${esc(diagnosisState.error)}</p>` : ""}
+    ${diagnosisState.loading || diagnosisState.key !== key ? `<p class="muted">${storeLabel("Loading diagnosis…")}</p>` : diagnosisState.error ? `<p class="muted">${storeLabel("Diagnosis failed:")} ${esc(diagnosisState.error)}</p>` : ""}
     ${data ? (items.length ? table(["Product", "Quality", "Missing", "Fix"], items.map((d) => [esc(d.name), `<span class="suite-badge ${d.label === "Good" ? "" : "red"}">${storeLabel(d.label)} ${d.score}</span>`, esc((d.missing ?? []).join("; ") || storeLabel("Nothing missing")), btn("Fix listing", "seller-product-edit", d.id)])) : diagnosisEmpty) : ""}
     ${pager}</section>`;
   }
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Products")}</h2><div class="pdp-shortcuts">${btn("Add product", "seller-product-edit", "")}<button class="quiet" type="button" data-do="seller-bulk-upload" data-value="">${storeLabel("Bulk upload")}</button><button class="quiet" type="button" data-do="seller-bulk-price" data-value="">${storeLabel("Bulk price change")}</button><button class="quiet" type="button" data-do="seller-material-centre" data-value="">${storeLabel("Material Center")}</button><button class="quiet" type="button" data-do="seller-export-products" data-value="">${storeLabel("Export CSV")}</button></div></div>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Products")}</h2><div class="pdp-shortcuts">${btn("Add product", "seller-product-edit", "")}<button class="quiet" type="button" data-do="seller-bulk-upload" data-value="">${storeLabel("Bulk upload")}</button><button class="quiet" type="button" data-do="seller-bulk-price" data-value="">${storeLabel("Bulk price change")}</button><button class="quiet" type="button" data-do="seller-material-centre" data-value="">${storeLabel("Material Center")}</button><button class="quiet" type="button" data-do="seller-export-${storeLabel("products")}" data-value="">${storeLabel("Export CSV")}</button></div></div>
   <p>${chipsHtml} ${kycApproved() ? "" : `<small class="muted">${storeLabel("Publishing needs approved verification (KYC) — until then listings save as Draft. See the Verification (KYC) tab.")}</small>`}</p>
   <p><a class="quiet" href="${route("products", { sub: "diagnosis" })}">${storeLabel("Product diagnosis — needs-work list")} ›</a></p>
-  <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="products">
+  <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="${storeLabel("products")}">
   <label>${storeLabel("Search")}<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="${storeLabel("Name or SKU")}" maxlength="120"></label>
-  <label>${storeLabel("Department")}<select name="cat"><option value="">${storeLabel("All departments")}</option>${departments.map(([k, l]) => `<option value="${k}" ${k === cat ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
-  <label>${storeLabel("Status")}<select name="status"><option value="">${storeLabel("All")}</option>${[["active", "Active"], ["draft", "Draft"], ["low", "Low stock"], ["out", "Out of stock"]].map(([v, l]) => `<option value="${v}" ${v === status ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+  <label>${storeLabel("Department")}<select name="cat"><option value="">${storeLabel("All departments")}</option>${departments.map(([k, l], di) => `<option value="${k}" ${k === cat ? "selected" : ""}>${esc(departmentLabel(l, di))}</option>`).join("")}</select></label>
+  <label>${storeLabel("Status")}<select name="status"><option value="">${storeLabel("All")}</option>${[["active", "Active"], ["draft", "Draft"], ["low", "Low stock"], ["out", "Out of stock"]].map(([v, l]) => `<option value="${v}" ${v === status ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
   <label>${storeLabel("Sort")}<select name="sort">${[["newest", "Newest"], ["price-asc", "Price low → high"], ["price-desc", "Price high → low"], ["bestsellers", "Best sellers"]].map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
   <button class="solid" type="submit">${storeLabel("Apply")}</button></form>
-  <form class="suite-form" data-form="seller-products-bulk"><input type="hidden" name="action" id="bulk-action" value=""><input type="hidden" name="ids" id="bulk-ids" value="">
-  <div class="seller-bulkbar"><button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=sel]:checked')].map(x=>x.value);if(!ids.length){alert('Select at least one product.');return}document.getElementById('bulk-ids').value=ids.join(',');document.getElementById('bulk-action').value='publish';this.closest('form').requestSubmit()">${storeLabel("Publish selected")}</button>
-  <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=sel]:checked')].map(x=>x.value);if(!ids.length){alert('Select at least one product.');return}document.getElementById('bulk-ids').value=ids.join(',');document.getElementById('bulk-action').value='draft';this.closest('form').requestSubmit()">${storeLabel("Move to draft")}</button>
-  <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=sel]:checked')].map(x=>x.value);if(!ids.length){alert('Select at least one product.');return}if(!confirm('Delete the selected listings?'))return;document.getElementById('bulk-ids').value=ids.join(',');document.getElementById('bulk-action').value='delete';this.closest('form').requestSubmit()">${storeLabel("Delete selected")}</button></div>
+  <form class="suite-form" data-form="seller-${storeLabel("products")}-bulk"><input type="hidden" name="action" id="bulk-action" value=""><input type="hidden" name="ids" id="bulk-ids" value="">
+  <div class="seller-bulkbar"><button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=sel]:checked')].map(x=>x.value);if(!ids.length){alert('${storeLabel("Select at least one product.")}');return}document.getElementById('bulk-ids').value=ids.join(',');document.getElementById('bulk-action').value='publish';this.closest('form').requestSubmit()">${storeLabel("Publish selected")}</button>
+  <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=sel]:checked')].map(x=>x.value);if(!ids.length){alert('${storeLabel("Select at least one product.")}');return}document.getElementById('bulk-ids').value=ids.join(',');document.getElementById('bulk-action').value='draft';this.closest('form').requestSubmit()">${storeLabel("Move to draft")}</button>
+  <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=sel]:checked')].map(x=>x.value);if(!ids.length){alert('${storeLabel("Select at least one product.")}');return}if(!confirm('${storeLabel("Delete the selected listings?")}'))return;document.getElementById('bulk-ids').value=ids.join(',');document.getElementById('bulk-action').value='delete';this.closest('form').requestSubmit()">${storeLabel("Delete selected")}</button></div>
   ${!cacheReady("products") ? `<p class="muted">${storeLabel("Loading products…")}</p>` : rows.length ? table(["", "Product", "Category", "Price", "Stock", "Quality", "Status", "Actions"], rows.map((p) => {
     const qs = rowQuality(p);
     const st = !p.published ? "Draft" : p.stock === 0 ? "Out of stock" : p.stock <= 5 ? "Low stock" : "Active";
     return [`<input type="checkbox" name="sel" value="${esc(p.id)}" aria-label="Select ${esc(p.name)}">`,
-      `<div class="seller-product">${productThumb(p)}<strong>${esc(p.name)}</strong><small class="muted">${esc(String(p.id).slice(0, 8).toUpperCase())}</small></div>`,
+      `<div class="seller-${storeLabel("product")}">${productThumb(p)}<strong>${esc(p.name)}</strong><small class="muted">${esc(String(p.id).slice(0, 8).toUpperCase())}</small></div>`,
       esc(categoryName(p)),
       p.original && p.original > p.price ? `<span class="seller-sale">${cash(p.price)}</span> <s class="muted">${cash(p.original)}</s> <span class="seller-sale">−${Math.round((1 - p.price / p.original) * 100)}%</span>` : cash(p.price),
       esc(p.stock),
       `<span class="suite-badge ${qs.label === "Good" ? "" : "red"}">${storeLabel(qs.label)} ${qs.score}</span><br><small class="muted">${esc(storeLabel(qs.hint))}</small>`,
       badge(st, st !== "Active"),
-      btn("Edit", "seller-product-edit", p.id) + (p.published ? ` <a href="${url("product", { id: p.id })}">View</a>` : "") + " " + btn("Duplicate", "seller-duplicate", p.id) + " " + btn("Delete", "seller-delete", p.id)];
-  })) : blank("products") + `<p><button class="solid" type="button" data-do="seller-product-edit" data-value="">${storeLabel("Add your first product")}</button></p>`}</form>${pager}</section>`;
+      btn("Edit", "seller-product-edit", p.id) + (p.published ? ` <a href="${url("product", { id: p.id })}">${storeLabel("View")}</a>` : "") + " " + btn("Duplicate", "seller-duplicate", p.id) + " " + btn("Delete", "seller-delete", p.id)];
+  })) : blank("products") + `<p><button class="solid" type="button" data-do="seller-${storeLabel("product")}-edit" data-value="">${storeLabel("Add your first product")}</button></p>`}</form>${pager}</section>`;
 }
 
 /* ---------- inventory (§7) ---------- */
@@ -1490,11 +1495,11 @@ function inventoryPage(params) {
   return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Inventory")}</h2><span>${total != null ? resultCount(total) : resultCount(rows.length)}</span></div>
   <form class="seller-filters" role="search" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="inventory">
   <label>${storeLabel("Search products")}<input type="search" name="q" value="${esc(query)}" placeholder="${storeLabel("Search by product name")}" maxlength="120"></label>
-  <label>${storeLabel("Filter")}<select name="filter"><option value="all">${storeLabel("All stock")}</option><option value="low" ${filter === "low" ? "selected" : ""}>${storeLabel("Low stock")}</option><option value="out" ${filter === "out" ? "selected" : ""}>${storeLabel("Out of stock")}</option></select></label><button class="solid" type="submit">${storeLabel("Apply")}</button>${query || filter !== "all" ? `<a class="quiet" href="${route("inventory")}">Clear</a>` : ""}</form>
+  <label>${storeLabel("Filter")}<select name="filter"><option value="all">${storeLabel("All stock")}</option><option value="low" ${filter === "low" ? "selected" : ""}>${storeLabel("Low stock")}</option><option value="out" ${filter === "out" ? "selected" : ""}>${storeLabel("Out of stock")}</option></select></label><button class="solid" type="submit">${storeLabel("Apply")}</button>${query || filter !== "all" ? `<a class="quiet" href="${route("inventory")}">${storeLabel("Clear")}</a>` : ""}</form>
   ${!cacheReady("inventory") ? `<p class="muted">${storeLabel("Loading inventory…")}</p>` : rows.length ? table(["Product", "SKU", "Available", "Low-stock at", "Status", "Actions"], rows.map((r) => {
     const st = r.stock === 0 ? "Out of stock" : r.low_stock ? "Low stock" : "In stock";
     const variants = (r.variants ?? []).length ? `<br><small class="muted">${r.variants.map((v) => esc(v.name) + " (" + v.stock + ")").join(" · ")}</small>` : "";
-    return [`<div class="seller-product"><strong>${esc(r.name)}</strong></div>${variants}`,
+    return [`<div class="seller-${storeLabel("product")}"><strong>${esc(r.name)}</strong></div>${variants}`,
       esc(String(r.product_id).slice(0, 8).toUpperCase()), esc(r.stock), esc(r.low_stock_threshold),
       badge(st, st !== "In stock"),
       btn("Adjust", "seller-stock", r.product_id) + " " + btn("Threshold", "seller-threshold", r.product_id) + " " + btn("History", "seller-stock-history", r.product_id)];
@@ -1533,8 +1538,8 @@ function ordersPage(params) {
   <form class="suite-form" data-form="seller-orders-bulk"><input type="hidden" name="action" id="obulk-action" value=""><input type="hidden" name="ids" id="obulk-ids" value="">
   <div class="seller-bulkbar"><label>${storeLabel("Courier")} <select name="courier" onchange="document.getElementById('obulk-error').hidden=true"><option value="">—</option>${COURIERS.map((c) => `<option>${c}</option>`).join("")}</select></label>
   <label>${storeLabel("Tracking number")} <input name="tracking" maxlength="40" placeholder="${storeLabel("Shared tracking no. for selected orders")}" oninput="document.getElementById('obulk-error').hidden=true"></label>
-  <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=osel]:checked')].map(x=>x.value);if(!ids.length){alert('Select at least one order.');return}document.getElementById('obulk-ids').value=ids.join(',');document.getElementById('obulk-action').value='ship';this.closest('form').requestSubmit()">${storeLabel("Mark shipped")}</button>
-  <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=osel]:checked')].map(x=>x.value);if(!ids.length){alert('Select at least one order.');return}document.getElementById('obulk-ids').value=ids.join(',');document.getElementById('obulk-action').value='export';this.closest('form').requestSubmit()">${storeLabel("Export CSV")}</button></div>
+  <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=osel]:checked')].map(x=>x.value);if(!ids.length){alert('${storeLabel("Select at least one order.")}');return}document.getElementById('obulk-ids').value=ids.join(',');document.getElementById('obulk-action').value='ship';this.closest('form').requestSubmit()">${storeLabel("Mark shipped")}</button>
+  <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=osel]:checked')].map(x=>x.value);if(!ids.length){alert('${storeLabel("Select at least one order.")}');return}document.getElementById('obulk-ids').value=ids.join(',');document.getElementById('obulk-action').value='export';this.closest('form').requestSubmit()">${storeLabel("Export CSV")}</button></div>
   <p class="bulk-error" id="obulk-error" role="alert" hidden></p>
   ${!cacheReady("orders") ? `<p class="muted">${storeLabel("Loading orders…")}</p>` : entries.length ? table(["", "Order", "Buyer", "Items", "Total", "Payment", "Status", "Action"], entries.map((x) => {
     const st = orderStatus(x);
@@ -1585,7 +1590,7 @@ function orderDetailHTML(order) {
     : order.status === "cancelled"
       ? `<p class="muted">${esc(storeLabel("This order was cancelled."))}</p>`
       : "";
-  return `<dl class="facts"><div><dt>${storeLabel("Buyer")}</dt><dd>${esc(order.buyer ?? "Buyer")} · ${esc(order.phone ?? "—")}</dd></div><div><dt>${storeLabel("Address")}</dt><dd>${esc(order.address ?? order.city)}</dd></div><div><dt>${storeLabel("Status")}</dt><dd>${esc(st)}</dd></div><div><dt>${storeLabel("Payment")}</dt><dd>${esc(order.payment ?? "—")}</dd></div><div><dt>${storeLabel("Marketplace fee (5%)")}</dt><dd>${feeRow ? cash(feeRow.fee) + " — " + storeLabel("5% of the goods total, taken from completed orders only") : storeLabel("No fee recorded for this order yet — the 5% fee applies to completed orders only")}</dd></div><div><dt>${storeLabel("Tracking")}</dt><dd>${tracking ? esc(tracking) : ["shipped", "delivered", "completed"].includes(order.status) ? storeLabel("Shipped — no tracking number recorded") : storeLabel("Not shipped yet")}</dd></div></dl>
+  return `<dl class="facts"><div><dt>${storeLabel("Buyer")}</dt><dd>${esc(order.buyer ?? "Buyer")} · ${esc(order.phone ?? "—")}</dd></div><div><dt>${storeLabel("Address")}</dt><dd>${esc(order.address ?? order.city)}</dd></div><div><dt>${storeLabel("Status")}</dt><dd>${esc(st)}</dd></div><div><dt>${storeLabel("Payment")}</dt><dd>${esc(order.payment ?? "—")}</dd></div><div><dt>${storeLabel("Marketplace fee (5%)")}</dt><dd>${feeRow ? cash(feeRow.fee) + " — " + storeLabel("5% of the goods total after refunds, taken from completed orders only") : storeLabel("No fee recorded for this order yet — the 5% fee applies to completed orders only")}</dd></div><div><dt>${storeLabel("Tracking")}</dt><dd>${tracking ? esc(tracking) : ["shipped", "delivered", "completed"].includes(order.status) ? storeLabel("Shipped — no tracking number recorded") : storeLabel("Not shipped yet")}</dd></div></dl>
   <ul>${lines}</ul><p>${storeLabel("Shipping")} ${cash(shipFee)} · ${storeLabel("Total")} <strong>${cash(order.total)}</strong></p>
   <ol class="timeline">${steps.map((s, i) => `<li>${i <= idx ? `<strong>${storeLabel(s)}</strong>` : storeLabel(s)}</li>`).join("")}</ol>
   ${shippedNote}<div class="pdp-shortcuts">${orderActionsHTML}</div>`;
@@ -1609,13 +1614,13 @@ function returnsPage(params) {
      The default tab now lists EVERY open dispute first (any type),
      then the return requests below. */
   const openDisputes = allDisputes.filter((d) => ["Open", "Waiting on buyer"].includes(d.status));
-  const policy = read("seller-return-policy", "15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days.");
+  const policy = read("seller-return-policy", "15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days."); // default translated at render via storeLabel(policy)
   if (sub === "disputes") {
     return `<section class="surface pad disputes-table"><div class="small-heading"><h2>${storeLabel("Returns & disputes")}</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">${storeLabel("Returns")}</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">${storeLabel("Disputes")} (${openCount} ${storeLabel("open")})</a></div></div>
     ${!cacheReady("disputes") ? `<p class="muted">${storeLabel("Loading disputes…")}</p>` : allDisputes.length ? table(["Dispute", "Order", "Buyer", "Reason", "Status", "Action"], allDisputes.map((d) => [esc(String(d.id).slice(0, 8)), esc(d.orderNumber ?? orderNumberFor(d.orderId)), esc(d.buyer), esc(d.reason), badge(d.status, ["Open", "Waiting on buyer"].includes(d.status)), btn("Open dispute", "seller-dispute", d.id)])) : blank("disputes")}</section>`;
   }
   return `<section class="surface pad returns-table"><div class="small-heading"><h2>${storeLabel("Returns & disputes")}</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">${storeLabel("Returns")}</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">${storeLabel("Disputes")} (${openCount} ${storeLabel("open")})</a></div></div>
-  <p class="muted">${storeLabel("Return policy")}: ${esc(policy)} <button class="quiet" type="button" data-do="seller-edit-policy" data-value="">${storeLabel("Edit policy")}</button></p>
+  <p class="muted">${storeLabel("Return policy")}: ${esc(storeLabel(policy))} <button class="quiet" type="button" data-do="seller-edit-policy" data-value="">${storeLabel("Edit policy")}</button></p>
   <h3>${storeLabel("Open disputes — need a reply")}</h3>
   <p class="muted">${storeLabel("Every open dispute is listed here, whatever its type — refund-only disputes included. A dispute with no reply within 5 days escalates to Nook mediation.")}</p>
   ${!cacheReady("disputes") ? `<p class="muted">${storeLabel("Loading disputes…")}</p>` : openDisputes.length ? table(["Dispute", "Order", "Buyer", "Type", "Reason", "Status", "Action"], openDisputes.map((d) => [esc(String(d.id).slice(0, 8)), esc(d.orderNumber ?? orderNumberFor(d.orderId)), esc(d.buyer), esc(sellerDisputeTypeLabel(d.type)), esc(d.reason), badge(d.status, true), btn("Open dispute", "seller-dispute", d.id)])) : `<p class="muted">${storeLabel("No open disputes — nothing needs a reply right now.")}</p>`}
@@ -1630,24 +1635,24 @@ function promotionsPage(params) {
   const promos = read("seller-promotions", { sales: [], bundles: [], campaigns: [] });
   const coupons = cachedCoupons();
   const tabs = [["coupons", "Coupons"], ["sale", "Store sale"], ["bundles", "Bundle deals"], ["campaigns", "Flash deals & campaigns"], ["follow", "Follow & rewards"], ["coins", "Nook Coins"]];
-  const head = `<section class="surface pad"><div class="small-heading"><h2>Promotions</h2></div><div class="pdp-shortcuts">${tabs.map(([v, l]) => `<a class="quiet" href="${route("promotions", { sub: v })}">${l}</a>`).join("")}</div>`;
+  const head = `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Promotions")}</h2></div><div class="pdp-shortcuts">${tabs.map(([v, l]) => `<a class="quiet" href="${route("promotions", { sub: v })}">${storeLabel(l)}</a>`).join("")}</div>`;
   if (sub === "coupons") {
-    return head + `<p class="muted">Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved.</p>
+    return head + `<p class="muted">${storeLabel("Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved.")}</p>
     <div class="pdp-shortcuts">${btn("Create coupon", "seller-coupon-new", "")}</div>
-    ${!cacheReady("coupons") ? `<p class="muted">Loading coupons…</p>` : coupons.length ? table(["Code", "Off", "Min subtotal", "Used", "Valid", "Limit", "Status", "Actions"], coupons.map((c) => [
+    ${!cacheReady("coupons") ? `<p class="muted">${storeLabel("Loading coupons…")}</p>` : coupons.length ? table(["Code", "Off", "Min subtotal", "Used", "Valid", "Limit", "Status", "Actions"], coupons.map((c) => [
       esc(c.f0), c.kind === "percent" ? esc(c.percent) + "%" : cash(c.off), cash(Number(c.minSpend || 0)), String(c.used ?? 0),
-      esc(c.expiresAt ? fmtDate(c.expiresAt) : "No expiry"),
+      esc(c.expiresAt ? fmtDate(c.expiresAt) : storeLabel("No expiry")),
       "—", badge(c.active ? "Active" : "Paused", !c.active),
       btn("Edit", "seller-coupon-edit", c.id) + " " + btn("Share", "seller-coupon-share", c.f0) + " " + btn(c.active ? "Pause" : "Activate", "seller-coupon-toggle", c.id) + " " + btn("Delete", "seller-coupon-delete", c.id),
     ])) : blank("coupons")}</section>`;
   }
   if (sub === "sale") {
-    return head + `<p class="muted">Store sales are saved in this browser only — the seller API has no store-sale endpoint yet, so no sale banner appears on the live storefront (Phase 3).</p>
+    return head + `<p class="muted">${storeLabel("Store sales are saved in this browser only — the seller API has no store-sale endpoint yet, so no sale banner appears on the live storefront (Phase 3).")}</p>
     <div class="pdp-shortcuts">${btn("Create store sale", "seller-sale-new", "")}</div>
     ${promos.sales.length ? table(["Sale", "Off", "Applies to", "Dates", "Status", "Action"], promos.sales.map((s) => [esc(s.name), esc(s.off) + "%", esc(s.scope), esc(fmtDate(s.start) + " → " + fmtDate(s.end)), badge(s.active ? "Active" : "Ended", !s.active), btn(s.active ? "End sale" : "Delete", "seller-sale-toggle", s.id)])) : blank("store sales")}</section>`;
   }
   if (sub === "bundles") {
-    return head + `<p class="muted">Bundle deals are saved in this browser only — the seller API has no bundle endpoint yet, so no “Bundle deal” tag appears on product pages or in the cart (Phase 3).</p>
+    return head + `<p class="muted">${storeLabel("Bundle deals are saved in this browser only — the seller API has no bundle endpoint yet, so no “Bundle deal” tag appears on product pages or in the cart (Phase 3).")}</p>
     <div class="pdp-shortcuts">${btn("Create bundle deal", "seller-bundle-new", "")}</div>
     ${promos.bundles.length ? table(["Deal", "Buy", "Off", "Products", "Action"], promos.bundles.map((b) => [esc(b.name), esc(b.qty), esc(b.off) + "%", esc((b.products ?? []).length + " products"), btn("Edit", "seller-bundle-edit", b.id) + " " + btn("Delete", "seller-bundle-delete", b.id)])) : blank("bundle deals")}</section>`;
   }
@@ -1664,17 +1669,17 @@ function promotionsPage(params) {
       { name: "Winter Fest" },
       { name: "SuperDeals Week" },
     ];
-    return head + `<p class="muted">Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event.</p>
+    return head + `<p class="muted">${storeLabel("Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event.")}</p>
     ${events.map((e) => {
       const joined = promos.campaigns.find((c) => c.event === e.name);
-      return `<article class="seller-campaign"><strong>${esc(e.name)}</strong>${joined ? badge("Joined (" + joined.products.length + " products)") + " " + btn("Manage nominations", "seller-campaign-manage", e.name) : btn("Join event", "seller-campaign-join", e.name)}</article>`;
+      return `<article class="seller-campaign"><strong>${esc(e.name)}</strong>${joined ? badge(joinedProductsLabel(joined.products.length)) + " " + btn("Manage nominations", "seller-campaign-manage", e.name) : btn("Join event", "seller-campaign-join", e.name)}</article>`;
     }).join("")}</section>`;
   }
   if (sub === "follow") {
     const rewards = read("seller-follow-rewards", []);
     const coupons = cachedCoupons();
-    return head + `<p class="muted">Set up a follow reward (auto-issue coming in Phase 3). The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons in the seller API (Phase 3: follow-reward auto-issue + targeted coupons).</p>
-    <form class="suite-form" data-form="seller-follow-reward"><label>Activity name (max 32 characters, internal only)<input name="name" required maxlength="32" placeholder="Follow & get 10% off"></label><label>Reward coupon<select name="coupon">${coupons.map((c) => `<option value="${esc(c.f0)}">${esc(c.f0)}</option>`).join("") || `<option value="">No coupons yet — create one first</option>`}</select></label><label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label><button class="solid">Save activity (this browser only)</button></form>
+    return head + `<p class="muted">${storeLabel("Set up a follow reward (auto-issue coming in Phase 3). The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons in the seller API (Phase 3: follow-reward auto-issue + targeted coupons).")}</p>
+    <form class="suite-form" data-form="seller-follow-reward"><label>${storeLabel("Activity name (max 32 characters, internal only)")}<input name="name" required maxlength="32" placeholder="Follow & get 10% off"></label><label>${storeLabel("Reward coupon")}<select name="coupon">${coupons.map((c) => `<option value="${esc(c.f0)}">${esc(c.f0)}</option>`).join("") || `<option value="">${storeLabel("No coupons yet — create one first")}</option>`}</select></label><label>${storeLabel("Start date")}<input name="start" type="date" required></label><label>${storeLabel("End date")}<input name="end" type="date" required></label><button class="solid">${storeLabel("Save activity (this browser only)")}</button></form>
     ${rewards.length ? table(["Activity", "Reward", "Dates", "Status"], rewards.map((r) => [esc(r.name), esc(r.coupon), esc(fmtDate(r.start) + " → " + fmtDate(r.end)), badge("Saved locally — not live", true)])) : blank("follow-reward activities")}</section>`;
   }
   /* FE-2 (S6): there is no "1 coin per ৳100 spent" rule and no
@@ -1682,8 +1687,8 @@ function promotionsPage(params) {
      checkout, set by Nook. Nothing server-side reads a seller coin
      form, so the form is gone; the rule is read-only text. Buyers earn
      coins from the daily check-in (+20) and confirmed delivery (+5). */
-  return head + `<p class="muted">Nook Coins at this store — platform rule, not a seller setting: <strong>100 coins = ৳10 off</strong> at checkout. Buyers earn coins from the daily check-in (+20 coins) and confirmed delivery (+5 coins).</p>
-  <p class="muted">Coin totals aren’t reported by the seller API yet.</p></section>`;
+  return head + `<p class="muted">${storeLabel("Nook Coins at this store — platform rule, not a seller setting:")} <strong>${storeLabel("100 coins = ৳10 off")}</strong>${storeLabel("at checkout. Buyers earn coins from the daily check-in (+20 coins) and confirmed delivery (+5 coins).")}</p>
+  <p class="muted">${storeLabel("Coin totals aren’t reported by the seller API yet.")}</p></section>`;
 }
 
 /* ---------- store profile & categories (§11) ---------- */
@@ -1693,34 +1698,34 @@ function storeProfilePage() {
   const rating = store.rating != null ? Number(store.rating).toFixed(1) : "—";
   const followers = storeFollowCount(store);
   const banners = [["black", "Black"], ["red", "Nook red"], ["grey", "Dark grey"]];
-  return `<section class="surface pad"><div class="small-heading"><h2>Store profile</h2><a class="quiet" href="${url("store", { id: store.id })}">Preview storefront ↗</a></div>
-  <p class="muted">Name, description and city below save to the server. Banner, logo, announcement bar, featured products and store categories are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser when present and labels them browser-only; another browser or device won’t see them.</p>
-  <p>Verification: <strong>${esc(kycStatusChip(cachedKyc()).label)}</strong> — ${esc(kycStatusChip(cachedKyc()).hint)} <a class="quiet" href="${route("verification")}">Verification (KYC) ›</a></p>
-  ${extras.banner && extras.banner.startsWith("data:") ? `<img class="seller-banner" src="${extras.banner}" alt="Store banner preview">` : `<div class="seller-banner seller-banner-${extras.banner || "black"}">${esc(store.name)}</div>`}
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Store profile")}</h2><a class="quiet" href="${url("store", { id: store.id })}">${storeLabel("Preview storefront ↗")}</a></div>
+  <p class="muted">${storeLabel("Name, description and city below save to the server. Banner, logo, announcement bar, featured products, store categories and headline are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser when present and labels them browser-only; another browser or device won’t see them.")}</p>
+  <p>${storeLabel("Verification")}: <strong>${esc(storeLabel(kycStatusChip(cachedKyc()).label))}</strong> — ${esc(storeLabel(kycStatusChip(cachedKyc()).hint))} <a class="quiet" href="${route("verification")}">${storeLabel("Verification (KYC)")} ›</a></p>
+  ${extras.banner && extras.banner.startsWith("data:") ? `<img class="seller-banner" src="${extras.banner}" alt="${storeLabel("Store banner preview")}">` : `<div class="seller-banner seller-banner-${extras.banner || "black"}">${esc(store.name)}</div>`}
   <form class="suite-form" data-form="seller-store-profile">
-  <label>Store name<input name="name" required maxlength="40" value="${esc(store.name)}"></label>
-  <label>Store slug (read-only after registration)<input value="${esc(store.slug ?? store.id)}" disabled></label>
-  <label>Headline<input name="headline" maxlength="120" value="${esc(store.headline ?? "")}"></label>
-  <label>Description<textarea name="description" rows="3" maxlength="500">${esc(store.description ?? "")}</textarea></label>
-  <label>City<select name="city">${CITIES.map((c) => `<option ${c === (store.city ?? "").replace(", Bangladesh", "") ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-  <label>In business since (year)<input name="since" type="number" min="2000" max="2026" value="${esc(store.since ?? "2018")}"></label>
-  <label>Reply time<select name="reply">${["Within 1 hour", "Within 6 hours", "Within 12 hours", "Within 24 hours"].map((r) => `<option ${r === store.reply ? "selected" : ""}>${r}</option>`).join("")}</select></label>
-  <label>Logo colour<select name="logoColor">${["#181818", "#F00633", "#018942"].map((c) => `<option value="${c}" ${c === (extras.logoColor ?? "#181818") ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+  <label>${storeLabel("Store name")}<input name="name" required maxlength="40" value="${esc(store.name)}"></label>
+  <label>${storeLabel("Store slug (read-only after registration)")}<input value="${esc(store.slug ?? store.id)}" disabled></label>
+  <label>${storeLabel("Headline")}<input name="headline" maxlength="120" value="${esc(extras.headline ?? store.headline ?? "")}"></label>
+  <label>${storeLabel("Description")}<textarea name="description" rows="3" maxlength="500">${esc(store.description ?? "")}</textarea></label>
+  <label>${storeLabel("City")}<select name="city">${CITIES.map((c) => `<option value="${c}" ${c === (store.city ?? "").replace(", Bangladesh", "") ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select></label>
+  <label>${storeLabel("In business since (year)")}<input name="since" type="number" min="2000" max="2026" value="${esc(store.since ?? "2018")}"></label>
+  <label>${storeLabel("Reply time")}<select name="reply">${["Within 1 hour", "Within 6 hours", "Within 12 hours", "Within 24 hours"].map((r) => `<option value="${r}" ${r === store.reply ? "selected" : ""}>${storeLabel(r)}</option>`).join("")}</select></label>
+  <label>${storeLabel("Logo colour")}<select name="logoColor">${["#181818", "#F00633", "#018942"].map((c) => `<option value="${c}" ${c === (extras.logoColor ?? "#181818") ? "selected" : ""}>${c}</option>`).join("")}</select></label>
   ${uploadField("logoData", "Logo image (stored in your browser only)")}
-  <label>Banner style<select name="banner">${banners.map(([v, l]) => `<option value="${v}" ${v === extras.banner ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+  <label>${storeLabel("Banner style")}<select name="banner">${banners.map(([v, l]) => `<option value="${v}" ${v === extras.banner ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
   ${uploadField("bannerData", "Banner image (stored in your browser only, overrides style)")}
-  <label>Announcement bar<input name="announcement" maxlength="120" value="${esc(extras.announcement ?? "")}"></label>
-  <label>Announcement until<input name="announcementUntil" type="date" value="${esc((extras.announcementUntil ?? "").slice(0, 10))}"></label>
-  <label class="facet-check"><input type="checkbox" name="announcementOn" ${extras.announcement ? "checked" : ""}> Show announcement on storefront</label>
+  <label>${storeLabel("Announcement bar")}<input name="announcement" maxlength="120" value="${esc(extras.announcement ?? "")}"></label>
+  <label>${storeLabel("Announcement until")}<input name="announcementUntil" type="date" value="${esc((extras.announcementUntil ?? "").slice(0, 10))}"></label>
+  <label class="facet-check"><input type="checkbox" name="announcementOn" ${extras.announcement ? "checked" : ""}> ${storeLabel("Show announcement on storefront")}</label>
   <div class="seller-rating-card"><span class="stars">${store.rating != null ? stars(store.rating) : ""}</span><strong>${rating}</strong><span class="muted">· ${followersLabel(followers)}</span></div>
-  <fieldset><legend>Featured products (up to 4)</legend>${sellerListings().slice(0, 12).map((p) => `<label class="facet-check"><input type="checkbox" name="feat_${esc(p.id)}" ${(extras.featured ?? []).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}<small class="muted">Featured listings are saved in this browser only — they are shown first on the live storefront when this browser has them saved (labelled browser-only there).</small></fieldset>
-  <button class="solid">Save store profile</button></form></section>`;
+  <fieldset><legend>${storeLabel("Featured products (up to 4)")}</legend>${sellerListings().slice(0, 12).map((p) => `<label class="facet-check"><input type="checkbox" name="feat_${esc(p.id)}" ${(extras.featured ?? []).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}<small class="muted">${storeLabel("Featured listings are saved in this browser only — they are shown first on the live storefront when this browser has them saved (labelled browser-only there).")}</small></fieldset>
+  <button class="solid">${storeLabel("Save store profile")}</button></form></section>`;
 }
 function storeCategoriesPage() {
   const extras = read("seller-store", {});
   const cats = extras.storeCategories ?? [];
-  return `<section class="surface pad"><div class="small-heading"><h2>Store categories</h2>${btn("New category", "seller-storecat-new", "")}</div>
-  <p class="muted">Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there).</p>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Store categories")}</h2>${btn("New category", "seller-storecat-new", "")}</div>
+  <p class="muted">${storeLabel("Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there).")}</p>
   ${cats.length ? table(["Category", "Products", "Action"], cats.map((c) => [esc(c.name), esc((c.products ?? []).length + " products"), btn("Edit", "seller-storecat-edit", c.id) + " " + btn("Delete", "seller-storecat-delete", c.id)])) : blank("store categories")}</section>`;
 }
 
@@ -1739,14 +1744,14 @@ function analyticsPage(params) {
   const peak = Math.max(1, ...data.map((d) => d.sales));
   const top = a?.top_products ?? [];
   const byStatus = a?.orders_by_status ?? [];
-  return `<section class="surface pad"><div class="small-heading"><h2>Sales overview</h2><span class="pdp-shortcuts">${[7, 14].map((n) => `<a class="quiet" href="${route("analytics", { days: n })}">${n}d</a>`).join("")}</span></div>
-  <p class="muted">Sales data covers the last 14 days only — the seller API reports no longer range yet, so there is no 30d or 90d view.</p>
-  <p class="muted">No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export).</p>
-  <div class="metric-grid">${[["Total sales (gross, placed, last " + (shownDays || 14) + " days)", cash(sales), "Gross placed orders · goods + shipping, before fees and refunds; all non-cancelled orders"], ["Orders", orders, "Last " + (shownDays || 14) + " days · non-cancelled, placed"], ["Average order value", cash(aov), "Gross placed sales ÷ orders, last " + (shownDays || 14) + " days"], ["Conversion rate", "—", "Last " + (shownDays || 14) + " days · visitors not tracked"]].map(([n, v, note]) => `<article class="surface metric"><span>${n}</span><strong>${v}</strong><small>${note}</small></article>`).join("")}</div>
-  ${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="Sales chart, last ${shownDays} days">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${d.date.slice(5)}</small></div>`).join("")}</div><p class="muted">${storeLabel("Gross placed orders (before fees and refunds).")}</p>` : `<p class="muted">${storeLabel("No sales yet — the chart fills in as orders arrive.")}</p>`}</section>
-  <div class="split seller-overview"><section class="surface pad"><h2>Top products</h2>${top.length ? table(["#", "Product", "Units", "Revenue"], top.map((p, i) => [String(i + 1), esc(p.name), esc(p.qty ?? 0), cash(p.revenue ?? 0)])) : blank("top products")}</section>
-  <section class="surface pad"><h2>Orders by status</h2>${byStatus.length ? table(["Status", "Orders"], byStatus.map((s) => [esc(apiOrderLabel(s.status)), esc(s.count)])) : blank("orders by status")}</section></div>
-  <section class="surface pad"><h2>Traffic & search</h2><p class="muted">Traffic sources and top search terms aren’t reported by the seller API yet. Per-product views, click-through rate and conversion are not reported either — the Top products table shows units and revenue only (Phase 3: analytics fields).</p></section>`;
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Sales overview")}</h2><span class="pdp-shortcuts">${[7, 14].map((n) => `<a class="quiet" href="${route("analytics", { days: n })}">${n}d</a>`).join("")}</span></div>
+  <p class="muted">${storeLabel("Sales data covers the last 14 days only — the seller API reports no longer range yet, so there is no 30d or 90d view.")}</p>
+  <p class="muted">${storeLabel("No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export).")}</p>
+  <div class="metric-grid">${[[totalSalesLabel(shownDays || 14), cash(sales), storeLabel("Gross placed orders · goods + shipping, before fees and refunds; all non-cancelled orders")], [storeLabel("Orders"), orders, lastDaysPlacedLabel(shownDays || 14)], [storeLabel("Average order value"), cash(aov), aovNoteLabel(shownDays || 14)], [storeLabel("Conversion rate"), "—", conversionNoteLabel(shownDays || 14)]].map(([n, v, note]) => `<article class="surface metric"><span>${n}</span><strong>${v}</strong><small>${note}</small></article>`).join("")}</div>
+  ${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="${storeLabel("Sales chart")}, ${storeLabel("last")} ${shownDays} ${storeLabel("days")}">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${d.date.slice(5)}</small></div>`).join("")}</div><p class="muted">${storeLabel("Gross placed orders (before fees and refunds).")}</p>` : `<p class="muted">${storeLabel("No sales yet — the chart fills in as orders arrive.")}</p>`}</section>
+  <div class="split seller-overview"><section class="surface pad"><h2>${storeLabel("Top products")}</h2>${top.length ? table(["#", "Product", "Units", "Revenue"], top.map((p, i) => [String(i + 1), esc(p.name), esc(p.qty ?? 0), cash(p.revenue ?? 0)])) : blank("top products")}</section>
+  <section class="surface pad"><h2>${storeLabel("Orders by status")}</h2>${byStatus.length ? table(["Status", "Orders"], byStatus.map((s) => [esc(apiOrderLabel(s.status)), esc(s.count)])) : blank("orders by status")}</section></div>
+  <section class="surface pad"><h2>${storeLabel("Traffic & search")}</h2><p class="muted">${storeLabel("Traffic sources and top search terms aren’t reported by the seller API yet. Per-product views, click-through rate and conversion are not reported either — the Top products table shows units and revenue only (Phase 3: analytics fields).")}</p></section>`;
 }
 
 /* ---------- messages (§13) ---------- */
@@ -1754,8 +1759,8 @@ function analyticsPage(params) {
    Show that honestly instead of localStorage threads that were never
    sent anywhere (Phase 3: messaging API). */
 function messagesPage() {
-  return `<section class="surface pad"><div class="small-heading"><h2>Messages</h2></div>
-  <p class="muted">Buyer–seller messaging isn’t available yet — there is no server inbox, so no messages can be sent or received here. Buyers cannot message this store yet, and there are no auto-reply rules, read receipts, photo attachments or measured response rate (Phase 3: messaging API).</p></section>`;
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Messages")}</h2></div>
+  <p class="muted">${storeLabel("Buyer–seller messaging isn’t available yet — there is no server inbox, so no messages can be sent or received here. Buyers cannot message this store yet, and there are no auto-reply rules, read receipts, photo attachments or measured response rate (Phase 3: messaging API).")}</p></section>`;
 }
 
 /* ---------- customers & reviews (§14, §17 feedback) ---------- */
@@ -1783,15 +1788,15 @@ function customersPage(params) {
   const seg = params.get("seg") ?? "";
   const all = [...byBuyer.values()].map((c) => ({ ...c, segment: segmentFor(c.orders) }));
   const rows = seg ? all.filter((c) => c.segment === seg) : all;
-  return `<section class="surface pad"><div class="small-heading"><h2>Customers</h2><span>${resultCount(rows.length)}</span></div>
-  <p class="muted">Buyers from your orders${ordersTotal != null && ordersTotal > orders.length ? ` — showing buyers from the most recent ${orders.length} of ${ordersTotal} orders` : ""}. Segments are by order count: New (1 order), Regular (2–4), VIP (5+).</p>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Customers")}</h2><span>${resultCount(rows.length)}</span></div>
+  <p class="muted">${storeLabel("Buyers from your orders")}${ordersTotal != null && ordersTotal > orders.length ? showingBuyersLabel(orders.length, ordersTotal) : ""}. ${storeLabel("Segments are by order count: New (1 order), Regular (2–4), VIP (5+).")}</p>
   <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="customers">
-  <label>Segment<select name="seg"><option value="">All segments</option>${["New", "Regular", "VIP"].map((s) => `<option ${s === seg ? "selected" : ""}>${s}</option>`).join("")}</select></label><button class="solid" type="submit">Apply</button></form>
-  ${!cacheReady("customerOrders") ? `<p class="muted">Loading customers…</p>` : rows.length ? table(["Customer", "City", "Orders", "Total spent", "Last order", "Segment", "Notes", "Action"], rows.map((c) => [
+  <label>${storeLabel("Segment")}<select name="seg"><option value="">${storeLabel("All segments")}</option>${["New", "Regular", "VIP"].map((s) => `<option value="${s}" ${s === seg ? "selected" : ""}>${storeLabel(s)}</option>`).join("")}</select></label><button class="solid" type="submit">${storeLabel("Apply")}</button></form>
+  ${!cacheReady("customerOrders") ? `<p class="muted">${storeLabel("Loading customers…")}</p>` : rows.length ? table(["Customer", "City", "Orders", "Total spent", "Last order", "Segment", "Notes", "Action"], rows.map((c) => [
     esc(c.name), esc(c.city), esc(c.orders), cash(c.spent), c.lastOrder ? fmtDate(c.lastOrder) : "—",
     badge(c.segment, c.segment === "VIP"),
     esc(notes[c.name] || "—"),
-    btn("Edit notes", "seller-customer-notes", c.name) + " " + `<a class="quiet" href="${route("orders", { q: c.name })}">View orders</a>`])) : `<p class="muted">No customers yet — buyers will appear here after their first order.</p>`}</section>`;
+    btn("Edit notes", "seller-customer-notes", c.name) + " " + `<a class="quiet" href="${route("orders", { q: c.name })}">${storeLabel("View orders")}</a>`])) : `<p class="muted">${storeLabel("No customers yet — buyers will appear here after their first order.")}</p>`}</section>`;
 }
 function reviewsPage() {
   const replies = read("seller-feedback-replies", {});
@@ -1807,19 +1812,19 @@ function reviewsPage() {
   const count = apiCache().sellerReviewCount ?? null;
   const shown = reviews?.length ?? 0;
   const ratingLine = !cacheReady("sellerReviews")
-    ? "Loading reviews…"
+    ? storeLabel("Loading reviews…")
     : rating != null
-      ? `Store rating: ${Number(rating).toFixed(1)} ★ (${count ?? shown} review${(count ?? shown) === 1 ? "" : "s"})`
-      : "Store rating: Not rated yet";
+      ? `${storeLabel("Store rating")}: ${Number(rating).toFixed(1)} ★ (${reviewsLabel(count ?? shown)})`
+      : storeLabel("Store rating: Not rated yet");
   const starsFor = (n) => {
     const s = Math.max(0, Math.min(5, Math.round(Number(n) || 0)));
     return "★".repeat(s) + "☆".repeat(5 - s);
   };
-  return `<section class="surface pad"><h2>Store reviews</h2><p class="muted">Latest buyer reviews of this store.</p>
+  return `<section class="surface pad"><h2>${storeLabel("Store reviews")}</h2><p class="muted">${storeLabel("Latest buyer reviews of this store.")}</p>
   <p><strong>${esc(ratingLine)}</strong></p>
-  <dl class="facts"><div><dt>Item as described</dt><dd>—</dd></div><div><dt>Communication</dt><dd>—</dd></div><div><dt>Shipping speed</dt><dd>—</dd></div><div><dt>Positive feedback</dt><dd>—</dd></div></dl>
-  <p class="muted">The 3-dimension breakdown (Item as described / Communication / Shipping speed) and positive-feedback % aren’t reported by the seller API yet — reviews are never aggregated to store level (Phase 3: review aggregation).</p>
-  ${!cacheReady("sellerReviews") ? `<p class="muted">Loading reviews…</p>` : !reviews.length ? `<p class="muted">No reviews yet — reviews from buyers will appear here.</p>` : `${reviews.map((r) => `<article class="seller-review"><span class="stars">${starsFor(r.rating)}</span>${r.title ? ` <strong>${esc(r.title)}</strong>` : ""}${r.verified_purchase ? ` ${badge("Verified purchase")}` : ""}<p>${esc(r.body ?? "")}</p><small class="muted"><a class="quiet" href="${url("product", { id: r.product_id })}">${esc(r.product_name ?? "Product")} ↗</a> — ${esc(r.buyer_name ?? "Buyer")}${r.created_at ? ` · ${fmtDate(r.created_at)}` : ""}${r.helpful_count ? ` · ${r.helpful_count} found this helpful` : ""}</small>${replies[r.id] ? `<p class="seller-reply"><strong>Seller reply:</strong> ${esc(replies[r.id])}</p>` : ""}<form class="suite-form" data-form="seller-feedback-reply"><input type="hidden" name="index" value="${esc(r.id)}"><label>Reply<textarea name="reply" rows="2" maxlength="300" required>${esc(replies[r.id] ?? "")}</textarea></label><button class="quiet">Save reply</button></form><small class="muted">Replies are saved in this browser only — buyers don’t see them yet.</small></article>`).join("")}${total != null && total > shown ? `<p class="muted">Showing the most recent ${shown} of ${total} reviews.</p>` : ""}`}</section>`;
+  <dl class="facts"><div><dt>${storeLabel("Item as described")}</dt><dd>—</dd></div><div><dt>${storeLabel("Communication")}</dt><dd>—</dd></div><div><dt>${storeLabel("Shipping speed")}</dt><dd>—</dd></div><div><dt>${storeLabel("Positive feedback")}</dt><dd>—</dd></div></dl>
+  <p class="muted">${storeLabel("The 3-dimension breakdown (Item as described / Communication / Shipping speed) and positive-feedback % aren’t reported by the seller API yet — reviews are never aggregated to store level (Phase 3: review aggregation).")}</p>
+  ${!cacheReady("sellerReviews") ? `<p class="muted">${storeLabel("Loading reviews…")}</p>` : !reviews.length ? `<p class="muted">${storeLabel("No reviews yet — reviews from buyers will appear here.")}</p>` : `${reviews.map((r) => `<article class="seller-review"><span class="stars">${starsFor(r.rating)}</span>${r.title ? ` <strong>${esc(r.title)}</strong>` : ""}${r.verified_purchase ? ` ${badge("Verified purchase")}` : ""}<p>${esc(r.body ?? "")}</p><small class="muted"><a class="quiet" href="${url("product", { id: r.product_id })}">${esc(r.product_name ?? "Product")} ↗</a> — ${esc(r.buyer_name ?? "Buyer")}${r.created_at ? ` · ${fmtDate(r.created_at)}` : ""}${r.helpful_count ? ` · ${helpfulLabel(r.helpful_count)}` : ""}</small>${replies[r.id] ? `<p class="seller-reply"><strong>${storeLabel("Seller reply:")}</strong> ${esc(replies[r.id])}</p>` : ""}<form class="suite-form" data-form="seller-feedback-reply"><input type="hidden" name="index" value="${esc(r.id)}"><label>${storeLabel("Reply")}<textarea name="reply" rows="2" maxlength="300" required>${esc(replies[r.id] ?? "")}</textarea></label><button class="quiet">${storeLabel("Save reply")}</button></form><small class="muted">${storeLabel("Replies are saved in this browser only — buyers don’t see them yet.")}</small></article>`).join("")}${total != null && total > shown ? `<p class="muted">${showingReviewsLabel(shown, total)}</p>` : ""}`}</section>`;
 }
 
 /* ---------- Q&A (Loop 9 K2) ----------
@@ -1831,9 +1836,9 @@ function qaPage() {
   const questions = cachedSellerQuestions();
   const total = apiCache().sellerQuestionsTotal ?? null;
   const shown = questions?.length ?? 0;
-  return `<section class="surface pad"><div class="small-heading"><h2>Questions &amp; Answers</h2><span>${total != null ? resultCount(total) : ""}</span></div>
-  <p class="muted">Questions buyers asked about your products. Seller replies aren’t available yet — you can view the question on the product page.</p>
-  ${!cacheReady("sellerQuestions") ? `<p class="muted">Loading questions…</p>` : !questions.length ? `<p class="muted">No questions yet — buyer questions about your products will appear here.</p>` : `${questions.map((q) => `<article class="seller-review"><p><strong>${esc(q.question ?? "")}</strong></p><small class="muted"><a class="quiet" href="${url("product", { id: q.product_id })}#product-tabs">${esc(q.product_name ?? "Product")} ↗</a> — ${esc(q.asker_name ?? "Buyer")}${q.created_at ? ` · ${fmtDate(q.created_at)}` : ""}</small><p>${badge("Awaiting an answer from the seller", true)}</p></article>`).join("")}${total != null && total > shown ? `<p class="muted">Showing the most recent ${shown} of ${total} questions.</p>` : ""}`}</section>`;
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Questions & Answers")}</h2><span>${total != null ? resultCount(total) : ""}</span></div>
+  <p class="muted">${storeLabel("Questions buyers asked about your products. Seller replies aren’t available yet — you can view the question on the product page.")}</p>
+  ${!cacheReady("sellerQuestions") ? `<p class="muted">${storeLabel("Loading questions…")}</p>` : !questions.length ? `<p class="muted">${storeLabel("No questions yet — buyer questions about your products will appear here.")}</p>` : `${questions.map((q) => `<article class="seller-review"><p><strong>${esc(q.question ?? "")}</strong></p><small class="muted"><a class="quiet" href="${url("product", { id: q.product_id })}${storeLabel("#")}${storeLabel("product")}-tabs">${esc(q.product_name ?? "Product")} ↗</a> — ${esc(q.asker_name ?? "Buyer")}${q.created_at ? ` · ${fmtDate(q.created_at)}` : ""}</small><p>${badge("Awaiting an answer from the seller", true)}</p></article>`).join("")}${total != null && total > shown ? `<p class="muted">${showingQuestionsLabel(shown, total)}</p>` : ""}`}</section>`;
 }
 
 /* ---------- finances (§15) ---------- */
@@ -1855,9 +1860,9 @@ function financesPage() {
      to hide by rewording. */
   const tiles = [
     [storeLabel("Available balance (net, completed orders)"), fin ? cash(fin.available_balance) : "—", storeLabel("Completed orders, net of fee and refunds, minus withdrawals")],
-    [storeLabel("Pending balance (all placed orders awaiting completion)"), fin ? cash(fin.pending_payout) : "—", storeLabel("Net value of orders placed, confirmed, shipped or delivered — not yet completed · fee is 5% of the goods total, excluding shipping · moves to Available balance when the order completes")],
+    [storeLabel("Pending balance (all placed orders awaiting completion)"), fin ? cash(fin.pending_payout) : "—", storeLabel("Net value of orders placed, confirmed, shipped or delivered — not yet completed · fee is 5% of the goods total after refunds, excluding shipping · moves to Available balance when the order completes")],
     [storeLabel("Gross revenue (completed orders, before fee)"), fin ? cash(fin.gross_revenue) : "—", storeLabel("Goods total of completed orders, before fee and refunds")],
-    [storeLabel("Nook fee (5% of completed orders)"), fin ? cash(fin.fee_5_percent) : "—", storeLabel("5% of the goods total on completed orders, excluding shipping")],
+    [storeLabel("Nook fee (5% of completed orders)"), fin ? cash(fin.fee_5_percent) : "—", storeLabel("5% of the goods total after refunds on completed orders, excluding shipping")],
     [storeLabel("Net revenue (completed orders, after fee & refunds)"), fin ? cash(fin.net_revenue) : "—", storeLabel("Completed orders · gross − fee − refunded")],
     [storeLabel("Refunded (completed orders)"), fin ? cash(fin.refunded_total ?? 0) : "—", storeLabel("Refunds on completed orders")],
     [storeLabel("Withdrawn (pending + completed)"), fin ? cash(fin.withdrawn_total ?? 0) : "—", storeLabel("Pending + completed withdrawals")],
@@ -1879,30 +1884,30 @@ function financesPage() {
 function shippingPage() {
   const data = read("seller-shipping-templates", []);
   const settings = read("seller-shipping-settings", { handling: "1 day", shipFrom: "Dhaka", note: "" });
-  return `<section class="surface pad"><div class="small-heading"><h2>Shipping templates</h2>${btn("Add template", "seller-template-new", "")}</div>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Shipping templates")}</h2>${btn("Add template", "seller-template-new", "")}</div>
   ${data.length ? table(["Template", "Zones", "Free over", "Default", "Action"], data.map((t) => [
     esc(t.name),
     (t.zones ?? []).map((z) => esc(z.zone + " ৳" + z.rate + " · " + z.window)).join("<br>"),
-    t.freeOver ? cash(t.freeOver) : "Never",
+    t.freeOver ? cash(t.freeOver) : storeLabel("Never"),
     t.isDefault ? badge("Default") : "—",
     btn("Edit", "seller-template-edit", t.id) + " " + btn("Delete", "seller-template-delete", t.id)])) : blank("shipping templates")}</section>
-  <section class="surface pad"><h2>Courier partners</h2><p class="muted">No live courier connection exists — a courier is chosen per order and the tracking number is recorded on the order (§ Orders → Manage).</p></section>
-  <section class="surface pad"><h2>Delivery settings</h2><form class="suite-form" data-form="seller-shipping-settings">
-  <label>Handling time<select name="handling">${["Same day", "1 day", "2 days"].map((h) => `<option ${h === settings.handling ? "selected" : ""}>${h}</option>`).join("")}</select></label>
-  <label>Ship from (city)<select name="shipFrom">${CITIES.map((c) => `<option ${c === settings.shipFrom ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-  <label>Note shown to buyers<textarea name="note" rows="2" maxlength="200">${esc(settings.note)}</textarea></label>
-  <button class="solid">Save delivery settings</button></form></section>`;
+  <section class="surface pad"><h2>${storeLabel("Courier partners")}</h2><p class="muted">${storeLabel("No live courier connection exists — a courier is chosen per order and the tracking number is recorded on the order (§ Orders → Manage).")}</p></section>
+  <section class="surface pad"><h2>${storeLabel("Delivery settings")}</h2><form class="suite-form" data-form="seller-shipping-settings">
+  <label>${storeLabel("Handling time")}<select name="handling">${["Same day", "1 day", "2 days"].map((h) => `<option ${h === settings.handling ? "selected" : ""}>${h}</option>`).join("")}</select></label>
+  <label>${storeLabel("Ship from (city)")}<select name="shipFrom">${CITIES.map((c) => `<option value="${c}" ${c === settings.shipFrom ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select></label>
+  <label>${storeLabel("Note shown to buyers")}<textarea name="note" rows="2" maxlength="200">${esc(settings.note)}</textarea></label>
+  <button class="solid">${storeLabel("Save delivery settings")}</button></form></section>`;
 }
 
 /* ---------- performance (§17) ---------- */
 function performancePage() {
-  return `<section class="surface pad"><div class="small-heading"><h2>Seller score</h2></div>
-  <p class="muted">Seller score, response and shipping rates, dispute and cancellation rates, and badges aren’t reported by the seller API yet — nothing is shown here until they are.</p>
-  <h3>Detailed seller ratings (DSR)</h3><p class="muted">Item as described / Communication / Shipping speed — no 3-dimension breakdown is reported by the seller API yet, and there is no positive-feedback % or feedback-history table (Phase 3: review aggregation).</p>
-  <h3>Nook Choice eligibility</h3><p class="muted">Nook has no Choice eligibility check yet. For reference, other marketplaces typically require ~95% positive feedback, 500+ orders and 6 months of history — Nook does not enforce any of these today (Phase 3).</p></section>
-  <section class="surface pad"><div class="small-heading"><h2>Health Check</h2></div>
-  <p class="muted">No violation or health data is reported by the seller API yet — no violation record, no penalty points, no risk flags and no optimisation suggestions exist on Nook (Phase 3: violation / penalty system). The Guides tab lists the rules that would be enforced.</p></section>
-  <section class="surface pad"><h2>Recent feedback</h2><p><a class="quiet" href="${route("reviews")}">See all reviews & reply ↗</a></p>${!cacheReady("sellerReviews") ? `<p class="muted">Loading reviews…</p>` : (cachedSellerReviews() ?? []).length ? (cachedSellerReviews() ?? []).slice(0, 5).map((r) => { const s = Math.max(0, Math.min(5, Math.round(Number(r.rating) || 0))); return `<p><span class="stars">${"★".repeat(s)}${"☆".repeat(5 - s)}</span>${r.title ? ` <strong>${esc(r.title)}</strong>` : ""} — ${esc(r.body ?? "")} <small class="muted">(${esc(r.product_name ?? "")})</small></p>`; }).join("") : `<p class="muted">No reviews yet — reviews from buyers will appear here.</p>`}</section>`;
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Seller score")}</h2></div>
+  <p class="muted">${storeLabel("Seller score, response and shipping rates, dispute and cancellation rates, and badges aren’t reported by the seller API yet — nothing is shown here until they are.")}</p>
+  <h3>${storeLabel("Detailed seller ratings (DSR)")}</h3><p class="muted">${storeLabel("Item as described / Communication / Shipping speed — no 3-dimension breakdown is reported by the seller API yet, and there is no positive-feedback % or feedback-history table (Phase 3: review aggregation).")}</p>
+  <h3>${storeLabel("Nook Choice eligibility")}</h3><p class="muted">${storeLabel("Nook has no Choice eligibility check yet. For reference, other marketplaces typically require ~95% positive feedback, 500+ orders and 6 months of history — Nook does not enforce any of these today (Phase 3).")}</p></section>
+  <section class="surface pad"><div class="small-heading"><h2>${storeLabel("Health Check")}</h2></div>
+  <p class="muted">${storeLabel("No violation or health data is reported by the seller API yet — no violation record, no penalty points, no risk flags and no optimisation suggestions exist on Nook (Phase 3: violation / penalty system). The Guides tab lists the rules that would be enforced.")}</p></section>
+  <section class="surface pad"><h2>${storeLabel("Recent feedback")}</h2><p><a class="quiet" href="${route("reviews")}">${storeLabel("See all reviews & reply ↗")}</a></p>${!cacheReady("sellerReviews") ? `<p class="muted">${storeLabel("Loading reviews…")}</p>` : (cachedSellerReviews() ?? []).length ? (cachedSellerReviews() ?? []).slice(0, 5).map((r) => { const s = Math.max(0, Math.min(5, Math.round(Number(r.rating) || 0))); return `<p><span class="stars">${"★".repeat(s)}${"☆".repeat(5 - s)}</span>${r.title ? ` <strong>${esc(r.title)}</strong>` : ""} — ${esc(r.body ?? "")} <small class="muted">(${esc(r.product_name ?? "")})</small></p>`; }).join("") : `<p class="muted">${storeLabel("No reviews yet — reviews from buyers will appear here.")}</p>`}</section>`;
 }
 
 /* ---------- notifications (§18) ---------- */
@@ -1924,7 +1929,7 @@ async function loadMoreNotifications() {
   if (feed?.total_pages != null && nextPage > feed.total_pages) return;
   notificationsLoadingMore = true;
   try {
-    const res = await api(`/api/v1/notifications?page=${nextPage}&per_page=100`, { auth: true });
+    const res = await api(`/api/v1/${storeLabel("notifications")}?page=${nextPage}&per_page=100`, { auth: true });
     const seen = new Set((feed?.items ?? []).map((n) => n.id));
     const merged = [...(feed?.items ?? []), ...((res?.items ?? []).filter((n) => !seen.has(n.id)))];
     saveApiCache({ notifications: { ...(res ?? {}), items: merged, page: res?.page ?? nextPage } });
@@ -1974,7 +1979,7 @@ function notificationsPage() {
   ${unreadTotal != null ? `<p class="muted">${unreadTotal} ${storeLabel("unread")}${total != null ? ` ${storeLabel("of")} ${total} ${storeLabel("notifications")}` : ""}.</p>` : ""}
   ${!cacheReady("notifications") ? `<p class="muted">${storeLabel("Loading notifications…")}</p>` : ""}
   ${today.length ? `<h3>${storeLabel("Today")}</h3>${today.map(row).join("")}` : ""}${earlier.length ? `<h3>${storeLabel("Earlier")}</h3>${earlier.map(row).join("")}` : ""}${cacheReady("notifications") && !notes.length ? blank("notifications") : ""}
-  ${total != null && shown < total ? `<p class="muted">${storeLabel("Showing the newest")} ${shown} ${storeLabel("of")} ${total} ${storeLabel("notifications")}.</p><div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-notifications-more" data-value="">${storeLabel("Load older notifications")}</button></div>` : ""}
+  ${total != null && shown < total ? `<p class="muted">${storeLabel("Showing the newest")} ${shown} ${storeLabel("of")} ${total} ${storeLabel("notifications")}.</p><div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-${storeLabel("notifications")}-more" data-value="">${storeLabel("Load older notifications")}</button></div>` : ""}
   ${total != null && shown >= total && total > 0 ? `<p class="muted">${storeLabel("Showing all")} ${total} ${storeLabel("notifications")}.</p>` : ""}</section>`;
 }
 
@@ -1986,8 +1991,8 @@ function saveMarketingCampaigns(all) {
 }
 function marketingPage() {
   const campaigns = marketingCampaigns();
-  return `<section class="surface pad"><div class="small-heading"><h2>Marketing</h2>${btn("Create campaign", "seller-campaign-new", "")}</div>
-  <p class="muted">A live (Active) campaign adds an “Ad” label to this store's listings in this browser only.</p>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Marketing")}</h2>${btn("Create campaign", "seller-campaign-new", "")}</div>
+  <p class="muted">${storeLabel("A live (Active) campaign adds an “Ad” label to this store's listings in this browser only.")}</p>
   ${campaigns.length ? table(["Campaign", "Type", "Audience", "Budget", "Dates", "Status", "Results", "Actions"], campaigns.map((c) => [
     esc(c.f0), esc(c.type ?? "Featured listing"), esc(c.audience ?? "All shoppers"), cash(Number(c.budget || 0)),
     esc((c.start ? fmtDate(c.start) : "—") + " → " + (c.end ? fmtDate(c.end) : "—")),
@@ -2008,10 +2013,10 @@ function marketingPage() {
    pretending the seller side has one. */
 function affiliatePage() {
   const choice = read("seller-choice-application", null);
-  return `<section class="surface pad"><h2>Nook Affiliate</h2><p>Nook's product-affiliate programme is an <strong>invite-only pilot</strong> for buyers who promote products — sign up and see your real stats (clicks, orders, commissions) on the <a class="quiet" href="/commerce.html?view=affiliate">Affiliate programme page ↗</a>. Commission rates are set per campaign; no rate is promised.</p><p class="muted">There is no seller-referral programme yet: Nook pays nothing for referring sellers, and no referral link or seller earnings exist — that programme is a product decision, not a page that can be built from the current API.</p></section>
-  <section class="surface pad"><h2>Partnerships</h2><p><a class="quiet" href="${route("b2b")}">Sell on Nook Business (B2B) ↗</a></p>
-  ${choice ? `<p>${badge("Application received")}<br><small class="muted">Monthly sales ${cash(choice.sales)} · Return rate ${esc(choice.returnRate)}%.</small></p>`
-    : `<form class="suite-form" data-form="seller-choice-apply"><h3>Become a Nook Choice seller</h3><label>Monthly sales (BDT)<input name="sales" type="number" min="0" max="100000000" required></label><label>Return rate (%)<input name="returnRate" type="number" min="0" max="100" required></label><button class="solid">Submit application</button></form>`}</section>`;
+  return `<section class="surface pad"><h2>${storeLabel("Nook Affiliate")}</h2><p>${storeLabel("Nook's product-affiliate programme is an ")}<strong>${storeLabel("invite-only pilot")}</strong>${storeLabel(" for buyers who promote products — sign up and see your real stats (clicks, orders, commissions) on the ")}<a class="quiet" href="/commerce.html?view=affiliate">${storeLabel("Affiliate programme page ↗")}</a>${storeLabel(". Commission rates are set per campaign; no rate is promised.")}</p><p class="muted">${storeLabel("There is no seller-referral programme yet: Nook pays nothing for referring sellers, and no referral link or seller earnings exist — that programme is a product decision, not a page that can be built from the current API.")}</p></section>
+  <section class="surface pad"><h2>${storeLabel("Partnerships")}</h2><p><a class="quiet" href="${route("b2b")}">${storeLabel("Sell on Nook Business (B2B) ↗")}</a></p>
+  ${choice ? `<p>${badge("Application received")}<br><small class="muted">Monthly sales ${cash(choice.sales)} · ${storeLabel("Return")} rate ${esc(choice.returnRate)}%.</small></p>`
+    : `<form class="suite-form" data-form="seller-choice-apply"><h3>${storeLabel("Become a Nook Choice seller")}</h3><label>${storeLabel("Monthly sales (BDT)")}<input name="sales" type="number" min="0" max="100000000" required></label><label>${storeLabel("Return rate (%)")}<input name="returnRate" type="number" min="0" max="100" required></label><button class="solid">${storeLabel("Submit application")}</button></form>`}</section>`;
 }
 
 /* ---------- settings / staff / domains / payments (§21) ---------- */
@@ -2037,17 +2042,17 @@ function settingsPage() {
     : localPrefs;
   const extras = read("seller-store", {});
   const store = activeStore();
-  return `<section class="surface pad"><h2>Settings</h2><form class="suite-form" data-form="seller-settings">
-  <label>Store name<input name="name" required maxlength="40" value="${esc(store.name)}"></label>
-  <label>Contact email<input name="email" type="email" maxlength="120" value="${esc(storeProfile(activeStoreId())?.email ?? "")}"></label>
-  <label>Currency<input value="BDT (৳) — fixed" disabled></label>
-  <label>Language<select name="language"><option>English</option><option>বাংলা</option></select></label>
-  <fieldset><legend>Notification preferences</legend>
-  <p class="muted">${serverPrefs ? "Saved to your account — these choices travel with your account." : "Saved on this device only for now — your saved notification settings couldn't be loaded from the server."}</p>
-  ${[["order", "New order"], ["message", "New message"], ["returns", "Return request"], ["payout", "Payout completed"], ["weekly", "Weekly summary"]].map(([k, l]) => `<label class="facet-check"><input type="checkbox" name="${k}" ${prefs[k] ? "checked" : ""}> ${l}</label>`).join("")}</fieldset>
-  <label class="facet-check"><input type="checkbox" name="vacation" ${extras.vacationUntil ? "checked" : ""}> Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search)</label>
-  <label>Back on (date)<input name="vacationUntil" type="date" value="${esc((extras.vacationUntil ?? "").slice(0, 10))}"></label>
-  <button class="solid">Save settings</button></form></section>`;
+  return `<section class="surface pad"><h2>${storeLabel("Settings")}</h2><form class="suite-form" data-form="seller-settings">
+  <label>${storeLabel("Store name")}<input name="name" required maxlength="40" value="${esc(store.name)}"></label>
+  <label>${storeLabel("Contact email")}<input name="email" type="email" maxlength="120" value="${esc(storeProfile(activeStoreId())?.email ?? "")}"></label>
+  <label>${storeLabel("Currency")}<input value="BDT (৳) — fixed" disabled></label>
+  <label>${storeLabel("Language")}<select name="language"><option>English</option><option>বাংলা</option></select></label>
+  <fieldset><legend>${storeLabel("Notification preferences")}</legend>
+  <p class="muted">${serverPrefs ? storeLabel("Saved to your account — these choices travel with your account.") : storeLabel("Saved on this device only for now — your saved notification settings couldn't be loaded from the server.")}</p>
+  ${[["order", "New order"], ["message", "New message"], ["returns", "Return request"], ["payout", "Payout completed"], ["weekly", "Weekly summary"]].map(([k, l]) => `<label class="facet-check"><input type="checkbox" name="${k}" ${prefs[k] ? "checked" : ""}> ${storeLabel(l)}</label>`).join("")}</fieldset>
+  <label class="facet-check"><input type="checkbox" name="vacation" ${extras.vacationUntil ? "checked" : ""}> ${storeLabel("Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search)")}</label>
+  <label>${storeLabel("Back on (date)")}<input name="vacationUntil" type="date" value="${esc((extras.vacationUntil ?? "").slice(0, 10))}"></label>
+  <button class="solid">${storeLabel("Save settings")}</button></form></section>`;
 }
 function staffPage() {
   const roles = list("staff");
@@ -2056,8 +2061,8 @@ function staffPage() {
      implies an invitation goes out, for a feature that does not exist.
      The action is disabled with a plain note instead; the handler
      stays for roles saved earlier in this browser. */
-  return `<section class="surface pad"><div class="small-heading"><h2>Users & permissions</h2><button class="solid" type="button" disabled title="Team invitations aren't available yet">Add team role</button></div>
-  <p class="muted">Team invitations aren't available yet — there is no way to invite anyone to this store, so no invitation is sent and no teammate can be added yet. Any roles listed below were saved in this browser only.</p>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Users & permissions")}</h2><button class="solid" type="button" disabled title="${storeLabel("Team invitations aren't available yet")}">${storeLabel("Add team role")}</button></div>
+  <p class="muted">${storeLabel("Team invitations aren't available yet — there is no way to invite anyone to this store, so no invitation is sent and no teammate can be added yet. Any roles listed below were saved in this browser only.")}</p>
   ${roles.length ? table(["Name", "Role", "Permissions", "Action"], roles.map((r) => [esc(r.f0), esc(r.f1), esc((r.perms ?? []).join(", ") || "—"), btn("Edit permissions", "seller-staff-edit", r.id)])) : blank("team roles")}</section>`;
 }
 function domainsPage() {
@@ -2066,16 +2071,16 @@ function domainsPage() {
      <slug>.nook.example — .example can never resolve, and the button
      saved it as "Connected". Custom domains aren't available yet, so
      the offer is gone; anything saved here stays in this browser only. */
-  return `<section class="surface pad"><div class="small-heading"><h2>Domains</h2>${btn("Add domain", "seller-domain-new", "")}</div>
-  <p class="muted">Custom domains aren't available yet — there is no domain connection on Nook, so a domain saved here stays in this browser only; no DNS is changed and nothing goes live. Your store keeps its Nook address for now.</p>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Domains")}</h2>${btn("Add domain", "seller-domain-new", "")}</div>
+  <p class="muted">${storeLabel("Custom domains aren't available yet — there is no domain connection on Nook, so a domain saved here stays in this browser only; no DNS is changed and nothing goes live. Your store keeps its Nook address for now.")}</p>
   ${domains.length ? table(["Domain", "Status", "Action"], domains.map((d) => [esc(d.f0), badge(d.status ?? "Pending DNS", (d.status ?? "Pending DNS") !== "Connected"), btn("Remove", "seller-domain-delete", d.id)])) : blank("domains")}</section>`;
 }
 function paymentsPage() {
   const methods = list("payments");
   const profile = storeProfile(activeStoreId());
-  return `<section class="surface pad"><div class="small-heading"><h2>Payments</h2><div class="pdp-shortcuts">${btn("Edit payout method", "seller-payout-edit", "")}${btn("Add payment method", "seller-payment-new", "")}</div></div>
-  <p class="muted">Payout method: ${esc(profile ? profile.payoutMethod + " · " + (profile.payoutDetail ?? "") : "—")}</p>
-  <p class="muted">Nook fee: 5% of completed orders. No listing fee.</p>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Payments")}</h2><div class="pdp-shortcuts">${btn("Edit payout method", "seller-payout-edit", "")}${btn("Add payment method", "seller-payment-new", "")}</div></div>
+  <p class="muted">${storeLabel("Payout method")}: ${esc(profile ? profile.payoutMethod + " · " + (profile.payoutDetail ?? "") : "—")}</p>
+  <p class="muted">${storeLabel("Nook fee: 5% of completed orders. No listing fee.")}</p>
   ${methods.length ? table(["Payment method", "Provider", "Action"], methods.map((m) => [esc(m.f0), esc(m.f1 ?? "—"), btn("Edit", "seller-payment-edit", m.id) + " " + btn("Delete", "seller-payment-delete", m.id)])) : blank("payment configurations")}</section>`;
 }
 
@@ -2092,17 +2097,17 @@ const GUIDE_SECTIONS = [
 ];
 function guidesPage(params) {
   const q = (params.get("q") ?? "").toLowerCase();
-  return `<section class="surface pad"><div class="small-heading"><h2>Seller guides & policies</h2></div>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Seller guides & policies")}</h2></div>
   <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="guides">
-  <label>Search guides<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="e.g. payout, returns, fees" maxlength="80"></label><button class="solid" type="submit">Search</button></form>
+  <label>${storeLabel("Search guides")}<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="${storeLabel("e.g. payout, returns, fees")}" maxlength="80"></label><button class="solid" type="submit">${storeLabel("Search")}</button></form>
   ${GUIDE_SECTIONS.map(([section, items]) => {
     const hit = items.filter(([t, b]) => !q || (t + " " + b).toLowerCase().includes(q));
     if (!hit.length) return "";
-    return `<h3>${esc(section)}</h3>${hit.map(([t, b]) => `<details><summary>${esc(t)}</summary><p>${esc(b)}</p></details>`).join("")}`;
+    return `<h3>${esc(storeLabel(section))}</h3>${hit.map(([t, b]) => `<details><summary>${esc(storeLabel(t))}</summary><p>${esc(storeLabel(b))}</p></details>`).join("")}`;
   }).join("")}
-  <h3>Notice Center</h3><p class="muted">No platform notices yet — notices from Nook (policy changes, sale dates, payout updates) will appear here when the seller API reports them (Phase 3).</p>
-  <h3>Historical rules</h3><p class="muted">No rule changes have been published yet.</p>
-  <h3>Contact Nook seller support</h3><form class="suite-form" data-form="seller-support"><label>Your question<textarea name="message" rows="3" required maxlength="500"></textarea></label><button class="solid">Send to support</button><p class="muted">We reply within 1 working day (demo).</p></form></section>`;
+  <h3>${storeLabel("Notice Center")}</h3><p class="muted">${storeLabel("No platform notices yet — notices from Nook (policy changes, sale dates, payout updates) will appear here when the seller API reports them (Phase 3).")}</p>
+  <h3>${storeLabel("Historical rules")}</h3><p class="muted">${storeLabel("No rule changes have been published yet.")}</p>
+  <h3>${storeLabel("Contact Nook seller support")}</h3><form class="suite-form" data-form="seller-support"><label>${storeLabel("Your question")}<textarea name="message" rows="3" required maxlength="500"></textarea></label><button class="solid">${storeLabel("Send to support")}</button><p class="muted">${storeLabel("We reply within 1 working day (demo).")}</p></form></section>`;
 }
 function dsCentrePage(params) {
   const sub = params.get("sub") ?? "find";
@@ -2111,10 +2116,10 @@ function dsCentrePage(params) {
      has no products or could not be reached — the sections below say so
      instead of rendering empty grids. */
   const noCatalog = catalogProducts.length === 0;
-  const head = `<section class="surface pad"><h2>DS Centre</h2><p class="muted">Make dropshipping easy with Winning Products on Nook.</p><p class="muted">Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s).</p><div class="pdp-shortcuts">${tabs.map(([v, l]) => `<a class="quiet" href="${route("ds-centre", { sub: v })}">${l}</a>`).join("")}</div></section>`;
+  const head = `<section class="surface pad"><h2>${storeLabel("DS Centre")}</h2><p class="muted">${storeLabel("Make dropshipping easy with Winning Products on Nook.")}</p><p class="muted">${storeLabel("Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s).")}</p><div class="pdp-shortcuts">${tabs.map(([v, l]) => `<a class="quiet" href="${route("ds-centre", { sub: v })}">${storeLabel(l)}</a>`).join("")}</div></section>`;
   const goAnalyze = (id) => route("ds-centre", { sub: "analysis", product: id });
-  const winCard = (p) => `<article class="mini-card"><a href="${url("product", { id: p.id })}"><div class="mini-image">${productImage(p, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(p))}</small><h3>${esc(p.name)}</h3><small class="muted">${p.sold ?? 0} sold</small></div></a><p><a class="quiet" href="${goAnalyze(p.id)}">Go to analyze ↗</a></p></article>`;
-  const card = (p) => `<article class="mini-card"><a href="${url("product", { id: p.id })}"><div class="mini-image">${productImage(p, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(p))}</small><h3>${esc(p.name)}</h3><span class="money">${cash(p.price)}</span> <small class="muted">${p.sold ?? 0} sold${p.freeShipping ? " · Free shipping over ৳1,500" : ""}</small></div></a><p><a class="quiet" href="${goAnalyze(p.id)}">Go to analyze ↗</a></p></article>`;
+  const winCard = (p) => `<article class="mini-card"><a href="${url("product", { id: p.id })}"><div class="mini-image">${productImage(p, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(p))}</small><h3>${esc(p.name)}</h3><small class="muted">${soldLabel(p.sold ?? 0)}</small></div></a><p><a class="quiet" href="${goAnalyze(p.id)}">${storeLabel("Go to analyze ↗")}</a></p></article>`;
+  const card = (p) => `<article class="mini-card"><a href="${url("product", { id: p.id })}"><div class="mini-image">${productImage(p, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(p))}</small><h3>${esc(p.name)}</h3><span class="money">${cash(p.price)}</span> <small class="muted">${soldLabel(p.sold ?? 0)}${p.freeShipping ? " · " + storeLabel("Free shipping over ৳1,500") : ""}</small></div></a><p><a class="quiet" href="${goAnalyze(p.id)}">${storeLabel("Go to analyze ↗")}</a></p></article>`;
   if (sub === "analysis") {
     const link = (params.get("link") ?? "").trim();
     let pickedId = params.get("product");
@@ -2122,29 +2127,29 @@ function dsCentrePage(params) {
     if (link && !pickedId) {
       const hit = catalogProducts.find((x) => link.includes(x.id));
       if (hit) pickedId = hit.id;
-      else if (/aliexpress\.com/i.test(link)) linkNote = "AliExpress links can’t be analysed yet — only Nook catalogue links work (Phase 3: cross-marketplace analysis).";
-      else linkNote = "No Nook product matched that link — paste a Nook product URL, or pick a product below.";
+      else if (/aliexpress\.com/i.test(link)) linkNote = storeLabel("AliExpress links can’t be analysed yet — only Nook catalogue links work (Phase 3: cross-marketplace analysis).");
+      else linkNote = storeLabel("No Nook product matched that link — paste a Nook product URL, or pick a product below.");
     }
     const picked = catalogProducts.find((x) => x.id === pickedId);
     const similar = picked ? catalogProducts.filter((x) => x.category === picked.category && x.id !== picked.id).sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0)).slice(0, 4) : [];
     const catAvg = picked ? Math.round(catalogProducts.filter((x) => x.category === picked.category).reduce((sum, x) => sum + x.price, 0) / Math.max(1, catalogProducts.filter((x) => x.category === picked.category).length)) : 0;
-    return head + `<section class="surface pad"><h2>Product analysis</h2>
-    <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="ds-centre"><input type="hidden" name="sub" value="analysis"><label>Paste a product link<input name="link" maxlength="500" placeholder="https://…/product/…" value="${esc(link)}"></label><button class="solid" type="submit">Analyze</button></form>
+    return head + `<section class="surface pad"><h2>${storeLabel("Product analysis")}</h2>
+    <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="ds-centre"><input type="hidden" name="sub" value="analysis"><label>${storeLabel("Paste a product link")}<input name="link" maxlength="500" placeholder="https://…/${storeLabel("product")}/…" value="${esc(link)}"></label><button class="solid" type="submit">${storeLabel("Analyze")}</button></form>
     ${linkNote ? `<p class="muted">${esc(linkNote)}</p>` : ""}
-    <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="ds-centre"><input type="hidden" name="sub" value="analysis"><label>Or pick a product<select name="product">${catalogProducts.slice(0, 60).map((x) => `<option value="${esc(x.id)}" ${x.id === pickedId ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label><button class="solid" type="submit">Analyze</button></form>
-    ${noCatalog ? `<p class="muted">No products in the catalogue right now — the live product list could not be loaded. Try reloading the page.</p>` : ""}
-    ${picked ? `<dl class="facts"><div><dt>Product</dt><dd>${esc(picked.name)}</dd></div><div><dt>Price vs department average</dt><dd>${cash(picked.price)} vs ${cash(catAvg)}</dd></div><div><dt>Orders</dt><dd>${picked.sold ?? 0} sold</dd></div><div><dt>Free shipping over ৳1,500</dt><dd>${picked.freeShipping ? "Yes" : "No"}</dd></div><div><dt>Rating</dt><dd>${(picked.rating ?? 0).toFixed(1)} / 5</dd></div></dl>
-    <p class="muted">Logistics Performance and Sales Performance panels aren’t available — the catalogue carries no logistics or sales-trend data (Phase 3). There is no 0–100 sales-trend index and no price history yet.</p>
-    <h3>Similar products</h3><div class="suite-grid">${similar.map(card).join("")}</div>` : `<p class="muted">Paste a Nook product link or pick a product to compare price, orders, shipping, and similar listings.</p>`}</section>`;
+    <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="ds-centre"><input type="hidden" name="sub" value="analysis"><label>${storeLabel("Or pick a product")}<select name="${storeLabel("product")}">${catalogProducts.slice(0, 60).map((x) => `<option value="${esc(x.id)}" ${x.id === pickedId ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label><button class="solid" type="submit">${storeLabel("Analyze")}</button></form>
+    ${noCatalog ? `<p class="muted">${storeLabel("No products in the catalogue right now — the live product list could not be loaded. Try reloading the page.")}</p>` : ""}
+    ${picked ? `<dl class="facts"><div><dt>${storeLabel("Product")}</dt><dd>${esc(picked.name)}</dd></div><div><dt>${storeLabel("Price vs department average")}</dt><dd>${cash(picked.price)} vs ${cash(catAvg)}</dd></div><div><dt>${storeLabel("Orders")}</dt><dd>${soldLabel(picked.sold ?? 0)}</dd></div><div><dt>${storeLabel("Free shipping over ৳1,500")}</dt><dd>${picked.freeShipping ? storeLabel("Yes") : storeLabel("No")}</dd></div><div><dt>${storeLabel("Rating")}</dt><dd>${(picked.rating ?? 0).toFixed(1)} / 5</dd></div></dl>
+    <p class="muted">${storeLabel("Logistics Performance and Sales Performance panels aren’t available — the catalogue carries no logistics or sales-trend data (Phase 3). There is no 0–100 sales-trend index and no price history yet.")}</p>
+    <h3>${storeLabel("Similar products")}</h3><div class="suite-grid">${similar.map(card).join("")}</div>` : `<p class="muted">${storeLabel("Paste a Nook product link or pick a product to compare price, orders, shipping, and similar listings.")}</p>`}</section>`;
   }
   if (sub === "api") {
-    return head + `<section class="surface pad"><h2>Dropshipping API</h2>
-    <h3>Become a Nook API developer — 4 steps (not built yet)</h3><ol><li>Apply for developer access</li><li>Choose API services</li><li>Learn to call them</li><li>Pass a simulation test</li></ol><p class="muted">Nook has no DS API onboarding, no app/key concept and no App Console yet — the steps above are what a real onboarding needs (Phase 3). The 16 services below are demo labels, not callable endpoints.</p>
-    ${["Product search", "Category & attributes", "Freight & shipment", "Product management", "Order sync", "Inventory sync", "Pricing rules", "Image library", "Supplier directory", "Logistics tracking", "Returns sync", "Payout reports", "Coupon engine", "Review import", "Bulk listing", "Webhook events"].map((x) => `<p><span>${x}</span> ${badge("Demo label — not a real endpoint")}</p>`).join("")}
-    <p class="muted">Nook’s own real seller endpoints are documented on the Developer &amp; API tab — including the product-image upload endpoint, POST /api/v1/seller/products/:id/images.</p></section>`;
+    return head + `<section class="surface pad"><h2>${storeLabel("Dropshipping API")}</h2>
+    <h3>${storeLabel("Become a Nook API developer — 4 steps (not built yet)")}</h3><ol><li>${storeLabel("Apply for developer access")}</li><li>${storeLabel("Choose API services")}</li><li>${storeLabel("Learn to call them")}</li><li>${storeLabel("Pass a simulation test")}</li></ol><p class="muted">${storeLabel("Nook has no DS API onboarding, no app/key concept and no App Console yet — the steps above are what a real onboarding needs (Phase 3). The 16 services below are demo labels, not callable endpoints.")}</p>
+    ${["Product search", "Category & attributes", "Freight & shipment", "Product management", "Order sync", "Inventory sync", "Pricing rules", "Image library", "Supplier directory", "Logistics tracking", "Returns sync", "Payout reports", "Coupon engine", "Review import", "Bulk listing", "Webhook events"].map((x) => `<p><span>${storeLabel(x)}</span> ${badge("Demo label — not a real endpoint")}</p>`).join("")}
+    <p class="muted">${storeLabel("Nook’s own real seller endpoints are documented on the Developer & API tab — including the product-image upload endpoint,")} POST /api/v1/seller/${storeLabel("products")}/:id/images.</p></section>`;
   }
   if (sub === "financial") {
-    return head + `<section class="surface pad"><h2>Financial services</h2><p class="muted">Financial services for dropshippers aren’t available in Nook yet — no credit, financing or payment services exist for DS sellers (Phase 3).</p></section>`;
+    return head + `<section class="surface pad"><h2>${storeLabel("Financial services")}</h2><p class="muted">${storeLabel("Financial services for dropshippers aren’t available in Nook yet — no credit, financing or payment services exist for DS sellers (Phase 3).")}</p></section>`;
   }
   /* Find products to sell (SE-06): text search, category pills, filters/sorts over catalogue data. */
   const q = (params.get("q") ?? "").toLowerCase();
@@ -2167,23 +2172,23 @@ function dsCentrePage(params) {
   const fast = catalogProducts.filter((x) => x.freeShipping).sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0)).slice(0, 8);
   const recommended = [...catalogProducts].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).slice(0, 8);
   const searched = q || cat || freeOnly || minP || maxP;
-  return head + `<section class="surface pad"><h2>Find products to sell</h2>
+  return head + `<section class="surface pad"><h2>${storeLabel("Find products to sell")}</h2>
   <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="ds-centre"><input type="hidden" name="sub" value="find">
-  <label>Search products<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="Search products" maxlength="120"></label>
-  <label>Min price (BDT)<input name="min" type="number" min="0" max="1000000" value="${esc(params.get("min") ?? "")}"></label>
-  <label>Max price (BDT)<input name="max" type="number" min="0" max="1000000" value="${esc(params.get("max") ?? "")}"></label>
-  <label class="facet-check"><input type="checkbox" name="free" value="1" ${freeOnly ? "checked" : ""}> Free shipping over ৳1,500</label>
-  <label>Sort<select name="sort">${[["rec", "Recommendations"], ["sales", "Sales"], ["price-asc", "Price: low to high"], ["price-desc", "Price: high to low"]].map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-  <button class="solid" type="submit">Search</button></form>
-  ${noCatalog ? `<p class="muted">No products in the catalogue right now — the live product list could not be loaded. Try reloading the page.</p>` : ""}
-  <p><button class="quiet" type="button" data-do="seller-ds-image-search" data-value="">Search by image</button> <small class="muted">Image search isn’t available yet — no image-recognition service (Phase 3).</small></p>
-  <div class="pdp-shortcuts">${cats.map((c) => `<a class="quiet" href="${route("ds-centre", { sub: "find", cat: c })}">${esc(departmentMap[c]?.name ?? c)}</a>`).join("")}</div>
-  ${searched ? `<h3>Search results (${results.length})</h3>${results.length ? `<div class="suite-grid">${results.slice(0, 24).map(card).join("")}</div>` : blank("products matching this search")}` : ""}
+  <label>${storeLabel("Search products")}<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="${storeLabel("Search products")}" maxlength="120"></label>
+  <label>${storeLabel("Min price (BDT)")}<input name="min" type="number" min="0" max="1000000" value="${esc(params.get("min") ?? "")}"></label>
+  <label>${storeLabel("Max price (BDT)")}<input name="max" type="number" min="0" max="1000000" value="${esc(params.get("max") ?? "")}"></label>
+  <label class="facet-check"><input type="checkbox" name="free" value="1" ${freeOnly ? "checked" : ""}> ${storeLabel("Free shipping over ৳1,500")}</label>
+  <label>${storeLabel("Sort")}<select name="sort">${[["rec", "Recommendations"], ["sales", "Sales"], ["price-asc", "Price: low to high"], ["price-desc", "Price: high to low"]].map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
+  <button class="solid" type="submit">${storeLabel("Search")}</button></form>
+  ${noCatalog ? `<p class="muted">${storeLabel("No products in the catalogue right now — the live product list could not be loaded. Try reloading the page.")}</p>` : ""}
+  <p><button class="quiet" type="button" data-do="seller-ds-image-search" data-value="">${storeLabel("Search by image")}</button> <small class="muted">${storeLabel("Image search isn’t available yet — no image-recognition service (Phase 3).")}</small></p>
+  <div class="pdp-shortcuts">${cats.map((c) => `<a class="quiet" href="${route("ds-centre", { sub: "find", cat: c })}">${esc(((di) => di >= 0 ? departmentLabel(departmentMap[c]?.name ?? c, di) : (departmentMap[c]?.name ?? c))(departments.findIndex(([k]) => k === c)))}</a>`).join("")}</div>
+  ${searched ? `<h3>${storeLabel("Search results")} (${results.length})</h3>${results.length ? `<div class="suite-grid">${results.slice(0, 24).map(card).join("")}</div>` : blank("products matching this search")}` : ""}
   </section>
-  <section class="surface pad"><h2>Winning products — recent bestselling</h2><p class="muted">Winning cards show sold counts only, no prices.</p>${winning.length ? `<div class="suite-grid">${winning.map(winCard).join("")}</div>` : `<p class="muted">No products in the catalogue right now.</p>`}</section>
-  <section class="surface pad"><h2>Fast delivery</h2><p class="muted">Enjoy speedy shipping service here — free-shipping picks (free over ৳1,500), fastest first by sales.</p>${fast.length ? `<div class="suite-grid">${fast.map(card).join("")}</div>` : `<p class="muted">No products in the catalogue right now.</p>`}</section>
-  <section class="surface pad"><h2>Recommend for you</h2><p class="muted">Top-selling products based on best sellers in the Nook catalogue — no browsing history is tracked, so this is not personalised (Phase 3: personalised recommendations).</p>${recommended.length ? `<div class="suite-grid">${recommended.map(card).join("")}</div>` : `<p class="muted">No products in the catalogue right now.</p>`}</section>
-  <section class="surface pad"><h2>Ordering from a supplier</h2><p class="muted">The DS Centre is research only — it doesn’t place supplier orders or sync tracking back. To order from a supplier, place the order yourself with the customer’s shipping address, pay, then copy the tracking number back to your store (Phase 3: supplier-order placement + tracking sync). For a quote, use the <a class="quiet" href="${route("b2b")}">Wholesale &amp; B2B quote inbox ↗</a>. “Hot” / “Growth” tags don’t exist yet — the catalogue carries no order-velocity data (Phase 3).</p></section>`;
+  <section class="surface pad"><h2>${storeLabel("Winning products — recent bestselling")}</h2><p class="muted">${storeLabel("Winning cards show sold counts only, no prices.")}</p>${winning.length ? `<div class="suite-grid">${winning.map(winCard).join("")}</div>` : `<p class="muted">${storeLabel("No products in the catalogue right now.")}</p>`}</section>
+  <section class="surface pad"><h2>${storeLabel("Fast delivery")}</h2><p class="muted">${storeLabel("Enjoy speedy shipping service here — free-shipping picks (free over ৳1,500), fastest first by sales.")}</p>${fast.length ? `<div class="suite-grid">${fast.map(card).join("")}</div>` : `<p class="muted">${storeLabel("No products in the catalogue right now.")}</p>`}</section>
+  <section class="surface pad"><h2>${storeLabel("Recommend for you")}</h2><p class="muted">${storeLabel("Top-selling products based on best sellers in the Nook catalogue — no browsing history is tracked, so this is not personalised (Phase 3: personalised recommendations).")}</p>${recommended.length ? `<div class="suite-grid">${recommended.map(card).join("")}</div>` : `<p class="muted">${storeLabel("No products in the catalogue right now.")}</p>`}</section>
+  <section class="surface pad"><h2>${storeLabel("Ordering from a supplier")}</h2><p class="muted">${storeLabel("The DS Centre is research only — it doesn’t place supplier orders or sync tracking back. To order from a supplier, place the order yourself with the customer’s shipping address, pay, then copy the tracking number back to your store (Phase 3: supplier-order placement + tracking sync). For a quote, use the ")}<a class="quiet" href="${route("b2b")}">${storeLabel("Wholesale & B2B quote inbox ↗")}</a>${storeLabel(". “Hot” / “Growth” tags don’t exist yet — the catalogue carries no order-velocity data (Phase 3).")}</p></section>`;
 }
 function developerPage() {
   const sections = [
@@ -2198,12 +2203,12 @@ function developerPage() {
     ["Product images (upload)", "POST /api/v1/seller/products/{id}/images — multipart field “image”, JPG/PNG/WebP only, max 5 MB → 201 {url, filename, size_bytes, content_type}. Served at GET /uploads/<file>. Seller role, own product only."],
     ["Verification (KYC)", "GET /api/v1/seller/kyc · POST /api/v1/seller/kyc/documents (multipart fields “kind” + “file”; images JPG/PNG/WebP ≤ 5 MB, video MP4/WebM ≤ 50 MB → 201, no file path or URL in the response) · GET /api/v1/seller/kyc/documents/{id}/file (owner or admin only) · POST /api/v1/seller/kyc/resubmit. Publishing a product (status active) needs KYC approved — otherwise 403 “seller verification (KYC) is required before publishing products”; drafts are always allowed."],
   ];
-  return `<section class="surface pad"><h2>Developer & API</h2><p class="muted">Reference for Nook’s seller APIs. No calls are made from this page.</p>
-  ${sections.map(([t, b]) => `<h3>${esc(t)}</h3><p><code>${esc(b)}</code></p>`).join("")}
-  <h3>Example</h3><pre class="seller-code">curl -H "Authorization: Bearer &lt;token&gt;" \
-  http://localhost:3001/api/v1/seller/products</pre>
-  <p class="muted">Never put a real token in a listing or a shared file.</p>
-  <h3>What Nook’s developer platform does not have yet</h3><p class="muted">No app/key concept, no App Console, no API permission requests, no OAuth authorisation flow, no announcements, community or support tickets, and no error taxonomy page — the seller API uses a Bearer JWT only. A developer platform needs backend work (Phase 3).</p></section>`;
+  return `<section class="surface pad"><h2>${storeLabel("Developer & API")}</h2><p class="muted">${storeLabel("Reference for Nook’s seller APIs. No calls are made from this page.")}</p>
+  ${sections.map(([t, b]) => `<h3>${esc(storeLabel(t))}</h3><p><code>${esc(b)}</code></p>`).join("")}
+  <h3>${storeLabel("Example")}</h3><pre class="seller-code">curl -H "Authorization: Bearer &lt;token&gt;" \
+  http://localhost:3001/api/v1/seller/${storeLabel("products")}</pre>
+  <p class="muted">${storeLabel("Never put a real token in a listing or a shared file.")}</p>
+  <h3>${storeLabel("What Nook’s developer platform does not have yet")}</h3><p class="muted">${storeLabel("No app/key concept, no App Console, no API permission requests, no OAuth authorisation flow, no announcements, community or support tickets, and no error taxonomy page — the seller API uses a Bearer JWT only. A developer platform needs backend work (Phase 3).")}</p></section>`;
 }
 
 /* ---------- remaining pages ---------- */
@@ -2219,7 +2224,7 @@ function checkoutPreviewFresh(entry) {
 function abandonedPage() {
   const raw = read("checkout-preview", null);
   const entry = checkoutPreviewFresh(raw) ? raw : null;
-  return `<section class="surface pad"><h2>Incomplete checkouts</h2><p class="muted">The latest checkout started in this browser appears here until an order is placed.</p>${
+  return `<section class="surface pad"><h2>${storeLabel("Incomplete checkouts")}</h2><p class="muted">${storeLabel("The latest checkout started in this browser appears here until an order is placed.")}</p>${
     entry
       ? table(["Checkout", "Items", "Total", "Last activity", "Action"], [[
           esc(entry.id), esc(entry.units), cash(entry.total),
@@ -2234,7 +2239,7 @@ function records(tab) {
      content, markets, storefront records, retail locations or apps.
      Show that honestly instead of localStorage records that exist
      only in this browser and are never saved anywhere (Phase 3). */
-  return `<section class="surface pad"><div class="small-heading"><h2>${esc(labels[tab])}</h2></div><p class="muted">${esc(labels[tab])} isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).</p></section>`;
+  return `<section class="surface pad"><div class="small-heading"><h2>${esc(storeLabel(labels[tab]))}</h2></div><p class="muted">${esc(storeLabel(labels[tab] + " isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."))}</p></section>`;
 }
 function content(tab, params) {
   if (tab === "overview") return overviewPage(params);
@@ -2272,8 +2277,8 @@ function content(tab, params) {
        no buyer requests, no offers. Say so instead of listing
        localStorage quotes that were never sent anywhere. The buyer
        quote form itself lives in suite.js. */
-    return `<section class="surface pad"><div class="small-heading"><h2>Quote inbox</h2></div>
-    <p class="muted">Wholesale &amp; B2B quotes aren’t available yet — there is no quote inbox and no request-for-quote endpoint, so no buyer quote requests arrive here and no offers can be sent (Phase 3: B2B quote API).</p></section>`;
+    return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Quote inbox")}</h2></div>
+    <p class="muted">${storeLabel("Wholesale &amp; B2B quotes aren’t available yet — there is no quote inbox and no request-for-quote endpoint, so no buyer quote requests arrive here and no offers can be sent (Phase 3: B2B quote API).")}</p></section>`;
   }
   return records(tab);
 }
@@ -2324,61 +2329,73 @@ const detailToModalRecord = (d) => {
 /* Last product detail opened for editing (keeps existing image URLs across
    a save — the list rows carry no images). */
 let lastProductDetail = null;
+const variantStocksFieldset = (groups, ex) => `<fieldset><legend>${storeLabel("Stock & price per variant")}</legend>${groups.flatMap((v) => v.options.map((o) => `<label>${esc(v.name)}: ${esc(o)} ${storeLabel("— stock")}<input name="vs_${esc(v.name)}:${esc(o)}" type="number" min="0" max="999999" value="${esc(v.stocks?.[o] ?? "")}"></label><label>${esc(v.name)}: ${esc(o)} ${storeLabel("— price change vs base (BDT, e.g. +200 or -100)")}<input name="vp_${esc(v.name)}:${esc(o)}" type="number" min="-1000000" max="1000000" value="${esc(v.deltas?.[o] ?? "")}"></label><label>${esc(v.name)}: ${esc(o)} ${storeLabel("— SKU code")}<input name="vsku_${esc(v.name)}:${esc(o)}" maxlength="50" value="${esc(ex.skus?.[`${v.name}:${o}`] ?? "")}"><small class="muted">${storeLabel("SKU codes are kept in this browser only — the seller API has no SKU field yet (Phase 3).")}</small></label><label>${esc(v.name)}: ${esc(o)} ${storeLabel("— weight (kg)")}<input name="vw_${esc(v.name)}:${esc(o)}" type="number" step="0.001" min="0" max="1000" value="${esc(ex.variantDims?.[`${v.name}:${o}`]?.weightKg ?? "")}"><small class="muted">${storeLabel("Kept in this browser only — the seller API has no per-variant weight field yet (Phase 3).")}</small></label><label>${esc(v.name)}: ${esc(o)} ${storeLabel("— dimensions L × W × H (cm)")}<input name="vd_${esc(v.name)}:${esc(o)}" maxlength="40" placeholder="e.g. 30 × 20 × 10" value="${esc(ex.variantDims?.[`${v.name}:${o}`]?.dimensions ?? "")}"><small class="muted">${storeLabel("Kept in this browser only — the seller API has no per-variant dimensions field yet (Phase 3).")}</small></label>`)).join("")}</fieldset>`;
+window.nookVariantStocks = (input) => {
+  /* Loop 25: variant stock used to need a second save — the stock
+     fieldset only rendered for variants the record already had. Rebuild
+     it live from the typed variant names/options so stock can be set in
+     the same edit that creates the variant. */
+  const form = input?.closest("form");
+  const box = form?.querySelector("#variant-stocks");
+  if (!form || !box) return;
+  const groups = [0, 1, 2].map((i) => ({ name: (form.querySelector(`[name="vname${i}"]`)?.value ?? "").trim(), options: (form.querySelector(`[name="vopts${i}"]`)?.value ?? "").split(",").map((o) => o.trim()).filter(Boolean), stocks: {}, deltas: {}, ids: {} })).filter((v) => v.name && v.options.length);
+  box.innerHTML = groups.length ? variantStocksFieldset(groups, productExtrasFor(form.querySelector('[name="id"]')?.value ?? "")) : "";
+};
 function productEditModal(record) {
   const variants = record?.variantGroups ?? [];
   const specs = record?.specs ?? [];
   const images = record?.images ?? [];
   const ex = productExtrasFor(record?.id);
   const tabs = [["basic", "1. Basic information"], ["price", "2. Price & dimensions"], ["logistics", "3. Logistics"], ["detail", "4. Detail page"], ["other", "5. Other settings"]];
-  const tabBtns = `<div class="pdp-shortcuts" role="tablist">${tabs.map(([v, l], i) => `<button class="quiet ${i === 0 ? "on" : ""}" type="button" role="tab" data-ptab-btn="${v}" onclick="window.nookProductTab(this,'${v}')">${l}</button>`).join("")}</div>`;
-  return `<form class="suite-form" data-form="seller-product">
+  const tabBtns = `<div class="pdp-shortcuts" role="tablist">${tabs.map(([v, l], i) => `<button class="quiet ${i === 0 ? "on" : ""}" type="button" role="tab" data-ptab-btn="${v}" onclick="window.nookProductTab(this,'${v}')">${storeLabel(l)}</button>`).join("")}</div>`;
+  return `<form class="suite-form" data-form="seller-${storeLabel("product")}">
     <input type="hidden" name="id" value="${esc(record?.id ?? "")}">
     ${tabBtns}
     <div data-ptab-panel="basic">
-    <label>Product name<input name="name" required maxlength="120" value="${esc(record?.name ?? "")}" oninput="var c=this.closest('form').querySelector('#title-count');if(c)c.textContent=this.value.length+'/120'"><small class="muted"><span id="title-count">${(record?.name ?? "").length}/120</span> — aim for 79–120 characters: Brand + key feature + model/type. No “Hot Sale”, “Best Quality” or keyword stuffing.</small></label>
-    <label>Brand<input name="brand" maxlength="50" placeholder="Brand name, or “No Brand”" value="${esc(record?.brand ?? "")}"><small class="muted">Use “No Brand” for unbranded goods. Selling a registered brand you do not own can get the listing removed.</small></label>
-    <label>Department<select name="category" onchange="window.nookProductCategory(this)">${departments.map(([key, label]) => `<option value="${key}" ${key === record?.category ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
-    <label>Subcategory<select name="subcategory">${subsFor(record?.category ?? "women").map((s) => `<option ${s === record?.subcategoryName ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
-    <p><button class="quiet" type="button" onclick="window.nookSuggestCategory(this)">Suggest category from title</button> <small class="muted" id="cat-suggest-note"></small></p>
-    <label>Image URL<input name="photoUrl" maxlength="500" placeholder="https://…" value=""><small class="muted">Added to the product’s images on save.</small></label>
-    <label>Upload image<input type="file" name="photoFile" accept="image/*"><small class="muted">JPG/PNG/WebP, max 5 MB. Images are optional — listings without a photo show an “Image unavailable” placeholder; 1:1 or 3:4, minimum 800×800 recommended, no watermarks or promo text. The first image is the main image. Uploads after the product is saved (POST /api/v1/seller/products/:id/images → 201).</small></label>
-    ${images.length ? `<p>${images.map((u) => `<img src="${esc(u)}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:8px">`).join("")}</p><fieldset><legend>Remove images</legend><p class="muted">Tick an image to remove it on save.</p>${images.map((u, i) => `<label class="facet-check"><input type="checkbox" name="rmimg${i}" value="${esc(u)}"> Remove image ${i + 1}</label>`).join("")}</fieldset>` : ""}
-    <p class="muted">Marketing images (1:1 white-background + 3:4 scene) and product video are not supported by the seller API yet (Phase 3).</p>
+    <label>${storeLabel("Product name")}<input name="name" required maxlength="120" value="${esc(record?.name ?? "")}" oninput="var c=this.closest('form').querySelector('#title-count');if(c)c.textContent=this.value.length+'/120'"><small class="muted"><span id="title-count">${(record?.name ?? "").length}/120</span> ${storeLabel("— aim for 79–120 characters: Brand + key feature + model/type. No “Hot Sale”, “Best Quality” or keyword stuffing.")}</small></label>
+    <label>${storeLabel("Brand")}<input name="brand" maxlength="50" placeholder="${storeLabel("Brand name, or “No Brand”")}" value="${esc(record?.brand ?? "")}"><small class="muted">${storeLabel("Use “No Brand” for unbranded goods. Selling a registered brand you do not own can get the listing removed.")}</small></label>
+    <label>${storeLabel("Department")}<select name="category" onchange="window.nookProductCategory(this)"><option value="" ${record?.category ? "" : "selected"}>${storeLabel("Choose a department")}</option>${departments.map(([key, label], di) => `<option value="${key}" ${key === record?.category ? "selected" : ""}>${esc(departmentLabel(label, di))}</option>`).join("")}</select></label>
+    <label>${storeLabel("Subcategory")}<select name="subcategory">${record?.category ? subsFor(record.category).map((s) => `<option ${s === record?.subcategoryName ? "selected" : ""}>${esc(s)}</option>`).join("") : `<option value="">${storeLabel("Choose a department first")}</option>`}</select></label>
+    <p><button class="quiet" type="button" onclick="window.nookSuggestCategory(this)">${storeLabel("Suggest category from title")}</button> <small class="muted" id="cat-suggest-note"></small></p>
+    <label>${storeLabel("Image URL")}<input name="photoUrl" maxlength="500" placeholder="https://…" value=""><small class="muted">${storeLabel("Added to the product’s images on save.")}</small></label>
+    <label>${storeLabel("Upload image")}<input type="file" name="photoFile" accept="image/*" onchange="window.nookProductImageCheck(this)"><small class="muted">${storeLabel("JPG/PNG/WebP, max 5 MB. Images are optional — listings without a photo show an “Image unavailable” placeholder; 1:1 or 3:4, minimum 800×800 recommended, no watermarks or promo text. The first image is the main image. Uploads after the product is saved (POST /api/v1/seller/products/:id/images → 201).")}</small></label><p class="field-error" data-photo-error role="alert" hidden></p>
+    ${images.length ? `<p>${images.map((u) => `<img src="${esc(u)}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:8px">`).join("")}</p><fieldset><legend>${storeLabel("Remove images")}</legend><p class="muted">${storeLabel("Tick an image to remove it on save.")}</p>${images.map((u, i) => `<label class="facet-check"><input type="checkbox" name="rmimg${i}" value="${esc(u)}">${removeImageLabel(i + 1)}</label>`).join("")}</fieldset>` : ""}
+    <p class="muted">${storeLabel("Marketing images (1:1 white-background + 3:4 scene) and product video are not supported by the seller API yet (Phase 3).")}</p>
     </div>
     <div data-ptab-panel="price" style="display:none">
-    <label>Price (BDT)<input name="price" type="number" required min="1" max="1000000" value="${esc(record?.price ?? "")}"></label>
-    <label>Compare-at / original price (BDT)<input name="original" type="number" min="0" max="1000000" value="${esc(record?.original ?? "")}"></label>
-    <fieldset><legend>Variants (up to 3 — e.g. Size: S, M, L)</legend>${[0, 1, 2].map((i) => `<label>Variant ${i + 1} name<input name="vname${i}" maxlength="30" value="${esc(variants[i]?.name ?? "")}"></label><label>Options (comma-separated)<input name="vopts${i}" maxlength="120" value="${esc((variants[i]?.options ?? []).join(", "))}"></label>`).join("")}</fieldset>
-    ${variants.length ? `<fieldset><legend>Stock & price per variant</legend>${variants.flatMap((v) => v.options.map((o) => `<label>${esc(v.name)}: ${esc(o)} — stock<input name="vs_${esc(v.name)}:${esc(o)}" type="number" min="0" max="999999" value="${esc(v.stocks?.[o] ?? "")}"></label><label>${esc(v.name)}: ${esc(o)} — price change vs base (BDT, e.g. +200 or -100)<input name="vp_${esc(v.name)}:${esc(o)}" type="number" min="-1000000" max="1000000" value="${esc(v.deltas?.[o] ?? "")}"></label><label>${esc(v.name)}: ${esc(o)} — SKU code<input name="vsku_${esc(v.name)}:${esc(o)}" maxlength="50" value="${esc(ex.skus?.[`${v.name}:${o}`] ?? "")}"><small class="muted">SKU codes are kept in this browser only — the seller API has no SKU field yet (Phase 3).</small></label><label>${esc(v.name)}: ${esc(o)} — weight (kg)<input name="vw_${esc(v.name)}:${esc(o)}" type="number" step="0.001" min="0" max="1000" value="${esc(ex.variantDims?.[`${v.name}:${o}`]?.weightKg ?? "")}"><small class="muted">Kept in this browser only — the seller API has no per-variant weight field yet (Phase 3).</small></label><label>${esc(v.name)}: ${esc(o)} — dimensions L × W × H (cm)<input name="vd_${esc(v.name)}:${esc(o)}" maxlength="40" placeholder="e.g. 30 × 20 × 10" value="${esc(ex.variantDims?.[`${v.name}:${o}`]?.dimensions ?? "")}"><small class="muted">Kept in this browser only — the seller API has no per-variant dimensions field yet (Phase 3).</small></label>`)).join("")}</fieldset>` : ""}
-    <fieldset><legend>Tiered pricing (bulk discounts)</legend><p class="muted">Kept in this browser only — the seller API has no tiered-pricing field yet (Phase 3).</p>${[0, 1].map((i) => `<label>Buy ${i + 1 === 1 ? "3" : "5"}+ units — unit price (BDT)<input name="tier${i}" type="number" min="1" max="1000000" value="${esc(ex.tiers?.[i] ?? "")}"></label>`).join("")}</fieldset>
-    <label>Minimum order quantity<input name="moq" type="number" min="1" max="99" value="${esc(ex.moq ?? "")}"><small class="muted">Kept in this browser only — the seller API has no MOQ field yet (Phase 3).</small></label>
-    <label>Max per shopper<input name="maxPerShopper" type="number" min="1" max="99" value="${esc(record?.maxPerShopper ?? "")}"><small class="muted">Saved to the server (1–99).</small></label>
-    <label>Package weight (kg)<input name="weightKg" type="number" step="0.001" min="0" max="1000" value="${esc(ex.weightKg ?? "")}"><small class="muted">Kept in this browser only — the seller API has no weight field yet (Phase 3).</small></label>
-    <label>Package dimensions — L × W × H (cm)<input name="dimensions" maxlength="40" placeholder="e.g. 30 × 20 × 10" value="${esc(ex.dimensions ?? "")}"><small class="muted">Kept in this browser only — the seller API has no dimensions field yet (Phase 3).</small></label>
+    <label>${storeLabel("Price (BDT)")}<input name="price" type="number" required min="1" max="1000000" value="${esc(record?.price ?? "")}"></label>
+    <label>${storeLabel("Compare-at / original price (BDT)")}<input name="original" type="number" min="0" max="1000000" value="${esc(record?.original ?? "")}"></label>
+    <fieldset><legend>${storeLabel("Variants (up to 3 — e.g. Size: S, M, L)")}</legend>${[0, 1, 2].map((i) => `<label>${variantNameLabel(i + 1)}<input name="vname${i}" maxlength="30" oninput="window.nookVariantStocks(this)" value="${esc(variants[i]?.name ?? "")}"></label><label>${storeLabel("Options (comma-separated)")}<input name="vopts${i}" maxlength="120" oninput="window.nookVariantStocks(this)" value="${esc((variants[i]?.options ?? []).join(", "))}"></label>`).join("")}</fieldset>
+    <div id="variant-stocks">${variants.length ? variantStocksFieldset(variants, ex) : ""}</div>
+    <fieldset><legend>${storeLabel("Tiered pricing (bulk discounts)")}</legend><p class="muted">${storeLabel("Kept in this browser only — the seller API has no tiered-pricing field yet (Phase 3).")}</p>${[0, 1].map((i) => `<label>${tierLabel(i + 1 === 1 ? 3 : 5)}<input name="tier${i}" type="number" min="1" max="1000000" value="${esc(ex.tiers?.[i] ?? "")}"></label>`).join("")}</fieldset>
+    <label>${storeLabel("Minimum order quantity")}<input name="moq" type="number" min="1" max="99" value="${esc(ex.moq ?? "")}"><small class="muted">${storeLabel("Kept in this browser only — the seller API has no MOQ field yet (Phase 3).")}</small></label>
+    <label>${storeLabel("Max per shopper")}<input name="maxPerShopper" type="number" min="1" max="99" value="${esc(record?.maxPerShopper ?? "")}"><small class="muted">${storeLabel("Saved to the server (1–99).")}</small></label>
+    <label>${storeLabel("Package weight (kg)")}<input name="weightKg" type="number" step="0.001" min="0" max="1000" value="${esc(ex.weightKg ?? "")}"><small class="muted">${storeLabel("Kept in this browser only — the seller API has no weight field yet (Phase 3).")}</small></label>
+    <label>${storeLabel("Package dimensions — L × W × H (cm)")}<input name="dimensions" maxlength="40" placeholder="e.g. 30 × 20 × 10" value="${esc(ex.dimensions ?? "")}"><small class="muted">${storeLabel("Kept in this browser only — the seller API has no dimensions field yet (Phase 3).")}</small></label>
     </div>
     <div data-ptab-panel="logistics" style="display:none">
-    <p class="muted">Shipping templates live on the Shipping &amp; delivery tab (this browser only) and are not bound to listings yet — the seller API has no shipping-template field on products (Phase 3). Declare shipment within 2 business days of payment.</p>
-    <label>Processing / handling time<select name="processingDays">${["1", "2", "3", "5", "7"].map((d) => `<option value="${d}" ${String(ex.processingDays ?? "1") === d ? "selected" : ""}>${d} business day${d === "1" ? "" : "s"}</option>`).join("")}</select><small class="muted">Kept in this browser only (Phase 3).</small></label>
-    <label>Available units<input name="units" type="number" min="0" max="999999" value="${esc(record?.stock ?? 0)}" required><small class="muted">Stock for this listing — saved to the server on both new and existing products.</small></label>
+    <p class="muted">${storeLabel("Shipping templates live on the Shipping & delivery tab (this browser only) and are not bound to listings yet — the seller API has no shipping-template field on products (Phase 3). Declare shipment within 2 business days of payment.")}</p>
+    <label>${storeLabel("Processing / handling time")}<select name="processingDays">${["1", "2", "3", "5", "7"].map((d) => `<option value="${d}" ${String(ex.processingDays ?? "1") === d ? "selected" : ""}>${businessDaysLabel(Number(d))}</option>`).join("")}</select><small class="muted">${storeLabel("Kept in this browser only (Phase 3).")}</small></label>
+    <label>${storeLabel("Available units")}<input name="units" type="number" min="0" max="999999" value="${esc(record?.stock ?? 0)}" required><small class="muted">${storeLabel("Stock for this listing — saved to the server on both new and existing products.")}</small></label>
     </div>
     <div data-ptab-panel="detail" style="display:none">
-    <fieldset><legend>Specifications (up to 4 rows)</legend>${[0, 1, 2, 3].map((i) => `<label>Spec ${i + 1} — key<input name="skey${i}" maxlength="40" value="${esc(specs[i]?.k ?? "")}"></label><label>Value<input name="sval${i}" maxlength="80" value="${esc(specs[i]?.v ?? "")}"></label>`).join("")}</fieldset>
-    <label>Description<textarea name="description" rows="5" maxlength="5000">${esc(record?.description ?? "")}</textarea><small class="muted">500–5,000 characters recommended. Plain text only — no rich text, images or external links in the description yet (Phase 3).</small></label>
-    <p class="muted">Product instruction manuals cannot be attached yet — the seller API has no manual-upload field (Phase 3).</p>
+    <fieldset><legend>${storeLabel("Specifications (up to 4 rows)")}</legend>${[0, 1, 2, 3].map((i) => `<label>${specKeyLabel(i + 1)}<input name="skey${i}" maxlength="40" value="${esc(specs[i]?.k ?? "")}"></label><label>${storeLabel("Value")}<input name="sval${i}" maxlength="80" value="${esc(specs[i]?.v ?? "")}"></label>`).join("")}</fieldset>
+    <label>${storeLabel("Description")}<textarea name="description" rows="5" maxlength="5000">${esc(record?.description ?? "")}</textarea><small class="muted">${storeLabel("500–5,000 characters recommended. Plain text only — no rich text, images or external links in the description yet (Phase 3).")}</small></label>
+    <p class="muted">${storeLabel("Product instruction manuals cannot be attached yet — the seller API has no manual-upload field (Phase 3).")}</p>
     </div>
     <div data-ptab-panel="other" style="display:none">
-    <label class="facet-check"><input type="checkbox" name="freeShipping" ${record?.freeShipping ? "checked" : ""}> Free shipping (orders over ৳1,500)</label>
-    <label class="facet-check"><input type="checkbox" name="choice" ${record?.choice ? "checked" : ""}> Nook Choice badge (needs free shipping on)</label>
+    <label class="facet-check"><input type="checkbox" name="freeShipping" ${record?.freeShipping ? "checked" : ""}> ${storeLabel("Free shipping (orders over ৳1,500)")}</label>
+    <label class="facet-check"><input type="checkbox" name="choice" ${record?.choice ? "checked" : ""}> ${storeLabel("Nook Choice badge (needs free shipping on)")}</label>
     ${/* L4-B P3: for a KYC-approved seller a NEW product defaults to
       Published (draft stays an explicit choice in the dropdown) —
       the old form always opened on Draft, so approved sellers had
       to flip it on every listing. Edits keep the listing's own
       status; unapproved sellers still open on Draft. */
       ""}
-    <label>Listing status<select name="published"><option value="no" ${record && !record.published ? "selected" : ""}>Draft</option><option value="yes" ${!record ? (kycApproved() ? "selected" : "") : (record.published ? "selected" : "")}>Published</option></select><small class="muted">${kycApproved() ? "Publishing is available — your verification is approved." : "Publishing needs approved verification (KYC) — until then, save as Draft. Drafts can be prepared at once; publishing goes live after approval."}</small></label>
-    ${record ? `<p class="muted">Listing quality: <strong>${qualityScore(record).label} ${qualityScore(record).score}/100</strong> — ${esc(qualityScore(record).hint)}</p>` : ""}
+    <label>${storeLabel("Listing status")}<select name="published"><option value="no" ${record && !record.published ? "selected" : ""}>${storeLabel("Draft")}</option><option value="yes" ${!record ? (kycApproved() ? "selected" : "") : (record.published ? "selected" : "")}>${storeLabel("Published")}</option></select><small class="muted">${kycApproved() ? storeLabel("Publishing is available — your verification is approved.") : storeLabel("Publishing needs approved verification (KYC) — until then, save as Draft. Drafts can be prepared at once; publishing goes live after approval.")}</small></label>
+    ${record ? `<p class="muted">${storeLabel("Listing quality:")} <strong>${storeLabel(qualityScore(record).label)} ${qualityScore(record).score}/100</strong> — ${esc(storeLabel(qualityScore(record).hint))}</p>` : ""}
     </div>
-    <button class="solid">Save product</button></form>`;
+    <button class="solid">${storeLabel("Save product")}</button></form>`;
 }
 /* Listing-form helpers (SE-18). The product modal calls these from inline
    onclick handlers, so they live on window. Tab switching only toggles the
@@ -2407,12 +2424,12 @@ function fillCouponProductSelect(items, selectedId) {
 }
 async function loadCouponProducts(currentId) {
   try {
-    const page = await api(`${SELLER_API}/products?per_page=100`, { auth: true });
+    const page = await api(`${SELLER_API}/${storeLabel("products")}?per_page=100`, { auth: true });
     const items = (page?.items ?? []).map(mapApiProduct);
     let current = currentId ? items.find((p) => p.id === currentId) : null;
     if (currentId && !current) {
       try {
-        const detail = await api(`${SELLER_API}/products/${encodeURIComponent(currentId)}`, { auth: true });
+        const detail = await api(`${SELLER_API}/${storeLabel("products")}/${encodeURIComponent(currentId)}`, { auth: true });
         current = detail ? mapApiProduct(detail) : null;
       } catch { /* the coupon's product is gone — the select just lacks it */ }
     }
@@ -2440,7 +2457,7 @@ window.nookCouponProductSearch = (input) => {
     const select = document.getElementById("coupon-product-select");
     if (!select) return;
     try {
-      const page = await api(`${SELLER_API}/products?${q ? `search=${encodeURIComponent(q.slice(0, 100))}&` : ""}per_page=20`, { auth: true });
+      const page = await api(`${SELLER_API}/${storeLabel("products")}?${q ? `search=${encodeURIComponent(q.slice(0, 100))}&` : ""}per_page=20`, { auth: true });
       fillCouponProductSelect((page?.items ?? []).map(mapApiProduct), select.value);
     } catch { /* keep the current options; a failed search is not an error modal */ }
   }, 250);
@@ -2461,6 +2478,16 @@ window.nookProductCategory = (select) => {
   if (!form || !subSel) return;
   const subs = subsFor(select.value);
   subSel.innerHTML = subs.map((s) => `<option>${esc(s)}</option>`).join("");
+};
+window.nookProductImageCheck = (input) => {
+  /* Loop 25: the 5 MB limit used to fail only after save (raw API error
+     in the toast, product saved with no image). Validate at selection. */
+  const file = input?.files?.[0];
+  const errEl = input?.closest("form")?.querySelector("[data-photo-error]");
+  if (!errEl) return;
+  const bad = !file ? "" : file.size > 5 * 1024 * 1024 ? `Image is too large (${(file.size / 1048576).toFixed(1)} MB) — max 5 MB per image. Choose a smaller file.` : !["image/jpeg", "image/png", "image/webp"].includes(file.type) ? "JPG, PNG or WebP only — this file type can't be uploaded." : "";
+  if (bad) { errEl.textContent = bad; errEl.hidden = false; input.value = ""; }
+  else { errEl.textContent = ""; errEl.hidden = true; }
 };
 window.nookSuggestCategory = (btn) => {
   const form = btn?.closest("form");
@@ -2493,7 +2520,7 @@ window.nookSuggestCategory = (btn) => {
     if (score > bestScore) { bestScore = score; best = { key, label }; }
   }
   if (!best) {
-    if (note) note.textContent = "No confident match — pick the closest department yourself.";
+    if (note) note.textContent = storeLabel("No confident match — pick the closest department yourself.");
     return;
   }
   catSel.value = best.key;
@@ -2504,7 +2531,7 @@ window.nookSuggestCategory = (btn) => {
     return word ? hasWord(word) : false;
   });
   if (subHit) subSel.value = subHit;
-  if (note) note.textContent = `Suggested: ${best.label}${subHit ? " / " + subHit : ""} — check it fits, then save.`;
+  if (note) note.textContent = `${storeLabel("Suggested:")} ${departmentLabel(best.label, departments.findIndex(([k]) => k === best.key))}${subHit ? " / " + subHit : ""} ${storeLabel("— check it fits, then save.")}`;
 };
 export function sellerEvent(action, value, { modal, notify, paint }) {
   if (action === "seller-sign-in") {
@@ -2596,7 +2623,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     return true;
   }
   if (action === "seller-ds-image-search") {
-    notify("Search by image isn't available yet — no image-recognition service (Phase 3). Use text search instead.");
+    notify(storeLabel("Search by image isn't available yet — no image-recognition service (Phase 3). Use text search instead."));
     return true;
   }
   if (action === "seller-coupon-copy-link") {
@@ -2605,7 +2632,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     return true;
   }
   if (action === "seller-bulk-price") {
-    modal("Bulk price change", `<p class="muted">Prepare a price-change file (product ID + new price). Applying bulk price changes needs a seller API endpoint that does not exist yet — this only prepares the file (Phase 3). Prices are changed one listing at a time from the Products list today.</p><form class="suite-form" data-form="seller-bulk-price"><label>Product ID, new price (BDT) — one per line<textarea name="rows" rows="6" maxlength="10000" placeholder="f9204, 1299"></textarea></label><button class="solid">Download price-change CSV</button></form><p><button class="quiet" type="button" data-do="seller-price-template" data-value="">Download Price Inventory template</button></p>`);
+    modal(storeLabel("Bulk price change"), `<p class="muted">${storeLabel("Prepare a price-change file (product ID + new price). Applying bulk price changes needs a seller API endpoint that does not exist yet — this only prepares the file (Phase 3). Prices are changed one listing at a time from the Products list today.")}</p><form class="suite-form" data-form="seller-bulk-price"><label>${storeLabel("Product ID, new price (BDT) — one per line")}<textarea name="rows" rows="6" maxlength="10000" placeholder="f9204, 1299"></textarea></label><button class="solid">${storeLabel("Download price-change CSV")}</button></form><p><button class="quiet" type="button" data-do="seller-price-template" data-value="">${storeLabel("Download Price Inventory template")}</button></p>`);
     return true;
   }
   if (action === "seller-price-template") {
@@ -2616,16 +2643,16 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   if (action === "seller-material-centre") {
     /* No shared asset library exists in the seller API — honest shell
        (SE-19). Images are attached one by one in the listing form. */
-    modal("Material Center", `<p class="muted">No shared asset library exists yet. Prepare images in the listing form instead: image URL or upload, JPG/PNG/WebP, max 5 MB per image, 1:1 or 3:4, minimum 800×800 recommended. A shared library needs a server endpoint (Phase 3).</p><p class="muted">${sellerListings().length} listing(s) on this store. Open a listing to add or replace its images.</p><p><button class="solid" type="button" data-do="seller-product-edit" data-value="">Add product</button></p>`);
+    modal(storeLabel("Material Center"), `<p class="muted">${storeLabel("No shared asset library exists yet. Prepare images in the listing form instead: image URL or upload, JPG/PNG/WebP, max 5 MB per image, 1:1 or 3:4, minimum 800×800 recommended. A shared library needs a server endpoint (Phase 3).")}</p><p class="muted">${sellerListings().length} listing(s) on this store. Open a listing to add or replace its images.</p><p><button class="solid" type="button" data-do="seller-${storeLabel("product")}-edit" data-value="">${storeLabel("Add product")}</button></p>`);
     return true;
   }
   if (action === "seller-switch-store") {
     const owned = [...registeredStores()].filter(Boolean);
     if (!owned.length) {
-      modal("Switch store", `<p class="muted">No stores yet — open a store first.</p>`);
+      modal(storeLabel("Switch store"), `<p class="muted">${storeLabel("No stores yet — open a store first.")}</p>`);
       return true;
     }
-    modal("Switch store", owned.map((s) => `<p><button class="quiet" type="button" data-do="seller-switch-to" data-value="${esc(s.id)}">${esc(s.name)}</button>${s.id === activeStoreId() ? " " + badge("Current") : ""}</p>`).join(""));
+    modal(storeLabel("Switch store"), owned.map((s) => `<p><button class="quiet" type="button" data-do="seller-switch-to" data-value="${esc(s.id)}">${esc(s.name)}</button>${s.id === activeStoreId() ? " " + badge("Current") : ""}</p>`).join(""));
     return true;
   }
   if (action === "seller-switch-to") {
@@ -2638,7 +2665,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const request = read("quotes", []).find((entry) => entry.id === value);
     if (!request) return false;
     const { offer, decision } = request;
-    modal(request.id, `<dl class="facts"><div><dt>Product</dt><dd>${esc(request.product)}</dd></div><div><dt>Request type</dt><dd>${esc(request.kind)}</dd></div><div><dt>Requested quantity</dt><dd>${esc(request.quantity)}</dd></div><div><dt>Destination</dt><dd>${esc(request.destination)}</dd></div><div><dt>Requirements</dt><dd>${esc(request.requirements || "—")}</dd></div></dl>${
+    modal(request.id, `<dl class="facts"><div><dt>${storeLabel("Product")}</dt><dd>${esc(request.product)}</dd></div><div><dt>Request type</dt><dd>${esc(request.kind)}</dd></div><div><dt>Requested quantity</dt><dd>${esc(request.quantity)}</dd></div><div><dt>${storeLabel("Destination")}</dt><dd>${esc(request.destination)}</dd></div><div><dt>Requirements</dt><dd>${esc(request.requirements || "—")}</dd></div></dl>${
       offer ? `<p>${cash(offer.unit)} per unit · ${offer.quantity} units · ${offer.days} days</p><p>${esc(offer.notes)}</p>${badge(decision ?? "Offer ready")}`
         : `<form class="suite-form" data-form="seller-quote"><input type="hidden" name="id" value="${esc(value)}"><label>Unit price (BDT)<input name="unit" type="number" min="1" max="1000000" required></label><label>Offer quantity<input name="quantity" type="number" min="1" max="9999" value="${esc(request.quantity)}" required></label><label>Lead time (days)<input name="days" type="number" min="1" max="365" required></label><label>Offer notes<textarea name="notes" rows="3" maxlength="500"></textarea></label><button class="solid">Save buyer offer</button></form>`}`);
   } else if (action === "seller-checkout") {
@@ -2651,9 +2678,9 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     if (!entry) return false;
     const status = returnStatus(entry);
     const transitions = returnTransitions[status] ?? [];
-    modal("Return for " + value, `<dl class="facts"><div><dt>Reason</dt><dd>${esc(entry.reason)}</dd></div><div><dt>Status</dt><dd>${esc(status)}</dd></div><div><dt>Refund amount</dt><dd>${entry.refund ? cash(entry.refund) : "—"}</dd></div>${entry.photos ? `<div><dt>Buyer photos</dt><dd>${esc(entry.photos)}</dd></div>` : ""}</dl>${
+    modal(storeLabel("Return for") + " " + value, `<dl class="facts"><div><dt>${storeLabel("Reason")}</dt><dd>${esc(entry.reason)}</dd></div><div><dt>${storeLabel("Status")}</dt><dd>${esc(status)}</dd></div><div><dt>${storeLabel("Refund amount")}</dt><dd>${entry.refund ? cash(entry.refund) : "—"}</dd></div>${entry.photos ? `<div><dt>${storeLabel("Buyer photos")}</dt><dd>${esc(entry.photos)}</dd></div>` : ""}</dl>${
       transitions.length
-        ? `<form class="suite-form" data-form="seller-return"><input type="hidden" name="order" value="${esc(value)}"><label>Update return status<select name="status">${transitions.map((step) => `<option>${step}</option>`).join("")}</select></label><label>Refund amount (BDT)<input name="refund" type="number" min="0" max="1000000" value="${esc(entry.refund ?? "")}"></label><label>Reason code<select name="reason">${["Damaged", "Wrong item", "Size issue", "Changed mind", "Late delivery"].map((r) => `<option ${r === entry.reason ? "selected" : ""}>${r}</option>`).join("")}</select></label><label>Note to buyer<textarea name="note" rows="3" maxlength="300"></textarea></label><button class="solid">Save return decision</button></form>`
+        ? `<form class="suite-form" data-form="seller-return"><input type="hidden" name="order" value="${esc(value)}"><label>Update return status<select name="status">${transitions.map((step) => `<option>${step}</option>`).join("")}</select></label><label>${storeLabel("Refund")} amount (BDT)<input name="refund" type="number" min="0" max="1000000" value="${esc(entry.refund ?? "")}"></label><label>${storeLabel("Reason code")}<select name="reason">${["Damaged", "Wrong item", "Size issue", "Changed mind", "Late delivery"].map((r) => `<option ${r === entry.reason ? "selected" : ""}>${r}</option>`).join("")}</select></label><label>Note to buyer<textarea name="note" rows="3" maxlength="300"></textarea></label><button class="solid">Save return decision</button></form>`
         : entry.note ? `<p class="store-description">${esc(entry.note)}</p>` : ""}`);
   } else if (action === "seller-dispute") {
     const rawDispute = disputeById(value);
@@ -2683,11 +2710,11 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
       : d.status === "Waiting on buyer"
         ? `<div><dt>Response due</dt><dd>You replied — the 5-day clock has stopped. Waiting on the buyer's reply.</dd></div>`
         : "";
-    modal("Dispute — " + (d.orderNumber ?? orderNumberFor(d.orderId)), `<dl class="facts"><div><dt>Buyer</dt><dd>${esc(d.buyer)}</dd></div><div><dt>Reason</dt><dd>${esc(d.reason)}</dd></div><div><dt>Type</dt><dd>${esc(sellerDisputeTypeLabel(d.type))}</dd></div><div><dt>Status</dt><dd>${esc(d.status)}</dd></div>${d.createdAt ? `<div><dt>Opened</dt><dd>${fmtDate(d.createdAt)}</dd></div>` : ""}${clockHTML}${d.escalatedAt ? `<div><dt>Escalated</dt><dd>${fmtDate(d.escalatedAt)} — in Nook mediation</dd></div>` : ""}${d.counterOfferAmount != null ? `<div><dt>Counter-offer</dt><dd>${cash(d.counterOfferAmount)} · ${esc(d.counterOfferStatus ?? "")}</dd></div>` : ""}${total != null ? `<div><dt>Order total</dt><dd>${cash(total)}</dd></div>` : ""}${goodsTotal != null ? `<div><dt>Goods total</dt><dd>${cash(goodsTotal)} — refunds cover the goods total only, shipping excluded</dd></div>` : ""}${d.resolution ? `<div><dt>Resolution</dt><dd>${esc(d.resolution)}${d.refundAmount ? " · " + cash(d.refundAmount) : ""}</dd></div>` : ""}${d.resolutionNote ? `<div><dt>Resolution note</dt><dd>${esc(d.resolutionNote)}</dd></div>` : ""}</dl>${d.messages.map((m) => `<p class="seller-bubble ${m.from === "seller" ? "mine" : ""}">${esc(m.text)}${m.at ? `<small>${m.from === "seller" ? "You" : "Buyer"} · ${esc(fmtDate(m.at))}</small>` : ""}</p>`).join("")}
-    ${actionable ? `<form class="suite-form" data-form="seller-dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reply to buyer<textarea name="text" rows="3" required maxlength="500"></textarea></label><button class="solid">Send reply</button></form>
+    modal(storeLabel("Dispute") + " — " + (d.orderNumber ?? orderNumberFor(d.orderId)), `<dl class="facts"><div><dt>${storeLabel("Buyer")}</dt><dd>${esc(d.buyer)}</dd></div><div><dt>${storeLabel("Reason")}</dt><dd>${esc(d.reason)}</dd></div><div><dt>${storeLabel("Type")}</dt><dd>${esc(sellerDisputeTypeLabel(d.type))}</dd></div><div><dt>${storeLabel("Status")}</dt><dd>${esc(d.status)}</dd></div>${d.createdAt ? `<div><dt>Opened</dt><dd>${fmtDate(d.createdAt)}</dd></div>` : ""}${clockHTML}${d.escalatedAt ? `<div><dt>Escalated</dt><dd>${fmtDate(d.escalatedAt)} — in Nook mediation</dd></div>` : ""}${d.counterOfferAmount != null ? `<div><dt>Counter-offer</dt><dd>${cash(d.counterOfferAmount)} · ${esc(d.counterOfferStatus ?? "")}</dd></div>` : ""}${total != null ? `<div><dt>${storeLabel("Order total")}</dt><dd>${cash(total)}</dd></div>` : ""}${goodsTotal != null ? `<div><dt>Goods total</dt><dd>${cash(goodsTotal)} — refunds cover the goods total only, shipping excluded</dd></div>` : ""}${d.resolution ? `<div><dt>Resolution</dt><dd>${esc(d.resolution)}${d.refundAmount ? " · " + cash(d.refundAmount) : ""}</dd></div>` : ""}${d.resolutionNote ? `<div><dt>Resolution note</dt><dd>${esc(d.resolutionNote)}</dd></div>` : ""}</dl>${d.messages.map((m) => `<p class="seller-bubble ${m.from === "seller" ? "mine" : ""}">${esc(m.text)}${m.at ? `<small>${m.from === "seller" ? "You" : "Buyer"} · ${esc(fmtDate(m.at))}</small>` : ""}</p>`).join("")}
+    ${actionable ? `<form class="suite-form" data-form="seller-dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>${storeLabel("Reply to buyer")}<textarea name="text" rows="3" required maxlength="500"></textarea></label><button class="solid">Send reply</button></form>
     <form class="suite-form" data-form="seller-dispute-refund"><input type="hidden" name="id" value="${esc(d.id)}"><label>Propose a partial refund (BDT)<input name="amount" type="number" min="1" max="${goodsTotal ?? 1000000}" required></label><p class="muted">This is a counter-offer — it proposes a partial refund to the buyer, who can accept or reject it. It does not settle the dispute by itself.${goodsTotal != null ? ` Maximum ${cash(goodsTotal)} — the refundable goods total (shipping excluded).` : ""}</p><button class="quiet">Propose partial refund</button></form>
     <form class="suite-form" data-form="seller-dispute-accept"><input type="hidden" name="id" value="${esc(d.id)}"><p class="muted">Resolve with refund (final): accept the dispute and refund the refundable goods total${goodsTotal != null ? ` (${cash(goodsTotal)}, shipping excluded)` : " (shipping excluded)"}. This closes the dispute.</p><button class="solid money">Resolve with refund (final)</button></form>
-    <form class="suite-form" data-form="seller-dispute-replace"><input type="hidden" name="id" value="${esc(d.id)}"><label>Replacement note (optional)<input name="note" maxlength="200" placeholder="e.g. A replacement will ship within 3 working days" ${counterPending ? "disabled" : ""}></label><p class="muted">Resolve with replacement (final): close the dispute and send the buyer a replacement item instead of a refund. No money moves.</p>${counterPending ? `<p class="muted">A counter-offer of ${cash(d.counterOfferAmount)} is still pending with the buyer — replacement is available once they accept it, reject it, or it expires.</p>` : ""}<button class="solid" ${counterPending ? "disabled" : ""}>Resolve with replacement</button></form>
+    <form class="suite-form" data-form="seller-dispute-replace"><input type="hidden" name="id" value="${esc(d.id)}"><label>Replacement note (optional)<input name="note" maxlength="200" placeholder="e.g. A replacement will ship within 3 working days" ${counterPending ? "disabled" : ""}></label><p class="muted">${storeLabel("Resolve with replacement (final): close the dispute and send the buyer a replacement item instead of a refund. No money moves.")}</p>${counterPending ? `<p class="muted">${storeLabel("A counter-offer of")} ${cash(d.counterOfferAmount)} ${storeLabel("is still pending with the buyer — replacement is available once they accept it, reject it, or it expires.")}</p>` : ""}<button class="solid" ${counterPending ? "disabled" : ""}>Resolve with replacement</button></form>
     <form class="suite-form" data-form="seller-dispute-reject"><input type="hidden" name="id" value="${esc(d.id)}"><label>Reject reason<input name="reason" required maxlength="200" placeholder="Why is this dispute not valid?"></label><button class="quiet">Reject dispute</button></form>
     ${canEscalateHere ? `<button class="quiet" type="button" data-do="seller-dispute-escalate" data-value="${esc(d.id)}">Escalate to Nook</button>` : `<p class="muted">Already in Nook mediation — you can still reply, propose a partial refund, or resolve it here.</p>`}` : `<p class="muted">This dispute is ${esc(d.status.toLowerCase())} — no further action is needed.</p>`}`);
     /* ESC slice: the list cache has neither the thread nor the order
@@ -2715,7 +2742,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   } else if (action === "seller-dispute-escalate") {
     /* ESC slice: escalating is one-way, so it asks first. */
     const d = disputeById(value);
-    modal("Escalate to Nook?", `<p>Send this dispute about order <strong>${esc(d?.orderNumber ?? orderNumberFor(d?.orderId) ?? value)}</strong> to Nook mediation now?</p><p class="muted">No money moves now. Nook will review the dispute and decide — you can still reply, propose a partial refund, or resolve it afterwards, but you can't escalate again.</p><div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-dispute-escalate-confirm" data-value="${esc(value)}">Yes, escalate now</button><button class="quiet" type="button" data-do="modal-close" data-value="">Cancel</button></div>`);
+    modal(storeLabel("Escalate to Nook?"), `<p>${storeLabel("Send this dispute about order")} <strong>${esc(d?.orderNumber ?? orderNumberFor(d?.orderId) ?? value)}</strong> ${storeLabel("to Nook mediation now?")}</p><p class="muted">${storeLabel("No money moves now. Nook will review the dispute and decide — you can still reply, propose a partial refund, or resolve it afterwards, but you can't escalate again.")}</p><div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-dispute-escalate-confirm" data-value="${esc(value)}">${storeLabel("Yes, escalate now")}</button><button class="quiet" type="button" data-do="modal-close" data-value="">${storeLabel("Cancel")}</button></div>`);
     return true;
   } else if (action === "seller-dispute-escalate-confirm") {
     /* FE-2: POST /seller/disputes/:id/escalate exists — open disputes
@@ -2730,11 +2757,11 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const config = configurations[tab];
     if (!config) return false;
     const record = list(tab).find((x) => x.id === id) ?? (config.singleton ? list(tab)[0] : undefined) ?? {};
-    modal(config.action, `<form class="suite-form" data-form="seller-record"><input type="hidden" name="tab" value="${tab}"><input type="hidden" name="id" value="${esc(record.id ?? "")}">${editFields(config.fields, record)}<button class="solid">Save changes</button></form>`);
+    modal(storeLabel(config.action), `<form class="suite-form" data-form="seller-record"><input type="hidden" name="tab" value="${tab}"><input type="hidden" name="id" value="${esc(record.id ?? "")}">${editFields(config.fields, record)}<button class="solid">Save changes</button></form>`);
   } else if (action === "seller-product-edit") {
     void refreshKyc(); /* so the publish-gate note in the modal is current */
     if (!value) {
-      modal("Add product", productEditModal(null));
+      modal(storeLabel("Add product"), productEditModal(null));
       return true;
     }
     /* Loop 5 G2: no local-cache gate — the detail is fetched from the
@@ -2742,10 +2769,10 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
        never cached (e.g. Diagnosis rows past Products page 1). A
        missing/foreign product surfaces as an honest error, never a
        silent no-op. */
-    modal("Edit product", `<p class="muted">Loading product…</p>`);
-    api(`${SELLER_API}/products/${encodeURIComponent(value)}`, { auth: true })
-      .then((detail) => { lastProductDetail = detail; modal("Edit product", productEditModal(detailToModalRecord(detail))); })
-      .catch((err) => modal("Edit product", `<p class="muted">${esc(apiErrMessage(err))}</p>`));
+    modal(storeLabel("Edit product"), `<p class="muted">${storeLabel("Loading product…")}</p>`);
+    api(`${SELLER_API}/${storeLabel("products")}/${encodeURIComponent(value)}`, { auth: true })
+      .then((detail) => { lastProductDetail = detail; modal(storeLabel("Edit product"), productEditModal(detailToModalRecord(detail))); })
+      .catch((err) => modal(storeLabel("Edit product"), `<p class="muted">${esc(apiErrMessage(err))}</p>`));
   } else if (action === "seller-duplicate") {
     /* Loop 6 H2: no local-cache gate — the button only renders on
        displayed rows, so the cached row is the common case, but any
@@ -2763,20 +2790,20 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
       if (p.original && p.original > p.price) payload.original = p.original;
       if (p.photos?.length) payload.images = p.photos;
       void runSellerMutation(
-        api(`${SELLER_API}/products`, { method: "POST", body: payload, auth: true })
+        api(`${SELLER_API}/${storeLabel("products")}`, { method: "POST", body: payload, auth: true })
           .then(() => { lastFetch["tab:products"] = 0; return refreshSellerTab("products"); }),
         { notify, paint }, "Duplicated as draft.");
     };
     const cached = sellerListings().find((x) => x.id === value);
     if (cached) { duplicateFrom(cached); return true; }
-    notify("Loading product…");
-    api(`${SELLER_API}/products/${encodeURIComponent(value)}`, { auth: true })
+    notify(storeLabel("Loading product…"));
+    api(`${SELLER_API}/${storeLabel("products")}/${encodeURIComponent(value)}`, { auth: true })
       .then((detail) => duplicateFrom({ ...detail, photos: detail.images ?? [] }))
       .catch((err) => notify("Couldn’t load this product — " + apiErrMessage(err)));
   } else if (action === "seller-delete") {
-    modal("Delete this listing?", `<p>“${esc(sellerListings().find((x) => x.id === value)?.name ?? value)}” will be removed. This cannot be undone. (Deleting fails if a non-cancelled order references it.)</p><form class="suite-form" data-form="seller-delete"><input type="hidden" name="id" value="${esc(value)}"><button class="solid">Delete listing</button></form>`);
+    modal("Delete this listing?", `<p>“${esc(sellerListings().find((x) => x.id === value)?.name ?? value)}” will be removed. This cannot be undone. (Deleting fails if a non-cancelled order references it.)</p><form class="suite-form" data-form="seller-delete"><input type="hidden" name="id" value="${esc(value)}"><button class="solid">${storeLabel("Delete listing")}</button></form>`);
   } else if (action === "seller-bulk-upload") {
-    modal("Bulk upload (CSV)", `<p class="muted">Columns: name, department, price, original, stock, description. Valid rows become Draft listings; rows with errors are skipped and counted in the confirmation.</p><p><button class="quiet" type="button" data-do="seller-bulk-template" data-value="">Download template</button> <button class="quiet" type="button" data-do="seller-price-template" data-value="">Download Price Inventory template</button></p><form class="suite-form" data-form="seller-bulk-import"><label>Paste CSV<textarea name="csv" rows="8" required maxlength="20000" placeholder="name,department,price,original,stock,description"></textarea></label><button class="solid">Validate & import</button></form>`);
+    modal(storeLabel("Bulk upload (CSV)"), `<p class="muted">${storeLabel("Columns: name, department, price, original, stock, description. Valid rows become Draft listings; rows with errors are skipped and counted in the confirmation.")}</p><p><button class="quiet" type="button" data-do="seller-bulk-template" data-value="">Download template</button> <button class="quiet" type="button" data-do="seller-price-template" data-value="">${storeLabel("Download Price Inventory template")}</button></p><form class="suite-form" data-form="seller-bulk-import"><label>Paste CSV<textarea name="csv" rows="8" required maxlength="20000" placeholder="name,department,price,original,stock,description"></textarea></label><button class="solid">Validate & import</button></form>`);
   } else if (action === "seller-bulk-template") {
     download("nook-products-template.csv", "name,department,price,original,stock,description\nExample Kurta,women,1299,1999,25,Cotton kurta with embroidery\n");
     notify("Template downloaded.");
@@ -2792,7 +2819,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
         let page = 1;
         let totalPages = 1;
         do {
-          const res = await api(`${SELLER_API}/products?page=${page}&per_page=100`, { auth: true });
+          const res = await api(`${SELLER_API}/${storeLabel("products")}?page=${page}&per_page=100`, { auth: true });
           const items = (res?.items ?? []).map(mapApiProduct);
           all.push(...items);
           totalPages = res?.total_pages ?? (items.length < 100 ? page : page + 1);
@@ -2801,7 +2828,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
         const rows = [["id", "name", "category", "price", "original", "stock", "status"].join(",")];
         all.forEach((p) => rows.push([p.id, `"${String(p.name).replace(/"/g, '""')}"`, p.category, p.price, p.original ?? "", p.stock ?? 0, p.published ? "Published" : "Draft"].join(",")));
         download("nook-products.csv", rows.join("\n"));
-        notify(`Exported ${all.length} product${all.length === 1 ? "" : "s"}.`);
+        notify(`Exported ${all.length} ${storeLabel("product")}${all.length === 1 ? "" : "s"}.`);
       } catch (err) {
         notify("Couldn't export products — " + apiErrMessage(err));
       }
@@ -2819,26 +2846,26 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
        dead for the entire first Inventory page. Use whichever cache
        has the row; otherwise fetch the real product from the server
        and never fail silently. */
-    const openStockModal = (stock) => modal("Adjust inventory", `<form class="suite-form" data-form="seller-stock"><input type="hidden" name="id" value="${esc(value)}"><label>Available units<input name="units" type="number" min="0" max="999999" required value="${esc(stock ?? 0)}"></label><button class="solid">Save inventory</button></form>`);
+    const openStockModal = (stock) => modal("Adjust inventory", `<form class="suite-form" data-form="seller-stock"><input type="hidden" name="id" value="${esc(value)}"><label>${storeLabel("Available units")}<input name="units" type="number" min="0" max="999999" required value="${esc(stock ?? 0)}"></label><button class="solid">Save inventory</button></form>`);
     const inv = cachedInventory().find((r) => r.product_id === value);
     const item = sellerListings().find((x) => x.id === value);
     if (inv || item) { openStockModal(inv?.stock ?? item?.stock); return true; }
-    modal("Adjust inventory", `<p class="muted">Loading product…</p>`);
-    api(`${SELLER_API}/products/${encodeURIComponent(value)}`, { auth: true })
+    modal("Adjust inventory", `<p class="muted">${storeLabel("Loading product…")}</p>`);
+    api(`${SELLER_API}/${storeLabel("products")}/${encodeURIComponent(value)}`, { auth: true })
       .then((detail) => openStockModal(detail?.stock ?? 0))
       .catch((err) => {
-        modal("Adjust inventory", `<p class="muted">Couldn’t load this product: ${esc(apiErrMessage(err))}</p>`);
+        modal("Adjust inventory", `<p class="muted">Couldn’t load this ${storeLabel("product")}: ${esc(apiErrMessage(err))}</p>`);
         notify("Couldn’t load this product — " + apiErrMessage(err));
       });
     return true;
   } else if (action === "seller-threshold") {
     /* The seller API's low-stock threshold is fixed at 5 — a local setting
        would be ignored by the server, so there is nothing to save. */
-    modal("Low-stock threshold", `<p class="muted">Low stock is flagged by the seller API at 5 units or fewer. That threshold is fixed — it can’t be changed per product.</p>`);
+    modal("Low-stock threshold", `<p class="muted">${storeLabel("Low stock")} is flagged by the seller API at 5 units or fewer. That threshold is fixed — it can’t be changed per ${storeLabel("product")}.</p>`);
     return true;
   } else if (action === "seller-stock-history") {
     const hist = read("seller-stock-history", {})[value] ?? [];
-    modal("Stock history", hist.length ? `<ul>${hist.map((h) => `<li>${fmtDate(h.at)} — ${esc(h.text)}</li>`).join("")}</ul>` : blank("stock history"));
+    modal(storeLabel("Stock history"), hist.length ? `<ul>${hist.map((h) => `<li>${fmtDate(h.at)} — ${esc(h.text)}</li>`).join("")}</ul>` : blank("stock history"));
   } else if (action === "seller-order") {
     const row = allOrders().find((o) => o.id === value);
     if (!row) return false;
@@ -2903,7 +2930,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   } else if (action === "seller-message-buyer") {
     /* No messaging API exists — don't create a localStorage thread that
        pretends a conversation exists. */
-    notify("Messaging isn't available yet — there is no server inbox, so you can't message this buyer (Phase 3: messaging API).");
+    notify(storeLabel("Messaging isn't available yet — there is no server inbox, so you can't message this buyer (Phase 3: messaging API)."));
     return true;
   } else if (action === "seller-print-slip") {
     const row = allOrders().find((o) => o.id === value);
@@ -2911,10 +2938,10 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const buildSlip = (order) => {
       const store = activeStore();
       const lines = (order.items ?? []).map((item) => `<tr><td>${esc(item.name ?? item.id)}</td><td>${item.qty ?? 1}</td><td>${cash((item.unitPrice ?? 0) * (item.qty ?? 1))}</td></tr>`).join("");
-      const html = `<!DOCTYPE html><title>Packing slip ${esc(order.number)}</title><body style="font-family:sans-serif"><h1>${esc(store.name)}</h1><p>Packing slip — Order ${esc(order.number)}</p><p>${esc(order.buyer ?? "Buyer")}<br>${esc(order.address ?? order.city)}<br>${esc(order.phone ?? "")}</p><table border="1" cellpadding="6"><tr><th>Item</th><th>Qty</th><th>Total</th></tr>${lines}</table><p>Total: ${cash(order.total)}</p><script>window.onload=function(){window.print()}</script></body>`;
+      const html = `<!DOCTYPE html><title>${storeLabel("Packing slip")} ${esc(order.number)}</title><body style="font-family:sans-serif"><h1>${esc(store.name)}</h1><p>${storeLabel("Packing slip")} — ${storeLabel("Order")} ${esc(order.number)}</p><p>${esc(order.buyer ?? "Buyer")}<br>${esc(order.address ?? order.city)}<br>${esc(order.phone ?? "")}</p><table border="1" cellpadding="6"><tr><th>${storeLabel("Item")}</th><th>${storeLabel("Qty")}</th><th>${storeLabel("Total")}</th></tr>${lines}</table><p>${storeLabel("Total")}: ${cash(order.total)}</p><script>window.onload=function(){window.print()}</script></body>`;
       const w = window.open("", "_blank");
       if (w) { w.document.write(html); w.document.close(); }
-      else modal("Packing slip — " + order.number, `<p>Pop-ups are blocked in this browser. Slip details: ${esc(order.buyer ?? "")}, ${esc(order.address ?? order.city)}, total ${cash(order.total)}.</p>`);
+      else modal(storeLabel("Packing slip") + " — " + order.number, `<p>Pop-ups are blocked in this browser. Slip details: ${esc(order.buyer ?? "")}, ${esc(order.address ?? order.city)}, total ${cash(order.total)}.</p>`);
     };
     api(`${SELLER_API}/orders/${encodeURIComponent(value)}`, { auth: true })
       .then((detail) => buildSlip(mapApiOrderDetail(detail)))
@@ -2938,30 +2965,30 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
       notify("This order can't be cancelled — it is already " + apiOrderLabel(st).toLowerCase() + ".");
       return true;
     }
-    modal(storeLabel("Cancel order") + " " + orderNumberFor(value), `<form class="suite-form" data-form="seller-cancel"><input type="hidden" name="id" value="${esc(value)}"><label>Reason<select name="reason"><option>Out of stock</option><option>Buyer requested</option><option>Address issue</option></select></label><button class="solid">Cancel order</button></form>`);
+    modal(storeLabel("Cancel order") + " " + orderNumberFor(value), `<form class="suite-form" data-form="seller-cancel"><input type="hidden" name="id" value="${esc(value)}"><label>${storeLabel("Reason")}<select name="reason"><option value="Out of stock">${storeLabel("Out of stock")}</option><option value="Buyer requested">${storeLabel("Buyer requested")}</option><option value="Address issue">${storeLabel("Address issue")}</option></select></label><button class="solid">${storeLabel("Cancel")} order</button></form>`);
   } else if (action === "seller-refund-order") {
     /* The seller API has no direct order-refund endpoint — refunds happen
        by resolving a dispute. Say so instead of faking a refund. */
     const order = allOrders().find((o) => o.id === value);
-    modal(storeLabel("Issue refund") + " — " + (order?.number ?? orderNumberFor(value)), `<p class="muted">Refunds are issued by resolving a dispute for this order — there is no direct refund button in the seller API. Open the dispute from the Returns & disputes tab, or wait for the buyer to open one.</p>`);
+    modal(storeLabel("Issue refund") + " — " + (order?.number ?? orderNumberFor(value)), `<p class="muted">${storeLabel("Refunds are issued by resolving a dispute for this order — there is no direct refund button in the seller API. Open the dispute from the Returns & disputes tab, or wait for the buyer to open one.")}</p>`);
   } else if (action === "seller-edit-policy") {
-    modal("Return policy", `<form class="suite-form" data-form="seller-return-policy"><label>Store return policy<textarea name="policy" rows="4" maxlength="400" required>${esc(read("seller-return-policy", ""))}</textarea></label><button class="solid">Save policy</button></form>`);
+    modal(storeLabel("Return policy"), `<form class="suite-form" data-form="seller-return-policy"><label>${storeLabel("Store return policy")}<textarea name="policy" rows="4" maxlength="400" required>${esc(read("seller-return-policy", ""))}</textarea></label><button class="solid">Save policy</button></form>`);
   } else if (action === "seller-coupon-new" || action === "seller-coupon-edit") {
     const c = action === "seller-coupon-edit" ? cachedCoupons().find((x) => x.id === value) : null;
     const products = sellerListings();
     modal(c ? "Edit coupon" : "Create coupon", `<form class="suite-form" data-form="seller-coupon"><input type="hidden" name="id" value="${esc(c?.id ?? "")}">
     <label>Discount code<input name="code" required maxlength="20" pattern="[A-Za-z0-9\\-]{3,20}" value="${esc(c?.f0 ?? "")}" ${c ? "readonly" : ""}><small class="muted">3–20 characters, A–Z 0–9 and - only. Codes are unique across Nook.</small></label>
-    <label>Type<select name="kind" onchange="window.nookCouponKind(this)"><option value="percent" ${c?.kind !== "flat" ? "selected" : ""}>Percentage off</option><option value="flat" ${c?.kind === "flat" ? "selected" : ""}>Flat amount off (BDT)</option></select></label>
+    <label>${storeLabel("Type")}<select name="kind" onchange="window.nookCouponKind(this)"><option value="percent" ${c?.kind !== "flat" ? "selected" : ""}>Percentage off</option><option value="flat" ${c?.kind === "flat" ? "selected" : ""}>Flat amount off (BDT)</option></select></label>
     <label>Percentage<input name="percent" type="number" min="0" max="100" value="${esc(c?.kind === "percent" ? (c?.percent ?? "") : "")}"></label>
-    <label>Flat amount (BDT)<input name="off" type="number" min="0" max="1000000" value="${esc(c?.kind === "flat" ? (c?.off ?? "") : "")}"><small class="muted">Percent coupons must have a flat amount of 0; flat coupons must be over 0.</small></label>
+    <label>Flat amount (BDT)<input name="off" type="number" min="0" max="1000000" value="${esc(c?.kind === "flat" ? (c?.off ?? "") : "")}"><small class="muted">Percent coupons must have a flat amount ${storeLabel("of")} 0; flat coupons must be over 0.</small></label>
     <label>Minimum subtotal (BDT)<input name="minimum" type="number" min="0" max="100000000" value="${esc(c?.minSpend ?? 0)}"></label>
     <label>Maximum discount (BDT, 0 = no cap)<input name="maxDiscount" type="number" min="0" max="100000000" value="${esc(c?.maxDiscount ?? 0)}"></label>
     <label>Expires at<input name="expiresAt" type="datetime-local" value="${esc((c?.expiresAt ?? "").slice(0, 16))}"></label>
-    <label>Scope<select name="scope"><option value="store" ${c?.apiScope !== "product" ? "selected" : ""}>Whole store</option><option value="product" ${c?.apiScope === "product" ? "selected" : ""}>One product</option></select></label>
-    <label>Find product<input type="search" id="coupon-product-q" placeholder="Search all products by name…" maxlength="100" oninput="window.nookCouponProductSearch(this)"><small class="muted">Searches the whole store, not just the loaded page.</small></label>
-    <label>Product (for one-product coupons)<select name="productId" id="coupon-product-select"><option value="">—</option>${products.map((p) => `<option value="${esc(p.id)}" ${p.id === c?.productId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
-    <label class="facet-check"><input type="checkbox" name="isSelect" ${c?.isSelect ? "checked" : ""}> Select coupon — stacks in the Select bucket of the 1+1+1 coupon rule</label>
-    <label class="facet-check"><input type="checkbox" name="active" ${c?.active !== false ? "checked" : ""}> Active at checkout</label>
+    <label>Scope<select name="scope"><option value="store" ${c?.apiScope !== "product" ? "selected" : ""}>Whole store</option><option value="${storeLabel("product")}" ${c?.apiScope === "product" ? "selected" : ""}>One ${storeLabel("product")}</option></select></label>
+    <label>Find ${storeLabel("product")}<input type="search" id="coupon-${storeLabel("product")}-q" placeholder="${storeLabel("Search")} all ${storeLabel("products")} by name…" maxlength="100" oninput="window.nookCouponProductSearch(this)"><small class="muted">Searches the whole store, not just the loaded page.</small></label>
+    <label>${storeLabel("Product (for one-product coupons)")}<select name="productId" id="coupon-product-select"><option value="">—</option>${products.map((p) => `<option value="${esc(p.id)}" ${p.id === c?.productId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+    <label class="facet-check"><input type="checkbox" name="isSelect" ${c?.isSelect ? "checked" : ""}> Select coupon — stacks in the Select bucket ${storeLabel("of")} the 1+1+1 coupon rule</label>
+    <label class="facet-check"><input type="checkbox" name="active" ${c?.active !== false ? "checked" : ""}> ${storeLabel("Active at checkout")}</label>
     <button class="solid money">Save coupon</button></form>`);
     /* Loop 18 (L18-B P2): the complementary field is disabled per kind
        (flat → Percentage is 0 and inert; percent → Flat amount is 0
@@ -2983,7 +3010,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     if (!c) return false;
     const storeId = activeStoreId() ?? "";
     const link = `${location.origin}/commerce.html?view=store&id=${encodeURIComponent(storeId)}&coupon=${encodeURIComponent(c.f0)}`;
-    modal("Share coupon — " + c.f0, `<p>Share this link anywhere — it opens your store with the code attached. Buyers can collect the code to their wallet (POST /coupons/:code/collect) or enter it at checkout; the link itself does not auto-apply it.</p><p><code>${esc(link)}</code></p><p class="muted">Code: ${esc(c.f0)} · ${c.kind === "percent" ? esc(c.percent) + "% off" : cash(c.off) + " off"} · Min subtotal ${cash(Number(c.minSpend || 0))}${c.expiresAt ? " · Expires " + fmtDate(c.expiresAt) : " · No expiry"}</p><p><button class="solid" type="button" data-do="seller-coupon-copy-link" data-value="${esc(link)}">Copy link</button> <button class="quiet" type="button" data-do="seller-coupon-copy-link" data-value="${esc(c.f0)}">Copy code only</button></p>`);
+    modal(storeLabel("Share coupon") + " — " + c.f0, `<p>${storeLabel("Share this link anywhere — it opens your store with the code attached. Buyers can collect the code to their wallet (POST /coupons/:code/collect) or enter it at checkout; the link itself does not auto-apply it.")}</p><p><code>${esc(link)}</code></p><p class="muted">${storeLabel("Code")}: ${esc(c.f0)} · ${c.kind === "percent" ? esc(c.percent) + "% off" : cash(c.off) + " off"} · ${storeLabel("Min subtotal")} ${cash(Number(c.minSpend || 0))}${c.expiresAt ? " · Expires " + fmtDate(c.expiresAt) : " · No expiry"}</p><p><button class="solid" type="button" data-do="seller-coupon-copy-link" data-value="${esc(link)}">Copy link</button> <button class="quiet" type="button" data-do="seller-coupon-copy-link" data-value="${esc(c.f0)}">Copy code only</button></p>`);
   } else if (action === "seller-coupon-toggle") {
     const c = cachedCoupons().find((x) => x.id === value);
     if (!c) return false;
@@ -2992,20 +3019,13 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
         .then(() => { lastFetch["tab:promotions"] = 0; return refreshSellerTab("promotions"); }),
       { notify, paint }, !c.active ? "Coupon activated." : "Coupon paused.");
   } else if (action === "seller-coupon-delete") {
-    /* Loop 3 W3: DELETE /seller/coupons/:id — the backend hard-deletes
-       a never-used coupon (deleted: true, code freed) and deactivates
-       a previously-used one (deleted: false, code stays reserved). */
+    /* Loop 25: DELETE now asks first (same confirm-modal pattern as
+       product delete) — the old code fired DELETE on one click. The
+       backend still hard-deletes a never-used coupon (code freed) and
+       deactivates a previously-used one (code stays reserved). */
     const c = cachedCoupons().find((x) => x.id === value);
     if (!c) return false;
-    void runSellerMutation(
-      api(`${SELLER_API}/coupons/${encodeURIComponent(value)}`, { method: "DELETE", auth: true })
-        .then((res) => {
-          lastFetch["tab:promotions"] = 0;
-          return refreshSellerTab("promotions").then(() => (res?.deleted
-            ? `Coupon ${c.f0} deleted — the code can be reused.`
-            : `Coupon ${c.f0} deactivated — it was already used, so the code stays reserved.`));
-        }),
-      { notify, paint });
+    modal(storeLabel("Delete coupon") + " — " + c.f0, `<p>${storeLabel("Delete coupon")} <strong>${esc(c.f0)}</strong>? ${storeLabel("This cannot be undone. A never-used coupon is deleted and its code can be reused; a coupon that was already used is deactivated instead and its code stays reserved.")}</p><form class="suite-form" data-form="seller-coupon-delete-confirm"><input type="hidden" name="id" value="${esc(value)}"><button class="solid">${storeLabel("Delete coupon")}</button></form>`);
   } else if (action === "seller-withdrawal-cancel") {
     /* Loop 3 W3: DELETE /seller/finances/withdrawals/:reference —
        pending withdrawals only; the row is kept as "cancelled". */
@@ -3014,7 +3034,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
         .then(() => { lastFetch["tab:finances"] = 0; return refreshSellerTab("finances"); }),
       { notify, paint }, "Withdrawal cancelled — the amount is back in your available balance.");
   } else if (action === "seller-sale-new") {
-    modal("Create store sale", `<form class="suite-form" data-form="seller-sale"><label>Sale name<input name="name" required maxlength="80"></label><label>Discount %<input name="off" type="number" min="1" max="90" required></label><label>Applies to<select name="scope"><option>All products</option>${departments.map(([k, l]) => `<option>${esc(l)}</option>`).join("")}</select></label><label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label><button class="solid">Create sale</button></form>`);
+    modal(storeLabel("Create store sale"), `<form class="suite-form" data-form="seller-sale"><label>${storeLabel("Sale name")}<input name="name" required maxlength="80"></label><label>Discount %<input name="off" type="number" min="1" max="90" required></label><label>${storeLabel("Applies to")}<select name="scope"><option>${storeLabel("All products")}</option>${departments.map(([k, l]) => `<option>${esc(l)}</option>`).join("")}</select></label><label>${storeLabel("Start date")}<input name="start" type="date" required></label><label>${storeLabel("End date")}<input name="end" type="date" required></label><button class="solid">Create sale</button></form>`);
   } else if (action === "seller-sale-toggle") {
     /* Loop 7 (I1): the row button reads "End sale" while the sale is
        active and "Delete" once it has ended — the old handler flipped
@@ -3037,10 +3057,10 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const p = read("seller-promotions", { sales: [], bundles: [], campaigns: [] });
     const b = action === "seller-bundle-edit" ? p.bundles.find((x) => x.id === value) : null;
     modal(b ? "Edit bundle deal" : "Create bundle deal", `<form class="suite-form" data-form="seller-bundle"><input type="hidden" name="id" value="${esc(b?.id ?? "")}">
-    <label>Deal name<input name="name" required maxlength="80" value="${esc(b?.name ?? "")}" placeholder="Buy 2 get 10% off"></label>
-    <label>Buy quantity<input name="qty" type="number" min="2" max="10" required value="${esc(b?.qty ?? 2)}"></label>
+    <label>${storeLabel("Deal name")}<input name="name" required maxlength="80" value="${esc(b?.name ?? "")}" placeholder="${storeLabel("Buy 2 get 10% off")}"></label>
+    <label>${storeLabel("Buy quantity")}<input name="qty" type="number" min="2" max="10" required value="${esc(b?.qty ?? 2)}"></label>
     <label>Discount %<input name="off" type="number" min="1" max="50" required value="${esc(b?.off ?? 10)}"></label>
-    <label>Products</label><fieldset>${sellerListings().slice(0, 12).map((x) => `<label class="facet-check"><input type="checkbox" name="bndp_${esc(x.id)}" ${(b?.products ?? []).includes(x.id) ? "checked" : ""}> ${esc(x.name)}</label>`).join("")}</fieldset>
+    <label>${storeLabel("Products")}</label><fieldset>${sellerListings().slice(0, 12).map((x) => `<label class="facet-check"><input type="checkbox" name="bndp_${esc(x.id)}" ${(b?.products ?? []).includes(x.id) ? "checked" : ""}> ${esc(x.name)}</label>`).join("")}</fieldset>
     <button class="solid">Save bundle deal</button></form>`);
   } else if (action === "seller-bundle-delete") {
     const p = read("seller-promotions", { sales: [], bundles: [], campaigns: [] });
@@ -3050,15 +3070,15 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   } else if (action === "seller-campaign-join" || action === "seller-campaign-manage") {
     const p = read("seller-promotions", { sales: [], bundles: [], campaigns: [] });
     const c = p.campaigns.find((x) => x.event === value);
-    modal("Nominate products — " + value, `<p class="muted">Nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3).</p><form class="suite-form" data-form="seller-campaign-nominate"><input type="hidden" name="event" value="${esc(value)}">
-    ${sellerListings().slice(0, 10).map((x) => { const nom = (c?.products ?? []).find((n) => n.id === x.id); return `<label class="facet-check"><input type="checkbox" name="pick_${esc(x.id)}" ${nom ? "checked" : ""}> ${esc(x.name)} — ${cash(x.price)}</label><label>Campaign price (BDT)<input name="price_${esc(x.id)}" type="number" min="1" max="1000000" value="${esc(nom?.price ?? "")}"></label>`; }).join("")}
+    modal(storeLabel("Nominate products") + " — " + value, `<p class="muted">${storeLabel("Nominate up to 5 products with a campaign price.")} Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3).</p><form class="suite-form" data-form="seller-campaign-nominate"><input type="hidden" name="event" value="${esc(value)}">
+    ${sellerListings().slice(0, 10).map((x) => { const nom = (c?.products ?? []).find((n) => n.id === x.id); return `<label class="facet-check"><input type="checkbox" name="pick_${esc(x.id)}" ${nom ? "checked" : ""}> ${esc(x.name)} — ${cash(x.price)}</label><label>${storeLabel("Campaign")} price (BDT)<input name="price_${esc(x.id)}" type="number" min="1" max="1000000" value="${esc(nom?.price ?? "")}"></label>`; }).join("")}
     <button class="solid">Save nominations</button></form>`);
   } else if (action === "seller-storecat-new" || action === "seller-storecat-edit") {
     const extras = read("seller-store", {});
     const c = action === "seller-storecat-edit" ? (extras.storeCategories ?? []).find((x) => x.id === value) : null;
     modal(c ? "Edit store category" : "New store category", `<form class="suite-form" data-form="seller-storecat"><input type="hidden" name="id" value="${esc(c?.id ?? "")}">
-    <label>Category name<input name="name" required maxlength="40" value="${esc(c?.name ?? "")}"></label>
-    <label>Products</label><fieldset>${sellerListings().slice(0, 12).map((x) => `<label class="facet-check"><input type="checkbox" name="catp_${esc(x.id)}" ${(c?.products ?? []).includes(x.id) ? "checked" : ""}> ${esc(x.name)}</label>`).join("")}</fieldset>
+    <label>${storeLabel("Category name")}<input name="name" required maxlength="40" value="${esc(c?.name ?? "")}"></label>
+    <label>${storeLabel("Products")}</label><fieldset>${sellerListings().slice(0, 12).map((x) => `<label class="facet-check"><input type="checkbox" name="catp_${esc(x.id)}" ${(c?.products ?? []).includes(x.id) ? "checked" : ""}> ${esc(x.name)}</label>`).join("")}</fieldset>
     <button class="solid">Save category</button></form>`);
   } else if (action === "seller-storecat-delete") {
     const extras = read("seller-store", {});
@@ -3070,17 +3090,17 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const available = fin?.available_balance ?? 0;
     const store = cachedStore();
     const method = store?.payout_method ?? "bKash";
-    modal("Request payout", `<form class="suite-form" data-form="seller-payout"><label>Amount (BDT) — available ${cash(available)}<input name="amount" type="number" min="1" max="${available}" required></label><label>Payout method<select name="method">${["bKash", "Nagad", "Bank transfer"].map((m) => `<option ${m === method ? "selected" : ""}>${m}</option>`).join("")}</select></label><p class="muted">Demo only — this records a pending withdrawal; no real money moves.</p><button class="solid money">Request payout</button></form>`);
+    modal(storeLabel("Request payout"), `<form class="suite-form" data-form="seller-payout"><label>${storeLabel("Amount")} (BDT) — available ${cash(available)}<input name="amount" type="number" min="1" max="${available}" required></label><label>${storeLabel("Payout method")}<select name="method">${["bKash", "Nagad", "Bank transfer"].map((m) => `<option ${m === method ? "selected" : ""}>${m}</option>`).join("")}</select></label><p class="muted">Demo only — this records a pending withdrawal; no real money moves.</p><button class="solid money">${storeLabel("Request payout")}</button></form>`);
   } else if (action === "seller-template-new" || action === "seller-template-edit") {
     const t = action === "seller-template-edit" ? read("seller-shipping-templates", []).find((x) => x.id === value) : null;
     modal(t ? "Edit shipping template" : "Add shipping template", `<form class="suite-form" data-form="seller-template"><input type="hidden" name="id" value="${esc(t?.id ?? "")}">
-    <label>Template name<input name="name" required maxlength="60" value="${esc(t?.name ?? "")}"></label>
+    <label>${storeLabel("Template name")}<input name="name" required maxlength="60" value="${esc(t?.name ?? "")}"></label>
     <label>Dhaka rate (BDT)<input name="dhakaRate" type="number" min="0" max="10000" required value="${esc(t?.zones?.[0]?.rate ?? 60)}"></label>
     <label>Dhaka window<input name="dhakaWindow" maxlength="40" value="${esc(t?.zones?.[0]?.window ?? "1–2 days")}"></label>
     <label>Outside Dhaka rate (BDT)<input name="outsideRate" type="number" min="0" max="10000" required value="${esc(t?.zones?.[1]?.rate ?? 120)}"></label>
     <label>Outside Dhaka window<input name="outsideWindow" maxlength="40" value="${esc(t?.zones?.[1]?.window ?? "2–4 days")}"></label>
     <label>Free shipping over (BDT, 0 = never)<input name="freeOver" type="number" min="0" max="1000000" value="${esc(t?.freeOver ?? 0)}"></label>
-    <label class="facet-check"><input type="checkbox" name="isDefault" ${t?.isDefault ? "checked" : ""}> Default template</label>
+    <label class="facet-check"><input type="checkbox" name="isDefault" ${t?.isDefault ? "checked" : ""}> ${storeLabel("Default template")}</label>
     <button class="solid">Save template</button></form>`);
   } else if (action === "seller-template-delete") {
     write("seller-shipping-templates", read("seller-shipping-templates", []).filter((t) => t.id !== value));
@@ -3088,15 +3108,15 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     paint();
   } else if (action === "seller-campaign-new" || action === "seller-campaign-edit") {
     const c = action === "seller-campaign-edit" ? marketingCampaigns().find((x) => x.id === value) : null;
-    modal(c ? "Edit campaign" : "Create campaign", `<form class="suite-form" data-form="seller-campaign"><input type="hidden" name="id" value="${esc(c?.id ?? "")}">
-    <label>Campaign name<input name="name" required maxlength="80" value="${esc(c?.f0 ?? "")}"></label>
-    <label>Type<select name="type">${["Featured listing", "Homepage banner", "Search boost", "Social post"].map((t) => `<option ${t === c?.type ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-    <label>Audience<select name="audience">${["All shoppers", "Department followers", "Past buyers"].map((a) => `<option ${a === c?.audience ? "selected" : ""}>${a}</option>`).join("")}</select></label>
-    <label>Budget (BDT, min 500)<input name="budget" type="number" min="500" max="1000000" required value="${esc(c?.budget ?? 1000)}"></label>
-    <label>Start date<input name="start" type="date" value="${esc((c?.start ?? "").slice(0, 10))}"></label>
-    <label>End date<input name="end" type="date" value="${esc((c?.end ?? "").slice(0, 10))}"></label>
-    <label>Status<select name="status">${["Draft", "Active", "Paused", "Ended"].map((s) => `<option ${s === (c?.status ?? "Draft") ? "selected" : ""}>${s}</option>`).join("")}</select></label>
-    <button class="solid">Save campaign</button></form>`);
+    modal(c ? storeLabel("Edit campaign") : storeLabel("Create campaign"), `<form class="suite-form" data-form="seller-campaign"><input type="hidden" name="id" value="${esc(c?.id ?? "")}">
+    <label>${storeLabel("Campaign name")}<input name="name" required maxlength="80" value="${esc(c?.f0 ?? "")}"></label>
+    <label>${storeLabel("Type")}<select name="type">${["Featured listing", "Homepage banner", "Search boost", "Social post"].map((t) => `<option value="${t}" ${t === c?.type ? "selected" : ""}>${storeLabel(t)}</option>`).join("")}</select></label>
+    <label>${storeLabel("Audience")}<select name="audience">${["All shoppers", "Department followers", "Past buyers"].map((a) => `<option value="${a}" ${a === c?.audience ? "selected" : ""}>${storeLabel(a)}</option>`).join("")}</select></label>
+    <label>${storeLabel("Budget (BDT, min 500)")}<input name="budget" type="number" min="500" max="1000000" required value="${esc(c?.budget ?? 1000)}"></label>
+    <label>${storeLabel("Start date")}<input name="start" type="date" value="${esc((c?.start ?? "").slice(0, 10))}"></label>
+    <label>${storeLabel("End date")}<input name="end" type="date" value="${esc((c?.end ?? "").slice(0, 10))}"></label>
+    <label>${storeLabel("Status")}<select name="status">${["Draft", "Active", "Paused", "Ended"].map((s) => `<option value="${s}" ${s === (c?.status ?? "Draft") ? "selected" : ""}>${storeLabel(s)}</option>`).join("")}</select></label>
+    <button class="solid">${storeLabel("Save campaign")}</button></form>`);
   } else if (action === "seller-campaign-toggle") {
     const all = marketingCampaigns();
     const i = all.findIndex((x) => x.id === value);
@@ -3108,13 +3128,13 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   } else if (action === "seller-staff-new" || action === "seller-staff-edit") {
     const r = action === "seller-staff-edit" ? list("staff").find((x) => x.id === value) : null;
     const perms = ["Orders", "Products", "Finances", "Messages", "Settings"];
-    modal(r ? "Edit team role" : "Add team role", `<form class="suite-form" data-form="seller-staff"><input type="hidden" name="id" value="${esc(r?.id ?? "")}">
-    <label>Name<input name="name" required maxlength="80" value="${esc(r?.f0 ?? "")}"></label>
-    <label>Role<input name="role" required maxlength="60" value="${esc(r?.f1 ?? "")}"></label>
-    <fieldset><legend>Permissions</legend>${perms.map((p) => `<label class="facet-check"><input type="checkbox" name="perm_${p}" ${(r?.perms ?? []).includes(p) ? "checked" : ""}> ${p}</label>`).join("")}</fieldset>
+    modal(r ? storeLabel("Edit team role") : storeLabel("Add team role"), `<form class="suite-form" data-form="seller-staff"><input type="hidden" name="id" value="${esc(r?.id ?? "")}">
+    <label>${storeLabel("Name")}<input name="name" required maxlength="80" value="${esc(r?.f0 ?? "")}"></label>
+    <label>${storeLabel("Role")}<input name="role" required maxlength="60" value="${esc(r?.f1 ?? "")}"></label>
+    <fieldset><legend>${storeLabel("Permissions")}</legend>${perms.map((p) => `<label class="facet-check"><input type="checkbox" name="perm_${p}" ${(r?.perms ?? []).includes(p) ? "checked" : ""}> ${p}</label>`).join("")}</fieldset>
     <button class="solid">Save role</button></form>`);
   } else if (action === "seller-domain-new") {
-    modal("Add domain", `<form class="suite-form" data-form="seller-domain"><label>Domain name<input name="domain" required maxlength="120" placeholder="shop.example.com"></label><button class="solid">Save domain</button></form>`);
+    modal(storeLabel("Add domain"), `<form class="suite-form" data-form="seller-domain"><label>${storeLabel("Domain name")}<input name="domain" required maxlength="120" placeholder="shop.example.com"></label><button class="solid">Save domain</button></form>`);
   } else if (action === "seller-domain-delete") {
     write("seller-domains", list("domains").filter((d) => d.id !== value));
     notify("Domain removed.");
@@ -3127,15 +3147,15 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const profile = storeProfile(activeStoreId());
     const method = profile?.payoutMethod ?? "bKash";
     const account = profile?.payoutDetail ?? "";
-    modal("Edit payout method", `<form class="suite-form" data-form="seller-payout-edit">
-    <label>Payout method<select name="method">${PAYOUT_METHODS.map((m) => `<option ${m === method ? "selected" : ""}>${m}</option>`).join("")}</select></label>
-    <label>Account number<input name="account" required maxlength="17" placeholder="01XXXXXXXXX" value="${esc(account)}"></label>
-    <p class="muted">Saved to your store on Nook — payouts go here. bKash / Nagad need a BD mobile number (01XXXXXXXXX); Bank transfer needs a 10–17 digit account number.</p><button class="solid">Save payout method</button></form>`);
+    modal(storeLabel("Edit payout method"), `<form class="suite-form" data-form="seller-payout-edit">
+    <label>${storeLabel("Payout method")}<select name="method">${PAYOUT_METHODS.map((m) => `<option ${m === method ? "selected" : ""}>${m}</option>`).join("")}</select></label>
+    <label>${storeLabel("Account number")}<input name="account" required maxlength="17" placeholder="01XXXXXXXXX" value="${esc(account)}"></label>
+    <p class="muted">Saved to your store on Nook — payouts go here. bKash / Nagad need a BD mobile number (01XXXXXXXXX); ${storeLabel("Bank transfer")} needs a 10–17 digit account number.</p><button class="solid">Save payout method</button></form>`);
   } else if (action === "seller-payment-new" || action === "seller-payment-edit") {
     const m = action === "seller-payment-edit" ? list("payments").find((x) => x.id === value) : null;
     modal(m ? "Edit payment method" : "Add payment method", `<form class="suite-form" data-form="seller-payment"><input type="hidden" name="id" value="${esc(m?.id ?? "")}">
-    <label>Payment method<input name="method" required maxlength="60" value="${esc(m?.f0 ?? "")}"></label>
-    <label>Provider (optional)<input name="provider" maxlength="80" value="${esc(m?.f1 ?? "")}"></label><button class="solid">Save</button></form>`);
+    <label>${storeLabel("Payment method")}<input name="method" required maxlength="60" value="${esc(m?.f0 ?? "")}"></label>
+    <label>${storeLabel("Provider")} (optional)<input name="provider" maxlength="80" value="${esc(m?.f1 ?? "")}"></label><button class="solid">Save</button></form>`);
   } else if (action === "seller-payment-delete") {
     /* Loop 6 H2: payment-method rows had no Delete — these rows are
        browser-local extras (see seller-payment submit), so removing
@@ -3151,7 +3171,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
        NOT used because it drops the Authorization header (not a
        CORS-safelisted header) and the endpoint requires auth. The
        refresh below only runs when the link stays on this page. */
-    void api(`/api/v1/notifications/${encodeURIComponent(value)}/read`, { method: "POST", auth: true, keepalive: true })
+    void api(`/api/v1/${storeLabel("notifications")}/${encodeURIComponent(value)}/read`, { method: "POST", auth: true, keepalive: true })
       .then(() => { lastFetch["tab:notifications"] = 0; return refreshSellerTab("notifications"); })
       .catch(() => null);
   } else if (action === "seller-notifications-more") {
@@ -3161,7 +3181,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   } else if (action === "seller-mark-all-read") {
     /* Loop 3 W3: POST /api/v1/notifications/read-all (was localStorage-only). */
     void runSellerMutation(
-      api(`/api/v1/notifications/read-all`, { method: "POST", auth: true })
+      api(`/api/v1/${storeLabel("notifications")}/read-all`, { method: "POST", auth: true })
         .then(() => { lastFetch["tab:notifications"] = 0; return refreshSellerTab("notifications"); }),
       { notify, paint }, "All notifications marked read.");
   } else if (action === "seller-attach-note") {
@@ -3171,7 +3191,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     return true;
   } else if (action === "seller-customer-notes") {
     const c = read("seller-customers", []).find((x) => x.name === value);
-    modal("Notes — " + value, `<form class="suite-form" data-form="seller-customer-notes"><input type="hidden" name="name" value="${esc(value)}"><label>Notes<textarea name="notes" rows="3" maxlength="300">${esc(c?.notes ?? "")}</textarea></label><button class="solid">Save notes</button></form>`);
+    modal(storeLabel("Notes") + " — " + value, `<form class="suite-form" data-form="seller-customer-notes"><input type="hidden" name="name" value="${esc(value)}"><label>${storeLabel("Notes")}<textarea name="notes" rows="3" maxlength="300">${esc(c?.notes ?? "")}</textarea></label><button class="solid">Save notes</button></form>`);
   } else return false;
   return true;
 }
@@ -3204,7 +3224,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
         return false;
       }
       if (draft.sellerType === "Business" && (!(draft.companyName || "").trim() || !(draft.taxNumber || "").trim())) {
-        notify("Business sellers: add your company name and tax number.");
+        notify(storeLabel("Business sellers: add your company name and tax number."));
         return false;
       }
     } else if (step === 2) {
@@ -3224,7 +3244,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
       /* Slug derived from the name itself — empty for a non-Latin name. */
       const nameSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
       const taken = [...baseStores.map((s) => s.name.toLowerCase()), ...registeredStores().map((s) => s.name.toLowerCase())];
-      if (name.length < 3 || name.length > 40) { notify("Store name must be 3–40 characters."); return false; }
+      if (name.length < 3 || name.length > 40) { notify(storeLabel("Store name must be 3–40 characters.")); return false; }
       if (taken.includes(name.toLowerCase())) { notify("That store name is already taken."); return false; }
       let slug;
       if (typedSlug) {
@@ -3248,7 +3268,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
         }
         if (slugIsTaken(slug)) { notify("That store URL is already taken — try a different store name or slug."); return false; }
       }
-      if (!CITIES.includes(draft.city)) { notify("Choose a city."); return false; }
+      if (!CITIES.includes(draft.city)) { notify(storeLabel("Choose a city.")); return false; }
       draft.storeName = name;
       draft.slug = slug;
       draft.slugAutoShown = false;
@@ -3350,7 +3370,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
            A bare toast left the seller stranded; show a dialog with
            the two real ways forward instead. */
         if (apiErrStatus(err) === 409) {
-          modal("An account with this email already exists", `<p><strong>${esc(draft.email)}</strong> is already registered on Nook. Opening a store creates a new account, so it needs an email that isn’t registered yet — an existing buyer account can’t be turned into a seller account.</p><p class="muted">Sign in to use the existing account, or go back and register with a different email.</p><div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-register-conflict-signin" data-value="${esc(draft.email)}">Sign in instead</button><button class="quiet" type="button" data-do="seller-register-conflict-new-email" data-value="${esc(draft.email)}">Use a different email</button></div>`);
+          modal(storeLabel("An account with this email already exists"), `<p><strong>${esc(draft.email)}</strong> ${storeLabel("is already registered on Nook. Opening a store creates a new account, so it needs an email that isn’t registered yet — an existing buyer account can’t be turned into a seller account.")}</p><p class="muted">${storeLabel("Sign in to use the existing account, or go back and register with a different email.")}</p><div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-register-conflict-signin" data-value="${esc(draft.email)}">${storeLabel("Sign in instead")}</button><button class="quiet" type="button" data-do="seller-register-conflict-new-email" data-value="${esc(draft.email)}">${storeLabel("Use a different email")}</button></div>`);
           return;
         }
         notify(apiErrMessage(err));
@@ -3361,7 +3381,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
          already exists and uploads happen per-file on selection. Deep-link
          guard: step 6 requires a completed registration (stored token). */
       if (!getToken()) {
-        notify("Complete steps 1–5 first — your store is created there, then you verify it here.");
+        notify(storeLabel("Complete steps 1–5 first — your store is created there, then you verify it here."));
         location.href = url("seller-register", { step: 1 });
         return true;
       }
@@ -3456,7 +3476,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
        is still pending. */
     const d = disputeById(data.id);
     if (d?.counterOfferAmount != null && String(d.counterOfferStatus ?? "").toLowerCase() === "pending") {
-      notify(`A counter-offer of ${cash(d.counterOfferAmount)} is still pending with the buyer — replacement is available once they accept it, reject it, or it expires.`);
+      notify(`${storeLabel("A counter-offer of")} ${cash(d.counterOfferAmount)} ${storeLabel("is still pending with the buyer — replacement is available once they accept it, reject it, or it expires.")}`);
       return false;
     }
     const save = (async () => {
@@ -3491,7 +3511,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
     if (!Object.hasOwn(departmentMap, data.category)) { notify("Choose a department."); return false; }
     if (!Number.isInteger(price) || price < 1 || price > 1000000) { notify("Enter a price between ৳1 and ৳1,000,000."); return false; }
     if (data.id && !editingKnown) { notify("That product could not be loaded — reopen it from the Products list and try again."); return false; }
-    if (!Number.isInteger(units) || units < 0 || units > 999999) { notify("Available units must be between 0 and 999,999."); return false; }
+    if (!Number.isInteger(units) || units < 0 || units > 999999) { notify(storeLabel("Available units must be between 0 and 999,999.")); return false; }
     const variants = [0, 1, 2].map((i) => ({ name: (data["vname" + i] || "").trim(), options: (data["vopts" + i] || "").split(",").map((o) => o.trim()).filter(Boolean) })).filter((v) => v.name && v.options.length);
     if (variants.length > 3) return false;
     const specs = [0, 1, 2, 3].map((i) => ({ k: (data["skey" + i] || "").trim(), v: (data["sval" + i] || "").trim() })).filter((s) => s.k && s.v);
@@ -3563,13 +3583,19 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
     const file = data.photoFile instanceof File && data.photoFile.size > 0 ? data.photoFile : null;
     const save = (async () => {
       let saved;
-      if (data.id) saved = await api(`${SELLER_API}/products/${encodeURIComponent(data.id)}`, { method: "PATCH", body: payload, auth: true });
-      else saved = await api(`${SELLER_API}/products`, { method: "POST", body: payload, auth: true });
+      if (data.id) saved = await api(`${SELLER_API}/${storeLabel("products")}/${encodeURIComponent(data.id)}`, { method: "PATCH", body: payload, auth: true });
+      else saved = await api(`${SELLER_API}/${storeLabel("products")}`, { method: "POST", body: payload, auth: true });
       const productId = saved?.id ?? data.id;
       let uploadNote = "";
       if (file) {
-        try { await uploadProductImage(productId, file); uploadNote = " Image uploaded."; }
-        catch (err) { uploadNote = " " + apiErrMessage(err); }
+        /* Loop 25: an oversized file can no longer reach the upload — the
+           at-selection check clears it — but guard anyway so a failed
+           upload never prints a raw API error in the toast. */
+        if (file.size > 5 * 1024 * 1024) uploadNote = " Image was too large (max 5 MB) — the product was saved without it.";
+        else {
+          try { await uploadProductImage(productId, file); uploadNote = " Image uploaded."; }
+          catch (err) { uploadNote = /too large|5 ?MB/i.test(apiErrMessage(err)) ? " Image was too large (max 5 MB) — the product was saved without it." : " Image upload failed — the product was saved without it."; }
+        }
       }
       if (hasLocalExtras) {
         const extras = productExtras();
@@ -3583,10 +3609,23 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
       return (data.id ? "Product updated." : "Product saved as " + (payload.status === "active" ? "active." : "draft.")) + gateNote + uploadNote;
     })();
     return runSellerMutation(save, { notify, paint });
+  } else if (type === "seller-coupon-delete-confirm") {
+    /* Loop 25: the confirm step for seller-coupon-delete (modal above). */
+    const cc = cachedCoupons().find((x) => x.id === data.id);
+    if (!cc) return false;
+    const save = (async () => {
+      const res = await api(`${SELLER_API}/coupons/${encodeURIComponent(data.id)}`, { method: "DELETE", auth: true });
+      lastFetch["tab:promotions"] = 0;
+      await refreshSellerTab("promotions");
+      return res?.deleted
+        ? `Coupon ${cc.f0} deleted — the code can be reused.`
+        : `Coupon ${cc.f0} deactivated — it was already used, so the code stays reserved.`;
+    })();
+    return runSellerMutation(save, { notify, paint });
   } else if (type === "seller-delete") {
     /* Soft delete via the API — 409 if a non-cancelled order references it. */
     const save = (async () => {
-      await api(`${SELLER_API}/products/${encodeURIComponent(data.id)}`, { method: "DELETE", auth: true });
+      await api(`${SELLER_API}/${storeLabel("products")}/${encodeURIComponent(data.id)}`, { method: "DELETE", auth: true });
       lastFetch["tab:products"] = 0;
       await refreshSellerTab("products");
       return "Listing deleted.";
@@ -3607,7 +3646,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
     }
     if (!valid.length) { notify(errors.length ? errors.length + " row(s) had errors and were skipped." : "No valid rows found."); return false; }
     const save = (async () => {
-      const res = await api(`${SELLER_API}/products/bulk`, { method: "POST", body: { products: valid }, auth: true });
+      const res = await api(`${SELLER_API}/${storeLabel("products")}/bulk`, { method: "POST", body: { products: valid }, auth: true });
       const failed = errors.length + (res.failed?.length ?? 0);
       lastFetch["tab:products"] = 0;
       await refreshSellerTab("products");
@@ -3633,9 +3672,9 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
     if (!ids.length) return false;
     const save = (async () => {
       const results = await Promise.allSettled(ids.map((id) => {
-        if (data.action === "publish") return api(`${SELLER_API}/products/${encodeURIComponent(id)}`, { method: "PATCH", body: { status: "active" }, auth: true });
-        if (data.action === "draft") return api(`${SELLER_API}/products/${encodeURIComponent(id)}`, { method: "PATCH", body: { status: "draft" }, auth: true });
-        if (data.action === "delete") return api(`${SELLER_API}/products/${encodeURIComponent(id)}`, { method: "DELETE", auth: true });
+        if (data.action === "publish") return api(`${SELLER_API}/${storeLabel("products")}/${encodeURIComponent(id)}`, { method: "PATCH", body: { status: "active" }, auth: true });
+        if (data.action === "draft") return api(`${SELLER_API}/${storeLabel("products")}/${encodeURIComponent(id)}`, { method: "PATCH", body: { status: "draft" }, auth: true });
+        if (data.action === "delete") return api(`${SELLER_API}/${storeLabel("products")}/${encodeURIComponent(id)}`, { method: "DELETE", auth: true });
         return Promise.reject(new Error("Unknown bulk action."));
       }));
       const failed = results.filter((r) => r.status === "rejected");
@@ -3707,7 +3746,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
       lastFetch["tab:inventory"] = 0;
       lastFetch["tab:products"] = 0;
       await refreshSellerTab("inventory");
-      return "Inventory updated.";
+      return storeLabel("Inventory updated.");
     })();
     return runSellerMutation(save, { notify, paint });
   } else if (type === "seller-threshold") {
@@ -3828,7 +3867,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
     if (data.end < data.start) { notify("Sale end date must be on or after the start date."); return false; }
     p.sales.push({ id: recordId("SALE"), name: data.name.trim(), off, scope: data.scope, start: data.start, end: data.end, active: true });
     write("seller-promotions", p);
-    notify("Store sale saved in this browser only — it does not appear on the live storefront (Phase 3: server-side store sales).");
+    notify(storeLabel("Store sale saved in this browser only — it does not appear on the live storefront (Phase 3: server-side store sales)."));
   } else if (type === "seller-bundle") {
     const p = read("seller-promotions", { sales: [], bundles: [], campaigns: [] });
     const qty = Number(data.qty), off = Number(data.off);
@@ -3879,6 +3918,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
       banner: data.bannerData && String(data.bannerData).startsWith("data:image/") ? data.bannerData : (data.banner || "black"),
       announcement: data.announcementOn === "on" ? (data.announcement || "") : "",
       announcementUntil: data.announcementUntil || "",
+      headline: data.headline ?? "",
       featured,
     });
     const rec = list("online-store")[0];
@@ -3898,7 +3938,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
   } else if (type === "seller-message-reply") {
     /* The reply form no longer renders (no inbox exists) — never store a
        reply locally and pretend it was sent. */
-    notify("Messaging isn't available yet — this reply was not sent (Phase 3: messaging API).");
+    notify(storeLabel("Messaging isn't available yet — this reply was not sent (Phase 3: messaging API)."));
     return false;
   } else if (type === "seller-feedback-reply") {
     const replies = read("seller-feedback-replies", {});
@@ -4007,7 +4047,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
       }
       write("seller-online-store", [{ id: rec?.id ?? recordId("REC"), f0: data.name.trim(), f1: rec?.f1 ?? "", f2: rec?.f2 ?? "" }, ...list("online-store").filter((x) => x.id !== (rec?.id ?? ""))]);
     }
-    notify("Settings saved.");
+    notify(storeLabel("Settings saved."));
   } else if (type === "seller-staff") {
     const perms = ["Orders", "Products", "Finances", "Messages", "Settings"].filter((p) => data["perm_" + p] === "on");
     write("seller-staff", [{ id: data.id || recordId("REC"), f0: data.name, f1: data.role, perms }, ...list("staff").filter((x) => x.id !== data.id)]);
@@ -4027,7 +4067,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
       if (!/^\d{10,17}$/.test(account)) { notify("Bank payout needs a 10–17 digit account number."); return false; }
     } else if (!BD_PHONE.test(account)) { notify("Enter a valid BD mobile number for " + method + " (01XXXXXXXXX)."); return false; }
     void api(`${SELLER_API}/store`, { method: "PATCH", body: { payout_method: method, payout_account: account }, auth: true })
-      .then((updated) => { saveApiCache({ store: updated }); lastFetch.store = Date.now(); repaintSeller(); notify("Payout method saved."); })
+      .then((updated) => { saveApiCache({ store: updated }); lastFetch.store = Date.now(); repaintSeller(); notify(storeLabel("Payout method saved.")); })
       .catch((err) => notify(apiErrMessage(err)));
   } else if (type === "seller-payment") {
     write("seller-payments", [{ id: data.id || recordId("REC"), f0: data.method, f1: data.provider || "" }, ...list("payments").filter((x) => x.id !== data.id)]);

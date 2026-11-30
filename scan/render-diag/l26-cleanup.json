@@ -1,0 +1,20 @@
+{
+  "loop": 26,
+  "lane": "cleanup",
+  "buyers": {
+    "l26a-buyer-1796072823232@nook.test": {
+      "deleteStatus": 200,
+      "deleteBody": "{\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":false}}",
+      "reloginStatus": 401
+    },
+    "l26c-buyer-1796072739637@nook.test": {
+      "deleteStatus": 200,
+      "deleteBody": "{\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":false}}",
+      "reloginStatus": 401
+    }
+  },
+  "found": [
+    "l26a-buyer-1796072823232@nook.test",
+    "l26c-buyer-1796072739637@nook.test"
+  ]
+}

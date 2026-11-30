@@ -1,0 +1,158 @@
+{
+  "loop": 26,
+  "lane": "follow3",
+  "errors": [],
+  "flow": {
+    "register": 201,
+    "checkout": {
+      "status": 200,
+      "orderNo": "NK-20261130-0192",
+      "body": "{\"data\":{\"orders\":[{\"id\":\"eccb7839-dd68-4d4f-b6ed-6c8b0c32368c\",\"user_id\":\"0b451e77-f529-4935-a25c-3a3a6df0adb9\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0192\",\"status\":\"placed\",\"subtotal\":2699,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2699,\"refund_tota"
+    },
+    "cancel": {
+      "status": 404,
+      "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"not found: order not found\"}}"
+    },
+    "cleanup": {
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  },
+  "singularBn": {
+    "tabLabel": "গ্রাহকের রিভিউ (১টি)",
+    "reviewSection": "ন\n›\nSpykar Men Stripes Grey Sweaters\nবড় করুন\nপুরুষদের ফ্যাশন\nDemo Store\nSpykar Men Stripes Grey Sweaters\n★★★★★\n5.0\n১টি রিভিউ\n· ৭৫ বিক্রি\n· SKU 00A854BE…\n৳২,৭৯৯\n৳৫,৩৯৯\n৫০% ছাড়\n\nসাশ্রয় ৳২,৬০০ (~50% ছাড়)\n\nকর অন্তর্ভুক্ত নয়, প্রযোজ্য হলে চেকআউটে যোগ হবে\n\nঅর্ডার ডেলিভারি হলে ৫টি কয়েন পাবেন (প্রতি অর্ডারে একবার)\n\n১০% ছাড় — ৳৫০০-এর বেশি অর্ডারে\n›\n\nস্টোর কুপন:\nL21BAPI10\n— ১০% ছাড় — ৳৫০০-এর বেশি অর্ডারে\n\nপ্ল্যাটফর্ম ক",
+    "hasSingular": true,
+    "hasReviewsWord": true
+  },
+  "authDialog": {
+    "timeline": [
+      {
+        "t": 2,
+        "dialogOpen": false,
+        "dialogCount": 3
+      },
+      {
+        "t": 3,
+        "dialogOpen": false,
+        "dialogCount": 3
+      },
+      {
+        "t": 4,
+        "dialogOpen": false,
+        "dialogCount": 3
+      },
+      {
+        "t": 5,
+        "dialogOpen": false,
+        "dialogCount": 3
+      },
+      {
+        "t": 6,
+        "dialogOpen": false,
+        "dialogCount": 3
+      },
+      {
+        "t": 7,
+        "dialogOpen": false,
+        "dialogCount": 3
+      },
+      {
+        "t": 8,
+        "dialogOpen": false,
+        "dialogCount": 3
+      },
+      {
+        "t": 9,
+        "dialogOpen": false,
+        "dialogCount": 3
+      },
+      {
+        "t": 10,
+        "dialogOpen": false,
+        "dialogCount": 3
+      },
+      {
+        "t": 11,
+        "dialogOpen": false,
+        "dialogCount": 3
+      }
+    ],
+    "afterSignIn": {
+      "clicked": "Sign in",
+      "dialogOpen": true,
+      "closeX": {
+        "w": 44,
+        "h": 44
+      }
+    }
+  },
+  "wholesaleServices": {
+    "static": {
+      "buttonsSample": [
+        "Home",
+        "Suppliers",
+        "Request a quote",
+        "📷",
+        "Search",
+        "Phone cases for resale",
+        "Kitchen gadgets in bulk",
+        "LED strip lights wholesale",
+        "Sourcing",
+        "Shop Radar",
+        "Verify identity to access benefits",
+        "Demo Store",
+        "Spykar Men Stripes Grey Sweaters",
+        "Demo Business Store",
+        "Demo Direct Store",
+        "Men’s Fashion\nSpykar Men Stripes Grey Sweaters\n৳2,699 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nRed Strawberry Stud Earrings – Cute Fruit\n৳650 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nGold Metal Hair Claw Clip\n৳780 / unit · MOQ 20",
+        "Men’s Fashion\nNavy Thermal Underwear Set\n৳234 / unit · MOQ 20",
+        "Grocery & Gourmet Food\nBlack Canned Soft Drink 365ml\n৳274 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nBlack Bow Pearl Drop Earrings\n৳960 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nBlack Velvet Bow Hair Clip\n৳380 / unit · MOQ 20",
+        "Beauty & Personal Care\nBlush Compact Set – Rosy Cheeks\n৳1,480 / unit · MOQ 20",
+        "Appliances\nWhite Split Air Conditioner\n৳54,299 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nPearl Necklace and Crystal Earrings Set\n৳3,250 / unit · MOQ 20",
+        "Luggage & Travel Gear\nGold and Black Zip-Around Wallet\n৳631 / unit · MOQ 20",
+        "Beauty & Personal Care\nGentle Shampoo Pump Bottles – Salon Care\n৳350 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nRed Bow Pearl Drop Earrings\n৳930 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nRed Bow White Pom-Pom Drop Earrings\n৳540 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nPearl Bracelet with Heart Clasp\n৳3,940 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nPink Butterfly Hair Clips – Set of 4\n৳960 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nGreen Butterfly Hair Clips – Set of 4\n৳740 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nLayered Beaded Necklace – Colourful\n৳2,020 / unit · MOQ 20",
+        "Men’s Fashion\nSpykar Men Stripes Grey Sweaters\n৳2,699 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nRed Strawberry Stud Earrings – Cute Fruit\n৳650 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nBlack Bow Pearl Drop Earrings\n৳960 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nRed Bow Pearl Drop Earrings\n৳930 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nRed Bow White Pom-Pom Drop Earrings\n৳540 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nPearl Bracelet with Heart Clasp\n৳3,940 / unit · MOQ 20",
+        "Jewelry, Watches & Accessories\nPink Butterfly Hair Clips – Set of 4\n৳960 / unit · MOQ 20"
+      ],
+      "hasDropshippingWord": false
+    },
+    "clicks": {
+      "Financial services": {
+        "clicked": false,
+        "hasDropshipping": false,
+        "snippet": "Home\n›\nWholesale marketplace\nNook Business\nServices\nSuppliers\nRequest a quote\n\nWHOLESALE FEST\n\nUp to 55% off\n\nSearch products\nSearch descriptions too\n📷\nSearch\n\nTry: Phone cases for resale · Kitchen gadgets in bulk · LED strip lights wholesale\n\nSourcing\nShop Radar\nBusiness benefits\n\nBulk pricing, qu"
+      },
+      "Item analysis": {
+        "clicked": false,
+        "hasDropshipping": false,
+        "snippet": "Home\n›\nWholesale marketplace\nNook Business\nServices\nSuppliers\nRequest a quote\n\nWHOLESALE FEST\n\nUp to 55% off\n\nSearch products\nSearch descriptions too\n📷\nSearch\n\nTry: Phone cases for resale · Kitchen gadgets in bulk · LED strip lights wholesale\n\nSourcing\nShop Radar\nBusiness benefits\n\nBulk pricing, qu"
+      },
+      "Dropshipping API": {
+        "clicked": false,
+        "hasDropshipping": false,
+        "snippet": "Home\n›\nWholesale marketplace\nNook Business\nServices\nSuppliers\nRequest a quote\n\nWHOLESALE FEST\n\nUp to 55% off\n\nSearch products\nSearch descriptions too\n📷\nSearch\n\nTry: Phone cases for resale · Kitchen gadgets in bulk · LED strip lights wholesale\n\nSourcing\nShop Radar\nBusiness benefits\n\nBulk pricing, qu"
+      },
+      "Services": {
+        "clicked": false,
+        "hasDropshipping": false,
+        "snippet": "Home\n›\nWholesale marketplace\nNook Business\nServices\nSuppliers\nRequest a quote\n\nWHOLESALE FEST\n\nUp to 55% off\n\nSearch products\nSearch descriptions too\n📷\nSearch\n\nTry: Phone cases for resale · Kitchen gadgets in bulk · LED strip lights wholesale\n\nSourcing\nShop Radar\nBusiness benefits\n\nBulk pricing, qu"
+      }
+    }
+  }
+}

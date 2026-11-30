@@ -1,0 +1,139 @@
+{
+  "loop": 27,
+  "lane": "repaint3",
+  "errors": [],
+  "liveSwitch": {
+    "before": "Home\n›\nAffiliate programme\n📣 Promote, earn and grow\nNook Affiliate Programme\n\nRegister yo",
+    "steps": {
+      "bnOption": true
+    },
+    "saved": {
+      "saveBtn": true
+    },
+    "after": "Home\n›\nAffiliate programme\n📣 Promote, earn and grow\nNook Affiliate Programme\n\nRegister yo",
+    "langKey": "en",
+    "totalMutations": 14,
+    "mutationBuckets500ms": {
+      "1000": 6,
+      "1500": 2,
+      "3000": 6
+    },
+    "lateMutations": [
+      {
+        "t": 1210,
+        "type": "attributes",
+        "target": "HEADER.market-header",
+        "added": 0,
+        "removed": 0
+      },
+      {
+        "t": 1210,
+        "type": "attributes",
+        "target": "HTML.",
+        "added": 0,
+        "removed": 0
+      },
+      {
+        "t": 1210,
+        "type": "childList",
+        "target": "HEADER.market-header",
+        "added": 4,
+        "removed": 0
+      },
+      {
+        "t": 1210,
+        "type": "childList",
+        "target": "BODY.",
+        "added": 1,
+        "removed": 0
+      },
+      {
+        "t": 1210,
+        "type": "childList",
+        "target": "NAV.mobile-bottom-nav",
+        "added": 4,
+        "removed": 0
+      },
+      {
+        "t": 1210,
+        "type": "attributes",
+        "target": "NAV.mobile-bottom-nav",
+        "added": 0,
+        "removed": 0
+      },
+      {
+        "t": 1905,
+        "type": "childList",
+        "target": "MAIN.suite-main",
+        "added": 5,
+        "removed": 0
+      },
+      {
+        "t": 1905,
+        "type": "childList",
+        "target": "TITLE.",
+        "added": 1,
+        "removed": 1
+      },
+      {
+        "t": 3200,
+        "type": "childList",
+        "target": "DIV.mega-brand-list",
+        "added": 12,
+        "removed": 0
+      },
+      {
+        "t": 3203,
+        "type": "attributes",
+        "target": "HEADER.market-header",
+        "added": 0,
+        "removed": 0
+      },
+      {
+        "t": 3203,
+        "type": "attributes",
+        "target": "HTML.",
+        "added": 0,
+        "removed": 0
+      },
+      {
+        "t": 3203,
+        "type": "childList",
+        "target": "HEADER.market-header",
+        "added": 4,
+        "removed": 4
+      },
+      {
+        "t": 3296,
+        "type": "childList",
+        "target": "MAIN.suite-main",
+        "added": 5,
+        "removed": 5
+      },
+      {
+        "t": 3296,
+        "type": "childList",
+        "target": "TITLE.",
+        "added": 1,
+        "removed": 1
+      }
+    ],
+    "latinWordsAfterSwitch": [
+      "Home",
+      "Affiliate programme",
+      "Promote",
+      "earn and grow",
+      "Nook Affiliate Programme",
+      "Register your interest in the Nook Affiliate Programme",
+      "an invite-only pilot",
+      "Commission is only paid once the pilot opens and a campaign sets a rate",
+      "no earnings are promised here",
+      "listings",
+      "stores",
+      "departments",
+      "live from the Nook catalogue right now",
+      "Invite-only pilot",
+      "Nook's product-affiliate programme is an invite-only pilot"
+    ]
+  }
+}

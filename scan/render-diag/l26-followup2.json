@@ -1,0 +1,85 @@
+{
+  "loop": 26,
+  "lane": "followup2",
+  "errors": [],
+  "iprBn": {
+    "latin": [
+      "NK-IPR-",
+      "http"
+    ],
+    "hasReportBn": false,
+    "hasReportEn": false,
+    "url": "http://127.0.0.1:3000/commerce.html?view=ipr"
+  },
+  "sourcingBn": {
+    "latin": [
+      "Demo Store",
+      "Spykar Men Stripes Grey Sweaters",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "unit",
+      "Red Strawberry Stud Earrings",
+      "Cute Fruit",
+      "Gold Metal Hair Claw Clip",
+      "Navy Thermal Underwear Set",
+      "Black Canned Soft Drink",
+      "Black Bow Pearl Drop Earrings",
+      "Black Velvet Bow Hair Clip",
+      "Blush Compact Set",
+      "Rosy Cheeks",
+      "White Split Air Conditioner",
+      "Pearl Necklace and Crystal Earrings Set",
+      "Gold and Black Zip-Around Wallet",
+      "Gentle Shampoo Pump Bottles",
+      "Salon Care",
+      "Red Bow Pearl Drop Earrings",
+      "Red Bow White Pom-Pom Drop Earrings",
+      "Pearl Bracelet with Heart Clasp",
+      "Pink Butterfly Hair Clips",
+      "Set of",
+      "Green Butterfly Hair Clips",
+      "Layered Beaded Necklace",
+      "Colourful",
+      "Men’s Fashion\nJewelry",
+      "Watches",
+      "Accessories\nToys",
+      "Kids",
+      "Hobbies\nHealth",
+      "Household\nBeauty",
+      "Personal Care\nHome",
+      "Kitchen\nPatio",
+      "Lawn",
+      "Garden\nFurniture\nAppliances\nLights",
+      "Lighting\nSports",
+      "Outdoors\nGrocery",
+      "Gourmet Food\nPhones",
+      "Telecommunications\nPackaging",
+      "Printing\nElectronics\nSecurity",
+      "Protection\nBusiness",
+      "Office",
+      "Industrial Supplies\nOffice",
+      "School Supplies\nArts",
+      "Crafts",
+      "Sewing\nAutomotive",
+      "Motorcycle\nComputers",
+      "Security\nLuggage"
+    ],
+    "hasDropshippingBn": false
+  },
+  "dropship": {
+    "bnHas": false,
+    "bnHasApi": false,
+    "enHas": true,
+    "enHasApi": true,
+    "context": " HealthCell Phones & Accessories Home›Wholesale marketplaceNook BusinessServicesFinancial servicesItem analysisDropshipping APIRFQ for product sourcingTips for starting your businessSuppliersRequest a quoteWHOLESALE FESTUp to 55% offSearch products Search descriptions to",
+    "servicesSection": []
+  },
+  "closeX": {
+    "login": 200,
+    "couponsNav": null,
+    "wizard": {
+      "opened": false,
+      "dialog": false
+    }
+  }
+}

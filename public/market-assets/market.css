@@ -339,6 +339,13 @@ p {
   width: 16px;
   height: 16px;
 }
+/* Loop 25 R1: rail-head "View all" links measured 30h at desktop
+   (44h at phone widths via the storefront ≤760px rule). Scoped to
+   .rail-head only — .text-button is also an inline auth/search
+   button elsewhere and must not grow there. */
+.rail-head .text-button {
+  min-height: 44px;
+}
 .catalogue {
   margin-top: 25px;
   padding-top: 18px;
@@ -443,6 +450,70 @@ p {
 .icon-button .glyph {
   width: 17px;
   height: 17px;
+}
+/* Loop 26 F1: dialog close buttons are 44px targets (base .icon-button
+   is 35px — fine for inline card actions, too small for a modal ×). */
+.panel-head .icon-button {
+  width: 44px;
+  height: 44px;
+}
+/* Loop 26 F1: home quick view (side panel). All controls 44px. */
+.qv-home-photo img {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+.qv-home-name {
+  font-size: 18px;
+  margin: 12px 0 4px;
+}
+.qv-home-price {
+  font-size: 20px;
+  margin: 8px 0;
+}
+.qv-home-qty-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 4px;
+}
+.qv-home-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.qv-home-qty-btn {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--paper);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.qv-home-qty {
+  min-width: 28px;
+  text-align: center;
+  font-weight: 800;
+}
+.qv-home-add.solid {
+  width: 100%;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 12px;
+  text-decoration: none;
+}
+.qv-home-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 12px;
+}
+.qv-home-foot .quiet {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
 }
 .icon-button:hover {
   color: var(--red);
@@ -1266,8 +1337,8 @@ dialog.choice-dialog::backdrop { background: #00000069; }
   top: 50%;
   transform: translateY(-50%);
   z-index: 2;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 0;
   background: rgb(25 25 25 / 0.45);
@@ -1414,6 +1485,11 @@ dialog.choice-dialog::backdrop { background: #00000069; }
   z-index: 1;
 }
 .product-card:hover .card-hover, .product-card:focus-within .card-hover { opacity: 1; pointer-events: auto; }
+/* Loop 26 F2 (P3): touch devices have no hover, so the overlay (See preview /
+   Similar items) stayed opacity:0 + pointer-events:none and was unreachable
+   on phones — a tap did nothing. The suite catalogue (.rich-card,
+   suite.css:1846) already has this rule; home was missing it. */
+@media (hover: none) { .product-card .card-hover { opacity: 1; pointer-events: auto; } }
 .preview-btn {
   flex: 1;
   min-width: 0;
@@ -1588,7 +1664,11 @@ dialog.bf-modal { text-align: center; }
 .coupon-pill[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
 .coupon-center-link { margin: 4px 0 0; font-size: 13px; }
 .coupon-center-link a { color: var(--red); font-weight: 700; }
-.hero-coupon-more { color: #fff; font-size: 12px; font-weight: 700; align-self: center; white-space: nowrap; }
+/* Loop 25 R1: was 18h (bare line-height) at all widths — the
+   hero coupon strip's "Coupon Center ›" link is a section control,
+   so it gets the 44px touch minimum; inline-flex keeps the text
+   vertically centred without changing its size. */
+.hero-coupon-more { color: #fff; font-size: 12px; font-weight: 700; align-self: center; white-space: nowrap; min-height: 44px; display: inline-flex; align-items: center; }
 .hero-coupon-more:hover { text-decoration: underline; }
 @media (max-width: 650px) {
   .coupon-tiles { grid-template-columns: 1fr; }

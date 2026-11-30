@@ -1,0 +1,23 @@
+{
+  "loop": 26,
+  "lane": "f2-verify",
+  "errors": [],
+  "touch": {
+    "before": {
+      "hoverNone": true,
+      "opacity": "1",
+      "pointerEvents": "auto",
+      "isButtonOnTop": false
+    },
+    "tapResult": {
+      "url": "http://127.0.0.1:3000/",
+      "panelOpen": false,
+      "panelTitle": "\n      \n        \n        \n          \n            \n          "
+    }
+  },
+  "desktop": {
+    "url": "http://127.0.0.1:3000/",
+    "panelOpen": true,
+    "panelTitle": "Quick view\nSpykar Men Stripes Grey Sweaters\n\n★★★★★ 5.0 · 75 "
+  }
+}

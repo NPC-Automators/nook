@@ -1,0 +1,36 @@
+{
+  "baseline": {
+    "scrollW": 391,
+    "bodyScrollW": 391,
+    "wideOutsideScroll": [
+      {
+        "tag": "LABEL",
+        "cls": "",
+        "id": "",
+        "right": 390.6,
+        "scrollParent": null
+      },
+      {
+        "tag": "SELECT",
+        "cls": "",
+        "id": "bulk-filter",
+        "right": 390.6,
+        "scrollParent": null
+      }
+    ],
+    "bulkSelect": {
+      "right": 390.6,
+      "width": 290,
+      "labelRight": 390.6,
+      "headingRight": 378,
+      "headingW": 366,
+      "selectStyle": "100%",
+      "parentOverflowX": "visible"
+    }
+  },
+  "hide-bulk-label": 390,
+  "hide-header-nav": 391,
+  "hide-biz-search": 391,
+  "hide-biz-bar": 391,
+  "restored": 391
+}

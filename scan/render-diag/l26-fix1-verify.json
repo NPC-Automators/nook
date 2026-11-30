@@ -1,0 +1,138 @@
+{
+  "loop": 26,
+  "lane": "fix1-verify",
+  "errors": [],
+  "en1280": {
+    "clicked": true,
+    "urlAfter": "http://127.0.0.1:3000/",
+    "urlUnchanged": true,
+    "panel": {
+      "open": true,
+      "title": "Quick view",
+      "name": "Spykar Men Stripes Grey Sweaters",
+      "hasPhoto": true,
+      "hasQty": true,
+      "qtyBtns": [
+        {
+          "h": 44,
+          "w": 44
+        },
+        {
+          "h": 44,
+          "w": 44
+        }
+      ],
+      "addH": 42,
+      "addText": "Add to cart",
+      "viewDetailsHref": "/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+      "closeXY": {
+        "h": 44,
+        "w": 44
+      },
+      "overflow": false
+    },
+    "qtyAfterPlus": "2",
+    "productId": "00a854be-6820-46db-b84c-54d3145599dd",
+    "cartLines": {
+      "status": 200,
+      "j": {
+        "data": {
+          "stores": [
+            {
+              "store_id": "demo-store",
+              "store_name": "Demo Store",
+              "lines": [
+                {
+                  "product_id": "00a854be-6820-46db-b84c-54d3145599dd",
+                  "product_name": "Spykar Men Stripes Grey Sweaters",
+                  "image_path": "/uploads/f18f610f-c456-444b-bab7-a6dc953f59fa.webp",
+                  "variant_id": null,
+                  "variant_name": null,
+                  "qty": 2,
+                  "unit_price": 2699,
+                  "line_total": 5398,
+                  "stock": 97,
+                  "max_per_shopper": null
+                }
+              ],
+              "store_subtotal": 5398
+            }
+          ],
+          "subtotal": 5398,
+          "item_count": 2,
+          "unavailable": []
+        }
+      }
+    },
+    "toast": "Added to your cart"
+  },
+  "bn1280": {
+    "clicked": true,
+    "urlAfter": "http://127.0.0.1:3000/",
+    "urlUnchanged": true,
+    "panel": {
+      "open": true,
+      "title": "দ্রুত দেখুন",
+      "name": "Spykar Men Stripes Grey Sweaters",
+      "hasPhoto": true,
+      "hasQty": true,
+      "qtyBtns": [
+        {
+          "h": 44,
+          "w": 44
+        },
+        {
+          "h": 44,
+          "w": 44
+        }
+      ],
+      "addH": 42,
+      "addText": "কার্টে যোগ করুন",
+      "viewDetailsHref": "/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+      "closeXY": {
+        "h": 44,
+        "w": 44
+      },
+      "overflow": false
+    }
+  },
+  "en390": {
+    "clicked": true,
+    "urlAfter": "http://127.0.0.1:3000/",
+    "urlUnchanged": true,
+    "panel": {
+      "open": true,
+      "title": "Quick view",
+      "name": "Spykar Men Stripes Grey Sweaters",
+      "hasPhoto": true,
+      "hasQty": true,
+      "qtyBtns": [
+        {
+          "h": 44,
+          "w": 44
+        },
+        {
+          "h": 44,
+          "w": 44
+        }
+      ],
+      "addH": 44,
+      "addText": "Add to cart",
+      "viewDetailsHref": "/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+      "closeXY": {
+        "h": 44,
+        "w": 44
+      },
+      "overflow": false
+    }
+  },
+  "cleanup": {
+    "cleared": 0,
+    "linesLeft": 0,
+    "deleteStatus": 422
+  },
+  "register": {
+    "status": 201,
+    "hasToken": true
+  }
+}

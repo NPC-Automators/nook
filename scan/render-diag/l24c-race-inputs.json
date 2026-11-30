@@ -1,0 +1,110 @@
+{
+  "iprInputs": [
+    {
+      "tag": "SELECT",
+      "name": "right_type",
+      "type": "select-one",
+      "ph": ""
+    },
+    {
+      "tag": "INPUT",
+      "name": "holder_name",
+      "type": "text",
+      "ph": "Person or company that owns the right"
+    },
+    {
+      "tag": "INPUT",
+      "name": "contact_email",
+      "type": "email",
+      "ph": "you@example.com"
+    },
+    {
+      "tag": "INPUT",
+      "name": "listing",
+      "type": "text",
+      "ph": "Paste the Nook listing link, or the prod"
+    },
+    {
+      "tag": "TEXTAREA",
+      "name": "description",
+      "type": "textarea",
+      "ph": "What is infringed, and how? At least 20 "
+    },
+    {
+      "tag": "TEXTAREA",
+      "name": "evidence_urls",
+      "type": "textarea",
+      "ph": "One http(s) link per line, up to 5 — e.g"
+    },
+    {
+      "tag": "INPUT",
+      "name": "ref",
+      "type": "text",
+      "ph": "NK-IPR-XXXXXXXX"
+    }
+  ],
+  "rfqInputs": [
+    {
+      "tag": "INPUT",
+      "name": "kind",
+      "type": "hidden",
+      "ph": ""
+    },
+    {
+      "tag": "INPUT",
+      "name": "product",
+      "type": "text",
+      "ph": ""
+    },
+    {
+      "tag": "SELECT",
+      "name": "supplier",
+      "type": "select-one",
+      "ph": ""
+    },
+    {
+      "tag": "INPUT",
+      "name": "quantity",
+      "type": "number",
+      "ph": ""
+    },
+    {
+      "tag": "INPUT",
+      "name": "destination",
+      "type": "text",
+      "ph": "City or country"
+    },
+    {
+      "tag": "TEXTAREA",
+      "name": "requirements",
+      "type": "textarea",
+      "ph": "Packaging, delivery timeline, or customi"
+    }
+  ],
+  "affiliateInputs": [
+    {
+      "tag": "INPUT",
+      "name": "name",
+      "type": "text",
+      "ph": "Your name"
+    },
+    {
+      "tag": "INPUT",
+      "name": "email",
+      "type": "email",
+      "ph": "you@example.com"
+    },
+    {
+      "tag": "SELECT",
+      "name": "channel",
+      "type": "select-one",
+      "ph": ""
+    },
+    {
+      "tag": "TEXTAREA",
+      "name": "note",
+      "type": "textarea",
+      "ph": "Your audience, page or site — optional"
+    }
+  ]
+}

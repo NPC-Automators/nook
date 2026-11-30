@@ -1,0 +1,161 @@
+{
+  "pageErrors": [],
+  "register": {
+    "status": 201,
+    "hasToken": true
+  },
+  "affiliateRace-run1": {
+    "width": 1280,
+    "filledAtMs": 1435,
+    "samples": [
+      {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "channel": "Chat groups",
+        "note": "Loop 24 fix check"
+      },
+      {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "channel": "Chat groups",
+        "note": "Loop 24 fix check"
+      },
+      {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "channel": "Chat groups",
+        "note": "Loop 24 fix check"
+      }
+    ],
+    "survived": true,
+    "submit": {
+      "confirm": true,
+      "text": "Interest registered — code NK-AF-DCFAA052\n\nThanks, L24F1 Tester. Your signup (Chat groups) is pending — approval is manual. Your code is NK-AF-DCFAA052; keep it. Commission rate: not set yet — rates a"
+    }
+  },
+  "affiliateRace-run2": {
+    "width": 390,
+    "filledAtMs": 586,
+    "samples": [
+      {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "channel": "Chat groups",
+        "note": "Loop 24 fix check"
+      },
+      {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "channel": "Chat groups",
+        "note": "Loop 24 fix check"
+      },
+      {
+        "name": "L24F1 Tester",
+        "email": "l24f1-aff@nook.test",
+        "channel": "Chat groups",
+        "note": "Loop 24 fix check"
+      }
+    ],
+    "survived": true,
+    "submit": null
+  },
+  "wholesale-bn-1280": {
+    "scrollW": 1280,
+    "h2s": [
+      "ব্যবসায়িক সুবিধা",
+      "আবার অর্ডার করুন",
+      "সেরা বিক্রেতাদের পছন্দ",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "বাল্ক সেভার হাব",
+      "আপনার জন্য বাছাই করা",
+      "বাল্কে উপলব্ধ পণ্য"
+    ],
+    "searchBtn": "খুঁজুন",
+    "searchPh": "পণ্য খুঁজুন",
+    "logoH": 44,
+    "logoW": 98,
+    "bulkRight": 1254.4
+  },
+  "wholesale-bn-390": {
+    "scrollW": 390,
+    "h2s": [
+      "ব্যবসায়িক সুবিধা",
+      "আবার অর্ডার করুন",
+      "সেরা বিক্রেতাদের পছন্দ",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "বাল্ক সেভার হাব",
+      "আপনার জন্য বাছাই করা",
+      "বাল্কে উপলব্ধ পণ্য"
+    ],
+    "searchBtn": "খুঁজুন",
+    "searchPh": "পণ্য খুঁজুন",
+    "logoH": 44,
+    "logoW": 82,
+    "bulkRight": 340.7
+  },
+  "wholesale-en-1280": {
+    "scrollW": 1280,
+    "h2s": [
+      "Business benefits",
+      "Order it again",
+      "Top seller picks",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "Bulk saver hub",
+      "Picked for you",
+      "Products available in bulk"
+    ],
+    "searchBtn": "Search",
+    "searchPh": "Search products",
+    "logoH": 44,
+    "logoW": 98,
+    "bulkRight": 1254.4
+  },
+  "wholesale-en-390": {
+    "scrollW": 390,
+    "h2s": [
+      "Business benefits",
+      "Order it again",
+      "Top seller picks",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "Bulk saver hub",
+      "Picked for you",
+      "Products available in bulk"
+    ],
+    "searchBtn": "Search",
+    "searchPh": "Search products",
+    "logoH": 44,
+    "logoW": 82,
+    "bulkRight": 361
+  },
+  "home-logo-1280": {
+    "logoH": 44,
+    "headerH": 60,
+    "scrollW": 1280
+  },
+  "home-logo-390": {
+    "logoH": 44,
+    "headerH": 106,
+    "scrollW": 390
+  },
+  "cleanup": {
+    "status": 200,
+    "j": {
+      "data": {
+        "deleted": true,
+        "orders_deleted": 0,
+        "store_deleted": false
+      }
+    }
+  },
+  "cleanupRelogin": {
+    "status": 401
+  }
+}

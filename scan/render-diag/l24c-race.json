@@ -1,0 +1,145 @@
+{
+  "ipr-run1": {
+    "filledAtMs": 1097,
+    "survived4s": true,
+    "first": [
+      "L24C Test Holder",
+      "l24c-ipr@nook.test"
+    ],
+    "last": [
+      "L24C Test Holder",
+      "l24c-ipr@nook.test"
+    ],
+    "pageErrors": []
+  },
+  "ipr-run2": {
+    "filledAtMs": 1386,
+    "survived4s": true,
+    "first": [
+      "L24C Test Holder",
+      "l24c-ipr@nook.test"
+    ],
+    "last": [
+      "L24C Test Holder",
+      "l24c-ipr@nook.test"
+    ],
+    "pageErrors": []
+  },
+  "rfq-run1": {
+    "filledAtMs": 2251,
+    "survived4s": true,
+    "first": [
+      "Phone cases",
+      "Dhaka"
+    ],
+    "last": [
+      "Phone cases",
+      "Dhaka"
+    ],
+    "pageErrors": []
+  },
+  "rfq-run2": {
+    "filledAtMs": 1706,
+    "survived4s": true,
+    "first": [
+      "Phone cases",
+      "Dhaka"
+    ],
+    "last": [
+      "Phone cases",
+      "Dhaka"
+    ],
+    "pageErrors": []
+  },
+  "affiliate-run1": {
+    "filledAtMs": 1799,
+    "survived4s": false,
+    "first": [
+      "",
+      ""
+    ],
+    "last": [
+      "",
+      ""
+    ],
+    "pageErrors": []
+  },
+  "affiliate-run2": {
+    "filledAtMs": 2752,
+    "survived4s": false,
+    "first": [
+      "L24C Tester",
+      "l24c-aff@nook.test"
+    ],
+    "last": [
+      "",
+      ""
+    ],
+    "pageErrors": []
+  },
+  "bnDeals1280-run1": {
+    "cards": 18,
+    "txt": "পণ্যে যান | nook. | ডেলিভারি হবে | ঢাকা | অনুসন্ধানের বিভাগ | সব | আজকের অফার | নারীদের ফ্যাশন | পুরুষদের ফ্যাশন | মেয়েদের ফ্যাশন | ছেলেদের"
+  },
+  "bnDeals1280-run2": {
+    "cards": 18,
+    "txt": "পণ্যে যান | nook. | ডেলিভারি হবে | ঢাকা | অনুসন্ধানের বিভাগ | সব | আজকের অফার | নারীদের ফ্যাশন | পুরুষদের ফ্যাশন | মেয়েদের ফ্যাশন | ছেলেদের"
+  },
+  "bnDeals1280-run3": {
+    "cards": 18,
+    "txt": "পণ্যে যান | nook. | ডেলিভারি হবে | ঢাকা | অনুসন্ধানের বিভাগ | সব | আজকের অফার | নারীদের ফ্যাশন | পুরুষদের ফ্যাশন | মেয়েদের ফ্যাশন | ছেলেদের"
+  },
+  "bnWholesale390": {
+    "scrollW": 391,
+    "wide": [
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 450,
+        "w": 93
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 601,
+        "w": 147
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 721,
+        "w": 116
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 833,
+        "w": 108
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 952,
+        "w": 114
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 1051,
+        "w": 95
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 1204,
+        "w": 149
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "nav-more",
+        "right": 1278,
+        "w": 71
+      }
+    ]
+  }
+}

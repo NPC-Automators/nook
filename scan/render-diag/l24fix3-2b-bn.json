@@ -1,0 +1,131 @@
+{
+  "errors": [],
+  "surfaces": {
+    "wizard-basic@1280": {
+      "title": "পণ্য যোগ করুন",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-price@1280": {
+      "title": "পণ্য যোগ করুন",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-logistics@1280": {
+      "title": "পণ্য যোগ করুন",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-detail@1280": {
+      "title": "পণ্য যোগ করুন",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-other@1280": {
+      "title": "পণ্য যোগ করুন",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "direct-overview-en": {
+      "h1": "Overview",
+      "overflow": 0,
+      "text": "Overview\n\nDemo Direct Store · Manage your store.\n\n🔔 Notifications\nView marketplace ↗\n\nVerification: Pending — Upload your documents to get verified. Missing: NID card — back, Verification video, Store certificate / trade license. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nTotal sales (net, completed orders)\n৳0\nNet revenue · completed orders, after the 5% fee\nOrders\n0\nAll time\nProducts\n0\nActive listings\nPending orders\n0\nPlaced + confirmed\nToday's sales (gross, placed today)\n৳0\nToday · Asia/Dhaka\nToday's orders\n0\nToday · Asia/Dhaka\nAvailable balance (net, completed orders)\n৳0\nCompleted orders, after the 5% fee\nSales — last 14 days\n7d\n14d\n\nSales data covers the last 14 days only — the seller API reports no longer range yet.\n\n11-18\n11-19\n11-20\n11-21\n11-22\n11-23\n11-24\n11-25\n11-26\n11-27\n11-28\n11-29\n11-30\nToday\n\nGross placed orders (before fees and refunds).\n\nStore tasks\nAdd product\n↗\nReview orders\n↗\nAnswer messages\n↗\nCreate coupon\n↗\nView payouts\n↗\nRecent orders\n\nNo orders yet.\n\nTop products this week\n\nNo sales yet."
+    },
+    "direct-verification-en": {
+      "h1": "Verification (KYC)",
+      "overflow": 0,
+      "text": "Verification (KYC)\n\nDemo Direct Store · Manage your store.\n\n🔔 Notifications\nView marketplace ↗\n\nVerification: Pending — Upload your documents to get verified. Missing: NID card — back, Verification video, Store certificate / trade license. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nVerification (KYC)\nPending\n\nUpload your documents to get verified. Your store is created now and drafts can be prepared at once — publishing goes live after verification is approved.\n\nStatus\nPending\nMissing documents\nNID card — back, Verification video, Store certificate / trade license\nDocuments\nDocument\tFile\tSize\tUploaded\tView\nNID card — front\t15ff74b5-2c91-4b18-9a56-a935f6f756c2.png Demo\t28 KB\t11/29/2026\tView\nOwner photo\t829a7210-f74f-466b-8816-a45c89c7cd30.png Demo\t28 KB\t11/29/2026\tView\nUpload / re-upload\n\nImages: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence.\n\nNID card — front ✓ uploadedJPG, PNG or WebP, max 5 MB.\n\nUploaded.\n\nNID card — backJPG, PNG or WebP, max 5 MB.\n\nNot uploaded yet.\n\nOwner photo ✓ uploadedJPG, PNG or WebP, max 5 MB.\n\nUploaded.\n\nVerification videoMP4 or WebM, max 50 MB, advised ≤ 60 s.\n\nNot uploaded yet.\n\nStore certificate / trade licenseJPG, PNG or WebP, max 5 MB.\n\nNot uploaded yet.\n\nResubmit for review\nResubmit is available after a rejection, once all 5 documents are uploaded."
+    },
+    "direct-overview-bn": {
+      "h1": "সংক্ষিপ্ত বিবরণ",
+      "overflow": 0,
+      "text": "সংক্ষিপ্ত বিবরণ\n\nDemo Direct Store · আপনার দোকান পরিচালনা করুন।\n\n🔔 বিজ্ঞপ্তি\nমার্কেটপ্লেস দেখুন ↗\n\nযাচাইকরণ: অপেক্ষমাণ — যাচাই হতে আপনার নথি আপলোড করুন। বাকি: NID কার্ড — পেছনে, যাচাইকরণ ভিডিও, দোকানের সার্টিফিকেট / ট্রেড লাইসেন্স. যাচাইকরণ (KYC) ›\n\nবিক্রেতা কেন্দ্র খুঁজুন\nওয়ার্কস্পেস খুঁজুন\nমোট বিক্রি (নিট, সম্পন্ন অর্ডার)\n৳০\nনিট আয় · সম্পন্ন অর্ডার, ৫% ফি বাদে\nঅর্ডার\n0\nসব সময়\nপণ্য\n0\nসক্রিয় তালিকা\nঅপেক্ষমাণ অর্ডার\n0\nঅর্ডার হয়েছে + নিশ্চিত\nআজকের বিক্রি (মোট, আজকের অর্ডার)\n৳০\nআজ · এশিয়া/ঢাকা\nআজকের অর্ডার\n0\nআজ · এশিয়া/ঢাকা\nউপলব্ধ ব্যালেন্স (নিট, সম্পন্ন অর্ডার)\n৳০\nসম্পন্ন অর্ডার, ৫% ফি বাদে\nবিক্রি — গত 14 দিন\n7d\n14d\n\nবিক্রির তথ্য শুধু গত ১৪ দিনের — বিক্রেতা API এখনো এর বেশি সময়ের তথ্য দেয় না।\n\n11-18\n11-19\n11-20\n11-21\n11-22\n11-23\n11-24\n11-25\n11-26\n11-27\n11-28\n11-29\n11-30\nআজ\n\nমোট অর্ডার (ফি ও ফেরতের আগে)।\n\nস্টোরের কাজ\nপণ্য যোগ করুন\n↗\nঅর্ডার পর্যালোচনা করুন\n↗\nবার্তার উত্তর দিন\n↗\nকুপন তৈরি করুন\n↗\nপেআউট দেখুন\n↗\nসাম্প্রতিক অর্ডার\n\nএখনো কোনো অর্ডার নেই।\n\nএই সপ্তাহের সেরা পণ্য\n\nএখনো কোনো বিক্রি নেই।"
+    },
+    "direct-verification-bn": {
+      "h1": "যাচাইকরণ (KYC)",
+      "overflow": 0,
+      "text": "যাচাইকরণ (KYC)\n\nDemo Direct Store · আপনার দোকান পরিচালনা করুন।\n\n🔔 বিজ্ঞপ্তি\nমার্কেটপ্লেস দেখুন ↗\n\nযাচাইকরণ: অপেক্ষমাণ — যাচাই হতে আপনার নথি আপলোড করুন। বাকি: NID কার্ড — পেছনে, যাচাইকরণ ভিডিও, দোকানের সার্টিফিকেট / ট্রেড লাইসেন্স. যাচাইকরণ (KYC) ›\n\nবিক্রেতা কেন্দ্র খুঁজুন\nওয়ার্কস্পেস খুঁজুন\nযাচাইকরণ (KYC)\nঅপেক্ষমাণ\n\nযাচাই হতে আপনার নথি আপলোড করুন। আপনার দোকান এখন তৈরি এবং খসড়া এখনই তৈরি করা যায় — যাচাইকরণ অনুমোদিত হলে প্রকাশনা চালু হবে।\n\nঅবস্থা\nঅপেক্ষমাণ\nবাকি নথি\nNID কার্ড — পেছনে, যাচাইকরণ ভিডিও, দোকানের সার্টিফিকেট / ট্রেড লাইসেন্স\nনথি\nনথি\tফাইল\tসাইজ\tআপলোড হয়েছে\tদেখুন\nNID কার্ড — সামনে\t15ff74b5-2c91-4b18-9a56-a935f6f756c2.png ডেমো\t28 KB\t11/29/2026\tদেখুন\nমালিকের ছবি\t829a7210-f74f-466b-8816-a45c89c7cd30.png ডেমো\t28 KB\t11/29/2026\tদেখুন\nআপলোড / আবার আপলোড\n\nছবি: JPG, PNG বা WebP, প্রতিটি সর্বোচ্চ ৫ MB। ভিডিও: MP4 বা WebM, সর্বোচ্চ ৫০ MB, ৬০ সেকেন্ডের মধ্যে রাখার পরামর্শ। নথি ব্যক্তিগত — শুধু আপনি (এবং একজন Nook পর্যালোচক) খুলতে পারবেন। কোনো NID নম্বর নেওয়া হয় না — কার্ডের ছবিই প্রমাণ।\n\nNID কার্ড — সামনে ✓ আপলোড হয়েছেJPG, PNG বা WebP, সর্বোচ্চ ৫ MB।\n\nআপলোড হয়েছে।\n\nNID কার্ড — পেছনেJPG, PNG বা WebP, সর্বোচ্চ ৫ MB।\n\nএখনো আপলোড হয়নি।\n\nমালিকের ছবি ✓ আপলোড হয়েছেJPG, PNG বা WebP, সর্বোচ্চ ৫ MB।\n\nআপলোড হয়েছে।\n\nযাচাইকরণ ভিডিওMP4 বা WebM, সর্বোচ্চ ৫০ MB, ৬০ সেকেন্ডের মধ্যে রাখার পরামর্শ।\n\nএখনো আপলোড হয়নি।\n\nদোকানের সার্টিফিকেট / ট্রেড লাইসেন্সJPG, PNG বা WebP, সর্বোচ্চ ৫ MB।\n\nএখনো আপলোড হয়নি।\n\nপর্যালোচনার জন্য আবার জমা দিন\nপ্রত্যাখ্যানের পর, ৫টি নথি আপলোড হলে আবার জমা দেওয়া যাব"
+    },
+    "business-overview-en": {
+      "h1": "Overview",
+      "overflow": 0,
+      "text": "Overview\n\nDemo Business Store · Manage your store.\n\n🔔 Notifications\nView marketplace ↗\n\nVerification: Rejected — Verification was rejected — see the reason and resubmit. Reason: Demo rejection — the trade license photo was unreadable. Please re-upload a clearer photo. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nTotal sales (net, completed orders)\n৳0\nNet revenue · completed orders, after the 5% fee\nOrders\n0\nAll time\nProducts\n0\nActive listings\nPending orders\n0\nPlaced + confirmed\nToday's sales (gross, placed today)\n৳0\nToday · Asia/Dhaka\nToday's orders\n0\nToday · Asia/Dhaka\nAvailable balance (net, completed orders)\n৳0\nCompleted orders, after the 5% fee\nSales — last 14 days\n7d\n14d\n\nSales data covers the last 14 days only — the seller API reports no longer range yet.\n\n11-18\n11-19\n11-20\n11-21\n11-22\n11-23\n11-24\n11-25\n11-26\n11-27\n11-28\n11-29\n11-30\nToday\n\nGross placed orders (before fees and refunds).\n\nStore tasks\nAdd product\n↗\nReview orders\n↗\nAnswer messages\n↗\nCreate coupon\n↗\nView payouts\n↗\nRecent orders\n\nNo orders yet.\n\nTop products this week\n\nNo sales yet."
+    },
+    "business-verification-en": {
+      "h1": "Verification (KYC)",
+      "overflow": 0,
+      "text": "Verification (KYC)\n\nDemo Business Store · Manage your store.\n\n🔔 Notifications\nView marketplace ↗\n\nVerification: Rejected — Verification was rejected — see the reason and resubmit. Reason: Demo rejection — the trade license photo was unreadable. Please re-upload a clearer photo. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nVerification (KYC)\nRejected\n\nVerification was rejected — see the reason and resubmit. Your store is created now and drafts can be prepared at once — publishing goes live after verification is approved.\n\nStatus\nRejected\nSubmitted\n11/29/2026\nReviewed\n11/29/2026\nRejection reason\nDemo rejection — the trade license photo was unreadable. Please re-upload a clearer photo.\nMissing documents\nNone — document set complete.\nDocuments\nDocument\tFile\tSize\tUploaded\tView\nNID card — front\t2b1bb1b9-80b0-4b33-87f6-2d419f3e10a4.png Demo\t29 KB\t11/29/2026\tView\nNID card — back\tb9895199-5dbd-4c8d-8750-6f640e06abde.png Demo\t29 KB\t11/29/2026\tView\nOwner photo\te4330b5b-be18-43cb-9c8a-98b9282856ff.png Demo\t29 KB\t11/29/2026\tView\nVerification video\tf7ef88fa-afa5-42df-81ea-2932d1bf42f5.mp4 Demo\t252 KB\t11/29/2026\tView\nStore certificate / trade license\tc43cb076-51b2-4c5a-a74a-d38f85b7214b.png Demo\t30 KB\t11/29/2026\tView\nUpload / re-upload\n\nImages: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence.\n\nNID card — front ✓ upl"
+    },
+    "business-overview-bn": {
+      "h1": "সংক্ষিপ্ত বিবরণ",
+      "overflow": 0,
+      "text": "সংক্ষিপ্ত বিবরণ\n\nDemo Business Store · আপনার দোকান পরিচালনা করুন।\n\n🔔 বিজ্ঞপ্তি\nমার্কেটপ্লেস দেখুন ↗\n\nযাচাইকরণ: প্রত্যাখ্যাত — যাচাইকরণ প্রত্যাখ্যাত হয়েছে — কারণ দেখুন এবং আবার জমা দিন। কারণ: Demo rejection — the trade license photo was unreadable. Please re-upload a clearer photo. যাচাইকরণ (KYC) ›\n\nবিক্রেতা কেন্দ্র খুঁজুন\nওয়ার্কস্পেস খুঁজুন\nমোট বিক্রি (নিট, সম্পন্ন অর্ডার)\n৳০\nনিট আয় · সম্পন্ন অর্ডার, ৫% ফি বাদে\nঅর্ডার\n0\nসব সময়\nপণ্য\n0\nসক্রিয় তালিকা\nঅপেক্ষমাণ অর্ডার\n0\nঅর্ডার হয়েছে + নিশ্চিত\nআজকের বিক্রি (মোট, আজকের অর্ডার)\n৳০\nআজ · এশিয়া/ঢাকা\nআজকের অর্ডার\n0\nআজ · এশিয়া/ঢাকা\nউপলব্ধ ব্যালেন্স (নিট, সম্পন্ন অর্ডার)\n৳০\nসম্পন্ন অর্ডার, ৫% ফি বাদে\nবিক্রি — গত 14 দিন\n7d\n14d\n\nবিক্রির তথ্য শুধু গত ১৪ দিনের — বিক্রেতা API এখনো এর বেশি সময়ের তথ্য দেয় না।\n\n11-18\n11-19\n11-20\n11-21\n11-22\n11-23\n11-24\n11-25\n11-26\n11-27\n11-28\n11-29\n11-30\nআজ\n\nমোট অর্ডার (ফি ও ফেরতের আগে)।\n\nস্টোরের কাজ\nপণ্য যোগ করুন\n↗\nঅর্ডার পর্যালোচনা করুন\n↗\nবার্তার উত্তর দিন\n↗\nকুপন তৈরি করুন\n↗\nপেআউট দেখুন\n↗\nসাম্প্রতিক অর্ডার\n\nএখনো কোনো অর্ডার নেই।\n\nএই সপ্তাহের সেরা পণ্য\n\nএখনো কোনো বিক্রি নেই।"
+    },
+    "business-verification-bn": {
+      "h1": "যাচাইকরণ (KYC)",
+      "overflow": 0,
+      "text": "যাচাইকরণ (KYC)\n\nDemo Business Store · আপনার দোকান পরিচালনা করুন।\n\n🔔 বিজ্ঞপ্তি\nমার্কেটপ্লেস দেখুন ↗\n\nযাচাইকরণ: প্রত্যাখ্যাত — যাচাইকরণ প্রত্যাখ্যাত হয়েছে — কারণ দেখুন এবং আবার জমা দিন। কারণ: Demo rejection — the trade license photo was unreadable. Please re-upload a clearer photo. যাচাইকরণ (KYC) ›\n\nবিক্রেতা কেন্দ্র খুঁজুন\nওয়ার্কস্পেস খুঁজুন\nযাচাইকরণ (KYC)\nপ্রত্যাখ্যাত\n\nযাচাইকরণ প্রত্যাখ্যাত হয়েছে — কারণ দেখুন এবং আবার জমা দিন। আপনার দোকান এখন তৈরি এবং খসড়া এখনই তৈরি করা যায় — যাচাইকরণ অনুমোদিত হলে প্রকাশনা চালু হবে।\n\nঅবস্থা\nপ্রত্যাখ্যাত\nজমা দেওয়া হয়েছে\n11/29/2026\nপর্যালোচনা করা হয়েছে\n11/29/2026\nপ্রত্যাখ্যানের কারণ\nDemo rejection — the trade license photo was unreadable. Please re-upload a clearer photo.\nবাকি নথি\nকিছুই নয় — নথির সেট সম্পূর্ণ।\nনথি\nনথি\tফাইল\tসাইজ\tআপলোড হয়েছে\tদেখুন\nNID কার্ড — সামনে\t2b1bb1b9-80b0-4b33-87f6-2d419f3e10a4.png ডেমো\t29 KB\t11/29/2026\tদেখুন\nNID কার্ড — পেছনে\tb9895199-5dbd-4c8d-8750-6f640e06abde.png ডেমো\t29 KB\t11/29/2026\tদেখুন\nমালিকের ছবি\te4330b5b-be18-43cb-9c8a-98b9282856ff.png ডেমো\t29 KB\t11/29/2026\tদেখুন\nযাচাইকরণ ভিডিও\tf7ef88fa-afa5-42df-81ea-2932d1bf42f5.mp4 ডেমো\t252 KB\t11/29/2026\tদেখুন\nদোকানের সার্টিফিকেট / ট্রেড লাইসেন্স\tc43cb076-51b2-4c5a-a74a-d38f85b7214b.png ডেমো\t30 KB\t11/29/2026\tদেখুন\nআপলোড / আবার আপলোড\n\nছবি: JPG, PNG বা WebP, প্রতিটি সর্বোচ্চ ৫ MB। ভিডিও: MP4 বা WebM, সর্বোচ্চ ৫০ MB, ৬০ সেকেন্ডের মধ্যে রাখার পরামর্শ। নথি ব্যক্তিগত — শুধু আপনি (এবং একজন Nook পর্যালোচক) খুলতে পারবেন। কোনো NID নম্বর নেওয়া হয় না — কার্ডের ছবিই প্রমাণ।\n\nN"
+    },
+    "wizard-basic@390": {
+      "title": "পণ্য যোগ করুন",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-price@390": {
+      "title": "পণ্য যোগ করুন",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-logistics@390": {
+      "title": "পণ্য যোগ করুন",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-detail@390": {
+      "title": "পণ্য যোগ করুন",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-other@390": {
+      "title": "পণ্য যোগ করুন",
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    }
+  },
+  "demoLogin": 200,
+  "addBtn@1280": "পণ্য যোগ করুন",
+  "wizardTitle@1280": "পণ্য যোগ করুন",
+  "campaign@1280": {
+    "clicked": true,
+    "title": "Create campaign",
+    "enCount": 2,
+    "enItems": [
+      {
+        "tag": "h2",
+        "text": "Create campaign"
+      },
+      {
+        "tag": "button",
+        "text": "Save campaign"
+      }
+    ]
+  },
+  "addBtn@390": "পণ্য যোগ করুন",
+  "wizardTitle@390": "পণ্য যোগ করুন",
+  "campaign@390": {
+    "clicked": true,
+    "title": "ক্যাম্পেইন তৈরি করুন",
+    "enCount": 0,
+    "enItems": []
+  }
+}

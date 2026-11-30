@@ -1,0 +1,509 @@
+{
+  "findings": [
+    {
+      "sev": "P1",
+      "title": "setup: fewer than 2 orders placed",
+      "detail": {
+        "orderIds": 0
+      }
+    },
+    {
+      "sev": "P1",
+      "title": "setup: test orders not found in seller orders list",
+      "detail": {
+        "mine": 0
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "Seller Center long-form copy English in BN: guides (carry-over e)",
+      "detail": {
+        "h1": "বিক্রেতা নির্দেশিকা ও নীতি",
+        "paras": 16,
+        "engParas": [
+          "Add a clear title, at least 3 photos, a price, and stock. Publish when the listing quality score reads Good.",
+          "Reply quickly, ship on time, and keep disputes low — good service keeps buyers coming back. Nook does not track response, shipping, or dispute rates yet, so there is no enforced performance threshold today.",
+          "Pack in a sturdy box, include the packing slip, and hand the parcel to your courier within the handling time on your shipping template (shipping templates are saved in this browser only for now)."
+        ],
+        "bnChars": 394,
+        "sw": 1280
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "Seller Center long-form copy English in BN: verification (carry-over e)",
+      "detail": {
+        "h1": "যাচাইকরণ (KYC)",
+        "paras": 3,
+        "engParas": [
+          "Verification approved — you can publish products. Your store is created now and drafts can be prepared at once — publishing goes live after verification is approved.",
+          "Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence."
+        ],
+        "bnChars": 425,
+        "sw": 1280
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "Seller Center long-form copy English in BN: marketing (carry-over e)",
+      "detail": {
+        "h1": "মার্কেটিং",
+        "paras": 2,
+        "engParas": [
+          "A live (Active) campaign adds an “Ad” label to this store's listings in this browser only."
+        ],
+        "bnChars": 410,
+        "sw": 1280
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "Seller Center long-form copy English in BN: campaigns (carry-over e)",
+      "detail": {
+        "h1": "ক্যাম্পেইন",
+        "paras": 2,
+        "engParas": [
+          "Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event."
+        ],
+        "bnChars": 412,
+        "sw": 1280
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "Seller Center long-form copy English in BN: analytics (carry-over e)",
+      "detail": {
+        "h1": "অ্যানালিটিক্স",
+        "paras": 4,
+        "engParas": [
+          "Sales data covers the last 14 days only — the seller API reports no longer range yet, so there is no 30d or 90d view.",
+          "No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export).",
+          "Traffic sources and top search terms aren’t reported by the seller API yet. Per-product views, click-through rate and conversion are not reported either — the Top products table shows units and revenue only (Phase 3: analytics fields)."
+        ],
+        "bnChars": 452,
+        "sw": 1280
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "seller controls <44px @1280",
+      "detail": [
+        "filter 831,40,",
+        "filter 310,40,"
+      ]
+    },
+    {
+      "sev": "P2",
+      "title": "seller controls <44px @390",
+      "detail": [
+        "filter 340,40,",
+        "filter 334,40,"
+      ]
+    }
+  ],
+  "checks": {
+    "demo-seller-login": {
+      "status": 200,
+      "hasToken": true
+    },
+    "order-placed-0": {
+      "status": 200,
+      "id": ""
+    },
+    "order-placed-1": {
+      "status": 200,
+      "id": ""
+    },
+    "seller-orders-api": {
+      "n": 5,
+      "mine": []
+    },
+    "bn-tab-overview-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "h1": "সংক্ষিপ্ত বিবরণ",
+      "bnChars": 794,
+      "engHeadings": []
+    },
+    "bn-tab-products-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "h1": "পণ্য",
+      "bnChars": 2063,
+      "engHeadings": []
+    },
+    "bn-tab-orders-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "h1": "অর্ডার",
+      "bnChars": 1096,
+      "engHeadings": []
+    },
+    "bn-tab-returns-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "h1": "ফেরত ও বিরোধ",
+      "bnChars": 664,
+      "engHeadings": []
+    },
+    "bn-tab-finances-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "h1": "অর্থ ও পেআউট",
+      "bnChars": 1155,
+      "engHeadings": []
+    },
+    "bn-tab-overview-390": {
+      "sw": 390,
+      "iw": 390,
+      "h1": "সংক্ষিপ্ত বিবরণ",
+      "bnChars": 794,
+      "engHeadings": []
+    },
+    "bn-tab-products-390": {
+      "sw": 390,
+      "iw": 390,
+      "h1": "পণ্য",
+      "bnChars": 2063,
+      "engHeadings": []
+    },
+    "bn-tab-orders-390": {
+      "sw": 390,
+      "iw": 390,
+      "h1": "অর্ডার",
+      "bnChars": 1096,
+      "engHeadings": []
+    },
+    "bn-tab-returns-390": {
+      "sw": 390,
+      "iw": 390,
+      "h1": "ফেরত ও বিরোধ",
+      "bnChars": 664,
+      "engHeadings": []
+    },
+    "bn-tab-finances-390": {
+      "sw": 390,
+      "iw": 390,
+      "h1": "অর্থ ও পেআউট",
+      "bnChars": 1155,
+      "engHeadings": []
+    },
+    "bn-longform-guides": {
+      "h1": "বিক্রেতা নির্দেশিকা ও নীতি",
+      "paras": 16,
+      "engParas": [
+        "Add a clear title, at least 3 photos, a price, and stock. Publish when the listing quality score reads Good.",
+        "Reply quickly, ship on time, and keep disputes low — good service keeps buyers coming back. Nook does not track response, shipping, or dispute rates yet, so there is no enforced performance threshold today.",
+        "Pack in a sturdy box, include the packing slip, and hand the parcel to your courier within the handling time on your shipping template (shipping templates are saved in this browser only for now)."
+      ],
+      "bnChars": 394,
+      "sw": 1280
+    },
+    "bn-longform-verification": {
+      "h1": "যাচাইকরণ (KYC)",
+      "paras": 3,
+      "engParas": [
+        "Verification approved — you can publish products. Your store is created now and drafts can be prepared at once — publishing goes live after verification is approved.",
+        "Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence."
+      ],
+      "bnChars": 425,
+      "sw": 1280
+    },
+    "bn-longform-marketing": {
+      "h1": "মার্কেটিং",
+      "paras": 2,
+      "engParas": [
+        "A live (Active) campaign adds an “Ad” label to this store's listings in this browser only."
+      ],
+      "bnChars": 410,
+      "sw": 1280
+    },
+    "bn-longform-campaigns": {
+      "h1": "ক্যাম্পেইন",
+      "paras": 2,
+      "engParas": [
+        "Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event."
+      ],
+      "bnChars": 412,
+      "sw": 1280
+    },
+    "bn-longform-analytics": {
+      "h1": "অ্যানালিটিক্স",
+      "paras": 4,
+      "engParas": [
+        "Sales data covers the last 14 days only — the seller API reports no longer range yet, so there is no 30d or 90d view.",
+        "No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export).",
+        "Traffic sources and top search terms aren’t reported by the seller API yet. Per-product views, click-through rate and conversion are not reported either — the Top products table shows units and revenue only (Phase 3: analytics fields)."
+      ],
+      "bnChars": 452,
+      "sw": 1280
+    },
+    "bn-wizard": {
+      "labels": [
+        "বিক্রেতা কেন্দ্র খুঁজুন",
+        "খুঁজুন",
+        "বিভাগসব বিভাগWomen’s FashionMen’s FashionGirls’ FashionBoys’ FashionShoes & FootwearJewelry, Watches & AccessoriesLuggage & Travel GearElectronicsPhones & TelecommunicationsComputers, Office & SecurityHome & KitchenFurnitureLights & LightingAppliancesBeauty & Personal CareHealth & HouseholdSports & OutdoorsAutomotive & MotorcycleMotorcycles & PowersportsTools & Home ImprovementBaby & MaternityToys, Kids & HobbiesPet SuppliesPatio, Lawn & GardenGrocery & Gourmet FoodOffice & School SuppliesArts, Crafts & SewingBooksVideo GamesSoftwareGift Cards & GiftsHandmade & CollectiblesSecurity & ProtectionWeddings & EventsHair Extensions & WigsBusiness, Office & Industrial SuppliesTextiles & FabricDigital ServicesFood Service & HospitalityCommercial Equipment & MachineryRenewable EnergyPackaging & PrintingIndustrial & ScientificKindle & eBooksMovies & TVMusic, CDs & VinylStreaming & Video",
+        "অবস্থাসবActiveDraftLow stockOut of stock",
+        "সাজানসবচেয়ে নতুনদাম কম → বেশিদাম বেশি → কমসর্বাধিক বিক্রীত"
+      ],
+      "engLabels": [],
+      "bnChars": 2063
+    },
+    "notifications-uuid": {
+      "uuidCount": 0,
+      "uuidSample": [],
+      "nkCount": 243,
+      "rows": 990
+    },
+    "seller-controls-1280": {
+      "addProduct": [
+        101,
+        44,
+        "Add product"
+      ],
+      "filters": [
+        [
+          831,
+          40,
+          ""
+        ],
+        [
+          310,
+          40,
+          ""
+        ],
+        [
+          260,
+          44,
+          "All departmentsWom"
+        ],
+        [
+          140,
+          44,
+          "AllActiveDraftLow "
+        ],
+        [
+          140,
+          44,
+          "NewestPrice low → "
+        ]
+      ],
+      "rowBtns": [
+        [
+          41,
+          44,
+          "Edit"
+        ],
+        [
+          75,
+          44,
+          "Duplicate"
+        ],
+        [
+          57,
+          44,
+          "Delete"
+        ],
+        [
+          41,
+          44,
+          "Edit"
+        ],
+        [
+          75,
+          44,
+          "Duplicate"
+        ],
+        [
+          57,
+          44,
+          "Delete"
+        ],
+        [
+          41,
+          44,
+          "Edit"
+        ],
+        [
+          75,
+          44,
+          "Duplicate"
+        ]
+      ]
+    },
+    "seller-controls-390": {
+      "addProduct": [
+        101,
+        44,
+        "Add product"
+      ],
+      "filters": [
+        [
+          340,
+          40,
+          ""
+        ],
+        [
+          334,
+          40,
+          ""
+        ],
+        [
+          260,
+          44,
+          "All departmentsWom"
+        ],
+        [
+          140,
+          44,
+          "AllActiveDraftLow "
+        ],
+        [
+          140,
+          44,
+          "NewestPrice low → "
+        ]
+      ],
+      "rowBtns": [
+        [
+          41,
+          44,
+          "Edit"
+        ],
+        [
+          75,
+          44,
+          "Duplicate"
+        ],
+        [
+          57,
+          44,
+          "Delete"
+        ],
+        [
+          41,
+          44,
+          "Edit"
+        ],
+        [
+          75,
+          44,
+          "Duplicate"
+        ],
+        [
+          57,
+          44,
+          "Delete"
+        ],
+        [
+          41,
+          44,
+          "Edit"
+        ],
+        [
+          75,
+          44,
+          "Duplicate"
+        ]
+      ]
+    },
+    "wizard-step1": {
+      "stepText": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications |  | Selling |  | Products | Inventory | Orders | Returns & disputes | Draft orders | Abandoned checkouts |  | Customers |  | Messages | Customers | Reviews | Q&A |  | Growth |  | Analytics | Promotions | Marketing | Coupons | Campaigns | Affiliate",
+      "inputs": [
+        {
+          "tag": "INPUT",
+          "type": "hidden",
+          "name": "view",
+          "ph": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "search",
+          "name": "adminq",
+          "ph": "Products, orders, messages, coupons or payouts"
+        },
+        {
+          "tag": "INPUT",
+          "type": "hidden",
+          "name": "view",
+          "ph": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "hidden",
+          "name": "tab",
+          "ph": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "search",
+          "name": "q",
+          "ph": "Name or SKU"
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "cat",
+          "ph": ""
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "status",
+          "ph": ""
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "sort",
+          "ph": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "hidden",
+          "name": "action",
+          "ph": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "hidden",
+          "name": "ids",
+          "ph": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "checkbox",
+          "name": "sel",
+          "ph": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "checkbox",
+          "name": "sel",
+          "ph": ""
+        }
+      ]
+    },
+    "wizard-fill-name": {
+      "filled": true
+    },
+    "product-create-api": {
+      "status": 201,
+      "id": "dbff9243"
+    },
+    "product-edit-search": {
+      "searched": false,
+      "rowFound": true
+    },
+    "product-delete-ui": {
+      "del": "clicked-delete",
+      "confirmed": "Delete listing",
+      "gone": true
+    },
+    "cleanup-buyer": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":2,\"store_deleted\":false}}"
+    }
+  },
+  "errors": []
+}

@@ -1,0 +1,585 @@
+{
+ "checks": {
+  "affiliate_bn_1280": {
+   "errs": [],
+   "homeCrumbBn": true,
+   "homeCrumbEnStillEnglish": "no-EN-Home",
+   "enHasHome": true,
+   "bnStrings": [
+    "অ্যাফিলিয়েট প্রোগ্রাম",
+    "প্রচার করুন, আয় করুন, বড় হোন",
+    "শুধু আমন্ত্রিতদের পরীক্ষামূলক প্রোগ্রাম",
+    "কমিশনের হার নির্ধারণ হয় ক্যাম্পেইন অনুযায়ী",
+    "৪টি সহজ ধাপে প্রচার করুন ও আয় করুন",
+    "১. পণ্য বেছে নিন",
+    "২. আপনার চ্যানেলে প্রচার করুন",
+    "৩. আরও ট্র্যাফিক",
+    "৪. কমিশন পান"
+   ],
+   "enLeftovers": [],
+   "enControl": [
+    "Affiliate programme",
+    "Promote, earn and grow",
+    "725 listings",
+    "Nook Affiliate Programme"
+   ]
+  },
+  "ipr_bn_1280": {
+   "errs": [],
+   "homeCrumbBn": true,
+   "homeCrumbEnStillEnglish": "no-EN-Home",
+   "enHasHome": true,
+   "bnStrings": [
+    "আইপিআর লঙ্ঘনের অভিযোগ জানান",
+    "অভিযোগ যেভাবে কাজ করে — ৪ ধাপ",
+    "১. অ্যাকাউন্ট নিবন্ধন",
+    "২. আইপিআর যাচাইকরণ",
+    "৩. বিজ্ঞপ্তি জমা",
+    "৪. অবস্থা যাচাই",
+    "বিজ্ঞপ্তি জমা দিন",
+    "ট্রেডমার্ক",
+    "কপিরাইট",
+    "পেটেন্ট",
+    "প্রমাণ শুধু লিংক",
+    "আইপিআর বিজ্ঞপ্তি জমা দিন"
+   ],
+   "enLeftovers": [],
+   "enControl": [
+    "Report IPR infringement",
+    "How reporting works — 4 steps",
+    "Submit IPR notice"
+   ]
+  },
+  "transparency_bn_1280": {
+   "errs": [],
+   "homeCrumbBn": true,
+   "homeCrumbEnStillEnglish": "no-EN-Home",
+   "enHasHome": true
+  },
+  "affiliate_bn_390": {
+   "errs": [],
+   "homeCrumbBn": true,
+   "homeCrumbEnStillEnglish": "no-EN-Home",
+   "enHasHome": true,
+   "bnStrings": [
+    "অ্যাফিলিয়েট প্রোগ্রাম",
+    "প্রচার করুন, আয় করুন, বড় হোন",
+    "শুধু আমন্ত্রিতদের পরীক্ষামূলক প্রোগ্রাম",
+    "কমিশনের হার নির্ধারণ হয় ক্যাম্পেইন অনুযায়ী",
+    "৪টি সহজ ধাপে প্রচার করুন ও আয় করুন",
+    "১. পণ্য বেছে নিন",
+    "২. আপনার চ্যানেলে প্রচার করুন",
+    "৩. আরও ট্র্যাফিক",
+    "৪. কমিশন পান"
+   ],
+   "enLeftovers": [],
+   "enControl": [
+    "Affiliate programme",
+    "Promote, earn and grow",
+    "725 listings",
+    "Nook Affiliate Programme"
+   ]
+  },
+  "ipr_bn_390": {
+   "errs": [],
+   "homeCrumbBn": true,
+   "homeCrumbEnStillEnglish": "no-EN-Home",
+   "enHasHome": true,
+   "bnStrings": [
+    "আইপিআর লঙ্ঘনের অভিযোগ জানান",
+    "অভিযোগ যেভাবে কাজ করে — ৪ ধাপ",
+    "১. অ্যাকাউন্ট নিবন্ধন",
+    "২. আইপিআর যাচাইকরণ",
+    "৩. বিজ্ঞপ্তি জমা",
+    "৪. অবস্থা যাচাই",
+    "বিজ্ঞপ্তি জমা দিন",
+    "ট্রেডমার্ক",
+    "কপিরাইট",
+    "পেটেন্ট",
+    "প্রমাণ শুধু লিংক",
+    "আইপিআর বিজ্ঞপ্তি জমা দিন"
+   ],
+   "enLeftovers": [],
+   "enControl": [
+    "Report IPR infringement",
+    "How reporting works — 4 steps",
+    "Submit IPR notice"
+   ]
+  },
+  "transparency_bn_390": {
+   "errs": [],
+   "homeCrumbBn": true,
+   "homeCrumbEnStillEnglish": "no-EN-Home",
+   "enHasHome": true
+  },
+  "wholesale_bn_1280": {
+   "errs": [],
+   "bizBarBn": true,
+   "bizBarEnLeftover": false,
+   "promptsBn": [
+    "পুনঃবিক্রয়ের জন্য ফোনের কেস",
+    "বাল্কে রান্নাঘরের গ্যাজেট",
+    "পাইকারি LED স্ট্রিপ লাইট"
+   ],
+   "promptsEnLeftover": [],
+   "promptHrefs": [
+    {
+     "label": "পুনঃবিক্রয়ের জন্য ফোনের কেস",
+     "href": "/commerce.html?view=wholesale&q=Phone+cases+for+resale&ai=1"
+    },
+    {
+     "label": "বাল্কে রান্নাঘরের গ্যাজেট",
+     "href": "/commerce.html?view=wholesale&q=Kitchen+gadgets+in+bulk&ai=1"
+    },
+    {
+     "label": "পাইকারি LED স্ট্রিপ লাইট",
+     "href": "/commerce.html?view=wholesale&q=LED+strip+lights+wholesale&ai=1"
+    }
+   ],
+   "servicesBn": [
+    "সেবা"
+   ],
+   "festBn": true,
+   "enControl": [
+    "Nook Business",
+    "Phone cases for resale",
+    "WHOLESALE FEST",
+    "Up to 55% off"
+   ]
+  },
+  "wholesale_bn_390": {
+   "errs": [],
+   "bizBarBn": true,
+   "bizBarEnLeftover": false,
+   "promptsBn": [
+    "পুনঃবিক্রয়ের জন্য ফোনের কেস",
+    "বাল্কে রান্নাঘরের গ্যাজেট",
+    "পাইকারি LED স্ট্রিপ লাইট"
+   ],
+   "promptsEnLeftover": [],
+   "promptHrefs": [
+    {
+     "label": "পুনঃবিক্রয়ের জন্য ফোনের কেস",
+     "href": "/commerce.html?view=wholesale&q=Phone+cases+for+resale&ai=1"
+    },
+    {
+     "label": "বাল্কে রান্নাঘরের গ্যাজেট",
+     "href": "/commerce.html?view=wholesale&q=Kitchen+gadgets+in+bulk&ai=1"
+    },
+    {
+     "label": "পাইকারি LED স্ট্রিপ লাইট",
+     "href": "/commerce.html?view=wholesale&q=LED+strip+lights+wholesale&ai=1"
+    }
+   ],
+   "servicesBn": [
+    "সেবা"
+   ],
+   "festBn": true,
+   "enControl": [
+    "Nook Business",
+    "Phone cases for resale",
+    "WHOLESALE FEST",
+    "Up to 55% off"
+   ]
+  },
+  "wholesalecat_bn": {
+   "errs": [],
+   "banner": true,
+   "bannerEnLeftover": false
+  },
+  "wholesalecat_en": {
+   "errs": [],
+   "banner": true,
+   "bannerEnLeftover": false
+  },
+  "categories_bn": {
+   "errs": [],
+   "bn": [
+    "বিভাগ ও তাদের উপবিভাগগুলো দেখুন।",
+    "বড় সেল",
+    "৫৫% পর্যন্ত ছাড়",
+    "ডিল দেখুন",
+    "একটি বিভাগ খুঁজুন",
+    "৪৭টি বিভাগ"
+   ],
+   "enLeftover": [],
+   "deptSearchH": [
+    {
+     "h": 44
+    }
+   ]
+  },
+  "categories_en": {
+   "errs": [],
+   "en": [
+    "Explore departments and their subcategories.",
+    "Big Sale",
+    "Up to 55% off",
+    "Shop deals",
+    "Find a category",
+    "47 departments"
+   ],
+   "deptSearchH": [
+    {
+     "h": 44
+    }
+   ]
+  },
+  "pdp_en_1280": {
+   "errs": [],
+   "reviews": true,
+   "serviceEn": [
+    "Service commitment",
+    "Shipping Free",
+    "Delivery Dec 04 - Dec 06",
+    "Return & refund policy ›",
+    "Security & Privacy — Safe payments · Secure personal details"
+   ],
+   "shipsFrom": true,
+   "controls": {
+    "variant": [
+     {
+      "t": "L",
+      "w": 31,
+      "h": 44,
+      "cls": "variant"
+     },
+     {
+      "t": "M",
+      "w": 35,
+      "h": 44,
+      "cls": "variant"
+     },
+     {
+      "t": "S",
+      "w": 32,
+      "h": 44,
+      "cls": "variant"
+     },
+     {
+      "t": "XL",
+      "w": 39,
+      "h": 44,
+      "cls": "variant"
+     }
+    ],
+    "qty": [
+     {
+      "t": "−",
+      "w": 44,
+      "h": 44,
+      "cls": "qty-btn"
+     },
+     {
+      "t": "+",
+      "w": 44,
+      "h": 44,
+      "cls": "qty-btn"
+     }
+    ],
+    "sizeGuide": [
+     {
+      "t": "Size guide",
+      "w": 69,
+      "h": 44,
+      "cls": "quiet size-guide-link"
+     }
+    ],
+    "coupon": [
+     {
+      "t": "10% off on ৳500›",
+      "w": 374,
+      "h": 44,
+      "cls": "coupon-strip"
+     }
+    ],
+    "retailWholesale": [
+     {
+      "t": "Retail",
+      "w": 117,
+      "h": 44,
+      "cls": ""
+     },
+     {
+      "t": "Wholesale",
+      "w": 117,
+      "h": 44,
+      "cls": ""
+     }
+    ],
+    "railArrows": [
+     {
+      "t": "‹",
+      "w": 44,
+      "h": 44,
+      "cls": "rail-arrow"
+     },
+     {
+      "t": "›",
+      "w": 44,
+      "h": 44,
+      "cls": "rail-arrow"
+     }
+    ]
+   }
+  },
+  "pdp_bn_1280": {
+   "errs": [],
+   "reviewsBn": true,
+   "serviceBn": [
+    "সেবার অঙ্গীকার",
+    "ডেলিভারি বিনামূল্যে",
+    "ডিসে ০৪ - ডিসে ০৬ এর মধ্যে পাবেন",
+    "ফেরত ও রিফান্ড নীতি ›",
+    "নিরাপত্তা ও গোপনীয়তা — নিরাপদ পেমেন্ট · নিরাপদ ব্যক্তিগত তথ্য"
+   ],
+   "serviceEnLeftover": [],
+   "shipsFromBn": true,
+   "shipsFromEnLeftover": false
+  },
+  "pdp_en_390": {
+   "errs": [],
+   "reviews": true,
+   "serviceEn": [
+    "Service commitment",
+    "Shipping Free",
+    "Delivery Dec 04 - Dec 06",
+    "Return & refund policy ›",
+    "Security & Privacy — Safe payments · Secure personal details"
+   ],
+   "shipsFrom": true,
+   "controls": {
+    "variant": [
+     {
+      "t": "L",
+      "w": 37,
+      "h": 44,
+      "cls": "variant"
+     },
+     {
+      "t": "M",
+      "w": 41,
+      "h": 44,
+      "cls": "variant"
+     },
+     {
+      "t": "S",
+      "w": 38,
+      "h": 44,
+      "cls": "variant"
+     },
+     {
+      "t": "XL",
+      "w": 45,
+      "h": 44,
+      "cls": "variant"
+     }
+    ],
+    "qty": [
+     {
+      "t": "−",
+      "w": 44,
+      "h": 44,
+      "cls": "qty-btn"
+     },
+     {
+      "t": "+",
+      "w": 44,
+      "h": 44,
+      "cls": "qty-btn"
+     }
+    ],
+    "sizeGuide": [
+     {
+      "t": "Size guide",
+      "w": 69,
+      "h": 44,
+      "cls": "quiet size-guide-link"
+     }
+    ],
+    "coupon": [
+     {
+      "t": "10% off on ৳500›",
+      "w": 320,
+      "h": 44,
+      "cls": "coupon-strip"
+     }
+    ],
+    "retailWholesale": [
+     {
+      "t": "Retail",
+      "w": 155,
+      "h": 44,
+      "cls": ""
+     },
+     {
+      "t": "Wholesale",
+      "w": 155,
+      "h": 44,
+      "cls": ""
+     }
+    ],
+    "railArrows": [
+     {
+      "t": "‹",
+      "w": 44,
+      "h": 44,
+      "cls": "rail-arrow"
+     },
+     {
+      "t": "›",
+      "w": 44,
+      "h": 44,
+      "cls": "rail-arrow"
+     }
+    ]
+   }
+  },
+  "pdp_bn_390": {
+   "errs": [],
+   "reviewsBn": true,
+   "serviceBn": [
+    "সেবার অঙ্গীকার",
+    "ডেলিভারি বিনামূল্যে",
+    "ডিসে ০৪ - ডিসে ০৬ এর মধ্যে পাবেন",
+    "ফেরত ও রিফান্ড নীতি ›",
+    "নিরাপত্তা ও গোপনীয়তা — নিরাপদ পেমেন্ট · নিরাপদ ব্যক্তিগত তথ্য"
+   ],
+   "serviceEnLeftover": [],
+   "shipsFromBn": true,
+   "shipsFromEnLeftover": false
+  },
+  "home_1280": {
+   "errs": [],
+   "viewAll": [
+    {
+     "t": "View all",
+     "w": 45,
+     "h": 44,
+     "cls": "text-button"
+    },
+    {
+     "t": "View all",
+     "w": 45,
+     "h": 44,
+     "cls": "text-button"
+    }
+   ],
+   "couponMore": [
+    {
+     "t": "Coupon Center ›",
+     "w": 95,
+     "h": 44,
+     "cls": "hero-coupon-more"
+    }
+   ],
+   "heroDots": [
+    {
+     "t": "",
+     "w": 44,
+     "h": 44,
+     "cls": "hero-dot is-active"
+    },
+    {
+     "t": "",
+     "w": 44,
+     "h": 44,
+     "cls": "hero-dot"
+    }
+   ],
+   "railArrows": [
+    {
+     "t": "‹",
+     "w": 44,
+     "h": 44,
+     "cls": "rail-arrow rail-prev"
+    },
+    {
+     "t": "›",
+     "w": 44,
+     "h": 44,
+     "cls": "rail-arrow rail-next"
+    },
+    {
+     "t": "‹",
+     "w": 44,
+     "h": 44,
+     "cls": "rail-arrow rail-prev"
+    },
+    {
+     "t": "›",
+     "w": 44,
+     "h": 44,
+     "cls": "rail-arrow rail-next"
+    }
+   ]
+  },
+  "home_rail_hover": [],
+  "home_390": {
+   "errs": [],
+   "viewAll": [
+    {
+     "t": "View all",
+     "w": 45,
+     "h": 44,
+     "cls": "text-button"
+    },
+    {
+     "t": "View all",
+     "w": 45,
+     "h": 44,
+     "cls": "text-button"
+    }
+   ],
+   "couponMore": [
+    {
+     "t": "Coupon Center ›",
+     "w": 95,
+     "h": 44,
+     "cls": "hero-coupon-more"
+    }
+   ],
+   "heroDots": [
+    {
+     "t": "",
+     "w": 44,
+     "h": 44,
+     "cls": "hero-dot is-active"
+    },
+    {
+     "t": "",
+     "w": 44,
+     "h": 44,
+     "cls": "hero-dot"
+    }
+   ],
+   "railArrows": [
+    {
+     "t": "‹",
+     "w": 44,
+     "h": 44,
+     "cls": "rail-arrow rail-prev"
+    },
+    {
+     "t": "›",
+     "w": 44,
+     "h": 44,
+     "cls": "rail-arrow rail-next"
+    },
+    {
+     "t": "‹",
+     "w": 44,
+     "h": 44,
+     "cls": "rail-arrow rail-prev"
+    },
+    {
+     "t": "›",
+     "w": 44,
+     "h": 44,
+     "cls": "rail-arrow rail-next"
+    }
+   ]
+  }
+ },
+ "errs": {}
+}

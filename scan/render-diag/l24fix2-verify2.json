@@ -1,0 +1,599 @@
+{
+  "errors": [],
+  "results": {
+    "en-1280": {
+      "products": {
+        "adminq": {
+          "h": 44,
+          "w": 832,
+          "minH": "44px"
+        },
+        "q": {
+          "h": 44,
+          "w": 315,
+          "minH": "44px"
+        },
+        "catSelect": {
+          "h": 44,
+          "w": 255,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "addProduct": {
+          "h": 44,
+          "w": 101,
+          "minH": "44px"
+        },
+        "rowBtn": {
+          "h": 44,
+          "w": 41,
+          "minH": "44px"
+        },
+        "sidebar": [
+          {
+            "heading": "General",
+            "items": [
+              "Overview",
+              "Notifications"
+            ]
+          },
+          {
+            "heading": "Selling",
+            "items": [
+              "Products",
+              "Inventory",
+              "Orders",
+              "Returns & disputes",
+              "Draft orders",
+              "Abandoned checkouts"
+            ]
+          },
+          {
+            "heading": "Customers",
+            "items": [
+              "Messages",
+              "Customer list",
+              "Reviews",
+              "Q&A"
+            ]
+          },
+          {
+            "heading": "Growth",
+            "items": [
+              "Analytics",
+              "Promotions",
+              "Marketing",
+              "Coupons",
+              "Campaigns",
+              "Affiliate & partners"
+            ]
+          },
+          {
+            "heading": "Store",
+            "items": [
+              "Store profile",
+              "Verification (KYC)",
+              "Store categories",
+              "Collections",
+              "Content",
+              "Markets"
+            ]
+          },
+          {
+            "heading": "Business",
+            "items": [
+              "Finances & payouts",
+              "Shipping & delivery",
+              "Payments",
+              "Performance",
+              "Users & permissions",
+              "Domains",
+              "Settings"
+            ]
+          },
+          {
+            "heading": "Sales channels",
+            "items": [
+              "Online Store",
+              "Point of Sale",
+              "Wholesale & B2B",
+              "Apps"
+            ]
+          },
+          {
+            "heading": "Help",
+            "items": [
+              "Seller guides & policies",
+              "DS Centre",
+              "Developer & API"
+            ]
+          }
+        ]
+      },
+      "customersTab": {
+        "h1": "Customer list",
+        "h2": "Customers",
+        "sidebarActive": "Customer list"
+      }
+    },
+    "en-390": {
+      "products": {
+        "adminq": {
+          "h": 44,
+          "w": 340,
+          "minH": "44px"
+        },
+        "q": {
+          "h": 44,
+          "w": 334,
+          "minH": "44px"
+        },
+        "catSelect": {
+          "h": 44,
+          "w": 255,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "addProduct": {
+          "h": 44,
+          "w": 101,
+          "minH": "44px"
+        },
+        "rowBtn": {
+          "h": 44,
+          "w": 41,
+          "minH": "44px"
+        },
+        "sidebar": [
+          {
+            "heading": "General",
+            "items": [
+              "Overview",
+              "Notifications"
+            ]
+          },
+          {
+            "heading": "Selling",
+            "items": [
+              "Products",
+              "Inventory",
+              "Orders",
+              "Returns & disputes",
+              "Draft orders",
+              "Abandoned checkouts"
+            ]
+          },
+          {
+            "heading": "Customers",
+            "items": [
+              "Messages",
+              "Customer list",
+              "Reviews",
+              "Q&A"
+            ]
+          },
+          {
+            "heading": "Growth",
+            "items": [
+              "Analytics",
+              "Promotions",
+              "Marketing",
+              "Coupons",
+              "Campaigns",
+              "Affiliate & partners"
+            ]
+          },
+          {
+            "heading": "Store",
+            "items": [
+              "Store profile",
+              "Verification (KYC)",
+              "Store categories",
+              "Collections",
+              "Content",
+              "Markets"
+            ]
+          },
+          {
+            "heading": "Business",
+            "items": [
+              "Finances & payouts",
+              "Shipping & delivery",
+              "Payments",
+              "Performance",
+              "Users & permissions",
+              "Domains",
+              "Settings"
+            ]
+          },
+          {
+            "heading": "Sales channels",
+            "items": [
+              "Online Store",
+              "Point of Sale",
+              "Wholesale & B2B",
+              "Apps"
+            ]
+          },
+          {
+            "heading": "Help",
+            "items": [
+              "Seller guides & policies",
+              "DS Centre",
+              "Developer & API"
+            ]
+          }
+        ]
+      },
+      "customersTab": {
+        "h1": "Customer list",
+        "h2": "Customers",
+        "sidebarActive": "Customer list"
+      }
+    },
+    "bn-1280": {
+      "products": {
+        "adminq": {
+          "h": 44,
+          "w": 847,
+          "minH": "44px"
+        },
+        "q": {
+          "h": 44,
+          "w": 278,
+          "minH": "44px"
+        },
+        "catSelect": {
+          "h": 44,
+          "w": 260,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "addProduct": {
+          "h": 44,
+          "w": 107,
+          "minH": "44px"
+        },
+        "rowBtn": {
+          "h": 44,
+          "w": 96,
+          "minH": "44px"
+        },
+        "sidebar": [
+          {
+            "heading": "সাধারণ",
+            "items": [
+              "সংক্ষিপ্ত বিবরণ",
+              "বিজ্ঞপ্তি"
+            ]
+          },
+          {
+            "heading": "বিক্রয়",
+            "items": [
+              "পণ্য",
+              "ইনভেন্টরি",
+              "অর্ডার",
+              "ফেরত ও বিরোধ",
+              "খসড়া অর্ডার",
+              "অসম্পূর্ণ চেকআউট"
+            ]
+          },
+          {
+            "heading": "গ্রাহক",
+            "items": [
+              "বার্তা",
+              "গ্রাহক তালিকা",
+              "রিভিউ",
+              "প্রশ্নোত্তর"
+            ]
+          },
+          {
+            "heading": "বৃদ্ধি",
+            "items": [
+              "অ্যানালিটিক্স",
+              "প্রচার",
+              "মার্কেটিং",
+              "কুপন",
+              "ক্যাম্পেইন",
+              "অ্যাফিলিয়েট ও অংশীদার"
+            ]
+          },
+          {
+            "heading": "দোকান",
+            "items": [
+              "স্টোর প্রোফাইল",
+              "যাচাইকরণ (KYC)",
+              "দোকানের বিভাগ",
+              "কালেকশন",
+              "কনটেন্ট",
+              "বাজার"
+            ]
+          },
+          {
+            "heading": "ব্যবসা",
+            "items": [
+              "অর্থ ও পেআউট",
+              "ডেলিভারি ও শিপিং",
+              "পেমেন্ট",
+              "কর্মক্ষমতা",
+              "ব্যবহারকারী ও অনুমতি",
+              "ডোমেইন",
+              "সেটিংস"
+            ]
+          },
+          {
+            "heading": "বিক্রয় চ্যানেল",
+            "items": [
+              "অনলাইন স্টোর",
+              "পয়েন্ট অব সেল",
+              "পাইকারি ও B2B",
+              "অ্যাপ"
+            ]
+          },
+          {
+            "heading": "সাহায্য",
+            "items": [
+              "বিক্রেতা নির্দেশিকা ও নীতি",
+              "ডিএস সেন্টার",
+              "ডেভেলপার ও API"
+            ]
+          }
+        ]
+      },
+      "customersTab": {
+        "h1": "গ্রাহক তালিকা",
+        "h2": "Customers",
+        "sidebarActive": "গ্রাহক তালিকা"
+      }
+    },
+    "bn-390": {
+      "products": {
+        "adminq": {
+          "h": 44,
+          "w": 340,
+          "minH": "44px"
+        },
+        "q": {
+          "h": 44,
+          "w": 334,
+          "minH": "44px"
+        },
+        "catSelect": {
+          "h": 44,
+          "w": 260,
+          "minH": "44px"
+        },
+        "statusSelect": {
+          "h": 44,
+          "w": 140,
+          "minH": "44px"
+        },
+        "addProduct": {
+          "h": 44,
+          "w": 107,
+          "minH": "44px"
+        },
+        "rowBtn": {
+          "h": 44,
+          "w": 96,
+          "minH": "44px"
+        },
+        "sidebar": [
+          {
+            "heading": "সাধারণ",
+            "items": [
+              "সংক্ষিপ্ত বিবরণ",
+              "বিজ্ঞপ্তি"
+            ]
+          },
+          {
+            "heading": "বিক্রয়",
+            "items": [
+              "পণ্য",
+              "ইনভেন্টরি",
+              "অর্ডার",
+              "ফেরত ও বিরোধ",
+              "খসড়া অর্ডার",
+              "অসম্পূর্ণ চেকআউট"
+            ]
+          },
+          {
+            "heading": "গ্রাহক",
+            "items": [
+              "বার্তা",
+              "গ্রাহক তালিকা",
+              "রিভিউ",
+              "প্রশ্নোত্তর"
+            ]
+          },
+          {
+            "heading": "বৃদ্ধি",
+            "items": [
+              "অ্যানালিটিক্স",
+              "প্রচার",
+              "মার্কেটিং",
+              "কুপন",
+              "ক্যাম্পেইন",
+              "অ্যাফিলিয়েট ও অংশীদার"
+            ]
+          },
+          {
+            "heading": "দোকান",
+            "items": [
+              "স্টোর প্রোফাইল",
+              "যাচাইকরণ (KYC)",
+              "দোকানের বিভাগ",
+              "কালেকশন",
+              "কনটেন্ট",
+              "বাজার"
+            ]
+          },
+          {
+            "heading": "ব্যবসা",
+            "items": [
+              "অর্থ ও পেআউট",
+              "ডেলিভারি ও শিপিং",
+              "পেমেন্ট",
+              "কর্মক্ষমতা",
+              "ব্যবহারকারী ও অনুমতি",
+              "ডোমেইন",
+              "সেটিংস"
+            ]
+          },
+          {
+            "heading": "বিক্রয় চ্যানেল",
+            "items": [
+              "অনলাইন স্টোর",
+              "পয়েন্ট অব সেল",
+              "পাইকারি ও B2B",
+              "অ্যাপ"
+            ]
+          },
+          {
+            "heading": "সাহায্য",
+            "items": [
+              "বিক্রেতা নির্দেশিকা ও নীতি",
+              "ডিএস সেন্টার",
+              "ডেভেলপার ও API"
+            ]
+          }
+        ]
+      },
+      "customersTab": {
+        "h1": "গ্রাহক তালিকা",
+        "h2": "Customers",
+        "sidebarActive": "গ্রাহক তালিকা"
+      }
+    }
+  },
+  "gating": {
+    "register": 201,
+    "order": {
+      "status": 200,
+      "number": "NK-20261130-0182"
+    },
+    "managePlaced": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0182",
+        "btns": [
+          "×",
+          "Confirm order",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Placed",
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "fullUuid": null,
+        "note": null
+      }
+    },
+    "manageConfirmed": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0182",
+        "btns": [
+          "×",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "fullUuid": null,
+        "note": null
+      }
+    },
+    "shipModalTitle": "Mark shipped — NK-20261130-0182",
+    "shipSubmit": "clicked Mark shipped",
+    "shippedStatus": "shipped",
+    "manageShipped": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0182",
+        "btns": [
+          "×",
+          "Mark delivered",
+          "Issue refund",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Shipped",
+            "Delivered"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "fullUuid": null,
+        "note": "Already shipped — this order can't be cancelled. If the buyer wants their money back, use Issue refund or open a dispute."
+      }
+    },
+    "cleanup": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    }
+  },
+  "notif": {
+    "rows": 375,
+    "uuidCount": 0,
+    "uuidSample": [],
+    "nkCount": 350,
+    "nkSample": [
+      "NK-20261130-0184",
+      "NK-20261130-0184",
+      "NK-20261130-0183"
+    ]
+  },
+  "pass": true,
+  "demoLogin": 200
+}

@@ -1,0 +1,32 @@
+{
+  "loop": 26,
+  "lane": "follow5",
+  "errors": [],
+  "bnServices": {
+    "pageHead": "হোম\n›\nপাইকারি মার্কেটপ্লেস\nনুক বিজনেস\nসেবা\nসরবরাহকারী\nদরপত্র চান\n\nপাইকারি উৎসব\n\n",
+    "financial": "আর্থিক সেবা\n×\n\nআর্থিক সেবা অটো-পে চালুর পাতায় নিয়ে যায় — নুকে অটো-পে চালু এখনো উপলব্ধ নয়।",
+    "analysis": "আইটেম বিশ্লেষণ\n×\n\nআইটেম বিশ্লেষণ ড্রপশিপিং নিবন্ধনের গেটে নিয়ে যায় — নুকে নিবন্ধন এখনো খোলা হয়নি।",
+    "api": "ড্রপশিপিং API\n×\n\nনুকের এখনো কোনো পাবলিক ড্রপশিপিং API নেই।"
+  },
+  "buyNow": {
+    "buttons": [
+      "Buy now",
+      "Add to cart",
+      "Add to cart",
+      "Buy now"
+    ]
+  },
+  "storeTabs": {
+    "tabs": [
+      "Products ⌄",
+      "Allen Solly",
+      "Feedback"
+    ],
+    "len": 1940
+  },
+  "search390": {
+    "overflow": false,
+    "sw": 390,
+    "sortControls": []
+  }
+}

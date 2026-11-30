@@ -1,0 +1,37 @@
+{
+  "t500": {
+    "hasConfirm": false,
+    "confirmText": "",
+    "hasForm": false,
+    "hasEnrolled": true,
+    "formName": null
+  },
+  "t2000": {
+    "hasConfirm": false,
+    "confirmText": "",
+    "hasForm": false,
+    "hasEnrolled": true,
+    "formName": null
+  },
+  "t5000": {
+    "hasConfirm": false,
+    "confirmText": "",
+    "hasForm": false,
+    "hasEnrolled": true,
+    "formName": null
+  },
+  "t10000": {
+    "hasConfirm": false,
+    "confirmText": "",
+    "hasForm": false,
+    "hasEnrolled": true,
+    "formName": null
+  },
+  "pageErrors": [],
+  "cleanup": {
+    "status": 200
+  },
+  "cleanupRelogin": {
+    "status": 401
+  }
+}

@@ -1,0 +1,114 @@
+[
+  {
+    "name": "home",
+    "run": 1,
+    "dclMs": 848,
+    "firstContentMs": 1611,
+    "wallMs": 1611,
+    "pageErrors": []
+  },
+  {
+    "name": "home",
+    "run": 2,
+    "dclMs": 877,
+    "firstContentMs": 1978,
+    "wallMs": 1978,
+    "pageErrors": []
+  },
+  {
+    "name": "deals",
+    "run": 1,
+    "dclMs": 978,
+    "firstContentMs": 4233,
+    "wallMs": 4233,
+    "pageErrors": []
+  },
+  {
+    "name": "deals",
+    "run": 2,
+    "dclMs": 481,
+    "firstContentMs": 3309,
+    "wallMs": 3309,
+    "pageErrors": []
+  },
+  {
+    "name": "search",
+    "run": 1,
+    "dclMs": 359,
+    "firstContentMs": 1043,
+    "wallMs": 1043,
+    "pageErrors": []
+  },
+  {
+    "name": "search",
+    "run": 2,
+    "dclMs": 473,
+    "firstContentMs": 1047,
+    "wallMs": 1047,
+    "pageErrors": []
+  },
+  {
+    "name": "pdp",
+    "run": 1,
+    "dclMs": 748,
+    "firstContentMs": 2045,
+    "wallMs": 2045,
+    "pageErrors": []
+  },
+  {
+    "name": "pdp",
+    "run": 2,
+    "dclMs": 1033,
+    "firstContentMs": 2277,
+    "wallMs": 2277,
+    "pageErrors": []
+  },
+  {
+    "name": "account",
+    "run": 1,
+    "dclMs": 453,
+    "firstContentMs": 586,
+    "wallMs": 586,
+    "pageErrors": []
+  },
+  {
+    "name": "account",
+    "run": 2,
+    "dclMs": 420,
+    "firstContentMs": 652,
+    "wallMs": 652,
+    "pageErrors": []
+  },
+  {
+    "name": "seller",
+    "run": 1,
+    "dclMs": 496,
+    "firstContentMs": 709,
+    "wallMs": 709,
+    "pageErrors": []
+  },
+  {
+    "name": "seller",
+    "run": 2,
+    "dclMs": 450,
+    "firstContentMs": 595,
+    "wallMs": 595,
+    "pageErrors": []
+  },
+  {
+    "name": "wholesale",
+    "run": 1,
+    "dclMs": 480,
+    "firstContentMs": 841,
+    "wallMs": 841,
+    "pageErrors": []
+  },
+  {
+    "name": "wholesale",
+    "run": 2,
+    "dclMs": 752,
+    "firstContentMs": 1029,
+    "wallMs": 1029,
+    "pageErrors": []
+  }
+]
