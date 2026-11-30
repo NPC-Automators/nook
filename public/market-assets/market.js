@@ -997,8 +997,15 @@ get("more-load").addEventListener("click", () => {
   loadMoreFeed(true);
 });
 let renderSeq = 0;
+function showCatalogError(grid, restoreRetryFocus = false) {
+  grid.innerHTML = `<div class="empty" role="alert"><p>${t("Couldn't load products. Check your connection and try again.", "পণ্য লোড করা যায়নি। আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।")}</p><button type="button" class="text-button" data-retry-products>${t("Try again", "আবার চেষ্টা করুন")}</button></div>`;
+  grid.removeAttribute("aria-busy");
+  if (restoreRetryFocus)
+    grid.querySelector("[data-retry-products]")?.focus({ preventScroll: true });
+}
 async function render() {
   const seq = ++renderSeq;
+  const restoreRetryFocus = document.activeElement?.matches("[data-retry-products]") ?? false;
   /* PK-H (#17): skeletons replace the previous results while the new
      fetch runs (filter change, sort, paging) — never stale cards
      presented as fresh, never fake content. */
@@ -1011,8 +1018,12 @@ async function render() {
   } catch {
     /* Fetch failed: never leave the skeletons up as if still loading. */
     if (seq !== renderSeq) return;
-    grid.innerHTML = `<p class="empty">Couldn't load products. Please try again.</p>`;
-    grid.removeAttribute("aria-busy");
+    showCatalogError(grid, restoreRetryFocus);
+    return;
+  }
+  if (fetched?.ok === false) {
+    if (seq !== renderSeq) return;
+    showCatalogError(grid, restoreRetryFocus);
     return;
   }
   const {
@@ -1407,6 +1418,11 @@ facets.addEventListener("submit", async (event) => {
   await commitResults();
 });
 document.addEventListener("click", async (event) => {
+  if (event.target.closest("[data-retry-products]")) {
+    event.preventDefault();
+    await render();
+    return;
+  }
   const pageLink = event.target.closest("[data-result-page]");
   if (pageLink && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
     event.preventDefault();
