@@ -126,6 +126,53 @@ pub fn is_safe_upload_filename(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
 }
 
+/// Remove one locally stored product image by its public URL
+/// (`/uploads/<uuid>.<ext>`), best-effort: every error is swallowed,
+/// a missing file is not a failure of the caller. Remote URLs (e.g.
+/// Hugging Face) and anything that is not a safe flat filename are
+/// ignored — only files this service stored under `uploads/` are ever
+/// deleted, and only by their server-generated basename, so a crafted
+/// URL cannot escape the directory. (Loop 14: account delete must not
+/// leave the seller's product images behind on disk.)
+pub fn remove_local_upload(url: &str) {
+    remove_local_upload_in(url, std::path::Path::new(UPLOAD_DIR));
+}
+
+fn remove_local_upload_in(url: &str, upload_dir: &std::path::Path) {
+    let Some(name) = url.strip_prefix("/uploads/") else {
+        return;
+    };
+    if !is_safe_upload_filename(name) {
+        return;
+    }
+    let _ = std::fs::remove_file(upload_dir.join(name));
+}
+
+/// Remove a store's whole KYC directory (`uploads/kyc/<store_id>`),
+/// including superseded documents, best-effort like
+/// [`remove_local_upload`]. `store_id` must be a plain id
+/// (server-generated UUIDs only): anything with a separator or `..`
+/// is refused, so the removal can never escape `uploads/kyc/`.
+/// (Loop 14: KYC files survived account delete.)
+pub fn remove_kyc_store_dir(store_id: &str) {
+    remove_kyc_store_dir_in(store_id, std::path::Path::new(KYC_UPLOAD_DIR));
+}
+
+fn remove_kyc_store_dir_in(store_id: &str, kyc_dir: &std::path::Path) {
+    if store_id.is_empty()
+        || store_id.len() > 64
+        || store_id.contains("..")
+        || store_id.contains('/')
+        || store_id.contains('\\')
+        || !store_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return;
+    }
+    let _ = std::fs::remove_dir_all(kyc_dir.join(store_id));
+}
+
 /// `GET /uploads/:file` — serve a stored product image by its filename.
 pub async fn serve_upload(Path(file): Path<String>) -> impl IntoResponse {
     if !is_safe_upload_filename(&file) {
@@ -247,5 +294,54 @@ mod tests {
     #[test]
     fn upload_url_shape() {
         assert_eq!(upload_url("abc123.jpg"), "/uploads/abc123.jpg");
+    }
+
+    #[test]
+    fn remove_local_upload_only_touches_safe_flat_names() {
+        // Loop 14: account delete must remove stored product images
+        // without ever escaping `uploads/`.
+        let dir = std::env::temp_dir().join(format!("nook-rm-upload-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let keep = dir.join("keep.webp");
+        std::fs::write(&keep, b"x").unwrap();
+        let victim = dir.join("abc-123.webp");
+        std::fs::write(&victim, b"x").unwrap();
+        // Local URL → removed.
+        remove_local_upload_in("/uploads/abc-123.webp", &dir);
+        assert!(!victim.exists());
+        // Remote URL → untouched; traversal / separator → untouched.
+        remove_local_upload_in("https://huggingface.co/x/abc-123.webp", &dir);
+        remove_local_upload_in("/uploads/../keep.webp", &dir);
+        remove_local_upload_in("/uploads/sub/keep.webp", &dir);
+        remove_local_upload_in("/uploads/keep.webp", &dir);
+        assert!(!keep.exists(), "direct safe name must still be removed");
+        // Missing file is not an error (idempotent second call).
+        remove_local_upload_in("/uploads/abc-123.webp", &dir);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remove_kyc_store_dir_only_touches_plain_store_ids() {
+        // Loop 14: account delete must remove uploads/kyc/<store_id>.
+        let dir = std::env::temp_dir().join(format!("nook-rm-kyc-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = "store-abc-123";
+        let store_dir = dir.join(store);
+        std::fs::create_dir_all(&store_dir).unwrap();
+        std::fs::write(store_dir.join("doc.png"), b"x").unwrap();
+        let sibling = dir.join("other-store");
+        std::fs::create_dir_all(&sibling).unwrap();
+        std::fs::write(sibling.join("doc.png"), b"x").unwrap();
+        // Traversal ids are refused; the sibling survives.
+        remove_kyc_store_dir_in("../other-store", &dir);
+        remove_kyc_store_dir_in("a/b", &dir);
+        assert!(sibling.join("doc.png").exists());
+        // Plain id → whole directory gone.
+        remove_kyc_store_dir_in(store, &dir);
+        assert!(!store_dir.exists());
+        assert!(sibling.exists(), "sibling store must survive");
+        // Missing dir is not an error.
+        remove_kyc_store_dir_in(store, &dir);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

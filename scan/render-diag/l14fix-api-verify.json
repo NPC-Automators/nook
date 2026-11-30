@@ -1,0 +1,109 @@
+{
+  "buyer": "l14fix-buyer-mx35lkpn@nook.test",
+  "orderId": "7fdbe48b-eee0-4355-baf6-28800ac598b9",
+  "orderNumber": "NK-20261130-0061",
+  "disputeId": "70b8a73f-4065-4488-89e6-ab2cd4307913",
+  "log": [
+    {
+      "n": "buyer-register",
+      "status": 201,
+      "ok": true
+    },
+    {
+      "n": "affiliate-me-nonenrolled",
+      "status": 200,
+      "already": false,
+      "hasRecordFields": false
+    },
+    {
+      "n": "affiliate-signup",
+      "status": 201,
+      "code": "NK-AF-6CCADC56",
+      "already": false
+    },
+    {
+      "n": "affiliate-me-enrolled",
+      "status": 200,
+      "already": true,
+      "code": "NK-AF-6CCADC56",
+      "codeMatches": true,
+      "statusField": "pending"
+    },
+    {
+      "n": "address-create",
+      "status": 201,
+      "id": "bd23d932-bc4b-4379-a709-7f05eab703a8",
+      "country": "Bangladesh",
+      "state": "Dhaka",
+      "postal": "1212",
+      "roundTrip": true
+    },
+    {
+      "n": "cart-add-demo-product",
+      "status": 200
+    },
+    {
+      "n": "checkout-preview",
+      "status": 200,
+      "placeable": true,
+      "total": 294
+    },
+    {
+      "n": "checkout",
+      "status": 200,
+      "orders": 1,
+      "number": "NK-20261130-0061",
+      "store": "demo-store"
+    },
+    {
+      "n": "dispute-open",
+      "status": 201,
+      "id": "70b8a73f-4065-4488-89e6-ab2cd4307913",
+      "disputeStatus": "open"
+    },
+    {
+      "n": "seller-register",
+      "status": 200,
+      "ok": true,
+      "role": "seller"
+    },
+    {
+      "n": "seller-store",
+      "status": 200,
+      "storeId": "l14fix-store-mx35lkpn"
+    },
+    {
+      "n": "kyc-upload",
+      "status": 201,
+      "id": "c0927ed1-3853-433d-81dd-2ff0e865a309"
+    },
+    {
+      "n": "kyc-file-on-disk",
+      "dir": "/home/hatch/workspace/nook/backend/uploads/kyc/l14fix-store-mx35lkpn",
+      "exists": true
+    },
+    {
+      "n": "product-create",
+      "status": 403,
+      "id": null
+    },
+    {
+      "n": "seller-account-delete",
+      "status": 200,
+      "deleted": true,
+      "storeDeleted": true
+    },
+    {
+      "n": "kyc-dir-after-delete",
+      "exists": false
+    },
+    {
+      "n": "seller-login-after-delete",
+      "status": 401
+    },
+    {
+      "n": "store-after-delete",
+      "status": 404
+    }
+  ]
+}

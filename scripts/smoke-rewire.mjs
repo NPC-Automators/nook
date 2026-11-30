@@ -389,14 +389,23 @@ async function main() {
         phone: "01712345678",
         address_line: "1 Smoke Street",
         city: "Dhaka",
+        // Loop 14 (L14-B P3): the payload used to omit country/state/
+        // postal_code, so the saved address was incomplete vs the
+        // checkout form (which sends all three). Verify they round-trip.
+        country: "Bangladesh",
+        state: "Dhaka",
+        postal_code: "1212",
         is_default: true,
       },
     });
-    if (a.status === 201 && a.json?.data?.id) {
-      addressId = a.json.data.id;
-      record("5a POST /addresses -> 201", "PASS", `id=${addressId}`);
+    const addr = a.json?.data;
+    const addrOk = a.status === 201 && addr?.id
+      && addr.country === "Bangladesh" && addr.state === "Dhaka" && addr.postal_code === "1212";
+    if (addrOk) {
+      addressId = addr.id;
+      record("5a POST /addresses -> 201, country/state/postal_code saved", "PASS", `id=${addressId}`);
     } else {
-      record("5a POST /addresses -> 201", "FAIL", `status=${a.status} body=${JSON.stringify(a.json)?.slice(0, 200)}`);
+      record("5a POST /addresses -> 201, country/state/postal_code saved", "FAIL", `status=${a.status} body=${JSON.stringify(a.json)?.slice(0, 300)}`);
     }
 
     if (addressId) {
@@ -463,7 +472,7 @@ async function main() {
       record("5e SQLite DB holds the order (read-only check)", "SKIP", "no address (5a failed)");
     }
   } else {
-    for (const s of ["5a POST /addresses -> 201", "5b POST /checkout/preview -> breakdown, placeable=true", "5c POST /checkout (Idempotency-Key) -> order created", "5d GET /orders contains the order", "5e SQLite DB holds the order (read-only check)"]) {
+    for (const s of ["5a POST /addresses -> 201, country/state/postal_code saved", "5b POST /checkout/preview -> breakdown, placeable=true", "5c POST /checkout (Idempotency-Key) -> order created", "5d GET /orders contains the order", "5e SQLite DB holds the order (read-only check)"]) {
       record(s, "SKIP", "no buyer token or no product");
     }
   }

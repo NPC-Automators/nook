@@ -205,6 +205,33 @@ function sendRedirect(response, location) {
     .end(body);
 }
 
+async function sendSitemap(request, response) {
+  // Loop 20 W1 (P3): public/sitemap.xml is a template whose locs use
+  // the local origin — serving it verbatim would advertise
+  // http://localhost:3000 on the live site. Rewrite the origin from
+  // this request (Host header, X-Forwarded-Proto when a tunnel sets
+  // it) so every host serves its own correct absolute locs.
+  const proto = (request.headers["x-forwarded-proto"] ?? "http")
+    .split(",")[0]
+    .trim();
+  const host = request.headers.host ?? "localhost:3000";
+  const origin = `${proto || "http"}://${host}`;
+  try {
+    const raw = await readFile(resolve(root, "sitemap.xml"), "utf8");
+    const body = raw.replaceAll("http://localhost:3000", origin);
+    response.writeHead(200, {
+      ...baseHeaders,
+      "Content-Type": "application/xml; charset=utf-8",
+      "Content-Length": Buffer.byteLength(body),
+      "Cache-Control": "no-cache",
+    });
+    if (request.method === "HEAD") response.end();
+    else response.end(body);
+  } catch {
+    await sendNotFound(response, request.method);
+  }
+}
+
 async function sendNotFound(response, method) {
   // Serve the branded HTML 404 page for unknown paths. If it cannot be
   // read for any reason, fall back to the plain-text response.
@@ -271,6 +298,12 @@ createServer(async (request, response) => {
     // everything else is served from ./public/.
     if (path === "/uploads" || path.startsWith("/uploads/")) {
       await proxyUpload(request, response, path);
+      return;
+    }
+    // Sitemap locs are rewritten to the request's own origin (see
+    // sendSitemap) — never serve the localhost template verbatim.
+    if (path === "/sitemap.xml") {
+      await sendSitemap(request, response);
       return;
     }
     const file = resolve(root, "." + (path === "/" ? "/index.html" : path));
