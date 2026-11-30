@@ -14,7 +14,16 @@
 /* P0-RENDER 2026-11-30: v2 drops the v1 cache, which holds the pre-fix
    (blank-render) JS — the old service worker served it stale-while-
    revalidate, so a version bump is the only way to evict it. */
-const CACHE_VERSION = "nook-v2";
+/* P0-SLOW 2026-11-30 (W5): v3 precaches the JS modules at install.
+   The fetch handler below already serves same-origin JS
+   stale-while-revalidate, but only AFTER one full slow load has
+   warmed the cache — every file cost ~1 s TTFB through the tunnel
+   on the first visit (~1 MB of JS in 15 files). Precaching warms
+   the cache at install, so the first SW-controlled load serves the
+   JS at once. RULE: bump CACHE_VERSION on any shell/JS change, or
+   a stale worker strands the site on old code — same discipline
+   as v2. */
+const CACHE_VERSION = "nook-v3";
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
@@ -25,6 +34,21 @@ const SHELL_FILES = [
   "/market-assets/market.css",
   "/market-assets/storefront.css",
   "/market-assets/suite.css",
+  "/market-assets/market.js",
+  "/market-assets/api.js",
+  "/market-assets/auth.js",
+  "/market-assets/suite-data.js",
+  "/market-assets/discovery.js",
+  "/market-assets/taxonomy.js",
+  "/market-assets/icons.js",
+  "/market-assets/store-language.js",
+  "/market-assets/storefront.js",
+  "/market-assets/catalog.js",
+  "/market-assets/suite.js",
+  "/market-assets/seller.js",
+  "/market-assets/help.js",
+  "/market-assets/pwa.js",
+  "/market-assets/shortcuts.js",
   "/favicon.ico",
 ];
 

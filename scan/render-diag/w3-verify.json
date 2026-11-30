@@ -1,0 +1,21 @@
+{
+  "seller-login": true,
+  "buyer-register": "w3-buyer-mx2bti55@nook.test",
+  "buyer-address": "076a9d85-42d9-430b-93d4-c7f67ecb1e5e",
+  "demo-product": "Red Strawberry Stud Earrings – Cute Fruit ৳650 stock 85",
+  "preview-blank-address-400": "PASS",
+  "order-placed": "NK-20261129-0024 total ৳710",
+  "seller-notification-api": "PASS \"New order NK-20261129-0024 on Demo Store\" target=/commerce.html?view=seller&tab=orders",
+  "finances-api": "gross=650 fee=27 net=523 refunded=100 withdrawn=100 avail=423",
+  "withdrawal-created": "PY-2026-AD374063 ৳50 pending",
+  "render-notifications": "PASS",
+  "render-finances": "{\"Net revenue tile\":true,\"Refunded tile ৳100\":true,\"Withdrawn tile\":true,\"Refunded column\":true,\"withdrawal row\":true,\"Cancel button\":true}",
+  "ui-cancel-withdrawal": "PASS cancelled",
+  "coupon-form-select-flag": "PASS checkbox present + checked",
+  "coupon-created-is-select": "is_select=true used=0",
+  "render-coupons-used-col": "PASS row visible",
+  "ui-delete-coupon": "PASS hard-deleted (never used)",
+  "page-errors": [
+    "CONSOLE: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+}

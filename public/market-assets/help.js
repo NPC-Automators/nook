@@ -199,7 +199,7 @@ const ARTICLES = {
     "Bonus related questions",
     "Ordering & payment",
     "bonus balance bonus points bonus credit",
-    `<p>Nook has no Bonus balance. Rewards on Nook are <strong>coins</strong>: check in daily for +20 coins and earn +5 when a delivery is confirmed. 100 coins are worth ৳10 off at checkout. See <a href="${articleUrl("coupon-coins")}">How do coins work?</a></p>`,
+    `<p>Nook has no Bonus balance. Rewards on Nook are <strong>coins</strong>: check in daily for +20 coins, earn +5 when a delivery is confirmed, and earn +5 for each review you post (once per review). 100 coins are worth ৳10 off at checkout. See <a href="${articleUrl("coupon-coins")}">How do coins work?</a></p>`,
   ),
   "order-verifying": A(
     "Why does the order status say “Payment being verified”?",
@@ -385,7 +385,7 @@ const ARTICLES = {
     "How do coins work?",
     "Coupons & promotions",
     "how do coins work coins earn coins spend coins wallet",
-    `<p>Coins are Nook's reward currency. Earn <strong>+20 coins</strong> from the daily check-in in <a href="/commerce.html?view=account&tab=coins">Account center → Coins</a>, and <strong>+5 coins</strong> when a delivery is confirmed. Spend them at checkout: <strong>100 coins are worth ৳10 off</strong>, up to half of the order subtotal. Your balance is in the Coins wallet — coins are not combined with a cash value anywhere else.</p>`,
+    `<p>Coins are Nook's reward currency. Earn <strong>+20 coins</strong> from the daily check-in in <a href="/commerce.html?view=account&tab=coins">Account center → Coins</a>, <strong>+5 coins</strong> when a delivery is confirmed, and <strong>+5 coins</strong> for each review you post (once per review you write — editing a review doesn't pay again). Spend them at checkout: <strong>100 coins are worth ৳10 off</strong>, up to half of the order subtotal. Your balance is in the Coins wallet — coins are not combined with a cash value anywhere else.</p>`,
   ),
   "coupon-combine": A(
     "Can coins be combined with other discounts?",
@@ -429,7 +429,7 @@ const ARTICLES = {
     "Promotion Benefits Terms & Conditions",
     "Rules & Policies",
     "promotion benefits terms conditions promo benefits",
-    `<p>Nook has no published Promotion Benefits terms yet. The promotions that exist are the ones shown on the site — deal prices, bundle deals, coupons and coins — and each of those states its own terms where it appears (minimum spend, expiry, stacking at checkout).</p>`,
+    `<p>Nook has no published Promotion Benefits terms yet. The promotions that exist are the ones shown on the site — deal prices, coupons and coins — and each of those states its own terms where it appears (minimum spend, expiry, stacking at checkout).</p>`,
   ),
   "rules-promo-terms": A(
     "Promotional Terms & Conditions",
@@ -917,7 +917,7 @@ const EVA_TOPICS = [
   { id: "not-described", label: "Item not as described" },
   { id: "cancel", label: "How do I cancel my order?" },
 ];
-const EVA_CHIPS = ["End Customer Service", "Not receive goods", "Check Refund", "Dispute"];
+const EVA_CHIPS = ["End chat", "Not receive goods", "Check Refund", "Dispute"];
 const EVA_HISTORY_KEY = "nook-eva-history";
 const EVA_RATE_KEY = "nook-eva-rating";
 
@@ -961,6 +961,25 @@ async function evaAnswer(topic) {
     if (o.status === "cancelled") return `Your most recent order ${o.order_number} was cancelled, so there is nothing in transit for it.`;
     return `Your order ${o.order_number} is ${statusLabel(o.status).toLowerCase()} (placed ${fmtDate(o.placed_at)}). It has not been delivered yet. You can follow its status in the Track Parcel article in the Help Center.`;
   }
+  if (topic === "order-status") {
+    /* L10 L1 P2-2: the most natural phrasing — "What is the status
+       of my most recent order?" — had no branch and fell through to
+       the generic fallback. Answer from the live API: most recent
+       order first (GET /orders is newest-first), with carrier /
+       tracking when shipped. Signed out / no orders -> an honest
+       prompt, never an invented order. */
+    if (!isLoggedIn()) return "Sign in to check your order status — I can only look up orders on a signed-in account.";
+    const orders = (await loadOrders()) ?? [];
+    if (!orders.length) return "You have no orders yet, so there is no order status to check.";
+    const o = orders[0];
+    let answer = `Your most recent order ${o.order_number} is ${statusLabel(o.status).toLowerCase()} (placed ${fmtDate(o.placed_at)}).`;
+    if (o.status === "shipped") {
+      answer += o.tracking_number
+        ? ` Tracking: ${o.carrier ? o.carrier + " · " : ""}${o.tracking_number}.`
+        : " No tracking number has been added for this order yet.";
+    }
+    return answer;
+  }
   if (topic === "refund") {
     if (!isLoggedIn()) return "Sign in to check refunds — I can only look up orders and disputes on a signed-in account.";
     const disputes = await loadDisputes();
@@ -995,6 +1014,18 @@ async function evaAnswer(topic) {
 function evaFreeText(text) {
   const q = text.toLowerCase();
   if (/(refund|money back|repaid|arn)/.test(q)) return evaAnswer("refund");
+  /* L10 L1 P2-2: "status of my (most recent/latest) order",
+     "where is my order", "track my order" and close variants ask
+     for the live most-recent order status — route them to the
+     order-status answer, not the generic fallback. This branch runs
+     before the broader not-received one below so "track my order"
+     (which also matches "track") gets the status answer. */
+  if (
+    /(status.*order|order.*status|most recent order|latest order|last order|where is my order|track my order|where'?s my order|my order status)/.test(
+      q,
+    )
+  )
+    return evaAnswer("order-status");
   if (/(not receiv|never arriv|not deliver|where.*order|track|parcel|package|shipment)/.test(q)) return evaAnswer("not-received");
   if (/(cancel)/.test(q)) return evaAnswer("cancel");
   if (/(return|not as described|wrong item|damaged|broken|faulty)/.test(q))
@@ -1002,7 +1033,7 @@ function evaFreeText(text) {
   if (/coupon/.test(q))
     return Promise.resolve("Enter coupon codes at checkout — up to 3 codes can stack, at most one Platform, one Store and one Select coupon; the server refuses two codes from the same bucket, and the checkout total is the authority on what each code pays. Your wallet codes are in Account center → Coupons.");
   if (/coin/.test(q))
-    return Promise.resolve("Coins: +20 a day from check-in in Account center → Coins, +5 when a delivery is confirmed. 100 coins are worth ৳10 off at checkout, up to half of the order subtotal.");
+    return Promise.resolve("Coins: +20 a day from check-in in Account center → Coins, +5 when a delivery is confirmed, +5 for each review you post (once per review). 100 coins are worth ৳10 off at checkout, up to half of the order subtotal.");
   if (/(seller|no repl|not respond|ignor)/.test(q))
     return Promise.resolve("If a seller does not reply, open a dispute from the order and describe what you asked the seller. Once a dispute is open the seller has 5 days to respond; if they don't, it escalates to Nook mediation automatically.");
   if (/(account|password|sign in|login|register)/.test(q))
@@ -1027,7 +1058,7 @@ async function evaHandleInput(text, scope) {
   evaAdd("you", clean);
   evaTyping();
   let answer;
-  if (clean === "End Customer Service") {
+  if (clean === "End chat") {
     answer = "Thanks for chatting with Eva. This conversation is saved on this device — you can view it again from “view history messages” on the Eva page. Goodbye!";
   } else if (clean === "Not receive goods") {
     answer = await evaAnswer("not-received");

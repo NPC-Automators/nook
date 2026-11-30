@@ -2,7 +2,8 @@
 //!
 //! Frontend rules (`suite.js`): 100 coins = ৳10 off at checkout, at most
 //! half the subtotal; daily check-in grants +20; confirm-delivery grants
-//! +5. Only the check-in grant is implemented here — coins are SPENT only
+//! +5; a submitted product review grants +5 (once per review — see
+//! [`grant_review_coins`]). Only the check-in grant is implemented here — coins are SPENT only
 //! via checkout (another worker owns checkout / redemption), so this
 //! module has no spend endpoint by design.
 //!
@@ -17,13 +18,23 @@
 //! frontend (B3-14 / B5-03 / B5-04). The rule is backed by the unique
 //! index `idx_coins_checkin_dhaka_day` (migration 005), so a concurrent
 //! double check-in is a 409, never a 500. A second check-in on the same
-//! Dhaka day returns 409 `{"already_checked_in": true, ...}`.
+//! Dhaka day returns 409 with the standard `{"error": {...}}` envelope.
 //!
 //! # Delivery grant
 //! Confirm-delivery grants +5 (`DELIVERY_AMOUNT`). The trigger is the
 //! seller marking an order `delivered` — see
 //! [`grant_delivery_coins`], called from the seller status endpoint
 //! (FX-B4). It is once per order, guarded by an existing-grant check.
+//!
+//! # Review grant
+//! A submitted product review grants +5 (`REVIEW_AMOUNT`), once per
+//! review — see [`grant_review_coins`], called from the review create
+//! endpoint (Loop 4, F4). The grant is keyed to the review id
+//! (`coins_ledger.review_id`, migration 018) and guarded by an
+//! existing-grant check plus the partial unique index
+//! `idx_coins_review_once`, so editing the same review (PATCH
+//! /reviews/:id) never pays twice and a second review on another
+//! product pays again.
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -46,6 +57,8 @@ use super::cart::{coins_balance as spendable_balance, expired_coins as expired_c
 pub const CHECKIN_AMOUNT: i64 = 20;
 /// Delivery-confirmation grant (frontend rule): +5 coins, once per order.
 pub const DELIVERY_AMOUNT: i64 = 5;
+/// Submitted-review grant (frontend rule): +5 coins, once per review.
+pub const REVIEW_AMOUNT: i64 = 5;
 /// Coins earned expire this long after they are granted (migration 007;
 /// see the "Coin expiry policy" section in BACKEND.md).
 pub const COIN_EXPIRY_MONTHS: i64 = 12;
@@ -255,6 +268,50 @@ pub(crate) async fn grant_delivery_coins(
     Ok(true)
 }
 
+/// +5 review grant, once per review (Loop 4, F4). Called by the review
+/// create endpoint when a review is first submitted, inside the same
+/// transaction as the review insert, with the REVIEW'S AUTHOR as
+/// `user_id`. Returns `true` when a grant was inserted. The grant is
+/// keyed to the review id (`coins_ledger.review_id`, migration 018);
+/// the existing-grant check plus the partial unique index
+/// `idx_coins_review_once` make it once-per-review — editing the same
+/// review never re-grants, and a review on another product grants
+/// again. A duplicate call is a no-op (returns `false`).
+pub(crate) async fn grant_review_coins(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: &str,
+    review_id: &str,
+) -> Result<bool> {
+    let existing: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM coins_ledger \
+         WHERE user_id = ? AND review_id = ? AND reason = 'review'",
+    )
+    .bind(user_id)
+    .bind(review_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if existing > 0 {
+        return Ok(false);
+    }
+    let balance: i64 = spendable_balance(&mut **tx, user_id).await?;
+    let inserted = sqlx::query(
+        "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, review_id, balance_after, expires_at) \
+         VALUES (?, ?, ?, 'review', NULL, ?, ?, datetime('now', '+12 months'))",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(user_id)
+    .bind(REVIEW_AMOUNT)
+    .bind(review_id)
+    .bind(balance + REVIEW_AMOUNT)
+    .execute(&mut **tx)
+    .await;
+    match inserted {
+        Ok(_) => Ok(true),
+        Err(e) if is_unique_violation(&e) => Ok(false),
+        Err(e) => Err(ApiError::from(e)),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Handlers (all auth required via `AuthUser`)
 // ---------------------------------------------------------------------------
@@ -298,7 +355,8 @@ async fn get_ledger(
 }
 
 /// POST /api/v1/coins/check-in — +20 once per Dhaka calendar day.
-/// Second check-in the same day: 409 with `already_checked_in: true`.
+/// Second check-in the same day: 409 with the standard error envelope
+/// (`{"error": {"code": "conflict", "message": "already checked in today"}}`).
 /// A successful check-in is a creation: 201 (B5-17).
 async fn check_in(State(state): State<AppState>, auth: AuthUser) -> Result<Response> {
     // Dhaka calendar date (UTC+6) — the same day boundary as do_check_in.
@@ -316,16 +374,12 @@ async fn check_in(State(state): State<AppState>, auth: AuthUser) -> Result<Respo
             })),
         )
             .into_response()),
-        CheckinOutcome::AlreadyCheckedIn { balance } => Ok((
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({
-                "error": { "code": "conflict", "message": "already checked in today" },
-                "already_checked_in": true,
-                "balance": balance,
-                "date": today,
-            })),
-        )
-            .into_response()),
+        // Standard envelope only: no extra top-level data fields mixed
+        // with the nested `error` (the old shape returned
+        // `already_checked_in` / `balance` / `date` alongside it).
+        CheckinOutcome::AlreadyCheckedIn { .. } => {
+            Err(ApiError::Conflict("already checked in today".into()))
+        }
     }
 }
 
@@ -528,6 +582,57 @@ mod tests {
             _ => panic!("second check-in same day must be refused"),
         }
         assert_eq!(balance(&pool, "u1").await.unwrap(), 20);
+    }
+
+    #[tokio::test]
+    async fn review_grant_once_per_review() {
+        // Loop 4, F4: +5 per submitted review, keyed to the review id —
+        // a second grant for the same review is a no-op, a review on
+        // another product pays again, and the grant expires in 12 months.
+        let pool = test_pool().await;
+        let mut tx = pool.begin().await.unwrap();
+        assert!(grant_review_coins(&mut tx, "u1", "r1").await.unwrap());
+        assert!(!grant_review_coins(&mut tx, "u1", "r1").await.unwrap());
+        assert!(grant_review_coins(&mut tx, "u1", "r2").await.unwrap());
+        tx.commit().await.unwrap();
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 10);
+        let rows: Vec<(String, i64, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT reason, delta, review_id, expires_at FROM coins_ledger \
+             WHERE user_id = 'u1' AND reason = 'review' ORDER BY review_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].1, REVIEW_AMOUNT);
+        assert_eq!(rows[0].2.as_deref(), Some("r1"));
+        assert!(rows[0].3.as_deref().is_some_and(|e| e.len() >= 10));
+        assert_eq!(rows[1].2.as_deref(), Some("r2"));
+    }
+
+    #[tokio::test]
+    async fn check_in_second_time_is_standard_409_envelope() {
+        let pool = test_pool().await;
+        let (state, auth) = test_state(pool.clone());
+        let first = check_in(State(state.clone()), auth.clone()).await.unwrap();
+        assert_eq!(first.status(), StatusCode::CREATED);
+        let err = check_in(State(state), auth).await.unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        // The rendered envelope is exactly {"error": {...}} — no extra
+        // top-level data fields mixed in (the old malformed shape).
+        let resp = err.into_response();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["error"]["code"], "conflict");
+        // ApiError::Conflict renders with its "conflict: " Display
+        // prefix, like every other variant (see error.rs).
+        assert_eq!(v["error"]["message"], "conflict: already checked in today");
+        assert!(v.get("already_checked_in").is_none());
+        assert!(v.get("balance").is_none());
+        assert!(v.get("date").is_none());
     }
 
     #[tokio::test]

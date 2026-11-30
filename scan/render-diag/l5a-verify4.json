@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {
+      "step": "FRESH PDP (never redeemed) shows coupon strip",
+      "ok": false,
+      "detail": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Li"
+    },
+    {
+      "step": "FRESH PDP coupon strip names NOOKBF500/370",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "step": "FRESH storefront has NO coupon section/action (confirm absence)",
+      "ok": false,
+      "detail": "coupon-mentions=4 | Home | › | Suppliers | › | Demo Store | DS | Demo Store |  | 4.5★ store rating · 0 followers |  | + FOLLOW | Search in this store | Seller info | Country | Bangladesh | Store Home | Products ⌄ | Sale | Feedback | Discounts & coupons | ‹ | › |  | This store has no coupons right now. |  | Collect save"
+    }
+  ],
+  "pageErrors": []
+}

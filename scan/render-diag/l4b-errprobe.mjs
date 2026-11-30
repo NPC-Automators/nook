@@ -1,0 +1,20 @@
+// Tiny probe: which requests return >=400 on seller center (logged-out + demo login)?
+import { chromium } from "playwright-core";
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const page = await ctx.newPage();
+const bad = [];
+page.on("response", (r) => { if (r.status() >= 400) bad.push(r.status() + " " + r.url().slice(0, 160)); });
+page.on("pageerror", (e) => bad.push("PAGEERROR: " + String(e).split("\n")[0]));
+await page.goto("http://127.0.0.1:3000/commerce.html?view=seller", { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(4000);
+console.log("LOGGED-OUT bad:", JSON.stringify(bad, null, 1));
+bad.length = 0;
+await page.$eval('[data-do="seller-demo-login"]', (b) => b.click());
+await page.waitForTimeout(5000);
+await page.goto("http://127.0.0.1:3000/commerce.html?view=seller&tab=products", { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(4000);
+await page.goto("http://127.0.0.1:3000/commerce.html?view=seller&tab=verification", { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(4000);
+console.log("LOGGED-IN bad:", JSON.stringify(bad, null, 1));
+await browser.close();

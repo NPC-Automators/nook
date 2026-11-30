@@ -1,0 +1,16 @@
+[
+  {
+    "order": "NK-20261129-0041",
+    "status": 200,
+    "hasCouponLine": true,
+    "discount_total": 103,
+    "snippet": "{\"data\":{\"order_number\":\"NK-20261129-0041\",\"order_id\":\"819fa2b1-6220-4419-8d26-ae4bb5b28c8e\",\"status\":\"placed\",\"cancelled\":false,\"tax\":0,\"placed_at\":\"2026-11-29 23:35:20\",\"buyer\":{\"name\":\"L5A Buyer\",\"email\":\"l5a-a-mx2h8p9l@nook.demo\",\"recipient\":\"L5A Buyer\",\"phone\":\"01712345678\",\"address\":\"1 Test Ro"
+  },
+  {
+    "order": "NK-20261129-0042",
+    "status": 200,
+    "hasCouponLine": false,
+    "discount_total": 397,
+    "snippet": "{\"data\":{\"order_number\":\"NK-20261129-0042\",\"order_id\":\"20ab399b-8aed-40d3-aa6b-2b5ec6e32a39\",\"status\":\"placed\",\"cancelled\":false,\"tax\":0,\"placed_at\":\"2026-11-29 23:35:21\",\"buyer\":{\"name\":\"L5A Buyer\",\"email\":\"l5a-a-mx2h8p9l@nook.demo\",\"recipient\":\"L5A Buyer\",\"phone\":\"01712345678\",\"address\":\"1 Test Ro"
+  }
+]

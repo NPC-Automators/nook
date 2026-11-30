@@ -62,6 +62,21 @@ pub struct Paginated<T> {
     pub page: u32,
     pub per_page: u32,
     pub total_pages: u32,
+    /// Whole-collection counts (L4-B P1-3): e.g. seller product
+    /// Active/Draft/Low-stock/Out-of-stock counts over the entire
+    /// store, not just the loaded page. `None` on endpoints that do
+    /// not compute counts; omitted from the JSON when `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counts: Option<ListCounts>,
+}
+
+/// Whole-collection status counts for a paginated list.
+#[derive(Debug, Default, Serialize)]
+pub struct ListCounts {
+    pub active: u64,
+    pub draft: u64,
+    pub low_stock: u64,
+    pub out_of_stock: u64,
 }
 
 impl<T> Paginated<T> {
@@ -78,7 +93,13 @@ impl<T> Paginated<T> {
             page,
             per_page,
             total_pages,
+            counts: None,
         }
+    }
+
+    pub fn with_counts(mut self, counts: ListCounts) -> Self {
+        self.counts = Some(counts);
+        self
     }
 }
 

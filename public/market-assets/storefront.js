@@ -1,5 +1,5 @@
 import { departments } from "./taxonomy.js";
-import { esc, home as homeUrl, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, SALE_END, isSaleLive, getStoreFeedbackSummary, getStoreFeedback } from "./suite-data.js";
+import { esc, home as homeUrl, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, isSaleLive, getStoreFeedbackSummary, getStoreFeedback } from "./suite-data.js";
 import { ratingFor, ratingLabel, salesFor, fetchBrands } from "./discovery.js";
 import { fetchSearchSuggestions, fetchCatalogPage, getApi, noteApiError } from "./catalog.js";
 import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber } from "./store-language.js";
@@ -210,6 +210,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
             <button type="button" data-language="bn" aria-pressed="${storeLanguage() === "bn"}">বাংলা</button>
           </div>
           <p class="language-row"><strong>${t("Currency", "মুদ্রা")}</strong><span>BDT (৳) — ${t("prices are shown in taka only; no conversion.", "দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।")}</span></p>
+          <p class="muted"><small>${t("Choose a language, then press Save to apply it.", "ভাষা বেছে নিন, তারপর প্রয়োগ করতে সংরক্ষণ করুন চাপুন।")}</small></p>
           <button type="button" class="solid language-save" data-language="save">${t("Save", "সংরক্ষণ করুন")}</button>
         </div>
       </div>
@@ -360,6 +361,10 @@ export function bindStorefrontHeader(container, onDelivery) {
      right after a hover-open must not immediately toggle the menu shut
      again. Keyboard clicks (event.detail === 0) always toggle. */
   let hoverOpened = "";
+  /* Loop 7 (I2): the language pick is kept here (not in the panel
+     binding below) because the panel buttons are handled by the
+     delegated click listener in this same function. */
+  let pickedLanguage = storeLanguage();
   container.addEventListener("click", (event) => {
     const accountBtn = event.target.closest("[data-account]");
     if (accountBtn) {
@@ -371,6 +376,27 @@ export function bindStorefrontHeader(container, onDelivery) {
         logout().catch(() => {});
         return;
       }
+    }
+    /* Loop 7 (I2): language pick / Save — delegated, because the
+       panel buttons are re-rendered on every paintHeader() and the
+       direct listeners bound at module load never attached (the
+       panel did not exist yet), so BN → Save did nothing on commerce
+       pages. Picking updates aria-pressed; Save applies + reloads. */
+    const langBtn = event.target.closest("[data-language]");
+    if (langBtn) {
+      if (langBtn.dataset.language === "save") {
+        if (pickedLanguage !== storeLanguage()) {
+          updateLanguage(pickedLanguage);
+          location.reload();
+        }
+        return;
+      }
+      pickedLanguage = langBtn.dataset.language;
+      container.querySelectorAll("[data-language]").forEach((other) => {
+        if (other.dataset.language !== "save")
+          other.setAttribute("aria-pressed", String(other.dataset.language === pickedLanguage));
+      });
+      return;
     }
     const trigger = event.target.closest("[data-header]");
     if (!trigger) return;
@@ -397,10 +423,16 @@ export function bindStorefrontHeader(container, onDelivery) {
       return;
     }
     if (kind === "app") {
+      /* Loop 7 (I2): same hover guard as account/More/mega — a tap
+         fires mouseover before click, so a click right after a
+         hover-open must not toggle the panel shut. Keyboard clicks
+         (event.detail === 0) always toggle. */
+      if (hoverOpened === "app" && event.detail !== 0) return;
       toggleHeaderPanel(container, ".app-panel", trigger);
       return;
     }
     if (kind === "language") {
+      if (hoverOpened === "language" && event.detail !== 0) return;
       toggleHeaderPanel(container, ".language-panel", trigger);
       return;
     }
@@ -419,81 +451,113 @@ export function bindStorefrontHeader(container, onDelivery) {
      body-level panel (mega-menu / More menu). */
   let hoverTimer = 0;
   const later = (fn) => { clearTimeout(hoverTimer); hoverTimer = setTimeout(fn, 150); };
-  const accountWrap = container.querySelector(".market-account-wrap");
-  accountWrap?.addEventListener("mouseenter", () => {
-    clearTimeout(hoverTimer);
-    hoverOpened = "account";
-    openAccountMenu(container);
-  });
-  accountWrap?.addEventListener("mouseleave", () => {
-    hoverOpened = "";
-    closeAccountMenu(container);
-  });
-  const moreBtn = container.querySelector(".nav-more");
-  const moreMenu = container.querySelector(".nav-more-menu");
-  moreBtn?.addEventListener("mouseenter", () => {
-    clearTimeout(hoverTimer);
-    hoverOpened = "more";
-    openMoreMenu(container, moreBtn);
-  });
-  moreBtn?.addEventListener("mouseleave", () => later(() => { hoverOpened = ""; closeMoreMenu(container); }));
-  moreMenu?.addEventListener("mouseenter", () => clearTimeout(hoverTimer));
-  moreMenu?.addEventListener("mouseleave", () => { hoverOpened = ""; closeMoreMenu(container); });
-  const categoriesBtn = container.querySelector(".all-categories-btn");
-  categoriesBtn?.addEventListener("mouseenter", () => {
-    clearTimeout(hoverTimer);
-    hoverOpened = "mega";
-    closeMoreMenu(container);
-    openMegaMenu(menu);
-  });
-  categoriesBtn?.addEventListener("mouseleave", () => later(() => {
-    if (menu.matches(":hover")) return;
-    hoverOpened = "";
-    closeMegaMenu(menu);
-  }));
+  /* Loop 8 (J2): account / More / mega hover used to hang direct
+     listeners on the wrap nodes captured here — the same dead pattern
+     Loop 7 (I2) fixed for app/language: this bind runs once at module
+     load, before the first paintHeader() renders the header, so those
+     queries were null and hover never opened any of the three menus
+     (only the delegated click worked). They are delegated from the
+     container in the mouseover/mouseout listeners below, exactly like
+     app/language. The mega-menu panel itself is body-level and created
+     once here, so its own direct listeners stay. */
   menu.addEventListener("mouseenter", () => clearTimeout(hoverTimer));
   menu.addEventListener("mouseleave", () => { hoverOpened = ""; closeMegaMenu(menu); });
-  const appWrap = container.querySelector(".market-app-wrap");
-  appWrap?.addEventListener("mouseenter", () => {
-    const panel = container.querySelector(".app-panel");
-    if (panel) { panel.hidden = false; appWrap.querySelector("[data-header='app']")?.setAttribute("aria-expanded", "true"); }
+  /* Loop 7 (I2): the app/language panels used to hang their hover
+     listeners on the wrap nodes captured here — but this bind runs
+     once at module load, before the first paintHeader() renders the
+     header, so those queries were null and hover never opened either
+     panel (only the delegated click above worked); later re-paints
+     would detach direct listeners anyway. Delegate from the container
+     instead (mouseover/mouseout bubble): the wraps are looked up live
+     on every event, so hover opens the panels on every paint, and the
+     hoverOpened flag above keeps a hover-then-click from toggling
+     them shut. */
+  const setHeaderPanel = (selector, triggerSelector, open) => {
+    const panel = container.querySelector(selector);
+    if (panel) panel.hidden = !open;
+    container.querySelector(triggerSelector)?.setAttribute("aria-expanded", String(open));
+  };
+  container.addEventListener("mouseover", (event) => {
+    /* Loop 8 (J2): account / More / mega hover, delegated — see the
+       note above. The wraps are looked up live on every event, so
+       hover opens the menus on every paint. */
+    if (event.target.closest(".market-account-wrap")) {
+      clearTimeout(hoverTimer);
+      hoverOpened = "account";
+      openAccountMenu(container);
+    } else if (event.target.closest(".nav-more, .nav-more-menu")) {
+      clearTimeout(hoverTimer);
+      hoverOpened = "more";
+      openMoreMenu(container, container.querySelector(".nav-more"));
+    } else if (event.target.closest(".all-categories-btn")) {
+      clearTimeout(hoverTimer);
+      hoverOpened = "mega";
+      closeMoreMenu(container);
+      openMegaMenu(menu);
+    } else if (event.target.closest(".market-app-wrap")) {
+      hoverOpened = "app";
+      setHeaderPanel(".app-panel", "[data-header='app']", true);
+    } else if (event.target.closest(".market-language-wrap")) {
+      hoverOpened = "language";
+      setHeaderPanel(".language-panel", "[data-header='language']", true);
+    }
   });
-  appWrap?.addEventListener("mouseleave", () => {
-    const panel = container.querySelector(".app-panel");
-    if (panel) { panel.hidden = true; appWrap.querySelector("[data-header='app']")?.setAttribute("aria-expanded", "false"); }
-  });
-  const languageWrap = container.querySelector(".market-language-wrap");
-  languageWrap?.addEventListener("mouseenter", () => {
-    const panel = container.querySelector(".language-panel");
-    if (panel) { panel.hidden = false; languageWrap.querySelector("[data-header='language']")?.setAttribute("aria-expanded", "true"); }
-  });
-  languageWrap?.addEventListener("mouseleave", () => {
-    const panel = container.querySelector(".language-panel");
-    if (panel) { panel.hidden = true; languageWrap.querySelector("[data-header='language']")?.setAttribute("aria-expanded", "false"); }
-  });
-  /* Language panel: pick EN/BN, Save applies it (reload, as before). */
-  let pickedLanguage = storeLanguage();
-  container.querySelectorAll("[data-language]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (btn.dataset.language === "save") {
-        if (pickedLanguage !== storeLanguage()) {
-          updateLanguage(pickedLanguage);
-          location.reload();
-        }
-        return;
-      }
-      pickedLanguage = btn.dataset.language;
-      container.querySelectorAll("[data-language]").forEach((other) => {
-        if (other.dataset.language !== "save")
-          other.setAttribute("aria-pressed", String(other.dataset.language === pickedLanguage));
+  container.addEventListener("mouseout", (event) => {
+    const accountWrap = event.target.closest(".market-account-wrap");
+    if (accountWrap && !accountWrap.contains(event.relatedTarget)) {
+      if (hoverOpened === "account") hoverOpened = "";
+      closeAccountMenu(container);
+    }
+    /* More's trigger and menu are siblings, not a shared wrap: leaving
+       the trigger for the menu must not close it (the 150 ms timer
+       bridges the gap); leaving the menu itself closes at once. */
+    const moreBtn = event.target.closest(".nav-more");
+    if (
+      moreBtn &&
+      !moreBtn.contains(event.relatedTarget) &&
+      !event.relatedTarget?.closest?.(".nav-more-menu")
+    ) {
+      later(() => { if (hoverOpened === "more") hoverOpened = ""; closeMoreMenu(container); });
+    }
+    const moreMenu = event.target.closest(".nav-more-menu");
+    if (moreMenu && !moreMenu.contains(event.relatedTarget)) {
+      if (hoverOpened === "more") hoverOpened = "";
+      closeMoreMenu(container);
+    }
+    /* The mega panel is body-level: leaving the button for the panel
+       must not close it — the timer re-checks :hover before closing. */
+    const catBtn = event.target.closest(".all-categories-btn");
+    if (catBtn && !catBtn.contains(event.relatedTarget)) {
+      later(() => {
+        if (menu.matches(":hover")) return;
+        if (hoverOpened === "mega") hoverOpened = "";
+        closeMegaMenu(menu);
       });
-    });
+    }
+    const appWrap = event.target.closest(".market-app-wrap");
+    if (appWrap && !appWrap.contains(event.relatedTarget)) {
+      if (hoverOpened === "app") hoverOpened = "";
+      setHeaderPanel(".app-panel", "[data-header='app']", false);
+    }
+    const langWrap = event.target.closest(".market-language-wrap");
+    if (langWrap && !langWrap.contains(event.relatedTarget)) {
+      if (hoverOpened === "language") hoverOpened = "";
+      setHeaderPanel(".language-panel", "[data-header='language']", false);
+    }
   });
+  /* Language panel: pick EN/BN, Save applies it (reload, as before).
+     Loop 7 (I2): the clicks are handled by the delegated listener
+     above — the direct binding that used to live here ran at module
+     load, before the header existed, so picking a language and Save
+     did nothing on commerce pages. */
   /* Account trigger follows login state (H-01): "Welcome / Sign in /
      Register" signed out, "Welcome back / My Account" signed in. */
   const syncAccountTrigger = () => {
     const authed = (() => { try { return isLoggedIn(); } catch { return false; } })();
-    accountWrap?.classList.toggle("authed", authed);
+    /* Loop 8 (J2): the wrap was captured at bind time (before the first
+       paint), so this toggle never ran — look it up live like the
+       delegated hover above. */
+    container.querySelector(".market-account-wrap")?.classList.toggle("authed", authed);
     const small = container.querySelector("[data-account-small]");
     const strong = container.querySelector("[data-account-strong]");
     if (small) small.textContent = authed ? label("Welcome back") : label("Welcome");
@@ -865,7 +929,7 @@ function buildMegaMenu(menu) {
    "+ FOLLOW" pill, grey "Search in this store" pill — FE-2: no
    "Contact Now", there is no seller messaging) +
    tabs (Store Home / Products hover dropdown with second-level brand
-   panel / Black Friday / Feedback) + "Discounts & coupons" carousel +
+   panel / Sale / Feedback) + "Discounts & coupons" carousel +
    Recently viewed + "Hot deals →" ranked list + grid blocks with
    "View more deals" + in-store search (all-items tab, numbered
    pagination, loose matching).
@@ -969,7 +1033,7 @@ function categoryMatches(item, categoryId, cats) {
   return item.category === categoryId;
 }
 /* One shared store card (Y-15/Y-17/L-BF7): brand corner badge where the
-   product has one, 2-line title, stars + sold, red "Black Friday" tag
+   product has one, 2-line title, stars + sold, red "Sale" tag
    while the sale is live, red bold sale price, struck old price,
    "Save X" line, "Pay with coins at checkout" for Choice items
    (there is no backend "Extra 5% off with coins" rule, so no 5%
@@ -986,14 +1050,14 @@ function storeCardHTML(item) {
       ${item.choice ? `<span class="choice-badge store-choice" style="${item.discount ? "" : "top:7px"}">Choice</span>` : ""}
     </div>
     <div class="product-info">
-      ${isSaleLive() ? `<span style="color:#e00;font-size:12px;font-weight:800;">Black Friday</span>` : ""}
+      ${isSaleLive() ? `<span style="color:#e00;font-size:12px;font-weight:800;">Sale</span>` : ""}
       <h3><a class="product-title" href="${url("product", { id: item.id })}" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(item.name)}</a></h3>
       ${superDealBadge(item)}
       <p class="listing-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${salesFor(item)} sold</p>
       <div class="product-bottom"><span class="money sale">${cash(item.price)}</span>${item.discount ? `<s class="old-price">${cash(item.original)}</s>` : ""}</div>
       ${save ? `<p class="save-line">Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
       ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
-      ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
+      ${item.freeShipping ? `<p class="ship-note">Free shipping on orders over ৳1,500</p>` : ""}
     </div>
   </article>`;
 }
@@ -1056,9 +1120,11 @@ function storeBarHTML(store, follow) {
       : (store.rating ?? null);
   /* Slice B4: the follow-status response carries the freshest count. */
   const followers = follow?.follow_count ?? store.follow_count ?? store.followers ?? 0;
+  /* Loop 6 (H3): "1 followers" is wrong — pluralize. */
+  const followersWord = followers === 1 ? "follower" : "followers";
   const stats = rating === null
-    ? `Not rated yet · ${compactCount(followers)} followers`
-    : `${rating.toFixed(1)}★ store rating · ${compactCount(followers)} followers`;
+    ? `Not rated yet · ${compactCount(followers)} ${followersWord}`
+    : `${rating.toFixed(1)}★ store rating · ${compactCount(followers)} ${followersWord}`;
   const followed = follow?.followed === true;
   return `<section class="store-bar" style="flex-wrap:wrap;">
     <div style="display:flex;align-items:center;gap:12px;min-width:0;">${storeLogoHTML(store)}<h1>${esc(store.name)}</h1>${store.tier ? `<span style="flex:none;border:1px solid #fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;">${esc(store.tier)}</span>` : ""}</div>
@@ -1096,7 +1162,7 @@ function storeTabsHTML(tab, items) {
       <button type="button" data-store-tab="products" aria-haspopup="true" aria-expanded="false" style="border:0;border-bottom:2px solid ${tab === "all-items" ? "#191919" : "transparent"};background:none;padding:10px 12px;font:inherit;font-size:14px;font-weight:${tab === "all-items" ? 800 : 650};color:#191919;cursor:pointer;">Products <span data-store-products-caret>⌄</span></button>
       <span data-store-products-drop hidden style="position:absolute;left:0;top:100%;width:220px;background:#fff;border:1px solid #e5e5e5;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:50;padding:4px 0;">${productsDropdownHTML(items)}</span>
     </span>
-    ${btn("blackfriday", "Black Friday", "color:#d70000;")}
+    ${btn("blackfriday", "Sale", "color:#d70000;")}
     ${btn("feedback", "Feedback")}
   </nav>`;
 }
@@ -1164,7 +1230,7 @@ function couponCarouselHTML(state) {
   return `<section aria-label="Discounts and coupons" style="margin-bottom:20px;">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">Discounts &amp; coupons</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="coupons:-1" aria-label="Previous coupons" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="coupons:1" aria-label="Next coupons" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
     ${inner}
-    <p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">Collect saves a coupon to your wallet — or copy a code above and enter it at checkout.</p>
+    <p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(state._collectNote ?? "Collect saves a coupon to your wallet — or copy a code above and enter it at checkout.")}</p>
   </section>`;
 }
 /* Recently viewed (Y-16): the same localStorage last-12 the homepage
@@ -1221,10 +1287,9 @@ function storeHomeHTML(store, items, state) {
   return `${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}<p class="store-count">${items.length} item${items.length === 1 ? "" : "s"}</p>${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
 }
 function storeBlackFridayHTML(store, items, state) {
-  return `<section aria-label="Black Friday" style="background:#191919;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
-    <p style="margin:0;font-size:13px;">Black Friday Ends: ${esc(SALE_END.label)}</p>
+  return `<section aria-label="Big Sale" style="background:#191919;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
     <h2 style="margin:8px 0;font-size:28px;">SHOP YOUR FAVES</h2>
-    <p style="margin:0;display:inline-block;background:#ff5da2;color:#191919;border-radius:8px;padding:10px 16px;font-weight:800;">BLACK FRIDAY Sale</p>
+    <p style="margin:0;display:inline-block;background:#ff5da2;color:#191919;border-radius:8px;padding:10px 16px;font-weight:800;">BIG SALE</p>
   </section>
   ${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${storeGridBlocksHTML(sortStoreItems(items, "best"), state)}`;
 }
@@ -1379,7 +1444,7 @@ function storeFeedbackHTML(store, items, state) {
    same store header/tabs (Products active), left "Store categories"
    column (expanded category with brand sub-list + other categories),
    sort row (Best Match / Orders / New / Price, Price ascending-only),
-   filter chips (Free shipping, New Arrivals, Top Selling, Black
+   filter chips (Free shipping over ৳1,500, New Arrivals, Top Selling, Black
    Friday), "N items" top-right, 4-column card grid, NUMBERED
    pagination. Search is LOOSE: the query matches name, brand or
    category, not only exact-type items. */
@@ -1433,10 +1498,10 @@ function storeAllItemsHTML(store, items, state) {
             return `<button type="button" data-store-sort="${key}" aria-pressed="${active}">${name}${arrow}</button>`;
           }).join("")}
         </div>
-        ${chipBtn("freeship", "Free shipping")}
+        ${chipBtn("freeship", "Free shipping over ৳1,500")}
         ${chipBtn("new", "New Arrivals")}
         ${chipBtn("topselling", "Top Selling")}
-        ${chipBtn("blackfriday", "Black Friday")}
+        ${chipBtn("blackfriday", "Sale")}
         <p class="store-count">${filtered.length} item${filtered.length === 1 ? "" : "s"}</p>
       </div>
       ${rows.length
@@ -1476,6 +1541,39 @@ function sellerInfoHTML(store) {
   if (store.country) rows.push(["Country", esc(store.country)]);
   return `<section class="surface pad" aria-label="Seller information" style="margin-bottom:14px;"><h2 style="margin:0 0 8px;font-size:16px;">Seller info</h2>${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<p class="muted">No seller details listed yet.</p>`}</section>`;
 }
+/* Shared-coupon landing (Loop 3, W4): seller Share links carry
+   ?coupon=CODE, but nothing ever read it — the parameter was dead.
+   The store page now reads it: signed in → GET /coupons/:code shows
+   the real coupon (amount, minimum spend, expiry) with a real
+   Collect button (the same data-store-collect handler as the coupon
+   carousel); signed out → the code is shown with a sign-in prompt
+   and the same Collect button opens sign-in; unknown/expired →
+   an honest "doesn't exist" line. No discount is promised before
+   the server has confirmed the code. */
+function sharedCouponHTML(st) {
+  const sc = st._sharedCoupon;
+  if (!sc || !sc.code) return "";
+  const collectBtn = (label, disabled) => `<button type="button" data-store-collect="${esc(sc.code)}" ${disabled ? "disabled" : ""} style="border:0;border-radius:999px;background:#d70000;color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${disabled ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${label}</button>`;
+  const wrap = (inner) => `<section aria-label="Shared coupon" style="margin-bottom:14px;padding:12px 14px;border:1px solid #ffd6d6;border-radius:10px;background:#fff5f5;"><p style="margin:0 0 6px;font-size:14px;">${inner}</p><p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(st._collectNote ?? "")}</p></section>`;
+  if (sc.status === "loading") return wrap(`🎟 Checking coupon <strong>${esc(sc.code)}</strong>…`);
+  if (sc.status === "signed-out")
+    return wrap(`🎟 You were shared coupon <strong>${esc(sc.code)}</strong> — sign in to see what it's worth and collect it. ${collectBtn("Collect", false)}`);
+  if (sc.status === "error")
+    return wrap(`🎟 Coupon <strong>${esc(sc.code)}</strong> doesn't exist, has expired, or isn't available for your account.`);
+  if (sc.status === "done" && sc.coupon) {
+    const c = sc.coupon;
+    const amount = c.kind === "percent" ? `${c.percent}% off` : cash(c.off ?? 0);
+    const threshold = c.min_spend ? ` · Spend ${cash(c.min_spend)}+` : "";
+    const expiry = c.expires_at ? ` · Expires ${String(c.expires_at).slice(0, 10)}` : "";
+    /* Loop 7 (I2): after a full reload st._collected is a fresh empty
+       Set, so the collected state must come from the server —
+       GET /coupons/:code returns already_collected:true. Without it
+       the tile reverted to "Collect" on reload. */
+    const done = c.already_collected === true || c.already_redeemed === true || (st._collected && st._collected.has(sc.code));
+    return wrap(`🎟 Shared coupon <strong>${esc(c.code)}</strong> — ${esc(amount)}${esc(threshold)}${esc(expiry)}. ${done ? "Already in your wallet." : "Collect it to your wallet, then use it at checkout."} ${collectBtn(done ? "Collected ✓" : "Collect", done)}`);
+  }
+  return "";
+}
 export function storefrontPageHTML(store, items, state = {}) {
   const st = { ...storeStateFromUrl(), ...state };
   if (!state._coupons) st._coupons = { status: "idle", signedIn: false, coupons: [] };
@@ -1488,7 +1586,7 @@ export function storefrontPageHTML(store, items, state = {}) {
       : st.tab === "all-items"
         ? storeAllItemsHTML(store, items, st)
         : storeHomeHTML(store, items, st);
-  return `${storeBarHTML(store, st._follow)}${bannerHTML(store)}${announcementHTML()}${sellerInfoHTML(store)}${storeTabsHTML(st.tab, items)}${body}`;
+  return `${sharedCouponHTML(st)}${storeBarHTML(store, st._follow)}${bannerHTML(store)}${announcementHTML()}${sellerInfoHTML(store)}${storeTabsHTML(st.tab, items)}${body}`;
 }
 /* Hover-open for the Products dropdown (Y-03: opens on hover, arrow
    ⌄→^) and its second-level brand panels (Y-04). Attached after every
@@ -1528,12 +1626,18 @@ function wireStoreHover(container) {
   });
 }
 export function bindStorefrontPage(container, store, items) {
+  /* Loop 3 (W4): ?coupon=CODE from a seller Share link. Read once
+     from the URL; the fetch below resolves it against the server. */
+  const sharedCouponCode = (() => {
+    try { return (new URLSearchParams(location.search).get("coupon") ?? "").trim().slice(0, 120); } catch { return ""; }
+  })();
   let state = {
     ...storeStateFromUrl(),
     _coupons: { status: "idle", signedIn: false, coupons: [] },
     _fb: { status: "idle", reviews: [], summary: null },
     _follow: { status: "idle", signedIn: false, followed: false },
     _collected: new Set(),
+    _sharedCoupon: sharedCouponCode ? { status: "idle", code: sharedCouponCode } : null,
   };
   const syncUrl = () => {
     try {
@@ -1551,6 +1655,34 @@ export function bindStorefrontPage(container, store, items) {
   const paint = () => {
     container.innerHTML = storefrontPageHTML(store, items, state);
     wireStoreHover(container);
+    /* Loop 3 (W4): resolve the shared ?coupon=CODE against the
+       server (GET /coupons/:code — auth required, 404 for unknown /
+       other-user codes). Signed out → show the code with a sign-in
+       prompt; the Collect button then opens sign-in. */
+    if (state._sharedCoupon && state._sharedCoupon.status === "idle") {
+      state._sharedCoupon.status = "loading";
+      const signedIn = (() => { try { return isLoggedIn(); } catch { return false; } })();
+      if (!signedIn) {
+        state._sharedCoupon = { ...state._sharedCoupon, status: "signed-out" };
+        paint();
+      } else {
+        const apiFn = getApi();
+        if (!apiFn) {
+          state._sharedCoupon = { ...state._sharedCoupon, status: "error" };
+          paint();
+        } else {
+          apiFn(`/api/v1/coupons/${encodeURIComponent(state._sharedCoupon.code)}`, { auth: true })
+            .then((coupon) => {
+              state._sharedCoupon = { ...state._sharedCoupon, status: "done", coupon };
+              paint();
+            })
+            .catch(() => {
+              state._sharedCoupon = { ...state._sharedCoupon, status: "error" };
+              paint();
+            });
+        }
+      }
+    }
     if ((state.tab === "home" || state.tab === "blackfriday") && state._coupons.status === "idle") {
       state._coupons.status = "loading";
       fetchStoreCoupons(store, items).then((res) => {
@@ -1644,16 +1776,21 @@ export function bindStorefrontPage(container, store, items) {
       const apiFn = getApi();
       if (!apiFn) { if (note) note.textContent = "Couldn't reach the Nook server — try again."; return; }
       collectBtn.disabled = true;
-      apiFn(`/api/v1/coupons/${encodeURIComponent(code)}/collect`, { method: "POST", auth: true })
+      apiFn(`/api/v1/coupons/${encodeURIComponent(code)}/collect`, { method: "POST", auth: true, body: {} })
         .then((res) => {
           state._collected.add(code);
-          if (note) note.textContent = res?.already_collected ? `Coupon ${code} was already in your wallet.` : `Coupon ${code} collected — it's in your wallet now.`;
+          /* G3 Loop 5: the note must live in state — paint() below
+             re-renders the whole section, so a note set only on the
+             DOM node was wiped by the repaint. */
+          state._collectNote = res?.already_collected ? `Coupon ${code} was already in your wallet.` : `Coupon ${code} collected — it's in your wallet now.`;
+          if (note) note.textContent = state._collectNote;
           paint();
         })
         .catch((error) => {
           noteApiError(error);
           collectBtn.disabled = false;
-          if (note) note.textContent = error?.status === 404 ? `Coupon ${code} doesn't exist.` : (error?.message || `Couldn't collect coupon ${code} — try again.`);
+          state._collectNote = error?.status === 404 ? `Coupon ${code} doesn't exist.` : (error?.message || `Couldn't collect coupon ${code} — try again.`);
+          if (note) note.textContent = state._collectNote;
         });
       return;
     }

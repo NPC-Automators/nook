@@ -1,0 +1,138 @@
+{
+  "tag": "l5b2",
+  "checks": [
+    {
+      "name": "demo login lands on Seller Center",
+      "pass": true,
+      "detail": "ok"
+    },
+    {
+      "name": "FOLLOW-UP Low stock: chip vs Inventory-low total",
+      "pass": false,
+      "detail": "chip=58 invLowTotal=77 apiLowTotal=77 outOfStockInsideLowSet=19 (page1 out rows=4)"
+    },
+    {
+      "name": "FOLLOW-UP Low stock: Overview alert vs chip",
+      "pass": false,
+      "detail": "overview=77 chip=58 invLow=77"
+    },
+    {
+      "name": "SWEEP Inventory Adjust: button present (primed cache)",
+      "pass": true,
+      "detail": "first row=7UP Lemon Lime Soda Cans 6-Pack"
+    },
+    {
+      "name": "SWEEP Inventory Adjust: modal opens (primed cache)",
+      "pass": false,
+      "detail": "{\"open\":false}"
+    },
+    {
+      "name": "SWEEP Inventory Threshold: modal explains fixed 5-unit threshold",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"Low-stock threshold | × |  | Low stock is flagged by the seller API at 5 units or fewer. That threshold is fixed — it can’t be\",\"hasForm\":true,\"formType\":null,\"buttons\":\"×\"}"
+    },
+    {
+      "name": "SWEEP Inventory History: modal renders",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"Stock history | × |  | No stock history yet.\",\"hasForm\":true,\"formType\":null,\"buttons\":\"×\"}"
+    },
+    {
+      "name": "SWEEP Inventory Adjust after empty Products search: modal opens (stale-cache bug if not)",
+      "pass": false,
+      "detail": "productsSearchRows=0 dialog={\"open\":false}"
+    },
+    {
+      "name": "SWEEP Threshold after empty search: modal opens",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"Low-stock threshold | × |  | Low stock is flagged by the seller API at 5 units or fewer. That threshold is fixed — it can’t be\",\"hasForm\":true,\"formType\":null,\"buttons\":\"×\"}"
+    },
+    {
+      "name": "SWEEP Shipping: Add template button present",
+      "pass": true,
+      "detail": "found"
+    },
+    {
+      "name": "SWEEP Shipping: template saves and appears in list",
+      "pass": true,
+      "detail": "DS | Demo Store | Marketplace Store · ★ — · 0 followers | View storefront ↗ |  | Overview |  | Overview | Notifications (47) |  | Selling |  | Products | Inventory | Orders | Returns & disputes | Draft orders | Abandoned checkouts |  | Cu"
+    },
+    {
+      "name": "SWEEP Shipping: test template deleted afterwards",
+      "pass": true,
+      "detail": "cleanup done"
+    },
+    {
+      "name": "SWEEP Settings: weekly flip survives reload (server-side)",
+      "pass": true,
+      "detail": "before=true after=false server=false serverNote=true"
+    },
+    {
+      "name": "SWEEP Settings: weekly restored to original",
+      "pass": true,
+      "detail": "restored=true original=true"
+    },
+    {
+      "name": "SWEEP Products search: finds listing from beyond page 1",
+      "pass": true,
+      "detail": "searched \"Classic Rose Eau de \" found=true"
+    },
+    {
+      "name": "SWEEP Products sort price low→high ordered",
+      "pass": true,
+      "detail": "first5=199,234,251,274,299"
+    },
+    {
+      "name": "SWEEP Products sort price high→low ordered",
+      "pass": true,
+      "detail": "first5=54299,49469,40599,30089,27510"
+    },
+    {
+      "name": "SWEEP Withdrawal Cancel: pending withdrawal exists to test",
+      "pass": false,
+      "detail": "NO pending withdrawals — cancel path NOT tested (per task, none created)"
+    },
+    {
+      "name": "GLOBAL: zero JS page errors",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "GLOBAL: zero non-HF failed requests",
+      "pass": true,
+      "detail": "none"
+    }
+  ],
+  "lowStockDetail": {
+    "chipLow": 58,
+    "invLowTotal": 77,
+    "invLowPage1OutRows": 4,
+    "apiLowTotal": 77,
+    "apiOutInLow": 19
+  },
+  "settings": {
+    "before": {
+      "weekly": true,
+      "serverNote": true
+    },
+    "srvBefore": {
+      "order_updates": true,
+      "promotions": true,
+      "messages": true,
+      "return_requests": false,
+      "payout_updates": true,
+      "weekly_summary": true
+    },
+    "after": false,
+    "srvAfter": {
+      "order_updates": true,
+      "promotions": true,
+      "messages": true,
+      "return_requests": false,
+      "payout_updates": true,
+      "weekly_summary": false
+    },
+    "restored": true
+  },
+  "pageErrors": [],
+  "failedReqs": []
+}

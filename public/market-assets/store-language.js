@@ -84,6 +84,16 @@ const labels = {
   "Beauty & Health": "সৌন্দর্য ও স্বাস্থ্য",
   "Cell Phones & Accessories": "সেল ফোন ও অনুষঙ্গ",
   "Recommended": "প্রস্তাবিত",
+  "More to love": "আরও পছন্দের পণ্য",
+  "Under ৳500": "৳৫০০-এর নিচে",
+  /* Loop 7 (I2): the remaining price presets, so the price facet
+     translates as a whole instead of only "Under ৳500". */
+  "All prices": "সব মূল্য",
+  "৳500 – ৳1,000": "৳৫০০ – ৳১,০০০",
+  "৳1,000 – ৳2,500": "৳১,০০০ – ৳২,৫০০",
+  "৳2,500 – ৳5,000": "৳২,৫০০ – ৳৫,০০০",
+  "Over ৳5,000": "৳৫,০০০-এর বেশি",
+  "Bargain finds under ৳500": "৳৫০০-এর নিচে সাশ্রয়ী পণ্য",
   "Shop By Brand": "ব্র্যান্ড অনুযায়ী কিনুন",
   "Top picks": "সেরা পছন্দ",
   "Shop all": "সব দেখুন",
@@ -158,6 +168,18 @@ const labels = {
   "Min": "সর্বনিম্ন",
   "Max": "সর্বোচ্চ",
   "On sale": "ছাড় রয়েছে",
+  /* Loop 8 (J2): filter-chip labels — the chips used to hardcode these
+     in English, so bn mode showed "Sale" / "Free shipping" /
+     "Nook Choice" and the chips header fell back to English too. */
+  "Sale": "ছাড়",
+  "Free shipping": "বিনামূল্যে ডেলিভারি",
+  /* L8-J1: the freeship facet/chip now states the ৳1,500 rule, so it
+     needs its own bn string (the old key's translation no longer
+     applies to it). */
+  "Free shipping over ৳1,500": "১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলিভারি",
+  "Nook Choice": "নুক চয়েস",
+  "Active filters": "সক্রিয় ফিল্টার",
+  "Clear all": "সব মুছুন",
   "In stock": "স্টকে আছে",
   "Apply filters": "ফিল্টার প্রয়োগ করুন",
   "Sort by": "সাজান",

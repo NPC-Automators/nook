@@ -76,15 +76,29 @@ export function isLoggedIn() {
  *   the modal.
  *
  * @param {string} path path starting with "/" (e.g. "/api/v1/products")
- * @param {{method?: string, body?: unknown, auth?: boolean, headers?: Record<string, string>, authRequired?: boolean}} [opts]
+ * @param {{method?: string, body?: unknown, auth?: boolean, headers?: Record<string, string>, authRequired?: boolean, keepalive?: boolean}} [opts]
  *   `authRequired` (default true, internal): when false, a 401 is thrown
  *   as a plain ApiError without clearing the session or opening the
  *   login UI — used by login/register so a failed sign-in shows its
  *   error in the form instead of reopening the modal.
+ *   `keepalive` (default false): pass `keepalive: true` to fetch so a
+ *   POST survives an immediately following navigation (e.g. marking a
+ *   notification read when its row is a plain link) instead of being
+ *   aborted with ERR_ABORTED. Only for small body-less requests.
  */
-export async function api(path, { method = "GET", body, auth = true, headers = {}, authRequired = true } = {}) {
+export async function api(path, { method = "GET", body, auth = true, headers = {}, authRequired = true, keepalive = false } = {}) {
   const requestHeaders = { ...headers };
   if (body !== undefined) requestHeaders["Content-Type"] = "application/json";
+  /* P0-SLOW (W5) follow-up: a 401 with NO token stored is a logged-out
+     probe (e.g. Seller Center's loadMe() calling GET /auth/me on a
+     fresh visit) — not an expired session. It must NOT pop the
+     sign-in modal over the page: the modal (showModal) made the
+     "Try the demo seller" button unclickable for every fresh visitor.
+     Only a 401 that carried a token means "session expired" and may
+     open sign-in (auth.js documents exactly that rule). Callers that
+     need sign-in for a logged-out user already open it explicitly
+     via requireAuth(). */
+  const hadToken = auth && Boolean(getToken());
   if (auth) {
     const token = getToken();
     if (token) requestHeaders.Authorization = `Bearer ${token}`;
@@ -92,10 +106,19 @@ export async function api(path, { method = "GET", body, auth = true, headers = {
 
   let res;
   try {
+    /* P0-SLOW (W5): a stalled tunnel request used to hang forever —
+       fetch has no timeout — so a hung /products or /stats call left
+       the page on skeletons indefinitely. Bound GETs to 30 s; the
+       callers already treat a network error as "empty / placeholder",
+       so a timeout degrades to the honest empty state instead of a
+       permanent blank. Mutations keep no timeout (a slow upload must
+       not be aborted mid-write). */
     res = await fetch(`${API_BASE}${path}`, {
       method,
       headers: requestHeaders,
       body: body === undefined ? undefined : JSON.stringify(body),
+      ...(keepalive ? { keepalive: true } : {}),
+      ...(method === "GET" ? { signal: AbortSignal.timeout(30000) } : {}),
     });
   } catch (err) {
     // Network failure / backend down — surface as an ApiError (status 0).
@@ -117,7 +140,7 @@ export async function api(path, { method = "GET", body, auth = true, headers = {
     const errBody = json && typeof json === "object" ? json.error : null;
     const code = errBody?.code || `http_${res.status}`;
     const message = errBody?.message || res.statusText || `Request failed with status ${res.status}`;
-    if (res.status === 401 && authRequired) {
+    if (res.status === 401 && authRequired && hadToken) {
       clearToken();
       window.dispatchEvent(new CustomEvent("nook:auth-required"));
       // Lazy import: api.js must not statically import auth.js.
@@ -210,7 +233,9 @@ export async function uploadKycDocument(kind, file) {
   if (!res.ok) {
     const errBody = json && typeof json === "object" ? json.error : null;
     const message = errBody?.message || res.statusText || `Upload failed with status ${res.status}`;
-    if (res.status === 401) {
+    /* Same rule as api(): a 401 with no token is a logged-out probe,
+       not an expired session — never pop the sign-in modal for it. */
+    if (res.status === 401 && token) {
       clearToken();
       window.dispatchEvent(new CustomEvent("nook:auth-required"));
       import("./auth.js").then((m) => m.showLogin()).catch(() => {});

@@ -1534,10 +1534,13 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
    76px wide at right:12px, so its zone is the rightmost 88px of the
    viewport. Page content used to run to within 24px of the right edge
    (48px in the hero), so the rail covered the rightmost ~56px of the
-   workspace, hero, trending strip and footer — e.g. the SuperBuyer
-   "Personalized sourcing service" stat. Wherever the rail is visible
-   (>760px; it is display:none below that) the content ends 100px
-   short of the right edge instead, leaving a 12px gap to the rail.
+   workspace, hero, trending strip and footer. (Loop 3, W4: the old
+   comment cited the SuperBuyer "Personalized sourcing service" stat
+   as the example — that 4th stat was removed, so the example was
+   stale; the clearance itself is unchanged.) Wherever the rail is
+   visible (>760px; it is display:none below that) the content ends
+   100px short of the right edge instead, leaving a 12px gap to the
+   rail.
    The left edge gets 40px for the same reason: the slim 34px TOP
    DEALS tab now clears the content instead of covering its left
    ~106px as the old ~130px pin did. box-sizing is border-box
@@ -1550,4 +1553,25 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
     padding-right: 100px;
     padding-left: 40px;
   }
+}
+
+/* ESC slice (Loop 3): mobile header overflow — at <=650px the header
+   grid was 5 tracks (line ~814 rule) and .market-app-wrap stayed
+   visible (its later display:flex beats the <=850px display:none), so
+   the header measured ~490px at a 390px viewport and every page
+   scrolled sideways. Restore the intended 4-track header with the
+   search on its own row and the app button hidden on mobile. */
+@media (max-width: 650px) {
+  .market-header-main { grid-template-columns: auto 1fr auto auto; }
+  .market-app-wrap { display: none; }
+  /* Logged-out the account button reads "Sign in / Register" and the
+     four row-1 items still total ~399px at a 390px viewport — drop the
+     24px user glyph (text stays) so the header fits. */
+  .market-account > svg { display: none; }
+  /* Loop 7 (I2): the simple (cart) header puts the All Categories pill
+     in the main row, and the pill is fixed 251px wide — row 1 then
+     totals ~548px at a 390px viewport and the whole cart page scrolls
+     sideways (search form 539px wide). Hide the pill on mobile;
+     Categories stays reachable from the bottom nav (<=760px). */
+  .market-header-main .all-categories-btn { display: none; }
 }

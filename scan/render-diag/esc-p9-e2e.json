@@ -1,0 +1,65 @@
+{
+  "steps": [
+    {
+      "step": "D1 escalate button present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "escalate confirm modal shown",
+      "ok": true,
+      "detail": "Escalate to Nook mediation? | × |  | Send this dispute about order NK-20261129-0019 to Nook mediation now? |  | No money moves now"
+    },
+    {
+      "step": "D1 escalated in UI",
+      "ok": true,
+      "detail": "NK-20261129-0019 | Damaged item · Opened Nov 30 · Order total ৳710 | Escalated — in mediation |  | Esc slice test D1 — item arrived damaged, open dispute |  | In Nook mediation since Nov 30 — Nook will review the"
+    },
+    {
+      "step": "D1 reply form gone after escalate",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "D1 escalate button gone after escalate",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "escalated D1 modal still has action forms",
+      "ok": true,
+      "detail": "[null,\"seller-dispute-reply\",\"seller-dispute-refund\",\"seller-dispute-accept\",\"seller-dispute-reject\"]"
+    },
+    {
+      "step": "counter-offer max capped at goods total",
+      "ok": true,
+      "detail": "max=650"
+    },
+    {
+      "step": "counter-offer submit closes modal (success)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "D1 escalated + pending 100 offer visible",
+      "ok": true,
+      "detail": "NK-20261129-0019 | Damaged item · Opened Nov 30 · Order total ৳710 | Escalated — in mediation |  | Esc slice test D1 — item arrived damaged, open dispute |  | In Nook mediation since Nov 30 — Nook will review the dispute and decide. No money moves until mediation decides. |  | Counter-offer: ৳100 partial refund — t"
+    },
+    {
+      "step": "accept confirm modal shows amount",
+      "ok": true,
+      "detail": "Accept this counter-offer? | × |  | Accept the seller's partial refund of ৳200? |  | This resolves the dispute with that refund — the full-refund clai"
+    },
+    {
+      "step": "D2 resolved with ৳200 refund after accept",
+      "ok": true,
+      "detail": "NK-20261129-0020 | Refund · Opened Nov 30 · Order total ৳710 | Resolved |  | Esc slice test D2 — item not as described, counter-offer target |  | Counter-offer ৳200 — accepted. |  | Sorry about this — offering a partial refund of ৳200. | Seller · Nov 30 |  | Resolution: refund — Counter-offer accepted by buyer · Refund ৳"
+    },
+    {
+      "step": "D1 offer rejected, dispute stays escalated",
+      "ok": true,
+      "detail": "NK-20261129-0019 | Damaged item · Opened Nov 30 · Order total ৳710 | Escalated — in mediation |  | Esc slice test D1 — item arrived damaged, open dispute |  | In Nook mediation since Nov 30 — Nook will review the dispute and decide. No money moves until mediation decides. |  | Counter-offer ৳100 — rejected."
+    }
+  ],
+  "pageErrors": []
+}

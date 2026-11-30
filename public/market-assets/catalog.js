@@ -2,12 +2,12 @@
 // API (GET /api/v1/products …). There is no local product array any more —
 // the 91 embedded base products and the 104 extra products are deleted,
 // and data/extra-products.js + data/extra-reviews.js are empty stubs.
-// `products` below stays an empty array, kept only so seller.js's
-// `import { products as catalogProducts } from "./catalog.js"` keeps
-// resolving. The LIVE catalogue is suite-data.js `products`, hydrated
-// by ensureCatalog(). An unreachable or empty API means an empty
-// catalogue and clean empty states — never demo products, never
-// invented content.
+// `products` below stays an empty array, kept only so the export keeps
+// resolving for any importer. The LIVE catalogue is suite-data.js
+// `products`, hydrated by ensureCatalog() — the DS Centre (seller.js)
+// reads that array directly, never this one. An unreachable or empty
+// API means an empty catalogue and clean empty states — never demo
+// products, never invented content.
 
 import { api } from "./api.js";
 import { normalizeApiProduct } from "./suite-data.js";
@@ -50,6 +50,9 @@ export function normalizeApiCoupon(coupon, price) {
   const percent = coupon.kind === "percent" ? coupon.percent : 0;
   return {
     code: coupon.code,
+    /* Loop 8 (J2): keep the wire scope — pdpCoupons() labels by it
+       (sitewide = Platform, store = Store, product = Product). */
+    scope: coupon.scope ?? null,
     /* Percent coupons carry off: 0 on the wire; the PDP/checkout shape
        expects the flat taka value (10% of the price), as the old
        catalogue did — derived from the live price, never invented. */
@@ -75,7 +78,12 @@ export function normalizeApiDetail(detail) {
     (detail.coupons ?? []).find((c) => c.scope === "product") ??
     (detail.coupons ?? [])[0];
   if (own) item.coupon = normalizeApiCoupon(own, item.price);
-  item.apiCoupons = detail.coupons ?? [];
+  /* Normalised like `coupon` above: pdpCoupons / the Quick View strip
+     read {code, off, percent?, min} — the raw wire shape carries
+     min_spend, so un-normalised rows lost their minimum-spend line. */
+  item.apiCoupons = (detail.coupons ?? []).map((c) =>
+    normalizeApiCoupon(c, item.price),
+  );
   /* PK-D (Phase 2): the API serves the product's REAL variants
      (products.rs:379-383 — id, name, price_delta, stock). Map them
      instead of discarding them (the old `item.variants = []` threw
@@ -108,6 +116,10 @@ export function normalizeApiReview(review) {
     name: review.reviewer_name ?? "Anonymous",
     date: String(review.created_at ?? "").slice(0, 10),
     helpful: review.helpful ?? 0,
+    /* Loop 8 (J2): the verified-purchase marker comes from the API
+       (products.rs computes it from a delivered/completed order) —
+       the old shape dropped it, so the PDP could never show it. */
+    verified_purchase: review.verified_purchase === true,
     /* Photo reviews: the backend serves no photo field today
        (reviews table: rating/title/body/helpful only), so this is
        always [] until a photo field exists (Phase 3). Passed through
@@ -141,11 +153,22 @@ export async function fetchCatalogPage(params = {}) {
   };
   const apiFn = getApi();
   if (!apiFn) return empty;
-  try {
-    const res = await apiFn(
-      `/api/v1/products${qs({ ...params, page, per_page: perPage })}`,
-      { auth: false },
-    );
+  /* P0-SLOW (W5): the homepage rendered 3x in quick succession
+     (init render, trending render, server-state render) and each
+     render re-fetched the identical page-1 query — ~1s TTFB per
+     call through the tunnel. Share in-flight requests and reuse a
+     successful result for 10 s: the same query within 10 s returns
+     the same server data, never a stale or invented figure. Errors
+     are never cached. */
+  const key = `/api/v1/products${qs({ ...params, page, per_page: perPage })}`;
+  const now = Date.now();
+  const hit = pageCache.get(key);
+  if (hit) {
+    if (hit.data && now - hit.at < 10_000) return hit.data;
+    if (hit.promise) return hit.promise;
+  }
+  const promise = (async () => {
+    const res = await apiFn(key, { auth: false });
     const items = Array.isArray(res) ? res : (res.items ?? []);
     const total = Array.isArray(res) ? items.length : (res.total ?? items.length);
     return {
@@ -161,11 +184,25 @@ export async function fetchCatalogPage(params = {}) {
           : 0
         : (res.total_pages ?? 0),
     };
+  })();
+  if (pageCache.size > 50) pageCache.clear();
+  pageCache.set(key, { at: now, promise });
+  try {
+    const data = await promise;
+    pageCache.set(key, { at: Date.now(), data });
+    return data;
   } catch (error) {
+    pageCache.delete(key);
     noteApiError(error);
     return empty;
   }
 }
+
+/* Short-lived cache for identical /products list queries (see
+   fetchCatalogPage): key -> {at, promise} while in flight, then
+   {at, data} for 10 s. Module-level on purpose — every importer
+   shares it. */
+const pageCache = new Map();
 
 /* GET /api/v1/products/:id — detail (flattened summary + variants,
    attributes, images, coupons, store, sample_review_summary). */

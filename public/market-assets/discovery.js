@@ -1,4 +1,4 @@
-import { label } from "./store-language.js";
+import { label, t, displayNumber } from "./store-language.js";
 import { departments, departmentMap, normalizeApiDepartments, applyApiDepartments } from "./taxonomy.js";
 import { esc, stores, read, bulkUnitPrice, products, ensureCatalog } from "./suite-data.js";
 import { getApi, noteApiError, fetchCatalogPage } from "./catalog.js";
@@ -324,7 +324,11 @@ export function searchState(params) {
   return {
     category: known.has(cat) || cat === "deals" ? cat : "all",
     sub: normalizeSubParam(cat, params.get("sub")),
-    query: (params.get("q") || "").slice(0, 140),
+    /* Loop 6 (H3): `?search=` is an alias for `?q=` — a shared or
+       bookmarked `/?search=shoes` URL used to render the unfiltered
+       feed with no indication it was ignored. `?q=` stays canonical
+       (urlState emits `q`); `search` only ever feeds the same query. */
+    query: (params.get("q") || params.get("search") || "").slice(0, 140),
     order: sorting.includes(params.get("sort"))
       ? params.get("sort")
       : ({ best: "best", new: "new" }[params.get("feed")] ?? "featured"),
@@ -403,12 +407,24 @@ export function urlState(state) {
    Returns "" when no filter is active. */
 export function filterChips(state, hrefFor) {
   const chips = [];
-  const priceLabel = (min, max) =>
-    min !== "" && max !== ""
-      ? `৳${Number(min).toLocaleString("en-US")} – ৳${Number(max).toLocaleString("en-US")}`
-      : min !== ""
-        ? `Over ৳${Number(min).toLocaleString("en-US")}`
-        : `Under ৳${Number(max).toLocaleString("en-US")}`;
+  /* Loop 8 (J2): the price chip must translate like the facet presets
+     do (Loop 7). A range matching a preset reuses its dictionary entry
+     ("Under ৳500" etc.); a custom range has no dictionary entry, so
+     its words are translated with t() and its amounts use Bengali
+     digits in bn mode. A min–max range needs no words in either
+     language. */
+  const priceLabel = (min, max) => {
+    const preset = PRICE_PRESETS.find(
+      (p) => String(p.min) === String(min ?? "") && String(p.max) === String(max ?? ""),
+    );
+    if (preset) return label(preset.label);
+    const fmt = (v) => Number(v).toLocaleString("en-US");
+    if (min !== "" && max !== "")
+      return `৳${fmt(min)} – ৳${fmt(max)}`;
+    if (min !== "")
+      return t(`Over ৳${fmt(min)}`, `৳${displayNumber(Number(min))}-এর বেশি`);
+    return t(`Under ৳${fmt(max)}`, `৳${displayNumber(Number(max))}-এর নিচে`);
+  };
   if (state.sub)
     chips.push({ label: state.sub, next: { ...state, sub: "" } });
   if (state.brand)
@@ -427,14 +443,20 @@ export function filterChips(state, hrefFor) {
       label: priceLabel(state.min, state.max),
       next: { ...state, min: "", max: "" },
     });
+  /* Loop 8 (J2): every fixed chip label goes through label() — the
+     hardcoded English strings below used to render untranslated in bn
+     mode. Sub / brand / seller chips are proper names and stay as-is;
+     the rating chip is stars only. */
   if (state.deal)
-    chips.push({ label: "Black Friday", next: { ...state, deal: false } });
+    chips.push({ label: label("Sale"), next: { ...state, deal: false } });
   if (state.freeship)
-    chips.push({ label: "Free shipping", next: { ...state, freeship: false } });
+    /* L8-J1: the flag alone never ships an item free — free shipping
+       is an order rule (over ৳1,500), so the chip states the rule. */
+    chips.push({ label: label("Free shipping over ৳1,500"), next: { ...state, freeship: false } });
   if (state.choice)
-    chips.push({ label: "Nook Choice", next: { ...state, choice: false } });
+    chips.push({ label: label("Nook Choice"), next: { ...state, choice: false } });
   if (state.stock)
-    chips.push({ label: "In stock", next: { ...state, stock: false } });
+    chips.push({ label: label("In stock"), next: { ...state, stock: false } });
   for (const [key, values] of Object.entries(state.attrs ?? {}))
     for (const value of values) {
       const rest = values.filter((v) => v !== value);
@@ -445,7 +467,7 @@ export function filterChips(state, hrefFor) {
         (g) => g.key === key,
       );
       chips.push({
-        label: `${group?.label ?? key}: ${value}`,
+        label: `${label(group?.label ?? key)}: ${value}`,
         next: { ...state, attrs },
       });
     }
@@ -481,7 +503,7 @@ export function filterChips(state, hrefFor) {
    - NO Department select (S-15 superset per the PK-C brief: search has
      no Category filter; the department is set by navigation, not by a
      facet).
-   - Deals & discounts: Black Friday + Free shipping (+ Nook Choice).
+   - Deals & discounts: Sale + Free shipping over ৳1,500 (+ Nook Choice).
    - Quality & trust: radio All / ★★★★ & up (the live group, report 05).
    - Brand: radio list, All first (S-13).
    - Attribute groups: RADIO groups starting with "All" (S-14), in the
@@ -518,8 +540,8 @@ export function searchFilters(state, opts = {}) {
   const chips = opts.chipsHref ? filterChips(state, opts.chipsHref) : "";
   return `${chips}<div class="small-heading"><h3>${label("Filters")}</h3><button type="button" class="text-button" data-search-clear>${label("Clear")}</button></div>
  <details class="facet-group" open><summary>${label("Deals & discounts")}</summary><div class="facet-options">
- <label class="facet-check"><input type="checkbox" name="deals" value="1" ${state.deal ? "checked" : ""}> ${label("Black Friday")}</label>
- <label class="facet-check"><input type="checkbox" name="freeship" value="1" ${state.freeship ? "checked" : ""}> ${label("Free shipping")}</label>
+ <label class="facet-check"><input type="checkbox" name="deals" value="1" ${state.deal ? "checked" : ""}> ${label("Sale")}</label>
+ <label class="facet-check"><input type="checkbox" name="freeship" value="1" ${state.freeship ? "checked" : ""}> ${label("Free shipping over ৳1,500")}</label>
  <label class="facet-check"><input type="checkbox" name="choice" value="1" ${state.choice ? "checked" : ""}> ${label("Nook Choice")}</label></div></details>
  <details class="facet-group" open><summary>${label("Quality & trust")}</summary><div class="facet-options">
  <label class="facet-radio"><input type="radio" name="rating" value="0" ${!state.rating ? "checked" : ""}> ${label("All")}</label>
@@ -529,7 +551,9 @@ export function searchFilters(state, opts = {}) {
  ${attrHtml}
  <fieldset><legend>${label("Price (BDT)")}</legend><div class="facet-options">${PRICE_PRESETS.map(
    (p) =>
-     `<label class="facet-radio"><input type="radio" name="preset" value="${p.value}" ${preset === p.value ? "checked" : ""}> ${esc(p.label)}</label>`,
+     /* Loop 7 (I2): preset labels go through label() — "Under ৳500"
+        was hardcoded English while the rail heading translated. */
+     `<label class="facet-radio"><input type="radio" name="preset" value="${p.value}" ${preset === p.value ? "checked" : ""}> ${esc(label(p.label))}</label>`,
  ).join("")}</div><div class="range-input"><input aria-label="${label("Minimum price")}" name="min" min="0" type="number" placeholder="${label("Min")}" value="${state.min}"><input aria-label="${label("Maximum price")}" name="max" min="0" type="number" placeholder="${label("Max")}" value="${state.max}"></div><button class="solid price-ok">${label("OK")}</button></fieldset>
  <label class="facet-check"><input type="checkbox" name="stock" value="1" ${state.stock ? "checked" : ""}> ${label("In stock")}</label><button class="solid">${label("Apply filters")}</button>`;
 }
@@ -923,22 +947,20 @@ let subCountsAt = 0;
 export async function fetchSubResultCounts() {
   if (subCountsCache && Date.now() - subCountsAt < 60000)
     return { source: "api", ok: true, counts: subCountsCache };
-  const apiFn = getApi();
-  if (!apiFn) return { source: "api", ok: false, counts: new Map() };
-  try {
-    const depts = await apiFn("/api/v1/departments", { auth: false });
-    const counts = new Map();
-    for (const dept of depts ?? [])
-      for (const sub of dept.subcategories ?? [])
-        counts.set(`${dept.id}|${sub.name}`, sub.product_count);
-    cacheSubIds(depts);
-    subCountsCache = counts;
-    subCountsAt = Date.now();
-    return { source: "api", ok: true, counts };
-  } catch (error) {
-    noteApiError(error);
+  /* P0-SLOW (W5): was a second, independent GET /departments next to
+     refreshDepartments() / the stats banner — share the one cached
+     fetch below instead of paying another ~1s tunnel round-trip. */
+  const depts = await fetchRawDepartments();
+  if (depts === null)
     return { source: "api", ok: false, counts: new Map() };
-  }
+  const counts = new Map();
+  for (const dept of depts ?? [])
+    for (const sub of dept.subcategories ?? [])
+      counts.set(`${dept.id}|${sub.name}`, sub.product_count);
+  cacheSubIds(depts);
+  subCountsCache = counts;
+  subCountsAt = Date.now();
+  return { source: "api", ok: true, counts };
 }
 
 /* ---- API-backed departments (fetch side; taxonomy.js owns the merge)
@@ -947,15 +969,35 @@ export async function fetchSubResultCounts() {
    applyApiDepartments) so every existing importer sees the API state.
    With an empty/unreachable API the taxonomy schema stays as-is and
    every sub reports 0 products. */
+/* P0-SLOW (W5): GET /departments was fetched 2x per homepage load
+   (refreshDepartments + the SuperBuyer stats banner, plus
+   fetchSubResultCounts). Departments change rarely and every caller
+   wants the same rows, so share one in-flight request and reuse the
+   result for 60 s — the data stays live API data, just fetched once.
+   A failed fetch is never cached. */
+let rawDeptsCache = null;
+let rawDeptsAt = 0;
+let rawDeptsPromise = null;
 async function fetchRawDepartments() {
+  const now = Date.now();
+  if (rawDeptsCache && now - rawDeptsAt < 60_000) return rawDeptsCache;
+  if (rawDeptsPromise) return rawDeptsPromise;
   const apiFn = getApi();
   if (!apiFn) return null;
-  try {
-    return await apiFn("/api/v1/departments", { auth: false });
-  } catch (error) {
-    noteApiError(error);
-    return null;
-  }
+  rawDeptsPromise = (async () => {
+    try {
+      const raw = await apiFn("/api/v1/departments", { auth: false });
+      rawDeptsCache = raw;
+      rawDeptsAt = Date.now();
+      return raw;
+    } catch (error) {
+      noteApiError(error);
+      return null;
+    } finally {
+      rawDeptsPromise = null;
+    }
+  })();
+  return rawDeptsPromise;
 }
 export async function fetchDepartments() {
   const raw = await fetchRawDepartments();

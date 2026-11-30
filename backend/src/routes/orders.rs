@@ -304,8 +304,11 @@ async fn build_breakdown(
                         )));
                     }
                     placeable = false;
+                    // L8-J1: preview wording is plain buyer language —
+                    // no coupon code (the strict-checkout 400 above
+                    // still names the code for the API caller).
                     placeable_reason =
-                        Some(format!("coupon {code} is unknown, inactive or expired"));
+                        Some("That promo code isn't valid for this order.".to_string());
                     discounts.push(crate::pricing::CouponDiscount {
                         code: code.clone(),
                         amount: 0,
@@ -316,7 +319,10 @@ async fn build_breakdown(
                 }
                 if redeemed_ids.contains(&db.id) {
                     placeable = false;
-                    placeable_reason = Some(format!("coupon {code} was already redeemed"));
+                    // L8-J1: plain buyer language, no coupon code.
+                    // (Keeps the "already redeemed" phrase the
+                    // preview test pins.)
+                    placeable_reason = Some("This coupon was already redeemed.".to_string());
                     if strict_coupons {
                         return Err(ApiError::BadRequest(format!(
                             "coupon {code} was already redeemed"
@@ -344,7 +350,8 @@ async fn build_breakdown(
                     )));
                 }
                 placeable = false;
-                placeable_reason = Some(format!("coupon {code} is unknown, inactive or expired"));
+                // L8-J1: plain buyer language, no coupon code.
+                placeable_reason = Some("That promo code isn't valid for this order.".to_string());
                 discounts.push(crate::pricing::CouponDiscount {
                     code: code.clone(),
                     amount: 0,
@@ -386,14 +393,14 @@ async fn build_breakdown(
         // Preview: a known coupon that pays 0 would be rejected at
         // checkout — mark the order unplaceable instead of showing a
         // total the buyer cannot place (B3-10).
-        for (coupon, d) in coupons.iter().zip(breakdown.discounts.iter()) {
+        for coupon in coupons.iter() {
             if coupon_discount_for(coupon, &priced, cart_subtotal) == 0 {
                 placeable = false;
-                placeable_reason = Some(format!(
-                    "coupon {} does not apply: {}",
-                    coupon.code,
-                    d.reason.clone().unwrap_or_default()
-                ));
+                // L8-J1: plain buyer language, no coupon code. The
+                // per-code reason still shows in the applied-coupons
+                // list; the banner stays code-free.
+                placeable_reason =
+                    Some("One of your coupons doesn't apply to this cart.".to_string());
                 break;
             }
         }
@@ -438,6 +445,14 @@ async fn checkout_preview(
     let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
     if lines.is_empty() {
         return Err(ApiError::BadRequest("cart is empty".into()));
+    }
+    // Loop 3 W3: a blank address_id is a friendly 400, exactly like
+    // checkout ("delivery address is required") — not the 404 that
+    // `resolve_city` would produce for the empty id.
+    if let Some(aid) = body.address_id.as_deref() {
+        if aid.trim().is_empty() {
+            return Err(ApiError::BadRequest("delivery address is required".into()));
+        }
     }
     let city = resolve_city(
         &state.pool,
@@ -1010,12 +1025,26 @@ async fn checkout(
         });
     }
 
-    // 7. Coupon redemptions: one row per (coupon, order it discounted),
-    // with the pro-rata taka amount persisted (B3-09) so the invoice
-    // reads real per-coupon amounts. B3-01: single-use is enforced in
-    // build_breakdown_in_tx, and the 005 UNIQUE(user_id, coupon_id)
-    // index is the backstop — a race that slips past the check maps to
-    // 400 here, never 500.
+    // 7. Coupon redemptions: exactly ONE row per (user, coupon) per
+    // checkout (Loop 4 P0). `coupon_shares` has one entry per (coupon,
+    // store) with a share > 0, so a sitewide coupon on a multi-store
+    // cart used to insert one row per store — the 2nd insert violated
+    // the 005 UNIQUE(user_id, coupon_id) index and rolled the whole
+    // checkout back with 400 "already redeemed", even though the
+    // preview had promised the discount. The per-store discount split
+    // is still kept for accounting in each order's discount_total;
+    // the redemption row records the first store-order the coupon
+    // discounted and that order's share, so the invoice line for that
+    // order matches its discount_total exactly. Loop 5 (migration
+    // 019): the per-order invoice lines live in `order_coupons`
+    // (one row per share, inserted in the loop below), so EVERY
+    // order's invoice shows its coupon line. B3-01: single-use is
+    // enforced in build_breakdown_in_tx, and the 005
+    // UNIQUE(user_id, coupon_id) index is the backstop — a race that
+    // slips past the check maps to 400 here, never 500.
+    // `coupon_shares` is coupon-major, store-minor, so the first entry
+    // per code is the first store with a share.
+    let mut redeemed_codes: HashSet<&str> = HashSet::new();
     for (code, store_idx, amount) in &coupon_shares {
         let Some(db) = fetched.iter().find(|c| c.coupon.code == *code) else {
             continue;
@@ -1024,6 +1053,26 @@ async fn checkout(
             .get(*store_idx)
             .map(|o| o.order.id.clone())
             .or_else(|| first_order_id.clone());
+        // Loop 5 (migration 019): per-order coupon application — EVERY
+        // store-order that got a discount share records its own row,
+        // so the invoice builder can show the coupon line on every
+        // order, not just the one carrying the single redemption row
+        // below. This insert is per (order, coupon) share, so it never
+        // touches the UNIQUE(user_id, coupon_id) redemption rule.
+        sqlx::query(
+            "INSERT INTO order_coupons (id, order_id, coupon_id, code, amount)
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&order_id)
+        .bind(&db.id)
+        .bind(code)
+        .bind(amount)
+        .execute(&mut *tx)
+        .await?;
+        if !redeemed_codes.insert(code.as_str()) {
+            continue;
+        }
         let inserted = sqlx::query(
             "INSERT INTO coupons_redemptions (id, user_id, coupon_id, order_id, amount)
              VALUES (?, ?, ?, ?, ?)",
@@ -1110,9 +1159,35 @@ async fn checkout(
             &format!("Order {} placed", o.order.order_number),
             "",
             Some(&o.order.id),
-            Some(&format!("/orders/{}", o.order.id)),
+            Some(&format!("/commerce.html?view=order&id={}", o.order.id)),
         )
         .await;
+    }
+    // Loop 3 W3: notify each store owner that a new order was placed
+    // on their store — the seller Notifications tab reads this feed
+    // (GET /api/v1/notifications, seller-scoped by user). Best-effort,
+    // same as the buyer notification above.
+    for o in &created {
+        if let Some(store_id) = &o.order.store_id {
+            if let Ok(Some(owner)) =
+                super::notifications::store_owner_id(&state.pool, store_id).await
+            {
+                let _ = notify(
+                    &state.pool,
+                    &owner,
+                    "order",
+                    &format!(
+                        "New order {} on {}",
+                        o.order.order_number,
+                        o.store_name.clone().unwrap_or_default()
+                    ),
+                    &format!("৳{} · {} item(s)", o.order.total, o.items.len()),
+                    Some(&o.order.id),
+                    Some("/commerce.html?view=seller&tab=orders"),
+                )
+                .await;
+            }
+        }
     }
     Ok(Json(ApiResponse::new(CheckoutResponse {
         orders: created,
@@ -1175,8 +1250,9 @@ async fn build_breakdown_in_tx(
     }
     // 1+1+1 stacking (PK-E C-17, migration 007): at most one platform
     // + one store + one Select coupon per order — enforced here, not
-    // in the frontend. A violation is a 400 naming the bucket and
-    // both codes.
+    // in the frontend. A violation is a 400 carrying the same
+    // plain-language reason the preview shows (L8-J1: no bucket name,
+    // no coupon codes).
     if let Err(msg) = validate_stacking(&coupons) {
         return Err(ApiError::BadRequest(msg));
     }
@@ -1846,7 +1922,7 @@ async fn cancel_order(
                 &format!("Order {} was cancelled by the buyer", order.order_number),
                 "",
                 Some(&order_id),
-                Some(&format!("/seller/orders/{order_id}")),
+                Some("/commerce.html?view=seller&tab=orders"),
             )
             .await;
         }
@@ -1876,16 +1952,27 @@ async fn invoice(
         None => (order.recipient.clone().unwrap_or_default(), None),
     };
     // Coupon codes applied to this order, with the per-coupon taka each
-    // contributed, persisted at checkout in coupons_redemptions.amount
-    // (B3-09) — no longer inferred from discount_total.
-    let code_rows = sqlx::query(
-        "SELECT pc.code, cr.amount FROM coupons_redemptions cr
-         JOIN product_coupons pc ON pc.id = cr.coupon_id
-         WHERE cr.order_id = ? ORDER BY cr.rowid",
-    )
-    .bind(&order.id)
-    .fetch_all(&state.pool)
-    .await?;
+    // contributed. Loop 5 (migration 019): persisted at checkout in
+    // `order_coupons` — one row per (order, coupon) share, so EVERY
+    // store-order's invoice shows its own coupon line. Orders placed
+    // before 019 have no order_coupons rows; for those, fall back to
+    // the single coupons_redemptions row (B3-09), which sits on the
+    // first discounted order only.
+    let mut code_rows =
+        sqlx::query("SELECT code, amount FROM order_coupons WHERE order_id = ? ORDER BY rowid")
+            .bind(&order.id)
+            .fetch_all(&state.pool)
+            .await?;
+    if code_rows.is_empty() {
+        code_rows = sqlx::query(
+            "SELECT pc.code, cr.amount FROM coupons_redemptions cr
+             JOIN product_coupons pc ON pc.id = cr.coupon_id
+             WHERE cr.order_id = ? ORDER BY cr.rowid",
+        )
+        .bind(&order.id)
+        .fetch_all(&state.pool)
+        .await?;
+    }
     let mut discounts: Vec<InvoiceDiscount> = Vec::with_capacity(code_rows.len());
     for r in &code_rows {
         discounts.push(InvoiceDiscount {
@@ -2092,7 +2179,7 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
-        sqlx::query("INSERT INTO categories (id, name) VALUES ('home', 'Home')")
+        sqlx::query("INSERT OR IGNORE INTO categories (id, name) VALUES ('home', 'Home')")
             .execute(pool)
             .await
             .unwrap();
@@ -2465,6 +2552,136 @@ mod tests {
         assert!(!preview.data.discounts[0].applies);
         assert_eq!(preview.data.discounts[0].amount, 0);
         assert_eq!(preview.data.discount_total, 0);
+    }
+
+    #[tokio::test]
+    async fn checkout_multi_store_sitewide_flat_coupon_redeems_once() {
+        // Loop 4 P0: a sitewide coupon on a 2-store cart used to 400
+        // the whole checkout ("already redeemed") — step 7 inserted one
+        // redemption row per (coupon, store) and the 2nd violated the
+        // UNIQUE(user_id, coupon_id) index. Exactly one redemption row
+        // must be recorded and the per-store discount split must still
+        // sum to the full coupon amount.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        // NOOKBF500 is the real hero coupon seeded by migration 012:
+        // flat 500, min spend 3100, sitewide, id 'coupon-nookbf500'.
+        // p1 ×4 at the bundle price 900 (urban, 3600) + p2 ×1 (forma,
+        // 500) → subtotal 4100 ≥ 3100, two store-orders.
+        add_cart(&pool, "p1", 4).await;
+        add_cart(&pool, "p2", 1).await;
+        let body = || CheckoutBody {
+            address_id: Some("a1".into()),
+            city: None,
+            phone: Some("01700000000".into()),
+            shipping_method: Some("standard".into()),
+            coupon_codes: Some(vec!["NOOKBF500".into()]),
+            use_coins: None,
+            payment_method: Some("cod".into()),
+        };
+        // Preview promises the discount and placeable:true.
+        let preview = checkout_preview(
+            State(state.clone()),
+            test_user(),
+            Json(CheckoutPreviewBody {
+                address_id: Some("a1".into()),
+                city: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: Some(vec!["NOOKBF500".into()]),
+                use_coins: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(preview.data.placeable);
+        assert_eq!(preview.data.discount_total, 500);
+        assert_eq!(preview.data.total, 3600);
+
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(body()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders.len(), 2);
+        let discount_sum: i64 = placed
+            .data
+            .orders
+            .iter()
+            .map(|o| o.order.discount_total)
+            .sum();
+        assert_eq!(discount_sum, 500);
+        let grand: i64 = placed.data.orders.iter().map(|o| o.order.total).sum();
+        assert_eq!(grand, 3600);
+        // Exactly ONE redemption row for the coupon.
+        let redemptions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'coupon-nookbf500'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(redemptions, 1);
+        // The row sits on the first discounted order, with that
+        // order's share — so its invoice line matches discount_total.
+        let (r_order, r_amount): (String, i64) = sqlx::query_as(
+            "SELECT order_id, amount FROM coupons_redemptions WHERE coupon_id = 'coupon-nookbf500'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(r_order, placed.data.orders[0].order.id);
+        assert_eq!(r_amount, placed.data.orders[0].order.discount_total);
+        // Loop 5 (migration 019): the invoice for EVERY order shows
+        // its own coupon line — the 2nd order used to return
+        // discounts: [] while its discount_total was its share.
+        let mut invoice_sum = 0i64;
+        for o in &placed.data.orders {
+            let inv = invoice(State(state.clone()), test_user(), Path(o.order.id.clone()))
+                .await
+                .unwrap();
+            assert_eq!(
+                inv.data.discounts.len(),
+                1,
+                "order {} must show its coupon line",
+                o.order.order_number
+            );
+            assert_eq!(inv.data.discounts[0].code, "NOOKBF500");
+            assert_eq!(inv.data.discounts[0].amount, Some(o.order.discount_total));
+            assert_eq!(inv.data.discount_total, o.order.discount_total);
+            invoice_sum += inv.data.discounts[0].amount.unwrap_or(0);
+        }
+        assert_eq!(invoice_sum, 500);
+        let oc_rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM order_coupons WHERE coupon_id = 'coupon-nookbf500'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(oc_rows, 2);
+        // Single-use still enforced: a second checkout with the code 400s.
+        add_cart(&pool, "p1", 4).await;
+        add_cart(&pool, "p2", 1).await;
+        let err = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(body()),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, ApiError::BadRequest(_)),
+            "second NOOKBF500 checkout must be 400, got {err:?}"
+        );
+        let redemptions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'coupon-nookbf500'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(redemptions, 1);
     }
 
     #[tokio::test]
@@ -3312,6 +3529,88 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn preview_blank_address_id_is_friendly_400() {
+        // Loop 3 W3: a preview with a blank address_id is the same
+        // friendly 400 as checkout — not the 404 `resolve_city` used
+        // to produce for the empty id.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let err = checkout_preview(
+            State(state.clone()),
+            test_user(),
+            Json(CheckoutPreviewBody {
+                address_id: Some("   ".into()),
+                city: None,
+                shipping_method: None,
+                coupon_codes: None,
+                use_coins: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, ApiError::BadRequest(ref m) if m == "delivery address is required"),
+            "expected friendly 400, got {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn checkout_notifies_store_owner() {
+        // Loop 3 W3: placing an order notifies the store owner (the
+        // seller Notifications tab reads this feed), as well as the
+        // buyer. The buyer notification existed already; the seller
+        // one is what this test pins.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role)
+             VALUES ('seller-1', 'seller@nook.test', 'x', 'Test Seller', 'seller')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE stores SET owner_user_id = 'seller-1' WHERE id = 'urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        add_cart(&pool, "p1", 1).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: Some("a1".into()),
+                city: None,
+                phone: Some("01800000000".into()),
+                shipping_method: Some("standard".into()),
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("bkash".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders.len(), 1);
+        let order_number = placed.data.orders[0].order.order_number.clone();
+        let note: Option<(String, String, String)> = sqlx::query_as(
+            "SELECT title, kind, target_url FROM notifications WHERE user_id = 'seller-1'",
+        )
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
+        let Some((title, kind, target)) = note else {
+            panic!("no notification was created for the store owner");
+        };
+        assert_eq!(kind, "order");
+        assert!(
+            title.contains(&order_number),
+            "title {title} names the order"
+        );
+        assert_eq!(target, "/commerce.html?view=seller&tab=orders");
+    }
+
+    #[tokio::test]
     async fn checkout_excludes_unavailable_lines() {
         // S2: one dead cart line must not block the whole checkout —
         // it is excluded and named in the response, and it stays in the
@@ -3359,6 +3658,99 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(left, vec!["p2".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn buyer_cancel_notifies_seller_orders_tab_l11() {
+        // L11 P2: a buyer cancel notifies the store owner with a
+        // target on the Seller Center Orders tab — never the dead
+        // /seller/orders/<uuid> URL (no such page exists).
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role)
+             VALUES ('seller-1', 'seller@nook.test', 'x', 'Test Seller', 'seller')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE stores SET owner_user_id = 'seller-1' WHERE id = 'urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        add_cart(&pool, "p1", 1).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: Some("a1".into()),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let order_id = placed.data.orders[0].order.id.clone();
+        let _ = cancel_order(State(state.clone()), test_user(), Path(order_id.clone()))
+            .await
+            .unwrap();
+        let target: Option<String> = sqlx::query_scalar(
+            "SELECT target_url FROM notifications WHERE user_id = 'seller-1' \
+             AND title LIKE '%cancelled by the buyer%'",
+        )
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            target.as_deref(),
+            Some("/commerce.html?view=seller&tab=orders"),
+            "buyer-cancel notification must land on the Seller Center Orders tab"
+        );
+    }
+
+    #[tokio::test]
+    async fn order_placed_buyer_notification_links_order_page_l11() {
+        // L11 P2: the buyer's "Order placed" notification links the
+        // order detail page (/commerce.html?view=order&id=…), never
+        // the dead /orders/<uuid> URL.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: Some("a1".into()),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let order_id = placed.data.orders[0].order.id.clone();
+        let target: Option<String> = sqlx::query_scalar(
+            "SELECT target_url FROM notifications \
+             WHERE user_id = '00000000-0000-4000-8000-000000000001' AND kind = 'order' \
+             AND title LIKE '%placed%'",
+        )
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            target.as_deref(),
+            Some(format!("/commerce.html?view=order&id={order_id}").as_str()),
+            "order-placed notification must link the order page"
+        );
     }
 
     #[tokio::test]

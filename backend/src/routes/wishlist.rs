@@ -21,6 +21,11 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/wishlist", get(list_wishlist).post(add_to_wishlist))
         .route("/api/v1/wishlist/:product_id", delete(remove_from_wishlist))
+        // Loop 4, F4: a PUBLIC read-only view of one user's wishlist,
+        // reached from a share link — no auth, no account data, no edit
+        // actions. Only live products are listed, same as the owner's
+        // own list. The owner's name/email are never exposed.
+        .route("/api/v1/wishlist/shared/:user_id", get(shared_wishlist))
 }
 
 // ---------------------------------------------------------------------------
@@ -142,12 +147,23 @@ async fn list_wishlist(
     auth: AuthUser,
     Query(pagination): Query<Pagination>,
 ) -> Result<Json<Paginated<WishlistItem>>> {
+    let page = fetch_wishlist_page(&state.pool, &auth.user_id, &pagination).await?;
+    Ok(Json(page))
+}
+
+/// Shared fetch used by both the owner's list and the public shared
+/// view: total + page of live products, most-recently-saved first.
+async fn fetch_wishlist_page(
+    pool: &SqlitePool,
+    user_id: &str,
+    pagination: &Pagination,
+) -> Result<Paginated<WishlistItem>> {
     let total: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM wishlists w JOIN products p ON p.id = w.product_id
          WHERE w.user_id = ? AND p.deleted = 0 AND p.status = 'active'",
     )
-    .bind(&auth.user_id)
-    .fetch_one(&state.pool)
+    .bind(user_id)
+    .fetch_one(pool)
     .await?;
     let rows = sqlx::query(
         "SELECT p.id, p.store_id, p.category, p.name, p.price, p.original, \
@@ -156,10 +172,10 @@ async fn list_wishlist(
          WHERE w.user_id = ? AND p.deleted = 0 AND p.status = 'active' \
          ORDER BY w.created_at DESC, w.rowid DESC LIMIT ? OFFSET ?",
     )
-    .bind(&auth.user_id)
+    .bind(user_id)
     .bind(pagination.limit() as i64)
     .bind(pagination.offset() as i64)
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await?;
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
@@ -178,7 +194,30 @@ async fn list_wishlist(
             stock: row.try_get("stock")?,
         });
     }
-    Ok(Json(Paginated::new(items, total as u64, &pagination)))
+    Ok(Paginated::new(items, total as u64, pagination))
+}
+
+/// GET /api/v1/wishlist/shared/:user_id — PUBLIC (no auth). The shared
+/// wishlist of one user, same items as their own list, nothing else:
+/// no name, no email, no edit affordances (the frontend renders it
+/// read-only). Unknown user → 404; a user with an empty wishlist
+/// returns an empty page, not an error.
+async fn shared_wishlist(
+    State(state): State<AppState>,
+    Path(user_id): Path<String>,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<Paginated<WishlistItem>>> {
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
+        .bind(&user_id)
+        .fetch_one(&state.pool)
+        .await?;
+    if exists == 0 {
+        return Err(ApiError::NotFound(format!(
+            "no shared wishlist for user {user_id}"
+        )));
+    }
+    let page = fetch_wishlist_page(&state.pool, &user_id, &pagination).await?;
+    Ok(Json(page))
 }
 
 /// POST /api/v1/wishlist — 201 with the product; duplicate → 409.
@@ -277,5 +316,46 @@ mod tests {
             add_item(&pool, "u1", "p2").await.unwrap_err(),
             ApiError::NotFound(_)
         ));
+    }
+
+    #[tokio::test]
+    async fn shared_wishlist_is_public_and_lists_only_live_items() {
+        // Loop 4, F4: the shared view needs no auth, lists the owner's
+        // live wishlist items, 404s for an unknown user, and never
+        // exposes the owner's identity (the response carries items
+        // only — no user fields at all).
+        use axum::extract::State as AxumState;
+        let pool = test_pool().await;
+        add_item(&pool, "u1", "p1").await.unwrap();
+        add_item(&pool, "u1", "p2").await.unwrap();
+        let state = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test-secret".into(),
+        };
+        let page = shared_wishlist(
+            AxumState(state.clone()),
+            Path("u1".to_string()),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(page.total, 2);
+        assert_eq!(page.items.len(), 2);
+        // Serialised shape: items only, no user fields.
+        let v = serde_json::to_value(&page).unwrap();
+        assert!(v.get("user").is_none());
+        assert!(v.get("user_id").is_none());
+        assert!(v.get("email").is_none());
+        assert!(v.get("name").is_none());
+        // Unknown user -> 404.
+        let err = shared_wishlist(
+            AxumState(state),
+            Path("nobody".to_string()),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
     }
 }

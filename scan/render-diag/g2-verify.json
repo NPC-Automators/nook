@@ -1,0 +1,177 @@
+{
+  "tag": "g2",
+  "checks": [
+    {
+      "name": "demo login lands on Seller Center",
+      "pass": true,
+      "detail": "ok"
+    },
+    {
+      "name": "demo token issued",
+      "pass": true,
+      "detail": "len=357"
+    },
+    {
+      "name": "1. inventory tab renders row 1 (7UP)",
+      "pass": true,
+      "detail": "DS | Demo Store | Marketplace Store · ★ — · 0 followers | View storefront ↗ |  | Overview |  | Overview | Notifications (49) |  | Selling |  | P"
+    },
+    {
+      "name": "1. Adjust opens modal (no silent no-op)",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"Adjust inventory | × | Available units | Save inventory\",\"hasForm\":true,\"formType\":null}"
+    },
+    {
+      "name": "1. modal shows REAL stock (278)",
+      "pass": true,
+      "detail": "input=278 api=278"
+    },
+    {
+      "name": "1. save shows 'Inventory updated.'",
+      "pass": true,
+      "detail": "toast seen"
+    },
+    {
+      "name": "1. server stock changed 278 -> 279",
+      "pass": true,
+      "detail": "stock=279"
+    },
+    {
+      "name": "1. stock restored to original",
+      "pass": true,
+      "detail": "stock=278"
+    },
+    {
+      "name": "1. Threshold modal still works",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"Low-stock threshold | × |  | Low stock is flagged by the seller API at 5 units or fewer. That threshold is fixed — it can’t be changed per product.\",\"hasForm\":true,\"formType\":null}"
+    },
+    {
+      "name": "1. History modal still works",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"Stock history | × | 11/30/2026 — Manual adjust → 278 | 11/30/2026 — Manual adjust → 279\",\"hasForm\":true,\"formType\":null}"
+    },
+    {
+      "name": "2. adminq=dress searches whole store (12)",
+      "pass": true,
+      "detail": "12 products in the whole store match"
+    },
+    {
+      "name": "2. dress results include real dress products",
+      "pass": true,
+      "detail": "both dress names present"
+    },
+    {
+      "name": "2. adminq=earrings still works (13)",
+      "pass": true,
+      "detail": "13 products in the whole store match"
+    },
+    {
+      "name": "2. clearing search restores Products list",
+      "pass": true,
+      "detail": "products tab renders, no search header"
+    },
+    {
+      "name": "3. diagnosis shows page-5+ product (Classic Rose, Fair 55)",
+      "pass": true,
+      "detail": "Classic Rose row present"
+    },
+    {
+      "name": "3. 'covers the current page' copy is gone",
+      "pass": true,
+      "detail": "old limitation copy absent"
+    },
+    {
+      "name": "3. whole-store counts render (0/465/260/725)",
+      "pass": true,
+      "detail": "Needs work: 0 Fair: 465 Good: 260 Total: 725"
+    },
+    {
+      "name": "3. copy says whole store",
+      "pass": true,
+      "detail": "whole-store copy present"
+    },
+    {
+      "name": "3. default needs_work view honest (0 of 725)",
+      "pass": true,
+      "detail": "zero needs-work shown with counts"
+    },
+    {
+      "name": "3. probe product created (real workflow)",
+      "pass": true,
+      "detail": "status=201 {\"data\":{\"id\":\"94acfbd3-a053-45be-a82d-5fddf49d21e5\",\"store_id\":\"demo-store\",\"category\":\"women\",\"sub\":null,\"name\":\"ZZZ G"
+    },
+    {
+      "name": "3. bare probe product surfaces as Needs work 20",
+      "pass": true,
+      "detail": "probe row present"
+    },
+    {
+      "name": "3. Fix listing opens editor for beyond-page-1 product",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"Edit product | × | 1. Basic information | 2. Price & dimensions | 3. Logistics | 4. Detail page | 5. Other settings | Product name | 22/120 — aim for 79–120 characters: Brand +\",\"hasForm\":true,\"formType\":null}"
+    },
+    {
+      "name": "3. probe product deleted afterwards",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "3. needs_work back to 0 after delete",
+      "pass": true,
+      "detail": "total=0"
+    },
+    {
+      "name": "4. test coupon created via real seller API",
+      "pass": true,
+      "detail": "status=200 {\"data\":{\"id\":\"7e4bfbbd-ad35-43af-bee5-69cce18bb5a5\",\"product_id\":null,\"store_id\":\"demo-store\",\"code\":\"G2TEST10\",\"kind\":"
+    },
+    {
+      "name": "4. Edit button clicked on test coupon",
+      "pass": true,
+      "detail": "clicked"
+    },
+    {
+      "name": "4. Edit coupon modal opens",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"Edit coupon | × | Discount code | 3–20 characters, A–Z 0–9 and - only. Codes are unique across Nook. | Type | Percentage off | Flat amount off (BDT) | Percentage | Flat amount \",\"hasForm\":true,\"formType\":null}"
+    },
+    {
+      "name": "4. product search box present in modal",
+      "pass": true,
+      "detail": "search input exists"
+    },
+    {
+      "name": "4. dropdown filled from server (>20 options, not just cached page)",
+      "pass": true,
+      "detail": "options=101"
+    },
+    {
+      "name": "4. server search finds page-5 product in dropdown",
+      "pass": true,
+      "detail": "options=— | Classic Rose Eau de Parfum – Signature Scent"
+    },
+    {
+      "name": "4. test coupon hard-deleted afterwards",
+      "pass": true,
+      "detail": "status=200 {\"data\":{\"id\":\"7e4bfbbd-ad35-43af-bee5-69cce18bb5a5\",\"product_id\":null,\"store_id\":\"demo-store\",\"code\":\"G2TEST10\",\"kind\":"
+    },
+    {
+      "name": "4. G2TEST10 gone from coupon list",
+      "pass": true,
+      "detail": "codes="
+    },
+    {
+      "name": "no JS page errors",
+      "pass": true,
+      "detail": "0 errors"
+    },
+    {
+      "name": "no failed non-image API requests",
+      "pass": true,
+      "detail": "none"
+    }
+  ],
+  "pageErrors": [],
+  "failedReqs": []
+}

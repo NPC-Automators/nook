@@ -1,0 +1,33 @@
+// Pass 10a: seller escalates fresh open D3 via confirm modal.
+import { chromium } from "playwright-core";
+const B = "http://127.0.0.1:3000"; const API = "http://127.0.0.1:3001";
+const D3 = "c2571b3f-88f3-4e3e-a15e-b7d170c75526";
+const r = await fetch(`${API}/api/v1/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "demo-seller@nook.demo", password: "Demo-Seller-2026!" }) });
+const tok = (await r.json()).data.token;
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+await ctx.addInitScript((t) => { localStorage.setItem("nook-token", t); }, tok);
+const page = await ctx.newPage();
+const errs = [];
+page.on("pageerror", (e) => errs.push(String(e).split("\n")[0].slice(0, 160)));
+await page.goto(`${B}/commerce.html?view=seller&tab=returns&sub=disputes`, { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(4000);
+await page.click(`[data-do="seller-dispute"][data-value="${D3}"]`);
+await page.waitForTimeout(2000);
+await page.click(`[data-do="seller-dispute-escalate"][data-value="${D3}"]`);
+await page.waitForTimeout(900);
+const modalTxt = await page.evaluate(() => document.querySelector("#suite-dialog")?.innerText ?? "");
+console.log("confirm shown:", modalTxt.includes("Escalate to Nook?"), "|", modalTxt.slice(0, 130).replace(/\n/g, " | "));
+await page.screenshot({ path: "esc-p10-seller-escalate-confirm.png" });
+await page.click(`[data-do="seller-dispute-escalate-confirm"][data-value="${D3}"]`);
+await page.waitForTimeout(2500);
+const dlgOpen = await page.evaluate(() => !!document.querySelector("dialog[open]"));
+console.log("modal closed after confirm:", !dlgOpen);
+// reopen to verify escalated state + forms present
+await page.click(`[data-do="seller-dispute"][data-value="${D3}"]`);
+await page.waitForTimeout(2000);
+const t = await page.evaluate(() => document.querySelector("#suite-dialog")?.innerText ?? "");
+console.log("D3 escalated:", t.includes("Escalated"), "| forms:", (await page.evaluate(() => [...document.querySelectorAll('#suite-dialog form')].map((f) => f.getAttribute("data-form")))).join(","));
+console.log("pageErrors:", JSON.stringify(errs));
+await page.screenshot({ path: "esc-p10-d3-escalated-modal.png" });
+await browser.close();

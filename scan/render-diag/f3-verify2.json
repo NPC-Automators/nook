@@ -1,0 +1,24 @@
+{
+  "pageErrors": [],
+  "dec4": {
+    "hasDec4": false,
+    "hasSaleEnds": false,
+    "hasBlackFriday": false,
+    "heroEndEl": false,
+    "saleTags": [],
+    "heroText": "BIG SALE 1/1 UP TO 55% OFF > ৳500 OFF orders ৳3,100+ Code:NOOKBF500 Copy ৳370 OFF orders ৳1,850+ Code:NOOKBF370 Copy Coupon Center › 🎁 BIG SALE Top deals ৳1,199 Drive gear ৳4,499",
+    "pass": true
+  },
+  "ERR_img-fallback": "TimeoutError: page.waitForSelector: Timeout 25000ms exceeded.",
+  "inlineCheckout": {
+    "hasSavedSelect": false,
+    "after": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=confirmation&placed=NK-20261129-0032",
+      "h1": "Order confirmed",
+      "bodyStart": "Home › Orders › Order confirmation Order confirmed Thank you — your order is placed. No payment was taken. NK-20261129-0032 Nov 30, 2026, 5:16 AM · Dhaka · cod Order placed Gold and Black Zip-Around Wallet × 1 — ৳631 Get it by Dec 03 - Dec 05 ৳691 Track order View orders Continue shopping Buyer Protection on Nook covers 15 days after delivery for general issues and 90 days for non-receipt — see th"
+    },
+    "orderCount": 0,
+    "orderNumbers": [],
+    "pass": false
+  }
+}

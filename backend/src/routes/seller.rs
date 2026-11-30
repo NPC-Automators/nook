@@ -45,14 +45,14 @@ use axum::{Json, Router};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{Row, SqlitePool};
+use sqlx::{FromRow, Row, SqlitePool};
 use std::path::PathBuf;
 use uuid::Uuid;
 
 use crate::auth::{encode_token, hash_password, require_role, AuthUser, ROLE_SELLER};
 use crate::error::{ApiError, Result};
 use crate::models::seller::*;
-use crate::models::{ApiResponse, Paginated, Pagination};
+use crate::models::{ApiResponse, ListCounts, Paginated, Pagination};
 use crate::state::AppState;
 use crate::uploads::{
     image_extension, image_extension_from_bytes, kyc_upload_path, mime_for_extension,
@@ -78,7 +78,10 @@ pub fn router() -> Router<AppState> {
         .route("/admin/kyc/:store_id", get(get_kyc_admin))
         .route("/admin/kyc/:store_id/review", post(review_kyc_admin))
         .route("/dashboard", get(get_dashboard))
+        .route("/reviews", get(list_seller_reviews))
+        .route("/qa", get(list_seller_qa))
         .route("/products", get(list_products).post(create_product))
+        .route("/diagnosis", get(list_diagnosis))
         .route("/products/bulk", post(bulk_products))
         .route(
             "/products/:id",
@@ -106,6 +109,7 @@ pub fn router() -> Router<AppState> {
         .route("/disputes/:id/counter-offer", post(counter_offer_dispute))
         .route("/finances", get(get_finances))
         .route("/finances/withdraw", post(withdraw))
+        .route("/finances/withdrawals", get(list_withdrawals))
         .route("/finances/withdrawals/:id", delete(cancel_withdrawal))
         .route("/analytics", get(get_analytics))
         .route("/coupons", get(list_coupons).post(create_coupon))
@@ -249,6 +253,17 @@ async fn fetch_store(pool: &SqlitePool, store_id: &str) -> Result<StoreView> {
 struct StatusFilter {
     #[serde(default)]
     status: Option<String>,
+    /// L4-B P1-3: name/id substring search, so the Products tab can
+    /// filter server-side and paginate the filtered set (client-side
+    /// filtering over a single page silently dropped matches).
+    #[serde(default)]
+    search: Option<String>,
+    /// Department id filter (same values as the tab's dropdown).
+    #[serde(default)]
+    category: Option<String>,
+    /// `newest` (default) | `price-asc` | `price-desc` | `bestsellers`.
+    #[serde(default)]
+    sort: Option<String>,
 }
 
 /// Seller order-list filters (slice B2, PK-E C-32): same search/date
@@ -289,6 +304,11 @@ struct DraftQuery {
 struct InventoryFilter {
     #[serde(default)]
     low_stock_only: Option<bool>,
+    /// L4-B P1-3: server-side out-of-stock filter, so the Inventory
+    /// tab can paginate the filtered set instead of filtering one
+    /// loaded page client-side.
+    #[serde(default)]
+    out_of_stock_only: Option<bool>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1271,6 +1291,22 @@ async fn review_kyc_admin(
         }
         _ => unreachable!(),
     }
+    // L3-B-7: an approval must be backed by evidence. The KYC flow
+    // asks for the FULL required set (all five kinds — the same set
+    // the resubmit gate requires), so approve requires every kind to
+    // have a current (non-superseded) document; anything less is a
+    // 400 naming the missing kinds. A zero-document approval is never
+    // valid, even as an admin override.
+    if decision == "approve" {
+        let documents = current_kyc_documents(&state.pool, &store_id).await?;
+        let missing = kyc_missing_kinds(&documents);
+        if !missing.is_empty() {
+            return Err(ApiError::BadRequest(format!(
+                "cannot approve KYC: missing documents: {}",
+                missing.join(", ")
+            )));
+        }
+    }
     sqlx::query(
         "INSERT INTO seller_kyc (store_id, status) VALUES (?, 'pending')
          ON CONFLICT(store_id) DO NOTHING",
@@ -1331,11 +1367,14 @@ async fn get_dashboard(
     .bind(&store_id)
     .fetch_one(&state.pool)
     .await?;
-    // Low stock, unified definition (same as inventory): product stock
-    // <= threshold OR any variant stock <= threshold.
+    // Low stock, unified definition (same as the products chip and
+    // the inventory filter): stock 1–5 — product stock > 0 AND <=
+    // threshold, OR any variant stock 1–5. Stock 0 is out of stock,
+    // never low stock (Loop 5: the old query had no `stock > 0`
+    // guard, so all 19 zero-stock products counted as "low stock").
     let low_stock_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM products p WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active' \
-         AND (p.stock <= ? OR EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.stock <= ?))",
+         AND p.stock > 0 AND (p.stock <= ? OR EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.stock > 0 AND v.stock <= ?))",
     )
     .bind(&store_id)
     .bind(LOW_STOCK_THRESHOLD)
@@ -1364,6 +1403,157 @@ async fn get_dashboard(
         low_stock_count,
         recent_orders,
     })))
+}
+
+// ---------------------------------------------------------------------------
+// Seller reviews + Q&A (Loop 9, K1)
+// ---------------------------------------------------------------------------
+
+/// One review on the seller's own product, shaped like the public
+/// store-feedback item (`StoreFeedbackItem`) so the seller dashboard
+/// renders it the same way. `buyer_name` resolves exactly as the
+/// public endpoint does (`reviewer_name`, else the user's name, else
+/// "Anonymous"); `verified_purchase` uses the same delivered/
+/// completed-order check as the public review list. `helpful_count`
+/// is the `reviews.helpful` column. Reviews live in the `reviews`
+/// table (there is no `product_reviews` table).
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct SellerReviewItem {
+    pub id: String,
+    pub product_id: String,
+    pub product_name: String,
+    pub buyer_name: String,
+    pub rating: i64,
+    pub title: Option<String>,
+    pub body: String,
+    pub verified_purchase: bool,
+    pub helpful_count: i64,
+    pub created_at: String,
+}
+
+/// Exact response shape for GET /api/v1/seller/reviews (bare object,
+/// NOT the `{"data": ...}` envelope — the frontend `api()` helper
+/// returns a bare object as-is). `store_rating` is the mean rating
+/// over the seller's reviews, rounded to 2dp, or null when the seller
+/// has no reviews.
+#[derive(Debug, Serialize)]
+pub struct SellerReviewsResponse {
+    pub reviews: Vec<SellerReviewItem>,
+    pub total: u64,
+    pub store_rating: Option<f64>,
+    pub review_count: u64,
+}
+
+/// GET /api/v1/seller/reviews — reviews on the calling seller's own
+/// products, newest first, paginated (`?page=` / `?per_page=`,
+/// default 20). Scoped strictly to the seller's store: another
+/// seller's reviews never appear. Draft products' reviews are
+/// included (a seller must see feedback even on a product they later
+/// drafted); deleted products are excluded.
+async fn list_seller_reviews(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<SellerReviewsResponse>> {
+    require_seller(&auth)?;
+    let store_id = require_own_store(&state.pool, &auth).await?;
+    let scope = "FROM reviews r JOIN products p ON p.id = r.product_id \
+                 WHERE p.store_id = ? AND p.deleted = 0";
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {scope}"))
+        .bind(&store_id)
+        .fetch_one(&state.pool)
+        .await?;
+    let (page, per_page) = pagination.normalized();
+    let reviews: Vec<SellerReviewItem> = sqlx::query_as(
+        "SELECT r.id, r.product_id, p.name AS product_name, \
+         COALESCE(r.reviewer_name, u.name, 'Anonymous') AS buyer_name, \
+         r.rating, r.title, r.body, \
+         EXISTS (SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id = o.id \
+          WHERE o.user_id = r.user_id AND oi.product_id = r.product_id \
+          AND o.status IN ('delivered', 'completed')) AS verified_purchase, \
+         r.helpful AS helpful_count, r.created_at \
+         FROM reviews r JOIN products p ON p.id = r.product_id \
+         LEFT JOIN users u ON u.id = r.user_id \
+         WHERE p.store_id = ? AND p.deleted = 0 \
+         ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+    )
+    .bind(&store_id)
+    .bind(per_page as i64)
+    .bind(((page - 1) * per_page) as i64)
+    .fetch_all(&state.pool)
+    .await?;
+    let avg: Option<f64> = sqlx::query_scalar(&format!("SELECT AVG(r.rating) {scope}"))
+        .bind(&store_id)
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(Json(SellerReviewsResponse {
+        reviews,
+        total: total.max(0) as u64,
+        store_rating: avg.map(|a| (a * 100.0).round() / 100.0),
+        review_count: total.max(0) as u64,
+    }))
+}
+
+/// One buyer question on the seller's own product. `asker_name` is
+/// the asking user's name, or "A buyer" when the question has no
+/// recorded asker (migration-014 rows predate the `user_id` column) —
+/// never an invented name. `answer` is null until answered.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct SellerQaItem {
+    pub id: String,
+    pub product_id: String,
+    pub product_name: String,
+    pub asker_name: String,
+    pub question: String,
+    pub answer: Option<String>,
+    pub created_at: String,
+}
+
+/// Exact response shape for GET /api/v1/seller/qa (bare object, same
+/// envelope note as [`SellerReviewsResponse`]).
+#[derive(Debug, Serialize)]
+pub struct SellerQaResponse {
+    pub questions: Vec<SellerQaItem>,
+    pub total: u64,
+}
+
+/// GET /api/v1/seller/qa — buyer questions on the calling seller's
+/// own products, newest first, paginated (`?page=` / `?per_page=`,
+/// default 20). Scoped strictly to the seller's store; deleted
+/// products are excluded.
+async fn list_seller_qa(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<SellerQaResponse>> {
+    require_seller(&auth)?;
+    let store_id = require_own_store(&state.pool, &auth).await?;
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM product_qa q JOIN products p ON p.id = q.product_id \
+         WHERE p.store_id = ? AND p.deleted = 0",
+    )
+    .bind(&store_id)
+    .fetch_one(&state.pool)
+    .await?;
+    let (page, per_page) = pagination.normalized();
+    let questions: Vec<SellerQaItem> = sqlx::query_as(
+        "SELECT q.id, q.product_id, p.name AS product_name, \
+         COALESCE(u.name, 'A buyer') AS asker_name, \
+         q.question, q.answer, q.created_at \
+         FROM product_qa q JOIN products p ON p.id = q.product_id \
+         LEFT JOIN users u ON u.id = q.user_id \
+         WHERE p.store_id = ? AND p.deleted = 0 \
+         ORDER BY q.created_at DESC, q.id DESC LIMIT ? OFFSET ?",
+    )
+    .bind(&store_id)
+    .bind(per_page as i64)
+    .bind(((page - 1) * per_page) as i64)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(SellerQaResponse {
+        questions,
+        total: total.max(0) as u64,
+    }))
 }
 
 fn order_row_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<OrderRow> {
@@ -1418,6 +1608,9 @@ fn product_row_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<ProductRow> {
         sold: row.try_get("sold")?,
         rating: row.try_get("rating")?,
         created_at: row.try_get("created_at")?,
+        // Only list_products selects this column (first-image
+        // subquery); every other caller gets None.
+        image_url: row.try_get("image_url").unwrap_or(None),
     })
 }
 
@@ -1450,7 +1643,10 @@ async fn insert_coupon_row(
     .bind(off)
     .bind(min_spend)
     .bind(scope)
-    .bind(max_discount)
+    // L11 P0: max_discount 0 means "no cap" (the seller form's
+    // promise) — normalize it to NULL on write so a 0-cap row is
+    // never stored. A genuine cap is always > 0.
+    .bind(max_discount.filter(|m| *m != 0))
     .bind(expires_at)
     .bind(is_select as i64)
     .execute(pool)
@@ -1584,7 +1780,9 @@ async fn insert_product(
         .bind(c.percent.unwrap_or(0))
         .bind(c.off.unwrap_or(0))
         .bind(c.min_spend.unwrap_or(0))
-        .bind(c.max_discount)
+        // L11 P0: a product coupon's max_discount 0 also means "no
+        // cap" — normalize to NULL, same as insert_coupon_row.
+        .bind(c.max_discount.filter(|m| *m != 0))
         .bind(&c.expires_at)
         .execute(&mut *tx)
         .await?;
@@ -1719,17 +1917,21 @@ async fn list_products(
     let offset = pagination.offset();
     // Status is derived: draft = status column; out_of_stock / low_stock
     // from stock; active = listed with stock. `low_stock` uses the
-    // unified definition (product stock <= threshold OR any variant
-    // stock <= threshold — same as inventory), not product stock alone.
+    // unified definition (stock 1–5: product stock > 0 AND <=
+    // threshold, OR any variant stock 1–5 — same as the dashboard and
+    // the inventory filter). Stock 0 is out of stock, never low stock.
     let (status_sql, stock_sql): (String, String) = match filter.status.as_deref() {
         Some("draft") => ("AND status = 'draft'".to_string(), String::new()),
         Some("out_of_stock") => (String::new(), "AND stock = 0".to_string()),
         Some("low_stock") => (
-            String::new(),
+            // Loop 6: active-only, like the dashboard — a draft is not
+            // sellable, so a draft with stock 3 must not appear in a
+            // filter whose chip/total excludes it.
+            "AND status = 'active'".to_string(),
             format!(
-                "AND (stock <= {LOW_STOCK_THRESHOLD} OR EXISTS \
+                "AND stock > 0 AND (stock <= {LOW_STOCK_THRESHOLD} OR EXISTS \
                  (SELECT 1 FROM product_variants v WHERE v.product_id = products.id \
-                 AND v.stock <= {LOW_STOCK_THRESHOLD}))"
+                 AND v.stock > 0 AND v.stock <= {LOW_STOCK_THRESHOLD}))"
             ),
         ),
         Some("active") => (
@@ -1744,21 +1946,94 @@ async fn list_products(
         None => (String::new(), String::new()),
     };
     let store_sql = scope.as_deref().map(|_| "AND store_id = ?").unwrap_or("");
+    // L4-B P1-3: whole-store chip counts (same definitions as the
+    // tab's chips/filters), independent of the page and of any filter
+    // the list itself is showing. Low stock is active-only (Loop 6):
+    // the dashboard already required status='active', and a draft
+    // with stock 3 split the chip (59) from the Overview alert (58).
+    let counts_sql = format!(
+        "SELECT
+           SUM(CASE WHEN status = 'active' AND stock > 0 THEN 1 ELSE 0 END),
+           SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END),
+           SUM(CASE WHEN status = 'active' AND stock > 0 AND (stock <= {LOW_STOCK_THRESHOLD} OR EXISTS \
+             (SELECT 1 FROM product_variants v WHERE v.product_id = products.id \
+              AND v.stock > 0 AND v.stock <= {LOW_STOCK_THRESHOLD})) THEN 1 ELSE 0 END),
+           SUM(CASE WHEN stock = 0 THEN 1 ELSE 0 END)
+         FROM products WHERE deleted = 0 {store_sql}"
+    );
+    let mut counts_q = sqlx::query(&counts_sql);
+    if let Some(s) = &scope {
+        counts_q = counts_q.bind(s);
+    }
+    let counts_row = counts_q.fetch_one(&state.pool).await?;
+    let counts = ListCounts {
+        active: counts_row.try_get::<i64, _>(0).unwrap_or(0).max(0) as u64,
+        draft: counts_row.try_get::<i64, _>(1).unwrap_or(0).max(0) as u64,
+        low_stock: counts_row.try_get::<i64, _>(2).unwrap_or(0).max(0) as u64,
+        out_of_stock: counts_row.try_get::<i64, _>(3).unwrap_or(0).max(0) as u64,
+    };
+    // L4-B P1-3: search / department / sort run on the server, so a
+    // filtered list paginates correctly instead of filtering one
+    // loaded page client-side.
+    let mut extra_sql = String::new();
+    let mut search_like: Option<String> = None;
+    if let Some(q) = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+    {
+        let escaped = q
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        search_like = Some(format!("%{escaped}%"));
+        extra_sql.push_str(" AND (name LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\')");
+    }
+    let mut category: Option<&str> = None;
+    if let Some(c) = filter.category.as_deref().filter(|c| !c.is_empty()) {
+        category = Some(c);
+        extra_sql.push_str(" AND category = ?");
+    }
+    let order_sql = match filter.sort.as_deref() {
+        None | Some("newest") => "ORDER BY created_at DESC, rowid DESC",
+        Some("price-asc") => "ORDER BY price ASC, created_at DESC, rowid DESC",
+        Some("price-desc") => "ORDER BY price DESC, created_at DESC, rowid DESC",
+        Some("bestsellers") => "ORDER BY sold DESC, created_at DESC, rowid DESC",
+        Some(other) => {
+            return Err(ApiError::BadRequest(format!(
+                "unknown sort '{other}' (newest|price-asc|price-desc|bestsellers)"
+            )));
+        }
+    };
     let count_sql = format!(
-        "SELECT COUNT(*) FROM products WHERE deleted = 0 {store_sql} {status_sql} {stock_sql}"
+        "SELECT COUNT(*) FROM products WHERE deleted = 0 {store_sql} {status_sql} {stock_sql} {extra_sql}"
     );
     let mut count_q = sqlx::query_scalar::<_, i64>(&count_sql);
     if let Some(s) = &scope {
         count_q = count_q.bind(s);
     }
+    if let Some(like) = &search_like {
+        count_q = count_q.bind(like).bind(like);
+    }
+    if let Some(c) = category {
+        count_q = count_q.bind(c);
+    }
     let total = count_q.fetch_one(&state.pool).await? as u64;
     let list_sql = format!(
-        "SELECT * FROM products WHERE deleted = 0 {store_sql} {status_sql} {stock_sql}
-         ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?"
+        "SELECT *, (SELECT url FROM product_images WHERE product_id = products.id ORDER BY position LIMIT 1) AS image_url \
+         FROM products WHERE deleted = 0 {store_sql} {status_sql} {stock_sql} {extra_sql}
+         {order_sql} LIMIT ? OFFSET ?"
     );
     let mut list_q = sqlx::query(&list_sql);
     if let Some(s) = &scope {
         list_q = list_q.bind(s);
+    }
+    if let Some(like) = &search_like {
+        list_q = list_q.bind(like).bind(like);
+    }
+    if let Some(c) = category {
+        list_q = list_q.bind(c);
     }
     let rows = list_q
         .bind(per_page as i64)
@@ -1770,7 +2045,180 @@ async fn list_products(
         items.push(product_row_from_row(r)?);
     }
     let _ = page;
-    Ok(Json(Paginated::new(items, total, &pagination)))
+    Ok(Json(
+        Paginated::new(items, total, &pagination).with_counts(counts),
+    ))
+}
+
+/// One scored listing in the diagnosis view.
+#[derive(Debug, Serialize)]
+struct DiagnosisItem {
+    id: String,
+    name: String,
+    score: i64,
+    label: String,
+    missing: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct DiagnosisCounts {
+    good: u64,
+    fair: u64,
+    needs_work: u64,
+    total: u64,
+}
+
+#[derive(Debug, Serialize)]
+struct DiagnosisList {
+    items: Vec<DiagnosisItem>,
+    total: u64,
+    page: u32,
+    per_page: u32,
+    total_pages: u32,
+    counts: DiagnosisCounts,
+}
+
+#[derive(Debug, Deserialize)]
+struct DiagnosisFilter {
+    filter: Option<String>,
+}
+
+/// Score one listing exactly like the frontend `qualityScore()` in
+/// seller.js (name 20, >=3 photos 25, description >=50 chars 20,
+/// >=3 specs/attributes 20, any variant 15; Good >=80, Fair >=50,
+/// else Needs work) — same thresholds, same `missing` wording, so the
+/// server view and the editor's score can never disagree.
+fn diagnose_product(
+    id: &str,
+    name: &str,
+    desc_len: i64,
+    img_n: i64,
+    attr_n: i64,
+    var_n: i64,
+) -> DiagnosisItem {
+    let mut score = 0;
+    let mut missing: Vec<String> = Vec::new();
+    if !name.trim().is_empty() {
+        score += 20;
+    } else {
+        missing.push("product title".to_string());
+    }
+    if img_n >= 3 {
+        score += 25;
+    } else {
+        missing.push(format!("{} more photo(s) to reach 3", 3 - img_n));
+    }
+    if desc_len >= 50 {
+        score += 20;
+    } else {
+        missing.push("description of at least 50 characters".to_string());
+    }
+    if attr_n >= 3 {
+        score += 20;
+    } else {
+        missing.push("at least 3 specification rows".to_string());
+    }
+    if var_n > 0 {
+        score += 15;
+    } else {
+        missing.push("size or colour variants".to_string());
+    }
+    let label = if score >= 80 {
+        "Good"
+    } else if score >= 50 {
+        "Fair"
+    } else {
+        "Needs work"
+    };
+    DiagnosisItem {
+        id: id.to_string(),
+        name: name.to_string(),
+        score,
+        label: label.to_string(),
+        missing,
+    }
+}
+
+/// `GET /api/v1/seller/diagnosis` (Loop 5 G2): whole-store product
+/// diagnosis, scored on the server from the real listing detail
+/// (photos, description, attributes, variants). The old view scored
+/// only the 20 rows of the loaded Products page client-side, so a
+/// 725-product store could never surface needs-work listings past
+/// page 1. `filter` is all|needs_work|fair|good (default
+/// needs_work); paginated like every other seller list.
+async fn list_diagnosis(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(pagination): Query<Pagination>,
+    Query(filter): Query<DiagnosisFilter>,
+) -> Result<Json<DiagnosisList>> {
+    require_seller(&auth)?;
+    let scope = list_scope(&state.pool, &auth).await?;
+    let want = filter.filter.as_deref().unwrap_or("needs_work");
+    if !matches!(want, "all" | "needs_work" | "fair" | "good") {
+        return Err(ApiError::BadRequest(format!(
+            "unknown filter '{want}' (all|needs_work|fair|good)"
+        )));
+    }
+    let store_sql = scope.as_deref().map(|_| "AND p.store_id = ?").unwrap_or("");
+    let diagnosis_sql = format!(
+        "SELECT p.id, p.name, LENGTH(COALESCE(p.description, '')) AS desc_len,
+           (SELECT COUNT(*) FROM product_images i WHERE i.product_id = p.id) AS img_n,
+           (SELECT COUNT(*) FROM product_attributes a WHERE a.product_id = p.id) AS attr_n,
+           (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id) AS var_n
+         FROM products p WHERE p.deleted = 0 {store_sql} ORDER BY p.name"
+    );
+    let rows = sqlx::query(&diagnosis_sql);
+    let rows = match &scope {
+        Some(s) => rows.bind(s).fetch_all(&state.pool).await?,
+        None => rows.fetch_all(&state.pool).await?,
+    };
+    let mut all: Vec<DiagnosisItem> = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let id: String = r.try_get("id")?;
+        let name: String = r.try_get("name")?;
+        let desc_len: i64 = r.try_get("desc_len")?;
+        let img_n: i64 = r.try_get("img_n")?;
+        let attr_n: i64 = r.try_get("attr_n")?;
+        let var_n: i64 = r.try_get("var_n")?;
+        all.push(diagnose_product(&id, &name, desc_len, img_n, attr_n, var_n));
+    }
+    let counts = DiagnosisCounts {
+        good: all.iter().filter(|d| d.label == "Good").count() as u64,
+        fair: all.iter().filter(|d| d.label == "Fair").count() as u64,
+        needs_work: all.iter().filter(|d| d.label == "Needs work").count() as u64,
+        total: all.len() as u64,
+    };
+    let filtered: Vec<&DiagnosisItem> = match want {
+        "all" => all.iter().collect(),
+        "good" => all.iter().filter(|d| d.label == "Good").collect(),
+        "fair" => all.iter().filter(|d| d.label == "Fair").collect(),
+        _ => all.iter().filter(|d| d.label == "Needs work").collect(),
+    };
+    let (page, per_page) = pagination.normalized();
+    let total = filtered.len() as u64;
+    let total_pages = ((total + per_page as u64 - 1) / per_page as u64).max(1) as u32;
+    let offset = pagination.offset() as usize;
+    let items: Vec<DiagnosisItem> = filtered
+        .into_iter()
+        .skip(offset)
+        .take(per_page as usize)
+        .map(|d| DiagnosisItem {
+            id: d.id.clone(),
+            name: d.name.clone(),
+            score: d.score,
+            label: d.label.clone(),
+            missing: d.missing.clone(),
+        })
+        .collect();
+    Ok(Json(DiagnosisList {
+        items,
+        total,
+        page,
+        per_page,
+        total_pages,
+        counts,
+    }))
 }
 
 async fn create_product(
@@ -2333,15 +2781,35 @@ async fn list_inventory(
     let store_id = require_own_store(&state.pool, &auth).await?;
     // B4-17: paginated (reuse Pagination); variants fetched in one
     // `IN (...)` query instead of one query per product.
-    let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE store_id = ? AND deleted = 0")
-            .bind(&store_id)
-            .fetch_one(&state.pool)
-            .await?;
-    let rows = sqlx::query(
-        "SELECT * FROM products WHERE store_id = ? AND deleted = 0
+    // L4-B P1-3: low/out filters run in SQL (with the total), so a
+    // filtered inventory paginates correctly instead of filtering one
+    // loaded page client-side. Low-stock uses the unified definition
+    // (stock 1–5: product stock > 0 AND <= threshold, OR any variant
+    // stock 1–5), same as the dashboard and the products low_stock
+    // filter. Stock 0 is out of stock, never low stock. Active-only
+    // (Loop 6): drafts are not sellable, so a draft with stock 3 must
+    // not appear in a filter whose total excludes it.
+    let filter_sql = if filter.low_stock_only.unwrap_or(false) {
+        format!(
+            " AND status = 'active' AND stock > 0 AND (stock <= {LOW_STOCK_THRESHOLD} OR EXISTS \
+             (SELECT 1 FROM product_variants v WHERE v.product_id = products.id \
+              AND v.stock > 0 AND v.stock <= {LOW_STOCK_THRESHOLD}))"
+        )
+    } else if filter.out_of_stock_only.unwrap_or(false) {
+        " AND stock = 0".to_string()
+    } else {
+        String::new()
+    };
+    let total: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM products WHERE store_id = ? AND deleted = 0 {filter_sql}"
+    ))
+    .bind(&store_id)
+    .fetch_one(&state.pool)
+    .await?;
+    let rows = sqlx::query(&format!(
+        "SELECT * FROM products WHERE store_id = ? AND deleted = 0 {filter_sql}
          ORDER BY name LIMIT ? OFFSET ?",
-    )
+    ))
     .bind(&store_id)
     .bind(pagination.limit() as i64)
     .bind(pagination.offset() as i64)
@@ -2385,11 +2853,14 @@ async fn list_inventory(
         let product_id: String = r.try_get("id")?;
         let stock: i64 = r.try_get("stock")?;
         let variants = variants_by_product.remove(&product_id).unwrap_or_default();
-        let low_stock =
-            stock <= LOW_STOCK_THRESHOLD || variants.iter().any(|v| v.stock <= LOW_STOCK_THRESHOLD);
-        if filter.low_stock_only.unwrap_or(false) && !low_stock {
-            continue;
-        }
+        let low_stock = stock > 0
+            && (stock <= LOW_STOCK_THRESHOLD
+                || variants
+                    .iter()
+                    .any(|v| v.stock > 0 && v.stock <= LOW_STOCK_THRESHOLD));
+        // (Low/out filtering already happened in SQL above — no
+        // second client-side pass here, or a filtered page would
+        // silently lose rows.)
         out.push(InventoryRow {
             product_id,
             name: r.try_get("name")?,
@@ -2470,8 +2941,11 @@ async fn update_inventory(
             stock: v.try_get("stock")?,
         });
     }
-    let low_stock =
-        stock <= LOW_STOCK_THRESHOLD || variants.iter().any(|v| v.stock <= LOW_STOCK_THRESHOLD);
+    let low_stock = stock > 0
+        && (stock <= LOW_STOCK_THRESHOLD
+            || variants
+                .iter()
+                .any(|v| v.stock > 0 && v.stock <= LOW_STOCK_THRESHOLD));
     Ok(Json(ApiResponse::new(InventoryRow {
         product_id,
         name,
@@ -2986,7 +3460,7 @@ async fn update_order_status(
         &format!("Order {} is now {}", current.row.order_number, req.status),
         "",
         Some(&id),
-        Some(&format!("/orders/{id}")),
+        Some(&format!("/commerce.html?view=order&id={id}")),
     )
     .await;
     Ok(Json(ApiResponse::new(
@@ -3130,6 +3604,8 @@ fn dispute_row_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<DisputeRow> {
         escalated_at: row.try_get("escalated_at").unwrap_or(None),
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
+        buyer_name: row.try_get("buyer_name").unwrap_or(None),
+        order_number: row.try_get("order_number").unwrap_or(None),
     })
 }
 
@@ -3157,7 +3633,9 @@ async fn list_disputes(
     }
     let total = count_q.fetch_one(&state.pool).await? as u64;
     let list_sql = format!(
-        "SELECT d.* FROM disputes d WHERE 1 = 1 {store_sql} {status_sql}
+        "SELECT d.*, u.name AS buyer_name, o.order_number AS order_number FROM disputes d \
+         LEFT JOIN users u ON u.id = d.user_id LEFT JOIN orders o ON o.id = d.order_id \
+         WHERE 1 = 1 {store_sql} {status_sql}
          ORDER BY d.created_at DESC, d.rowid DESC LIMIT ? OFFSET ?"
     );
     let mut list_q = sqlx::query(&list_sql);
@@ -3180,10 +3658,13 @@ async fn list_disputes(
 }
 
 async fn fetch_dispute(pool: &SqlitePool, id: &str) -> Result<DisputeRow> {
-    let row = sqlx::query("SELECT * FROM disputes WHERE id = ?")
-        .bind(id)
-        .fetch_optional(pool)
-        .await?;
+    let row = sqlx::query(
+        "SELECT d.*, u.name AS buyer_name, o.order_number AS order_number FROM disputes d \
+         LEFT JOIN users u ON u.id = d.user_id LEFT JOIN orders o ON o.id = d.order_id WHERE d.id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
     match row {
         Some(r) => dispute_row_from_row(&r),
         None => Err(ApiError::NotFound("dispute not found".into())),
@@ -3275,7 +3756,7 @@ async fn reply_dispute(
         ),
         req.message.trim(),
         Some(&current.order_id),
-        Some(&format!("/disputes/{id}")),
+        Some("/commerce.html?view=orders&tab=disputes"),
     )
     .await;
     Ok(Json(ApiResponse::new(
@@ -3416,7 +3897,7 @@ async fn resolve_dispute(
         ),
         req.note.as_deref().unwrap_or(""),
         Some(&current.order_id),
-        Some(&format!("/disputes/{id}")),
+        Some("/commerce.html?view=orders&tab=disputes"),
     )
     .await;
     Ok(Json(ApiResponse::new(
@@ -3465,7 +3946,7 @@ async fn escalate_dispute(
         ),
         "",
         Some(&current.order_id),
-        Some(&format!("/disputes/{id}")),
+        Some("/commerce.html?view=orders&tab=disputes"),
     )
     .await;
     Ok(Json(ApiResponse::new(
@@ -3592,7 +4073,7 @@ async fn counter_offer_dispute(
         ),
         "",
         Some(&current.order_id),
-        Some(&format!("/disputes/{id}")),
+        Some("/commerce.html?view=orders&tab=disputes"),
     )
     .await;
     Ok(Json(ApiResponse::new(
@@ -3611,6 +4092,10 @@ struct FinanceTotals {
     pending_payout: i64,
     available_balance: i64,
     pending_withdrawals: i64,
+    /// Sum of `refund_total` over completed orders (L3-B-3).
+    refunded_total: i64,
+    /// Sum of pending + completed withdrawals (L3-B-3).
+    withdrawn_total: i64,
     per_order: Vec<FinanceOrderRow>,
 }
 
@@ -3662,6 +4147,8 @@ fn combine_finances(
         pending_payout,
         available_balance: (net_revenue - withdrawn).max(0),
         pending_withdrawals,
+        refunded_total: refunded,
+        withdrawn_total: withdrawn,
         per_order,
     }
 }
@@ -3798,6 +4285,8 @@ async fn get_finances(
         pending_payout: fin.pending_payout,
         available_balance: fin.available_balance,
         pending_withdrawals: fin.pending_withdrawals,
+        refunded_total: fin.refunded_total,
+        withdrawn_total: fin.withdrawn_total,
         per_order: fin.per_order,
     })))
 }
@@ -3893,16 +4382,17 @@ async fn withdraw(
 }
 
 /// DELETE /seller/finances/withdrawals/:id — cancel a PENDING
-/// withdrawal (FIX2-B1, L2-D N11). Pending only: an unknown id, or a
-/// withdrawal belonging to another store, is a 404 (no existence leak);
-/// a non-pending withdrawal is a 409. Cancelling frees the amount back
-/// into the available balance — the finance sums only count
+/// withdrawal (FIX2-B1, L2-D N11). The `:id` matches the withdrawal
+/// UUID **or** its `PY-` reference (L3-B-2): a seller only ever sees
+/// the reference, so reference-only cancel is the reachable path.
+/// Pending only: an unknown id/reference, or a withdrawal belonging
+/// to another store, is a 404 (no existence leak); a non-pending
+/// withdrawal is a 409. Cancelling frees the amount back into the
+/// available balance — the finance sums only count
 /// `pending`/`completed` withdrawals, so the row is kept for the audit
-/// trail with status `failed` rather than deleted: the
-/// `seller_withdrawals` CHECK constraint (migration 004) only allows
-/// `pending`/`completed`/`failed`, so there is no `cancelled` value to
-/// store without a table rebuild. Demo only, like the withdrawal
-/// itself — no real money moves.
+/// trail with status `cancelled` (migration 015 added the value to the
+/// `seller_withdrawals` CHECK constraint; L3-B-8). Demo only, like the
+/// withdrawal itself — no real money moves.
 async fn cancel_withdrawal(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -3912,8 +4402,9 @@ async fn cancel_withdrawal(
     let own = own_store_id(&state.pool, &auth).await?;
     let row = sqlx::query(
         "SELECT id, reference, store_id, amount, method, status, created_at \
-         FROM seller_withdrawals WHERE id = ?",
+         FROM seller_withdrawals WHERE id = ? OR reference = ?",
     )
+    .bind(&id)
     .bind(&id)
     .fetch_optional(&state.pool)
     .await?;
@@ -3930,12 +4421,13 @@ async fn cancel_withdrawal(
             "only a pending withdrawal can be cancelled (status is '{status}')"
         )));
     }
+    let row_id: String = row.try_get("id")?;
     // Atomic guard: only a still-pending row flips, so a concurrent
     // cancel/settle cannot both win.
     let updated = sqlx::query(
-        "UPDATE seller_withdrawals SET status = 'failed' WHERE id = ? AND status = 'pending'",
+        "UPDATE seller_withdrawals SET status = 'cancelled' WHERE id = ? AND status = 'pending'",
     )
-    .bind(&id)
+    .bind(&row_id)
     .execute(&state.pool)
     .await?;
     if updated.rows_affected() != 1 {
@@ -3944,25 +4436,102 @@ async fn cancel_withdrawal(
         ));
     }
     Ok(Json(ApiResponse::new(WithdrawalView {
-        id: row.try_get("id")?,
+        id: row_id,
         reference: row.try_get("reference")?,
         store_id,
         amount: row.try_get("amount")?,
         method: row.try_get("method")?,
-        status: "failed".to_string(),
+        status: "cancelled".to_string(),
         created_at: row.try_get("created_at")?,
     })))
+}
+
+/// GET /seller/finances/withdrawals — the seller's own withdrawals,
+/// newest first (L3-B-2). Paginated (`?page=&per_page=`, defaults 1/20,
+/// per_page capped at 100). Each item is a `WithdrawalView`:
+/// `{id, reference, store_id, amount, method, status, created_at}` —
+/// `status` is one of `pending` / `completed` / `failed` /
+/// `cancelled`. The seller UI renders this as the withdrawals table
+/// with a Cancel button (DELETE by `id` or `reference`) on pending rows.
+async fn list_withdrawals(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<Paginated<WithdrawalView>>> {
+    require_seller(&auth)?;
+    let store_id = require_own_store(&state.pool, &auth).await?;
+    let total: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM seller_withdrawals WHERE store_id = ?")
+            .bind(&store_id)
+            .fetch_one(&state.pool)
+            .await?;
+    let rows = sqlx::query(
+        "SELECT id, reference, store_id, amount, method, status, created_at \
+         FROM seller_withdrawals WHERE store_id = ? \
+         ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+    )
+    .bind(&store_id)
+    .bind(pagination.limit() as i64)
+    .bind(pagination.offset() as i64)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items = Vec::new();
+    for row in &rows {
+        items.push(WithdrawalView {
+            id: row.try_get("id")?,
+            reference: row.try_get("reference")?,
+            store_id: row.try_get("store_id")?,
+            amount: row.try_get("amount")?,
+            method: row.try_get("method")?,
+            status: row.try_get("status")?,
+            created_at: row.try_get("created_at")?,
+        });
+    }
+    Ok(Json(Paginated::new(
+        items,
+        total.max(0) as u64,
+        &pagination,
+    )))
 }
 
 // ---------------------------------------------------------------------------
 // Analytics
 // ---------------------------------------------------------------------------
 
+/// `GET /seller/analytics?days=` (L3-B-9). `days` is the window in
+/// Asia/Dhaka days, default 14, capped at 90 (1–90; anything else is
+/// a 400). Any other query parameter is a 400 — the old handler
+/// silently ignored `?days=`, so unknown params are rejected loudly
+/// instead of being dropped.
+#[derive(Debug, Deserialize)]
+struct AnalyticsQuery {
+    #[serde(default)]
+    days: Option<String>,
+}
+
 async fn get_analytics(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(query): Query<AnalyticsQuery>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<ApiResponse<AnalyticsView>>> {
     require_seller(&auth)?;
+    for (key, _) in &raw_query {
+        if key != "days" {
+            return Err(ApiError::BadRequest(format!(
+                "unknown query parameter '{key}' (only 'days' is supported)"
+            )));
+        }
+    }
+    let days: u32 = match &query.days {
+        None => 14,
+        Some(raw) => raw
+            .parse::<u32>()
+            .map_err(|_| ApiError::BadRequest("days must be a number between 1 and 90".into()))?,
+    };
+    if !(1..=90).contains(&days) {
+        return Err(ApiError::BadRequest("days must be between 1 and 90".into()));
+    }
     let store_id = require_own_store(&state.pool, &auth).await?;
     // B4-11: bucket by the DHAKA calendar day (`placed_at` is UTC, so
     // shift +6h). The zero-fill loop keys off today's Dhaka date too.
@@ -3973,10 +4542,11 @@ async fn get_analytics(
     let day_rows = sqlx::query(
         "SELECT date(placed_at, '+6 hours') AS d, COALESCE(SUM(total), 0) AS sales, COUNT(*) AS n
          FROM orders WHERE store_id = ? AND status <> 'cancelled'
-         AND date(placed_at, '+6 hours') >= date('now', '+6 hours', '-13 days')
+         AND date(placed_at, '+6 hours') >= date('now', '+6 hours', ?)
          GROUP BY d ORDER BY d",
     )
     .bind(&store_id)
+    .bind(format!("-{} days", days - 1))
     .fetch_all(&state.pool)
     .await?;
     let mut by_day: std::collections::HashMap<String, (i64, i64)> =
@@ -3989,8 +4559,8 @@ async fn get_analytics(
     }
     let today = (Utc::now() + chrono::Duration::hours(6)).date_naive();
     let mut sales_by_day = Vec::new();
-    for i in (0..14).rev() {
-        let date = today - chrono::Duration::days(i);
+    for i in (0..days).rev() {
+        let date = today - chrono::Duration::days(i64::from(i));
         let key = date.format("%Y-%m-%d").to_string();
         let (sales, orders) = by_day.get(&key).copied().unwrap_or((0, 0));
         sales_by_day.push(SalesDay {
@@ -3999,14 +4569,24 @@ async fn get_analytics(
             orders,
         });
     }
+    // L3-B-9: top-products revenue is on the SAME post-discount goods
+    // basis as sales_by_day — each order's discount + coins are
+    // allocated pro-rata across its items (line_total × goods-after-
+    // discount / subtotal, rounded per line). Shipping is excluded
+    // (it cannot be attributed to a product); sales_by_day includes
+    // it, and the two definitions say so. Same `days` window.
     let top_rows = sqlx::query(
         "SELECT oi.product_id, oi.name, COALESCE(SUM(oi.qty), 0) AS qty,
-                COALESCE(SUM(oi.line_total), 0) AS revenue
+                COALESCE(SUM(CAST(ROUND(CAST(oi.line_total AS REAL)
+                    * (o.subtotal - o.discount_total - o.coins_discount)
+                    / NULLIF(o.subtotal, 0)) AS INTEGER)), 0) AS revenue
          FROM order_items oi JOIN orders o ON o.id = oi.order_id
          WHERE o.store_id = ? AND o.status <> 'cancelled'
+         AND date(o.placed_at, '+6 hours') >= date('now', '+6 hours', ?)
          GROUP BY oi.product_id, oi.name ORDER BY qty DESC LIMIT 10",
     )
     .bind(&store_id)
+    .bind(format!("-{} days", days - 1))
     .fetch_all(&state.pool)
     .await?;
     let mut top_products = Vec::new();
@@ -4034,6 +4614,8 @@ async fn get_analytics(
     Ok(Json(ApiResponse::new(AnalyticsView {
         sales_definition: "gross placed orders (all non-cancelled orders, goods + shipping, before fees and refunds; bucketed by Asia/Dhaka day)"
             .to_string(),
+        top_products_definition: "post-discount goods revenue over the same ?days window (each order's discount + coins allocated pro-rata across its items; shipping excluded)"
+            .to_string(),
         sales_by_day,
         top_products,
         orders_by_status,
@@ -4044,9 +4626,22 @@ async fn get_analytics(
 // Coupons (seller)
 // ---------------------------------------------------------------------------
 
+/// Coupon row + redemption count (L3-B-6) — the shared SELECT behind
+/// `coupon_view_from_row`; append `WHERE pc.<key> = ?`.
+const COUPON_VIEW_SQL: &str = "SELECT pc.*, COALESCE(rc.used, 0) AS used \
+    FROM product_coupons pc LEFT JOIN \
+    (SELECT coupon_id, COUNT(*) AS used FROM coupons_redemptions GROUP BY coupon_id) rc \
+    ON rc.coupon_id = pc.id";
+
 fn coupon_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<CouponView> {
     let active: i64 = row.try_get("active")?;
     let is_select: i64 = row.try_get("is_select")?;
+    // `used` is only selected by list_coupons (redemption COUNT join);
+    // every other caller selects `*` and reads 0 here. `deleted` is
+    // only ever true in a DELETE response, set by delete_coupon after
+    // the row is read.
+    let used: i64 = row.try_get("used").unwrap_or(0);
+    let deleted: bool = row.try_get("deleted").unwrap_or(0) != 0;
     Ok(CouponView {
         id: row.try_get("id")?,
         product_id: row.try_get("product_id")?,
@@ -4061,6 +4656,8 @@ fn coupon_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<CouponView> {
         expires_at: row.try_get("expires_at")?,
         active: active != 0,
         is_select: is_select != 0,
+        used,
+        deleted,
     })
 }
 
@@ -4070,11 +4667,13 @@ async fn list_coupons(
 ) -> Result<Json<ApiResponse<Vec<CouponView>>>> {
     require_seller(&auth)?;
     let store_id = require_own_store(&state.pool, &auth).await?;
-    let rows = sqlx::query(
-        "SELECT * FROM product_coupons
-         WHERE store_id = ? OR product_id IN (SELECT id FROM products WHERE store_id = ?)
-         ORDER BY code",
-    )
+    // L3-B-6: redemption counts ride along so the UI can show a Used
+    // column (COUNT(*) over coupons_redemptions, 0 when never used).
+    let rows = sqlx::query(&format!(
+        "{COUPON_VIEW_SQL} WHERE pc.store_id = ? \
+         OR pc.product_id IN (SELECT id FROM products WHERE store_id = ?) \
+         ORDER BY pc.code"
+    ))
     .bind(&store_id)
     .bind(&store_id)
     .fetch_all(&state.pool)
@@ -4153,7 +4752,7 @@ async fn create_coupon(
         req.is_select.unwrap_or(false),
     )
     .await?;
-    let row = sqlx::query("SELECT * FROM product_coupons WHERE code = ?")
+    let row = sqlx::query(&format!("{COUPON_VIEW_SQL} WHERE pc.code = ?"))
         .bind(&code)
         .fetch_one(&state.pool)
         .await?;
@@ -4164,7 +4763,7 @@ async fn create_coupon(
 /// an owned product). Admins bypass. 404 when unknown, 403 when another
 /// store's.
 async fn own_coupon(pool: &SqlitePool, user: &AuthUser, coupon_id: &str) -> Result<CouponView> {
-    let row = sqlx::query("SELECT * FROM product_coupons WHERE id = ?")
+    let row = sqlx::query(&format!("{COUPON_VIEW_SQL} WHERE pc.id = ?"))
         .bind(coupon_id)
         .fetch_optional(pool)
         .await?;
@@ -4227,39 +4826,57 @@ async fn update_coupon(
     .bind(merged.percent.unwrap_or(0))
     .bind(merged.off.unwrap_or(0))
     .bind(merged.min_spend.unwrap_or(0))
-    .bind(merged.max_discount)
+    // L11 P0: max_discount 0 means "no cap" — normalize to NULL so
+    // PATCHing a cap to 0 removes the cap instead of capping to ৳0.
+    .bind(merged.max_discount.filter(|m| *m != 0))
     .bind(merged.expires_at.as_deref())
     .bind(req.active.unwrap_or(current.active) as i64)
     .bind(merged.is_select.unwrap_or(false) as i64)
     .bind(&id)
     .execute(&state.pool)
     .await?;
-    let row = sqlx::query("SELECT * FROM product_coupons WHERE id = ?")
+    let row = sqlx::query(&format!("{COUPON_VIEW_SQL} WHERE pc.id = ?"))
         .bind(&id)
         .fetch_one(&state.pool)
         .await?;
     Ok(Json(ApiResponse::new(coupon_view_from_row(&row)?)))
 }
 
-/// DELETE /seller/coupons/:id (B4-05) — deactivates the coupon
-/// (ownership-scoped); the row is kept for redemption history.
+/// DELETE /seller/coupons/:id (B4-05, L3-B-5) — ownership-scoped.
+/// Rule: a coupon that was NEVER redeemed is HARD-DELETED — the row
+/// is gone, so the same code can be created again (no more 409). A
+/// coupon WITH redemptions is only deactivated (active = 0): the row
+/// is kept for redemption history and the code stays reserved, so
+/// re-creating the same code still 409s. The response is the coupon
+/// view with `active: false`; `deleted: true` marks the hard-delete
+/// case (the UI can then say "code freed" vs "code stays reserved").
 async fn delete_coupon(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<CouponView>>> {
     require_seller(&auth)?;
-    own_coupon(&state.pool, &auth, &id).await?;
+    let mut view = own_coupon(&state.pool, &auth, &id).await?;
+    let redemptions: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = ?")
+            .bind(&id)
+            .fetch_one(&state.pool)
+            .await?;
+    if redemptions == 0 {
+        sqlx::query("DELETE FROM product_coupons WHERE id = ?")
+            .bind(&id)
+            .execute(&state.pool)
+            .await?;
+        view.active = false;
+        view.deleted = true;
+        return Ok(Json(ApiResponse::new(view)));
+    }
     sqlx::query("UPDATE product_coupons SET active = 0 WHERE id = ?")
         .bind(&id)
         .execute(&state.pool)
         .await?;
-    let row = sqlx::query("SELECT * FROM product_coupons WHERE id = ?")
-        .bind(&id)
-        .fetch_one(&state.pool)
-        .await?;
-    let mut view = coupon_view_from_row(&row)?;
     view.active = false;
+    view.deleted = false;
     Ok(Json(ApiResponse::new(view)))
 }
 
@@ -4720,6 +5337,10 @@ mod tests {
         assert_eq!(fin.net_revenue, 0);
         assert_eq!(fin.available_balance, 0);
         assert_eq!(fin.per_order[0].net, 0);
+        // L3-B-3: the refund and withdrawal that produced the floor
+        // are visible as totals (650 goods − 710 refund, 618 withdrawn).
+        assert_eq!(fin.refunded_total, 710);
+        assert_eq!(fin.withdrawn_total, 618);
     }
 
     #[tokio::test]
@@ -4781,10 +5402,12 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_withdrawal_pending_only() {
-        // FIX2-B1 (L2-D N11): a pending withdrawal cancels (200, kept
-        // as status 'failed' so the amount frees back into the
-        // available balance); a second cancel is a 409, an unknown id
-        // or another store's withdrawal is a 404.
+        // FIX2-B1 (L2-D N11) + L3-B-2/L3-B-8: a pending withdrawal
+        // cancels (200, kept as status 'cancelled' so the amount frees
+        // back into the available balance); cancel works by UUID or
+        // by the PY- reference the seller actually sees. A second
+        // cancel is a 409, an unknown id or another store's
+        // withdrawal is a 404.
         let pool = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "cx@nook.test", "cx-store").await;
@@ -4823,6 +5446,11 @@ mod tests {
             .as_str()
             .expect("withdrawal id")
             .to_string();
+        let wref = w.data["withdrawal"]["reference"]
+            .as_str()
+            .expect("withdrawal reference")
+            .to_string();
+        assert!(wref.starts_with("PY-"));
         // Another store's seller sees a 404, not a 403 (no leak).
         let (other_id, _) = make_seller(&pool, "cx2@nook.test", "cx2-store").await;
         assert!(matches!(
@@ -4846,23 +5474,198 @@ mod tests {
             .unwrap_err(),
             ApiError::NotFound(_)
         ));
-        // Cancel → 200; the amount frees back into the balance.
-        let cancelled = cancel_withdrawal(State(state.clone()), seller.clone(), Path(wid.clone()))
+        // Cancel by the PY- reference (L3-B-2) → 200, status 'cancelled'.
+        let cancelled = cancel_withdrawal(State(state.clone()), seller.clone(), Path(wref.clone()))
             .await
             .unwrap();
-        assert_eq!(cancelled.data.status, "failed");
+        assert_eq!(cancelled.data.status, "cancelled");
+        assert_eq!(cancelled.data.reference, wref);
         assert_eq!(cancelled.data.amount, 950);
         let fin = get_finances(State(state.clone()), seller.clone())
             .await
             .unwrap();
         assert_eq!(fin.data.available_balance, 950);
         assert_eq!(fin.data.pending_withdrawals, 0);
-        // Second cancel → 409.
+        // Second cancel (by UUID this time) → 409.
         assert!(matches!(
             cancel_withdrawal(State(state.clone()), seller.clone(), Path(wid.clone()),)
                 .await
                 .unwrap_err(),
             ApiError::Conflict(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn list_withdrawals_is_seller_scoped_and_paginated() {
+        // L3-B-2: GET /finances/withdrawals lists the seller's own
+        // withdrawals newest-first with id + reference + status; a
+        // second seller sees none of them.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "lw@nook.test", "lw-store").await;
+        let buyer_id = make_buyer(&pool, "lw-buyer@nook.test").await;
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total)
+             VALUES (?, ?, ?, 'NK-9006', 'completed', 1000, 1000)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let seller = auth(&seller_id, "lw@nook.test", "seller");
+        for amount in [100, 200] {
+            let _ = withdraw(
+                State(state.clone()),
+                seller.clone(),
+                Json(WithdrawRequest {
+                    amount,
+                    method: Some("bKash".into()),
+                }),
+            )
+            .await
+            .unwrap();
+        }
+        let page = list_withdrawals(
+            State(state.clone()),
+            seller.clone(),
+            Query(Pagination {
+                page: 1,
+                per_page: 20,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(page.items.len(), 2);
+        assert!(page.items.iter().all(|w| w.reference.starts_with("PY-")));
+        assert!(page.items.iter().all(|w| w.status == "pending"));
+        assert_eq!(page.items.iter().map(|w| w.amount).sum::<i64>(), 300);
+        // Cancel one by reference; the list now shows it as cancelled.
+        let _ = cancel_withdrawal(
+            State(state.clone()),
+            seller.clone(),
+            Path(page.items[0].reference.clone()),
+        )
+        .await
+        .unwrap();
+        let page = list_withdrawals(
+            State(state.clone()),
+            seller.clone(),
+            Query(Pagination {
+                page: 1,
+                per_page: 20,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(
+            page.items
+                .iter()
+                .filter(|w| w.status == "cancelled")
+                .count(),
+            1
+        );
+        // Another seller's list is empty (no leak).
+        let (other_id, _) = make_seller(&pool, "lw2@nook.test", "lw2-store").await;
+        let other_page = list_withdrawals(
+            State(state.clone()),
+            auth(&other_id, "lw2@nook.test", "seller"),
+            Query(Pagination {
+                page: 1,
+                per_page: 20,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(other_page.total, 0);
+    }
+
+    #[tokio::test]
+    async fn analytics_days_window_and_revenue_basis() {
+        // L3-B-9: ?days= windows the series (default 14, cap 90);
+        // unknown params and out-of-range/non-numeric days are 400s.
+        // Top-products revenue is post-discount (pro-rata): an order
+        // of ৳1000 goods with a ৳200 discount reports ৳800, while
+        // sales_by_day reports the ৳860 total (goods + shipping).
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "an@nook.test", "an-store").await;
+        let buyer_id = make_buyer(&pool, "an-buyer@nook.test").await;
+        let seller = auth(&seller_id, "an@nook.test", "seller");
+        let order_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, discount_total, coins_discount, total, shipping_fee)
+             VALUES (?, ?, ?, 'NK-AN1', 'placed', 1000, 200, 0, 860, 60)",
+        )
+        .bind(&order_id)
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total)
+             VALUES (?, ?, NULL, 'Widget', 500, 2, 1000)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&order_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let days = |d: &str| {
+            (
+                Query(AnalyticsQuery {
+                    days: Some(d.to_string()),
+                }),
+                Query(vec![("days".to_string(), d.to_string())]),
+            )
+        };
+        let (q, raw) = days("7");
+        let view = get_analytics(State(state.clone()), seller.clone(), q, raw)
+            .await
+            .unwrap();
+        assert_eq!(view.data.sales_by_day.len(), 7);
+        let today = view.data.sales_by_day.last().unwrap();
+        assert_eq!(today.sales, 860);
+        assert_eq!(today.orders, 1);
+        assert_eq!(view.data.top_products.len(), 1);
+        assert_eq!(view.data.top_products[0].qty, 2);
+        assert_eq!(view.data.top_products[0].revenue, 800);
+        assert!(view.data.top_products_definition.contains("post-discount"));
+        // Default window is 14 days.
+        let view = get_analytics(
+            State(state.clone()),
+            seller.clone(),
+            Query(AnalyticsQuery { days: None }),
+            Query(vec![]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(view.data.sales_by_day.len(), 14);
+        // Out-of-range / non-numeric days → 400.
+        for bad in ["0", "91", "abc"] {
+            let (q, raw) = days(bad);
+            assert!(matches!(
+                get_analytics(State(state.clone()), seller.clone(), q, raw)
+                    .await
+                    .unwrap_err(),
+                ApiError::BadRequest(_)
+            ));
+        }
+        // Unknown parameter → 400.
+        assert!(matches!(
+            get_analytics(
+                State(state.clone()),
+                seller.clone(),
+                Query(AnalyticsQuery { days: None }),
+                Query(vec![("foo".to_string(), "1".to_string())]),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::BadRequest(_)
         ));
     }
 
@@ -5229,6 +6032,206 @@ mod tests {
             .await
             .unwrap();
         assert!(!deleted.data.active);
+        // L3-B-5: never redeemed → hard-deleted, so the same code can
+        // be created again (no more 409).
+        assert!(deleted.data.deleted);
+        let recreated = create_coupon(
+            State(state.clone()),
+            seller.clone(),
+            Json(CreateCouponRequest {
+                code: "SAVE20".into(),
+                kind: "percent".into(),
+                percent: Some(20),
+                off: Some(0),
+                min_spend: Some(0),
+                scope: "store".into(),
+                product_id: None,
+                max_discount: None,
+                expires_at: None,
+                is_select: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(recreated.data.code, "SAVE20");
+        // A redeemed coupon is only deactivated: the code stays
+        // reserved, and the Used count shows in the list (L3-B-6).
+        let keep = create_coupon(
+            State(state.clone()),
+            seller.clone(),
+            Json(CreateCouponRequest {
+                code: "KEEP10".into(),
+                kind: "percent".into(),
+                percent: Some(10),
+                off: Some(0),
+                min_spend: Some(0),
+                scope: "store".into(),
+                product_id: None,
+                max_discount: None,
+                expires_at: None,
+                is_select: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let keep_id = keep.data.id.clone();
+        let buyer_id = make_buyer(&pool, "cp-buyer@nook.test").await;
+        sqlx::query("INSERT INTO coupons_redemptions (id, user_id, coupon_id) VALUES (?, ?, ?)")
+            .bind(Uuid::new_v4().to_string())
+            .bind(&buyer_id)
+            .bind(&keep_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let list = list_coupons(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
+        let kept = list
+            .data
+            .iter()
+            .find(|c| c.code == "KEEP10")
+            .expect("KEEP10 in list");
+        assert_eq!(kept.used, 1);
+        let deactivated = delete_coupon(State(state.clone()), seller.clone(), Path(keep_id))
+            .await
+            .unwrap();
+        assert!(!deactivated.data.active);
+        assert!(!deactivated.data.deleted);
+        assert!(matches!(
+            create_coupon(
+                State(state.clone()),
+                seller.clone(),
+                Json(CreateCouponRequest {
+                    code: "KEEP10".into(),
+                    kind: "percent".into(),
+                    percent: Some(10),
+                    off: Some(0),
+                    min_spend: Some(0),
+                    scope: "store".into(),
+                    product_id: None,
+                    max_discount: None,
+                    expires_at: None,
+                    is_select: None,
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn zero_max_discount_stored_as_null_l11() {
+        // L11 P0: the seller form sends max_discount 0 for "no cap".
+        // Create AND update must store NULL, never a 0-cap row.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "zc@nook.test", "zc-store").await;
+        let seller = auth(&seller_id, "zc@nook.test", "seller");
+        let created = create_coupon(
+            State(state.clone()),
+            seller.clone(),
+            Json(CreateCouponRequest {
+                code: "WELCOME10".into(),
+                kind: "percent".into(),
+                percent: Some(10),
+                off: Some(0),
+                min_spend: Some(1000),
+                scope: "store".into(),
+                product_id: None,
+                max_discount: Some(0),
+                expires_at: None,
+                is_select: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(created.data.max_discount, None);
+        let stored: Option<i64> =
+            sqlx::query_scalar("SELECT max_discount FROM product_coupons WHERE code = 'WELCOME10'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored, None, "a 0 cap must be stored as NULL");
+        // PATCH the cap to 300, then back to 0 → NULL again.
+        let cid = created.data.id.clone();
+        let capped = update_coupon(
+            State(state.clone()),
+            seller.clone(),
+            Path(cid.clone()),
+            Json(UpdateCouponRequest {
+                percent: None,
+                off: None,
+                min_spend: None,
+                max_discount: Some(300),
+                expires_at: None,
+                active: None,
+                kind: None,
+                is_select: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(capped.data.max_discount, Some(300));
+        let uncapped = update_coupon(
+            State(state.clone()),
+            seller.clone(),
+            Path(cid.clone()),
+            Json(UpdateCouponRequest {
+                percent: None,
+                off: None,
+                min_spend: None,
+                max_discount: Some(0),
+                expires_at: None,
+                active: None,
+                kind: None,
+                is_select: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(uncapped.data.max_discount, None);
+        let stored: Option<i64> =
+            sqlx::query_scalar("SELECT max_discount FROM product_coupons WHERE code = 'WELCOME10'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored, None);
+    }
+
+    #[tokio::test]
+    async fn seller_reply_notifies_buyer_disputes_tab_l11() {
+        // L11 P2: a seller reply notifies the BUYER with a target on
+        // the buyer's Orders → Disputes tab, never /disputes/<uuid>.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "dn@nook.test", "dn-store").await;
+        let buyer_id = make_buyer(&pool, "dn-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        let dispute_id = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let seller = auth(&seller_id, "dn@nook.test", "seller");
+        let replied = reply_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+            Json(DisputeReplyRequest {
+                message: "Sorry — refunding you now.".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(replied.data.status, "waiting_seller");
+        let target: Option<String> = sqlx::query_scalar(
+            "SELECT target_url FROM notifications WHERE user_id = ? AND kind = 'dispute' ORDER BY rowid DESC LIMIT 1",
+        )
+        .bind(&buyer_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            target.as_deref(),
+            Some("/commerce.html?view=orders&tab=disputes")
+        );
     }
 
     #[tokio::test]
@@ -5529,6 +6532,172 @@ mod tests {
             coupon: None,
             status: status.map(|s| s.to_string()),
         }
+    }
+
+    #[tokio::test]
+    async fn create_product_accepts_every_frontend_taxonomy_pair() {
+        // Loop 4 P0: 372 of the 465 subcategories the frontend offers
+        // had no row in `categories`, so creation 400d "unknown
+        // subcategory" for the default department (women) and ~80% of
+        // pairs. Migration 017 seeds the full frontend taxonomy; every
+        // (department, sub) pair the seller form can send must create.
+        // Validation itself is unchanged -- a bogus sub still 400s.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "taxo@nook.test", "taxo-store").await;
+        let seller = auth(&seller_id, "taxo@nook.test", "seller");
+        // (department, sub id) pairs straight from taxonomy.js via
+        // seller.js subIdFor, across 7 departments.
+        let pairs = [
+            ("women", "women-casual-and-day-dresses"), // default dept pair
+            ("men", "men-jeans"),
+            ("phones", "phones-mobile-phones"),
+            ("tech", "tech-headphones-and-earphones"),
+            ("home", "home-bedding-sets-and-components"),
+            ("sports", "sports-running-and-walking-shoes"),
+            ("motorcycles", "motorcycles-covers-and-weather-protection"),
+        ];
+        for (i, (category, sub)) in pairs.iter().enumerate() {
+            let mut req = product_req(None);
+            req.category = category.to_string();
+            req.sub = Some(sub.to_string());
+            req.name = format!("Taxonomy probe {i} ({category}/{sub})");
+            let (status, created) = create_product(State(state.clone()), seller.clone(), Json(req))
+                .await
+                .unwrap_or_else(|e| panic!("create {category}/{sub} failed: {e}"));
+            assert_eq!(status, StatusCode::CREATED, "{category}/{sub}");
+            assert_eq!(created.data.category, *category);
+            assert_eq!(created.data.sub.as_deref(), Some(*sub));
+        }
+        // Validation is NOT weakened: unknown dept / sub still 400.
+        let mut bad = product_req(None);
+        bad.category = "women".into();
+        bad.sub = Some("women-not-a-real-sub".into());
+        let err = create_product(State(state.clone()), seller.clone(), Json(bad))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert!(err.to_string().contains("unknown subcategory"));
+        let mut bad = product_req(None);
+        bad.category = "not-a-department".into();
+        bad.sub = None;
+        let err = create_product(State(state.clone()), seller.clone(), Json(bad))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert!(err.to_string().contains("unknown category"));
+        // And a sub from another department is still rejected.
+        let mut bad = product_req(None);
+        bad.category = "women".into();
+        bad.sub = Some("men-jeans".into());
+        let err = create_product(State(state.clone()), seller.clone(), Json(bad))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert!(err.to_string().contains("unknown subcategory"));
+    }
+
+    #[tokio::test]
+    async fn diagnosis_scores_whole_store_on_server() {
+        // Loop 5 G2: the old Diagnosis view scored only the 20 rows of
+        // the loaded Products page client-side. GET /seller/diagnosis
+        // scores EVERY product of the store on the server, with the
+        // same thresholds as frontend qualityScore() (name 20, >=3
+        // photos 25, description >=50 chars 20, >=3 specs 20, any
+        // variant 15; Good >=80, Fair >=50, else Needs work).
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "diag@nook.test", "diag-store").await;
+        let seller = auth(&seller_id, "diag@nook.test", "seller");
+        // Bare: title only -> 20, Needs work.
+        let mut bare = product_req(None);
+        bare.name = "Diag Bare Product".into();
+        let (_, created) = create_product(State(state.clone()), seller.clone(), Json(bare))
+            .await
+            .unwrap();
+        let bare_id = created.data.id.clone();
+        // Full: long description + 3 photos + 3 specs + 1 variant -> 100, Good.
+        let mut full = product_req(None);
+        full.name = "Diag Full Product".into();
+        full.description =
+            Some("A complete listing with a description well over fifty characters long.".into());
+        full.images = Some(vec![
+            "https://example.com/1.jpg".into(),
+            "https://example.com/2.jpg".into(),
+            "https://example.com/3.jpg".into(),
+        ]);
+        full.attributes =
+            Some(serde_json::json!({"Material": "Cotton", "Colour": "Red", "Size": "M"}));
+        full.variants = Some(vec![VariantInput {
+            name: "Size: M".into(),
+            price_delta: None,
+            stock: Some(5),
+        }]);
+        let (_, created) = create_product(State(state.clone()), seller.clone(), Json(full))
+            .await
+            .unwrap();
+        let full_id = created.data.id.clone();
+        // Mid: long description + 3 photos, no specs/variants -> 65, Fair.
+        let mut mid = product_req(None);
+        mid.name = "Diag Mid Product".into();
+        mid.description =
+            Some("A middling listing with a description well over fifty characters long.".into());
+        mid.images = Some(vec![
+            "https://example.com/1.jpg".into(),
+            "https://example.com/2.jpg".into(),
+            "https://example.com/3.jpg".into(),
+        ]);
+        create_product(State(state.clone()), seller.clone(), Json(mid))
+            .await
+            .unwrap();
+        // Another seller's product must not leak in.
+        let (other_id, _) = make_seller(&pool, "diag2@nook.test", "diag-store-2").await;
+        let other = auth(&other_id, "diag2@nook.test", "seller");
+        let mut alien = product_req(None);
+        alien.name = "Diag Alien Product".into();
+        create_product(State(state.clone()), other, Json(alien))
+            .await
+            .unwrap();
+
+        let call = |filter: &str, page: u32, per_page: u32| {
+            list_diagnosis(
+                State(state.clone()),
+                seller.clone(),
+                Query(Pagination { page, per_page }),
+                Query(DiagnosisFilter {
+                    filter: Some(filter.to_string()),
+                }),
+            )
+        };
+        // Default filter is needs_work: only the bare listing.
+        let Json(list) = call("needs_work", 1, 20).await.unwrap();
+        assert_eq!(list.total, 1);
+        assert_eq!(list.items[0].id, bare_id);
+        assert_eq!(list.items[0].score, 20);
+        assert_eq!(list.items[0].label, "Needs work");
+        assert!(list.items[0]
+            .missing
+            .join("; ")
+            .contains("more photo(s) to reach 3"));
+        assert_eq!(list.counts.total, 3);
+        assert_eq!(list.counts.needs_work, 1);
+        assert_eq!(list.counts.fair, 1);
+        assert_eq!(list.counts.good, 1);
+        // Whole-store counts, and the good listing is findable.
+        let Json(list) = call("all", 1, 20).await.unwrap();
+        assert_eq!(list.total, 3);
+        let good = list.items.iter().find(|d| d.id == full_id).unwrap();
+        assert_eq!(good.score, 100);
+        assert_eq!(good.label, "Good");
+        assert!(good.missing.is_empty());
+        // Pagination slices the filtered set, not one loaded page.
+        let Json(list) = call("all", 2, 2).await.unwrap();
+        assert_eq!(list.total, 3);
+        assert_eq!(list.total_pages, 2);
+        assert_eq!(list.items.len(), 1);
+        // Unknown filter is a 400, not a silent empty list.
+        let err = call("bogus", 1, 20).await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
     }
 
     #[tokio::test]
@@ -5972,6 +7141,21 @@ mod tests {
                 .unwrap_err(),
             ApiError::NotFound(_)
         ));
+        // Approve with zero documents → 400 naming the missing kinds
+        // (L3-B-7): approval requires the full required document set.
+        let err = review_kyc_admin(
+            State(state.clone()),
+            admin.clone(),
+            Path(store_id.clone()),
+            Json(KycReviewRequest {
+                decision: "approve".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert!(err.to_string().contains("nid_front"));
         // Reject without a reason → 400; with a reason → rejected.
         let err = review_kyc_admin(
             State(state.clone()),
@@ -7318,5 +8502,425 @@ mod tests {
             text.contains("max 5 MB"),
             "6 MB error must name the 5 MB limit, got: {text}"
         );
+    }
+
+    #[tokio::test]
+    async fn low_stock_counts_agree_across_dashboard_products_and_inventory() {
+        // Loop 5: low stock = stock 1–5 (product stock > 0 AND <= 5,
+        // or any variant stock 1–5); stock 0 is out of stock, never
+        // low. The dashboard count, the Products chip count, and the
+        // Inventory low-stock filter total must all agree — they used
+        // to disagree 58 vs 77 vs 77 because the dashboard and the
+        // inventory filter had no `stock > 0` guard, so every
+        // zero-stock product counted as "low stock".
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "low@nook.test", "low-store").await;
+        let add_product = async |id: &str, stock: i64| {
+            sqlx::query(
+                "INSERT INTO products (id, store_id, category, name, price, original, stock)
+                 VALUES (?, ?, 'women', ?, 1000, 1000, ?)",
+            )
+            .bind(id)
+            .bind(&store_id)
+            .bind(format!("Product {id}"))
+            .bind(stock)
+            .execute(&pool)
+            .await
+            .unwrap();
+        };
+        add_product("low-3", 3).await; // low (product stock 3)
+        add_product("low-5", 5).await; // low (product stock 5)
+        add_product("low-var", 10).await; // low via variant stock 2
+        add_product("out-0", 0).await; // out of stock, NOT low
+        add_product("out-var", 0).await; // out, NOT low (variant 2 must not rescue stock 0)
+        add_product("ok-10", 10).await; // neither
+                                        // Loop 6: a DRAFT with stock 3 is not sellable, so it must not
+                                        // count as low stock anywhere — the dashboard already required
+                                        // status='active' while the chip counts and the inventory
+                                        // filter did not, splitting 59 vs 58.
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, status)
+             VALUES ('draft-3', ?, 'women', 'Draft Product draft-3', 1000, 1000, 3, 'draft')",
+        )
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (vid, pid, stock) in [("v-low", "low-var", 2), ("v-out", "out-var", 2)] {
+            sqlx::query(
+                "INSERT INTO product_variants (id, product_id, name, price_delta, stock)
+                 VALUES (?, ?, ?, 0, ?)",
+            )
+            .bind(vid)
+            .bind(pid)
+            .bind(vid)
+            .bind(stock)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        // 1. Dashboard Overview alert.
+        let dash = get_dashboard(
+            State(state.clone()),
+            auth(&seller_id, "low@nook.test", "seller"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(dash.data.low_stock_count, 3);
+        // 2. Products chip counts + low_stock filter total.
+        let listed = list_products(
+            State(state.clone()),
+            auth(&seller_id, "low@nook.test", "seller"),
+            Query(Pagination::default()),
+            Query(StatusFilter {
+                status: Some("low_stock".into()),
+                search: None,
+                category: None,
+                sort: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(listed.0.total, 3);
+        let counts = listed.0.counts.expect("products list carries counts");
+        assert_eq!(counts.low_stock, 3);
+        assert_eq!(counts.out_of_stock, 2);
+        // The draft low-stock product is counted as a draft, never low.
+        assert_eq!(counts.draft, 1);
+        assert!(
+            !listed.0.items.iter().any(|p| p.id == "draft-3"),
+            "draft must not appear in the low_stock filter list"
+        );
+        // 3. Inventory low-stock filter total + per-row flags.
+        let inv = list_inventory(
+            State(state.clone()),
+            auth(&seller_id, "low@nook.test", "seller"),
+            Query(Pagination::default()),
+            Query(InventoryFilter {
+                low_stock_only: Some(true),
+                out_of_stock_only: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(inv.0.total, 3);
+        assert!(inv.0.items.iter().all(|r| r.low_stock && r.stock > 0));
+        assert!(
+            !inv.0.items.iter().any(|r| r.product_id == "draft-3"),
+            "draft must not appear in the inventory low-stock filter"
+        );
+        let inv_out = list_inventory(
+            State(state.clone()),
+            auth(&seller_id, "low@nook.test", "seller"),
+            Query(Pagination::default()),
+            Query(InventoryFilter {
+                low_stock_only: None,
+                out_of_stock_only: Some(true),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(inv_out.0.total, 2);
+        assert!(inv_out.0.items.iter().all(|r| r.stock == 0 && !r.low_stock));
+    }
+
+    // --- Seller reviews + Q&A (Loop 9, K1) ---------------------------
+
+    /// Insert a review row directly (test DB only). `user_id = None`
+    /// mimics a seeded catalogue review (reviewer_name shown, never
+    /// verified); `Some(buyer)` ties it to a real user.
+    async fn insert_review(
+        pool: &SqlitePool,
+        id: &str,
+        product_id: &str,
+        user_id: Option<&str>,
+        reviewer_name: &str,
+        rating: i64,
+        title: &str,
+        created_at: &str,
+    ) {
+        sqlx::query(
+            "INSERT INTO reviews (id, product_id, user_id, reviewer_name, rating, title, body, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, 'body', ?)",
+        )
+        .bind(id)
+        .bind(product_id)
+        .bind(user_id)
+        .bind(reviewer_name)
+        .bind(rating)
+        .bind(title)
+        .bind(created_at)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn insert_qa(
+        pool: &SqlitePool,
+        id: &str,
+        product_id: &str,
+        user_id: Option<&str>,
+        question: &str,
+        answer: Option<&str>,
+        created_at: &str,
+    ) {
+        sqlx::query(
+            "INSERT INTO product_qa (id, product_id, user_id, question, answer, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(product_id)
+        .bind(user_id)
+        .bind(question)
+        .bind(answer)
+        .bind(created_at)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn seller_reviews_scoped_with_rating_summary() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (a_id, a_store) = make_seller(&pool, "ra@nook.test", "ra-store").await;
+        let (b_id, _b_store) = make_seller(&pool, "rb@nook.test", "rb-store").await;
+        let a_product = make_product(&state, &a_id, "ra@nook.test").await;
+        let b_product = make_product(&state, &b_id, "rb@nook.test").await;
+        // A verified 5★ from a real buyer with a completed order, plus
+        // an unverified seeded-style 4★; B's 1★ must never leak into A.
+        let buyer_id = make_buyer(&pool, "ra-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &a_store, "completed").await;
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES (?, ?, ?, 'item', 100, 1, 100)",
+        )
+        .bind(format!("oi-{order_id}"))
+        .bind(&order_id)
+        .bind(&a_product)
+        .execute(&pool)
+        .await
+        .unwrap();
+        insert_review(
+            &pool,
+            "r-a1",
+            &a_product,
+            Some(&buyer_id),
+            "Buyer",
+            5,
+            "Great",
+            "2026-01-02 10:00:00",
+        )
+        .await;
+        insert_review(
+            &pool,
+            "r-a2",
+            &a_product,
+            None,
+            "Seeded Sam",
+            4,
+            "Good",
+            "2026-01-01 10:00:00",
+        )
+        .await;
+        insert_review(
+            &pool,
+            "r-b1",
+            &b_product,
+            None,
+            "Other Sam",
+            1,
+            "Bad",
+            "2026-01-03 10:00:00",
+        )
+        .await;
+
+        let res = list_seller_reviews(
+            State(state.clone()),
+            auth(&a_id, "ra@nook.test", "seller"),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(res.total, 2);
+        assert_eq!(res.review_count, 2);
+        assert_eq!(res.store_rating, Some(4.5));
+        assert_eq!(res.reviews.len(), 2);
+        // Newest first.
+        assert_eq!(res.reviews[0].id, "r-a1");
+        assert_eq!(res.reviews[0].buyer_name, "Buyer");
+        assert!(res.reviews[0].verified_purchase);
+        assert_eq!(res.reviews[1].id, "r-a2");
+        assert_eq!(res.reviews[1].buyer_name, "Seeded Sam");
+        assert!(!res.reviews[1].verified_purchase);
+        assert!(res.reviews.iter().all(|r| r.product_id == a_product));
+
+        // Pagination: per_page=1 still reports the full total.
+        let page1 = list_seller_reviews(
+            State(state.clone()),
+            auth(&a_id, "ra@nook.test", "seller"),
+            Query(Pagination {
+                page: 1,
+                per_page: 1,
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(page1.total, 2);
+        assert_eq!(page1.reviews.len(), 1);
+        assert_eq!(page1.reviews[0].id, "r-a1");
+
+        // B sees only their own 1★ review.
+        let b_res = list_seller_reviews(
+            State(state.clone()),
+            auth(&b_id, "rb@nook.test", "seller"),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(b_res.total, 1);
+        assert_eq!(b_res.store_rating, Some(1.0));
+        assert_eq!(b_res.reviews[0].id, "r-b1");
+    }
+
+    #[tokio::test]
+    async fn seller_reviews_empty_store_returns_null_rating() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "re@nook.test", "re-store").await;
+        let res = list_seller_reviews(
+            State(state.clone()),
+            auth(&seller_id, "re@nook.test", "seller"),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(res.total, 0);
+        assert_eq!(res.review_count, 0);
+        assert_eq!(res.store_rating, None);
+        assert!(res.reviews.is_empty());
+    }
+
+    #[tokio::test]
+    async fn seller_reviews_rejects_non_seller_and_storeless_seller() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let buyer_id = make_buyer(&pool, "rn-buyer@nook.test").await;
+        let err = list_seller_reviews(
+            State(state.clone()),
+            auth(&buyer_id, "rn-buyer@nook.test", "buyer"),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
+        // A seller with no store gets 404, not another seller's data.
+        let (seller_id, _) = make_seller(&pool, "rn@nook.test", "rn-store").await;
+        sqlx::query("DELETE FROM stores WHERE id = 'rn-store'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let err = list_seller_reviews(
+            State(state.clone()),
+            auth(&seller_id, "rn@nook.test", "seller"),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+    }
+
+    #[tokio::test]
+    async fn seller_qa_scoped_with_asker_names() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (a_id, _) = make_seller(&pool, "qa@nook.test", "qa-store").await;
+        let (b_id, _) = make_seller(&pool, "qb@nook.test", "qb-store").await;
+        let a_product = make_product(&state, &a_id, "qa@nook.test").await;
+        let b_product = make_product(&state, &b_id, "qb@nook.test").await;
+        let buyer_id = make_buyer(&pool, "qa-buyer@nook.test").await;
+        insert_qa(
+            &pool,
+            "q-a1",
+            &a_product,
+            Some(&buyer_id),
+            "True to size?",
+            Some("Yes, runs true."),
+            "2026-01-02 10:00:00",
+        )
+        .await;
+        // Pre-migration-020 style row: no asker recorded.
+        insert_qa(
+            &pool,
+            "q-a2",
+            &a_product,
+            None,
+            "Delivery to Dhaka?",
+            None,
+            "2026-01-01 10:00:00",
+        )
+        .await;
+        insert_qa(
+            &pool,
+            "q-b1",
+            &b_product,
+            Some(&buyer_id),
+            "Other store question?",
+            None,
+            "2026-01-03 10:00:00",
+        )
+        .await;
+
+        let res = list_seller_qa(
+            State(state.clone()),
+            auth(&a_id, "qa@nook.test", "seller"),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(res.total, 2);
+        assert_eq!(res.questions.len(), 2);
+        assert_eq!(res.questions[0].id, "q-a1");
+        assert_eq!(res.questions[0].asker_name, "Buyer");
+        assert_eq!(res.questions[0].answer.as_deref(), Some("Yes, runs true."));
+        assert_eq!(res.questions[1].id, "q-a2");
+        assert_eq!(res.questions[1].asker_name, "A buyer");
+        assert_eq!(res.questions[1].answer, None);
+        assert!(res.questions.iter().all(|q| q.product_id == a_product));
+
+        // B sees only their own question.
+        let b_res = list_seller_qa(
+            State(state.clone()),
+            auth(&b_id, "qb@nook.test", "seller"),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(b_res.total, 1);
+        assert_eq!(b_res.questions[0].id, "q-b1");
+    }
+
+    #[tokio::test]
+    async fn seller_qa_empty_store_returns_empty() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "qe@nook.test", "qe-store").await;
+        let res = list_seller_qa(
+            State(state.clone()),
+            auth(&seller_id, "qe@nook.test", "seller"),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(res.total, 0);
+        assert!(res.questions.is_empty());
     }
 }

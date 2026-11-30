@@ -1,0 +1,122 @@
+{
+  "started": "2026-11-29T23:26:12.544Z",
+  "p0_coupon": {
+    "preview": {
+      "status": 200,
+      "placeable": true,
+      "discount_total": 500,
+      "subtotal": 3150,
+      "total": 2650,
+      "reason": null
+    },
+    "checkout": {
+      "status": 200,
+      "orders": [
+        {
+          "id": "06970d99-a11e-49a0-836c-84717e4e737f",
+          "number": "NK-20261129-0038",
+          "store": "demo-store",
+          "subtotal": 650,
+          "discount_total": 103,
+          "total": 547,
+          "status": "placed"
+        },
+        {
+          "id": "9965b186-2619-418c-848d-322d614e8952",
+          "number": "NK-20261129-0039",
+          "store": "loop2-demo-store",
+          "subtotal": 2500,
+          "discount_total": 397,
+          "total": 2103,
+          "status": "placed"
+        }
+      ],
+      "discount_sum": 500,
+      "error": null
+    },
+    "invoice_first_order": {
+      "status": 200,
+      "discounts": [
+        {
+          "code": "NOOKBF500",
+          "amount": 103
+        }
+      ],
+      "discount_total": 103
+    },
+    "single_store": {
+      "status": 200,
+      "orders": [
+        {
+          "number": "NK-20261129-0040",
+          "discount_total": 500,
+          "total": 2750
+        }
+      ],
+      "error": null
+    },
+    "render_orders": "Home › Orders & returns Orders & returns Track your orders and manage disputes. Buyer Protection Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods are demo only. Read buyer protection View all Placed Processing Processed Completed To review Disputes 🗑 Deleted orders Search orders From To Search NK-20261129-0039 Nov 30, 2026, 5:26 AM · Dhaka · cod · F1 buyer1 · Discount: −৳397 Order placed Loop2 Demo Running Shoes × 1 — ৳2,500 (৳2,500 each) Deliver to F1 buyer1 · 01712345678 — 12 Test Road, Dhanmondi, Dhaka Delivery: standard · Shipping ৳0 Get it by Dec 03 - Dec 05 ৳2,103 Track order Invoice Cancel order Open dispute Reorder Delete order NK-20261129-0038 Nov 30, 2026, 5:26 AM · Dhaka · cod · F1 buyer1 · Discount: −৳103 Order placed Red Strawberry Stud Earrings – Cute Fruit × 1 — ৳650 (৳650 each) Deliver to F1 buyer1 · 01712345678 — 12 Test Road, Dhanmondi, Dhaka Delivery: standard · Shipping ৳0 Get it by Dec 03 - Dec 05 ৳547 Track order Invoice Cancel order Open dispute Reorder Delete order Page 1 of 1 Download order history (CSV) E",
+    "render_order_detail": "Home › Orders › Order details NK-20261129-0038 Demo Store · Nov 30, 2026, 5:26 AM Items Order placed Red Strawberry Stud Earrings – Cute Fruit × 1 — ৳650 (৳650 each) Status timeline Order placed · 2026-11-29 — Order placed Seller must ship by 2026-12-02 — an order still unshipped past that date is auto-cancelled. Delivery Deliver to F1 buyer1 · 01712345678 — 12 Test Road, Dhanmondi, Dhaka Delivery: standard · Shipping ৳0 Get it by Dec 03 - Dec 05 No tracking number has been added for this order yet. Track order Invoice Cancel order Open dispute Reorder Order summary Subtotal ৳650 Delivery ৳0 Discount −৳103 Tax (VAT) ৳0 Coins ৳0 Total ৳547 Paid with cod. No real payment was taken. Buyer Protection Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. You can: dispute. General issues: 15 days after delivery · Non-receipt: 90 days (90 days left) — Return & refund policy."
+  },
+  "p0_taxonomy": {
+    "created": [
+      {
+        "category": "women",
+        "sub": "women-casual-and-day-dresses",
+        "status": 201,
+        "id": "22e1f72b-60fb-4df4-b496-f8bff2d4f3da",
+        "error": null
+      },
+      {
+        "category": "men",
+        "sub": "men-jeans",
+        "status": 201,
+        "id": "d5a9342a-a93a-4a72-805c-b170b7f792e4",
+        "error": null
+      },
+      {
+        "category": "phones",
+        "sub": "phones-mobile-phones",
+        "status": 201,
+        "id": "b8311e1b-1b82-4d7a-a6ed-3910e11eb511",
+        "error": null
+      },
+      {
+        "category": "tech",
+        "sub": "tech-headphones-and-earphones",
+        "status": 201,
+        "id": "7c3620a0-220a-498d-ab51-914cd30829b2",
+        "error": null
+      },
+      {
+        "category": "home",
+        "sub": "home-bedding-sets-and-components",
+        "status": 201,
+        "id": "c0a1a592-fc96-4a9c-b2ae-f5d4b2b3e5e6",
+        "error": null
+      },
+      {
+        "category": "sports",
+        "sub": "sports-running-and-walking-shoes",
+        "status": 201,
+        "id": "c4ef53da-2567-4cd3-965b-4b9367156b0f",
+        "error": null
+      },
+      {
+        "category": "motorcycles",
+        "sub": "motorcycles-covers-and-weather-protection",
+        "status": 201,
+        "id": "1c0c16b7-0ae0-48ac-a489-a7e4a3cdbab6",
+        "error": null
+      }
+    ],
+    "bogus_sub": {
+      "status": 400,
+      "body": "{\"error\":{\"code\":\"bad_request\",\"message\":\"bad request: unknown subcategory 'women-not-a-real-sub' for category 'women'\"}}"
+    },
+    "render_products": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (43) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Products Demo Store · Manage your store. 🔔 Notifications (43) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Products Add product Bulk upload Bulk price change Material Center Export CSV Active: 713 Draft: 0 Low stock: 65 Out of stock: 19 Publishing needs approved verification (KYC) — until then listings save as Draft. See the Verification (KYC) tab. Product diagnosis — needs-work list › Search Department All departments Women’s Fashion Men’s Fashion ",
+    "render_has_all": false
+  },
+  "errors": [],
+  "finished": "2026-11-29T23:26:31.799Z"
+}

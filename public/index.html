@@ -32,23 +32,22 @@
     <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled to browse the catalogue — please enable it and reload.</p></noscript>
     <a class="skip" href="#main">Skip to products</a>
     <header id="market-header"></header>
-    <section class="sale-hero" id="sale-hero" aria-label="Black Friday sale">
+    <section class="sale-hero" id="sale-hero" aria-label="Big Sale">
       <div class="sale-hero-inner">
-        <p class="sale-hero-kicker">Big Sale <span class="sale-hero-count">1/1</span></p>
+        <p class="sale-hero-kicker">Big Sale</p>
         <h1 class="sale-hero-headline"><a id="hero-headline-link" href="/?department=deals#catalogue">Price cut with coupons &gt;</a></h1>
-        <p class="sale-hero-end" id="hero-sale-end">Sale Ends: Dec 4, 13:59 (GMT+6)</p>
         <div class="hero-coupon-tiles" id="hero-coupon-tiles"></div>
       </div>
       <div class="sale-hero-side">
         <div class="hero-gift">
           <span class="hero-gift-box" aria-hidden="true">🎁</span>
-          <span><strong>BLACK FRIDAY</strong> Sale</span>
+          <span><strong>BIG SALE</strong></span>
         </div>
         <div class="hero-product-tiles" id="hero-product-tiles"></div>
       </div>
     </section>
     <button type="button" class="hero-shipping-strip" id="hero-shipping-strip">
-      <span><strong>Free shipping</strong> — On all Choice items</span>
+      <span><strong>Free shipping</strong> — On orders over ৳1,500</span>
       <span class="hero-shipping-more">Our promise ›</span>
     </button>
     <div class="workspace" id="workspace">
@@ -58,6 +57,7 @@
           <div class="todays-deals">
             <div class="deal-rail rail" id="bundle-rail"></div>
             <div class="deal-rail rail" id="superdeals-rail"></div>
+            <div class="deal-rail rail" id="bargain-rail"></div>
           </div>
         </section>
         <section class="superbuyer" id="superbuyer" aria-labelledby="superbuyer-title">
@@ -71,9 +71,9 @@
             <a class="superbuyer-shop" href="/commerce.html?view=wholesale">Shop now</a>
           </div>
           <ul class="superbuyer-stats">
-            <li><strong>728</strong><span>Products listed</span></li>
-            <li><strong>46</strong><span>Departments</span></li>
-            <li><strong>4</strong><span>Demo stores</span></li>
+            <li><strong data-superbuyer-stat="products">—</strong><span>Products listed</span></li>
+            <li><strong data-superbuyer-stat="departments">—</strong><span>Departments</span></li>
+            <li><strong data-superbuyer-stat="stores">—</strong><span>Stores</span></li>
           </ul>
         </section>
         <div class="saver-row" id="saver-row">
@@ -139,12 +139,13 @@
             <div class="catalogue-results">
               <button type="button" class="choice-strip" id="choice-strip" hidden>
                 <span class="choice-badge">Choice</span>
-                <span><strong>Free shipping</strong> — On all Choice items</span>
+                <span><strong>Free shipping</strong> — On orders over ৳1,500</span>
                 <span class="choice-strip-more">Our promise ›</span>
               </button>
               <div class="product-grid" id="product-grid"></div>
               <p class="more-loading" id="more-loading" hidden>Loading more…</p>
               <div id="more-sentinel" aria-hidden="true"></div>
+              <button type="button" class="solid more-load" id="more-load" hidden>Load more</button>
               <nav
                 class="result-pages"
                 id="result-pages"
@@ -197,14 +198,10 @@
       <div class="footer-groups">
         <nav aria-label="Help">
           <h3>Help</h3>
-          <a href="/commerce.html?view=help">Help Center</a>
           <a href="/commerce.html?view=disputes-reports">Disputes &amp; Reports</a>
           <a href="/commerce.html?view=returns-policy">Return &amp; refund policy</a>
           <a href="/commerce.html?view=ipr">Report IPR infringement</a>
-          <a href="/commerce.html?view=transparency">DSA/OSA Information</a>
           <a href="/commerce.html?view=transparency">Transparency Center</a>
-          <a href="/commerce.html?view=ipr">Submit report (non-registered users)</a>
-          <a href="/commerce.html?view=returns-policy">Return Policy</a>
         </nav>
         <nav aria-label="Multi-Language Sites">
           <h3>Multi-Language Sites</h3>
@@ -219,12 +216,12 @@
       </div>
       <div class="footer-seo" id="footer-seo">
         <h3>Nook Market: Your Best Choice for Online Shopping</h3>
-        <p>Nook Market is a marketplace for Bangladesh: everyday fashion, tech, home and beauty finds from local stores, with daily deals, bundle pricing and wholesale options. Browse the catalogue, save products you like, and check out — payments are demo only, no real money moves here. Prices are shown in Bangladeshi taka (BDT) and delivery is estimated for Dhaka, Chattogram, Sylhet, Rajshahi and other districts.</p>
+        <p>Nook Market is a marketplace for Bangladesh: everyday fashion, tech, home and beauty finds from local stores, with daily deals and wholesale options. Browse the catalogue, save products you like, and check out — payments are demo only, no real money moves here. Prices are shown in Bangladeshi taka (BDT) and delivery is estimated for Dhaka, Chattogram, Sylhet, Rajshahi and other districts.</p>
         <div class="seo-extra">
           <h3>What is Nook Market?</h3>
           <p>Nook Market brings local stores together in one place, so you can compare everyday finds, daily deals and wholesale prices without visiting a dozen shops. Every store page shows its own products, prices and delivery estimates, and every order is covered by buyer protection while it is on its way to you.</p>
           <h3>Discover Endless Shopping Surprises</h3>
-          <p>New deals land every day: bundle offers on three or more items, SuperDeals with deep discounts, and seasonal sale events with coupon codes you can copy at checkout. Save the products you like and check back — prices and offers change as stores update their stock.</p>
+          <p>New deals land every day: SuperDeals with deep discounts, and seasonal sale events with coupon codes you can copy at checkout. Save the products you like and check back — prices and offers change as stores update their stock.</p>
           <h3>Your Source for Everything</h3>
           <p>From headphones and sneakers to home décor and beauty, Nook Market covers the everyday categories in one catalogue. Use search filters for price, brand, rating and free shipping, or browse by department when you are still deciding what you need.</p>
           <h3>The Everyday Store for Bangladesh</h3>
@@ -271,18 +268,18 @@
       <div class="panel-body commitment-body">
         <p class="commitment-truck"><span data-icon="package" aria-hidden="true"></span></p>
         <p><strong>Free shipping</strong></p>
-        <p class="commitment-grey">Free shipping on all Choice items.</p>
+        <p class="commitment-grey">Free shipping on orders over ৳1,500.</p>
         <a class="solid commitment-learn" href="/commerce.html?view=protection">Learn more</a>
       </div>
     </dialog>
     <dialog id="bf-modal" class="choice-dialog bf-modal" aria-labelledby="bf-modal-title">
       <header class="panel-head bf-modal-head">
-        <h2 id="bf-modal-title">BLACK FRIDAY Sale</h2>
+        <h2 id="bf-modal-title">BIG SALE</h2>
         <form method="dialog"><button class="icon-button bf-close" aria-label="Close"><span data-icon="x"></span></button></form>
       </header>
       <div class="panel-body bf-modal-body">
-        <p><strong>Bundle deals</strong></p>
-        <p>Extra 20% off</p>
+        <p><strong>SuperDeals</strong></p>
+        <p>Extra savings on today's deals</p>
         <a class="solid bf-shop" href="/?department=deals#catalogue">Shop now</a>
       </div>
     </dialog>

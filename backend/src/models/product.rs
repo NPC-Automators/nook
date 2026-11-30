@@ -307,6 +307,13 @@ pub struct StoreSummary {
     pub slug: String,
     pub rating: Option<f64>,
     pub followers: i64,
+    /// Real follow count from `store_follows` (slice B4) — the
+    /// catalogue `followers` above is a stale display figure (0 for
+    /// stores nobody has followed through the UI yet) and must never
+    /// be shown where the real count is known. Loop 6: the Followed
+    /// tab showed "0 followers" for a store the PDP/storefront
+    /// showed as followed, because this list carried no real count.
+    pub follow_count: i64,
     pub product_count: i64,
     /// Gold-style tier badge; NULL = no tier (never invented for
     /// existing stores — slice B4, migration 010).

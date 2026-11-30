@@ -100,6 +100,8 @@ pub mod limits {
     pub const IPR_PER_MIN: u32 = 10;
     /// Affiliate signups per user per minute.
     pub const AFFILIATE_PER_MIN: u32 = 10;
+    /// Product-question posts per user per minute.
+    pub const QA_PER_MIN: u32 = 10;
 }
 
 #[cfg(test)]

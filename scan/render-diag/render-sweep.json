@@ -25,6 +25,12 @@
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
     ],
     "header": "nook.\nDeliver to\nDhaka\nSearch department",
@@ -72,7 +78,7 @@
     "url": "http://127.0.0.1:3000/commerce.html?view=seller",
     "pageErrors": [],
     "h1": "Welcome to Nook Seller Center",
-    "dlg": true
+    "dlg": false
   },
   {
     "name": "seller-register",
@@ -114,12 +120,24 @@
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
     ],
-    "main": "Home\n›\nSuppliers\n›\nDemo Store\nDS\nDemo Store\n\nNot rated yet · 0 followers\n\n+ FOLLOW\nSearch "
+    "main": "Home\n›\nSuppliers\n›\nDemo Store\nDS\nDemo Store\n\n4.7★ store rating · 1 follower\n\n+ FOLLOW\nSear"
   },
   {
     "name": "wholesale",
     "url": "http://127.0.0.1:3000/commerce.html?view=wholesale",
     "pageErrors": [
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
@@ -169,27 +187,8 @@
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
-      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
-      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
-      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
-      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
-      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
       "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
     ],
     "main": "Home\n›\nHome & Kitchen\n›\nLoop2 Demo Ceramic Mug\nEnlarge\nHome & Kitchen\nLoop2 Demo Store\nLoop2 Demo Ceramic Mug\nNot rated\n"
-  },
-  {
-    "name": "demo-login",
-    "pageErrors": [],
-    "url": "http://127.0.0.1:3000/commerce.html?view=seller",
-    "token": true,
-    "h1": "Overview",
-    "store": "DS\nDemo Store\nMarketplace Store · ★ — · 0 followers\nView sto"
-  },
-  {
-    "name": "seller-products-tab",
-    "pageErrors": [],
-    "h1": "Products",
-    "main": "DS\nDemo Store\nMarketplace Store · ★ — · 0 followers\nView storefront ↗\n\nOverview\n\nOverview\nNotifications\n\nSelling\n\nProduc"
   }
 ]

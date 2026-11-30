@@ -1,0 +1,86 @@
+{
+  "notes": [
+    {
+      "accountPage": {
+        "btns": [
+          "Skip to content",
+          "nook.",
+          "Deliver to\nDhaka",
+          "×",
+          "Upload a photo",
+          "Download the\nNook app",
+          "Ship to BD · BDT\nEN · BDT",
+          "English",
+          "বাংলা",
+          "Save",
+          "Welcome\nSign in / Register",
+          "Sign in",
+          "Register",
+          "My Orders",
+          "My Coins",
+          "My Account",
+          "Payment",
+          "Wish List",
+          "My Favorite Stores",
+          "My Coupons",
+          "Settings",
+          "Nook Business",
+          "DS Center",
+          "Seller Log In",
+          "Return & refund policy",
+          "Help Center",
+          "Disputes & Reports",
+          "Report IPR infringement",
+          "Penalties information",
+          "Sign out"
+        ],
+        "text": "Home › Account Account Sign in to manage your account, orders, wishlist, coins and coupons. Sign in"
+      }
+    },
+    {
+      "protectionDetailsBefore": [
+        {
+          "summary": "Shipping & delivery",
+          "open": false
+        },
+        {
+          "summary": "Returns & refunds",
+          "open": false
+        },
+        {
+          "summary": "Payments & disputes",
+          "open": false
+        }
+      ]
+    },
+    {
+      "protectionExpandedText": "Home › Buyer protection Buyer protection Shipping, payments, returns, and sourcing. Shipping & delivery Delivery times and costs are estimates in this preview. Review them before checkout or in your quote request. Returns & refunds Eligible items can be returned within 15 days after delivery (90 days for non-receipt). Open a dispute from the order and choose Return request. Payments & disputes No real payment is taken. Buyer protection covers delivered orders for 15 days (90 days for non-receipt) — open a dispute from the order if something is wrong."
+    },
+    {
+      "iprLookupFull": {
+        "len": 2337,
+        "tail": "t · action taken — claim upheld, listing actioned · rejected — claim did not hold · closed — closed without action. A resolved report (action taken, rejected or closed) is final and cannot change again. Sign in to see the reports filed under your account. What happens next Your notice is filed with status received. A Nook admin reviews it through the IPR review queue (received → under review → action taken, rejected or closed) — the listing is actioned only if the claim is upheld. There is no promised review time: Nook publishes no 24–72 hour turnaround, and there is no admin review dashboard yet — admins review reports through the review API, and a dashboard for that queue is still to be decided. Check your report's status any time with the lookup above or under “My reports”. You can also raise the same issue through the Help Center or open a dispute from an order at Disputes & Reports."
+      }
+    },
+    {
+      "invFilterLow": {
+        "resultsLine": "77 results",
+        "rows": 20,
+        "head": "Inventory Demo Store · Manage your store. 🔔 Notifications (47) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Inventory 77 results Filter All stock Low stock Out of stock Apply Product S"
+      }
+    },
+    {
+      "prodStatusLow": {
+        "chips": "Active: 706 Draft: 0 Low stock: 58 Out of stock: 19",
+        "rows": 20,
+        "total": "58 products",
+        "head": "Products Demo Store · Manage your store. 🔔 Notifications (47) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Products Add product Bulk upload Bulk price change Material Center Export CSV Active: 706 Draft: 0 Low stock: 58 Out of stock: 19 Publishing needs approved verification (KYC) — "
+      }
+    },
+    {
+      "invFilterOut": {
+        "resultsLine": "19 results"
+      }
+    }
+  ]
+}

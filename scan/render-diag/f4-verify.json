@@ -1,0 +1,189 @@
+{
+  "steps": [
+    {
+      "step": "buyer registered/logged in",
+      "ok": true,
+      "detail": "id=9791d32c-32b8-4119-b5a4-af4aa303a1ce"
+    },
+    {
+      "step": "two demo-store products picked",
+      "ok": true,
+      "detail": "Spykar Men Stripes Grey Sweaters / Red Strawberry Stud Earrings – Cute Fruit"
+    },
+    {
+      "step": "wishlist add Spykar Men Stripes Grey Sweate",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "step": "wishlist add Red Strawberry Stud Earrings –",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "step": "address created",
+      "ok": true,
+      "detail": "status=201 {\"data\":{\"id\":\"0f8c5c42-107c-4da8-81af-cea90aabcda3\",\"label\":\"Home\",\"recipient\":\"F4 Buyer\",\"phone\":\"01712345678\",\"addres"
+    },
+    {
+      "step": "cart add Spykar Men Stripes Grey Sweate",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "step": "cart add Red Strawberry Stud Earrings –",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "step": "checkout placed",
+      "ok": true,
+      "detail": "status=200 {\"data\":{\"orders\":[{\"id\":\"e432a91e-1d7b-44e8-a6c3-3a5ab09d8602\",\"user_id\":\"9791d32c-32b8-4119-b5a4-af4aa303a1ce\",\"store_id\":\"demo-store\",\"order_number\":\"NK-2026"
+    },
+    {
+      "step": "order id captured",
+      "ok": true,
+      "detail": "order=e432a91e-1d7b-44e8-a6c3-3a5ab09d8602"
+    },
+    {
+      "step": "seller marks confirmed",
+      "ok": true,
+      "detail": "status=200 {\"data\":{\"id\":\"e432a91e-1d7b-44e8-a6c3-3a5ab09d8602\",\"order_number\":\"NK-20261129-0035\",\"status\":\"confirmed\",\"subtotal\":3"
+    },
+    {
+      "step": "seller marks shipped",
+      "ok": true,
+      "detail": "status=200 {\"data\":{\"id\":\"e432a91e-1d7b-44e8-a6c3-3a5ab09d8602\",\"order_number\":\"NK-20261129-0035\",\"status\":\"shipped\",\"subtotal\":334"
+    },
+    {
+      "step": "seller marks delivered",
+      "ok": true,
+      "detail": "status=200 {\"data\":{\"id\":\"e432a91e-1d7b-44e8-a6c3-3a5ab09d8602\",\"order_number\":\"NK-20261129-0035\",\"status\":\"delivered\",\"subtotal\":3"
+    },
+    {
+      "step": "coins balance readable before reviews",
+      "ok": true,
+      "detail": "balance=5"
+    },
+    {
+      "step": "bargain rail present on home",
+      "ok": true,
+      "detail": "12 cards"
+    },
+    {
+      "step": "every bargain price < ৳500",
+      "ok": true,
+      "detail": "prices: ৳450, ৳321, ৳487, ৳399, ৳499, ৳395, ৳299, ৳414, ৳399, ৳490, ৳335, ৳499"
+    },
+    {
+      "step": "rail heading says Under ৳500",
+      "ok": true,
+      "detail": "Under ৳500 Bargain finds under ৳500 | View all | ‹"
+    },
+    {
+      "step": "bargain card click opens PDP",
+      "ok": true,
+      "detail": "http://127.0.0.1:3000/commerce.html?view=product&id=5fc492bb-982e-45b5-bd21-2cda89b61609"
+    },
+    {
+      "step": "Share wishlist button on Wishlist tab",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "share link copied",
+      "ok": true,
+      "detail": "http://127.0.0.1:3000/commerce.html?view=wishlist&user=9791d32c-32b8-4119-b5a4-af4aa303a1ce"
+    },
+    {
+      "step": "shared view (logged out) shows both items",
+      "ok": true,
+      "detail": "A=true B=true"
+    },
+    {
+      "step": "shared view has no Remove buttons",
+      "ok": true,
+      "detail": "Home | › | Shared wishlist | Shared wishlist |  | Saved items, shared from Nook. |  | 2 saved items · Read-only — visitors can't edit this wishlist or see who saved it. Sign in to save your own wishlist. |  | Image una"
+    },
+    {
+      "step": "shared view has no Add to cart buttons",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "shared view exposes no owner email/name",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "shared view says read-only",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "shared item click opens PDP",
+      "ok": true,
+      "detail": "http://127.0.0.1:3000/commerce.html?view=product&id=010f6e21-845a-4fa6-90a1-cd610ec4bca3"
+    },
+    {
+      "step": "unknown-user share link shows honest unavailable state",
+      "ok": true,
+      "detail": "Home | › | Shared wishlist | Shared wishlist |  | Saved items, shared from Nook. |  | This wishlist isn't available |  | It may have been "
+    },
+    {
+      "step": "Reviews tab button present on PDP",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Write a review button present (delivered order)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "review submit toast mentions +5 coins",
+      "ok": true,
+      "detail": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Li"
+    },
+    {
+      "step": "ledger shows exactly 1 review grant (+5) after first review",
+      "ok": true,
+      "detail": "[{\"id\":\"14af5818-881d-453d-9174-da4e8ba4c083\",\"delta\":5,\"reason\":\"review\",\"order_id\":null,\"balance_after\":10,\"at\":\"2026-11-29 23:21:43\",\"expires_at\":\"2027-11-29 23:21:43\"}]"
+    },
+    {
+      "step": "second review posted (API)",
+      "ok": true,
+      "detail": "status=201 {\"data\":{\"id\":\"63067361-3afe-46cf-8ffd-3d4d37bb32d1\",\"product_id\":\"010f6e21-845a-4fa6-90a1-cd610ec4bca3\",\"user_id\":\"9791"
+    },
+    {
+      "step": "ledger shows 2 review grants after second review",
+      "ok": true,
+      "detail": "[5,5]"
+    },
+    {
+      "step": "editing first review succeeds",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "step": "edit pays nothing more (still 2 review grants)",
+      "ok": true,
+      "detail": "[5,5]"
+    },
+    {
+      "step": "Coins tab lists Review earn rule (+5, once per review)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Coins tab shows Review bonus ledger entries",
+      "ok": true,
+      "detail": "count=2"
+    }
+  ],
+  "pageErrors": [],
+  "prodA": "00a854be-6820-46db-b84c-54d3145599dd",
+  "prodB": "010f6e21-845a-4fa6-90a1-cd610ec4bca3",
+  "orderId": "e432a91e-1d7b-44e8-a6c3-3a5ab09d8602",
+  "shareLink": "http://127.0.0.1:3000/commerce.html?view=wishlist&user=9791d32c-32b8-4119-b5a4-af4aa303a1ce"
+}

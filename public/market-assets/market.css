@@ -1422,6 +1422,10 @@ dialog.choice-dialog::backdrop { background: #00000069; }
 .coupon-line { color: var(--red); font-size: 11px; font-weight: 700; line-height: 1.3; }
 .extra-line { color: var(--muted); font-size: 11px; font-weight: 650; line-height: 1.3; }
 .more-loading { text-align: center; color: var(--muted); font-size: 12px; padding: 14px 0; }
+/* Loop 7 I3 — "Load more" after the auto-append cap: centred button
+   under the feed. The global [hidden] rule (display:none !important)
+   keeps it hidden until the cap is reached. */
+.more-load { display: block; margin: 14px auto 4px; }
 #more-sentinel { height: 1px; }
 
 /* Popular searches: pipe-separated links + Show more. */
@@ -1474,7 +1478,7 @@ body.reduced-footer .trending-searches { display: none; }
 .commitment-grey { color: var(--muted); font-size: 13px; }
 .commitment-learn { width: 100%; justify-content: center; margin-top: 6px; }
 
-/* Black Friday scroll modal: centred, pink Shop now, circular X. */
+/* Sale scroll modal: centred, pink Shop now, circular X. */
 dialog.bf-modal { text-align: center; }
 .bf-modal-head { justify-content: center; position: relative; }
 .bf-modal-head h2 { color: var(--ax-pinkhot); }
@@ -1530,6 +1534,14 @@ dialog.bf-modal { text-align: center; }
   .rail-card { flex-basis: calc((100% - 16px) / 3); }
   .hero-product-tiles { flex-wrap: wrap; }
   .left-ad { top: auto; bottom: 76px; transform: none; }
+}
+/* G3 Loop 5: the fixed pink tab is 34px wide and ~200px tall — on a
+   narrow phone it sits on top of page content (it covered the "T" of
+   "Today's Deals" and department-chip text at 390px). Hide it below
+   760px (same breakpoint the floating rail hides at); desktop keeps
+   the dismissible tab unchanged. */
+@media (max-width: 760px) {
+  .left-ad { display: none; }
 }
 
 /* PK-F-B — Coupon Center (market.js renderCouponCenterView) + coupon

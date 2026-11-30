@@ -1,0 +1,36 @@
+{
+  "data": [
+    {
+      "code": "NOOKBF370",
+      "kind": "flat",
+      "percent": 0,
+      "off": 370,
+      "min_spend": 1850,
+      "scope": "sitewide",
+      "store_id": null,
+      "product_id": null,
+      "max_discount": null,
+      "expires_at": "2026-12-04 07:59:00",
+      "active": true,
+      "already_redeemed": false,
+      "is_select": false,
+      "stacking_type": "platform"
+    },
+    {
+      "code": "NOOKBF500",
+      "kind": "flat",
+      "percent": 0,
+      "off": 500,
+      "min_spend": 3100,
+      "scope": "sitewide",
+      "store_id": null,
+      "product_id": null,
+      "max_discount": null,
+      "expires_at": "2026-12-04 07:59:00",
+      "active": true,
+      "already_redeemed": true,
+      "is_select": false,
+      "stacking_type": "platform"
+    }
+  ]
+}

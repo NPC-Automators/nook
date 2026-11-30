@@ -19,9 +19,11 @@ import {
   getCart,
   addToCart,
   setCartQty,
+  queueCartOp,
   getOrders,
   getOrder,
   getCoupons,
+  getPublicStats,
   validateCoupon,
   getWishlist,
   addWishlist,
@@ -37,7 +39,6 @@ import {
   isLowStock,
   read,
   write,
-  SALE_END,
   isSaleLive,
 } from "./suite-data.js";
 import {
@@ -48,6 +49,7 @@ import {
   findResultsRemote,
   refreshBrands,
   refreshDepartments,
+  fetchDepartments,
   pageLinks,
   ratingFor,
   ratingLabel,
@@ -56,6 +58,7 @@ import {
   available,
 } from "./discovery.js";
 import { departments, departmentMap } from "./taxonomy.js";
+import { fetchCatalogPage } from "./catalog.js";
 import { icons } from "./icons.js";
 import { label as local, t, displayNumber, departmentLabel } from "./store-language.js";
 import { storefrontHeader, bindStorefrontHeader, skeletonGridHTML, updateBottomNavCart } from "./storefront.js";
@@ -72,7 +75,7 @@ const categories = {
   home: ["Home & living", "house"],
 };
 /* Event coupon tiles shown inside the sale hero (PK-B). These are
-   Nook-original Black Friday event tiers for this sale — never
+   Nook-original Big Sale event tiers for this sale — never
    AliExpress's live codes (D-06). They are display codes: a code only
    applies at checkout if the backend actually has it, and Copy
    validates live against the server cart when signed in. */
@@ -87,10 +90,10 @@ const HERO_COUPONS = [
    topDiscount() the SuperDeals view already uses. */
 const topDiscount = () =>
   Math.max(0, ...catalog.map((item) => item.discount || 0));
-/* Rotating hero headline (single slide, 1/1 — the headline and the
+/* Rotating hero headline (single slide — the headline and the
    product tiles rotate inside it, per the live AliExpress render).
    D-05 decided: single-slide hero like AE, rotating headline inside,
-   no dots / prev-next arrows / slide counter beyond the "1/1" kicker. */
+   no dots / prev-next arrows / slide counter. */
 let heroHeadlineIdx = 0;
 let heroHeadlines = [];
 function buildHeroHeadlines() {
@@ -146,6 +149,10 @@ let loggedIn = isLoggedIn();
    logged out / never loaded. All drawer quantities and totals come
    from here — never recomputed locally. */
 let serverCart = null;
+/* L12 P2: in-flight Add guard for the home/cart +/- buttons — the
+   queue serialises writes but doesn't dedupe them, so two rapid +
+   clicks queued two addToCart(1) ops and landed qty 2. */
+const pendingCartAdds = new Set();
 /* Server wishlist product ids (logged-in only). */
 let saved = new Set();
 /* Buy Again items from real order history (null = not loaded yet). */
@@ -351,12 +358,16 @@ async function copyCode(code, button) {
 }
 const visual = (name) =>
   `<span class="glyph" style="--icon:url('${icons[name]}')" aria-hidden="true"></span>`;
+/* L10 L1 P2: never guess a product image path. The old branch built
+   `/market-assets/products/<id>.webp` from the product id, a file
+   that does not exist for API products (UUID ids), so every
+   photo-less product 404d. productImage() renders the real image
+   when one exists and the honest "Image unavailable" placeholder
+   when it does not — no failed request is issued either way. */
 const photo = (item, extra = "") =>
   !item
     ? `<span class="product-no-image" role="img" aria-label="Image unavailable">Image unavailable</span>`
-    : extra
-      ? `<img src="/market-assets/products/${item.id}${extra}.webp" alt="" loading="lazy">`
-      : productImage(item, "", 'loading="lazy"');
+    : productImage(item, "", 'loading="lazy"');
 /* Stars that match the numeric rating (cards used to show a fixed ★★★★). */
 const stars = (rating) => {
   const filled = Math.max(0, Math.min(5, Math.round(rating)));
@@ -423,12 +434,12 @@ const categoryUrl = (key) => "/?department=" + key + "#catalogue";
    rendered — they are event codes, not catalogue-derived), rotating
    headline, and rotating product tiles fed by real catalogue items.
    On the empty DB the product tiles hide; the hero itself still shows
-   the sale headline, sale-end line and event coupons. */
+   the sale headline and event coupons (no end-date line — L4-C P3). */
 function renderHeroCoupons() {
   get("hero-coupon-tiles").innerHTML = HERO_COUPONS.map(
     (coupon) => `
   <article class="hero-coupon">
-    <div><strong>${price(coupon.off)} OFF</strong><small>orders ${price(coupon.min)}+</small><small>Valid until ${esc(SALE_END.label)}</small><code>Code:${esc(coupon.code)}</code></div>
+    <div><strong>${price(coupon.off)} OFF</strong><small>orders ${price(coupon.min)}+</small><code>Code:${esc(coupon.code)}</code></div>
     <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">Copy</button>
   </article>`,
   ).join("") + `<a class="hero-coupon-more" href="/?view=coupons#catalogue">Coupon Center ›</a>`;
@@ -464,9 +475,9 @@ function renderHeroProducts() {
   tiles.innerHTML = heroTileHTML(first, "Top deals") + heroTileHTML(second, "Drive gear");
 }
 function renderHero() {
-  get("hero-sale-end").textContent = `Sale Ends: ${SALE_END.label.replace(", 2026", "")}`;
   /* The static HTML headline is a no-JS fallback with no % claim;
-     the live headline is always the computed figure (D-04). */
+     the live headline is always the computed figure (D-04). No sale
+     end-date line: there is no campaign end date (L4-C P3). */
   buildHeroHeadlines();
   get("hero-headline-link").textContent = heroHeadlines[heroHeadlineIdx];
   renderHeroCoupons();
@@ -591,7 +602,7 @@ function stripCard(item, action, tag) {
     ${item.bundle ? `<p class="bundle-tag">Bundle: buy ${item.bundle.qty} for ${price(item.bundle.unit)} each</p>` : bundleTag(item)}
     ${item.seller && typeof item.rating !== "number" ? "" : `<p class="strip-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}</p>`}
     ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
-    ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
+    ${item.freeShipping ? `<p class="ship-note">Free shipping on orders over ৳1,500</p>` : ""}
     ${stock === 0 ? `<p class="urgency-line">Out of stock</p>` : isLowStock(stock) ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
     <p class="strip-actions"><button class="icon-button strip-save" type="button" data-save="${item.id}" aria-label="Save ${esc(item.name)}">${visual("heart")}</button><button class="icon-button strip-add" type="button" data-add="${item.id}" aria-label="Add ${esc(item.name)} to cart">${visual("shopping-cart-simple")}</button></p>
     ${action === "buy-again"
@@ -633,10 +644,14 @@ function railHTML(id, pill, sub, items, cardFn, viewAllHref) {
    catalogue data (D-04): the SuperDeals figure is the top discount,
    the Bundle figure is the cheapest bundle unit price. Empty DB: both
    rails hide and the section hides with them — no broken grid. */
-function renderTodayDeals() {
+async function renderTodayDeals() {
   const bundles = catalog.filter((item) => (item.bundle || bundleFor(item)) && stockFor(item) > 0);
   const supers = catalog.filter((item) => item.discount >= 25 && stockFor(item) > 0);
-  hasDealCards = bundles.length > 0 || supers.length > 0;
+  /* Loop 4, F4 — "Under ৳500" bargain rail (Dollar Express
+     equivalent): server-filtered (GET /products?max_price=499,
+     best-selling first), never hardcoded products. */
+  const bargain = await loadBargainRail();
+  hasDealCards = bundles.length > 0 || supers.length > 0 || bargain.length > 0;
   const bundleUnits = bundles
     .map((item) => activeBundle(item)?.unit ?? item.bundle?.unit)
     .filter((unit) => Number.isFinite(unit));
@@ -649,6 +664,37 @@ function renderTodayDeals() {
   get("superdeals-rail").innerHTML = supers.length
     ? railHTML("superdeals-rail", "SuperDeals", `Up to ${topDiscount()}% off`, supers, superDealCard, "/?department=deals#catalogue")
     : "";
+  get("bargain-rail").innerHTML = bargain.length
+    ? railHTML("bargain-rail", local("Under ৳500"), local("Bargain finds under ৳500"), bargain, superDealCard, "/?max=499#catalogue")
+    : "";
+  /* Loop 7 I3: an empty rail still occupies layout height (the empty
+     bundle rail measured ~288px tall) — hide a rail outright when it
+     has no cards. 0 of 728 products carry a bundle, so the bundle
+     rail hides; the other two hide the same way when empty. */
+  get("bundle-rail").hidden = !bundles.length;
+  get("superdeals-rail").hidden = !supers.length;
+  get("bargain-rail").hidden = !bargain.length;
+}
+/* Loop 4, F4 — "Under ৳500" bargain rail data: one server-filtered
+   fetch per page load (GET /products?max_price=499&per_page=12,
+   best-selling first) through the shared fetchCatalogPage, so the
+   items are the live catalogue in the normalised card shape. The
+   extra price < 500 guard means a server slip can never put a
+   ৳500+ item in an "Under ৳500" rail. A failed fetch hides the rail
+   like the other deal rails — never invented content. */
+let bargainItems = null, bargainLoading = null;
+async function loadBargainRail() {
+  if (bargainItems !== null) return bargainItems;
+  if (bargainLoading) return bargainLoading;
+  bargainLoading = (async () => {
+    const page = await fetchCatalogPage({ max_price: 499, per_page: 12, sort: "orders" });
+    bargainItems = page.ok ? page.items.filter((item) => item.price < 500) : [];
+    return bargainItems;
+  })().catch(() => {
+    bargainItems = [];
+    return bargainItems;
+  });
+  return bargainLoading;
 }
 /* Buy Again loads once from REAL order history (GET /orders, then
    GET /orders/:id for line items — the list carries no items). Only
@@ -764,9 +810,8 @@ function renderDealsView() {
   const top = topDiscount();
   view.innerHTML = `
     ${deals.length ? `<header class="superdeals-head">
-      <h2 id="deals-view-title">${visual("lightning")} SuperDeals <span>— Black Friday — Up to ${top}% off</span></h2>
+      <h2 id="deals-view-title">${visual("lightning")} SuperDeals <span>— Up to ${top}% off</span></h2>
       <p class="superdeals-sub">Limited-time deals</p>
-      ${isSaleLive() ? `<p>Sale Ends: ${SALE_END.label}</p>` : ""}
     </header>` : ""}
     ${coupons.length ? `<div class="coupon-carousel" aria-label="Deal coupons">
       ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}${coupon.product ? ` · on ${esc(coupon.productName)}` : coupon.store ? ` · at ${esc(coupon.storeName ?? coupon.store)}` : coupon.min ? ` · over ${price(coupon.min)}` : coupon.cap ? ` · max ${price(coupon.cap)} off` : ""}${coupon.expires_at ? ` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}` : ""} <button type="button" data-copy="${esc(coupon.code)}">Copy</button></span>`).join("")}
@@ -858,7 +903,7 @@ function productCardHTML(item) {
         ${couponLine(item)}
         ${extra ? `<p class="extra-line">${esc(extra)}</p>` : ""}
         ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
-        ${item.freeShipping ? `<p class="ship-note">Free shipping</p>` : ""}
+        ${item.freeShipping ? `<p class="ship-note">Free shipping on orders over ৳1,500</p>` : ""}
         ${stock === 0 ? `<p class="urgency-line">Out of stock</p>` : lowStock ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
         <p class="listing-seller">${t("Sold by", "বিক্রেতা")} <a href="/commerce.html?view=store&id=${esc(storeFor(item).id)}">${esc(storeFor(item).name)}</a></p>
         ${state.bulk || !available(item) ? `<button class="result-action${state.bulk ? " result-bulk" : ""}" type="button" ${state.bulk
@@ -872,17 +917,28 @@ function productCardHTML(item) {
    page and appends it; no pagination controls show in feed mode.
    On the empty DB the grid shows its proper empty state and the
    sentinel never fires. */
+/* Loop 7 I3 — "More to love" DOM cap: auto-append stops after
+   FEED_AUTO_CAP_PAGES pages (6 x 18 = 108 cards) instead of loading
+   all 728 products into the DOM; a "Load more" button then appends
+   one page per click. The result counter stays honest ("1–N of
+   total") because loadMoreFeed updates it on every page. */
+const FEED_AUTO_CAP_PAGES = 6;
 let feedPage = 1;
 let feedPages = 1;
 let feedLoading = false;
 let feedObserver = null;
+let feedCapped = false;
+function hideMoreLoad() { get("more-load").hidden = true; }
+function showMoreLoad() { get("more-load").hidden = false; }
 function stopFeed() {
   if (feedObserver) feedObserver.disconnect();
   get("more-sentinel").hidden = true;
   get("more-loading").hidden = true;
+  hideMoreLoad();
 }
-async function loadMoreFeed() {
+async function loadMoreFeed(manual = false) {
   if (feedLoading || feedPage >= feedPages) return;
+  if (feedCapped && !manual) return;
   feedLoading = true;
   get("more-loading").hidden = false;
   try {
@@ -891,8 +947,22 @@ async function loadMoreFeed() {
     if (res.rows.length) {
       get("product-grid").insertAdjacentHTML("beforeend", res.rows.map(productCardHTML).join(""));
       markSaved();
+      /* Loop 6 (H3): the feed appends cards without re-running render(),
+         so the "1–18 of N results" line went stale the moment page 2
+         landed. Keep it honest about how many cards are actually shown. */
+      const shown = get("product-grid").querySelectorAll(".product-card").length;
+      get("result-count").textContent = res.total === 1
+        ? t("1 result", "১টি ফলাফল")
+        : t(`1–${shown} of ${res.total} results`, `${displayNumber(res.total)}টি ফলাফলের মধ্যে ১–${displayNumber(shown)}`);
     }
     if (feedPage >= feedPages || !res.rows.length) stopFeed();
+    else if (!manual && feedPage >= FEED_AUTO_CAP_PAGES) {
+      /* Auto-append cap reached with more pages left: stop the
+         sentinel and hand control to the Load more button. */
+      feedCapped = true;
+      stopFeed();
+      showMoreLoad();
+    } else if (manual) showMoreLoad();
   } catch {
     stopFeed();
   } finally {
@@ -903,6 +973,8 @@ async function loadMoreFeed() {
 function startFeed(pages) {
   feedPage = 1;
   feedPages = pages;
+  feedCapped = false;
+  hideMoreLoad();
   if (pages <= 1) {
     stopFeed();
     return;
@@ -916,6 +988,14 @@ function startFeed(pages) {
   feedObserver.disconnect();
   feedObserver.observe(get("more-sentinel"));
 }
+/* Loop 7 I3: after the auto-append cap, one manual page per click.
+   The button stays until the last page lands (loadMoreFeed re-shows
+   it after a manual page when more pages remain). */
+get("more-load").addEventListener("click", () => {
+  feedCapped = false;
+  hideMoreLoad();
+  loadMoreFeed(true);
+});
 let renderSeq = 0;
 async function render() {
   const seq = ++renderSeq;
@@ -962,7 +1042,7 @@ async function render() {
   get("saver-row").hidden = isBrowse || isCouponsView;
   renderHero();
   startHeroRotation();
-  renderTodayDeals();
+  await renderTodayDeals();
   get("deals").hidden = isBrowse || isCouponsView || !hasDealCards;
   get("department-tiles").hidden = isBrowse || isCouponsView || !hasDeptTiles;
   renderDealsView();
@@ -1228,7 +1308,12 @@ document.addEventListener("click", async (event) => {
   } else {
     /* Server cart: add merges via POST /cart (server clamps to
        min(99, max-per-shopper, stock)); minus sets the qty via
-       PUT /cart/:id (0 removes). The response IS the updated cart. */
+       PUT /cart/:id (0 removes). The response IS the updated cart.
+       L4-A P2 (Loop 4 fix): rapid clicks raced — each click read the
+       qty before the previous write landed, so concurrent setCartQty
+       calls carried the same stale value. Writes for one line are
+       serialised through queueCartOp and `previous` is re-read
+       inside the queued op, from the server-synced cart. */
     const key = d.add ?? d.minus;
     const variantId = control.dataset.variant || undefined;
     const item = byIdOf(key);
@@ -1240,40 +1325,61 @@ document.addEventListener("click", async (event) => {
       announce("Sign in to add items to your cart.");
       return;
     }
-    const previous = cartQtyOf(key, variantId);
-    try {
-      let updated;
-      if (d.add) updated = await addToCart(key, 1, variantId);
-      else updated = await setCartQty(key, Math.max(0, previous - 1), variantId);
-      if (updated) serverCart = updated;
-      countCart();
-      if (mode === "cart") {
-        renderCart();
-        keepFocus(`[data-${d.add ? "add" : "minus"}="${key}"]`);
-      }
-      const now = cartQtyOf(key, variantId);
-      announce(
-        d.add
-          ? now > previous
-            ? "Added to your cart"
-            : now === 0
-              ? "That item is no longer in stock"
-              : now < previous
-                ? `Quantity updated — only ${now} left`
-                : "Maximum quantity reached"
-          : "Cart updated",
-      );
-    } catch (err) {
-      if (err?.status === 401) {
-        loggedIn = false;
-        serverCart = null;
-        countCart();
-        announce("Sign in to add items to your cart.");
-      } else {
-        announce(err?.message || "Couldn't update your cart. Please try again.");
-      }
-      if (mode === "cart") renderCart();
+    /* L12 P2: ignore a second add for the same line while one is in
+       flight (minus stays queued — it re-reads the synced qty). */
+    const addKey = d.add ? key + "|" + (variantId ?? "") : null;
+    if (addKey) {
+      if (pendingCartAdds.has(addKey)) return;
+      pendingCartAdds.add(addKey);
+      control.disabled = true;
     }
+    await queueCartOp(key + "|" + (variantId ?? ""), async () => {
+      const previous = cartQtyOf(key, variantId);
+      try {
+        let updated;
+        if (d.add) updated = await addToCart(key, 1, variantId);
+        else updated = await setCartQty(key, Math.max(0, previous - 1), variantId);
+        if (updated) serverCart = updated;
+        countCart();
+        if (mode === "cart") {
+          renderCart();
+          keepFocus(`[data-${d.add ? "add" : "minus"}="${key}"]`);
+        }
+        const now = cartQtyOf(key, variantId);
+        announce(
+          d.add
+            ? now > previous
+              ? "Added to your cart"
+              : now === 0
+                ? "That item is no longer in stock"
+                : now < previous
+                  ? `Quantity updated — only ${now} left`
+                  : "That's the most available"
+            : "Cart updated",
+        );
+      } catch (err) {
+        if (err?.status === 401) {
+          loggedIn = false;
+          serverCart = null;
+          countCart();
+          announce("Sign in to add items to your cart.");
+        } else {
+          announce(err?.message || "Couldn't update your cart. Please try again.");
+        }
+        if (mode === "cart") renderCart();
+      }
+    }).finally(() => {
+      /* L12 P2: re-enable the add button once the write settles, after
+         a short debounce window — on a fast connection the POST can
+         land in under 80ms, so an in-flight-only guard still let a
+         rapid second click through as a second add. */
+      if (addKey) {
+        setTimeout(() => {
+          pendingCartAdds.delete(addKey);
+          if (control.isConnected) control.disabled = false;
+        }, 300);
+      }
+    });
   }
 });
 function commitResults(scroll = false) {
@@ -1384,11 +1490,14 @@ document.addEventListener("click", async (event) => {
 /* G12 — Back-to-top (rail item) + Feedback (stored locally, new key
    nook-market-feedback; nothing is sent anywhere). */
 const backToTop = get("rail-top");
-/* Scroll-triggered Black Friday modal (live AliExpress behaviour):
-   once per session, only while the sale is live and on the homepage. */
+/* Scroll-triggered sale modal (live AliExpress behaviour):
+   once per browser, only while the sale is live and on the homepage.
+   L4-A P3 (Loop 4 fix): the old sessionStorage flag showed it on
+   every fresh home load (new session = new flag). localStorage
+   makes it a first-visit promo, at most once per browser. */
 let bfModalShown = false;
 try {
-  bfModalShown = sessionStorage.getItem("nook-bf-modal") === "1";
+  bfModalShown = localStorage.getItem("nook-bf-modal") === "1";
 } catch {
   bfModalShown = false;
 }
@@ -1402,11 +1511,16 @@ function maybeShowBfModal() {
   if (modal.open) return;
   bfModalShown = true;
   try {
-    sessionStorage.setItem("nook-bf-modal", "1");
+    localStorage.setItem("nook-bf-modal", "1");
   } catch {
     /* Storage unavailable: the in-memory flag still limits it to once. */
   }
-  modal.showModal();
+  /* Loop 8 (J2): non-modal. showModal() put the promo in the modal
+     top layer, where it intercepted every click on the page underneath
+     (including the homepage Load-more button) until dismissed. show()
+     keeps the promo visible and dismissible — its own close button
+     still works — but clicks outside its box reach the page. */
+  modal.show();
 }
 addEventListener("scroll", () => {
   backToTop.hidden = scrollY < 400;
@@ -1572,8 +1686,71 @@ function refreshServerState() {
    so the brand filter, subcategory counts and departments populate
    before the first render; until then the page renders empty states
    and no demo frame can flash first. */
+/* ---- SuperBuyer banner counts (Loop 3 W2) — LIVE, never hardcoded ----
+   GET /public/stats for products + stores; GET /departments for the
+   departments that actually have products (the taxonomy lists 46 rows
+   but 17 are empty — the banner counts only departments with >= 1
+   product). On API failure the "—" placeholders stay instead of a
+   stale figure. Runs alongside the catalogue init, never blocking it. */
+async function renderSuperbuyerStats() {
+  const section = document.querySelector(".superbuyer-stats");
+  if (!section) return;
+  const set = (key, value) => {
+    const el = section.querySelector(`[data-superbuyer-stat="${key}"]`);
+    if (el && Number.isFinite(value)) el.textContent = value.toLocaleString("en-US");
+  };
+  try {
+    const [stats, deptRes] = await Promise.all([
+      getPublicStats(),
+      /* P0-SLOW (W5): was a second, independent GET /departments
+         next to refreshDepartments() — fetchDepartments() shares the
+         one cached 60 s fetch, so the banner can no longer fail on
+         its own while the departments call elsewhere succeeds (the
+         "728 / 46 / 4" then "—" flakiness). */
+      fetchDepartments(),
+    ]);
+    set("products", stats?.products);
+    set("stores", stats?.stores);
+    /* A failed departments fetch (ok:false) leaves the "—"
+       placeholder — never a "0" for departments that exist. */
+    if (deptRes?.ok) {
+      const subCounts = deptRes.subCounts ?? new Map();
+      const deptIds = new Set(
+        [...subCounts.entries()]
+          .filter(([, n]) => (n ?? 0) > 0)
+          .map(([key]) => key.split("|")[0]),
+      );
+      set("departments", deptIds.size);
+    }
+  } catch {
+    /* Placeholders stay — never a stale hardcoded number. */
+  }
+}
+
 async function initCatalog() {
-  await ensureCatalog();
+  /* P0-SLOW (W5): the first paint used to wait for the FULL catalogue
+     — ensureCatalog() pages all 728 products in 8 SEQUENTIAL
+     /products calls (~1s TTFB each through the tunnel, ~9s) before
+     render() ever ran, so the page sat on grey skeletons; the cloud
+     browser's slower path stretched that to 60–120s. Start the
+     hydration in the background and paint the first page FIRST: the
+     default view is a server-side query (findResultsRemote needs no
+     hydrated catalogue), and the derived data (top-selling / best-
+     price badges, department tiles, trending chips) fills in on the
+     second render once hydration lands. Deals/bulk/attribute views
+     still await the shared in-flight hydration via findResultsRemote.
+     Nothing here invents data — before hydration the badges/tiles
+     are simply absent, and a failed hydration leaves honest empty
+     states. */
+  const catalogBg = ensureCatalog();
+  void renderSuperbuyerStats();
+  const deptsBg = refreshDepartments();
+  await render();
+  try {
+    await catalogBg;
+  } catch {
+    /* Empty catalogue: honest empty states, never demo data. */
+  }
   catalog = products;
   apiCatalogEmpty = catalog.length === 0;
   /* M5 follow-through: `state` was built at module load, before the API
@@ -1588,7 +1765,11 @@ async function initCatalog() {
   const sellerParam = params.get("seller") || "";
   if (sellerParam && !state.seller)
     state.seller = stores.find((store) => store.id === sellerParam)?.id ?? "";
-  await refreshDepartments();
+  try {
+    await deptsBg;
+  } catch {
+    /* Department tiles stay on the static taxonomy; the grid is live. */
+  }
   buildCatalogDerived();
   renderDepartmentTiles();
   renderTrendingChips();

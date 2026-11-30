@@ -124,6 +124,7 @@ pub enum StackingBucket {
 }
 
 impl StackingBucket {
+    #[allow(dead_code)]
     pub fn name(self) -> &'static str {
         match self {
             StackingBucket::Platform => "platform",
@@ -146,23 +147,23 @@ pub fn stacking_bucket(coupon: &Coupon) -> StackingBucket {
 }
 
 /// Enforce the 1+1+1 stacking rule on a set of coupons. `Ok(())` when
-/// at most one coupon per bucket is present; `Err` names the bucket and
-/// the two conflicting codes. Callers surface this as a 400 at
-/// checkout and as `placeable: false` in the preview.
+/// at most one coupon per bucket is present; `Err` is plain buyer
+/// language — it names neither the bucket nor the coupon codes, so the
+/// checkout preview can show it verbatim as `placeable_reason`
+/// (L8-J1: the old wording named both, e.g. "only one store coupon can
+/// be used per order (L8ASTK01 and L8ASTK02 are both store)"). Callers
+/// surface this as a 400 at checkout and as `placeable: false` in the
+/// preview.
 pub fn validate_stacking(coupons: &[Coupon]) -> std::result::Result<(), String> {
-    let mut seen: Vec<(StackingBucket, &str)> = Vec::with_capacity(coupons.len());
+    let mut seen: Vec<StackingBucket> = Vec::with_capacity(coupons.len());
     for coupon in coupons {
         let bucket = stacking_bucket(coupon);
-        if let Some((_, first)) = seen.iter().find(|(b, _)| *b == bucket) {
-            return Err(format!(
-                "only one {} coupon can be used per order ({} and {} are both {})",
-                bucket.name(),
-                first,
-                coupon.code,
-                bucket.name()
-            ));
+        if seen.contains(&bucket) {
+            return Err("Only one coupon of the same kind can be used per order. \
+                 Remove one coupon to continue."
+                .to_string());
         }
-        seen.push((bucket, coupon.code.as_str()));
+        seen.push(bucket);
     }
     Ok(())
 }
@@ -282,6 +283,14 @@ pub fn eligible_subtotal(coupon: &Coupon, lines: &[PricedLine]) -> i64 {
 
 /// Discount one coupon pays on this cart, or 0 when it does not apply.
 ///
+/// Reason returned when a coupon applies to the cart (scope and
+/// min_spend both pass) yet pays ৳0 — e.g. a 0% percent coupon, a
+/// 0-off flat coupon, or a percent so small it rounds to 0. L11: a
+/// stored `max_discount = 0` used to be reported with the scope text
+/// ("no item from that store") even when the items WERE from that
+/// store; the scope text must only ever name a real scope failure.
+pub const ZERO_DISCOUNT_REASON: &str = "This coupon gives no discount on this cart.";
+///
 /// * `min_spend` is checked against the ELIGIBLE subtotal — the same base
 ///   as the percent/flat amount — exactly like `POST /api/v1/coupons/validate`
 ///   (`routes::coupons::compute_discount`). This deliberately differs from
@@ -292,7 +301,10 @@ pub fn eligible_subtotal(coupon: &Coupon, lines: &[PricedLine]) -> i64 {
 ///   it is not used for the `min_spend` gate.)
 /// * Percent coupons pay `percent`% of the eligible subtotal (their baked
 ///   flat `off` is ignored — forced 0), capped by `max_discount`
-///   (NOOK10: 10% capped at ৳500).
+///   (NOOK10: 10% capped at ৳500). A cap of 0 means NO cap (the seller
+///   form promises "Maximum discount (BDT, 0 = no cap)"): `Some(0)` is
+///   treated exactly like `None` — L11, defense-in-depth for rows
+///   stored before migration 021 normalized them to NULL.
 /// * Flat coupons pay `min(off, eligible subtotal)`.
 pub fn coupon_discount_for(coupon: &Coupon, lines: &[PricedLine], cart_subtotal: i64) -> i64 {
     let _ = cart_subtotal; // min_spend is gated on the eligible subtotal, not this.
@@ -305,7 +317,7 @@ pub fn coupon_discount_for(coupon: &Coupon, lines: &[PricedLine], cart_subtotal:
             let pct = coupon.percent.clamp(0, 100);
             let raw = eligible * pct / 100;
             match coupon.max_discount {
-                Some(cap) if cap >= 0 => raw.min(cap),
+                Some(cap) if cap > 0 => raw.min(cap),
                 _ => raw,
             }
         }
@@ -314,18 +326,32 @@ pub fn coupon_discount_for(coupon: &Coupon, lines: &[PricedLine], cart_subtotal:
 }
 
 /// Why a coupon that pays 0 does not apply (for preview transparency).
+/// The cause is named in order of what actually failed, so a scope
+/// reason is never shown when the items ARE in scope (L11: a 0-cap
+/// store coupon on its own store's items was misreported as "no item
+/// from that store"):
+/// 1. no eligible lines at all → scope failure;
+/// 2. eligible lines below `min_spend` → min-spend failure;
+/// 3. otherwise the coupon pays 0 on an in-scope, above-minimum cart
+///    (0% percent, 0-off flat, rounding to 0) → zero-discount reason.
 fn coupon_reject_reason(coupon: &Coupon, lines: &[PricedLine], _cart_subtotal: i64) -> String {
-    if eligible_subtotal(coupon, lines) < coupon.min_spend.max(0) {
+    let eligible = eligible_subtotal(coupon, lines);
+    if eligible <= 0 {
+        return match coupon.scope {
+            CouponScope::Product => "doesn't apply to this cart (product not in cart)".to_string(),
+            CouponScope::Store => {
+                "doesn't apply to this cart (no item from that store)".to_string()
+            }
+            CouponScope::Sitewide => "doesn't apply to this cart".to_string(),
+        };
+    }
+    if eligible < coupon.min_spend.max(0) {
         return format!(
             "requires an eligible subtotal of ৳{}",
             coupon.min_spend.max(0)
         );
     }
-    match coupon.scope {
-        CouponScope::Product => "doesn't apply to this cart (product not in cart)".to_string(),
-        CouponScope::Store => "doesn't apply to this cart (no item from that store)".to_string(),
-        CouponScope::Sitewide => "doesn't apply to this cart".to_string(),
-    }
+    ZERO_DISCOUNT_REASON.to_string()
 }
 
 /// Apply a list of coupons (in order) and cap the combined discount at
@@ -516,6 +542,60 @@ mod tests {
         assert_eq!(coupon_discount_for(&c, &lines, 71_030), 500);
         let small = vec![line("p1", "urban", 4_000)];
         assert_eq!(coupon_discount_for(&c, &small, 4_000), 400);
+    }
+
+    #[test]
+    fn zero_max_discount_means_no_cap_l11() {
+        // L11 P0: the seller form promises "Maximum discount (BDT,
+        // 0 = no cap)" and sends max_discount: 0. A stored Some(0)
+        // must pay the full percent — 10% of ৳1,050 is ৳105, not ৳0.
+        let mut c = percent_coupon("STORE10", 10);
+        c.scope = CouponScope::Store;
+        c.store_id = Some("urban".into());
+        c.max_discount = Some(0);
+        let lines = vec![line("p1", "urban", 1_050)];
+        assert_eq!(coupon_discount_for(&c, &lines, 1_050), 105);
+        // Sitewide too: 10% of ৳14,400 pays ৳1,440 uncapped.
+        let mut s = percent_coupon("WELCOME10", 10);
+        s.max_discount = Some(0);
+        let big = vec![line("p1", "urban", 14_400)];
+        assert_eq!(coupon_discount_for(&s, &big, 14_400), 1_440);
+        // A real positive cap still binds.
+        s.max_discount = Some(500);
+        assert_eq!(coupon_discount_for(&s, &big, 14_400), 500);
+    }
+
+    #[test]
+    fn reject_reason_zero_discount_is_not_scope_l11() {
+        // L11 P0 (f): a coupon that pays ৳0 on an IN-SCOPE cart must
+        // never be blamed on scope. A 0% store coupon on its own
+        // store's items gets the zero-discount reason, not the
+        // "no item from that store" text.
+        let mut zero = percent_coupon("ZERO10", 0);
+        zero.scope = CouponScope::Store;
+        zero.store_id = Some("urban".into());
+        let in_scope = vec![line("p1", "urban", 1_050)];
+        let b = apply_coupons(&[zero], &in_scope, 1_050);
+        assert_eq!(b.discounts[0].amount, 0);
+        assert!(!b.discounts[0].applies);
+        let reason = b.discounts[0].reason.clone().unwrap();
+        assert_eq!(reason, ZERO_DISCOUNT_REASON);
+        assert!(
+            !reason.contains("no item from that store"),
+            "zero-discount reason must not name scope: {reason}"
+        );
+        // And a genuine scope failure still names scope.
+        let mut scoped = percent_coupon("URBAN5", 5);
+        scoped.scope = CouponScope::Store;
+        scoped.store_id = Some("urban".into());
+        let wrong_store = vec![line("p1", "forma", 5_000)];
+        let b2 = apply_coupons(&[scoped], &wrong_store, 5_000);
+        assert_eq!(b2.discounts[0].amount, 0);
+        assert!(b2.discounts[0]
+            .reason
+            .clone()
+            .unwrap()
+            .contains("no item from that store"));
     }
 
     #[test]
@@ -795,8 +875,11 @@ mod tests {
             stacking_coupon("NOOK20", CouponScope::Sitewide, false),
         ];
         let err = validate_stacking(&coupons).unwrap_err();
-        assert!(err.contains("platform"), "{err}");
-        assert!(err.contains("NOOK10") && err.contains("NOOK20"), "{err}");
+        // L8-J1: the refusal is plain buyer language — no bucket name,
+        // no coupon codes (the preview shows it verbatim).
+        assert!(err.contains("same kind"), "{err}");
+        assert!(!err.to_lowercase().contains("platform"), "{err}");
+        assert!(!err.contains("NOOK10") && !err.contains("NOOK20"), "{err}");
     }
 
     #[test]
@@ -805,7 +888,30 @@ mod tests {
             stacking_coupon("URBAN5", CouponScope::Store, false),
             stacking_coupon("FORMA8", CouponScope::Store, false),
         ];
-        assert!(validate_stacking(&coupons).unwrap_err().contains("store"));
+        let err = validate_stacking(&coupons).unwrap_err();
+        assert!(err.contains("same kind"), "{err}");
+        assert!(!err.to_lowercase().contains("store"), "{err}");
+        assert!(!err.contains("URBAN5") && !err.contains("FORMA8"), "{err}");
+    }
+
+    #[test]
+    fn stacking_rejection_names_no_bucket_and_no_codes() {
+        // L8-J1 regression: two same-bucket store coupons (the L8ASTK01
+        // + L8ASTK02 case) must not leak the bucket name or either code
+        // into the reason the buyer sees.
+        let coupons = vec![
+            stacking_coupon("L8J1ST01", CouponScope::Store, false),
+            stacking_coupon("L8J1ST02", CouponScope::Store, false),
+        ];
+        let err = validate_stacking(&coupons).unwrap_err();
+        let lower = err.to_lowercase();
+        for forbidden in ["platform", "store", "select", "l8j1st01", "l8j1st02"] {
+            assert!(
+                !lower.contains(forbidden),
+                "reason leaks {forbidden}: {err}"
+            );
+        }
+        assert!(err.contains("same kind"), "{err}");
     }
 
     #[test]
@@ -819,7 +925,11 @@ mod tests {
             product,
             stacking_coupon("SELECT20", CouponScope::Sitewide, true),
         ];
-        assert!(validate_stacking(&coupons).unwrap_err().contains("select"));
+        // Same Select slot: rejected, in plain buyer language (L8-J1 —
+        // no bucket name, no codes).
+        let err = validate_stacking(&coupons).unwrap_err();
+        assert!(err.contains("same kind"), "{err}");
+        assert!(!err.to_lowercase().contains("select"), "{err}");
         // But one product coupon + platform + store is fine.
         let mut product2 = stacking_coupon("NOTE500", CouponScope::Product, false);
         product2.product_id = Some("n05".into());

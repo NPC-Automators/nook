@@ -1,0 +1,20 @@
+{
+  "pageErrors": [],
+  "control": {
+    "cards": 18,
+    "imgs": 18,
+    "goodOk": 18,
+    "fallbackSpans": 0,
+    "goodSrc": "/uploads/be1e9e27-16b8-49ae-b5ac-aac4d747ed46.webp"
+  },
+  "aborted": {
+    "cards": 18,
+    "fallbackCount": 0,
+    "fallbackTexts": [],
+    "stillHasDeadImg": true,
+    "sampleCardText": null,
+    "abortedSrc": "http://127.0.0.1:3000/uploads/be1e9e27-16b8-49ae-b5ac-aac4d747ed46.webp",
+    "liveStatus": 200,
+    "pass": false
+  }
+}

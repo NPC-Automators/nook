@@ -1,0 +1,28 @@
+{
+  "data": {
+    "stores": [
+      {
+        "store_id": "demo-store",
+        "store_name": "Demo Store",
+        "lines": [
+          {
+            "product_id": "651a2d87-b7fc-4ba9-b8a1-149918c9f05e",
+            "product_name": "Gold and Black Zip-Around Wallet",
+            "image_path": "/uploads/a1ae1d0c-76a7-4b9a-a21a-70213f74db46.webp",
+            "variant_id": null,
+            "variant_name": null,
+            "qty": 3,
+            "unit_price": 631,
+            "line_total": 1893,
+            "stock": 3,
+            "max_per_shopper": null
+          }
+        ],
+        "store_subtotal": 1893
+      }
+    ],
+    "subtotal": 1893,
+    "item_count": 3,
+    "unavailable": []
+  }
+}

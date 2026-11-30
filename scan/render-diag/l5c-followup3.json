@@ -1,0 +1,211 @@
+{
+  "started": "2026-11-29T23:42:22.798Z",
+  "pages": {
+    "order-loggedin@1280": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=order&id=NK-20261129-0041",
+      "title": "Nook Market · Nook Market",
+      "h1": "",
+      "h2s": [
+        "Search by image",
+        "Order not found",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "textLen": 122,
+      "text": "Home › Orders › Order details Order not found This order couldn't be loaded. It may belong to another account. View orders",
+      "overflowX": 0
+    }
+  },
+  "notes": [
+    {
+      "protectionTabsInMain": []
+    },
+    {
+      "iprInputs": [
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "right_type",
+          "txt": "Trademark\nCopyright\nPatent"
+        },
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "holder_name",
+          "ph": "Person or company that owns the right",
+          "txt": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "email",
+          "name": "contact_email",
+          "ph": "you@example.com",
+          "txt": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "listing",
+          "ph": "Paste the Nook listing link, or the product name / ID",
+          "txt": ""
+        },
+        {
+          "tag": "BUTTON",
+          "type": "submit",
+          "name": "",
+          "txt": "Submit IPR notice"
+        },
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "ref",
+          "ph": "NK-IPR-XXXXXXXX",
+          "txt": ""
+        },
+        {
+          "tag": "BUTTON",
+          "type": "submit",
+          "name": "",
+          "txt": "Check status"
+        }
+      ]
+    },
+    {
+      "iprLookupFakeRef": "Home › Report IPR infringement 🛡 Report IPR infringement Report IPR infringement If a listing on Nook infringes your trademark, copyright or patent, tell us here. Nook removes listings that break the rules — see Terms of Use §6. How reporting works — 4 steps Nook follows the same four steps as the live IPP platform: 1. Account Registration Sign in to your Nook account — reports are filed under your account. 2. IPR Authentication Show you hold the right: give the rights-holder name below and link evidence (registration, licence or publication proof) — up to 5 links. 3. Notice Submission Submit the notice with this form. It is sent to Nook and you get a reference number starting NK-IPR-… Keep it. 4. Status Check Check back with your reference number using the lookup below. Your submitted reports are listed under “My reports”. Submit a notice IPR type Trademark Copyright Patent Rights-holder name Contact email Listing URL or product Description Evidence links (optional) Evidence is links only — Nook takes no file uploads here. Up to 5 http(s) URLs. Submit IPR notice Filed under your Nook account. You need to be signed in — the form asks you to sign in if you are not. Check a report's"
+    },
+    {
+      "affiliate731": []
+    },
+    {
+      "under500Heading": {
+        "headings": [
+          "Navy Thermal Underwear Set",
+          "Under ৳500 Bargain finds under ৳500"
+        ],
+        "bargainRailText": "SuperDeals Up to 55% off View all ‹ Image unavailable Pink Butterfly Hair Clips – Set of 4 ৳960 ৳1,371 −30% Image unavailable Crystal Statement Ring – Silver Tone ৳3,080 ৳4,107 −25% Image unavailable Gold Heart Ring Set – Minimalist ৳4,810 ৳6,413 −25% Image unavailable Pressed Powder Compact – Natur"
+      }
+    },
+    {
+      "home390overflow": {
+        "scrollW": 390,
+        "innerW": 390
+      }
+    },
+    {
+      "followupA_counts": {
+        "invAll": "725 results",
+        "invLow": {
+          "resultsLine": "725 results",
+          "rows": 20,
+          "head": "Inventory Demo Store · Manage your store. 🔔 Notifications (47) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Inventory 725 results Filter All stock Low stock Out of stock Apply Product SKU Available Low-stock at Status Actions 7UP Lemo"
+        },
+        "prodChips": "Active: 706 Draft: 0 Low stock: 58 Out of stock: 19",
+        "prodFilter": [
+          {
+            "name": "cat",
+            "opts": [
+              "All departments",
+              "Women’s Fashion",
+              "Men’s Fashion",
+              "Girls’ Fashion",
+              "Boys’ Fashion",
+              "Shoes & Footwear",
+              "Jewelry, Watches & Accessories",
+              "Luggage & Travel Gear",
+              "Electronics",
+              "Phones & Telecommunications",
+              "Computers, Office & Security",
+              "Home & Kitchen",
+              "Furniture",
+              "Lights & Lighting",
+              "Appliances",
+              "Beauty & Personal Care",
+              "Health & Household",
+              "Sports & Outdoors",
+              "Automotive & Motorcycle",
+              "Motorcycles & Powersports",
+              "Tools & Home Improvement",
+              "Baby & Maternity",
+              "Toys, Kids & Hobbies",
+              "Pet Supplies",
+              "Patio, Lawn & Garden",
+              "Grocery & Gourmet Food",
+              "Office & School Supplies",
+              "Arts, Crafts & Sewing",
+              "Books",
+              "Video Games",
+              "Software",
+              "Gift Cards & Gifts",
+              "Handmade & Collectibles",
+              "Security & Protection",
+              "Weddings & Events",
+              "Hair Extensions & Wigs",
+              "Business, Office & Industrial Supplies",
+              "Textiles & Fabric",
+              "Digital Services",
+              "Food Service & Hospitality",
+              "Commercial Equipment & Machinery",
+              "Renewable Energy",
+              "Packaging & Printing",
+              "Industrial & Scientific",
+              "Kindle & eBooks",
+              "Movies & TV",
+              "Music, CDs & Vinyl",
+              "Streaming & Video"
+            ]
+          },
+          {
+            "name": "status",
+            "opts": [
+              "All",
+              "Active",
+              "Draft",
+              "Low stock",
+              "Out of stock"
+            ]
+          },
+          {
+            "name": "sort",
+            "opts": [
+              "Newest",
+              "Price low → high",
+              "Price high → low",
+              "Best sellers"
+            ]
+          }
+        ],
+        "prodLow": {
+          "rows": 20,
+          "head": "Products Demo Store · Manage your store. 🔔 Notifications (47) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Products Add product Bulk upload Bulk price change Material Center Export CSV Active: 706 Draft: 0 Low stock: 58 Out of stock: "
+        }
+      }
+    },
+    {
+      "promoCoupons": {
+        "btns": [
+          "Search workspace",
+          "Create coupon"
+        ],
+        "rows": 0,
+        "text": "Promotions Demo Store · Manage your store. 🔔 Notifications (47) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. Create coupon No coupons yet."
+      }
+    },
+    {
+      "couponEditModal": "NO EDIT BUTTON on promotions/coupons"
+    },
+    {
+      "sellerOrderNums": [
+        "NK-20261129-0041",
+        "NK-20261129-0040",
+        "NK-20261129-0038"
+      ]
+    },
+    {
+      "orderLoggedinText": "Home › Orders › Order details Order not found This order couldn't be loaded. It may belong to another account. View orders"
+    },
+    {
+      "trackAfterClick": "NO TRACK BUTTON"
+    }
+  ],
+  "errors": []
+}

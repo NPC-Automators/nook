@@ -312,7 +312,7 @@ async fn create_dispute_row(
                 &format!("New dispute on order {}", req.order_id),
                 reason,
                 Some(&req.order_id),
-                Some(&format!("/seller/disputes/{id}")),
+                Some("/commerce.html?view=seller&tab=returns&sub=disputes"),
             )
             .await;
         }
@@ -475,7 +475,7 @@ async fn reply_dispute(
                 &format!("Buyer replied on dispute for order {}", dispute.order_id),
                 message,
                 Some(&dispute.order_id),
-                Some(&format!("/seller/disputes/{id}")),
+                Some("/commerce.html?view=seller&tab=returns&sub=disputes"),
             )
             .await;
         }
@@ -619,7 +619,7 @@ async fn escalate_dispute(
                 ),
                 "",
                 Some(&dispute.order_id),
-                Some(&format!("/seller/disputes/{id}")),
+                Some("/commerce.html?view=seller&tab=returns&sub=disputes"),
             )
             .await;
         }
@@ -745,7 +745,7 @@ async fn accept_counter_offer(
                 ),
                 "",
                 Some(&dispute.order_id),
-                Some(&format!("/seller/disputes/{id}")),
+                Some("/commerce.html?view=seller&tab=returns&sub=disputes"),
             )
             .await;
         }
@@ -832,6 +832,28 @@ mod tests {
         assert_eq!(view.status, "open");
         assert_eq!(view.order_id, "o1");
         assert_eq!(view.dispute_type, "damaged");
+    }
+
+    #[tokio::test]
+    async fn new_dispute_notifies_seller_returns_disputes_tab_l11() {
+        // L11 P2: opening a dispute notifies the store owner with a
+        // target on the seller Returns & disputes tab — never the dead
+        // /seller/disputes/<uuid> URL.
+        let pool = test_pool().await;
+        let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        let target: Option<String> = sqlx::query_scalar(
+            "SELECT target_url FROM notifications WHERE user_id = 'u1' AND kind = 'dispute' \
+             AND title LIKE 'New dispute%'",
+        )
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            target.as_deref(),
+            Some("/commerce.html?view=seller&tab=returns&sub=disputes"),
+            "new-dispute notification must land on the seller Returns & disputes tab"
+        );
+        let _ = view;
     }
 
     #[tokio::test]
@@ -969,6 +991,49 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn buyer_reply_notifies_seller_returns_disputes_tab_l11() {
+        // L11 P2: a buyer reply notifies the store owner with the
+        // seller Returns & disputes tab target.
+        let pool = test_pool().await;
+        let state = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test-secret".into(),
+        };
+        let auth = AuthUser {
+            user_id: "u1".into(),
+            email: "a@t".into(),
+            role: "buyer".into(),
+        };
+        let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        sqlx::query("UPDATE disputes SET status = 'waiting_seller' WHERE id = ?")
+            .bind(&view.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let _ = reply_dispute(
+            State(state.clone()),
+            auth.clone(),
+            Path(view.id.clone()),
+            Json(ReplyDisputeRequest {
+                message: "It arrived dented, see photos".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let target: Option<String> = sqlx::query_scalar(
+            "SELECT target_url FROM notifications WHERE user_id = 'u1' AND kind = 'dispute' \
+             AND title LIKE 'Buyer replied%' ORDER BY rowid DESC LIMIT 1",
+        )
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            target.as_deref(),
+            Some("/commerce.html?view=seller&tab=returns&sub=disputes")
+        );
     }
 
     fn buyer_auth() -> AuthUser {

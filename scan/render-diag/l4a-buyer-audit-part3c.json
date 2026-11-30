@@ -1,0 +1,65 @@
+{
+ "OUT": {
+  "reply_fresh": {
+   "threadHasReply": true,
+   "threadSnippet": [
+    "L4A audit: item arrived damaged, testing dispute flow. | Claim: Refund Only",
+    "L4A audit reply: please advise on return steps."
+   ]
+  },
+  "coupon_center2": {
+   "hasCenterHeading": true,
+   "centerSnippet": "Coupon Center",
+   "collectButtons": [],
+   "codesShown": [
+    "NOOKBF500",
+    "NOOKBF370"
+   ]
+  },
+  "coupon_collect2": {
+   "notify": ""
+  },
+  "wishlist_save": {
+   "clicked": true,
+   "notify": "Saved to wishlist"
+  },
+  "wishlist_tab": {
+   "hasMug": true,
+   "text": [
+    "Loop2 Demo Ceramic Mug"
+   ]
+  },
+  "pdp_real": {
+   "h1": "White Split Air Conditioner",
+   "qaSection": null,
+   "qaEmpty": false,
+   "reviewsSection": "Customer reviews",
+   "reviewsEmpty": true,
+   "hasCoupon": false,
+   "galleryImgs": 32
+  },
+  "superbuyer": {
+   "stats": [
+    {
+     "k": "products",
+     "v": "728"
+    },
+    {
+     "k": "departments",
+     "v": "29"
+    },
+    {
+     "k": "stores",
+     "v": "12"
+    }
+   ],
+   "section": "728 Products listed 29 Departments 12 Stores"
+  },
+  "public_stats": {
+   "products": 728,
+   "stores": 12,
+   "orders": 28,
+   "reviews": 0
+  }
+ }
+}

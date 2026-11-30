@@ -22,6 +22,8 @@ use sqlx::sqlite::SqliteQueryResult;
 use sqlx::{QueryBuilder, Row, Sqlite};
 use uuid::Uuid;
 
+use super::coins::grant_review_coins;
+use super::notifications::{notify, store_owner_id};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
 use crate::models::product::{
@@ -31,7 +33,7 @@ use crate::models::product::{
     PRODUCT_COLUMNS,
 };
 use crate::models::{ApiResponse, Paginated, Pagination};
-use crate::ratelimit::{check_rate, limits::REVIEW_PER_MIN};
+use crate::ratelimit::{check_rate, limits::QA_PER_MIN, limits::REVIEW_PER_MIN};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -39,7 +41,10 @@ pub fn router() -> Router<AppState> {
         .route("/products", get(list_products))
         .route("/products/:id", get(get_product))
         .route("/products/:id/related", get(related_products))
-        .route("/products/:id/qa", get(list_product_qa))
+        .route(
+            "/products/:id/qa",
+            get(list_product_qa).post(create_product_qa),
+        )
         .route(
             "/products/:id/reviews",
             get(list_reviews).post(create_review),
@@ -572,6 +577,36 @@ async fn product_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<Product
     .ok_or_else(|| ApiError::NotFound(format!("product {id} not found")))
 }
 
+/// Loop 12 P2: keep the denormalized catalogue `products.rating` /
+/// `reviews_count` in step with the `reviews` table, so tiles and the
+/// PDP agree. The PDP already serves the live mean/count from
+/// `reviews` (`review_summary`); the catalogue columns were stuck at
+/// 0 for all 728 products because create/edit never wrote them.
+/// Replaces the round-2 B2-02 rule (never recompute): that rule
+/// protected seeded catalogue figures (e.g. 5.0 / 237) from being
+/// collapsed by 1–3 sample reviews — but the catalogue seed never
+/// writes `rating`/`reviews_count` (verified 2026-11-30: live DB has
+/// rating 0 on every product, `src/bin/seed.rs` binds no rating), so
+/// there is nothing left to protect and the columns are purely
+/// derived now. If catalogue ratings are ever imported from an
+/// external source again, this helper must be revisited first.
+async fn recompute_product_rating(
+    executor: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    product_id: &str,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE products SET rating = COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = ?), 0), \
+         reviews_count = (SELECT COUNT(*) FROM reviews WHERE product_id = ?) \
+         WHERE id = ?",
+    )
+    .bind(product_id)
+    .bind(product_id)
+    .bind(product_id)
+    .execute(&mut **executor)
+    .await?;
+    Ok(())
+}
+
 async fn review_summary(pool: &sqlx::SqlitePool, product_id: &str) -> Result<ReviewSummary> {
     let rows = sqlx::query(
         "SELECT rating, COUNT(*) AS n FROM reviews WHERE product_id = ? GROUP BY rating",
@@ -683,12 +718,13 @@ pub struct ProductQa {
     pub created_at: String,
 }
 
-/// GET /api/v1/products/:id/qa — the product's answered questions
-/// (FIX-B1: Q&A was removed entirely; this restores the read side
-/// only). Returns an empty array when the product has no Q&As — no
-/// fake questions are ever seeded. There is deliberately NO
-/// ask-question endpoint here, matching AliExpress: ~3 answers shown,
-/// no ask control.
+/// GET /api/v1/products/:id/qa — the product's questions, answered
+/// and unanswered (FIX-B1: Q&A was removed entirely; this restores
+/// the read side). Returns an empty array when the product has no
+/// Q&As — no fake questions are ever seeded. An unanswered row has
+/// `answer: null`; the frontend renders it as "Awaiting an answer" —
+/// there is still NO seller-answer endpoint (no seller reply flow
+/// exists to wire), so no answer is ever invented.
 async fn list_product_qa(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -702,6 +738,81 @@ async fn list_product_qa(
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(ApiResponse::new(items)))
+}
+
+/// Max question text size (Loop 8, J3): questions are short by
+/// nature; 1000 characters is generous and keeps a multi-MB body
+/// from being stored and re-served on every product page. Counts are
+/// in characters, matching the review caps above.
+pub const MAX_QA_QUESTION_CHARS: usize = 1000;
+
+#[derive(Debug, Deserialize)]
+pub struct CreateProductQa {
+    pub question: String,
+}
+
+/// POST /api/v1/products/:id/qa — ask a question about a product
+/// (Loop 8, J3). Signed-in buyers only: the [`AuthUser`] extractor
+/// rejects a logged-out caller with 401 before this runs. Any
+/// authenticated role may ask (a seller asking about another store's
+/// product is a real buyer question); the asker is stored in
+/// `product_qa.user_id` (migration 020). The question is stored
+/// unanswered (`answer` NULL) — there is no seller-answer endpoint,
+/// so the list shows it as awaiting an answer until a seller can
+/// reply through a future flow. Unlike reviews, asking needs no
+/// delivered order: a buyer asks BEFORE buying.
+async fn create_product_qa(
+    State(state): State<AppState>,
+    Path(product_id): Path<String>,
+    auth: AuthUser,
+    Json(body): Json<CreateProductQa>,
+) -> Result<(StatusCode, Json<ApiResponse<ProductQa>>)> {
+    // Abuse cap, same pattern as reviews (2026-11-29 audit).
+    check_rate("qa", &auth.user_id, QA_PER_MIN)?;
+    let question = body.question.trim().to_string();
+    if question.is_empty() {
+        return Err(ApiError::BadRequest("question must not be empty".into()));
+    }
+    if question.chars().count() > MAX_QA_QUESTION_CHARS {
+        return Err(ApiError::BadRequest(
+            "question must be at most 1000 characters".into(),
+        ));
+    }
+    let product = product_row_or_404(&state.pool, &product_id).await?;
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO product_qa (id, product_id, user_id, question, answer) \
+         VALUES (?, ?, ?, ?, NULL)",
+    )
+    .bind(&id)
+    .bind(&product_id)
+    .bind(&auth.user_id)
+    .bind(&question)
+    .execute(&state.pool)
+    .await?;
+    let asked: ProductQa = sqlx::query_as(
+        "SELECT id, product_id, question, answer, created_at FROM product_qa WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await?;
+    // Loop 9 K1 (stretch): notify the store owner that a buyer asked
+    // a question — same best-effort pattern as the Loop 3 order-placed
+    // seller notification (orders.rs). The question is already stored,
+    // so a notification failure must never fail the ask.
+    if let Ok(Some(owner)) = store_owner_id(&state.pool, &product.store_id).await {
+        let _ = notify(
+            &state.pool,
+            &owner,
+            "question",
+            &format!("New question on {}", product.name),
+            &question,
+            None,
+            Some("/commerce.html?view=seller&tab=qa"),
+        )
+        .await;
+    }
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(asked))))
 }
 
 async fn related_products(
@@ -908,7 +1019,9 @@ async fn list_stores(
         .await?;
     let (page, per_page) = pagination.normalized();
     let items: Vec<StoreSummary> = sqlx::query_as(
-        "SELECT s.id, s.name, s.slug, s.rating, s.followers, COUNT(p.id) AS product_count, \
+        "SELECT s.id, s.name, s.slug, s.rating, s.followers, \
+         (SELECT COUNT(*) FROM store_follows f2 WHERE f2.store_id = s.id) AS follow_count, \
+         COUNT(p.id) AS product_count, \
          s.tier, s.since, s.country \
          FROM stores s LEFT JOIN products p ON p.store_id = s.id \
          AND p.deleted = 0 AND p.status = 'active' \
@@ -1110,15 +1223,15 @@ async fn review_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<Review> 
     .ok_or_else(|| ApiError::NotFound(format!("review {id} not found")))
 }
 
-// NOTE (round-2 fix B2-02): there is deliberately NO
-// `recompute_product_rating` any more. The old helper overwrote the
-// catalogue `products.rating` / `reviews_count` (up to 237 reviews)
-// with the mean/count of the `reviews` table, which holds only 1–3
-// seeded sample reviews per product plus real user reviews — one
-// genuine 5★ review collapsed x1055's count 237 → 3, irreversibly.
-// Catalogue figures are display data and are never recomputed from
-// the sample table; the sample mean/count is served separately as
-// `ProductDetail::sample_review_summary`.
+// NOTE (Loop 12 P2, reverses round-2 B2-02): the catalogue
+// `products.rating` / `reviews_count` ARE recomputed from the
+// `reviews` table on create/edit now (`recompute_product_rating`).
+// B2-02's no-recompute rule protected seeded catalogue figures from
+// collapsing to the 1–3 sample reviews — but the catalogue seed never
+// writes those columns (live DB: rating 0 on every product), so the
+// columns are purely derived and tiles must match the PDP's live
+// mean/count. `ProductDetail::sample_review_summary` still serves the
+// same live figures separately.
 async fn list_reviews(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1231,6 +1344,11 @@ async fn create_review(
         )));
     }
     let id = Uuid::new_v4().to_string();
+    // The review insert and its +5 coin grant commit together (Loop 4,
+    // F4): a review that fails to save never pays, and the grant is
+    // once-per-review (keyed to the review id — see grant_review_coins),
+    // so editing the same review later never pays again.
+    let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO reviews (id, product_id, user_id, reviewer_name, rating, title, body) \
          VALUES (?, ?, ?, NULL, ?, ?, ?)",
@@ -1241,10 +1359,13 @@ async fn create_review(
     .bind(body.rating)
     .bind(body.title.as_deref())
     .bind(body.body.trim())
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
-    // No rating recompute here (B2-02): posting a review must not touch
-    // the catalogue rating/reviews_count.
+    grant_review_coins(&mut tx, &auth.user_id, &id).await?;
+    // Loop 12 P2: the review and the catalogue rating/count commit
+    // together — a posted review is visible on tiles immediately.
+    recompute_product_rating(&mut tx, &product_id).await?;
+    tx.commit().await?;
     let review = review_row_or_404(&state.pool, &id).await?;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(review))))
 }
@@ -1290,6 +1411,9 @@ async fn update_review(
             ))
         }
     }
+    // The review update and the catalogue recompute commit together
+    // (Loop 12 P2), so an edited star rating shows on tiles at once.
+    let mut tx = state.pool.begin().await?;
     sqlx::query(
         "UPDATE reviews SET rating = COALESCE(?, rating), title = COALESCE(?, title), \
          body = COALESCE(?, body) WHERE id = ?",
@@ -1298,9 +1422,10 @@ async fn update_review(
     .bind(body.title.as_deref())
     .bind(body.body.as_deref().map(str::trim))
     .bind(&id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
-    // No rating recompute here either (B2-02).
+    recompute_product_rating(&mut tx, &review.product_id).await?;
+    tx.commit().await?;
     Ok(Json(ApiResponse::new(
         review_row_or_404(&state.pool, &id).await?,
     )))
@@ -1378,9 +1503,9 @@ mod tests {
             .execute(pool).await.unwrap();
         sqlx::query("INSERT INTO stores (id, name, slug, status, rating, followers) VALUES ('urban', 'Urban Thread Co.', 'urban', 'active', 4.5, 10)")
             .execute(pool).await.unwrap();
-        sqlx::query("INSERT INTO categories (id, name, parent_id) VALUES ('footwear', 'Shoes & Footwear', NULL), ('men', 'Men Fashion', NULL)")
+        sqlx::query("INSERT OR IGNORE INTO categories (id, name, parent_id) VALUES ('footwear', 'Shoes & Footwear', NULL), ('men', 'Men Fashion', NULL)")
             .execute(pool).await.unwrap();
-        sqlx::query("INSERT INTO categories (id, name, parent_id) VALUES ('footwear-sneakers', 'Sneakers', 'footwear'), ('footwear-boots', 'Boots', 'footwear'), ('men-tees', 'T-shirts & Polos', 'men'), ('home', 'Home & Kitchen', NULL), ('home-tableware', 'Tableware', 'home')")
+        sqlx::query("INSERT OR IGNORE INTO categories (id, name, parent_id) VALUES ('footwear-sneakers', 'Sneakers', 'footwear'), ('footwear-boots', 'Boots', 'footwear'), ('men-tees', 'T-shirts & Polos', 'men'), ('home', 'Home & Kitchen', NULL), ('home-tableware', 'Tableware', 'home')")
             .execute(pool).await.unwrap();
         // 3 products: 2 Puma (one bundled), 1 other brand.
         for (id, name, cat, sub, price, sold, brand, bundle_qty, bundle_unit) in [
@@ -1778,6 +1903,139 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn qa_ask_posts_and_lists_as_awaiting_answer() {
+        // Loop 8, J3: POST /products/:id/qa stores the question
+        // unanswered (answer NULL, asker recorded) and the GET list
+        // shows it — no seller-answer endpoint exists, so nothing is
+        // invented as an answer. The 401 for a logged-out caller is
+        // enforced by the AuthUser extractor (not reachable from a
+        // handler-level test) and is verified live, not here.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        let created = create_product_qa(
+            State(st.clone()),
+            Path("f9204".into()),
+            buyer(),
+            Json(CreateProductQa {
+                question: "  Is this true to size?  ".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(created.0, StatusCode::CREATED);
+        let asked = created.1 .0.data;
+        assert_eq!(asked.question, "Is this true to size?");
+        assert_eq!(asked.answer, None, "new question has no answer");
+        // Asker recorded (migration 020).
+        let asker: Option<String> =
+            sqlx::query_scalar("SELECT user_id FROM product_qa WHERE id = ?")
+                .bind(&asked.id)
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(asker.as_deref(), Some("u-buyer"));
+        // The GET list shows it, unanswered.
+        let qa = list_product_qa(State(st.clone()), Path("f9204".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(qa.len(), 1);
+        assert_eq!(qa[0].id, asked.id);
+        assert_eq!(qa[0].answer, None);
+        // Empty / whitespace-only question is a 400.
+        let err = create_product_qa(
+            State(st.clone()),
+            Path("f9204".into()),
+            buyer(),
+            Json(CreateProductQa {
+                question: "   ".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // Over the 1000-character cap is a 400.
+        let err = create_product_qa(
+            State(st.clone()),
+            Path("f9204".into()),
+            buyer(),
+            Json(CreateProductQa {
+                question: "x".repeat(MAX_QA_QUESTION_CHARS + 1),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // Unknown product is a 404, not a stored orphan.
+        let err = create_product_qa(
+            State(st.clone()),
+            Path("missing".into()),
+            buyer(),
+            Json(CreateProductQa {
+                question: "Hello?".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn qa_ask_notifies_store_owner() {
+        // Loop 9 K1 (stretch): asking a question notifies the store
+        // owner (kind "question") via the same best-effort `notify`
+        // pattern as the Loop 3 order-placed seller notification.
+        // Uses the second fixture buyer so the per-user QA rate-limit
+        // key does not collide with `qa_ask_posts_and_lists_*`.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('u-seller', 's@t.test', 'x', 'Seller One', 'seller')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE stores SET owner_user_id = 'u-seller' WHERE id = 'urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let st = state(pool);
+        let other = AuthUser {
+            user_id: "u-other".into(),
+            email: "o@t.test".into(),
+            role: "buyer".into(),
+        };
+        let created = create_product_qa(
+            State(st.clone()),
+            Path("f9204".into()),
+            other,
+            Json(CreateProductQa {
+                question: "Does it ship fast?".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(created.0, StatusCode::CREATED);
+        let notifs: Vec<(String, String)> =
+            sqlx::query_as("SELECT kind, title FROM notifications WHERE user_id = 'u-seller'")
+                .fetch_all(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(notifs.len(), 1);
+        assert_eq!(notifs[0].0, "question");
+        assert!(
+            notifs[0].1.contains("Puma Future Cat sneakers"),
+            "title names the product: {}",
+            notifs[0].1
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
     async fn review_create_duplicate_409_and_patch() {
         let (pool, dir) = test_pool().await;
         fixture(&pool).await;
@@ -1803,15 +2061,16 @@ mod tests {
             "buyer with a completed order gets the verified marker"
         );
         // Sample summary reflects the reviews table only (seeded 5 + new
-        // 4 = 4.5, count 2) — and the catalogue figures are untouched
-        // by the review (B2-02/B2-04): f9204 keeps rating 4.0, count 0.
+        // 4 = 4.5, count 2) — and, since Loop 12 P2, the catalogue
+        // figures now match it (f9204's seeded 4.0 / 0 is replaced by
+        // the live 4.5 / 2).
         let detail = get_product(State(st.clone()), Path("f9204".into()))
             .await
             .unwrap()
             .0
             .data;
-        assert_eq!(detail.product.rating, 4.0);
-        assert_eq!(detail.product.reviews_count, 0);
+        assert!((detail.product.rating - 4.5).abs() < 1e-9);
+        assert_eq!(detail.product.reviews_count, 2);
         assert_eq!(detail.sample_review_summary.total, 2);
         assert!((detail.sample_review_summary.avg_rating - 4.5).abs() < 1e-9);
         assert_eq!(detail.sample_review_summary.histogram.five, 1);
@@ -1901,10 +2160,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn review_post_keeps_catalogue_rating() {
-        // B2-02 (P0): the scan's live case — x1055 has catalogue rating
-        // 5.0 / reviews_count 237 with only 2 seeded sample reviews.
-        // Posting a genuine review must NOT shrink those figures.
+    async fn review_post_recomputes_catalogue_rating() {
+        // Loop 12 P2 (reverses B2-02): posting a genuine review
+        // recomputes the catalogue rating/count from the reviews
+        // table, so tiles match the PDP's live figures. The fixture
+        // product x1055 carries catalogue rating 5.0 / 237 (the old
+        // B2-02 case) plus 2 seeded sample reviews; a new 4★ review
+        // makes the live mean (5+5+4)/3 and count 3.
         let (pool, dir) = test_pool().await;
         fixture(&pool).await;
         seed_completed_order(&pool, "x1055").await;
@@ -1927,13 +2189,38 @@ mod tests {
             .unwrap()
             .0
             .data;
-        assert_eq!(detail.product.rating, 5.0, "catalogue rating untouched");
         assert_eq!(
-            detail.product.reviews_count, 237,
-            "catalogue count must stay 237, not drop to the sample count"
+            detail.product.reviews_count, 3,
+            "count is the live review count"
+        );
+        assert!(
+            (detail.product.rating - 14.0 / 3.0).abs() < 1e-9,
+            "catalogue rating is the live mean, got {}",
+            detail.product.rating
         );
         assert_eq!(detail.sample_review_summary.total, 3);
         assert!((detail.sample_review_summary.avg_rating - 14.0 / 3.0).abs() < 1e-9);
+        // Editing the review's stars recomputes again (5+5+5)/3 = 5.0.
+        let updated = update_review(
+            State(st.clone()),
+            Path(created.1.data.id.clone()),
+            buyer(),
+            Json(UpdateReview {
+                rating: Some(5),
+                title: None,
+                body: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated.0.data.rating, 5);
+        let detail = get_product(State(st.clone()), Path("x1055".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(detail.product.reviews_count, 3);
+        assert!((detail.product.rating - 5.0).abs() < 1e-9);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2115,6 +2402,16 @@ mod tests {
         .unwrap();
         assert_eq!(created.0, StatusCode::CREATED);
         assert!(created.1 .0.data.verified_purchase);
+        // Loop 4, F4: the first submitted review pays +5 coins once,
+        // keyed to the review id — no second grant for the same review.
+        let grants: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT delta, reason FROM coins_ledger WHERE user_id = 'u-buyer' AND reason = 'review'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(grants.len(), 1);
+        assert_eq!(grants[0], (5, "review".to_string()));
         let listed = list_reviews(
             State(st.clone()),
             Path("f9204".into()),

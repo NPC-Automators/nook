@@ -1,0 +1,21 @@
+{
+  "tag": "l5b3",
+  "checks": [
+    {
+      "name": "CONTROL: overlap between Products p1 (20 newest) and Inventory p1 (20)",
+      "pass": false,
+      "detail": "overlap=0 of 20 :: NONE"
+    },
+    {
+      "name": "GLOBAL: zero JS page errors",
+      "pass": true,
+      "detail": "none"
+    }
+  ],
+  "overlap": {
+    "productsPage1": 20,
+    "inventoryPage1": 20,
+    "overlap": []
+  },
+  "pageErrors": []
+}

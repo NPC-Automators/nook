@@ -1,0 +1,13 @@
+-- 021_coupon_zero_cap_null: a stored max_discount of 0 must never
+-- cap a percent coupon to ৳0 (Loop 11 P0). The seller coupon form
+-- promises "Maximum discount (BDT, 0 = no cap)" and sends
+-- max_discount: 0; rows written before the backend normalized 0 to
+-- NULL on write (seller.rs insert_coupon_row / update_coupon) carry
+-- a 0 cap that pricing.rs used to apply literally (10% of ৳1,050
+-- capped to ৳0, blocking checkout). 0 is never a correct cap — a
+-- real cap is always > 0 — so every existing 0 row becomes NULL
+-- (uncapped). Flat coupons are unaffected (their cap is unused).
+-- Live DB at authoring: 3 rows, all inactive flat test coupons
+-- (L8BSEL99, L8BCPN20, L10BC01); no ACTIVE 0-cap row existed and
+-- no WELCOME10 row existed.
+UPDATE product_coupons SET max_discount = NULL WHERE max_discount = 0;

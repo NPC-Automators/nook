@@ -31,7 +31,8 @@
 //!
 //! # Wallet
 //! `GET /api/v1/coupons` lists every active, unexpired coupon (sitewide +
-//! store + product) with `already_redeemed` for this user. Redemptions are
+//! store + product) with `already_redeemed` and `already_collected` for
+//! this user. Redemptions are
 //! recorded by checkout in `coupons_redemptions`; validation DOES block
 //! an already-redeemed code for the requesting user (valid:false with a
 //! redeemed reason) — checkout still owns single-use enforcement at
@@ -51,6 +52,7 @@ use crate::models::ApiResponse;
 use crate::pricing::{
     clamp_qty, coupon_discount_for, coupon_expired, effective_unit_price, stacking_bucket,
     Coupon as PricingCoupon, CouponKind as PricingKind, CouponScope as PricingScope, PricedLine,
+    ZERO_DISCOUNT_REASON,
 };
 use crate::state::AppState;
 
@@ -115,6 +117,12 @@ pub struct CouponView {
     pub expires_at: Option<String>,
     pub active: bool,
     pub already_redeemed: bool,
+    /// True when this user has collected the coupon into their wallet
+    /// (`coupon_wallet`, migration 010) — so the storefront tile can
+    /// render "Collected ✓" on a fresh load instead of only from
+    /// in-memory state (Loop 6: the field was missing, so a reload
+    /// reverted every collected coupon back to "Collect").
+    pub already_collected: bool,
     /// Select / category-scoped flag (migration 007).
     pub is_select: bool,
     /// Stacking bucket for the 1+1+1 rule: "platform" | "store" |
@@ -127,6 +135,13 @@ pub struct CouponView {
 pub struct ValidateItem {
     pub product_id: String,
     pub qty: i64,
+    /// Loop 12 P3: the cart line's variant. Without it validate priced
+    /// a variant-M item at the base price (subtotal ৳234) while
+    /// checkout charged the variant price (৳334) — validate's discount
+    /// ৳46 vs checkout's ৳66. Callers that send no variant_id keep
+    /// the old base-price behaviour.
+    #[serde(default)]
+    pub variant_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -192,7 +207,21 @@ async fn already_redeemed(pool: &SqlitePool, user_id: &str, coupon_id: &str) -> 
     Ok(n > 0)
 }
 
-fn to_view(row: &CouponRow, redeemed: bool) -> CouponView {
+/// Same pattern as `already_redeemed`, against the collect record
+/// (`coupon_wallet`) instead of the redemption record: a collected
+/// coupon is in the wallet but not yet used.
+async fn already_collected(pool: &SqlitePool, user_id: &str, coupon_id: &str) -> Result<bool> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM coupon_wallet WHERE user_id = ? AND coupon_id = ?",
+    )
+    .bind(user_id)
+    .bind(coupon_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(n > 0)
+}
+
+fn to_view(row: &CouponRow, redeemed: bool, collected: bool) -> CouponView {
     let is_select = row.is_select != 0;
     let stacking_type = stacking_bucket(&PricingCoupon {
         code: row.code.clone(),
@@ -222,21 +251,26 @@ fn to_view(row: &CouponRow, redeemed: bool) -> CouponView {
         expires_at: row.expires_at.clone(),
         active: row.active != 0,
         already_redeemed: redeemed,
+        already_collected: collected,
         is_select,
         stacking_type,
     }
 }
 
 /// Resolve cart items to priced lines. Duplicate lines for the same
-/// product are summed first, qty is clamped with `clamp_qty()` against
-/// stock / `max_per_shopper`, and deleted / draft products are filtered
-/// out (B5-10) — so validate prices only carts checkout would accept.
-/// Unit price uses the shared `effective_unit_price` helper (B3-16),
-/// never a re-implemented bundle rule. Unknown product or qty < 1 is a 400.
+/// (product, variant) are summed first, qty is clamped with
+/// `clamp_qty()` against stock / `max_per_shopper`, and deleted / draft
+/// products are filtered out (B5-10) — so validate prices only carts
+/// checkout would accept. Unit price uses the shared
+/// `effective_unit_price` helper (B3-16), never a re-implemented bundle
+/// rule, plus the variant's `price_delta` when a variant is given (Loop
+/// 12 P3 — same rule as `CartLineRow::unit_price`, which is what
+/// checkout charges). Unknown product, unknown variant, or qty < 1 is
+/// a 400.
 async fn price_items(pool: &SqlitePool, items: &[ValidateItem]) -> Result<Vec<PricedItem>> {
-    // Dedupe by product (sum qty), preserving first-seen order.
-    let mut order: Vec<String> = Vec::new();
-    let mut qty_by_product: HashMap<String, i64> = HashMap::new();
+    // Dedupe by (product, variant) (sum qty), preserving first-seen order.
+    let mut order: Vec<(String, Option<String>)> = Vec::new();
+    let mut qty_by_line: HashMap<(String, Option<String>), i64> = HashMap::new();
     for item in items {
         if item.qty < 1 {
             return Err(ApiError::BadRequest(format!(
@@ -244,14 +278,15 @@ async fn price_items(pool: &SqlitePool, items: &[ValidateItem]) -> Result<Vec<Pr
                 item.product_id
             )));
         }
-        if !qty_by_product.contains_key(&item.product_id) {
-            order.push(item.product_id.clone());
+        let key = (item.product_id.clone(), item.variant_id.clone());
+        if !qty_by_line.contains_key(&key) {
+            order.push(key.clone());
         }
-        *qty_by_product.entry(item.product_id.clone()).or_insert(0) += item.qty;
+        *qty_by_line.entry(key).or_insert(0) += item.qty;
     }
     let mut out = Vec::with_capacity(order.len());
-    for product_id in order {
-        let qty = qty_by_product[&product_id];
+    for (product_id, variant_id) in order {
+        let qty = qty_by_line[&(product_id.clone(), variant_id.clone())];
         let row = sqlx::query(
             "SELECT id, store_id, price, bundle_qty, bundle_unit, stock, max_per_shopper \
              FROM products WHERE id = ? AND deleted = 0 AND status = 'active'",
@@ -276,6 +311,28 @@ async fn price_items(pool: &SqlitePool, items: &[ValidateItem]) -> Result<Vec<Pr
                 continue;
             }
         };
+        // Variant price uplift (Loop 12 P3): the delta of the named
+        // variant, which must belong to this product.
+        let price_delta: i64 = match &variant_id {
+            Some(vid) => {
+                let delta: Option<i64> = sqlx::query_scalar(
+                    "SELECT price_delta FROM product_variants WHERE id = ? AND product_id = ?",
+                )
+                .bind(vid)
+                .bind(&product_id)
+                .fetch_optional(pool)
+                .await?;
+                match delta {
+                    Some(d) => d,
+                    None => {
+                        return Err(ApiError::BadRequest(format!(
+                            "unknown variant {vid} for product {product_id}"
+                        )));
+                    }
+                }
+            }
+            None => 0,
+        };
         let price: i64 = row.try_get("price")?;
         let bundle_qty: Option<i64> = row.try_get("bundle_qty")?;
         let bundle_unit: Option<i64> = row.try_get("bundle_unit")?;
@@ -288,7 +345,7 @@ async fn price_items(pool: &SqlitePool, items: &[ValidateItem]) -> Result<Vec<Pr
         out.push(PricedItem {
             product_id: product_id.clone(),
             store_id: row.try_get("store_id")?,
-            unit_price: effective_unit_price(price, bundle_qty, bundle_unit, clamped),
+            unit_price: effective_unit_price(price, bundle_qty, bundle_unit, clamped) + price_delta,
             qty: clamped,
         });
     }
@@ -371,6 +428,14 @@ fn compute_discount(
         })
         .collect();
     let discount = coupon_discount_for(&pricing_coupon, &priced_lines, subtotal);
+    // L11 P0: a coupon that pays ৳0 must never validate — the frontend
+    // auto-applies anything reported valid, and checkout then refuses
+    // to place the order. Scope / min-spend already returned false
+    // above, so reaching here with 0 means a genuine zero discount
+    // (0% percent, 0-off flat, or a percent rounding to 0).
+    if discount == 0 {
+        return (false, 0, Some(ZERO_DISCOUNT_REASON.to_string()));
+    }
     (true, discount.max(0), None)
 }
 
@@ -399,6 +464,15 @@ async fn list_coupons(
             .await?
             .into_iter()
             .collect();
+    // Same for the collected set (`coupon_wallet`) — one query, so
+    // `already_collected` costs no N+1 either.
+    let collected_ids: HashSet<String> =
+        sqlx::query_scalar("SELECT coupon_id FROM coupon_wallet WHERE user_id = ?")
+            .bind(&auth.user_id)
+            .fetch_all(&state.pool)
+            .await?
+            .into_iter()
+            .collect();
     // Coupons bound to another user (coins-exchange issues, migration
     // 007) are not in this user's wallet — skip them, never leak them.
     let owners = coupon_owners(
@@ -417,7 +491,11 @@ async fn list_coupons(
         {
             continue;
         }
-        out.push(to_view(row, redeemed_ids.contains(&row.id)));
+        out.push(to_view(
+            row,
+            redeemed_ids.contains(&row.id),
+            collected_ids.contains(&row.id),
+        ));
     }
     Ok(Json(ApiResponse::new(out)))
 }
@@ -436,7 +514,8 @@ async fn get_coupon(
         return Err(ApiError::NotFound(format!("coupon not found: {code}")));
     }
     let redeemed = already_redeemed(&state.pool, &auth.user_id, &row.id).await?;
-    Ok(Json(ApiResponse::new(to_view(&row, redeemed))))
+    let collected = already_collected(&state.pool, &auth.user_id, &row.id).await?;
+    Ok(Json(ApiResponse::new(to_view(&row, redeemed, collected))))
 }
 
 /// POST /api/v1/coupons/validate — read-only preview. Business failures
@@ -456,9 +535,11 @@ async fn validate_coupon(
     // user's server cart instead of scoring an empty cart (which
     // misleadingly reported scope/min-spend failures for a code that
     // would apply to their real cart). No cart either → 400.
+    // Loop 12 P3: the cart rows carry variant_id, so this path prices
+    // variant lines at their variant price, like checkout does.
     let items: Vec<ValidateItem> = if req.items.is_empty() {
-        let cart_rows: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT product_id, qty FROM carts WHERE user_id = ? ORDER BY product_id",
+        let cart_rows: Vec<(String, Option<String>, i64)> = sqlx::query_as(
+            "SELECT product_id, variant_id, qty FROM carts WHERE user_id = ? ORDER BY product_id",
         )
         .bind(&auth.user_id)
         .fetch_all(&state.pool)
@@ -470,7 +551,11 @@ async fn validate_coupon(
         }
         cart_rows
             .into_iter()
-            .map(|(product_id, qty)| ValidateItem { product_id, qty })
+            .map(|(product_id, variant_id, qty)| ValidateItem {
+                product_id,
+                variant_id,
+                qty,
+            })
             .collect()
     } else {
         req.items
@@ -614,6 +699,41 @@ mod tests {
     }
 
     #[test]
+    fn zero_cap_percent_coupon_pays_full_percent_l11() {
+        // L11 P0: a stored max_discount of 0 (pre-migration-021 row,
+        // or any row that still carries one) is "no cap", not a ৳0
+        // cap — 10% of ৳1,050 pays ৳105 and validates.
+        let coupon = test_coupon(
+            "STORE10",
+            "percent",
+            10,
+            0,
+            0,
+            "store",
+            Some(0),
+            None,
+            Some("s1"),
+        );
+        let items = vec![item("p1", "s1", 1_050, 1)];
+        let (valid, discount, reason) = compute_discount(&coupon, &items, 1_050);
+        assert!(valid, "0-cap coupon must validate, got reason {reason:?}");
+        assert_eq!(discount, 105);
+    }
+
+    #[test]
+    fn zero_discount_coupon_does_not_validate_l11() {
+        // L11 P0: a coupon that genuinely pays ৳0 (here a 0% percent
+        // coupon) must report valid:false with the honest reason —
+        // never valid:true with discount 0.
+        let coupon = test_coupon("ZERO10", "percent", 0, 0, 0, "sitewide", None, None, None);
+        let items = vec![item("p1", "s1", 10_000, 1)];
+        let (valid, discount, reason) = compute_discount(&coupon, &items, 10_000);
+        assert!(!valid);
+        assert_eq!(discount, 0);
+        assert_eq!(reason.unwrap(), ZERO_DISCOUNT_REASON);
+    }
+
+    #[test]
     fn percent_without_cap_and_flat_min() {
         let pct = test_coupon("P5", "percent", 5, 0, 0, "sitewide", None, None, None);
         let items = vec![item("p1", "s1", 1_001, 1)];
@@ -724,10 +844,12 @@ mod tests {
                 ValidateItem {
                     product_id: "p1".into(),
                     qty: 1,
+                    variant_id: None,
                 },
                 ValidateItem {
                     product_id: "p2".into(),
                     qty: 1,
+                    variant_id: None,
                 },
             ],
         };
@@ -740,6 +862,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn validate_endpoint_zero_cap_row_pays_full_percent() {
+        // L11 P0, endpoint level: a stored 0-cap row (as written
+        // before migration 021) still pays the full percent through
+        // POST /api/v1/coupons/validate — 10% of ৳1,050 = ৳105.
+        let pool = test_pool().await;
+        sqlx::query(
+            "INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, \
+             store_id, max_discount, active) VALUES \
+             ('c-zero','STORE10','percent',10,0,0,'store','s1',0,1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // p1 is ৳10,000 in test_pool; use qty math via a ৳1,050 line:
+        // p2 is ৳4,400 — instead validate on p1 and check the cap is
+        // not applied (10% of 10,000 = 1,000, not 0).
+        let (state, auth) = test_state(pool);
+        let res = validate_coupon(
+            State(state),
+            auth,
+            Json(ValidateRequest {
+                code: "STORE10".into(),
+                items: vec![ValidateItem {
+                    product_id: "p1".into(),
+                    qty: 1,
+                    variant_id: None,
+                }],
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.0.data.valid, "reason: {:?}", res.0.data.reason);
+        assert_eq!(res.0.data.discount, 1_000);
+    }
+
+    #[tokio::test]
     async fn validate_endpoint_scope_rejection() {
         let pool = test_pool().await;
         let (state, auth) = test_state(pool);
@@ -749,6 +907,7 @@ mod tests {
             items: vec![ValidateItem {
                 product_id: "p2".into(),
                 qty: 1,
+                variant_id: None,
             }],
         };
         let res = validate_coupon(State(state.clone()), auth.clone(), Json(req))
@@ -765,6 +924,7 @@ mod tests {
             items: vec![ValidateItem {
                 product_id: "p1".into(),
                 qty: 1,
+                variant_id: None,
             }],
         };
         let res2 = validate_coupon(State(state), auth, Json(req2))
@@ -790,6 +950,7 @@ mod tests {
             items: vec![ValidateItem {
                 product_id: "p1".into(),
                 qty: 1,
+                variant_id: None,
             }],
         };
         let res = validate_coupon(State(state.clone()), auth.clone(), Json(req))
@@ -798,6 +959,148 @@ mod tests {
         assert!(!res.0.data.valid);
         assert_eq!(res.0.data.discount, 0);
         assert!(res.0.data.reason.unwrap().contains("already redeemed"));
+    }
+
+    #[tokio::test]
+    async fn validate_prices_variant_uplift_l12_p3() {
+        // Loop 12 P3: the audit's live case — a variant-M item whose
+        // base price is ৳234 and variant price ৳334. Validate used to
+        // price the base (discount ৳46 at 20%) while checkout charged
+        // the variant price (৳66). With variant_id both agree on ৳334.
+        let pool = test_pool().await;
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock) \
+             VALUES ('p3','s1','c1','P3',234,234,100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO product_variants (id, product_id, name, price_delta, stock) \
+             VALUES ('v-m','p3','M',100,10)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, store_id, max_discount, active) \
+             VALUES ('c-store20','STORE20','percent',20,0,0,'store','s1',NULL,1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (state, auth) = test_state(pool);
+        // Without the variant: base price, 20% of 234 = 46.
+        let base = validate_coupon(
+            State(state.clone()),
+            auth.clone(),
+            Json(ValidateRequest {
+                code: "STORE20".into(),
+                items: vec![ValidateItem {
+                    product_id: "p3".into(),
+                    qty: 1,
+                    variant_id: None,
+                }],
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(base.0.data.valid);
+        assert_eq!(base.0.data.subtotal, 234);
+        assert_eq!(base.0.data.discount, 46);
+        // With the variant: 20% of 334 = 66 — what checkout charges.
+        let with_variant = validate_coupon(
+            State(state.clone()),
+            auth.clone(),
+            Json(ValidateRequest {
+                code: "STORE20".into(),
+                items: vec![ValidateItem {
+                    product_id: "p3".into(),
+                    qty: 1,
+                    variant_id: Some("v-m".into()),
+                }],
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(with_variant.0.data.valid);
+        assert_eq!(with_variant.0.data.subtotal, 334);
+        assert_eq!(with_variant.0.data.discount, 66);
+        // The no-items path reads the server cart, which carries the
+        // variant — same ৳334 / ৳66.
+        sqlx::query(
+            "INSERT INTO carts (user_id, product_id, variant_id, qty) \
+             VALUES ('u1', 'p3', 'v-m', 1)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let from_cart = validate_coupon(
+            State(state.clone()),
+            auth.clone(),
+            Json(ValidateRequest {
+                code: "STORE20".into(),
+                items: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(from_cart.0.data.subtotal, 334);
+        assert_eq!(from_cart.0.data.discount, 66);
+        // A variant that belongs to another product is a 400.
+        let err = validate_coupon(
+            State(state),
+            auth,
+            Json(ValidateRequest {
+                code: "STORE20".into(),
+                items: vec![ValidateItem {
+                    product_id: "p1".into(),
+                    qty: 1,
+                    variant_id: Some("v-m".into()),
+                }],
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+    }
+
+    #[tokio::test]
+    async fn validate_uncollected_store_coupon_valid_for_explicit_entry_l12_p2() {
+        // Loop 12 P2 boundary: validate must NOT collect-gate an
+        // explicitly entered code — the PDP strip lets a buyer copy a
+        // store coupon code and enter it at checkout without ever
+        // collecting it. The auto-apply leak is fixed where it lives:
+        // the frontend auto-apply loop must only consider
+        // `already_collected` coupons (suite.js); validate stays the
+        // neutral read-only mirror, so this test pins that an
+        // uncollected store coupon still validates true here.
+        let pool = test_pool().await;
+        sqlx::query(
+            "INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, store_id, max_discount, active) \
+             VALUES ('c-store20','STORE20','percent',20,0,0,'store','s1',NULL,1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (state, auth) = test_state(pool);
+        // No coupon_wallet row for u1 / c-store20 — never collected.
+        let res = validate_coupon(
+            State(state),
+            auth,
+            Json(ValidateRequest {
+                code: "STORE20".into(),
+                items: vec![ValidateItem {
+                    product_id: "p1".into(),
+                    qty: 1,
+                    variant_id: None,
+                }],
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.0.data.valid, "reason: {:?}", res.0.data.reason);
+        assert_eq!(res.0.data.discount, 2_000);
     }
 
     #[tokio::test]
@@ -840,6 +1143,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn list_coupons_reports_already_collected() {
+        // Loop 6: GET /api/v1/coupons must carry `already_collected`
+        // from the `coupon_wallet` collect record — the storefront tile
+        // reads exactly this field on a fresh load, and without it a
+        // collected coupon reverted to "Collect" after every reload.
+        let pool = test_pool().await;
+        let (state, auth) = test_state(pool.clone());
+        // Before any collect: both coupons report false.
+        let before = list_coupons(State(state.clone()), auth.clone())
+            .await
+            .unwrap();
+        let nook = before
+            .0
+            .data
+            .iter()
+            .find(|c| c.code == "NOOK10")
+            .expect("NOOK10 listed");
+        assert!(!nook.already_collected);
+        assert!(!nook.already_redeemed);
+        // Collect NOOK10 (the wallet row the collect endpoint writes).
+        sqlx::query("INSERT INTO coupon_wallet (user_id, coupon_id) VALUES ('u1', 'c-nook')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let after = list_coupons(State(state.clone()), auth.clone())
+            .await
+            .unwrap();
+        let nook = after
+            .0
+            .data
+            .iter()
+            .find(|c| c.code == "NOOK10")
+            .expect("NOOK10 listed");
+        assert!(nook.already_collected, "collected coupon must report true");
+        let note = after
+            .0
+            .data
+            .iter()
+            .find(|c| c.code == "NOTE500")
+            .expect("NOTE500 listed");
+        assert!(!note.already_collected, "uncollected coupon stays false");
+        // Single-coupon detail agrees.
+        let one = get_coupon(State(state), auth, Path("NOOK10".into()))
+            .await
+            .unwrap();
+        assert!(one.0.data.already_collected);
+    }
+
+    #[tokio::test]
     async fn hero_black_friday_codes_exist() {
         // Migration 012: the hero-advertised NOOKBF500 / NOOKBF370 are
         // real platform coupons (flat, with the advertised minimums).
@@ -855,6 +1207,7 @@ mod tests {
         let big = vec![ValidateItem {
             product_id: "p1".into(), // ৳10,000 ≥ both minimums
             qty: 1,
+            variant_id: None,
         }];
         for (code, off) in [("NOOKBF500", 500), ("NOOKBF370", 370)] {
             let res = validate_coupon(
@@ -874,6 +1227,7 @@ mod tests {
         let small = vec![ValidateItem {
             product_id: "p3".into(), // ৳1,000 < 1,850
             qty: 1,
+            variant_id: None,
         }];
         let res = validate_coupon(
             State(state),

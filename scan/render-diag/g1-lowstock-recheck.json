@@ -1,0 +1,29 @@
+{
+  "samples": [
+    {
+      "i": 1,
+      "overview_alert": 58,
+      "dashboard_api": 58,
+      "inventory_low_api": 58,
+      "chip_api": 58,
+      "out_api": 19
+    },
+    {
+      "i": 2,
+      "overview_alert": 58,
+      "dashboard_api": 58,
+      "inventory_low_api": 58,
+      "chip_api": 58,
+      "out_api": 19
+    },
+    {
+      "i": 3,
+      "overview_alert": 58,
+      "dashboard_api": 58,
+      "inventory_low_api": 58,
+      "chip_api": 58,
+      "out_api": 19
+    }
+  ],
+  "agree": true
+}

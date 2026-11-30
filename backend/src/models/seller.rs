@@ -47,6 +47,7 @@ pub fn allowed_transition(from: &str, to: &str) -> bool {
     matches!(
         (from, to),
         ("placed", "confirmed")
+            | ("placed", "shipped")
             | ("placed", "cancelled")
             | ("confirmed", "shipped")
             | ("confirmed", "cancelled")
@@ -1014,6 +1015,14 @@ pub struct ProductRow {
     pub sold: i64,
     pub rating: f64,
     pub created_at: String,
+    /// First image for the product (lowest `position` in
+    /// `product_images`: a `/uploads/...` URL or a remote https URL),
+    /// or `None` when the product has no images. List endpoints carry
+    /// this so thumbnails never have to guess a file path (L4-B P1-2:
+    /// the old `/market-assets/products/<uuid>.webp` fallback 404d for
+    /// every seller-listed product). Populated by `list_products`
+    /// only; `SELECT *` callers (detail, insert) leave it `None`.
+    pub image_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1169,6 +1178,14 @@ pub struct DisputeRow {
     pub escalated_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// Buyer display name (LEFT JOIN users; ESC slice — the seller list
+    /// showed a literal "Buyer" for every row without it).
+    #[serde(default)]
+    pub buyer_name: Option<String>,
+    /// Order number (LEFT JOIN orders; ESC slice — the seller list fell
+    /// back to a truncated order id when the order wasn't cached).
+    #[serde(default)]
+    pub order_number: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1204,6 +1221,12 @@ pub struct FinancesView {
     pub pending_payout: i64,
     pub available_balance: i64,
     pub pending_withdrawals: i64,
+    /// Total refunded across completed orders (L3-B-3): explains why
+    /// gross − fee ≠ net when a refund exists.
+    pub refunded_total: i64,
+    /// Total withdrawn (pending + completed withdrawals, L3-B-3):
+    /// available_balance = net_revenue − withdrawn_total (floored 0).
+    pub withdrawn_total: i64,
     pub per_order: Vec<FinanceOrderRow>,
 }
 
@@ -1263,6 +1286,12 @@ pub struct AnalyticsView {
     /// refunds. This is NOT the same figure as finances net revenue
     /// (completed orders only, net of the 5% fee and refunds).
     pub sales_definition: String,
+    /// What `top_products[].revenue` counts (L3-B-9): post-discount
+    /// goods revenue — each order's discount + coins are allocated
+    /// pro-rata across its items, shipping excluded. Same goods basis
+    /// as `sales_by_day` (which additionally includes shipping), and
+    /// windowed to the same `?days` range.
+    pub top_products_definition: String,
     pub sales_by_day: Vec<SalesDay>,
     pub top_products: Vec<TopProduct>,
     pub orders_by_status: Vec<StatusCount>,
@@ -1285,6 +1314,14 @@ pub struct CouponView {
     /// Select / category-scoped flag (migration 007): a flagged coupon
     /// stacks in the Select bucket of the 1+1+1 rule.
     pub is_select: bool,
+    /// Times this coupon was redeemed (COUNT(*) over
+    /// `coupons_redemptions`, L3-B-6) — drives the seller UI Used column.
+    pub used: i64,
+    /// True only in a DELETE response when the row was hard-deleted
+    /// (never redeemed, L3-B-5); false everywhere else. A deactivated
+    /// (previously redeemed) coupon returns `deleted: false` and its
+    /// code stays reserved.
+    pub deleted: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1501,13 +1538,14 @@ mod tests {
     #[test]
     fn status_transitions() {
         assert!(allowed_transition("placed", "confirmed"));
+        assert!(allowed_transition("placed", "shipped"));
         assert!(allowed_transition("placed", "cancelled"));
         assert!(allowed_transition("confirmed", "shipped"));
         assert!(allowed_transition("shipped", "delivered"));
         assert!(allowed_transition("shipped", "cancelled"));
         assert!(allowed_transition("delivered", "completed"));
         assert!(!allowed_transition("placed", "delivered"));
-        assert!(!allowed_transition("placed", "shipped"));
+        assert!(!allowed_transition("confirmed", "placed"));
         assert!(!allowed_transition("delivered", "cancelled"));
         assert!(!allowed_transition("completed", "cancelled"));
         assert!(!allowed_transition("cancelled", "confirmed"));

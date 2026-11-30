@@ -1,0 +1,20 @@
+import { chromium } from "playwright-core";
+const B = "http://127.0.0.1:3000"; const API = "http://127.0.0.1:3001";
+const r = await fetch(`${API}/api/v1/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "esc-test-buyer@nook.demo", password: "EscTest-2026!" }) });
+const tok = (await r.json()).data.token;
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+await ctx.addInitScript((t) => { localStorage.setItem("nook-token", t); }, tok);
+const page = await ctx.newPage();
+const errs = [];
+page.on("pageerror", (e) => errs.push(String(e).split("\n")[0].slice(0, 200)));
+await page.goto(`${B}/commerce.html?view=orders&tab=disputes`, { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(6000);
+const txt = await page.evaluate(() => {
+  const sec = [...document.querySelectorAll("#suite-main section")].find((s) => s.querySelector("h2")?.textContent === "Disputes");
+  return [...sec.querySelectorAll("article.dispute-card")].map((a) => a.innerText);
+});
+txt.forEach((t, i) => console.log(`--- card ${i} ---\n${t}\n`));
+console.log("pageErrors:", JSON.stringify(errs));
+await page.screenshot({ path: "esc-p8b-buyer-thread-1280.png", fullPage: false });
+await browser.close();

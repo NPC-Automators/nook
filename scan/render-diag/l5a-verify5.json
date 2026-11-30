@@ -1,0 +1,41 @@
+{
+  "steps": [
+    {
+      "step": "test store coupon created via real seller API",
+      "ok": true,
+      "detail": "status=200 id=cefded2b-1993-47b4-9be8-03844e4014d5 {\"data\":{\"id\":\"cefded2b-1993-47b4-9be8-03844e4014d5\",\"product_id\":null,\"store_id\":\"demo-store\",\"code\":\"L5ATEST10\",\"kind\":\"percent\",\"percent\":10,\"off\":"
+    },
+    {
+      "step": "FRESH PDP shows store coupon line for L5ATEST10",
+      "ok": false,
+      "detail": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel G"
+    },
+    {
+      "step": "FRESH storefront Discounts & coupons shows L5ATEST10",
+      "ok": true,
+      "detail": "Home | › | Suppliers | › | Demo Store | DS | Demo Store |  | 4.5★ store rating · 0 followers |  | + FOLLOW | Search in this store | Seller info | Country | Bangladesh | Store Home | Products ⌄ | Sale | Feedback | Discounts & coupons | ‹ | › |  | 10% off |  | L5ATEST10 |  | No minimum spend |  | Expires 2026-12-31 |  | Collect |  | Collect saves a coupon to your wallet — or copy a code above and enter it at checkout. |  | Recently viewed | ‹ | › | Nook Choice | −20% | Choice | S"
+    },
+    {
+      "step": "FRESH storefront Collect button present for L5ATEST10",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "FRESH Collect click confirms collected",
+      "ok": false,
+      "detail": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Comput"
+    },
+    {
+      "step": "FRESH wallet API lists collected L5ATEST10",
+      "ok": true,
+      "detail": "status=200 {\"data\":[{\"code\":\"L5ATEST10\",\"kind\":\"percent\",\"percent\":10,\"off\":0,\"min_spend\":0,\"scope\":\"store\",\"store_id\":\"demo-store\",\"product_id\":null,\"max_discount\":0,\"expires_at\":\"2026-12-31 23:59:59\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"store\"},{\"code\":\"NOOKBF370\",\"kind\":"
+    },
+    {
+      "step": "test coupon hard-deleted after probe",
+      "ok": true,
+      "detail": "status=200 {\"data\":{\"id\":\"cefded2b-1993-47b4-9be8-03844e4014d5\",\"product_id\":null,\"store_id\":\"demo-store\",\"code\":\"L5ATEST10\",\"kind\""
+    }
+  ],
+  "pageErrors": [],
+  "couponId": "cefded2b-1993-47b4-9be8-03844e4014d5"
+}

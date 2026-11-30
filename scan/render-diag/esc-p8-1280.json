@@ -1,0 +1,95 @@
+{
+  "tag": "p8",
+  "width": 1280,
+  "modals": [
+    {
+      "id": "6a6c9a09-283e-4557-a5b7-7a16f64f11b5",
+      "title": "Dispute — NK-20261129-0020",
+      "text": "Dispute — NK-20261129-0020 | × | Buyer | Esc Test Buyer | Reason | Esc slice test D2 — item not as described, counter-offer target | Type | Refund | Status | Waiting on buyer | Opened | 11/30/2026 | Response due | You replied — the 5-day clock has stopped. Waiting on the buyer's reply. | Counter-offer | ৳200 · pending | Order total | ৳710 | Goods total | ৳650 — refunds cover the goods total only, shipping excluded |  | Sorry about this — offering a partial refund of ৳200. | You · 11/30/2026 |  | Reply to buyer | Send reply | Propose a partial refund (BDT) |  | This is a counter-offer — it proposes a partial refund to the buyer, who can accept or reject it. It does not settle the dispute by itself. Maximum ৳650 — the refundable goods total (shipping excluded). |  | Propose partial refund |  | Resolve with refund (final): accept the dispute and refund the refundable goods total (৳650, shipping excluded). This closes the dispute. |  | Resolve with refund (final) | Reject reason | Reject dispute | Escalate to Nook",
+      "forms": [
+        null,
+        "seller-dispute-reply",
+        "seller-dispute-refund",
+        "seller-dispute-accept",
+        "seller-dispute-reject"
+      ],
+      "btns": [
+        "×",
+        "Send reply",
+        "Propose partial refund",
+        "Resolve with refund (final)",
+        "Reject dispute",
+        "Escalate to Nook"
+      ],
+      "bubbles": [
+        "Sorry about this — offering a partial refund of ৳200.\nYou · 11/30/2026"
+      ],
+      "modalOverflow": false
+    },
+    {
+      "id": "cc8177bd-31bb-4bfa-b857-a8c227371f39",
+      "title": "Dispute — NK-20261129-0008",
+      "text": "Dispute — NK-20261129-0008 | × | Buyer | FixLoop Tester | Reason | Item not as described | Type | Refund | Status | Escalated | Opened | 11/30/2026 | Escalated | 11/30/2026 — in Nook mediation | Counter-offer | ৳300 · rejected | Order total | ৳2,979 | Goods total | ৳3,349 — refunds cover the goods total only, shipping excluded | Reply to buyer | Send reply | Propose a partial refund (BDT) |  | This is a counter-offer — it proposes a partial refund to the buyer, who can accept or reject it. It does not settle the dispute by itself. Maximum ৳3,349 — the refundable goods total (shipping excluded). |  | Propose partial refund |  | Resolve with refund (final): accept the dispute and refund the refundable goods total (৳3,349, shipping excluded). This closes the dispute. |  | Resolve with refund (final) | Reject reason | Reject dispute |  | Already in Nook mediation — you can still reply, propose a partial refund, or resolve it here.",
+      "forms": [
+        null,
+        "seller-dispute-reply",
+        "seller-dispute-refund",
+        "seller-dispute-accept",
+        "seller-dispute-reject"
+      ],
+      "btns": [
+        "×",
+        "Send reply",
+        "Propose partial refund",
+        "Resolve with refund (final)",
+        "Reject dispute"
+      ],
+      "bubbles": [],
+      "modalOverflow": false
+    },
+    {
+      "id": "0e20016e-9384-44cb-b9fb-09f7ff17f18b",
+      "title": "Dispute — NK-20261129-0007",
+      "text": "Dispute — NK-20261129-0007 | × | Buyer | FixLoop Tester | Reason | Sweater arrived torn | Claim: Refund Only | Refund requested: ৳1000 | Type | Damaged item | Status | Resolved | Opened | 11/30/2026 | Counter-offer | ৳500 · accepted | Order total | ৳6,048 | Goods total | ৳6,048 — refunds cover the goods total only, shipping excluded | Resolution | refund · ৳500 | Resolution note | Counter-offer accepted by buyer |  | Sorry about the tear — offering ৳500 partial refund. | You · 11/30/2026 |  | Thanks, ৳500 works for me. | Buyer · 11/30/2026 |  | This dispute is resolved — no further action is needed.",
+      "forms": [
+        null
+      ],
+      "btns": [
+        "×"
+      ],
+      "bubbles": [
+        "Sorry about the tear — offering ৳500 partial refund.\nYou · 11/30/2026",
+        "Thanks, ৳500 works for me.\nBuyer · 11/30/2026"
+      ],
+      "modalOverflow": false
+    },
+    {
+      "id": "1daafd5a-7226-4816-9996-7563794079c7",
+      "title": "Dispute — NK-20261129-0019",
+      "text": "Dispute — NK-20261129-0019 | × | Buyer | Esc Test Buyer | Reason | Esc slice test D1 — item arrived damaged, open dispute | Type | Damaged item | Status | Open | Opened | 11/30/2026 | Response due | 12/5/2026 — 5-day seller-response clock; no reply by then escalates the dispute to Nook mediation automatically | Order total | ৳710 | Goods total | ৳650 — refunds cover the goods total only, shipping excluded | Reply to buyer | Send reply | Propose a partial refund (BDT) |  | This is a counter-offer — it proposes a partial refund to the buyer, who can accept or reject it. It does not settle the dispute by itself. Maximum ৳650 — the refundable goods total (shipping excluded). |  | Propose partial refund |  | Resolve with refund (final): accept the dispute and refund the refundable goods total (৳650, shipping excluded). This closes the dispute. |  | Resolve with refund (final) | Reject reason | Reject dispute | Escalate to Nook",
+      "forms": [
+        null,
+        "seller-dispute-reply",
+        "seller-dispute-refund",
+        "seller-dispute-accept",
+        "seller-dispute-reject"
+      ],
+      "btns": [
+        "×",
+        "Send reply",
+        "Propose partial refund",
+        "Resolve with refund (final)",
+        "Reject dispute",
+        "Escalate to Nook"
+      ],
+      "bubbles": [],
+      "modalOverflow": false
+    }
+  ],
+  "overflow": {
+    "vw": 390,
+    "docScroll": 390,
+    "bad": []
+  },
+  "pageErrors": []
+}

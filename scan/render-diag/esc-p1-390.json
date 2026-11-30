@@ -1,0 +1,68 @@
+{
+  "tag": "p1",
+  "width": 390,
+  "views": [
+    {
+      "name": "buyer-disputes",
+      "url": "http://127.0.0.1:3000/commerce.html?view=orders&tab=disputes",
+      "pageErrors": [
+        "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+        "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+        "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+        "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+        "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+        "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+        "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+        "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+      ],
+      "png": "nook/scan/render-diag/esc-p1-buyer-disputes-390.png",
+      "h1": "Orders & returns",
+      "disputeCount": 2,
+      "cards": [
+        {
+          "text": "NK-20261129-0020 | refund · Esc slice test D2 — item not as described, counter-offer target · 2026-11-29 |  | Seller must respond by 2026-12-04 — 5-day clock. If the seller doesn't respond by then, the dispute escalates to Nook mediation automatically. |  | Counter-offer: ৳200 partial refund — the seller proposed this instead of a full refund. |  | Accept counter-offer | Reject counter-offer |  | Seller reply: Sorry about this — offering a partial refund of ৳200. |  | Reply | Send reply | Escala",
+          "buttons": [
+            "Accept counter-offer",
+            "Reject counter-offer",
+            "Send reply",
+            "Escalate to mediation"
+          ],
+          "badge": "waiting_seller",
+          "overflowX": false,
+          "badgeTop": 306,
+          "cardH": 634
+        },
+        {
+          "text": "NK-20261129-0019 | damaged · Esc slice test D1 — item arrived damaged, open dispute · 2026-11-29 |  | Seller must respond by 2026-12-04 — 5-day clock. If the seller doesn't respond by then, the dispute escalates to Nook mediation automatically. |  | Reply | Send reply | Escalate to mediation |  | Escalating sends the dispute to Nook mediation now — no money moves, the dispute just goes to mediation. |  | open",
+          "buttons": [
+            "Send reply",
+            "Escalate to mediation"
+          ],
+          "badge": "open",
+          "overflowX": false,
+          "badgeTop": 191,
+          "cardH": 403
+        }
+      ],
+      "bodyOverflowX": true,
+      "bodyScrollW": 490,
+      "bodyClientW": 390
+    },
+    {
+      "name": "buyer-dispute-form",
+      "url": "http://127.0.0.1:3000/commerce.html?view=disputes-reports",
+      "pageErrors": [],
+      "png": "nook/scan/render-diag/esc-p1-buyer-dispute-form-390.png",
+      "text": "Home | › | Disputes & Reports | Disputes & Reports |  | Open a dispute about an order, or report a problem. |  | Open Dispute |  | Something wrong with an order — not delivered, damaged, or not as described. Seller messaging isn't available on Nook yet, so open a dispute from the order: once a dispute is open the sel"
+    },
+    {
+      "name": "seller-returns",
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=returns&sub=disputes",
+      "pageErrors": [],
+      "png": "nook/scan/render-diag/esc-p1-seller-returns-390.png",
+      "text": "DS | Demo Store | Marketplace Store · ★ — · 0 followers | View storefront ↗ |  | Overview |  | OverviewNotifications |  | Selling |  | ProductsInventoryOrdersReturns & disputesDraft ordersAbandoned checkouts |  | Customers |  | MessagesCustomersReviews |  | Growth |  | AnalyticsPromotionsMarketingCouponsCampaignsAffiliate & partners |  | Store |  | Store profileVerification (KYC)Store categoriesCollectionsContentMarkets |  | Business |  | Finances & payoutsShipping & deliveryPaymentsPerformanceUsers & permissionsDomainsSettings |  | Sales channels |  | Onl",
+      "rows": 6,
+      "bodyOverflowX": true
+    }
+  ]
+}

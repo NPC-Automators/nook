@@ -790,8 +790,13 @@ async fn update_cart_item(
     ))))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct DeleteCartQuery {
+    variant_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DeleteCartBody {
     variant_id: Option<String>,
 }
 
@@ -800,12 +805,40 @@ async fn delete_cart_item(
     auth: AuthUser,
     Path(product_id): Path<String>,
     axum::extract::Query(q): axum::extract::Query<DeleteCartQuery>,
+    body: Option<Json<DeleteCartBody>>,
 ) -> Result<Json<ApiResponse<CartResponse>>> {
-    // Without ?variant_id=, this deletes the no-variant line; with it, that
-    // variant line. (A product's variant lines are distinct cart lines.)
+    // Loop 12 P3: the variant may arrive as `?variant_id=` (the UI
+    // path, `removeFromCart`) or as a JSON body — a raw DELETE without
+    // either used to 404 on variant lines because only the no-variant
+    // line was looked up. With a variant named, that line goes; with
+    // neither, every line of the product goes (bare DELETE means
+    // "remove this product"), and only a product with no cart lines
+    // at all 404s.
+    let variant_id = body.and_then(|Json(b)| b.variant_id).or(q.variant_id);
     let mut tx = state.pool.begin().await?;
-    let _ = find_cart_line(&mut tx, &auth.user_id, &product_id, q.variant_id.as_deref()).await?;
-    delete_line(&mut tx, &auth.user_id, &product_id, q.variant_id.as_deref()).await?;
+    match variant_id.as_deref() {
+        Some(v) => {
+            let _ = find_cart_line(&mut tx, &auth.user_id, &product_id, Some(v)).await?;
+            delete_line(&mut tx, &auth.user_id, &product_id, Some(v)).await?;
+        }
+        None => {
+            let n: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM carts WHERE user_id = ? AND product_id = ?",
+            )
+            .bind(&auth.user_id)
+            .bind(&product_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if n == 0 {
+                return Err(ApiError::NotFound("cart line not found".into()));
+            }
+            sqlx::query("DELETE FROM carts WHERE user_id = ? AND product_id = ?")
+                .bind(&auth.user_id)
+                .bind(&product_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
     tx.commit().await?;
     let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
     Ok(Json(ApiResponse::new(cart_response(&lines))))
@@ -877,7 +910,7 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
-        sqlx::query("INSERT INTO categories (id, name) VALUES ('home', 'Home')")
+        sqlx::query("INSERT OR IGNORE INTO categories (id, name) VALUES ('home', 'Home')")
             .execute(pool)
             .await
             .unwrap();
@@ -1002,5 +1035,111 @@ mod tests {
         assert_eq!(updated.data.clamped_from, Some(200));
         assert!(updated.data.notice.is_some());
         assert_eq!(updated.data.stores[0].lines[0].qty, 89);
+    }
+
+    async fn seed_variant_product(pool: &SqlitePool) {
+        sqlx::query(
+            "INSERT INTO product_variants (id, product_id, name, price_delta, stock) \
+             VALUES ('v-m', 'p-stock', 'M', 100, 10), ('v-l', 'p-stock', 'L', 200, 10)",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn delete_variant_line_by_query_body_or_bare_l12_p3() {
+        // Loop 12 P3: a raw DELETE /cart/:product_id with no
+        // variant_id 404d on variant lines (only the no-variant line
+        // was looked up). All three shapes must remove the line; the
+        // UI path (query param) keeps working.
+        let pool = test_pool().await;
+        seed_shop(&pool).await;
+        seed_variant_product(&pool).await;
+        let state = test_state(pool);
+        let no_query = axum::extract::Query(DeleteCartQuery { variant_id: None });
+        // 1. Bare DELETE removes the single variant line.
+        add_to_cart(
+            State(state.clone()),
+            buyer(),
+            Json(AddToCartBody {
+                product_id: "p-stock".into(),
+                variant_id: Some("v-m".into()),
+                qty: Some(1),
+            }),
+        )
+        .await
+        .unwrap();
+        let resp = delete_cart_item(
+            State(state.clone()),
+            buyer(),
+            Path("p-stock".to_string()),
+            no_query.clone(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            resp.data.item_count, 0,
+            "bare DELETE removes the variant line"
+        );
+        // 2. JSON-body variant_id removes only that variant line.
+        for vid in ["v-m", "v-l"] {
+            add_to_cart(
+                State(state.clone()),
+                buyer(),
+                Json(AddToCartBody {
+                    product_id: "p-stock".into(),
+                    variant_id: Some(vid.into()),
+                    qty: Some(1),
+                }),
+            )
+            .await
+            .unwrap();
+        }
+        let resp = delete_cart_item(
+            State(state.clone()),
+            buyer(),
+            Path("p-stock".to_string()),
+            no_query.clone(),
+            Some(Json(DeleteCartBody {
+                variant_id: Some("v-m".into()),
+            })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            resp.data.item_count, 1,
+            "body variant_id removes only that line"
+        );
+        assert_eq!(
+            resp.data.stores[0].lines[0].variant_id.as_deref(),
+            Some("v-l"),
+            "the other variant line survives"
+        );
+        // 3. Query-param variant_id (the UI path) removes the last line.
+        let resp = delete_cart_item(
+            State(state.clone()),
+            buyer(),
+            Path("p-stock".to_string()),
+            axum::extract::Query(DeleteCartQuery {
+                variant_id: Some("v-l".into()),
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.data.item_count, 0);
+        // 4. Nothing left → 404, not a silent success.
+        let err = delete_cart_item(
+            State(state.clone()),
+            buyer(),
+            Path("p-stock".to_string()),
+            no_query,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
     }
 }

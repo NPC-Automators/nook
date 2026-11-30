@@ -155,6 +155,11 @@ async function proxyApi(request, response, target) {
     delete headers.host;
     delete headers.connection;
     delete headers["content-length"];
+    // Pinggy forwards bodiless POSTs as chunked; forwarding the
+    // transfer-encoding header with a buffered (empty) body makes
+    // undici fetch throw, which the catch below turns into a 502.
+    // Strip it: fetch sets Content-Length from the buffered body.
+    delete headers["transfer-encoding"];
     upstream = await fetch(`${backendUrl}${target}`, {
       method: request.method,
       headers,

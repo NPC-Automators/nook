@@ -1,0 +1,323 @@
+{
+ "OUT": {
+  "order": {
+   "id": "7c0f9e9e-7ce7-40b3-98b0-a4a3bd021599",
+   "number": "NK-20261129-0031",
+   "total": 54299,
+   "status": "placed"
+  },
+  "orders": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=orders",
+   "h1": "Orders & returns",
+   "h2s": [
+    "Search by image",
+    "Buyer Protection",
+    "NK-20261129-0031",
+    "More to love",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Orders & returns Orders & returns Track your orders and manage disputes. Buyer Protection Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods are demo only. Read buyer protection View all Placed Processing Processed Completed To review Disputes 🗑 Deleted orders Search orders From To Search NK-20261129-0031 Nov 30, 2026, 4:16 AM · Dhaka · cod · L4A Buyer4 Order placed White Split Air Conditioner × 1 — ৳54,299 (৳54,299 each) Deliver to L4A Buyer4 · 01712345678 — 12 Test Road, Dhanmondi, Dhaka Delivery: standard · Shipping ৳0 Get it by Dec 03 - Dec 05 ৳54,299 Track order Invoice Cancel order Open dispute Reorder Delete order Page 1 of 1 Download order history (CSV) Exports the orders loaded on this page (current tab). More to love See more Men’s Fashion Spykar Men Stripes Grey Sweaters ৳2,699 ৳5,399 Jewelry, Watches & Accessories Red Strawberry Stud Earrings – Cute Fruit ৳650 Beauty & Personal Care Blush Compact Set – Rosy Cheeks ৳1,480 ৳2,114 Appliances White Split Air Conditioner ৳54,299 Home & Kitchen Loop2 Demo Ceramic Mug ৳450 Shoes & Footwear Loop2 Demo Running Shoes ৳2,500 Men’s Fashion Loop2 Demo Cotton T-Shirt ৳800 ৳1,000 Jewelry, Watches & Accessories Black Bow Pearl Drop Earrings ৳960 ৳1,067 Jewelry, Watches & Accessories Red Bow Pearl Drop Earrings ৳930 Jewelry, Watches & Accessories Red Bow White Pom-Pom Drop Earrings ৳540 Jewelry, Watches & Accessories Pearl Bracelet with Heart Clasp ৳3,940 Jewelry, Watches & Accessories Pink Butterfly Hair Clips – Set of 4 ৳960 ৳1,371",
+   "shot": "l4a-orders-1280.png"
+  },
+  "orders_extra": {
+   "hasOrderNo": true,
+   "tabs": [
+    "View all",
+    "Placed",
+    "Processing",
+    "Processed",
+    "Completed",
+    "To review",
+    "Disputes",
+    "🗑 Deleted orders"
+   ]
+  },
+  "order-detail": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=order&id=7c0f9e9e-7ce7-40b3-98b0-a4a3bd021599",
+   "h1": "NK-20261129-0031",
+   "h2s": [
+    "Search by image",
+    "Items",
+    "Order summary",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Orders › Order details NK-20261129-0031 Demo Store · Nov 30, 2026, 4:16 AM Items Order placed White Split Air Conditioner × 1 — ৳54,299 (৳54,299 each) Status timeline Order placed · 2026-11-29 — Order placed Seller must ship by 2026-12-02 — an order still unshipped past that date is auto-cancelled. Delivery Deliver to L4A Buyer4 · 01712345678 — 12 Test Road, Dhanmondi, Dhaka Delivery: standard · Shipping ৳0 Get it by Dec 03 - Dec 05 No tracking number has been added for this order yet. Track order Invoice Cancel order Open dispute Reorder Order summary Subtotal ৳54,299 Delivery ৳0 Discount ৳0 Tax (VAT) ৳0 Coins ৳0 Total ৳54,299 Paid with cod. No real payment was taken. Buyer Protection Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. You can: dispute. General issues: 15 days after delivery · Non-receipt: 90 days (90 days left) — Return & refund policy.",
+   "shot": "l4a-order-detail-1280.png"
+  },
+  "order_detail_extra": {
+   "hasTimeline": true,
+   "hasInvoice": true,
+   "hasTrack": true,
+   "hasOpenDispute": true,
+   "hasReturn": false,
+   "hasCancel": true,
+   "hasConfirmReceipt": false,
+   "hasProtection": true
+  },
+  "dispute_form": {
+   "dialogOpen": true,
+   "dialogText": "Open a dispute × One open dispute per order — a second one is refused by the server. What do you want? Refund Only — keep the item, get your money back Return & Refund — send the item back, then get refunded What went wrong? Item not received Damaged item Item not as described / refund Refund amount (৳) Evidence links (up to 10 — photo or video URLs) + Add another link Reason What happens next: the seller has 5 days to respond — the deadline shows on the dispute. The seller may propose a partial refund (counter-offer), which you can accept or reject. If the seller doesn't respond within 5 days",
+   "formInputs": [
+    "input[name=order]",
+    "input[name=claimType]",
+    "input[name=claimType]",
+    "select[name=disputeType]",
+    "input[name=item0]",
+    "input[name=returnMethod]",
+    "input[name=returnMethod]",
+    "input[name=refundAmount]",
+    "input[name=evidence0]",
+    "textarea[name=reason]"
+   ]
+  },
+  "dispute_submit": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=orders&tab=disputes",
+   "notify": "",
+   "bodyHas": true
+  },
+  "disputes-tab": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=orders&tab=disputes",
+   "h1": "Orders & returns",
+   "h2s": [
+    "Search by image",
+    "Buyer Protection",
+    "Disputes",
+    "More to love",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Orders & returns Orders & returns Track your orders and manage disputes. Buyer Protection Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods are demo only. Read buyer protection View all Placed Processing Processed Completed To review Disputes 🗑 Deleted orders Search orders From To Search Disputes NK-20261129-0031 Damaged item · Opened Nov 30 · Order total ৳54,299 Open L4A audit: item arrived damaged, testing dispute flow. | Claim: Refund Only Seller must respond by Dec 05 — 5 days left on the 5-day clock. If the seller doesn't respond by then, the dispute escalates to Nook mediation automatically. Reply Send reply Escalate to mediation Escalating sends the dispute to Nook mediation now — no money moves, the dispute just goes to mediation. More to love See more Men’s Fashion Spykar Men Stripes Grey Sweaters ৳2,699 ৳5,399 Jewelry, Watches & Accessories Red Strawberry Stud Earrings – Cute Fruit ৳650 Beauty & Personal Care Blush Compact Set – Rosy Cheeks ৳1,480 ৳2,114 Appliances White Split Air Conditioner ৳54,299 Home & Kitchen Loop2 Demo Ceramic Mug ৳450 Shoes & Footwear Loop2 Demo Running Shoes ৳2,500 Men’s Fashion Loop2 Demo Cotton T-Shirt ৳800 ৳1,000 Jewelry, Watches & Accessories Black Bow Pearl Drop Earrings ৳960 ৳1,067 Jewelry, Watches & Accessories Red Bow Pearl Drop Earrings ৳930 Jewelry, Watches & Accessories Red Bow White Pom-Pom Drop Earrings ৳540 Jewelry, Watches & Accessories Pearl Bracelet with Heart Clasp ৳3,940 Jewelry, Watches & Accessories Pink Butterfly Hair Clips – Set of 4 ৳960 ৳1,371",
+   "shot": "l4a-disputes-tab-1280.png"
+  },
+  "disputes_extra": {
+   "hasCard": true,
+   "clockText": [
+    "5 day",
+    "respond by Dec 05 — 5 days left on the 5-day clock. If the seller does",
+    "respond by then, the dispute escalates to Nook mediation automatically",
+    "Escalate to mediation",
+    "Escalating sends the dispute to Nook mediation now — no money moves, the dispute just g"
+   ],
+   "hasReplyForm": true,
+   "hasEscalate": true,
+   "hasCounter": false,
+   "disputeId": "54c41aed-67bb-4416-801f-1242669e00c0"
+  },
+  "dispute_reply": {
+   "notify": "Reply sent",
+   "threadHasReply": false
+  },
+  "account-overview": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=overview",
+   "h1": "Welcome, L4A Buyer4",
+   "h2s": [
+    "Search by image",
+    "L4A Buyer4",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Account Welcome, L4A Buyer4 Manage your shopping and sourcing activity. Overview Wishlist Profile Addresses Payment Notifications (1) My Coupons My Coins Followed stores Recently viewed Settings L4A Buyer4 l4a-b4-mx2eff2m@example.com Edit profile Settings Wishlist · 0 ↗ My Coins · 0 coins ↗ My Coupons · 2 available ↗ Notifications · 1 unread ↗ My orders Placed · 1 ↗ To be shipped · 0 ↗ Shipped · 0 ↗ To be reviewed · 0 ↗ Disputes & appeals In dispute · 1 open ↗ Nook keeps appeals and returns/refunds in one disputes list — there is no separate resolution centre. Followed stores · 0 ↗ Delivery profile ↗ Sourcing requests ↗",
+   "shot": "l4a-account-overview-1280.png"
+  },
+  "account-coins": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=coins",
+   "h1": "Welcome, L4A Buyer4",
+   "h2s": [
+    "Search by image",
+    "My Coins",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Account Welcome, L4A Buyer4 Manage your shopping and sourcing activity. Overview Wishlist Profile Addresses Payment Notifications (1) My Coupons My Coins Followed stores Recently viewed Settings My Coins 0 coins Earn 100 coins to save ৳10 at checkout · 100 coins = ৳10 off at checkout. No check-in streak yet — check in daily to build one. A missed day resets the streak. Daily check-in · +20 coins Exchange coins for coupons 100 coins = a ৳10 coupon, valid 30 days, usable only by you. Exchange in multiples of 100 (minimum 100 coins). Coins to exchange Exchange coins You need at least 100 coins to exchange. How to earn Daily check-in — +20 coins (once per day) Delivery — +5 coins when your order is delivered (paid once per order, when the seller marks it delivered or when you confirm receipt — whichever happens first) Recent activity Coins expire 12 months after they are issued. Coins earned before that rule was added never expire. No coin activity yet.",
+   "shot": "l4a-account-coins-1280.png"
+  },
+  "account-coupons": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=coupons",
+   "h1": "Welcome, L4A Buyer4",
+   "h2s": [
+    "Search by image",
+    "Coupons wallet",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Account Welcome, L4A Buyer4 Manage your shopping and sourcing activity. Overview Wishlist Profile Addresses Payment Notifications (1) My Coupons My Coins Followed stores Recently viewed Settings Coupons wallet Coupons from your account. At checkout at most one Platform coupon, one Store coupon and one Select coupon can stack — the server refuses two codes from the same bucket (the preview marks the order unplaceable and names the bucket; checkout refuses with a 400). The checkout total is the authority. NOOKBF370 PLATFORM ৳370 off · min ৳1,850 · sitewide · Valid until 2026-12-04 Apply at checkout Copy code NOOKBF500 PLATFORM ৳500 off · min ৳3,100 · sitewide · Valid until 2026-12-04 Apply at checkout Copy code Go to checkout",
+   "shot": "l4a-account-coupons-1280.png"
+  },
+  "account-saved": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=saved",
+   "h1": "Welcome, L4A Buyer4",
+   "h2s": [
+    "Search by image",
+    "Your wishlist is empty",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Account Welcome, L4A Buyer4 Manage your shopping and sourcing activity. Overview Wishlist Profile Addresses Payment Notifications (1) My Coupons My Coins Followed stores Recently viewed Settings Your wishlist is empty Save a product to find it here. Browse products",
+   "shot": "l4a-account-saved-1280.png"
+  },
+  "account-addresses": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=addresses",
+   "h1": "Welcome, L4A Buyer4",
+   "h2s": [
+    "Search by image",
+    "Saved addresses",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Account Welcome, L4A Buyer4 Manage your shopping and sourcing activity. Overview Wishlist Profile Addresses Payment Notifications (1) My Coupons My Coins Followed stores Recently viewed Settings Saved addresses Saved to your account. The default address pre-fills the checkout form. Home L4A Buyer4 · 12 Test Road, Dhanmondi, Dhaka, Dhaka 1205 · 01712345678 Default Edit Remove Add an address Label (e.g. Home) Recipient name Phone (optional) Country/region Bangladesh State/Province Dhaka Chattogram Khulna Rajshahi Barishal Sylhet Rangpur Mymensingh City Dhaka Chattogram Sylhet Rajshahi Other district Street, house/apartment/unit Apt, suite, unit, etc (optional) ZIP / postal code Make this my default address Save address",
+   "shot": "l4a-account-addresses-1280.png"
+  },
+  "account-profile": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=profile",
+   "h1": "Welcome, L4A Buyer4",
+   "h2s": [
+    "Search by image",
+    "Profile",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Account Welcome, L4A Buyer4 Manage your shopping and sourcing activity. Overview Wishlist Profile Addresses Payment Notifications (1) My Coupons My Coins Followed stores Recently viewed Settings Profile Saved to your account. Email: l4a-b4-mx2eff2m@example.com (can't be changed here) Display name Phone (optional) Save profile",
+   "shot": "l4a-account-profile-1280.png"
+  },
+  "account-followed": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=followed",
+   "h1": "Welcome, L4A Buyer4",
+   "h2s": [
+    "Search by image",
+    "No stores followed",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Account Welcome, L4A Buyer4 Manage your shopping and sourcing activity. Overview Wishlist Profile Addresses Payment Notifications (1) My Coupons My Coins Followed stores Recently viewed Settings No stores followed Follow a store from any product page or storefront. Browse products",
+   "shot": "l4a-account-followed-1280.png"
+  },
+  "account-notifications": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=notifications",
+   "h1": "Welcome, L4A Buyer4",
+   "h2s": [
+    "Search by image",
+    "Notifications",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Account Welcome, L4A Buyer4 Manage your shopping and sourcing activity. Overview Wishlist Profile Addresses Payment Notifications (1) My Coupons My Coins Followed stores Recently viewed Settings Notifications Mark all as read Order NK-20261129-0031 placed · 2026-11-29 Mark read",
+   "shot": "l4a-account-notifications-1280.png"
+  },
+  "coins_checkin": {
+   "before": "0",
+   "clicked": true,
+   "after": {
+    "balance": "20",
+    "notify": "Checked in · +20 coins",
+    "checkedInToday": true
+   }
+  },
+  "coupon-center": {
+   "url": "http://127.0.0.1:3000/?view=coupons#catalogue",
+   "h1": "UP TO 55% OFF >",
+   "h2s": [
+    "Search by image",
+    "Today’s Deals",
+    "SuperBuyer",
+    "Bulk Saver Hub",
+    "Buy again",
+    "Recently viewed",
+    "Coupon Center",
+    "More to love",
+    "Popular searches",
+    "",
+    "Nook Commitment",
+    "BLACK FRIDAY Sale",
+    "Send feedback",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Skip to products nook. Deliver to Dhaka Search department All Today's deals Women’s Fashion Men’s Fashion Girls’ Fashion Boys’ Fashion Shoes & Footwear Jewelry, Watches & Accessories Luggage & Travel Gear Electronics Phones & Telecommunications Computers, Office & Security Home & Kitchen Furniture Lights & Lighting Appliances Beauty & Personal Care Health & Household Sports & Outdoors Automotive & Motorcycle Motorcycles & Powersports Tools & Home Improvement Baby & Maternity Toys, Kids & Hobbies Pet Supplies Patio, Lawn & Garden Grocery & Gourmet Food Office & School Supplies Arts, Crafts & Sewing Books & Media Video Games Software Novelty & Special Use Handmade & Collectibles Security & Protection Weddings & Events Hair Extensions & Wigs Business, Industry & Science Textiles & Fabric Digital Services Food Service & Hospitality Commercial Equipment & Machinery Renewable Energy Packaging & Printing Search products Download the Nook app Ship to BD · BDT EN · BDT Welcome back My Account Returns & Orders Cart 0 All Categories SuperDeals Nook Business Automotive Appliances Women's Clothing Men's Clothing Toys & Games Beauty & Health More ⌄ Sell on Nook Coupon Center Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket. Coupons in your wallet › Platform coupons PLATFORM ৳500 OFF on orders ৳3,100+ Valid until 2026-12-04 Code: NOOKBF500 Copy PLATFORM ৳370 OFF on orders ৳1,850+ Valid until 2026-12-04 Code: NOOKBF370 Copy Store coupons No store coupons right now. Get the Nook app Shop deals on the go. Nook has no published app yet — the web store is the full experience for now. App Store — coming soon Google Play — coming soon Customer service Help Center Take our feedback survey Shopping with us Buyer Protection Collaborate with us Affiliate program DS Center Seller Log In Pay with VISA Mastercard CUP JCB AMEX Demo",
+   "shot": "l4a-coupon-center-1280.png"
+  },
+  "coupon_center_extra": {
+   "hasCollect": true,
+   "codes": [
+    "NOOKBF500",
+    "NOOKBF370"
+   ]
+  },
+  "coupon_collect": {
+   "notify": ""
+  },
+  "storefront": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=store&id=loop2-demo-store",
+   "h1": "Loop2 Demo Store",
+   "h2s": [
+    "Search by image",
+    "Seller info",
+    "Discounts & coupons",
+    "Hot deals →",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Suppliers › Loop2 Demo Store LD Loop2 Demo Store Not rated yet · 0 followers + FOLLOW Search in this store Seller info Country Bangladesh Store Home Products ⌄ Black Friday Feedback Discounts & coupons ‹ › This store has no coupons right now. Collect saves a coupon to your wallet — or copy a code above and enter it at checkout. Hot deals → 1 Loop2 Demo Ceramic Mug ৳450 2 Loop2 Demo Running Shoes ৳2,500 3 Loop2 Demo Cotton T-Shirt ৳800 Best Match Orders New Price 3 items Loop2 Black Friday Loop2 Demo Ceramic Mug ☆☆☆☆☆ Not rated · 1 sold ৳450 Loop2 Black Friday Loop2 Demo Running Shoes ☆☆☆☆☆ Not rated · 0 sold ৳2,500 Loop2 −20% Black Friday Loop2 Demo Cotton T-Shirt ☆☆☆☆☆ Not rated · 0 sold ৳800 ৳1,000 Save ৳200 Free shipping",
+   "shot": "l4a-storefront-1280.png"
+  },
+  "storefront_extra": {
+   "hasRating": false,
+   "hasFollowers": true,
+   "hasFeedback": true,
+   "hasProducts": true
+  },
+  "help-help": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=help",
+   "h1": "Hi, how can we help you today?",
+   "h2s": [
+    "Search by image",
+    "Popular solutions",
+    "FAQs",
+    "Need more help?",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Help Center Hi, how can we help you today? Search help articles Search Quick links: I haven't received my goods · Refund issues · Not satisfied with the product Popular solutions Track Parcel Return Goods Refund Progress Cancel Order Seller Non-Response Product Issue Speed Packages Find Account FAQs More topics Shipping & delivery › Refund › Account Management › Returns › Ordering & Payment › Coupon & Promotion › Need more help? Ask Eva — automated help Service Records Online Service is Eva, Nook's automated help assistant — not a human agent.",
+   "shot": "l4a-help-help-1280.png"
+  },
+  "help-returns-policy": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=returns-policy",
+   "h1": "Return&Refund policy",
+   "h2s": [
+    "Search by image",
+    "Buyer Protection",
+    "How to return an item",
+    "Refund timing",
+    "Free returns — exclusions",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Return & Refund policy ↩ Returns & Refunds Return&Refund policy How returns and refunds work on Nook — modelled on AliExpress's policy. Buyer Protection After you confirm receipt, you usually have 15 days to open a dispute if the item is not as described or never arrives. The exact window depends on your country: Country / region Non-receipt Other reasons Spain 15 days 15 days South Korea 15 days 15 days United Kingdom, Australia, Canada, France and 30+ countries 30 days 30 days Bangladesh and other countries 90 days 15 days Bangladesh falls under \"Other countries\": 90 days to report non-receipt, 15 days for other reasons. Nook today: Buyer Protection on Nook covers 15 days after delivery for general issues and 90 days for non-receipt — the same windows AliExpress shows for Bangladesh. How to return an item Open the order and choose Request a return (or open a dispute from the order). Pick the items, the reason, and whether you want a refund only or a return & refund. If a return is needed, send the item back as instructed and add the tracking number. The seller confirms the return; the refund follows. Returns and refunds are managed from the Returns/refunds page and from each order's detail page. Refund timing Refunds typically take 3–20 working days to reach the original payment method, depending on the bank or wallet. Local and cross-border sellers: once the refund is approved, it takes 3–20 working days to reach the original payment method. Nook takes no real payments yet, so no money moves in the demo — the timing above is the policy to match when payments go live. Free returns — exclusions Free returns do not apply to: Category Examples Formal clothing Dresses, suits, formal attire Hair Human hair wigs Accessories & luggage Shoes, bags & luggage Electronics Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles",
+   "shot": "l4a-help-returns-policy-1280.png"
+  },
+  "help-protection": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=protection",
+   "h1": "Buyer protection",
+   "h2s": [
+    "Search by image",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Buyer protection Buyer protection Shipping, payments, returns, and sourcing. Shipping & delivery Returns & refunds Payments & disputes",
+   "shot": "l4a-help-protection-1280.png"
+  },
+  "help-disputes-reports": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=disputes-reports",
+   "h1": "Disputes & Reports",
+   "h2s": [
+    "Search by image",
+    "Open Dispute",
+    "Submit a Report",
+    "",
+    "Keyboard shortcuts"
+   ],
+   "bodyText": "Home › Disputes & Reports Disputes & Reports Open a dispute about an order, or report a problem. Open Dispute Something wrong with an order — not delivered, damaged, or not as described. Seller messaging isn't available on Nook yet, so open a dispute from the order: once a dispute is open the seller has 5 days to respond. Go to my orders Submit a Report Report a listing, a store, or behaviour that breaks the rules. Submit a Report Disputes live on the order they belong to — see the Disputes tab for disputes you already opened. The Report Center is a separate surface for reports and appeals.",
+   "shot": "l4a-help-disputes-reports-1280.png"
+  }
+ }
+}

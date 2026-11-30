@@ -1,0 +1,1696 @@
+{
+  "started": "2026-11-29T22:12:38.298Z",
+  "tabs": {
+    "overview": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=overview",
+      "h1": "Overview",
+      "h2s": [
+        "Search by image",
+        "Sales — last 14 days",
+        "Store tasks",
+        "Recent orders",
+        "Top products this week",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [
+        {
+          "heads": [
+            "Order",
+            "Buyer",
+            "Total",
+            "Status",
+            "Action"
+          ],
+          "rows": 5
+        }
+      ],
+      "textLen": 1911,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Overview Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Total sales ৳523 Net revenue · completed orders, after the 5% fee Orders 24 All time Products 725 Active listings Pending orders 15 Placed + confirmed Today's sales ৳77,224 Today · Asia/Dhaka Today's orders 16 Today · Asia/Dhaka Available balance ৳523 Completed orders, after the 5% fee ⚠ 15 orders awaiting shipment › ⚠ 77 products low on stock › Sales — last 14 days 7d 14d 30d 11-17 11-18 11-19 11-20 11-21 11-22 11-23 11-24 11-25 11-26 11-27 11-28 11-29 Today Gross placed orders (before fees and refunds). Store tasks Add product ↗ Review orders ↗ Answer messages ↗ Create coupon ↗ View payouts ↗ Recent orders Order Buyer Total Status Action NK-20261129-0027 Esc Test Buyer · Dhaka ৳710 Placed Manage NK-20261129-0026 Esc Test Buyer · Dhaka ৳710 Placed Manage NK-20261129-0024 W3 Buyer · Dhaka ৳710 Placed Manage NK-20261129-0023 W3 Buyer · Dhaka ৳710 Placed Manage NK-20261129-0022 W3 Buyer · Dhaka ৳710 Placed Manage Top products this wee",
+      "contentLen": 1280,
+      "contentText": "Overview Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Total sales ৳523 Net revenue · completed orders, after the 5% fee Orders 24 All time Products 725 Active listings Pending orders 15 Placed + confirmed Today's sales ৳77,224 Today · Asia/Dhaka Today's orders 16 Today · Asia/Dhaka Available balance ৳523 Completed orders, after the 5% fee ⚠ 15 orders awaiting shipment › ⚠ 77 products low on stock › Sales — last 14 days 7d 14d 30d 11-17 11-18 11-19 11-20 11-21 11-22 11-23 11-24 11-25 11-26 11-27 11-28 11-29 Today Gross placed orders (before fees and refunds). Store tasks Add product ↗ Review orders ↗ Answer messages ↗ Create coupon ↗ View payouts ↗ Recent orders Order Buyer Total Status Action NK-20261129-0027 Esc Test Buyer · Dhaka ৳710 Placed Manage NK-20261129-0026 Esc Test Buyer · Dhaka ৳710 Placed Manage NK-20261129-0024 W3 Buyer · Dhaka ৳710 Placed Manage NK-20261129-0023 W3 Buyer · Dhaka ৳710 Placed Manage NK-20261129-0022 W3 Buyer · Dhaka ৳710 Placed Manage Top products this week Spykar Men Stripes Grey Sweaters 26 sold · ৳69,606 Red Strawberry Stud Earrings – Cute Fruit 11 sold · ৳7,078",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "notifications": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=notifications",
+      "h1": "Notifications",
+      "h2s": [
+        "Search by image",
+        "Notifications",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 4269,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Notifications Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Notifications Mark all read Today ● New dispute on order 12b5c423-65f5-4f90-b7c1-5dbedb282b6a — Esc slice test D4 — final-pass open dispute, countdown target 11/30/2026 · Order 12b5c423 ● New order NK-20261129-0027 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 12b5c423 ● New dispute on order 85a113dc-c4ac-4f4a-bfa8-32ef13abf348 — Esc slice test D3 — seller-escalate-confirm target 11/30/2026 · Order 85a113dc ● New order NK-20261129-0026 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 85a113dc ● Buyer accepted your counter-offer (৳200) on order 70f22262-0b1c-475c-aca8-8fac6988a103 11/30/2026 · Order 70f22262 ● Buyer escalated the dispute on order abf1be44-c30b-4336-87b8-c68df5677900 to mediation 11/30/2026 · Order abf1be44 ● Payout requested: ৳50 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● New order NK-20261129-0024 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order ff4",
+      "contentLen": 3638,
+      "contentText": "Notifications Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Notifications Mark all read Today ● New dispute on order 12b5c423-65f5-4f90-b7c1-5dbedb282b6a — Esc slice test D4 — final-pass open dispute, countdown target 11/30/2026 · Order 12b5c423 ● New order NK-20261129-0027 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 12b5c423 ● New dispute on order 85a113dc-c4ac-4f4a-bfa8-32ef13abf348 — Esc slice test D3 — seller-escalate-confirm target 11/30/2026 · Order 85a113dc ● New order NK-20261129-0026 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 85a113dc ● Buyer accepted your counter-offer (৳200) on order 70f22262-0b1c-475c-aca8-8fac6988a103 11/30/2026 · Order 70f22262 ● Buyer escalated the dispute on order abf1be44-c30b-4336-87b8-c68df5677900 to mediation 11/30/2026 · Order abf1be44 ● Payout requested: ৳50 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● New order NK-20261129-0024 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order ff44df38 ● Payout requested: ৳50 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● New order NK-20261129-0023 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 085d674e ● Payout requested: ৳50 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● New order NK-20261129-0022 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order d6370f89 ● Payout requested: ৳50 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● New order NK-20261129-0021 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 7f75903d ● New dispute on order 70f22262-0b1c-475c-aca8-8fac6988a103 — Esc slice test D2 — item not as described, counter-offer target 11/30/2026 · Order 70f22262 ● New dispute on order abf1be44-c30b-4336-87b8-c68df5677900 — Esc slice test D1 — item arrived damaged, open dispute 11/30/2026 · Order abf1be44 ● Order NK-20261129-0016 was cancelled by the buyer 11/30/2026 · Order 120144ed ● Order NK-20261129-0015 was cancelled by the buyer 11/30/2026 · Order 56d5d2b8 ● New dispute on order f8fd623d-00bd-4411-bd6d-acfaa47976a7 — item arrived damaged 11/30/2026 · Order f8fd623d ● Order NK-20261129-0014 was cancelled by the buyer 11/30/2026 · Order 280e94d0 ● Payout requested: ৳618 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● Order NK-20261129-0011 was cancelled by the buyer 11/30/2026 · Order 8fc450dd ● Order NK-20261129-0010 was cancelled by the buyer 11/30/2026 · Order b1d06bb1 ● Order NK-20261129-0009 was cancelled by the buyer 11/30/2026 · Order 314d24e2 ● Order NK-20261129-0006 was cancelled by the buyer 11/30/2026 · Order 546f550f ● Buyer escalated the dispute on order b9dc9d2c-eaf4-4224-8604-6b8d08144e18 to mediation 11/30/2026 · Order b9dc9d2c ● B",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "products": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=products",
+      "h1": "Products",
+      "h2s": [
+        "Search by image",
+        "Products",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [
+        {
+          "heads": [
+            "",
+            "Product",
+            "Category",
+            "Price",
+            "Stock",
+            "Quality",
+            "Status",
+            "Actions"
+          ],
+          "rows": 100
+        }
+      ],
+      "textLen": 24498,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Products Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Products Add product Bulk upload Bulk price change Material Center Export CSV Active: 96 Draft: 0 Low stock: 1 Out of stock: 4 Publishing needs approved verification (KYC) — until then listings save as Draft. See the Verification (KYC) tab. Product diagnosis — needs-work list › Search Department All departments Women’s Fashion Men’s Fashion Girls’ Fashion Boys’ Fashion Shoes & Footwear Jewelry, Watches & Accessories Luggage & Travel Gear Electronics Phones & Telecommunications Computers, Office & Security Home & Kitchen Furniture Lights & Lighting Appliances Beauty & Personal Care Health & Household Sports & Outdoors Automotive & Motorcycle Motorcycles & Powersports Tools & Home Improvement Baby & Maternity Toys, Kids & Hobbies Pet Supplies Patio, Lawn & Garden Grocery & Gourmet Food Office & School Supplies Arts, Crafts & Sewing Books Video Games Software Gift Cards & Gifts Handmade & Collectibles Security & Protection Weddings & E",
+      "contentLen": 23867,
+      "contentText": "Products Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Products Add product Bulk upload Bulk price change Material Center Export CSV Active: 96 Draft: 0 Low stock: 1 Out of stock: 4 Publishing needs approved verification (KYC) — until then listings save as Draft. See the Verification (KYC) tab. Product diagnosis — needs-work list › Search Department All departments Women’s Fashion Men’s Fashion Girls’ Fashion Boys’ Fashion Shoes & Footwear Jewelry, Watches & Accessories Luggage & Travel Gear Electronics Phones & Telecommunications Computers, Office & Security Home & Kitchen Furniture Lights & Lighting Appliances Beauty & Personal Care Health & Household Sports & Outdoors Automotive & Motorcycle Motorcycles & Powersports Tools & Home Improvement Baby & Maternity Toys, Kids & Hobbies Pet Supplies Patio, Lawn & Garden Grocery & Gourmet Food Office & School Supplies Arts, Crafts & Sewing Books Video Games Software Gift Cards & Gifts Handmade & Collectibles Security & Protection Weddings & Events Hair Extensions & Wigs Business, Office & Industrial Supplies Textiles & Fabric Digital Services Food Service & Hospitality Commercial Equipment & Machinery Renewable Energy Packaging & Printing Industrial & Scientific Kindle & eBooks Movies & TV Music, CDs & Vinyl Streaming & Video Status All Active Draft Low stock Out of stock Sort Newest Price low → high Price high → low Best sellers Apply Publish selected Move to draft Delete selected Product Category Price Stock Quality Status Actions Gold Metal Hair Claw Clip EA11C3BA Jewelry, Watches & Accessories ৳780 ৳918 −15% 27 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate Delete Black Velvet Bow Hair Clip CA76CF72 Jewelry, Watches & Accessories ৳380 ৳447 −15% 390 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate Delete Pink Heart Triple Drop Earrings C0EE72DC Jewelry, Watches & Accessories ৳1,150 280 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate Delete Green Butterfly Hair Clips – Set of 4 5ABEC509 Jewelry, Watches & Accessories ৳740 48 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate Delete Pink Butterfly Hair Clips – Set of 4 24B12572 Jewelry, Watches & Accessories ৳960 ৳1,371 −30% 312 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate Delete Crystal Statement Ring – Silver Tone AD835C4C Jewelry, Watches & Accessories ৳3,080 ৳4,107 −25% 351 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate De",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "inventory": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=inventory",
+      "h1": "Inventory",
+      "h2s": [
+        "Search by image",
+        "Inventory",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [
+        {
+          "heads": [
+            "Product",
+            "SKU",
+            "Available",
+            "Low-stock at",
+            "Status",
+            "Actions"
+          ],
+          "rows": 100
+        }
+      ],
+      "textLen": 11924,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Inventory Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Inventory 100 results Filter All stock Low stock Out of stock Apply Product SKU Available Low-stock at Status Actions 7UP Lemon Lime Soda Cans 6-Pack Single (53) · Pack of 3 (78) · Pack of 2 (39) 4644EE7C 278 5 In stock Adjust Threshold History 9mm Label Tape Cartridge Standard (42) 94DBDF57 297 5 In stock Adjust Threshold History A4 Copy Paper Box Standard (18) 19CEC92C 43 5 In stock Adjust Threshold History A4 Copy Paper Reams Pack of 2 Standard (17) 0238A9E7 364 5 In stock Adjust Threshold History ADIDAS Kids Boys Solid Red Sweatshirts S (18) · M (18) · L (18) · XL (18) 6E321BAB 72 5 In stock Adjust Threshold History ADIDAS Men Adi Splash Black Flip Flop EU 39 (7) · EU 40 (6) · EU 41 (6) · EU 42 (6) · EU 43 (6) 71736943 31 5 In stock Adjust Threshold History ADIDAS Men Blue Slide Flip Flop EU 39 (76) · EU 40 (76) · EU 41 (76) · EU 42 (76) · EU 43 (75) E0888B38 379 5 In stock Adjust Threshold History ADIDAS Men Bnce T-Top Black J",
+      "contentLen": 11293,
+      "contentText": "Inventory Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Inventory 100 results Filter All stock Low stock Out of stock Apply Product SKU Available Low-stock at Status Actions 7UP Lemon Lime Soda Cans 6-Pack Single (53) · Pack of 3 (78) · Pack of 2 (39) 4644EE7C 278 5 In stock Adjust Threshold History 9mm Label Tape Cartridge Standard (42) 94DBDF57 297 5 In stock Adjust Threshold History A4 Copy Paper Box Standard (18) 19CEC92C 43 5 In stock Adjust Threshold History A4 Copy Paper Reams Pack of 2 Standard (17) 0238A9E7 364 5 In stock Adjust Threshold History ADIDAS Kids Boys Solid Red Sweatshirts S (18) · M (18) · L (18) · XL (18) 6E321BAB 72 5 In stock Adjust Threshold History ADIDAS Men Adi Splash Black Flip Flop EU 39 (7) · EU 40 (6) · EU 41 (6) · EU 42 (6) · EU 43 (6) 71736943 31 5 In stock Adjust Threshold History ADIDAS Men Blue Slide Flip Flop EU 39 (76) · EU 40 (76) · EU 41 (76) · EU 42 (76) · EU 43 (75) E0888B38 379 5 In stock Adjust Threshold History ADIDAS Men Bnce T-Top Black Jackets S (31) · M (30) · L (30) · XL (30) F835AA3C 121 5 In stock Adjust Threshold History ADIDAS Men Cress Logohood Grey Sweatshirts S (100) · M (100) · L (100) · XL (99) 38C93D36 399 5 In stock Adjust Threshold History ADIDAS Men Marathon Black Sports Shoes EU 39 (66) · EU 40 (66) · EU 41 (66) · EU 42 (66) · EU 43 (65) 590BA049 329 5 In stock Adjust Threshold History ADIDAS Men Sports Black Sports Shoes EU 39 (37) · EU 40 (37) · EU 41 (37) · EU 42 (37) · EU 43 (36) 4AA4C1C2 184 5 In stock Adjust Threshold History ADIDAS Men White Track Pant S (37) · M (37) · L (37) · XL (36) 3A2AD1F4 147 5 In stock Adjust Threshold History ADIDAS Originals Unisex White Dial Watch ADH2127 White (45) · Black (45) · Brown (44) 725DD63F 134 5 In stock Adjust Threshold History ADIDAS Women Adi Light Red White Shoe EU 39 (9) · EU 40 (8) · EU 41 (8) · EU 42 (8) · EU 43 (8) A4DDD102 41 5 In stock Adjust Threshold History ADIDAS Women Stripes Blue Sweaters S (86) · M (86) · L (86) · XL (85) A00CE7B7 343 5 In stock Adjust Threshold History ADIDAS Women's Essential Cinder Grey Capris S (26) · M (26) · L (25) · XL (25) 01DB0088 102 5 In stock Adjust Threshold History Aged Pu-erh Tea Cake Standard (11) A4D44C16 214 5 In stock Adjust Threshold History Allen Solly Men Navy Blue Tie Navy Blue (0) · Black (0) · Brown (0) 5C752F8C 0 5 Out of stock Adjust Threshold History Amante Women Pink Briefs PFCL05 S (50) · M (50) · L (49) · XL (49) 9F7F6D9C 198 5 In stock Adjust Threshold History Amber Glass Skincare Dropper Bottles – Set 2 bottles (20) · 3 bottles (15) 7DBB5829 17 5 In stock Adjust Threshold History Ant Kids Boy's White Check Kidswear S (27) · M (27) · L (27) · XL (27) 066C4AAF 108 5 In stock Adjust Threshold History Arrow Woman Olive Jumpsuit S (71) · M (71) · L (71) · XL (71) 2986996D 284 5 In stock Adjust Threshold History",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "orders": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=orders",
+      "h1": "Orders",
+      "h2s": [
+        "Search by image",
+        "Orders",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [
+        {
+          "heads": [
+            "",
+            "Order",
+            "Buyer",
+            "Items",
+            "Total",
+            "Payment",
+            "Status",
+            "Action"
+          ],
+          "rows": 20
+        }
+      ],
+      "textLen": 2929,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Orders Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Orders 20 results On this page: Placed (11) · Confirmed (0) · Shipped (0) · Delivered (0) · Completed (1) · Cancelled (8) Search, status and dates are filtered on the server. Just-in-time (JIT) orders: no JIT handling exists yet (Phase 3). Packing slips print from the order detail — use “Manage” on an order, then “Print packing slip”. Order search Status All statuses Placed Confirmed Shipped Delivered Completed Cancelled From To Payment (this page only) All payments bKash Nagad Cash on delivery Card Apply filters Clear Courier — Pathao Steadfast RedX Tracking number Mark shipped Export CSV Order Buyer Items Total Payment Status Action NK-20261129-0027 Esc Test Buyer · Dhaka 1 item ৳710 cod Placed Manage NK-20261129-0026 Esc Test Buyer · Dhaka 1 item ৳710 cod Placed Manage NK-20261129-0024 W3 Buyer · Dhaka 1 item ৳710 bkash Placed Manage NK-20261129-0023 W3 Buyer · Dhaka 1 item ৳710 bkash Placed Manage NK-20261129-0022 W3 Buyer · Dhaka",
+      "contentLen": 2298,
+      "contentText": "Orders Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Orders 20 results On this page: Placed (11) · Confirmed (0) · Shipped (0) · Delivered (0) · Completed (1) · Cancelled (8) Search, status and dates are filtered on the server. Just-in-time (JIT) orders: no JIT handling exists yet (Phase 3). Packing slips print from the order detail — use “Manage” on an order, then “Print packing slip”. Order search Status All statuses Placed Confirmed Shipped Delivered Completed Cancelled From To Payment (this page only) All payments bKash Nagad Cash on delivery Card Apply filters Clear Courier — Pathao Steadfast RedX Tracking number Mark shipped Export CSV Order Buyer Items Total Payment Status Action NK-20261129-0027 Esc Test Buyer · Dhaka 1 item ৳710 cod Placed Manage NK-20261129-0026 Esc Test Buyer · Dhaka 1 item ৳710 cod Placed Manage NK-20261129-0024 W3 Buyer · Dhaka 1 item ৳710 bkash Placed Manage NK-20261129-0023 W3 Buyer · Dhaka 1 item ৳710 bkash Placed Manage NK-20261129-0022 W3 Buyer · Dhaka 1 item ৳710 bkash Placed Manage NK-20261129-0021 W3 Buyer · Dhaka 1 item ৳710 bkash Placed Manage NK-20261129-0019 Esc Test Buyer · Dhaka 1 item ৳710 cod Placed Manage NK-20261129-0020 Esc Test Buyer · Dhaka 1 item ৳710 cod Placed Manage NK-20261129-0016 Loop2 B · Dhaka 1 item ৳2,398 cod Cancelled Manage NK-20261129-0015 Loop2 Cart A · Dhaka 1 item ৳1,020 cod Cancelled Manage NK-20261129-0014 L2D Buyer · Dhaka 1 item ৳57,850 cod Cancelled Manage NK-20261129-0013 L2D Buyer · Dhaka 1 item ৳710 cod Completed Manage NK-20261129-0012 L2D Buyer · Dhaka 1 item ৳710 cod Cancelled Manage NK-20261129-0011 Verify Buyer · Dhaka 1 item ৳1,580 cod Cancelled Manage NK-20261129-0010 Verify Buyer · Dhaka 1 item ৳1,360 cod Cancelled Manage NK-20261129-0009 FIX-B1 Test · Dhaka 1 item ৳1,502 cod Cancelled Manage NK-20261129-0008 FixLoop Tester · Dhaka 2 items ৳2,979 cod Placed Manage NK-20261129-0007 FixLoop Tester · Dhaka 2 items ৳6,048 cod Placed Manage NK-20261129-0006 Sec Audit B · Dhaka 1 item ৳2,699 cod Cancelled Manage NK-20261129-0005 Sweep Tester · Dhaka 1 item ৳2,429 Visa demo Placed Manage Page 1 of 2 · 24 orders Next →",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "returns": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=returns",
+      "h1": "Returns & disputes",
+      "h2s": [
+        "Search by image",
+        "Returns & disputes",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1224,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Returns & disputes Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Returns & disputes Returns Disputes (2 open) Return policy: 15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days. Edit policy Buyer return requests arrive as disputes — see the Disputes tab to reply, refund, replace or reject. No returns yet.",
+      "contentLen": 593,
+      "contentText": "Returns & disputes Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Returns & disputes Returns Disputes (2 open) Return policy: 15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days. Edit policy Buyer return requests arrive as disputes — see the Disputes tab to reply, refund, replace or reject. No returns yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "drafts": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=drafts",
+      "h1": "Draft orders",
+      "h2s": [
+        "Search by image",
+        "Draft orders",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1008,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Draft orders Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Draft orders Draft orders isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "contentLen": 377,
+      "contentText": "Draft orders Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Draft orders Draft orders isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "abandoned": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=abandoned",
+      "h1": "Abandoned checkouts",
+      "h2s": [
+        "Search by image",
+        "Incomplete checkouts",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 997,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Abandoned checkouts Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Incomplete checkouts The latest checkout started in this browser appears here until an order is placed. No incomplete checkouts yet.",
+      "contentLen": 366,
+      "contentText": "Abandoned checkouts Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Incomplete checkouts The latest checkout started in this browser appears here until an order is placed. No incomplete checkouts yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "messages": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=messages",
+      "h1": "Messages",
+      "h2s": [
+        "Search by image",
+        "Messages",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1136,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Messages Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Messages Buyer–seller messaging isn’t available yet — there is no server inbox, so no messages can be sent or received here. Buyers cannot message this store yet, and there are no auto-reply rules, read receipts, photo attachments or measured response rate (Phase 3: messaging API).",
+      "contentLen": 505,
+      "contentText": "Messages Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Messages Buyer–seller messaging isn’t available yet — there is no server inbox, so no messages can be sent or received here. Buyers cannot message this store yet, and there are no auto-reply rules, read receipts, photo attachments or measured response rate (Phase 3: messaging API).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "customers": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=customers",
+      "h1": "Customers",
+      "h2s": [
+        "Search by image",
+        "Customers",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 935,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Customers Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Customers 0 results Segment All segments New Regular VIP Apply No customers yet.",
+      "contentLen": 304,
+      "contentText": "Customers Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Customers 0 results Segment All segments New Regular VIP Apply No customers yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "reviews": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=reviews",
+      "h1": "Reviews",
+      "h2s": [
+        "Search by image",
+        "Store reviews",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1282,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Reviews Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Store reviews Latest buyer reviews of this store. Replying shows your answer under the review. Store rating: Not rated yet Item as described — Communication — Shipping speed — Positive feedback — The 3-dimension breakdown (Item as described / Communication / Shipping speed) and positive-feedback % aren’t reported by the seller API yet — reviews are never aggregated to store level (Phase 3: review aggregation). No reviews yet.",
+      "contentLen": 651,
+      "contentText": "Reviews Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Store reviews Latest buyer reviews of this store. Replying shows your answer under the review. Store rating: Not rated yet Item as described — Communication — Shipping speed — Positive feedback — The 3-dimension breakdown (Item as described / Communication / Shipping speed) and positive-feedback % aren’t reported by the seller API yet — reviews are never aggregated to store level (Phase 3: review aggregation). No reviews yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "analytics": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=analytics",
+      "h1": "Analytics",
+      "h2s": [
+        "Search by image",
+        "Sales overview",
+        "Top products",
+        "Orders by status",
+        "Traffic & search",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [
+        {
+          "heads": [
+            "#",
+            "Product",
+            "Units",
+            "Revenue"
+          ],
+          "rows": 2
+        },
+        {
+          "heads": [
+            "Status",
+            "Orders"
+          ],
+          "rows": 3
+        }
+      ],
+      "textLen": 1905,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Analytics Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Sales overview 7d 30d 90d The seller API reports the last 14 days only, so the 30d/90d views show those 14 days — they are not a full month or quarter. No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export). Total sales ৳77,224 Last 14 days Orders 16 Last 14 days Average order value ৳4,827 Last 14 days Conversion rate — Last 14 days · visitors not tracked 11-17 11-18 11-19 11-20 11-21 11-22 11-23 11-24 11-25 11-26 11-27 11-28 11-29 11-30 Gross placed orders (before fees and refunds). Top products # Product Units Revenue 1 Spykar Men Stripes Grey Sweaters 26 ৳69,606 2 Red Strawberry Stud Earrings – Cute Fruit 11 ৳7,078 Orders by status Status Orders Cancelled 8 Completed 1 Placed 15 Traffic & search Traffic sources and top search terms aren’t reported by the seller API yet. Per-product views, click-through rate and conversion a",
+      "contentLen": 1274,
+      "contentText": "Analytics Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Sales overview 7d 30d 90d The seller API reports the last 14 days only, so the 30d/90d views show those 14 days — they are not a full month or quarter. No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export). Total sales ৳77,224 Last 14 days Orders 16 Last 14 days Average order value ৳4,827 Last 14 days Conversion rate — Last 14 days · visitors not tracked 11-17 11-18 11-19 11-20 11-21 11-22 11-23 11-24 11-25 11-26 11-27 11-28 11-29 11-30 Gross placed orders (before fees and refunds). Top products # Product Units Revenue 1 Spykar Men Stripes Grey Sweaters 26 ৳69,606 2 Red Strawberry Stud Earrings – Cute Fruit 11 ৳7,078 Orders by status Status Orders Cancelled 8 Completed 1 Placed 15 Traffic & search Traffic sources and top search terms aren’t reported by the seller API yet. Per-product views, click-through rate and conversion are not reported either — the Top products table shows units and revenue only (Phase 3: analytics fields).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "promotions": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=promotions",
+      "h1": "Promotions",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1234,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. Create coupon No coupons yet.",
+      "contentLen": 603,
+      "contentText": "Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. Create coupon No coupons yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "marketing": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=marketing",
+      "h1": "Marketing",
+      "h2s": [
+        "Search by image",
+        "Marketing",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 989,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Marketing Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Marketing Create campaign A live (Active) campaign adds an “Ad” label to this store's listings in this browser only. No campaigns yet.",
+      "contentLen": 358,
+      "contentText": "Marketing Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Marketing Create campaign A live (Active) campaign adds an “Ad” label to this store's listings in this browser only. No campaigns yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "discounts": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=discounts",
+      "h1": "Coupons",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1231,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Coupons Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. Create coupon No coupons yet.",
+      "contentLen": 600,
+      "contentText": "Coupons Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. Create coupon No coupons yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "campaigns": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=campaigns",
+      "h1": "Campaigns",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1473,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Campaigns Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event. Nook Big Sale Join event Winter Fest Join event SuperDeals Week Join event",
+      "contentLen": 842,
+      "contentText": "Campaigns Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event. Nook Big Sale Join event Winter Fest Join event SuperDeals Week Join event",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "affiliate": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=affiliate",
+      "h1": "Affiliate & partners",
+      "h2s": [
+        "Search by image",
+        "Nook Affiliate",
+        "Partnerships",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1477,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Affiliate & partners Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Nook Affiliate Nook's product-affiliate programme is an invite-only pilot for buyers who promote products — sign up and see your real stats (clicks, orders, commissions) on the Affiliate programme page ↗. Commission rates are set per campaign; no rate is promised. There is no seller-referral programme yet: Nook pays nothing for referring sellers, and no referral link or seller earnings exist — that programme is a product decision, not a page that can be built from the current API. Partnerships Sell on Nook Business (B2B) ↗ Become a Nook Choice seller Monthly sales (BDT) Return rate (%) Submit application",
+      "contentLen": 846,
+      "contentText": "Affiliate & partners Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Nook Affiliate Nook's product-affiliate programme is an invite-only pilot for buyers who promote products — sign up and see your real stats (clicks, orders, commissions) on the Affiliate programme page ↗. Commission rates are set per campaign; no rate is promised. There is no seller-referral programme yet: Nook pays nothing for referring sellers, and no referral link or seller earnings exist — that programme is a product decision, not a page that can be built from the current API. Partnerships Sell on Nook Business (B2B) ↗ Become a Nook Choice seller Monthly sales (BDT) Return rate (%) Submit application",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "store-profile": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=store-profile",
+      "h1": "Store profile",
+      "h2s": [
+        "Search by image",
+        "Store profile",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 2549,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Store profile Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Store profile Preview storefront ↗ Name, description and city below save to the server. Banner, logo, announcement bar, featured products and store categories are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser when present and labels them browser-only; another browser or device won’t see them. Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Demo Store Store name Store slug (read-only after registration) Headline Description City Dhaka Chattogram Sylhet Rajshahi Khulna Barishal Rangpur Mymensingh Other district In business since (year) Reply time Within 1 hour Within 6 hours Within 12 hours Within 24 hours Logo colour #181818 #F00633 #018942 Logo image (stored in your browser only) Stored in your browser only, max 300 KB. Banner style Black Nook red Dark grey Banner image (stored in your browser o",
+      "contentLen": 1918,
+      "contentText": "Store profile Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Store profile Preview storefront ↗ Name, description and city below save to the server. Banner, logo, announcement bar, featured products and store categories are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser when present and labels them browser-only; another browser or device won’t see them. Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Demo Store Store name Store slug (read-only after registration) Headline Description City Dhaka Chattogram Sylhet Rajshahi Khulna Barishal Rangpur Mymensingh Other district In business since (year) Reply time Within 1 hour Within 6 hours Within 12 hours Within 24 hours Logo colour #181818 #F00633 #018942 Logo image (stored in your browser only) Stored in your browser only, max 300 KB. Banner style Black Nook red Dark grey Banner image (stored in your browser only, overrides style) Stored in your browser only, max 300 KB. Announcement bar Announcement until Show announcement on storefront —· 0 followers Featured products (up to 4) Gold Metal Hair Claw Clip Black Velvet Bow Hair Clip Pink Heart Triple Drop Earrings Green Butterfly Hair Clips – Set of 4 Pink Butterfly Hair Clips – Set of 4 Crystal Statement Ring – Silver Tone Blue Butterfly Chandelier Earrings Silver Heart-Link Choker Necklace Colourful Daisy Bead Necklace Colourful Flower Drop Earrings Pearl Bracelet with Heart Clasp Long Gold Drop Earrings – Tassel Style Featured listings are saved in this browser only — they are shown first on the live storefront when this browser has them saved (labelled browser-only there). Save store profile",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "verification-retry": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=verification",
+      "h1": "",
+      "h2s": [
+        "Search by image",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 0,
+      "text": "",
+      "contentLen": 0,
+      "contentText": "",
+      "sellerLayout": false,
+      "sidebarLinks": 0,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "verification": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=verification",
+      "h1": "",
+      "h2s": [
+        "Search by image",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 0,
+      "text": "",
+      "contentLen": 0,
+      "contentText": "",
+      "sellerLayout": false,
+      "sidebarLinks": 0,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "store-categories": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=store-categories",
+      "h1": "Store categories",
+      "h2s": [
+        "Search by image",
+        "Store categories",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1142,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Store categories Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Store categories New category Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there). No store categories yet.",
+      "contentLen": 511,
+      "contentText": "Store categories Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Store categories New category Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there). No store categories yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "collections": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=collections",
+      "h1": "Collections",
+      "h2s": [
+        "Search by image",
+        "Collections",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1005,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Collections Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Collections Collections isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "contentLen": 374,
+      "contentText": "Collections Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Collections Collections isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "content": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=content",
+      "h1": "Content",
+      "h2s": [
+        "Search by image",
+        "Content",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 993,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Content Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Content Content isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "contentLen": 362,
+      "contentText": "Content Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Content Content isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "markets": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=markets",
+      "h1": "Markets",
+      "h2s": [
+        "Search by image",
+        "Markets",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 993,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Markets Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Markets Markets isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "contentLen": 362,
+      "contentText": "Markets Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Markets Markets isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "finances": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=finances",
+      "h1": "Finances & payouts",
+      "h2s": [
+        "Search by image",
+        "Payouts",
+        "Transactions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [
+        {
+          "heads": [
+            "Reference",
+            "Amount",
+            "Method",
+            "Status",
+            "Date",
+            "Action"
+          ],
+          "rows": 5
+        },
+        {
+          "heads": [
+            "Order",
+            "Total",
+            "Fee (5%)",
+            "Refunded",
+            "Net",
+            "Status"
+          ],
+          "rows": 1
+        }
+      ],
+      "textLen": 2450,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Finances & payouts Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Available balance ৳523 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Pending balance ৳71,576 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Gross revenue ৳650 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Nook fee (5%) ৳27 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Net revenue ৳523 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Refunded ৳100 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Withdrawn ৳0 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Nook charges a 5% marketplace fee on completed orders. No listing fee. Payouts Payout method: bKash · 01711111111 W",
+      "contentLen": 1819,
+      "contentText": "Finances & payouts Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Available balance ৳523 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Pending balance ৳71,576 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Gross revenue ৳650 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Nook fee (5%) ৳27 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Net revenue ৳523 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Refunded ৳100 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Withdrawn ৳0 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Nook charges a 5% marketplace fee on completed orders. No listing fee. Payouts Payout method: bKash · 01711111111 Withdraw Withdrawals are demo only — a request records a pending payout, no real money moves. Pending withdrawals total ৳0. There is no escrow hold on Nook — completed orders count as net revenue immediately, and no payout schedule is published yet. Reference Amount Method Status Date Action PY-2026-AD374063 ৳50 bKash Cancelled 11/30/2026 — PY-2026-B7CD41FF ৳50 bKash Cancelled 11/30/2026 — PY-2026-48A28FFD ৳50 bKash Cancelled 11/30/2026 — PY-2026-74E8F979 ৳50 bKash Cancelled 11/30/2026 — PY-2026-19B9AC56 ৳618 bKash failed 11/30/2026 — Transactions Export CSV Order Total Fee (5%) Refunded Net Status NK-20261129-0013 ৳650 ৳27 ৳100 ৳523 Completed",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "shipping": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=shipping",
+      "h1": "Shipping & delivery",
+      "h2s": [
+        "Search by image",
+        "Shipping templates",
+        "Courier partners",
+        "Delivery settings",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1274,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Shipping & delivery Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Shipping templates Add template No shipping templates yet. Courier partners No live courier connection exists — a courier is chosen per order and the tracking number is recorded on the order (§ Orders → Manage). Delivery settings Handling time Same day 1 day 2 days Ship from (city) Dhaka Chattogram Sylhet Rajshahi Khulna Barishal Rangpur Mymensingh Other district Note shown to buyers Save delivery settings",
+      "contentLen": 643,
+      "contentText": "Shipping & delivery Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Shipping templates Add template No shipping templates yet. Courier partners No live courier connection exists — a courier is chosen per order and the tracking number is recorded on the order (§ Orders → Manage). Delivery settings Handling time Same day 1 day 2 days Ship from (city) Dhaka Chattogram Sylhet Rajshahi Khulna Barishal Rangpur Mymensingh Other district Note shown to buyers Save delivery settings",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "payments": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=payments",
+      "h1": "Payments",
+      "h2s": [
+        "Search by image",
+        "Payments",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 997,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Payments Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Payments Add payment method Payout method: bKash · 01711111111 Nook fee: 5% of completed orders. No listing fee. No payment configurations yet.",
+      "contentLen": 366,
+      "contentText": "Payments Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Payments Add payment method Payout method: bKash · 01711111111 Nook fee: 5% of completed orders. No listing fee. No payment configurations yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "performance": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=performance",
+      "h1": "Performance",
+      "h2s": [
+        "Search by image",
+        "Seller score",
+        "Health Check",
+        "Recent feedback",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1830,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Performance Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Seller score Seller score, response and shipping rates, dispute and cancellation rates, and badges aren’t reported by the seller API yet — nothing is shown here until they are. Detailed seller ratings (DSR) Item as described / Communication / Shipping speed — no 3-dimension breakdown is reported by the seller API yet, and there is no positive-feedback % or feedback-history table (Phase 3: review aggregation). Nook Choice eligibility Nook has no Choice eligibility check yet. For reference, other marketplaces typically require ~95% positive feedback, 500+ orders and 6 months of history — Nook does not enforce any of these today (Phase 3). Health Check No violation or health data is reported by the seller API yet — no violation record, no penalty points, no risk flags and no optimisation suggestions exist on Nook (Phase 3: violation / penalty system). The Guides tab lists the rules that would be enforced. Recent feedback See all rev",
+      "contentLen": 1199,
+      "contentText": "Performance Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Seller score Seller score, response and shipping rates, dispute and cancellation rates, and badges aren’t reported by the seller API yet — nothing is shown here until they are. Detailed seller ratings (DSR) Item as described / Communication / Shipping speed — no 3-dimension breakdown is reported by the seller API yet, and there is no positive-feedback % or feedback-history table (Phase 3: review aggregation). Nook Choice eligibility Nook has no Choice eligibility check yet. For reference, other marketplaces typically require ~95% positive feedback, 500+ orders and 6 months of history — Nook does not enforce any of these today (Phase 3). Health Check No violation or health data is reported by the seller API yet — no violation record, no penalty points, no risk flags and no optimisation suggestions exist on Nook (Phase 3: violation / penalty system). The Guides tab lists the rules that would be enforced. Recent feedback See all reviews & reply ↗ No reviews yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "staff": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=staff",
+      "h1": "Users & permissions",
+      "h2s": [
+        "Search by image",
+        "Users & permissions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 942,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Users & permissions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Users & permissions Add team role No invitations are sent. No team roles yet.",
+      "contentLen": 311,
+      "contentText": "Users & permissions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Users & permissions Add team role No invitations are sent. No team roles yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "domains": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=domains",
+      "h1": "Domains",
+      "h2s": [
+        "Search by image",
+        "Domains",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 980,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Domains Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Domains Add domain DNS is not changed here. No domains yet. Or use a Nook subdomain: demo-store.nook.example Use this subdomain",
+      "contentLen": 349,
+      "contentText": "Domains Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Domains Add domain DNS is not changed here. No domains yet. Or use a Nook subdomain: demo-store.nook.example Use this subdomain",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "settings": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=settings",
+      "h1": "Settings",
+      "h2s": [
+        "Search by image",
+        "Settings",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1208,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Settings Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Settings Store name Contact email Currency Language English বাংলা Notification preferences Saved to your account — these choices travel with your account. New order New message Return request Payout completed Weekly summary Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search) Back on (date) Save settings",
+      "contentLen": 577,
+      "contentText": "Settings Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Settings Store name Contact email Currency Language English বাংলা Notification preferences Saved to your account — these choices travel with your account. New order New message Return request Payout completed Weekly summary Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search) Back on (date) Save settings",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "online-store": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=online-store",
+      "h1": "Online Store",
+      "h2s": [
+        "Search by image",
+        "Online Store",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1008,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Online Store Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Online Store Online Store isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "contentLen": 377,
+      "contentText": "Online Store Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Online Store Online Store isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "pos": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=pos",
+      "h1": "Point of Sale",
+      "h2s": [
+        "Search by image",
+        "Point of Sale",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1011,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Point of Sale Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Point of Sale Point of Sale isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "contentLen": 380,
+      "contentText": "Point of Sale Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Point of Sale Point of Sale isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "b2b": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=b2b",
+      "h1": "Wholesale & B2B",
+      "h2s": [
+        "Search by image",
+        "Quote inbox",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1068,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Wholesale & B2B Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Quote inbox Wholesale & B2B quotes aren’t available yet — there is no quote inbox and no request-for-quote endpoint, so no buyer quote requests arrive here and no offers can be sent (Phase 3: B2B quote API).",
+      "contentLen": 437,
+      "contentText": "Wholesale & B2B Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Quote inbox Wholesale & B2B quotes aren’t available yet — there is no quote inbox and no request-for-quote endpoint, so no buyer quote requests arrive here and no offers can be sent (Phase 3: B2B quote API).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "apps": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=apps",
+      "h1": "Apps",
+      "h2s": [
+        "Search by image",
+        "Apps",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 984,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Apps Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Apps Apps isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "contentLen": 353,
+      "contentText": "Apps Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Apps Apps isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "guides": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=guides",
+      "h1": "Seller guides & policies",
+      "h2s": [
+        "Search by image",
+        "Seller guides & policies",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1677,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Seller guides & policies Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Seller guides & policies Search guides Search Basic Rules How to list your first product Seller performance rules Shop Management Packing & shipping checklist Store announcement Product Management Listing quality Variants & stock Transaction Management How payouts work Return & refund rules Logistics Management Choosing a courier Delivery windows Violation Penalty Rules What counts as a violation Merchant Service Agreement Fees on Nook Your responsibilities Rule Updates Latest updates Notice Center No platform notices yet — notices from Nook (policy changes, sale dates, payout updates) will appear here when the seller API reports them (Phase 3). Historical rules No rule changes have been published yet. Contact Nook seller support Your question Send to support We reply within 1 working day (demo).",
+      "contentLen": 1046,
+      "contentText": "Seller guides & policies Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Seller guides & policies Search guides Search Basic Rules How to list your first product Seller performance rules Shop Management Packing & shipping checklist Store announcement Product Management Listing quality Variants & stock Transaction Management How payouts work Return & refund rules Logistics Management Choosing a courier Delivery windows Violation Penalty Rules What counts as a violation Merchant Service Agreement Fees on Nook Your responsibilities Rule Updates Latest updates Notice Center No platform notices yet — notices from Nook (policy changes, sale dates, payout updates) will appear here when the seller API reports them (Phase 3). Historical rules No rule changes have been published yet. Contact Nook seller support Your question Send to support We reply within 1 working day (demo).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "ds-centre": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=ds-centre",
+      "h1": "DS Centre",
+      "h2s": [
+        "Search by image",
+        "DS Centre",
+        "Find products to sell",
+        "Winning products — recent bestselling",
+        "Fast delivery",
+        "Recommend for you",
+        "Ordering from a supplier",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 5044,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store DS Centre Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace DS Centre Make dropshipping easy with Winning Products on Nook. Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). Find products to sell Product analysis Dropshipping API Financial services Find products to sell Search products Min price (BDT) Max price (BDT) Free shipping Sort Recommendations Sales Price: low to high Price: high to low Search Search by image Image search isn’t available yet — no image-recognition service (Phase 3). Home & Kitchen Shoes & Footwear Men’s Fashion Jewelry, Watches & Accessories Toys, Kids & Hobbies Health & Household Beauty & Personal Care Patio, Lawn & Garden Furniture Appliances Lights & Lighting Sports & Outdoors Grocery & Gourmet Food Phones & Telecommunications Packaging & Printing Electronics Security & Protection Business, Off",
+      "contentLen": 4413,
+      "contentText": "DS Centre Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace DS Centre Make dropshipping easy with Winning Products on Nook. Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). Find products to sell Product analysis Dropshipping API Financial services Find products to sell Search products Min price (BDT) Max price (BDT) Free shipping Sort Recommendations Sales Price: low to high Price: high to low Search Search by image Image search isn’t available yet — no image-recognition service (Phase 3). Home & Kitchen Shoes & Footwear Men’s Fashion Jewelry, Watches & Accessories Toys, Kids & Hobbies Health & Household Beauty & Personal Care Patio, Lawn & Garden Furniture Appliances Lights & Lighting Sports & Outdoors Grocery & Gourmet Food Phones & Telecommunications Packaging & Printing Electronics Security & Protection Business, Office & Industrial Supplies Office & School Supplies Arts, Crafts & Sewing Automotive & Motorcycle Computers, Office & Security Luggage & Travel Gear Women’s Fashion Boys’ Fashion Girls’ Fashion Food Service & Hospitality Baby & Maternity Weddings & Events Winning products — recent bestselling Winning cards show sold counts only, no prices. Men’s Fashion Spykar Men Stripes Grey Sweaters 26 sold Go to analyze ↗ Jewelry, Watches & Accessories Red Strawberry Stud Earrings – Cute Fruit 10 sold Go to analyze ↗ Beauty & Personal Care Blush Compact Set – Rosy Cheeks 5 sold Go to analyze ↗ Home & Kitchen Loop2 Demo Ceramic Mug 1 sold Go to analyze ↗ Shoes & Footwear Loop2 Demo Running Shoes 0 sold Go to analyze ↗ Men’s Fashion Loop2 Demo Cotton T-Shirt 0 sold Go to analyze ↗ Jewelry, Watches & Accessories Black Bow Pearl Drop Earrings 0 sold Go to analyze ↗ Jewelry, Watches & Accessories Red Bow Pearl Drop Earrings 0 sold Go to analyze ↗ Fast delivery Enjoy speedy shipping service here — free-shipping picks, fastest first by sales. Men’s Fashion Spykar Men Stripes Grey Sweaters ৳2,699 26 sold · Free shipping Go to analyze ↗ Beauty & Personal Care Blush Compact Set – Rosy Cheeks ৳1,480 5 sold · Free shipping Go to analyze ↗ Men’s Fashion Loop2 Demo Cotton T-Shirt ৳800 0 sold · Free shipping Go to analyze ↗ Jewelry, Watches & Accessories Black Bow Pearl Drop Earrings ৳960 0 sold · Free shipping Go to analyze ↗ Jewelry, Watches & Accessories Red Bow Pearl Drop Earrings ৳930 0 sold · Free shipping Go to analyze ↗ Jewelry, Watches & Accessories Red Bow White Pom-Pom Drop Earrings ৳540 0 sold · Free shipping Go to analyze ↗ Jewelry, Watches & Accessories Pink Butterfly Hair Clips – Set of 4 ৳960 0 sold · Free shipping Go to analyze ↗ Jewelry, Watches & Accessories Pearl Necklace and Crystal Earrings Set ৳3,250 0 sol",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "developer": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=developer",
+      "h1": "Developer & API",
+      "h2s": [
+        "Search by image",
+        "Developer & API",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 3651,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Developer & API Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Developer & API Reference for Nook’s seller APIs. No calls are made from this page. Seller API Seller Center talks to the Nook backend at /api/v1/seller with a Bearer JWT (from seller registration). Products List, create, and update products. GET /api/v1/seller/products · POST /api/v1/seller/products · PATCH /api/v1/seller/products/{id} Inventory Stock levels and variant stock. GET /api/v1/seller/inventory · PATCH /api/v1/seller/inventory/{product_id} Orders List orders, update status, add tracking. GET /api/v1/seller/orders · PATCH /api/v1/seller/orders/{id}/status Disputes GET /api/v1/seller/disputes · POST /api/v1/seller/disputes/{id}/reply · POST /api/v1/seller/disputes/{id}/resolve Finances & analytics GET /api/v1/seller/finances (gross, 5% fee, net, refunded_total, withdrawn_total, per-order refunded/net) · POST /api/v1/seller/finances/withdraw (demo only — no real money moves) · GET /api/v1/seller/finances/withdrawals ",
+      "contentLen": 3020,
+      "contentText": "Developer & API Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Developer & API Reference for Nook’s seller APIs. No calls are made from this page. Seller API Seller Center talks to the Nook backend at /api/v1/seller with a Bearer JWT (from seller registration). Products List, create, and update products. GET /api/v1/seller/products · POST /api/v1/seller/products · PATCH /api/v1/seller/products/{id} Inventory Stock levels and variant stock. GET /api/v1/seller/inventory · PATCH /api/v1/seller/inventory/{product_id} Orders List orders, update status, add tracking. GET /api/v1/seller/orders · PATCH /api/v1/seller/orders/{id}/status Disputes GET /api/v1/seller/disputes · POST /api/v1/seller/disputes/{id}/reply · POST /api/v1/seller/disputes/{id}/resolve Finances & analytics GET /api/v1/seller/finances (gross, 5% fee, net, refunded_total, withdrawn_total, per-order refunded/net) · POST /api/v1/seller/finances/withdraw (demo only — no real money moves) · GET /api/v1/seller/finances/withdrawals (paginated history) · DELETE /api/v1/seller/finances/withdrawals/{id-or-reference} (pending only, keeps the row as cancelled) · GET /api/v1/seller/analytics Coupons GET /api/v1/seller/coupons (each row carries used redemption count + is_select) · POST /api/v1/seller/coupons · PATCH /api/v1/seller/coupons/{id} · DELETE /api/v1/seller/coupons/{id} (hard-deletes when never used, deactivates — code stays reserved — when already used) Notifications GET /api/v1/notifications (own feed, newest first) · GET /api/v1/notifications/unread-count · POST /api/v1/notifications/{id}/read · POST /api/v1/notifications/read-all — a seller gets a notification when an order is placed on their store Product images (upload) POST /api/v1/seller/products/{id}/images — multipart field “image”, JPG/PNG/WebP only, max 5 MB → 201 {url, filename, size_bytes, content_type}. Served at GET /uploads/<file>. Seller role, own product only. Verification (KYC) GET /api/v1/seller/kyc · POST /api/v1/seller/kyc/documents (multipart fields “kind” + “file”; images JPG/PNG/WebP ≤ 5 MB, video MP4/WebM ≤ 50 MB → 201, no file path or URL in the response) · GET /api/v1/seller/kyc/documents/{id}/file (owner or admin only) · POST /api/v1/seller/kyc/resubmit. Publishing a product (status active) needs KYC approved — otherwise 403 “seller verification (KYC) is required before publishing products”; drafts are always allowed. Example curl -H \"Authorization: Bearer <token>\" http://localhost:3001/api/v1/seller/products Never put a real token in a listing or a shared file. What Nook’s developer platform does not have yet No app/key concept, no App Console, no API permission requests, no OAuth authorisation flow, no announcements, community or support tickets, and no error taxonomy page — the seller API uses a Bearer JWT only. A developer platform needs bac",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "promotions-coupons": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=promotions&sub=coupons",
+      "h1": "Promotions",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1234,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. Create coupon No coupons yet.",
+      "contentLen": 603,
+      "contentText": "Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. Create coupon No coupons yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "promotions-sale": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=promotions&sub=sale",
+      "h1": "Promotions",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1140,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Store sales are saved in this browser only — the seller API has no store-sale endpoint yet, so no sale banner appears on the live storefront (Phase 3). Create store sale No store sales yet.",
+      "contentLen": 509,
+      "contentText": "Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Store sales are saved in this browser only — the seller API has no store-sale endpoint yet, so no sale banner appears on the live storefront (Phase 3). Create store sale No store sales yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "promotions-bundles": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=promotions&sub=bundles",
+      "h1": "Promotions",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1154,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Bundle deals are saved in this browser only — the seller API has no bundle endpoint yet, so no “Bundle deal” tag appears on product pages or in the cart (Phase 3). Create bundle deal No bundle deals yet.",
+      "contentLen": 523,
+      "contentText": "Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Bundle deals are saved in this browser only — the seller API has no bundle endpoint yet, so no “Bundle deal” tag appears on product pages or in the cart (Phase 3). Create bundle deal No bundle deals yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "promotions-campaigns": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=promotions&sub=campaigns",
+      "h1": "Promotions",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1474,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event. Nook Big Sale Join event Winter Fest Join event SuperDeals Week Join event",
+      "contentLen": 843,
+      "contentText": "Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event. Nook Big Sale Join event Winter Fest Join event SuperDeals Week Join event",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "promotions-follow": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=promotions&sub=follow",
+      "h1": "Promotions",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1394,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Set up a follow reward (auto-issue coming in Phase 3). The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons in the seller API (Phase 3: follow-reward auto-issue + targeted coupons). Activity name (max 32 characters, internal only) Reward coupon No coupons yet — create one first Start date End date Save activity (this browser only) No follow-reward activities yet.",
+      "contentLen": 763,
+      "contentText": "Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Set up a follow reward (auto-issue coming in Phase 3). The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons in the seller API (Phase 3: follow-reward auto-issue + targeted coupons). Activity name (max 32 characters, internal only) Reward coupon No coupons yet — create one first Start date End date Save activity (this browser only) No follow-reward activities yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "promotions-coins": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=promotions&sub=coins",
+      "h1": "Promotions",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1187,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Nook Coins at this store — platform rule, not a seller setting: 100 coins = ৳10 off at checkout. Buyers earn coins from the daily check-in (+20 coins) and confirmed delivery (+5 coins). Coin totals aren’t reported by the seller API yet.",
+      "contentLen": 556,
+      "contentText": "Promotions Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Nook Coins at this store — platform rule, not a seller setting: 100 coins = ৳10 off at checkout. Buyers earn coins from the daily check-in (+20 coins) and confirmed delivery (+5 coins). Coin totals aren’t reported by the seller API yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "ds-find": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=ds-centre&sub=find",
+      "h1": "DS Centre",
+      "h2s": [
+        "Search by image",
+        "DS Centre",
+        "Find products to sell",
+        "Winning products — recent bestselling",
+        "Fast delivery",
+        "Recommend for you",
+        "Ordering from a supplier",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 5044,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store DS Centre Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace DS Centre Make dropshipping easy with Winning Products on Nook. Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). Find products to sell Product analysis Dropshipping API Financial services Find products to sell Search products Min price (BDT) Max price (BDT) Free shipping Sort Recommendations Sales Price: low to high Price: high to low Search Search by image Image search isn’t available yet — no image-recognition service (Phase 3). Home & Kitchen Shoes & Footwear Men’s Fashion Jewelry, Watches & Accessories Toys, Kids & Hobbies Health & Household Beauty & Personal Care Patio, Lawn & Garden Furniture Appliances Lights & Lighting Sports & Outdoors Grocery & Gourmet Food Phones & Telecommunications Packaging & Printing Electronics Security & Protection Business, Off",
+      "contentLen": 4413,
+      "contentText": "DS Centre Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace DS Centre Make dropshipping easy with Winning Products on Nook. Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). Find products to sell Product analysis Dropshipping API Financial services Find products to sell Search products Min price (BDT) Max price (BDT) Free shipping Sort Recommendations Sales Price: low to high Price: high to low Search Search by image Image search isn’t available yet — no image-recognition service (Phase 3). Home & Kitchen Shoes & Footwear Men’s Fashion Jewelry, Watches & Accessories Toys, Kids & Hobbies Health & Household Beauty & Personal Care Patio, Lawn & Garden Furniture Appliances Lights & Lighting Sports & Outdoors Grocery & Gourmet Food Phones & Telecommunications Packaging & Printing Electronics Security & Protection Business, Office & Industrial Supplies Office & School Supplies Arts, Crafts & Sewing Automotive & Motorcycle Computers, Office & Security Luggage & Travel Gear Women’s Fashion Boys’ Fashion Girls’ Fashion Food Service & Hospitality Baby & Maternity Weddings & Events Winning products — recent bestselling Winning cards show sold counts only, no prices. Men’s Fashion Spykar Men Stripes Grey Sweaters 26 sold Go to analyze ↗ Jewelry, Watches & Accessories Red Strawberry Stud Earrings – Cute Fruit 10 sold Go to analyze ↗ Beauty & Personal Care Blush Compact Set – Rosy Cheeks 5 sold Go to analyze ↗ Home & Kitchen Loop2 Demo Ceramic Mug 1 sold Go to analyze ↗ Shoes & Footwear Loop2 Demo Running Shoes 0 sold Go to analyze ↗ Men’s Fashion Loop2 Demo Cotton T-Shirt 0 sold Go to analyze ↗ Jewelry, Watches & Accessories Black Bow Pearl Drop Earrings 0 sold Go to analyze ↗ Jewelry, Watches & Accessories Red Bow Pearl Drop Earrings 0 sold Go to analyze ↗ Fast delivery Enjoy speedy shipping service here — free-shipping picks, fastest first by sales. Men’s Fashion Spykar Men Stripes Grey Sweaters ৳2,699 26 sold · Free shipping Go to analyze ↗ Beauty & Personal Care Blush Compact Set – Rosy Cheeks ৳1,480 5 sold · Free shipping Go to analyze ↗ Men’s Fashion Loop2 Demo Cotton T-Shirt ৳800 0 sold · Free shipping Go to analyze ↗ Jewelry, Watches & Accessories Black Bow Pearl Drop Earrings ৳960 0 sold · Free shipping Go to analyze ↗ Jewelry, Watches & Accessories Red Bow Pearl Drop Earrings ৳930 0 sold · Free shipping Go to analyze ↗ Jewelry, Watches & Accessories Red Bow White Pom-Pom Drop Earrings ৳540 0 sold · Free shipping Go to analyze ↗ Jewelry, Watches & Accessories Pink Butterfly Hair Clips – Set of 4 ৳960 0 sold · Free shipping Go to analyze ↗ Jewelry, Watches & Accessories Pearl Necklace and Crystal Earrings Set ৳3,250 0 sol",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "ds-analysis": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=ds-centre&sub=analysis",
+      "h1": "DS Centre",
+      "h2s": [
+        "Search by image",
+        "DS Centre",
+        "Product analysis",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 3654,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store DS Centre Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace DS Centre Make dropshipping easy with Winning Products on Nook. Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). Find products to sell Product analysis Dropshipping API Financial services Product analysis Paste a product link Analyze Or pick a product Loop2 Demo Ceramic Mug Loop2 Demo Running Shoes Loop2 Demo Cotton T-Shirt Red Strawberry Stud Earrings – Cute Fruit Black Bow Pearl Drop Earrings Red Bow Pearl Drop Earrings Red Bow White Pom-Pom Drop Earrings Pearl Bracelet with Heart Clasp Pink Butterfly Hair Clips – Set of 4 Pearl Necklace and Crystal Earrings Set Green Butterfly Hair Clips – Set of 4 Layered Beaded Necklace – Colourful Black Embroidered Headband – Floral Crystal Statement Ring – Silver Tone Gold Heart Ring Set – Minimalist Blue Butterfly Chande",
+      "contentLen": 3023,
+      "contentText": "DS Centre Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace DS Centre Make dropshipping easy with Winning Products on Nook. Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). Find products to sell Product analysis Dropshipping API Financial services Product analysis Paste a product link Analyze Or pick a product Loop2 Demo Ceramic Mug Loop2 Demo Running Shoes Loop2 Demo Cotton T-Shirt Red Strawberry Stud Earrings – Cute Fruit Black Bow Pearl Drop Earrings Red Bow Pearl Drop Earrings Red Bow White Pom-Pom Drop Earrings Pearl Bracelet with Heart Clasp Pink Butterfly Hair Clips – Set of 4 Pearl Necklace and Crystal Earrings Set Green Butterfly Hair Clips – Set of 4 Layered Beaded Necklace – Colourful Black Embroidered Headband – Floral Crystal Statement Ring – Silver Tone Gold Heart Ring Set – Minimalist Blue Butterfly Chandelier Earrings Red Wool Beret – Classic French Style Colourful Flower Drop Earrings Pink Heart Triple Drop Earrings Silver Heart-Link Choker Necklace Black Velvet Bow Hair Clip Gold Metal Hair Claw Clip Colourful Daisy Bead Necklace Long Gold Drop Earrings – Tassel Style Blue Robot Plush Toy – Soft and Cuddly Plush Bunny Toys with Star Pillow – Display Set Garfield Plush Toy Holding Pizza Slice White Daisy Stud Earrings – Floral Mini Moisturising Cream Jar – Travel Size Facial Cleanser Oil Bottles – Amber Glass Pressed Powder Compact – Natural Finish Blush Compact Set – Rosy Cheeks Professional Makeup Brush Set – Soft Bristles Whitening Toothpaste Tube – Mint Fresh Blue Enamel Fish Drop Earrings – Silver Tone Complete Makeup and Skincare Gift Set Large Powder Brush – Single, Soft Touch White Cosmetic Tube and Jar Set – Daily Care Amber Glass Skincare Dropper Bottles – Set Classic Red Nail Polish – Quick Dry Bamboo Toothbrush and Toothpaste Tube Set Natural Bath Sponge and Leaf Soap Set Natural Solid Shampoo Bar – Herbal Natural Bath Care Set – Soap, Comb and Sponge Face Serum Dropper – Golden Oil Silver Chain Bracelet – Adjustable Twisted Silver Ring – Handcrafted Style Gentle Shampoo Pump Bottles – Salon Care Green Under-Eye Patches – Refreshing Fresh Fragrance Body Spray – Blue Mist Natural Essential Fragrance Oil – Amber Glass Bottles Bridal White Floral Eau de Parfum Red Lipstick Set with Crystal Cases – 3D Edition Matte Lipstick Collection – Multi-Pack Vintage Amber Eau de Parfum – Large Glass Bottle Minimalist Silver Fragrance Mist Spray Bottle Romantic Eau de Parfum – Red Silk Gift Edition Red Matte Lipstick on Beige – Everyday Elegance Bold Red Lipstick Tubes – Close-Up Pack Classic Red Lipstick – Black Case Analyse Paste a Nook product link or pick a product to compare price, orders, shipping",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "ds-api": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=ds-centre&sub=api",
+      "h1": "DS Centre",
+      "h2s": [
+        "Search by image",
+        "DS Centre",
+        "Dropshipping API",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 2515,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store DS Centre Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace DS Centre Make dropshipping easy with Winning Products on Nook. Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). Find products to sell Product analysis Dropshipping API Financial services Dropshipping API Become a Nook API developer — 4 steps (not built yet) Apply for developer access Choose API services Learn to call them Pass a simulation test Nook has no DS API onboarding, no app/key concept and no App Console yet — the steps above are what a real onboarding needs (Phase 3). The 16 services below are demo labels, not callable endpoints. Product search Demo label — not a real endpoint Category & attributes Demo label — not a real endpoint Freight & shipment Demo label — not a real endpoint Product management Demo label — not a real endpoint Order sync Demo lab",
+      "contentLen": 1884,
+      "contentText": "DS Centre Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace DS Centre Make dropshipping easy with Winning Products on Nook. Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). Find products to sell Product analysis Dropshipping API Financial services Dropshipping API Become a Nook API developer — 4 steps (not built yet) Apply for developer access Choose API services Learn to call them Pass a simulation test Nook has no DS API onboarding, no app/key concept and no App Console yet — the steps above are what a real onboarding needs (Phase 3). The 16 services below are demo labels, not callable endpoints. Product search Demo label — not a real endpoint Category & attributes Demo label — not a real endpoint Freight & shipment Demo label — not a real endpoint Product management Demo label — not a real endpoint Order sync Demo label — not a real endpoint Inventory sync Demo label — not a real endpoint Pricing rules Demo label — not a real endpoint Image library Demo label — not a real endpoint Supplier directory Demo label — not a real endpoint Logistics tracking Demo label — not a real endpoint Returns sync Demo label — not a real endpoint Payout reports Demo label — not a real endpoint Coupon engine Demo label — not a real endpoint Review import Demo label — not a real endpoint Bulk listing Demo label — not a real endpoint Webhook events Demo label — not a real endpoint Nook’s own real seller endpoints are documented on the Developer & API tab — including the product-image upload endpoint, POST /api/v1/seller/products/:id/images.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "ds-financial": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=ds-centre&sub=financial",
+      "h1": "DS Centre",
+      "h2s": [
+        "Search by image",
+        "DS Centre",
+        "Financial services",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1374,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store DS Centre Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace DS Centre Make dropshipping easy with Winning Products on Nook. Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). Find products to sell Product analysis Dropshipping API Financial services Financial services Financial services for dropshippers aren’t available in Nook yet — no credit, financing or payment services exist for DS sellers (Phase 3).",
+      "contentLen": 743,
+      "contentText": "DS Centre Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace DS Centre Make dropshipping easy with Winning Products on Nook. Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). Find products to sell Product analysis Dropshipping API Financial services Financial services Financial services for dropshippers aren’t available in Nook yet — no credit, financing or payment services exist for DS sellers (Phase 3).",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "view-ipr": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=ipr",
+      "h1": "Report IPR infringement",
+      "h2s": [
+        "Search by image",
+        "How reporting works — 4 steps",
+        "Submit a notice",
+        "Check a report's status",
+        "My reports",
+        "What happens next",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 2304,
+      "text": "Home › Report IPR infringement 🛡 Report IPR infringement Report IPR infringement If a listing on Nook infringes your trademark, copyright or patent, tell us here. Nook removes listings that break the rules — see Terms of Use §6. How reporting works — 4 steps Nook follows the same four steps as the live IPP platform: 1. Account Registration Sign in to your Nook account — reports are filed under your account. 2. IPR Authentication Show you hold the right: give the rights-holder name below and link evidence (registration, licence or publication proof) — up to 5 links. 3. Notice Submission Submit the notice with this form. It is sent to Nook and you get a reference number starting NK-IPR-… Keep it. 4. Status Check Check back with your reference number using the lookup below. Your submitted reports are listed under “My reports”. Submit a notice IPR type Trademark Copyright Patent Rights-holder name Contact email Listing URL or product Description Evidence links (optional) Evidence is links only — Nook takes no file uploads here. Up to 5 http(s) URLs. Submit IPR notice Filed under your Nook account. You need to be signed in — the form asks you to sign in if you are not. Check a report's status Reference number Check status Only the reporter (and Nook admins) can read a report — any other reference shows “not found”. My reports Status meanings: received — filed, waiting for review · under review — an admin is checking it · action taken — claim upheld, listing actioned · rejected — claim did not hold · closed — closed without action. A resolved report (action taken, rejected or closed) is final and cannot change again. No IPR reports yet. What happens next Your notice is filed with status received. A Nook admin reviews it through the IPR review queue (received → under review →",
+      "contentLen": 0,
+      "contentText": "",
+      "sellerLayout": false,
+      "sidebarLinks": 0,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "view-affiliate": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=affiliate",
+      "h1": "Nook Affiliate Programme",
+      "h2s": [
+        "Search by image",
+        "Invite-only pilot",
+        "Promote and earn in 4 simple steps",
+        "Channels",
+        "Your affiliate signup",
+        "Your affiliate stats",
+        "Frequently asked questions",
+        "Support",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 2543,
+      "text": "Home › Affiliate programme 📣 Promote, earn and grow Nook Affiliate Programme Register your interest in the Nook Affiliate Programme — an invite-only pilot. Commission is only paid once the pilot opens and a campaign sets a rate; no earnings are promised here. 728 listings · 11 stores · 47 departments — live from the Nook catalogue right now. Invite-only pilot Nook's product-affiliate programme is an invite-only pilot: tracking links and commission are not issued yet. Register your interest below and Nook will invite pilot publishers when the programme opens. Commission rates are set per campaign — there is no fixed rate to quote yet, and no rate is promised on this page. This is the product-affiliate programme (promoting products for commission). Nook's separate seller-referral programme — for referring sellers — lives in Seller Center → Affiliate & partners and is a different programme. Promote and earn in 4 simple steps 1. Choose products and get tracking links Pick products from the live Nook catalogue. Tracking links are issued when the pilot opens. 2. Promote in your channels Share your links where your audience already is — any of the 8 channels below. 3. Bring more traffic and orders Once the pilot opens, orders that come through your links would count toward your commission. 4. Get commission Commission would be paid per campaign, at the rate set for that campaign — if and when a campaign sets one. Earnings reports arrive with the pilot launch. Channels Influencer Chat groups Content / blog sites Coupon sites Price comparison sites Cashback sites Networks and agencies Deal sites The 8 channels above are the ones affiliate programmes like this support. An affiliate API and real-time order pushes are not available yet — they arrive with the pilot launch. Your aff",
+      "contentLen": 0,
+      "contentText": "",
+      "sellerLayout": false,
+      "sidebarLinks": 0,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    }
+  },
+  "deep": {
+    "demoLoginBtn": true,
+    "afterLogin": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller",
+      "h1": "Overview",
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sal"
+    },
+    "productsBefore": {
+      "rows": 106,
+      "hasTestProduct": false
+    },
+    "addProductBtn": true,
+    "productModal": {
+      "modalText": "Add product\n×\n1. Basic information\n2. Price & dimensions\n3. Logistics\n4. Detail page\n5. Other settings\nProduct name\n0/120 — aim for 79–120 characters: Brand + key feature + model/type. No “Hot Sale”, “Best Quality” or keyword stuffing.\nBrand\nUse “No Brand” for unbranded goods. Selling a registered brand you do not own can get the listing removed.\nDepartment\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fas",
+      "hasForm": true,
+      "fields": [
+        "id:hidden",
+        "name:text",
+        "brand:text",
+        "category:select-one",
+        "subcategory:select-one",
+        "photoUrl:text",
+        "photoFile:file",
+        "price:number",
+        "original:number",
+        "vname0:text",
+        "vopts0:text",
+        "vname1:text",
+        "vopts1:text",
+        "vname2:text",
+        "vopts2:text",
+        "tier0:number",
+        "tier1:number",
+        "moq:number",
+        "maxPerShopper:number",
+        "weightKg:number",
+        "dimensions:text",
+        "processingDays:select-one",
+        "units:number",
+        "skey0:text",
+        "sval0:text"
+      ]
+    },
+    "productCreate": {
+      "notify": "bad request: unknown subcategory 'women-casual-and-day-dresses' for category 'women'",
+      "modalOpen": true,
+      "textHasTest": false,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre "
+    },
+    "productListAfterCreate": {
+      "rows": 106,
+      "found": false,
+      "hitText": "",
+      "hasImg": false
+    },
+    "returns": {
+      "tables": [
+        6
+      ],
+      "text": "DS\nDemo Store\nMarketplace Store · ★ — · 0 followers\nView storefront ↗\n\nOverview\n\nOverview\nNotifications (31)\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDraft orders\nAbandoned checkouts\n\nCustomers\n\nMessages\nCustomers\nReviews\n\nGrowth\n\nAnalytics\nPromotions\nMarketing\nCoupons\nCampaigns\nAffiliate & partners\n\nStore\n\nStore profile\nVerification (KYC)\nStore categories\nCollections\nContent\nMarkets\n\nBusiness\n\nFinances & payouts\nShipping & delivery\nPayments\nPerformance\nUsers & permissions\nDomains\nSettings\n\nSales channels\n\nOnline Store\nPoint of Sale\nWholesale & B2B\nApps\n\nHelp\n\nSeller guides & policies\nDS Centre\nDeveloper & API\n\n+ Open a store\n\nReturns & disputes\n\nDemo Store · Manage your store.\n\n🔔 Notifications (31)\nView marketplace ↗\n\nVerification: Verified seller — Verification approved — you can publish products. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nReturns & disp"
+    },
+    "disputeModal": {
+      "clicked": false,
+      "opened": false,
+      "text": "",
+      "hasReplyForm": false,
+      "hasCounterOffer": false,
+      "hasResolve": false,
+      "hasReject": false,
+      "hasEscalate": false,
+      "clock5day": false
+    },
+    "finances": {
+      "metrics": [
+        "Available | balance | ৳523 | Completed | orders | · | fee | is | 5% | of | the | goods | total, | excluding | shipping | · | net | = | gross | − | fee | − | refunded",
+        "Pending | balance | ৳232,884 | Completed | orders | · | fee | is | 5% | of | the | goods | total, | excluding | shipping | · | net | = | gross | − | fee | − | refunded",
+        "Gross | revenue | ৳650 | Completed | orders | · | fee | is | 5% | of | the | goods | total, | excluding | shipping | · | net | = | gross | − | fee | − | refunded",
+        "Nook | fee | (5%) | ৳27 | Completed | orders | · | fee | is | 5% | of | the | goods | total, | excluding | shipping | · | net | = | gross | − | fee | − | refunded",
+        "Net | revenue | ৳523 | Completed | orders | · | fee | is | 5% | of | the | goods | total, | excluding | shipping | · | net | = | gross | − | fee | − | refunded",
+        "Refunded | ৳100 | Completed | orders | · | fee | is | 5% | of | the | goods | total, | excluding | shipping | · | net | = | gross | − | fee | − | refunded",
+        "Withdrawn | ৳0 | Completed | orders | · | fee | is | 5% | of | the | goods | total, | excluding | shipping | · | net | = | gross | − | fee | − | refunded"
+      ],
+      "withdrawals": [
+        "PY-2026-AD374063 | ৳50 | bKash | Cancelled | 11/30/2026 | —",
+        "PY-2026-B7CD41FF | ৳50 | bKash | Cancelled | 11/30/2026 | —",
+        "PY-2026-48A28FFD | ৳50 | bKash | Cancelled | 11/30/2026 | —",
+        "PY-2026-74E8F979 | ৳50 | bKash | Cancelled | 11/30/2026 | —",
+        "PY-2026-19B9AC56 | ৳618 | bKash | failed | 11/30/2026 | —",
+        "NK-20261129-0013 | ৳650 | ৳27 | ৳100 | ৳523 | Completed",
+        "/Focus | the | search | box",
+        "Alt | + | /Focus | the | search | box",
+        "Shift | + | Alt | + | COpen | the | cart",
+        "?Open | this | list",
+        "EscClose | the | open | dialog, | panel | or | menu",
+        "↑ | ↓ | then | EnterMove | through | search | suggestions"
+      ],
+      "cancelBtns": 0,
+      "withdrawBtn": true,
+      "text": "DS\nDemo Store\nMarketplace Store · ★ — · 0 followers\nView storefront ↗\n\nOverview\n\nOverview\nNotifications (31)\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDraft orders\nAbandoned checkouts\n\nCustomers\n\nMessages\nCustomers\nReviews\n\nGrowth\n\nAnalytics\nPromotions\nMarketing\nCoupons\nCampaigns\nAffiliate & partners\n\nStore\n\nStore profile\nVerification (KYC)\nStore categories\nCollections\nContent\nMarkets\n\nBusiness\n\nFinances & payouts\nShipping & delivery\nPayments\nPerformance\nUsers & permissions\nDomains\nSettings\n\nSales channels\n\nOnline Store\nPoint of Sale\nWholesale & B2B\nApps\n\nHelp\n\nSeller guides & policies\nDS Centre\nDeveloper & API\n\n+ Open a store\n\nFinances & payouts\n\nDemo Store · Manage your store.\n\n🔔 Notifications (31)\nView marketplace ↗\n\nVerification: Verified seller — Verification approved — you can publish products. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nAvailable balance\n৳523\nCompleted orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded\nPending balance\n৳232,884\nCompleted orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded\nGross revenue\n৳650\nCompleted orders · fee is 5% of the goods total, "
+    },
+    "couponsBefore": {
+      "rows": 6,
+      "text": "DS\nDemo Store\nMarketplace Store · ★ — · 0 followers\nView storefront ↗\n\nOverview\n\nOverview\nNotifications (31)\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDraft orders\nAbandoned checkouts\n\nCustomers\n\nMessages\nCustomers\nReviews\n\nGrowth\n\nAnalytics\nPromotions\nMarketing\nCoupons\nCampaigns\nAffiliate & partners\n\nStore\n\nStore profile\nVerification (KYC)\nStore categories\nCollections\nContent\nMarkets\n\nBusiness\n\nFinances & payouts\nShipping & delivery\nPayments\nPerformance\nUsers & permissions\nDomains\nSettings\n\nSales channels\n\nOnline Store\nPoint of Sale\nWholesale & B2B\nApps\n\nHelp\n\nSeller guides & policies\nDS Centre\nDeveloper & API\n\n+ Open a store\n\nCoupons\n\nDemo Store · Manage your store.\n\n🔔 Notifications (31)\nView marketplace ↗\n\nVerification: Verified seller — Verification approved — you can publish products. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nPromotions\nCoupons\nStore "
+    },
+    "couponNewBtn": true,
+    "couponCreate": {
+      "notify": "Coupon created.",
+      "textHas": true,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Coupons Demo Store · Manage your store. 🔔 Notifications (31) View ma"
+    },
+    "couponRow": {
+      "text": "L4BTEST10 | 10% | ৳0 | 0 | No | expiry | — | Active | Edit | Share | Pause | Delete",
+      "actions": [
+        "Edit",
+        "Share",
+        "Pause",
+        "Delete"
+      ]
+    },
+    "couponShare": {
+      "clicked": "Share",
+      "open": false,
+      "text": ""
+    },
+    "couponDelete": {
+      "clicked": "seller-coupon-delete",
+      "notify": "Coupon L4BTEST10 deleted — the code can be reused.",
+      "stillThere": false
+    },
+    "saleTab": {
+      "text": "DS\nDemo Store\nMarketplace Store · ★ — · 0 followers\nView storefront ↗\n\nOverview\n\nOverview\nNotifications (31)\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDraft orders\nAbandoned checkouts\n\nCustomers\n\nMessages\nCustomers\nReviews\n\nGrowth\n\nAnalytics\nPromotions\nMarketing\nCoupons\nCampaigns\nAffiliate & partners\n\nStore\n\nStore profile\nVerification (KYC)\nStore categories\nCollections\nContent\nMarkets\n\nBusiness\n\nFinances & payouts\nShipping & delivery\nPayments\nPerformance\nUsers & permissions\nDomains\nSettings\n\nSales channels\n\nOnline Store\nPoint of Sale\nWholesale & B2B\nApps\n\nHelp\n\nSeller guides & policies\nDS Centre\nDeveloper & API\n\n+ Open a store\n\nPromotions\n\nDemo Store · Manage your store.\n\n🔔 Notifications (31)\nView marketplace ↗\n\nVerification: Verified seller — Verification approved — you can ",
+      "btns": [
+        "Deliver to\nDhaka",
+        "×",
+        "Upload a photo",
+        "Download the\nNook app",
+        "Ship to BD · BDT\nEN · BDT",
+        "English",
+        "বাংলা",
+        "Save",
+        "Welcome back\nMy Account",
+        "Sign in",
+        "Register",
+        "Sign out",
+        "All Categories",
+        "More\n⌄",
+        "Search workspace",
+        "Create store sale",
+        "Keyboard shortcuts",
+        "×",
+        "Automotive›",
+        "Appliances›",
+        "Women's Clothing›",
+        "Men's Clothing›",
+        "Toys & Games›",
+        "Beauty & Health›",
+        "Home & Living›",
+        "Jewelry & Accessories›",
+        "Cell Phones & Accessories›",
+        "Furniture›",
+        "Shoes›",
+        "Electronics›"
+      ]
+    },
+    "saleModal": {
+      "clicked": true,
+      "open": false,
+      "text": "",
+      "deptOptions": []
+    },
+    "campaignsTab": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=campaigns",
+      "h1": "Campaigns",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1473,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Campaigns Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event. Nook Big Sale Join event Winter Fest Join event SuperDeals Week Join event",
+      "contentLen": 842,
+      "contentText": "Campaigns Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event. Nook Big Sale Join event Winter Fest Join event SuperDeals Week Join event",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "dsCentre": {
+      "cardCount": 24,
+      "cards": [
+        "Men’s Fashion Spykar Men Stripes Grey Sweaters 26 sold Go to analyze ↗",
+        "Jewelry, Watches & Accessories Red Strawberry Stud Earrings – Cute Fruit 10 sold Go to analyze ↗",
+        "Beauty & Personal Care Blush Compact Set – Rosy Cheeks 5 sold Go to analyze ↗",
+        "Appliances White Split Air Conditioner 3 sold Go to analyze ↗",
+        "Home & Kitchen Loop2 Demo Ceramic Mug 1 sold Go to analyze ↗",
+        "Shoes & Footwear Loop2 Demo Running Shoes 0 sold Go to analyze ↗",
+        "Men’s Fashion Loop2 Demo Cotton T-Shirt 0 sold Go to analyze ↗",
+        "Jewelry, Watches & Accessories Black Bow Pearl Drop Earrings 0 sold Go to analyze ↗",
+        "Men’s Fashion Spykar Men Stripes Grey Sweaters ৳2,699 26 sold · Free shipping Go to analyze ↗",
+        "Beauty & Personal Care Blush Compact Set – Rosy Cheeks ৳1,480 5 sold · Free shipping Go to analyze ↗",
+        "Appliances White Split Air Conditioner ৳54,299 3 sold · Free shipping Go to analyze ↗",
+        "Men’s Fashion Loop2 Demo Cotton T-Shirt ৳800 0 sold · Free shipping Go to analyze ↗",
+        "Jewelry, Watches & Accessories Black Bow Pearl Drop Earrings ৳960 0 sold · Free shipping Go to analyze ↗",
+        "Jewelry, Watches & Accessories Red Bow Pearl Drop Earrings ৳930 0 sold · Free shipping Go to analyze ↗",
+        "Jewelry, Watches & Accessories Red Bow White Pom-Pom Drop Earrings ৳540 0 sold · Free shipping Go to analyze ↗",
+        "Jewelry, Watches & Accessories Pink Butterfly Hair Clips – Set of 4 ৳960 0 sold · Free shipping Go to analyze ↗",
+        "Home & Kitchen Loop2 Demo Ceramic Mug ৳450 1 sold Go to analyze ↗",
+        "Shoes & Footwear Loop2 Demo Running Shoes ৳2,500 0 sold Go to analyze ↗",
+        "Men’s Fashion Loop2 Demo Cotton T-Shirt ৳800 0 sold · Free shipping Go to analyze ↗",
+        "Jewelry, Watches & Accessories Red Strawberry Stud Earrings – Cute Fruit ৳650 10 sold Go to analyze ↗",
+        "Jewelry, Watches & Accessories Black Bow Pearl Drop Earrings ৳960 0 sold · Free shipping Go to analyze ↗",
+        "Jewelry, Watches & Accessories Red Bow Pearl Drop Earrings ৳930 0 sold · Free shipping Go to analyze ↗",
+        "Jewelry, Watches & Accessories Red Bow White Pom-Pom Drop Earrings ৳540 0 sold · Free shipping Go to analyze ↗",
+        "Jewelry, Watches & Accessories Pearl Bracelet with Heart Clasp ৳3,940 0 sold Go to analyze ↗"
+      ],
+      "text": "DS\nDemo Store\nMarketplace Store · ★ — · 0 followers\nView storefront ↗\n\nOverview\n\nOverview\nNotifications (31)\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDraft orders\nAbandoned checkouts\n\nCustomers\n\nMessages\nCustomers\nReviews\n\nGrowth\n\nAnalytics\nPromotions\nMarketing\nCoupons\nCampaigns\nAffiliate & partners\n\nStore\n\nStore profile\nVerification (KYC)\nStore categories\nCollections\nContent\nMarkets\n\nBusiness\n\nFinances & payouts\nShipping & delivery\nPayments\nPerformance\nUsers & permissions\nDomains\nSettings\n\nSales channels\n\nOnline Store\nPoint of Sale\nWholesale & B2B\nApps\n\nHelp\n\nSeller guides & policies\nDS Centre\nDeveloper & API\n\n+ Open a store\n\nDS Centre\n\nDemo Store · Manage your store.\n\n🔔 Notifications (31)\nView marketplace ↗\n\nVerification: Verified seller — Verification approved — you can publish products. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nDS Centre\n\nMake dropshipping easy with Winning Products on Nook.\n\nPrices in BDT · Ship to: Bangladesh. Need a product sourc"
+    },
+    "settings": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=settings",
+      "h1": "Settings",
+      "h2s": [
+        "Search by image",
+        "Settings",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1208,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (31) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Settings Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Settings Store name Contact email Currency Language English বাংলা Notification preferences Saved to your account — these choices travel with your account. New order New message Return request Payout completed Weekly summary Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search) Back on (date) Save settings",
+      "contentLen": 577,
+      "contentText": "Settings Demo Store · Manage your store. 🔔 Notifications (31) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Settings Store name Contact email Currency Language English বাংলা Notification preferences Saved to your account — these choices travel with your account. New order New message Return request Payout completed Weekly summary Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search) Back on (date) Save settings",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "verification": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=verification",
+      "h1": "",
+      "h2s": [
+        "Search by image",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 0,
+      "text": "",
+      "contentLen": 0,
+      "contentText": "",
+      "sellerLayout": false,
+      "sidebarLinks": 0,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "notifications": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=notifications",
+      "h1": "Notifications",
+      "h2s": [
+        "Search by image",
+        "Notifications",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 4545,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview Overview Notifications (34) Selling Products Inventory Orders Returns & disputes Draft orders Abandoned checkouts Customers Messages Customers Reviews Growth Analytics Promotions Marketing Coupons Campaigns Affiliate & partners Store Store profile Verification (KYC) Store categories Collections Content Markets Business Finances & payouts Shipping & delivery Payments Performance Users & permissions Domains Settings Sales channels Online Store Point of Sale Wholesale & B2B Apps Help Seller guides & policies DS Centre Developer & API + Open a store Notifications Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Notifications Mark all read Today ● New order NK-20261129-0031 on Demo Store — ৳54299 · 1 item(s) 11/30/2026 · Order 7c0f9e9e ● New order NK-20261129-0030 on Demo Store — ৳162397 · 1 item(s) 11/30/2026 · Order 117a0346 ● New order NK-20261129-0028 on Demo Store — ৳7400 · 1 item(s) 11/30/2026 · Order 3ae37267 ● New dispute on order 12b5c423-65f5-4f90-b7c1-5dbedb282b6a — Esc slice test D4 — final-pass open dispute, countdown target 11/30/2026 · Order 12b5c423 ● New order NK-20261129-0027 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 12b5c423 ● New dispute on order 85a113dc-c4ac-4f4a-bfa8-32ef13abf348 — Esc slice test D3 — seller-escalate-confirm target 11/30/2026 · Order 85a113dc ● New order NK-20261129-0026 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 85a113dc ● Buyer accepted your counter-offer (৳200) on order 70f22262-0b1c-475c-aca8-8fac6988a103 11/30/2026 · Order 70f22262 ● Buyer escalated the dispute on order ab",
+      "contentLen": 3914,
+      "contentText": "Notifications Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Notifications Mark all read Today ● New order NK-20261129-0031 on Demo Store — ৳54299 · 1 item(s) 11/30/2026 · Order 7c0f9e9e ● New order NK-20261129-0030 on Demo Store — ৳162397 · 1 item(s) 11/30/2026 · Order 117a0346 ● New order NK-20261129-0028 on Demo Store — ৳7400 · 1 item(s) 11/30/2026 · Order 3ae37267 ● New dispute on order 12b5c423-65f5-4f90-b7c1-5dbedb282b6a — Esc slice test D4 — final-pass open dispute, countdown target 11/30/2026 · Order 12b5c423 ● New order NK-20261129-0027 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 12b5c423 ● New dispute on order 85a113dc-c4ac-4f4a-bfa8-32ef13abf348 — Esc slice test D3 — seller-escalate-confirm target 11/30/2026 · Order 85a113dc ● New order NK-20261129-0026 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 85a113dc ● Buyer accepted your counter-offer (৳200) on order 70f22262-0b1c-475c-aca8-8fac6988a103 11/30/2026 · Order 70f22262 ● Buyer escalated the dispute on order abf1be44-c30b-4336-87b8-c68df5677900 to mediation 11/30/2026 · Order abf1be44 ● Payout requested: ৳50 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● New order NK-20261129-0024 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order ff44df38 ● Payout requested: ৳50 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● New order NK-20261129-0023 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 085d674e ● Payout requested: ৳50 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● New order NK-20261129-0022 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order d6370f89 ● Payout requested: ৳50 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● New order NK-20261129-0021 on Demo Store — ৳710 · 1 item(s) 11/30/2026 · Order 7f75903d ● New dispute on order 70f22262-0b1c-475c-aca8-8fac6988a103 — Esc slice test D2 — item not as described, counter-offer target 11/30/2026 · Order 70f22262 ● New dispute on order abf1be44-c30b-4336-87b8-c68df5677900 — Esc slice test D1 — item arrived damaged, open dispute 11/30/2026 · Order abf1be44 ● Order NK-20261129-0016 was cancelled by the buyer 11/30/2026 · Order 120144ed ● Order NK-20261129-0015 was cancelled by the buyer 11/30/2026 · Order 56d5d2b8 ● New dispute on order f8fd623d-00bd-4411-bd6d-acfaa47976a7 — item arrived damaged 11/30/2026 · Order f8fd623d ● Order NK-20261129-0014 was cancelled by the buyer 11/30/2026 · Order 280e94d0 ● Payout requested: ৳618 via bKash — Demo only — no real money moves. Arrives in 1–2 working days (demo). 11/30/2026 ● Order NK-20261129-0011 was cancelled by the buyer 11/30/2026 · Order 8fc450dd ● Order NK-20261129-0010 was cancelled by the buyer 11/30/2026 · Order b1d06bb1 ● Or",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "notificationsBell": "Notifications (34)"
+  },
+  "errors": [
+    "CONSOLE: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "CONSOLE: Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "PAGEERROR: TypeError: row.map is not a function",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+  ],
+  "reg": {
+    "step1": {
+      "on": "1. Account",
+      "text": "Sell on Nook\n\nOpen your store in six quick steps.\n\nBack to marketplace ↗\nStart selling in 6 steps\n01 RegisterCreate your seller account\n02 Verify (KYC)Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\n03 List your first productAdd a title, photos, price and stock — save it as a draft right away\n04 Publish after approvalOnce verification is approved, your listings go live\n05 Fulfill your first orderShip on time and answer the buyer\n06 GrowCoupons, campaigns and Nook Choice\n\nSelling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for"
+    },
+    "step1fill": {
+      "name": true,
+      "email": true,
+      "phone": true,
+      "pass": true,
+      "pass2": true
+    },
+    "step2": {
+      "on": "2. Store type",
+      "text": "Sell on Nook\n\nOpen your store in six quick steps.\n\nBack to marketplace ↗\nStart selling in 6 steps\n01 RegisterCreate your seller account\n02 Verify (KYC)Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\n03 List your first productAdd a title, photos, price and stock — save it as a draft right away\n04 Publish after approvalOnce verification is approved, your listings go live\n05 Fulfill your first orderShip on time and answer the buyer\n06 GrowCoupons, campaigns and Nook Choice\n\nSelling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for"
+    },
+    "step3": {
+      "on": "3. Agreement",
+      "text": "Sell on Nook\n\nOpen your store in six quick steps.\n\nBack to marketplace ↗\nStart selling in 6 steps\n01 RegisterCreate your seller account\n02 Verify (KYC)Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\n03 List your first productAdd a title, photos, price and stock — save it as a draft right away\n04 Publish after approvalOnce verification is approved, your listings go live\n05 Fulfill your first orderShip on time and answer the buyer\n06 GrowCoupons, campaigns and Nook Choice\n\nSelling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for"
+    },
+    "step4": {
+      "on": "4. Store info",
+      "text": "Sell on Nook\n\nOpen your store in six quick steps.\n\nBack to marketplace ↗\nStart selling in 6 steps\n01 RegisterCreate your seller account\n02 Verify (KYC)Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\n03 List your first productAdd a title, photos, price and stock — save it as a draft right away\n04 Publish after approvalOnce verification is approved, your listings go live\n05 Fulfill your first orderShip on time and answer the buyer\n06 GrowCoupons, campaigns and Nook Choice\n\nSelling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for"
+    },
+    "step5": {
+      "on": "5. Payout & setup",
+      "text": "Sell on Nook\n\nOpen your store in six quick steps.\n\nBack to marketplace ↗\nStart selling in 6 steps\n01 RegisterCreate your seller account\n02 Verify (KYC)Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\n03 List your first productAdd a title, photos, price and stock — save it as a draft right away\n04 Publish after approvalOnce verification is approved, your listings go live\n05 Fulfill your first orderShip on time and answer the buyer\n06 GrowCoupons, campaigns and Nook Choice\n\nSelling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for"
+    },
+    "step6": {
+      "on": "6. Verification (KYC)",
+      "text": "Sell on Nook\n\nOpen your store in six quick steps.\n\nBack to marketplace ↗\nStart selling in 6 steps\n01 RegisterCreate your seller account\n02 Verify (KYC)Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\n03 List your first productAdd a title, photos, price and stock — save it as a draft right away\n04 Publish after approvalOnce verification is approved, your listings go live\n05 Fulfill your first orderShip on time and answer the buyer\n06 GrowCoupons, campaigns and Nook Choice\n\nSelling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for"
+    },
+    "kycStep": {
+      "skipBtn": true,
+      "text": "Sell on Nook\n\nOpen your store in six quick steps.\n\nBack to marketplace ↗\nStart selling in 6 steps\n01 RegisterCreate your seller account\n02 Verify (KYC)Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\n03 List your first productAdd a title, photos, price and stock — save it as a draft right away\n04 Publish after approvalOnce verification is approved, your listings go live\n05 Fulfill your first orderShip on time and answer the buyer\n06 GrowCoupons, campaigns and Nook Choice\n\nSelling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.\n\nSeller success stories\n\nNo seller success stories have been published yet — stor",
+      "loggedIn": true
+    },
+    "sellerCenterAfter": {
+      "text": "LA\nL4B Audit Store\nMarketplace Store · ★ — · 0 followers\nView storefront ↗\n\nOverview\n\nOverview\nNotifications\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDraft orders\nAbandoned checkouts\n\nCustomers\n\nMessages\nCustomers\nReviews\n\nGrowth\n\nAnalytics\nPromotions\nMarketing\nCoupons\nCampaigns\nAffiliate & partners\n\nStore\n\nStore profile\nVerification (KYC)\nStore categories\nCollections\nContent\nMarkets\n\nBusiness\n\nFinances & payouts\nShipping & delivery\nPayments\nPerformance\nUsers & permissions\nDomains\n"
+    }
+  },
+  "mobile": {
+    "overview": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=overview",
+      "h1": "Overview",
+      "h2s": [
+        "Search by image",
+        "Sales — last 14 days",
+        "Store tasks",
+        "Recent orders",
+        "Top products this week",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [
+        {
+          "heads": [
+            "Order",
+            "Buyer",
+            "Total",
+            "Status",
+            "Action"
+          ],
+          "rows": 5
+        }
+      ],
+      "textLen": 1943,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview OverviewNotifications (34) Selling ProductsInventoryOrdersReturns & disputesDraft ordersAbandoned checkouts Customers MessagesCustomersReviews Growth AnalyticsPromotionsMarketingCouponsCampaignsAffiliate & partners Store Store profileVerification (KYC)Store categoriesCollectionsContentMarkets Business Finances & payoutsShipping & deliveryPaymentsPerformanceUsers & permissionsDomainsSettings Sales channels Online StorePoint of SaleWholesale & B2BApps Help Seller guides & policiesDS CentreDeveloper & API + Open a store Overview Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Total sales ৳523 Net revenue · completed orders, after the 5% fee Orders 27 All time Products 725 Active listings Pending orders 18 Placed + confirmed Today's sales ৳301,320 Today · Asia/Dhaka Today's orders 19 Today · Asia/Dhaka Available balance ৳523 Completed orders, after the 5% fee ⚠ 18 orders awaiting shipment › ⚠ 77 products low on stock › Sales — last 14 days 7d 14d 30d 11-17 11-18 11-19 11-20 11-21 11-22 11-23 11-24 11-25 11-26 11-27 11-28 11-29 Today Gross placed orders (before fees and refunds). Store tasks Add product ↗ Review orders ↗ Answer messages ↗ Create coupon ↗ View payouts ↗ Recent orders Order Buyer Total Status Action NK-20261129-0031 L4A Buyer4 · Dhaka ৳54,299 Placed Manage NK-20261129-0030 Repro2 · Dhaka ৳162,397 Placed Manage NK-20261129-0028 Repro Buyer · Dhaka ৳7,400 Placed Manage NK-20261129-0027 Esc Test Buyer · Dhaka ৳710 Placed Manage NK-20261129-0026 Esc Test Buyer · Dhaka ৳710 Placed Manage Top products this week Spykar Men Str",
+      "contentLen": 1341,
+      "contentText": "Overview Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Total sales ৳523 Net revenue · completed orders, after the 5% fee Orders 27 All time Products 725 Active listings Pending orders 18 Placed + confirmed Today's sales ৳301,320 Today · Asia/Dhaka Today's orders 19 Today · Asia/Dhaka Available balance ৳523 Completed orders, after the 5% fee ⚠ 18 orders awaiting shipment › ⚠ 77 products low on stock › Sales — last 14 days 7d 14d 30d 11-17 11-18 11-19 11-20 11-21 11-22 11-23 11-24 11-25 11-26 11-27 11-28 11-29 Today Gross placed orders (before fees and refunds). Store tasks Add product ↗ Review orders ↗ Answer messages ↗ Create coupon ↗ View payouts ↗ Recent orders Order Buyer Total Status Action NK-20261129-0031 L4A Buyer4 · Dhaka ৳54,299 Placed Manage NK-20261129-0030 Repro2 · Dhaka ৳162,397 Placed Manage NK-20261129-0028 Repro Buyer · Dhaka ৳7,400 Placed Manage NK-20261129-0027 Esc Test Buyer · Dhaka ৳710 Placed Manage NK-20261129-0026 Esc Test Buyer · Dhaka ৳710 Placed Manage Top products this week Spykar Men Stripes Grey Sweaters 26 sold · ৳69,606 Red Strawberry Stud Earrings – Cute Fruit 11 sold · ৳7,078 Blush Compact Set – Rosy Cheeks 5 sold · ৳7,400",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "products": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=products",
+      "h1": "Products",
+      "h2s": [
+        "Search by image",
+        "Products",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [
+        {
+          "heads": [
+            "",
+            "Product",
+            "Category",
+            "Price",
+            "Stock",
+            "Quality",
+            "Status",
+            "Actions"
+          ],
+          "rows": 100
+        }
+      ],
+      "textLen": 24478,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview OverviewNotifications (34) Selling ProductsInventoryOrdersReturns & disputesDraft ordersAbandoned checkouts Customers MessagesCustomersReviews Growth AnalyticsPromotionsMarketingCouponsCampaignsAffiliate & partners Store Store profileVerification (KYC)Store categoriesCollectionsContentMarkets Business Finances & payoutsShipping & deliveryPaymentsPerformanceUsers & permissionsDomainsSettings Sales channels Online StorePoint of SaleWholesale & B2BApps Help Seller guides & policiesDS CentreDeveloper & API + Open a store Products Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Products Add product Bulk upload Bulk price change Material Center Export CSV Active: 95 Draft: 0 Low stock: 0 Out of stock: 5 Publishing needs approved verification (KYC) — until then listings save as Draft. See the Verification (KYC) tab. Product diagnosis — needs-work list › Search Department All departments Women’s Fashion Men’s Fashion Girls’ Fashion Boys’ Fashion Shoes & Footwear Jewelry, Watches & Accessories Luggage & Travel Gear Electronics Phones & Telecommunications Computers, Office & Security Home & Kitchen Furniture Lights & Lighting Appliances Beauty & Personal Care Health & Household Sports & Outdoors Automotive & Motorcycle Motorcycles & Powersports Tools & Home Improvement Baby & Maternity Toys, Kids & Hobbies Pet Supplies Patio, Lawn & Garden Grocery & Gourmet Food Office & School Supplies Arts, Crafts & Sewing Books Video Games Software Gift Cards & Gifts Handmade & Collectibles Security & Protection Weddings & Events Hair Extensions & Wigs ",
+      "contentLen": 23876,
+      "contentText": "Products Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Products Add product Bulk upload Bulk price change Material Center Export CSV Active: 95 Draft: 0 Low stock: 0 Out of stock: 5 Publishing needs approved verification (KYC) — until then listings save as Draft. See the Verification (KYC) tab. Product diagnosis — needs-work list › Search Department All departments Women’s Fashion Men’s Fashion Girls’ Fashion Boys’ Fashion Shoes & Footwear Jewelry, Watches & Accessories Luggage & Travel Gear Electronics Phones & Telecommunications Computers, Office & Security Home & Kitchen Furniture Lights & Lighting Appliances Beauty & Personal Care Health & Household Sports & Outdoors Automotive & Motorcycle Motorcycles & Powersports Tools & Home Improvement Baby & Maternity Toys, Kids & Hobbies Pet Supplies Patio, Lawn & Garden Grocery & Gourmet Food Office & School Supplies Arts, Crafts & Sewing Books Video Games Software Gift Cards & Gifts Handmade & Collectibles Security & Protection Weddings & Events Hair Extensions & Wigs Business, Office & Industrial Supplies Textiles & Fabric Digital Services Food Service & Hospitality Commercial Equipment & Machinery Renewable Energy Packaging & Printing Industrial & Scientific Kindle & eBooks Movies & TV Music, CDs & Vinyl Streaming & Video Status All Active Draft Low stock Out of stock Sort Newest Price low → high Price high → low Best sellers Apply Publish selected Move to draft Delete selected Product Category Price Stock Quality Status Actions Gold Metal Hair Claw Clip EA11C3BA Jewelry, Watches & Accessories ৳780 ৳918 −15% 27 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate Delete Black Velvet Bow Hair Clip CA76CF72 Jewelry, Watches & Accessories ৳380 ৳447 −15% 390 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate Delete Pink Heart Triple Drop Earrings C0EE72DC Jewelry, Watches & Accessories ৳1,150 280 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate Delete Green Butterfly Hair Clips – Set of 4 5ABEC509 Jewelry, Watches & Accessories ৳740 48 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate Delete Pink Butterfly Hair Clips – Set of 4 24B12572 Jewelry, Watches & Accessories ৳960 ৳1,371 −30% 312 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate Delete Crystal Statement Ring – Silver Tone AD835C4C Jewelry, Watches & Accessories ৳3,080 ৳4,107 −25% 351 Fair 50 Row check only — open the listing for the full quality score (photos, description, specs). Active Edit View Duplicate De",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [
+        "TH. w=442 txt=Product",
+        "TH. w=429 txt=Quality"
+      ],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "finances": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=finances",
+      "h1": "Finances & payouts",
+      "h2s": [
+        "Search by image",
+        "Payouts",
+        "Transactions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [
+        {
+          "heads": [
+            "Reference",
+            "Amount",
+            "Method",
+            "Status",
+            "Date",
+            "Action"
+          ],
+          "rows": 5
+        },
+        {
+          "heads": [
+            "Order",
+            "Total",
+            "Fee (5%)",
+            "Refunded",
+            "Net",
+            "Status"
+          ],
+          "rows": 1
+        }
+      ],
+      "textLen": 2422,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview OverviewNotifications (34) Selling ProductsInventoryOrdersReturns & disputesDraft ordersAbandoned checkouts Customers MessagesCustomersReviews Growth AnalyticsPromotionsMarketingCouponsCampaignsAffiliate & partners Store Store profileVerification (KYC)Store categoriesCollectionsContentMarkets Business Finances & payoutsShipping & deliveryPaymentsPerformanceUsers & permissionsDomainsSettings Sales channels Online StorePoint of SaleWholesale & B2BApps Help Seller guides & policiesDS CentreDeveloper & API + Open a store Finances & payouts Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Available balance ৳523 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Pending balance ৳284,469 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Gross revenue ৳650 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Nook fee (5%) ৳27 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Net revenue ৳523 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Refunded ৳100 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Withdrawn ৳0 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Nook charges a 5% marketplace fee on completed orders. No listing fee. Payouts Payout method: bKash · 01711111111 Withdraw Withdrawals are demo",
+      "contentLen": 1820,
+      "contentText": "Finances & payouts Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Available balance ৳523 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Pending balance ৳284,469 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Gross revenue ৳650 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Nook fee (5%) ৳27 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Net revenue ৳523 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Refunded ৳100 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Withdrawn ৳0 Completed orders · fee is 5% of the goods total, excluding shipping · net = gross − fee − refunded Nook charges a 5% marketplace fee on completed orders. No listing fee. Payouts Payout method: bKash · 01711111111 Withdraw Withdrawals are demo only — a request records a pending payout, no real money moves. Pending withdrawals total ৳0. There is no escrow hold on Nook — completed orders count as net revenue immediately, and no payout schedule is published yet. Reference Amount Method Status Date Action PY-2026-AD374063 ৳50 bKash Cancelled 11/30/2026 — PY-2026-B7CD41FF ৳50 bKash Cancelled 11/30/2026 — PY-2026-48A28FFD ৳50 bKash Cancelled 11/30/2026 — PY-2026-74E8F979 ৳50 bKash Cancelled 11/30/2026 — PY-2026-19B9AC56 ৳618 bKash failed 11/30/2026 — Transactions Export CSV Order Total Fee (5%) Refunded Net Status NK-20261129-0013 ৳650 ৳27 ৳100 ৳523 Completed",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "returns": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=returns",
+      "h1": "Returns & disputes",
+      "h2s": [
+        "Search by image",
+        "Returns & disputes",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1195,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview OverviewNotifications (34) Selling ProductsInventoryOrdersReturns & disputesDraft ordersAbandoned checkouts Customers MessagesCustomersReviews Growth AnalyticsPromotionsMarketingCouponsCampaignsAffiliate & partners Store Store profileVerification (KYC)Store categoriesCollectionsContentMarkets Business Finances & payoutsShipping & deliveryPaymentsPerformanceUsers & permissionsDomainsSettings Sales channels Online StorePoint of SaleWholesale & B2BApps Help Seller guides & policiesDS CentreDeveloper & API + Open a store Returns & disputes Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Returns & disputes Returns Disputes (3 open) Return policy: 15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days. Edit policy Buyer return requests arrive as disputes — see the Disputes tab to reply, refund, replace or reject. No returns yet.",
+      "contentLen": 593,
+      "contentText": "Returns & disputes Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Returns & disputes Returns Disputes (3 open) Return policy: 15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days. Edit policy Buyer return requests arrive as disputes — see the Disputes tab to reply, refund, replace or reject. No returns yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "discounts": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=discounts",
+      "h1": "Coupons",
+      "h2s": [
+        "Search by image",
+        "Promotions",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1202,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview OverviewNotifications (34) Selling ProductsInventoryOrdersReturns & disputesDraft ordersAbandoned checkouts Customers MessagesCustomersReviews Growth AnalyticsPromotionsMarketingCouponsCampaignsAffiliate & partners Store Store profileVerification (KYC)Store categoriesCollectionsContentMarkets Business Finances & payoutsShipping & deliveryPaymentsPerformanceUsers & permissionsDomainsSettings Sales channels Online StorePoint of SaleWholesale & B2BApps Help Seller guides & policiesDS CentreDeveloper & API + Open a store Coupons Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. Create coupon No coupons yet.",
+      "contentLen": 600,
+      "contentText": "Coupons Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. Create coupon No coupons yet.",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    },
+    "settings": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=settings",
+      "h1": "Settings",
+      "h2s": [
+        "Search by image",
+        "Settings",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "tables": [],
+      "textLen": 1179,
+      "text": "DS Demo Store Marketplace Store · ★ — · 0 followers View storefront ↗ Overview OverviewNotifications (34) Selling ProductsInventoryOrdersReturns & disputesDraft ordersAbandoned checkouts Customers MessagesCustomersReviews Growth AnalyticsPromotionsMarketingCouponsCampaignsAffiliate & partners Store Store profileVerification (KYC)Store categoriesCollectionsContentMarkets Business Finances & payoutsShipping & deliveryPaymentsPerformanceUsers & permissionsDomainsSettings Sales channels Online StorePoint of SaleWholesale & B2BApps Help Seller guides & policiesDS CentreDeveloper & API + Open a store Settings Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Settings Store name Contact email Currency Language English বাংলা Notification preferences Saved to your account — these choices travel with your account. New order New message Return request Payout completed Weekly summary Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search) Back on (date) Save settings",
+      "contentLen": 577,
+      "contentText": "Settings Demo Store · Manage your store. 🔔 Notifications (34) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Settings Store name Contact email Currency Language English বাংলা Notification preferences Saved to your account — these choices travel with your account. New order New message Return request Payout completed Weekly summary Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search) Back on (date) Save settings",
+      "sellerLayout": true,
+      "sidebarLinks": 39,
+      "overflowX": 0,
+      "wide": [],
+      "modalOpen": false,
+      "notify": ""
+    }
+  },
+  "finished": "2026-11-29T22:17:26.236Z"
+}

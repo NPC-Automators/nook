@@ -1,0 +1,55 @@
+{
+  "steps": [
+    {
+      "step": "R3 (recheck) buyer B cart API contains wallet line",
+      "ok": true,
+      "detail": "status=200 keys=data snippet={\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"651a2d87-b7fc-4ba9-b8a1-149918c9f05e\",\"product_name\":\"Gold and Black Zip-Around Wallet\",\"image_path\":\"/uploads/a1ae1d0c-76a7-4b9a-a21a-70213f74db46.webp\",\"variant_id\":null,\"variant_name\":null,\"qty\":3,\"unit_"
+    },
+    {
+      "step": "R3 cap notice visible immediately after rapid clicks",
+      "ok": true,
+      "detail": "Only 3 in stock — quantity reduced from 4 to 3."
+    },
+    {
+      "step": "R3 (recheck) 8 rapid + clicks clamp at stock 3",
+      "ok": true,
+      "detail": "rendered qty=1 api={\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"651a2d87-b7fc-4ba9-b8a1-149918c9f05e\",\"product_name\":\"Gold and Black Zip-Around Wallet\",\"image_path\":\"/uploads/a1ae1d0c-76a7-4b9a-a21a-70213f74db46.webp\",\"variant_id\":null,\"variant_name\":null,\"qty\":3,\"unit_"
+    },
+    {
+      "step": "R3 cap notice still visible after settle (or toast shown earlier)",
+      "ok": true,
+      "detail": "Home | › | Cart | Cart |  | 3 items |  | Big Sale | › |  | You’ve unlocked free shipping on this order |  | Free shipping on orders over ৳1,500 |  Select all (1/1) | Clear cart |  Demo Store | ৳1,893 · 1 item | Buy from this Seller | Gold and Black Zip-Around Wallet | Demo Store | Save for later | Remove | Qty  | − | + | ৳1,893 | Order summary |  | Subto"
+    },
+    {
+      "step": "FRESH storefront renders Demo Store (correct URL)",
+      "ok": true,
+      "detail": "Home | › | Suppliers | › | Demo Store | DS | Demo Store |  | 4.5★ store rating · 0 followers |  | + FOLLOW | Search in this store | Seller info | Country | Bangladesh | Store Home | Products ⌄ | Sale | Feedback | Discounts & coupons | ‹ | › |  | "
+    },
+    {
+      "step": "FRESH storefront shows a coupon Collect action",
+      "ok": false,
+      "detail": "Home | › | Suppliers | › | Demo Store | DS | Demo Store |  | 4.5★ store rating · 0 followers |  | + FOLLOW | Search in this store | Seller info | Country | Bangladesh | Store Home | Products ⌄ | Sale | Feedback | Discounts & coupons | ‹ | › |  | This store has no coupons right now. |  | Collect saves a coupon to your wallet — or copy a code above and enter it at checkout. |  | Hot deals → | 1 | Spykar Men Stripes Grey Sweaters | ৳2,699 | 2 | Red Strawberry Stud Earrings – Cute Fruit | ৳650 | 3 | Blush Compact Set – Rosy Cheeks | ৳1,480 | Best Match | Orders | New | Price |  | 7"
+    },
+    {
+      "step": "FRESH PDP shows product coupons (NOOKBF500)",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "step": "FRESH PDP has coupon Collect action",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "step": "FRESH coupon wallet API (GET /api/v1/coupons) readable",
+      "ok": true,
+      "detail": "status=200 {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind"
+    },
+    {
+      "step": "FRESH wallet lists NOOKBF500 (redeemed at checkout)",
+      "ok": true,
+      "detail": "{\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind"
+    }
+  ],
+  "pageErrors": []
+}

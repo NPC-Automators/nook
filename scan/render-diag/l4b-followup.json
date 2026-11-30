@@ -1,0 +1,181 @@
+{
+  "deep": {
+    "disputesTab": {
+      "clicked": "Disputes (3 open) href=/commerce.html?view=seller&tab=returns&sub=disputes",
+      "contentText": "Returns & disputes Demo Store · Manage your store. 🔔 Notifications (36) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Returns & disputes Returns Disputes (3 open) Dispute Order Buyer Reason Status Action 54c41aed NK-20261129-0031 L4A Buyer4 L4A audit: item arrived damaged, testing dispute flow. | Claim: Refund Only Open Open dispute 5e37dfdf NK-20261129-0027 Esc Test Buyer Esc slice test D4 — final-pass open dispute, countdown target Open Open dispute c2571b3f NK-20261129-0026 Esc Test Buyer Esc slice test D3 — seller-escalate-confirm target Escalated Open dispute 6a6c9a09 NK-20261129-0020 Esc Test Buyer Esc slice test D2 — item not as described, counter-offer target Resolved Open dispute 1daafd5a NK-20261129-0019 Esc Test Buyer Esc slice test D1 — item arrived damaged, open dispute Escalated Open dispute d6a0682a NK-20261129-0013 L2D Buyer item arrived damaged Resolved Open dispute cc8177bd NK-20261129-0008 FixLoop Tester Item not as described Escalated Open dispute 0e20016e NK-20261129-0007 FixLoop Tester Sweater arrived torn | Claim: Refund Only | Refund requested: ৳1000 Resolved Open dispute c86e8af5 NK-20261129-0006 Sec Audit B SecAudit test dispute - throwaway Open Open dispute",
+      "modalText": "",
+      "modalTag": null,
+      "notify": ""
+    },
+    "disputeModal": {
+      "rowClicked": "54c41aed | NK-20261129-0031 | L4A | Buyer4 | L4A | audit: | item | arrived | damaged, | testing | dispute | flow. | | | Claim: | Refund | Only | Open | Open | dispute",
+      "clicked": true,
+      "tag": "DIALOG",
+      "text": "Dispute — NK-20261129-0031 × Buyer L4A Buyer4 Reason L4A audit: item arrived damaged, testing dispute flow. | Claim: Refund Only Type Damaged item Status Open Opened 11/30/2026 Response due 12/5/2026 — 5-day seller-response clock; no reply by then escalates the dispute to Nook mediation automatically Order total ৳54,299 Goods total ৳54,299 — refunds cover the goods total only, shipping excluded L4A audit reply: please advise on return steps. Buyer · 11/30/2026 Reply to buyer Send reply Propose a partial refund (BDT) This is a counter-offer — it proposes a partial refund to the buyer, who can accept or reject it. It does not settle the dispute by itself. Maximum ৳54,299 — the refundable goods total (shipping excluded). Propose partial refund Resolve with refund (final): accept the dispute and refund the refundable goods total (৳54,299, shipping excluded). This closes the dispute. Resolve with refund (final) Reject reason Reject dispute Escalate to Nook",
+      "hasReply": true,
+      "hasCounter": true,
+      "hasResolve": true,
+      "hasReject": true,
+      "hasEscalate": true,
+      "clock": true
+    },
+    "saleModal": {
+      "clicked": "Create store sale",
+      "open": true,
+      "tag": "DIALOG.",
+      "text": "Create store sale × Sale name Discount % Applies to All products Women’s Fashion Men’s Fashion Girls’ Fashion Boys’ Fashion Shoes & Footwear Jewelry, Watches & Accessories Luggage & Travel Gear Electronics Phones & Telecommunications Computers, Office & Security Home & Kitchen Furniture Lights & Lighting Appliances Beauty & Personal Care Health & Household Sports & Outdoors Automotive & Motorcycle Motorcycles & Powersports Tools & Home Improvement Baby & Maternity Toys, Kids & Hobbies Pet Supplies Patio, Lawn & Garden Grocery & Gourmet Food Office & School Supplies Arts, Crafts & Sewing Books Video Games Software Gift Cards & Gifts Handmade & Collectibles Security & Protection Weddings & Events Hair Extensions & Wigs Business, Office & Industrial Supplies Textiles & Fabric Digital Services Food Service & Hospitality Commercial Equipment & Machinery Renewable Energy Packaging & Printing Industrial & Scientific Kindle & eBooks Movies & TV Music, CDs & Vinyl Streaming & Video Start date End date Create sale",
+      "selects": [
+        {
+          "name": "scope",
+          "opts": [
+            "All products",
+            "Women’s Fashion",
+            "Men’s Fashion",
+            "Girls’ Fashion",
+            "Boys’ Fashion",
+            "Shoes & Footwear",
+            "Jewelry, Watches & Accessories",
+            "Luggage & Travel Gear",
+            "Electronics",
+            "Phones & Telecommunications",
+            "Computers, Office & Security",
+            "Home & Kitchen",
+            "Furniture",
+            "Lights & Lighting",
+            "Appliances",
+            "Beauty & Personal Care",
+            "Health & Household",
+            "Sports & Outdoors",
+            "Automotive & Motorcycle",
+            "Motorcycles & Powersports",
+            "Tools & Home Improvement",
+            "Baby & Maternity",
+            "Toys, Kids & Hobbies",
+            "Pet Supplies",
+            "Patio, Lawn & Garden",
+            "Grocery & Gourmet Food",
+            "Office & School Supplies",
+            "Arts, Crafts & Sewing",
+            "Books",
+            "Video Games",
+            "Software",
+            "Gift Cards & Gifts",
+            "Handmade & Collectibles",
+            "Security & Protection",
+            "Weddings & Events",
+            "Hair Extensions & Wigs",
+            "Business, Office & Industrial Supplies",
+            "Textiles & Fabric",
+            "Digital Services",
+            "Food Service & Hospitality",
+            "Commercial Equipment & Machinery",
+            "Renewable Energy",
+            "Packaging & Printing",
+            "Industrial & Scientific",
+            "Kindle & eBooks",
+            "Movies & TV",
+            "Music, CDs & Vinyl",
+            "Streaming & Video"
+          ]
+        }
+      ]
+    },
+    "couponShare": {
+      "shared": true,
+      "dialogOpen": true,
+      "shareHeadingFound": false,
+      "modalDiv": null,
+      "bodyHasShare": false,
+      "snippet": ""
+    },
+    "couponShareDelete": {
+      "contentText": "Coupons Demo Store · Manage your store. 🔔 Notifications (36) View marketplace ↗ Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › Search Seller Center Search workspace Promotions Coupons Store sale Bundle deals Flash deals & campaigns Follow & rewards Nook Coins Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. Create coupon No coupons yet.",
+      "modalText": "",
+      "modalTag": null,
+      "notify": "Coupon L4BSHARE10 deleted — the code can be reused."
+    },
+    "productsChips": {
+      "chips": "Active: 95 Draft: 0 Low stock: 0 Out of stock: 5 Publishing needs approved verification (KYC) — until then listings save as Draft. See the Verification (KYC) tab.",
+      "pagination": ""
+    },
+    "productValidSubOpts": [
+      "Mobile Phones",
+      "Power Banks & Battery Cases",
+      "Cables & Organizers",
+      "Custom Phone Cases",
+      "Fashion & Decorative Cases",
+      "Earpieces & Microphones",
+      "Functional & Protective Cases",
+      "Chargers & Adapters",
+      "Phone Coolers",
+      "SIM Card Adapters & Tools",
+      "Lens & Filters",
+      "Accessory Bundles",
+      "Screen Magnifiers",
+      "Screen Protectors",
+      "Antennas",
+      "Wallet & Card Holder Cases",
+      "Flashes & Selfie Lights",
+      "Grips & Wearable Holders",
+      "Selfie Sticks & Tripods",
+      "Film Application Tools",
+      "Audio Components",
+      "Stickers & Back Films",
+      "Signal Boosters",
+      "Housings & Frames",
+      "Cables & Chargers",
+      "Phone Cases",
+      "Phone Parts",
+      "Telecom Equipment"
+    ],
+    "productValidCreate": {
+      "notify": "Product saved as draft. Image uploaded.",
+      "modalOpen": false,
+      "contentHasTest": true
+    },
+    "productValidList": {
+      "found": true,
+      "text": " | L4B | Audit | Test | Phone | Case | Do | Not | Buy | 2884DD9D | Phones | & | Telecommunications | ৳499 | 0 | Needs | work | 25 | Row | check | only | — | open | the | listing | for | the | full | quality | score | (photos, | description, | specs).",
+      "img": "http://127.0.0.1:3000/market-assets/products/2884dd9d-7b70-4e37-9961-eadb35a7cb9d.webp"
+    },
+    "productValidEdit": {
+      "open": true,
+      "imgs": [
+        "http://127.0.0.1:3000/uploads/0036218c-3213-493f-978d-cf3e7481e779.png"
+      ]
+    },
+    "productValidDelete": {
+      "stillThere": false
+    },
+    "financesT1": {
+      "tiles": [
+        "Available balance ৳523 Completed orders · fee is 5% of the g",
+        "Pending balance ৳284,469 Completed orders · fee is 5% of the",
+        "Gross revenue ৳650 Completed orders · fee is 5% of the goods",
+        "Nook fee (5%) ৳27 Completed orders · fee is 5% of the goods ",
+        "Net revenue ৳523 Completed orders · fee is 5% of the goods t",
+        "Refunded ৳100 Completed orders · fee is 5% of the goods tota",
+        "Withdrawn ৳0 Completed orders · fee is 5% of the goods total"
+      ],
+      "bell": "36",
+      "perOrderRows": 6
+    },
+    "financesT2": {
+      "tiles": [
+        "Available balance ৳523 Completed orders · fee is 5% of the g",
+        "Pending balance ৳284,469 Completed orders · fee is 5% of the",
+        "Gross revenue ৳650 Completed orders · fee is 5% of the goods",
+        "Nook fee (5%) ৳27 Completed orders · fee is 5% of the goods ",
+        "Net revenue ৳523 Completed orders · fee is 5% of the goods t",
+        "Refunded ৳100 Completed orders · fee is 5% of the goods tota",
+        "Withdrawn ৳0 Completed orders · fee is 5% of the goods total"
+      ],
+      "bell": "36",
+      "perOrderRows": 6
+    }
+  },
+  "errors": [
+    "CONSOLE: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "CONSOLE: Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+}

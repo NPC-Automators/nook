@@ -213,6 +213,9 @@
   color: var(--red-dark);
   background: var(--red-soft);
 }
+/* L12 P5: persistent bulk-ship validation error in the seller orders
+   bulk bar (the 2.4s toast alone was missed). */
+.bulk-error { color: var(--red-dark); font-size: 13px; margin: 6px 0 0; }
 /* Phase 4 — SuperDeals badge + bundle tag row under the PDP price. */
 .pdp-promos {
   display: flex;
@@ -648,6 +651,19 @@
 .review p {
   color: var(--muted);
 }
+/* Loop 8 (J2): "Verified purchase" marker on reviews from a buyer
+   with a delivered/completed order for the product. */
+.verified-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e6f4ea;
+  color: #137333;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .suite-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -787,6 +803,33 @@
   border-top: 1px solid var(--line);
   padding: 9px 0;
 }
+/* ESC slice: dispute cards are tall structured blocks, not one-line
+   rows — the badge must sit top-aligned with the order number, never
+   vertically centred halfway down the card. */
+.dispute-card {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.dispute-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dispute-head > div { min-width: 0; }
+.dispute-head strong { overflow-wrap: anywhere; }
+.dispute-head small {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.dispute-head .suite-badge { flex: none; margin-top: 2px; white-space: nowrap; }
+.dispute-reason { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.dispute-clock { margin-top: 8px; }
+.dispute-thread { display: grid; gap: 8px; margin-top: 10px; }
+.dispute-thread .seller-bubble { justify-self: start; max-width: 85%; }
+.dispute-thread .seller-bubble.mine { justify-self: end; }
+.dispute-card .suite-form { margin-top: 12px; }
 .list-line small,
 .cart-line small,
 .timeline small {
@@ -887,6 +930,13 @@
   grid-template-columns: 210px minmax(0, 1fr);
   gap: 18px;
   align-items: start;
+}
+/* ESC slice: the content column is a grid item — its automatic minimum
+   is its min-content, and the nowrap disputes table (≈950px) forced the
+   whole seller layout to 971px at a 390px viewport. min-width:0 lets
+   the table scroll inside .table-wrap instead. */
+.seller-content {
+  min-width: 0;
 }
 .seller-sidebar {
   padding: 10px;
@@ -1110,7 +1160,7 @@
     gap: 10px;
   }
   .seller-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .seller-sidebar {
     position: static;
@@ -1190,9 +1240,11 @@
 }
 .range-input {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 4px;
+  min-width: 0;
 }
+.range-input input { min-width: 0; width: 100%; }
 .facet-shell .facet-check {
   display: flex;
   align-items: center;
@@ -1207,6 +1259,7 @@
 }
 .result-pages {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   justify-content: center;
   margin-top: 18px;
@@ -1364,8 +1417,8 @@
 .store-card-main { display: flex; gap: 12px; align-items: center; }
 .store-card h2 { margin: 0; }
 .store-rating-line { margin-top: 4px; font-size: 12px; }
-.ai-overview, .guides-section { margin-top: 20px; padding: 16px 18px; }
-.ai-overview ul { margin: 10px 0 0 18px; display: grid; gap: 6px; font-size: 13px; color: var(--ink); }
+.listing-overview, .guides-section { margin-top: 20px; padding: 16px 18px; }
+.listing-overview ul { margin: 10px 0 0 18px; display: grid; gap: 6px; font-size: 13px; color: var(--ink); }
 .people-searched { margin-top: 20px; }
 .search-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .search-chips a { border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 700; color: var(--ink); background: #fff; }
@@ -1401,9 +1454,17 @@
 .coins-note { font-size: 11px; color: var(--ax-green); font-weight: 700; }
 .rich-add { margin: 0 10px 10px; justify-self: start; }
 /* search + department */
-.search-layout { display: grid; grid-template-columns: 230px 1fr; gap: 16px; align-items: start; margin-top: 14px; }
-.search-facets { display: grid; gap: 12px; position: sticky; top: 12px; }
-.search-facets fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 6px; }
+.search-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 14px; }
+/* L4-C P1 (Loop 4 fix): at 390px the single-column layout computed
+   460px — grid min-content blowout. The track must be allowed to
+   shrink below its items' min-content (minmax(0,1fr)), every grid
+   item must allow shrinking (min-width:0), and the price Min/Max
+   inputs (default size=20, ~199px each) must shrink instead of
+   forcing the facets form to ~428px. Fieldsets also carry a UA
+   min-width:min-content, so they need the same override. */
+.search-layout > * { min-width: 0; }
+.search-facets { display: grid; gap: 12px; position: sticky; top: 12px; min-width: 0; }
+.search-facets fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 6px; min-width: 0; }
 .search-facets legend { font-size: 12px; font-weight: 800; padding: 0 4px; }
 .search-facets .facet-check { display: flex; gap: 7px; align-items: center; font-size: 12px; font-weight: 400; }
 .preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1450,6 +1511,10 @@
 .wallet-list { list-style: none; display: grid; gap: 8px; margin: 10px 0; padding: 0; }
 .wallet-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
 .wallet-list small { display: block; color: var(--muted); font-size: 11px; }
+/* L12 P1: notification rows with a target are links — inherit the row
+   colour, underline the title on hover so the link is discoverable. */
+.wallet-list .notif-link { color: inherit; text-decoration: none; min-width: 0; }
+.wallet-list .notif-link:hover strong { text-decoration: underline; }
 /* G15 header (search-by-image, EN/BDT, account menu) lives in storefront.js/css (3B) — not duplicated here. */
 /* rich footer (commerce.html) */
 .suite-footer { display: block; padding: 28px var(--gutter); border-top: 1px solid var(--line); background: #fff; color: var(--muted); font-size: 12px; }
@@ -1464,7 +1529,7 @@
 .app-promo strong { font-size: 14px; }
 .app-promo span { font-size: 12px; color: var(--on-dark-dim); }
 @media (max-width: 760px) {
-  .search-layout { grid-template-columns: 1fr; }
+  .search-layout { grid-template-columns: minmax(0, 1fr); }
   .search-facets { position: static; }
   .brand-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1570,6 +1635,9 @@
 .facet-radio { display: flex; gap: 7px; align-items: center; font-size: 12px; font-weight: 400; }
 .search-facets .price-ok { margin-top: 8px; }
 .search-title { font-size: 20px; margin: 14px 0 0; }
+/* L9-K3: result-count line ("1–18 of N results") between the sort
+   toolbar and the grid. */
+.result-count { margin: 0 0 10px; font-size: 13px; }
 /* SEO block below the grid. */
 .seo-results { margin: 28px 0 8px; border-top: 1px solid var(--line); padding-top: 16px; }
 .seo-results h2 { font-size: 15px; margin-bottom: 6px; }
@@ -1810,6 +1878,14 @@
 .biz-search input[type="search"] { flex: 1; min-height: 44px; border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px; }
 .biz-ai { white-space: nowrap; }
 .biz-prompts { margin: 4px 0 12px; }
+/* Loop 7 I3: the wholesale keyword search is one unwrapped flex row
+   (input + "Search descriptions too" + camera + Search ≈ 500px min),
+   which forced a 503px page at 390px. Below 650px the input takes its
+   own row and the toggle + buttons wrap underneath. */
+@media (max-width: 650px) {
+  .biz-search { flex-wrap: wrap; }
+  .biz-search input[type="search"] { flex: 1 1 100%; min-width: 0; }
+}
 .biz-tabs { margin-top: 16px; }
 .radar-logos { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
 .radar-logo { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 84px; text-align: center; text-decoration: none; color: var(--ink); }

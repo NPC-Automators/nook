@@ -1,0 +1,70 @@
+{
+  "tag": "p10",
+  "width": 390,
+  "views": [
+    {
+      "name": "buyer-disputes",
+      "url": "http://127.0.0.1:3000/commerce.html?view=orders&tab=disputes",
+      "pageErrors": [],
+      "png": "nook/scan/render-diag/esc-p10-buyer-disputes-390.png",
+      "h1": "Orders & returns",
+      "disputeCount": 4,
+      "cards": [
+        {
+          "text": "NK-20261129-0027 | Not received · Opened Nov 30 · Order total ৳710 | Open |  | Esc slice test D4 — final-pass open dispute, countdown target |  | Seller must respond by Dec 05 — 5 days left on the 5-day clock. If the seller doesn't respond by then, the dispute escalates to Nook mediation automatically. |  | Reply | Send reply | Escalate to mediation |  | Escalating sends the dispute to Nook mediation now — no money moves, the dispute just goes to mediation.",
+          "buttons": [
+            "Send reply",
+            "Escalate to mediation"
+          ],
+          "badge": "Open",
+          "overflowX": false,
+          "badgeTop": 15,
+          "cardH": 433
+        },
+        {
+          "text": "NK-20261129-0026 | Not received · Opened Nov 30 · Order total ৳710 | Escalated — in mediation |  | Esc slice test D3 — seller-escalate-confirm target |  | In Nook mediation since Nov 30 — Nook will review the dispute and decide. No money moves until mediation decides.",
+          "buttons": [],
+          "badge": "Escalated — in mediation",
+          "overflowX": false,
+          "badgeTop": 15,
+          "cardH": 181
+        },
+        {
+          "text": "NK-20261129-0020 | Refund · Opened Nov 30 · Order total ৳710 | Resolved |  | Esc slice test D2 — item not as described, counter-offer target |  | Counter-offer ৳200 — accepted. |  | Sorry about this — offering a partial refund of ৳200. | Seller · Nov 30 |  | Resolution: refund — Counter-offer accepted by buyer · Refund ৳200 · Resolved Nov 30 |  | Refunds typically take 3–20 working days to reach the original payment method. Read the Return & refund policy",
+          "buttons": [],
+          "badge": "Resolved",
+          "overflowX": false,
+          "badgeTop": 15,
+          "cardH": 351
+        },
+        {
+          "text": "NK-20261129-0019 | Damaged item · Opened Nov 30 · Order total ৳710 | Escalated — in mediation |  | Esc slice test D1 — item arrived damaged, open dispute |  | In Nook mediation since Nov 30 — Nook will review the dispute and decide. No money moves until mediation decides. |  | Counter-offer ৳100 — rejected.",
+          "buttons": [],
+          "badge": "Escalated — in mediation",
+          "overflowX": false,
+          "badgeTop": 15,
+          "cardH": 223
+        }
+      ],
+      "bodyOverflowX": false,
+      "bodyScrollW": 390,
+      "bodyClientW": 390
+    },
+    {
+      "name": "buyer-dispute-form",
+      "url": "http://127.0.0.1:3000/commerce.html?view=disputes-reports",
+      "pageErrors": [],
+      "png": "nook/scan/render-diag/esc-p10-buyer-dispute-form-390.png",
+      "text": "Home | › | Disputes & Reports | Disputes & Reports |  | Open a dispute about an order, or report a problem. |  | Open Dispute |  | Something wrong with an order — not delivered, damaged, or not as described. Seller messaging isn't available on Nook yet, so open a dispute from the order: once a dispute is open the sel"
+    },
+    {
+      "name": "seller-returns",
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=returns&sub=disputes",
+      "pageErrors": [],
+      "png": "nook/scan/render-diag/esc-p10-seller-returns-390.png",
+      "text": "DS | Demo Store | Marketplace Store · ★ — · 0 followers | View storefront ↗ |  | Overview |  | OverviewNotifications |  | Selling |  | ProductsInventoryOrdersReturns & disputesDraft ordersAbandoned checkouts |  | Customers |  | MessagesCustomersReviews |  | Growth |  | AnalyticsPromotionsMarketingCouponsCampaignsAffiliate & partners |  | Store |  | Store profileVerification (KYC)Store categoriesCollectionsContentMarkets |  | Business |  | Finances & payoutsShipping & deliveryPaymentsPerformanceUsers & permissionsDomainsSettings |  | Sales channels |  | Onl",
+      "rows": 8,
+      "bodyOverflowX": false
+    }
+  ]
+}

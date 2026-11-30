@@ -1,0 +1,120 @@
+{
+  "pdp@1280": {
+    "url": "http://127.0.0.1:3000/commerce.html?view=product&id=c3c39a2d-4e6f-4239-b253-416952cfb1dd",
+    "scrollW": 1280,
+    "innerW": 1280,
+    "hOverflow": false,
+    "h1": [
+      "Search by image",
+      "Colorbar Soft Touch Brazil Nut Lipstick 024",
+      "Demo Store",
+      "Frequently bought together",
+      "About this item",
+      "Listing overview",
+      "Item guides & documents",
+      "People also searched"
+    ],
+    "text": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & "
+  },
+  "pdp@390": {
+    "url": "http://127.0.0.1:3000/commerce.html?view=product&id=c3c39a2d-4e6f-4239-b253-416952cfb1dd",
+    "scrollW": 390,
+    "innerW": 390,
+    "hOverflow": false,
+    "h1": [
+      "Search by image",
+      "Colorbar Soft Touch Brazil Nut Lipstick 024",
+      "Demo Store",
+      "Frequently bought together",
+      "About this item",
+      "Listing overview",
+      "Item guides & documents",
+      "People also searched"
+    ],
+    "text": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & "
+  },
+  "search@390": {
+    "url": "http://127.0.0.1:3000/commerce.html?view=search&q=earrings",
+    "scrollW": 472,
+    "innerW": 390,
+    "hOverflow": true,
+    "h1": [
+      "Search by image",
+      "Results for “earrings”",
+      "Results for earrings",
+      "",
+      "Keyboard shortcuts"
+    ],
+    "text": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & ",
+    "widest": [
+      "A. w=117 right=482 :: Nook Business",
+      "A. w=99 right=585 :: Automotive",
+      "A. w=93 right=682 :: Appliances",
+      "A. w=142 right=828 :: Women's Clothing",
+      "A. w=119 right=951 :: Men's Clothing",
+      "A. w=113 right=1068 :: Toys & Games",
+      "A. w=128 right=1200 :: Beauty & Health",
+      "BUTTON.nav-more w=70 right=1274 :: More ⌄",
+      "SPAN.nav-caret w=11 right=1264 :: ⌄",
+      "A.market-sell w=103 right=1381 :: Sell on Nook",
+      "DIV. w=460 right=472 :: FiltersClear\n Deals & discounts\n  Black Friday\n  Free shippi",
+      "FORM.surface pad search-facets w=460 right=472 :: FiltersClear\n Deals & discounts\n  Black Friday\n  Free shippi"
+    ]
+  },
+  "account@1280": {
+    "url": "http://127.0.0.1:3000/commerce.html?view=account",
+    "scrollW": 1280,
+    "innerW": 1280,
+    "hOverflow": false,
+    "h1": [
+      "Search by image",
+      "Account",
+      "",
+      "Keyboard shortcuts"
+    ],
+    "text": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & ",
+    "pillBottom": {
+      "rect": {
+        "l": 1141,
+        "t": 838,
+        "w": 123,
+        "h": 47
+      },
+      "intersecting": []
+    }
+  },
+  "coupons@1280": {
+    "url": "http://127.0.0.1:3000/?view=coupons",
+    "scrollW": 1280,
+    "innerW": 1280,
+    "hOverflow": false,
+    "h1": [
+      "Search by image",
+      "UP TO 55% OFF >",
+      "Today’s Deals",
+      "SuperBuyer",
+      "Bulk Saver Hub",
+      "Buy again",
+      "Recently viewed",
+      "Coupon Center"
+    ],
+    "text": "Skip to products\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive &"
+  },
+  "coupons@390": {
+    "url": "http://127.0.0.1:3000/?view=coupons",
+    "scrollW": 390,
+    "innerW": 390,
+    "hOverflow": false,
+    "h1": [
+      "Search by image",
+      "UP TO 55% OFF >",
+      "Today’s Deals",
+      "SuperBuyer",
+      "Bulk Saver Hub",
+      "Buy again",
+      "Recently viewed",
+      "Coupon Center"
+    ],
+    "text": "Skip to products\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive &"
+  }
+}

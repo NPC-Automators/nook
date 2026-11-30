@@ -1,0 +1,53 @@
+{
+  "pageErrors": [
+    "checkout: ReferenceError: sharedWishlistPage is not defined",
+    "checkout: ReferenceError: sharedWishlistPage is not defined"
+  ],
+  "search390": {
+    "scrollW": 390,
+    "innerW": 390,
+    "layoutCols": "366px",
+    "facetsW": 366,
+    "cards": 18,
+    "pass": true
+  },
+  "search1280": {
+    "scrollW": 1280,
+    "innerW": 1280,
+    "layoutCols": "230px 982.812px",
+    "facetsW": 230,
+    "cards": 18,
+    "pass": true
+  },
+  "ERR_no-dec4": "ReferenceError: document is not defined",
+  "bfModal": {
+    "first": {
+      "open": true,
+      "ls": "1"
+    },
+    "secondTab": {
+      "open": false,
+      "ls": "1"
+    },
+    "reload": {
+      "open": false
+    },
+    "pass": true
+  },
+  "ERR_img-fallback": "TypeError: page2.route is not a function",
+  "rapid": {
+    "inputQty": "5",
+    "serverQty": 5,
+    "stock": 5,
+    "pass": true
+  },
+  "capNotice": {
+    "toastText": "Only 5 in stock — quantity reduced from 6 to 5.",
+    "matches": [
+      "Only 5 in stock"
+    ],
+    "serverQtyAfter": 5,
+    "pass": true
+  },
+  "ERR_inline-checkout-address": "TimeoutError: page.fill: Timeout 30000ms exceeded."
+}

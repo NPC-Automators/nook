@@ -11,7 +11,12 @@
 //! * Coupon collect records a real wallet row; a redeemed (used) coupon
 //!   cannot be collected again (single-use), an unknown code 404s.
 //! * IPR reports are stored with status `received` and a `NK-IPR-…`
-//!   reference; evidence is URLs only, no file upload here.
+//!   reference; evidence is URLs only, no file upload here. Loop 3
+//!   (W4) added the admin-only resolution path: PATCH /ipr/:ref moves
+//!   a report received → under_review → action_taken|rejected|closed
+//!   (terminal states are final), and GET /admin/ipr lists the review
+//!   queue — before that, nothing could ever move a report out of
+//!   `received`.
 //! * Affiliate signup is an invite-only pilot: status `pending`,
 //!   approval is MANUAL (no auto-approve), and `commission_rate` is
 //!   NULL until a campaign sets it — no % is invented. Stats counters
@@ -56,7 +61,8 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/v1/coupons/:code/collect", post(collect_coupon))
         .route("/api/v1/ipr", post(create_ipr).get(list_ipr))
-        .route("/api/v1/ipr/:ref", get(get_ipr))
+        .route("/api/v1/ipr/:ref", get(get_ipr).patch(review_ipr))
+        .route("/api/v1/admin/ipr", get(list_ipr_admin))
         .route("/api/v1/affiliate/signup", post(affiliate_signup))
         .route("/api/v1/affiliate/me", get(affiliate_me))
         .route("/api/v1/affiliate/me/stats", get(affiliate_stats))
@@ -202,6 +208,7 @@ async fn list_followed_stores(
     let (page, per_page) = pagination.normalized();
     let items: Vec<StoreSummary> = sqlx::query_as(
         "SELECT s.id, s.name, s.slug, s.rating, s.followers, \
+         (SELECT COUNT(*) FROM store_follows f2 WHERE f2.store_id = s.id) AS follow_count, \
          COUNT(p.id) AS product_count, s.tier, s.since, s.country \
          FROM store_follows f JOIN stores s ON s.id = f.store_id \
          LEFT JOIN products p ON p.store_id = s.id AND p.deleted = 0 AND p.status = 'active' \
@@ -217,6 +224,151 @@ async fn list_followed_stores(
         items,
         total.max(0) as u64,
         &pagination,
+    )))
+}
+
+// ---------------------------------------------------------------------------
+// IPR admin review (Loop 3, W4) — the resolution path.
+// ---------------------------------------------------------------------------
+/// The IPR schema (migration 010) already allowed the statuses
+/// `received | under_review | action_taken | rejected | closed`, but
+/// NOTHING ever moved a report out of `received`: there was no review
+/// endpoint, so a filed report could never be resolved and the page's
+/// "reviewable by Nook / listing can be taken down" line was a promise
+/// with no mechanism behind it. These two admin-only endpoints are
+/// that mechanism (same pattern as the KYC admin review in
+/// seller.rs — endpoints only, no admin UI yet; the queue UI is a
+/// needs-decision item, see the IPR page copy).
+///
+/// Resolution states, in plain language:
+/// * `received` — filed, waiting for a Nook admin to pick it up.
+/// * `under_review` — an admin is checking the claim and the listing.
+/// * `action_taken` — upheld: the listing was removed / action taken.
+/// * `rejected` — the claim did not hold; the listing stays.
+/// * `closed` — closed without action (e.g. withdrawn / duplicate).
+/// Terminal states (`action_taken`, `rejected`, `closed`) cannot be
+/// changed again — a resolution is final.
+
+/// Valid review transitions out of each status.
+fn ipr_next_statuses(status: &str) -> &'static [&'static str] {
+    match status {
+        "received" => &["under_review", "rejected", "closed"],
+        "under_review" => &["action_taken", "rejected", "closed"],
+        _ => &[],
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct IprReviewBody {
+    pub status: String,
+}
+
+async fn review_ipr(
+    State(state): State<AppState>,
+    Path(reference): Path<String>,
+    auth: AuthUser,
+    Json(body): Json<IprReviewBody>,
+) -> Result<Json<ApiResponse<IprReport>>> {
+    if auth.role != "admin" {
+        return Err(ApiError::Forbidden("IPR review is admin-only".into()));
+    }
+    let next = body.status.trim().to_ascii_lowercase();
+    if !matches!(
+        next.as_str(),
+        "under_review" | "action_taken" | "rejected" | "closed"
+    ) {
+        return Err(ApiError::BadRequest(
+            "status must be under_review|action_taken|rejected|closed".into(),
+        ));
+    }
+    let row = sqlx::query("SELECT * FROM ipr_reports WHERE ref = ?")
+        .bind(reference.trim())
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("IPR report not found".into()))?;
+    let current: String = row.try_get("status")?;
+    if !ipr_next_statuses(&current).contains(&next.as_str()) {
+        return Err(ApiError::BadRequest(format!(
+            "cannot move an IPR report from '{current}' to '{next}'"
+        )));
+    }
+    sqlx::query("UPDATE ipr_reports SET status = ?, updated_at = datetime('now') WHERE ref = ?")
+        .bind(&next)
+        .bind(reference.trim())
+        .execute(&state.pool)
+        .await?;
+    let row = sqlx::query("SELECT * FROM ipr_reports WHERE ref = ?")
+        .bind(reference.trim())
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(Json(ApiResponse::new(ipr_from_row(&row)?)))
+}
+
+#[derive(Debug, Deserialize)]
+struct AdminIprQuery {
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(flatten)]
+    pagination: Pagination,
+}
+
+/// `GET /api/v1/admin/ipr?status=&page=&per_page=` — the admin review
+/// queue: every report, newest first, optionally filtered by status.
+async fn list_ipr_admin(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<AdminIprQuery>,
+) -> Result<Json<Paginated<IprReport>>> {
+    if auth.role != "admin" {
+        return Err(ApiError::Forbidden("IPR review queue is admin-only".into()));
+    }
+    if let Some(s) = &q.status {
+        if !matches!(
+            s.as_str(),
+            "received" | "under_review" | "action_taken" | "rejected" | "closed"
+        ) {
+            return Err(ApiError::BadRequest(format!("unknown ipr status '{s}'")));
+        }
+    }
+    let (page, per_page) = q.pagination.normalized();
+    let total: i64 = if let Some(s) = &q.status {
+        sqlx::query_scalar("SELECT COUNT(*) FROM ipr_reports WHERE status = ?")
+            .bind(s)
+            .fetch_one(&state.pool)
+            .await?
+    } else {
+        sqlx::query_scalar("SELECT COUNT(*) FROM ipr_reports")
+            .fetch_one(&state.pool)
+            .await?
+    };
+    let rows = if let Some(s) = &q.status {
+        sqlx::query(
+            "SELECT * FROM ipr_reports WHERE status = ? \
+             ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+        )
+        .bind(s)
+        .bind(per_page as i64)
+        .bind(((page - 1) * per_page) as i64)
+        .fetch_all(&state.pool)
+        .await?
+    } else {
+        sqlx::query(
+            "SELECT * FROM ipr_reports \
+             ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+        )
+        .bind(per_page as i64)
+        .bind(((page - 1) * per_page) as i64)
+        .fetch_all(&state.pool)
+        .await?
+    };
+    let mut items = Vec::with_capacity(rows.len());
+    for row in &rows {
+        items.push(ipr_from_row(row)?);
+    }
+    Ok(Json(Paginated::new(
+        items,
+        total.max(0) as u64,
+        &q.pagination,
     )))
 }
 
@@ -813,7 +965,7 @@ mod tests {
             .execute(pool).await.unwrap();
         sqlx::query("INSERT INTO stores (id, name, slug, status, rating, followers) VALUES ('urban', 'Urban Thread Co.', 'urban', 'active', 4.5, 10)")
             .execute(pool).await.unwrap();
-        sqlx::query("INSERT INTO categories (id, name, parent_id) VALUES ('footwear', 'Shoes & Footwear', NULL)")
+        sqlx::query("INSERT OR IGNORE INTO categories (id, name, parent_id) VALUES ('footwear', 'Shoes & Footwear', NULL)")
             .execute(pool).await.unwrap();
         sqlx::query("INSERT INTO products (id, store_id, category, sub, name, description, price, original, discount, rating, reviews_count, sold, stock, brand, choice, free_shipping, image_path, created_at) VALUES ('f9204', 'urban', 'footwear', 'Sneakers', 'Puma sneakers', 'd', 3594, 3594, 0, 4.0, 0, 10, 10, 'Puma', 0, 0, '/img.webp', '2026-01-01')")
             .execute(pool).await.unwrap();
@@ -894,6 +1046,9 @@ mod tests {
         assert_eq!(mine.total, 1);
         assert_eq!(mine.items[0].id, "urban");
         assert_eq!(mine.items[0].tier, None);
+        // Loop 6 (H3): the list carries the real follow count, not the
+        // stale catalogue `followers` figure (0 for this fixture store).
+        assert_eq!(mine.items[0].follow_count, 1);
         let theirs = list_followed_stores(State(st.clone()), other(), Query(Pagination::default()))
             .await
             .unwrap()
@@ -1024,6 +1179,134 @@ mod tests {
                 .unwrap_err(),
             ApiError::BadRequest(_)
         ));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn admin() -> AuthUser {
+        AuthUser {
+            user_id: "u-admin".into(),
+            email: "admin@nook.test".into(),
+            role: "admin".into(),
+        }
+    }
+
+    /// Loop 3 (W4): the admin review path resolves a report —
+    /// received → under_review → action_taken — and terminal states
+    /// are final; non-admins are refused and the queue lists by status.
+    #[tokio::test]
+    async fn ipr_admin_review_resolves_and_queue_lists() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        let (_, res) = create_ipr(State(st.clone()), buyer(), Json(ipr_body()))
+            .await
+            .unwrap();
+        let reference = res.0.data.reference.clone();
+        // Non-admin cannot review; skipping straight to action_taken
+        // from `received` is an invalid transition.
+        let err = review_ipr(
+            State(st.clone()),
+            Path(reference.clone()),
+            buyer(),
+            Json(IprReviewBody {
+                status: "under_review".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
+        let err = review_ipr(
+            State(st.clone()),
+            Path(reference.clone()),
+            admin(),
+            Json(IprReviewBody {
+                status: "action_taken".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // received → under_review → action_taken; then terminal.
+        let got = review_ipr(
+            State(st.clone()),
+            Path(reference.clone()),
+            admin(),
+            Json(IprReviewBody {
+                status: "under_review".into(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(got.status, "under_review");
+        let got = review_ipr(
+            State(st.clone()),
+            Path(reference.clone()),
+            admin(),
+            Json(IprReviewBody {
+                status: "action_taken".into(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(got.status, "action_taken");
+        let err = review_ipr(
+            State(st.clone()),
+            Path(reference.clone()),
+            admin(),
+            Json(IprReviewBody {
+                status: "closed".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // The reporter sees the resolved status; the admin queue lists
+        // it under action_taken and not under received.
+        let got = get_ipr(State(st.clone()), Path(reference.clone()), buyer())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(got.status, "action_taken");
+        let q = list_ipr_admin(
+            State(st.clone()),
+            admin(),
+            Query(AdminIprQuery {
+                status: Some("action_taken".into()),
+                pagination: Pagination::default(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(q.total, 1);
+        let q = list_ipr_admin(
+            State(st.clone()),
+            admin(),
+            Query(AdminIprQuery {
+                status: Some("received".into()),
+                pagination: Pagination::default(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(q.total, 0);
+        let err = list_ipr_admin(
+            State(st.clone()),
+            buyer(),
+            Query(AdminIprQuery {
+                status: None,
+                pagination: Pagination::default(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
         std::fs::remove_dir_all(&dir).ok();
     }
 

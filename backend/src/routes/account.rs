@@ -696,11 +696,19 @@ async fn set_default_payment_method(
 /// Server-side notification toggles. The frontend keeps device-local
 /// toggles too; these are the persisted server-side source of truth.
 /// All three default to ON when no row exists yet.
+/// Loop 3 (W4): Seller Center's Settings tab has five toggles, so the
+/// same user-scoped row also carries the seller-only ones —
+/// return_requests and payout_updates (default ON) and weekly_summary
+/// (default OFF, matching the seller UI's previous local default).
+/// The buyer Settings page ignores the extra fields.
 #[derive(Debug, Serialize)]
 pub struct NotificationPreferences {
     pub order_updates: bool,
     pub promotions: bool,
     pub messages: bool,
+    pub return_requests: bool,
+    pub payout_updates: bool,
+    pub weekly_summary: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -708,11 +716,15 @@ struct NotificationPreferencesPatch {
     order_updates: Option<bool>,
     promotions: Option<bool>,
     messages: Option<bool>,
+    return_requests: Option<bool>,
+    payout_updates: Option<bool>,
+    weekly_summary: Option<bool>,
 }
 
 async fn fetch_preferences(state: &AppState, user_id: &str) -> Result<NotificationPreferences> {
     let row = sqlx::query(
-        "SELECT order_updates, promotions, messages FROM notification_preferences \
+        "SELECT order_updates, promotions, messages, return_requests, \
+         payout_updates, weekly_summary FROM notification_preferences \
          WHERE user_id = ?",
     )
     .bind(user_id)
@@ -723,11 +735,17 @@ async fn fetch_preferences(state: &AppState, user_id: &str) -> Result<Notificati
             order_updates: r.try_get::<i64, _>("order_updates")? != 0,
             promotions: r.try_get::<i64, _>("promotions")? != 0,
             messages: r.try_get::<i64, _>("messages")? != 0,
+            return_requests: r.try_get::<i64, _>("return_requests")? != 0,
+            payout_updates: r.try_get::<i64, _>("payout_updates")? != 0,
+            weekly_summary: r.try_get::<i64, _>("weekly_summary")? != 0,
         },
         None => NotificationPreferences {
             order_updates: true,
             promotions: true,
             messages: true,
+            return_requests: true,
+            payout_updates: true,
+            weekly_summary: false,
         },
     })
 }
@@ -749,9 +767,17 @@ async fn update_notification_preferences(
     auth: AuthUser,
     Json(body): Json<NotificationPreferencesPatch>,
 ) -> Result<Json<ApiResponse<NotificationPreferences>>> {
-    if body.order_updates.is_none() && body.promotions.is_none() && body.messages.is_none() {
+    if body.order_updates.is_none()
+        && body.promotions.is_none()
+        && body.messages.is_none()
+        && body.return_requests.is_none()
+        && body.payout_updates.is_none()
+        && body.weekly_summary.is_none()
+    {
         return Err(ApiError::BadRequest(
-            "nothing to update: provide order_updates, promotions and/or messages".into(),
+            "nothing to update: provide order_updates, promotions, messages, \
+             return_requests, payout_updates and/or weekly_summary"
+                .into(),
         ));
     }
     let current = fetch_preferences(&state, &auth.user_id).await?;
@@ -759,18 +785,28 @@ async fn update_notification_preferences(
         order_updates: body.order_updates.unwrap_or(current.order_updates),
         promotions: body.promotions.unwrap_or(current.promotions),
         messages: body.messages.unwrap_or(current.messages),
+        return_requests: body.return_requests.unwrap_or(current.return_requests),
+        payout_updates: body.payout_updates.unwrap_or(current.payout_updates),
+        weekly_summary: body.weekly_summary.unwrap_or(current.weekly_summary),
     };
     sqlx::query(
-        "INSERT INTO notification_preferences (user_id, order_updates, promotions, messages) \
-         VALUES (?, ?, ?, ?) \
+        "INSERT INTO notification_preferences (user_id, order_updates, promotions, messages, \
+         return_requests, payout_updates, weekly_summary) \
+         VALUES (?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT(user_id) DO UPDATE SET order_updates = excluded.order_updates, \
          promotions = excluded.promotions, messages = excluded.messages, \
+         return_requests = excluded.return_requests, \
+         payout_updates = excluded.payout_updates, \
+         weekly_summary = excluded.weekly_summary, \
          updated_at = datetime('now')",
     )
     .bind(&auth.user_id)
     .bind(next.order_updates as i64)
     .bind(next.promotions as i64)
     .bind(next.messages as i64)
+    .bind(next.return_requests as i64)
+    .bind(next.payout_updates as i64)
+    .bind(next.weekly_summary as i64)
     .execute(&state.pool)
     .await?;
     Ok(Json(ApiResponse::new(
@@ -922,6 +958,9 @@ mod tests {
             .await
             .unwrap();
         assert!(prefs.data.order_updates && prefs.data.promotions && prefs.data.messages);
+        // Loop 3 (W4): seller-only toggles default ON/ON/OFF.
+        assert!(prefs.data.return_requests && prefs.data.payout_updates);
+        assert!(!prefs.data.weekly_summary);
         // Empty PATCH → 400.
         let err = update_notification_preferences(
             State(state.clone()),
@@ -930,6 +969,9 @@ mod tests {
                 order_updates: None,
                 promotions: None,
                 messages: None,
+                return_requests: None,
+                payout_updates: None,
+                weekly_summary: None,
             }),
         )
         .await
@@ -943,6 +985,9 @@ mod tests {
                 order_updates: Some(false),
                 promotions: None,
                 messages: Some(false),
+                return_requests: None,
+                payout_updates: None,
+                weekly_summary: None,
             }),
         )
         .await
@@ -950,6 +995,26 @@ mod tests {
         assert!(!prefs.data.order_updates);
         assert!(prefs.data.promotions);
         assert!(!prefs.data.messages);
+        // Seller-only PATCH persists too, without touching buyer toggles.
+        let Json(prefs) = update_notification_preferences(
+            State(state.clone()),
+            auth_u1(),
+            Json(NotificationPreferencesPatch {
+                order_updates: None,
+                promotions: None,
+                messages: None,
+                return_requests: Some(false),
+                payout_updates: None,
+                weekly_summary: Some(true),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(!prefs.data.return_requests);
+        assert!(prefs.data.payout_updates);
+        assert!(prefs.data.weekly_summary);
+        assert!(!prefs.data.order_updates); // still false from above
+        assert!(prefs.data.promotions);
         let Json(prefs) = get_notification_preferences(State(state.clone()), auth_u1())
             .await
             .unwrap();
@@ -968,6 +1033,9 @@ mod tests {
                 order_updates: Some(false),
                 promotions: Some(false),
                 messages: Some(false),
+                return_requests: None,
+                payout_updates: None,
+                weekly_summary: None,
             }),
         )
         .await

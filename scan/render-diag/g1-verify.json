@@ -1,0 +1,98 @@
+{
+  "started": "2026-11-29T23:59:37.490Z",
+  "item1_coupon_invoice": {
+    "preview": {
+      "status": 200,
+      "placeable": true,
+      "discount_total": 500,
+      "subtotal": 3150
+    },
+    "checkout": {
+      "status": 200,
+      "orders": [
+        {
+          "id": "7a62b7b8-039e-4510-9eb0-4b00e9cb8e6f",
+          "number": "NK-20261129-0045",
+          "store": "demo-store",
+          "discount_total": 103,
+          "total": 547
+        },
+        {
+          "id": "b93f0a42-ed7f-4c05-ba45-e801c9fbdef8",
+          "number": "NK-20261129-0046",
+          "store": "loop2-demo-store",
+          "discount_total": 397,
+          "total": 2103
+        }
+      ],
+      "discount_sum": 500,
+      "error": null
+    },
+    "invoices": [
+      {
+        "number": "NK-20261129-0045",
+        "status": 200,
+        "discounts": [
+          {
+            "code": "NOOKBF500",
+            "amount": 103
+          }
+        ],
+        "discount_total": 103,
+        "total": 547
+      },
+      {
+        "number": "NK-20261129-0046",
+        "status": 200,
+        "discounts": [
+          {
+            "code": "NOOKBF500",
+            "amount": 397
+          }
+        ],
+        "discount_total": 397,
+        "total": 2103
+      }
+    ],
+    "single_store": {
+      "status": 200,
+      "orders": 1,
+      "discount_total": 500,
+      "invoice": {
+        "discounts": [
+          {
+            "code": "NOOKBF500",
+            "amount": 500
+          }
+        ],
+        "discount_total": 500
+      }
+    },
+    "second_checkout": {
+      "status": 400,
+      "body": "{\"error\":{\"code\":\"bad_request\",\"message\":\"bad request: coupon NOOKBF500 was already redeemed\"}}"
+    },
+    "browser_invoice_2nd_order": {
+      "popup": false,
+      "has_coupon": true,
+      "has_amount": true,
+      "snippet": "Skip to content nook. Deliver to Dhaka Search department All Today's deals Women’s Fashion Men’s Fashion Girls’ Fashion Boys’ Fashion Shoes & Footwear Jewelry, Watches & Accessories Luggage & Travel Gear Electronics Phones & Telecommunications Computers, Office & Security Home & Kitchen Furniture Lights & Lighting Appliances Beauty & Personal Care Health & Household Sports & Outdoors Automotive & Motorcycle Motorcycles & Powersports Tools & Home Improvement Baby & Maternity Toys, Kids & Hobbies Pet Supplies Patio, Lawn & Garden Grocery & Gourmet Food Office & School Supplies Arts, Crafts & Sew"
+    }
+  },
+  "item2_low_stock": {
+    "api": {
+      "dashboard_low_stock_count": 58,
+      "products_chip_low": 58,
+      "products_chip_out": 19,
+      "inventory_low_total": 58,
+      "inventory_out_total": 19
+    },
+    "browser": {
+      "products_chip_low": 58,
+      "products_chip_out": 19,
+      "inventory_low_total": 58,
+      "overview_alert": 59
+    }
+  },
+  "errors": []
+}

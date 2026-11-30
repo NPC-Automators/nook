@@ -1,0 +1,50 @@
+{
+  "search390": {
+    "scrollW": 472,
+    "innerW": 390,
+    "layout": {
+      "w": 366,
+      "gridCols": "460px",
+      "minW": "0px"
+    },
+    "facets": {
+      "w": 460,
+      "gridCols": "428px",
+      "minW": "0px"
+    },
+    "facetsTag": "FORM",
+    "wide": [
+      "DIV. w=460",
+      "FORM.surface pad search-facets w=460",
+      "DIV.small-heading w=428",
+      "DETAILS.facet-group w=428",
+      "SUMMARY. w=406",
+      "DIV.facet-options w=406",
+      "LABEL.facet-check w=406",
+      "LABEL.facet-check w=406",
+      "LABEL.facet-check w=406",
+      "DETAILS.facet-group w=428",
+      "SUMMARY. w=406",
+      "DIV.facet-options w=406"
+    ],
+    "url": "http://127.0.0.1:3000/commerce.html?view=search&q=sneakers"
+  },
+  "bf": {
+    "first": {
+      "open": true,
+      "ls": null,
+      "ss": "1"
+    },
+    "second": {
+      "open": false,
+      "ls": null,
+      "ss": "1"
+    }
+  },
+  "rapid": {
+    "before": "1",
+    "afterInput": "2",
+    "serverQty": 2,
+    "stock": 5
+  }
+}

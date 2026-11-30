@@ -100,22 +100,61 @@ export const image = (item) => {
   );
   if (uploaded) return uploaded;
   // API-hydrated products carry the full server image path
-  // ("/market-assets/products/<id>.webp") or a remote https image URL
-  // (Wave 3 catalog: Hugging Face `resolve/main/...` URLs); either wins
-  // over the id-derived path.
+  // ("/uploads/<file>" or "/market-assets/products/<id>.webp") or a
+  // remote https image URL (Wave 3 catalog: Hugging Face
+  // `resolve/main/...` URLs); either wins over the id-derived path.
   if (item.image_path && /^(?:\/|https?:\/\/)/.test(String(item.image_path)))
     return item.image_path;
-  return item.seller && !item.photo && "published" in item
-    ? ""
-    : "/market-assets/products/" + (item.photo || item.id) + ".webp";
+  /* L10 L1 P2: only a legacy local `photo` filename (e.g. "f10013")
+     maps to a real file under /market-assets/products/. Never guess
+     a file from the product id: API products carry UUID ids and no
+     such file exists, so a photo-less product 404d on
+     /market-assets/products/<uuid>.webp. No image source -> "" so
+     callers render the honest "Image unavailable" placeholder
+     (productImage() / nookImgFallback) instead of a failed request. */
+  return item.photo ? "/market-assets/products/" + item.photo + ".webp" : "";
 };
+
+/* ---- Product images: failed loads must never render blank ----
+   L4-C P1: remote images (454 catalog images are Hugging Face URLs)
+   showed blank white card areas when the load failed. Every <img>
+   the app renders goes through productImage() or is a raw <img> in
+   a template, so the fallback lives in one place: window
+   .__nookImgFallback swaps the dead <img> for the same styled
+   "Image unavailable" block productImage() renders when there is no
+   src at all (.product-no-image, storefront.css). A capture-phase
+   document error listener covers raw <img>s too (error events do
+   not bubble); the data flag keeps a failed fallback from looping. */
+export function nookImgFallback(img) {
+  if (!img || img.dataset?.nookFallbackDone) return;
+  img.dataset.nookFallbackDone = "1";
+  const span = document.createElement("span");
+  span.className = "product-no-image";
+  span.setAttribute("role", "img");
+  span.setAttribute("aria-label", "Image unavailable");
+  span.textContent = "Image unavailable";
+  img.replaceWith(span);
+}
+if (typeof window !== "undefined" && !window.__nookImgFallbackInstalled) {
+  window.__nookImgFallbackInstalled = true;
+  window.__nookImgFallback = nookImgFallback;
+  document.addEventListener(
+    "error",
+    (e) => {
+      if (e.target?.tagName === "IMG") nookImgFallback(e.target);
+    },
+    true,
+  );
+}
 
 export function productImage(item, alt = "", options = "") {
   const src = image(item);
   return src
     // 2026-11-29 audit: the URL is seller-controlled data — escape it
     // so a `"` in it cannot break out of the src attribute (stored XSS).
-    ? `<img src="${esc(src)}" alt="${esc(alt)}" ${options}>`
+    // onerror swaps a dead image for the "Image unavailable" block
+    // (L4-C P1) instead of leaving a blank card area.
+    ? `<img src="${esc(src)}" alt="${esc(alt)}" ${options} onerror="window.__nookImgFallback&&window.__nookImgFallback(this)">`
     : `<span class="product-no-image" role="img" aria-label="Image unavailable">Image unavailable</span>`;
 }
 
@@ -192,15 +231,22 @@ export function promoTags(entry) {
   return `<div class="pdp-promos">${badge}${tag}</div>`;
 }
 /* Sale window, shared by every banner / tile / checkout rule so
-   the "Up to X% off" claim and the sale-end date can't drift apart
-   between files. maxDiscount() is computed from the live catalogue (40% at
-   the last count) — never hardcode a bigger number in a banner.
+   the "Up to X% off" claim can't drift between files. maxDiscount()
+   is computed from the live catalogue (40% at the last count) — never
+   hardcode a bigger number in a banner.
+   L4-C P3 (Loop 4 fix): there is NO backend campaign source and no
+   sale end date — the old hardcoded end-date constant was a
+   frontend-only value that silently switched the sale UI off after
+   its date passed. It is deleted, not replaced: no new date is
+   invented. isSaleLive() is therefore always true — the sale UI
+   shows the live catalogue discounts, with no deadline claimed
+   anywhere. The old event name is likewise retired (its date has
+   passed); banners say "Big Sale" / "Sale".
    NOOK10_CAP is kept as an exported constant only (legacy imports);
    NOOK10 itself does not exist in the backend and must not be
    advertised anywhere. */
 export const NOOK10_CAP = 500;
-export const SALE_END = { label: "Dec 4, 2026, 13:59 (GMT+6)", end: Date.parse("2026-12-04T13:59:00+06:00") };
-export const isSaleLive = () => Date.now() < SALE_END.end;
+export const isSaleLive = () => true;
 export const maxDiscount = () => Math.max(0, ...products.map((x) => x.discount || 0));
 /* The price a shopper actually pays per unit: a bundle price only applies
    once the bundle quantity is reached (seller-promotion bundle first, then
@@ -250,9 +296,14 @@ export function recordId(prefix) {
     Math.random().toString(36).slice(2, 5).toUpperCase()
   );
 }
-/* Wholesale-tier display estimate only (see effectiveUnitPrice note):
-   a bundle price from the API (`bundle_unit_price`) beats the tier once
-   its quantity is reached. Never used for a charged total. */
+/* Bulk per-unit price — HONEST (Loop 3 W2): only a REAL bundle price
+   from the API (`bundle_unit_price`, once its quantity is reached)
+   ever beats the listed price. There is no tier formula: the old
+   18/27/34% discounts (x0.82 / x0.73 / x0.66 at 20/50/100 units) were
+   invented and checkout never honoured them, so they are gone —
+   without a bundle the per-unit price is the listed price at any
+   quantity. Never used for a charged total; the server is the pricing
+   authority for cart / checkout totals. */
 export const bulkUnitPrice = (product, quantity) => {
   if (
     product?.bundle &&
@@ -260,9 +311,7 @@ export const bulkUnitPrice = (product, quantity) => {
     product.bundle_unit_price != null
   )
     return product.bundle_unit_price;
-  return Math.round(
-    product.price * (quantity >= 100 ? 0.66 : quantity >= 50 ? 0.73 : 0.82),
-  );
+  return product?.price ?? 0;
 };
 
 export const normalizePromoCode = (code) => String(code ?? "").trim().toUpperCase();
@@ -617,6 +666,22 @@ export async function setCartQty(productId, qty, variantId) {
     body: { qty, variant_id: variantId ?? undefined },
   });
 }
+/* ---- Serialised cart writes (Loop 4 fix, L4-A P2) ----
+   Rapid `+` clicks each read the qty from local state and fired
+   setCartQty(next) concurrently — every in-flight request carried
+   the same stale `next`, so 8 clicks landed as +1. Cart writes for
+   one line are chained per line key: each op runs only after the
+   previous one for that line resolved, and the caller re-reads the
+   (server-synced) qty inside the queued op, so `next` is always
+   computed from the freshest value. Different lines run in
+   parallel; a rejected op never breaks the chain. */
+const cartOpChains = new Map();
+export function queueCartOp(key, fn) {
+  const prev = cartOpChains.get(key) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  cartOpChains.set(key, run.catch(() => {}));
+  return run;
+}
 export async function removeFromCart(productId, variantId) {
   const suffix = variantId ? qs({ variant_id: variantId }) : "";
   return api(`${API}/cart/${encodeURIComponent(productId)}${suffix}`, {
@@ -765,6 +830,13 @@ export async function affiliateSignup(body) {
 export async function getAffiliateMe() {
   return api(`${API}/affiliate/me`);
 }
+/* Loop 3 (W4): GET /affiliate/me/stats — the real counters (clicks,
+   orders, commissions in ৳) for the signed-in affiliate. The page
+   used to never call it, so no stats were ever shown. Counters are
+   real and start at 0; there is no click-tracking endpoint yet. */
+export async function getAffiliateStats() {
+  return api(`${API}/affiliate/me/stats`);
+}
 export async function getPublicStats() {
   return api(`${API}/public/stats`, { auth: false });
 }
@@ -775,6 +847,11 @@ export async function getServiceRecords() {
 /* ---- Wishlist ---- */
 export async function getWishlist() {
   return api(`${API}/wishlist`);
+}
+/* Loop 4, F4 — public shared wishlist: no auth, read-only. The
+   response carries items only (no owner name/email). */
+export async function getSharedWishlist(userId) {
+  return api(`${API}/wishlist/shared/${encodeURIComponent(userId)}`, { auth: false, authRequired: false });
 }
 export async function addWishlist(id) {
   return api(`${API}/wishlist`, { method: "POST", body: { product_id: id } });
@@ -894,6 +971,9 @@ export async function getDisputes(params) {
 }
 export async function getDispute(id) {
   return api(`${API}/disputes/${encodeURIComponent(id)}`);
+}
+export async function getDisputeMessages(id) {
+  return api(`${API}/disputes/${encodeURIComponent(id)}/messages`);
 }
 export async function replyDispute(id, message) {
   return api(`${API}/disputes/${encodeURIComponent(id)}/reply`, {

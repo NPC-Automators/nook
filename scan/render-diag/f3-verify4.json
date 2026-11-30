@@ -1,0 +1,24 @@
+{
+  "pageErrors": [],
+  "imgFallback": {
+    "cards": 18,
+    "fallbackCount": 1,
+    "fallbackTexts": [
+      "Image unavailable"
+    ],
+    "deadImgLeft": false,
+    "abortedSrc": "http://127.0.0.1:3000/uploads/be1e9e27-16b8-49ae-b5ac-aac4d747ed46.webp",
+    "liveStatus": 200,
+    "pass": true
+  },
+  "inlineCheckout": {
+    "hasSavedSelect": false,
+    "after": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=confirmation&placed=NK-20261129-0034",
+      "h1": "Order confirmed"
+    },
+    "orderNo": "NK-20261129-0034",
+    "apiHasOrder": true,
+    "pass": true
+  }
+}

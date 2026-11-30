@@ -1,0 +1,191 @@
+{
+ "OUT": {
+  "search3-headphones": {
+   "url": "http://127.0.0.1:3000/?q=headphones#catalogue",
+   "h1": "Price cut with coupons >",
+   "bodyText": "Skip to products nook. Deliver to Dhaka Search department All Today's deals Women’s Fashion Men’s Fashion Girls’ Fashion Boys’ Fashion Shoes & Footwear Jewelry, Watches & Accessories Luggage & Travel Gear Electronics Phones & Telecommunications Computers, Office & Security Home & Kitchen Furniture Lights & Lighting Appliances Beauty & Personal Care Health & Household Sports & Outdoors Automotive & Motorcycle Motorcycles & Powersports Tools & Home Improvement Baby & Maternity Toys, Kids & Hobbies Pet Supplies Patio, Lawn & Garden Grocery & Gourmet Food Office & School Supplies Arts, Crafts & Sewing Books & Media Video Games Software Novelty & Special Use Handmade & Collectibles Security & Protection Weddings & Events Hair Extensions & Wigs Business, Industry & Science Textiles & Fabric Digital Services Food Service & Hospitality Commercial Equipment & Machinery Renewable Energy Packaging & Printing Search products Download the Nook app Ship to BD · BDT EN · BDT Welcome back My Account Returns & Orders Cart 0 All Categories SuperDeals Nook Business Automotive Appliances Women's Clothing Men's Clothing Toys & Games Beauty & Health More ⌄ Sell on Nook Results for “headphones” 1 result Sort by Featured Price: low to high Price: high to low Biggest discount Avg. customer review Newest arrivals Best sellers All On sale Footwear Accessories Women’s fashion Men’s fashion Tech Home & living Beauty Nook Choice Retail results Wholesale results Search filters Filters Clear Deals & discounts Black Friday Free shipping Nook Choice Quality & trust All ★★★★ & up Brand All ADIDAS ADIDAS Kids ADIDAS Originals ADIDAS Women's Allen Solly Amante Ant Kids Arrow Woman Asics Aurelle Avirate Baggit Basics Bata Belmonte Black Coffee Boss Catwalk Clarks Cobblerz ColorBar Radiant Colorbar Fearless Colorbar Fire Colorbar Moody Colorbar Pro Colorbar Soft Colorbar Star Colorbar Time David Beckham Deborah Extra Deborah Ultrafine Disney Kids Doodle Doodle Kids Doodle Kids-Boys Dunhill Elle Estd. 197",
+   "shot": "l4a-search3-headphones-1280.png"
+  },
+  "search3_extra": {
+   "url": "http://127.0.0.1:3000/?q=headphones#catalogue",
+   "gridNames": [
+    "White Wired Earphones with Case"
+   ],
+   "gridCount": 1,
+   "resultHeader": "Results for “headphones”",
+   "sortOptions": [
+    "Featured",
+    "Price: low to high",
+    "Price: high to low",
+    "Biggest discount",
+    "Avg. customer review",
+    "Newest arrivals",
+    "Best sellers"
+   ]
+  },
+  "search_sort": {
+   "firstPrices": [
+    "৳1,439"
+   ],
+   "firstNames": [
+    "White Wired Earphones with Case"
+   ]
+  },
+  "clamp_steps": [
+   {
+    "click": 1,
+    "qty": [
+     "2"
+    ],
+    "notify": "",
+    "incDisabled": [
+     false
+    ]
+   },
+   {
+    "click": 2,
+    "qty": [
+     "3"
+    ],
+    "notify": "",
+    "incDisabled": [
+     false
+    ]
+   },
+   {
+    "click": 3,
+    "qty": [
+     "4"
+    ],
+    "notify": "",
+    "incDisabled": [
+     false
+    ]
+   },
+   {
+    "click": 4,
+    "qty": [
+     "5"
+    ],
+    "notify": "",
+    "incDisabled": [
+     false
+    ]
+   },
+   {
+    "click": 5,
+    "qty": [
+     "5"
+    ],
+    "notify": "",
+    "incDisabled": [
+     false
+    ]
+   },
+   {
+    "click": 6,
+    "qty": [
+     "5"
+    ],
+    "notify": "",
+    "incDisabled": [
+     false
+    ]
+   }
+  ],
+  "cart3-clamp": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=cart",
+   "h1": "Cart",
+   "bodyText": "Home › Cart Cart 5 items Black Friday Ends: Dec 4, 13:59 (GMT+6) › You’ve unlocked free shipping on this order Free shipping on orders over ৳1,500 Select all (1/1) Clear cart Demo Store ৳7,400 · 1 item Buy from this Seller Blush Compact Set – Rosy Cheeks Demo Store Save for later Remove Qty − + ৳7,400 Order summary Subtotal (1 selected) ৳7,400 Delivery Calculated at checkout Free-shipping progress 100% Checkout (1) Only selected items check out — the rest stay in your cart. No live payment is collected. Security & Privacy Safe payments · Secure personal details — no real payment is taken. More to love Browse products Black Friday See preview Similar items Spykar Men Stripes Grey Sweaters Spykar Men Stripes Grey Sweaters — Sweaters for men in grey ☆☆☆☆☆ Not rated · 26 sold ৳2,699 ৳5,399 -50% Save ৳2,700 · 50% off Free shipping Report fraud item See preview Similar items Red Strawberry Stud Earrings – Cute Fruit Red strawberry stud earrings with green tops ☆☆☆☆☆ Not rated · 10 sold ৳650 Delivery: Dec 03 - Dec 05 Report fraud item See preview Similar items Loop2 Demo Ceramic Mug Loop2 demo product — plain ceramic mug. ☆☆☆☆☆ Not rated · New listing ৳450 Delivery: Dec 03 - Dec 05 Report fraud item See preview Similar items Loop2 Demo Running Shoes Loop2 demo product — running shoes with size/color variants. ☆☆☆☆☆ Not rated · New listing ৳2,500 Delivery: Dec 03 - Dec 05 Report fraud item Black Friday See preview Similar items Loop2 Demo Cotton T-Shirt Loop2 demo product — soft cotton t-shirt, created through the real seller flow. ☆☆☆☆☆ Not rated · New listing ৳800 ৳1,000 -20% Save ৳200 · 20% off Free shipping Report fraud item Black Friday See preview Similar items Black Bow Pearl Drop Earrings Black bow earrings with pearl drops and a gold chain ☆☆☆☆☆ Not rated · New listing ৳960 ৳1,067 -10% Save ৳107 · 10% off Free shipping Report fraud item See preview Similar items Red Bow Pearl Drop Earrings Red bow earrings with pearl drops and a gold chain ☆☆☆☆☆ Not rated · New lis",
+   "shot": "l4a-cart3-clamp-1280.png"
+  },
+  "place_order_1": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=checkout",
+   "h1": "Checkout",
+   "notify": "",
+   "placeable": "",
+   "bodyStart": "Home › Cart › Checkout Checkout Preview delivery and review your order. Shipping details No real payment is taken — payment methods are demo only. No saved address yet — add one below first. Country/region Bangladesh Contact name* Mobile number* Street, house/apartment/unit* Apt, suite, unit, etc (optional) State/Province* Dhaka Chattogram Khulna Rajshahi Barishal Sylhet Rangpur Mymensingh City Dhaka Chattogram Sylhet Rajshahi Other district ZIP code* Set as default shipping address Delivery options Standard delivery — Free · 3–5 days · Get it by Dec 03 - Dec 05 Express delivery — ৳90 · 1–2 da"
+  },
+  "checkout3-after-place": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=checkout",
+   "h1": "Checkout",
+   "bodyText": "Home › Cart › Checkout Checkout Preview delivery and review your order. Shipping details No real payment is taken — payment methods are demo only. No saved address yet — add one below first. Country/region Bangladesh Contact name* Mobile number* Street, house/apartment/unit* Apt, suite, unit, etc (optional) State/Province* Dhaka Chattogram Khulna Rajshahi Barishal Sylhet Rangpur Mymensingh City Dhaka Chattogram Sylhet Rajshahi Other district ZIP code* Set as default shipping address Delivery options Standard delivery — Free · 3–5 days · Get it by Dec 03 - Dec 05 Express delivery — ৳90 · 1–2 days · Get it by Dec 01 - Dec 02 Economy delivery — Free · 6–9 days · Get it by Dec 06 - Dec 09 Delivery is charged once per order, not per store. Payment method Cash on delivery (demo) Card (simulation) bKash (simulation) Nagad (simulation) Remember this payment method for next time Demo payment methods can't be saved — only a saved method can be remembered. Place order Add new address Order summary Demo Store ৳7,400 Blush Compact Set – Rosy Cheeks × 5 ৳7,400 Loop2 Demo Store ৳450 Loop2 Demo Ceramic Mug × 1 ৳450 Subtotal ৳7,850 Delivery ৳0 Discount −৳500 Tax (VAT) ৳0 Coins (0 available · 100 = ৳10) ৳0 Use my coins at checkout Total ৳7,350 Safe payments · Secure personal details — no real payment is taken. Best coupon NOOKBF500 applied automatically — remove it below to use a different code. Enter promo code NOOKBF500 — −৳500 Remove Stack up to 3 codes — at most one Platform coupon, one Store coupon and one Select coupon. The server enforces the 1+1+1 rule: two codes from the same bucket make the order unplaceable, and checkout refuses them with a 400 naming the bucket. The checkout total is the authority. Buyer Protection Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods are demo only. Read buyer protection",
+   "shot": "l4a-checkout3-after-place-1280.png"
+  },
+  "address_saved": {
+   "notify": "",
+   "hasSavedSelect": true,
+   "bodyHas": true
+  },
+  "place_order_2": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=checkout",
+   "h1": "Checkout",
+   "notify": "",
+   "bodyStart": "Home › Cart › Checkout Checkout Preview delivery and review your order. Shipping details No real payment is taken — payment methods are demo only. Delivery address Home — L4A Buyer, 12 Test Road, Dhanmondi, Dhaka Country/region Bangladesh Contact name* Mobile number* Street, house/apartment/unit* Apt, suite, unit, etc (optional) State/Province* Dhaka Chattogram Khulna Rajshahi Barishal Sylhet Rangpur Mymensingh City Dhaka Chattogram Sylhet Rajshahi Other district ZIP code* Set as default shipping address Delivery options Standard delivery — Free · 3–5 days · Get it by Dec 03 - Dec 05 Express delivery — ৳90 · 1–2 days · Get it by Dec 01 - Dec 02 Economy delivery — Free · 6–9 days · Get it by Dec 06 - Dec 09 Delivery is charged once per order, not per store. Payment method Cash on delivery ("
+  },
+  "checkout3-after-place2": {
+   "url": "http://127.0.0.1:3000/commerce.html?view=checkout",
+   "h1": "Checkout",
+   "bodyText": "Home › Cart › Checkout Checkout Preview delivery and review your order. Shipping details No real payment is taken — payment methods are demo only. Delivery address Home — L4A Buyer, 12 Test Road, Dhanmondi, Dhaka Country/region Bangladesh Contact name* Mobile number* Street, house/apartment/unit* Apt, suite, unit, etc (optional) State/Province* Dhaka Chattogram Khulna Rajshahi Barishal Sylhet Rangpur Mymensingh City Dhaka Chattogram Sylhet Rajshahi Other district ZIP code* Set as default shipping address Delivery options Standard delivery — Free · 3–5 days · Get it by Dec 03 - Dec 05 Express delivery — ৳90 · 1–2 days · Get it by Dec 01 - Dec 02 Economy delivery — Free · 6–9 days · Get it by Dec 06 - Dec 09 Delivery is charged once per order, not per store. Payment method Cash on delivery (demo) Card (simulation) bKash (simulation) Nagad (simulation) Remember this payment method for next time Demo payment methods can't be saved — only a saved method can be remembered. Place order Add new address Order summary Demo Store ৳7,400 Blush Compact Set – Rosy Cheeks × 5 ৳7,400 Loop2 Demo Store ৳450 Loop2 Demo Ceramic Mug × 1 ৳450 Subtotal ৳7,850 Delivery ৳0 Discount −৳500 Tax (VAT) ৳0 Coins (0 available · 100 = ৳10) ৳0 Use my coins at checkout Total ৳7,350 Safe payments · Secure personal details — no real payment is taken. Best coupon NOOKBF500 applied automatically — remove it below to use a different code. Enter promo code NOOKBF500 — −৳500 Remove Stack up to 3 codes — at most one Platform coupon, one Store coupon and one Select coupon. The server enforces the 1+1+1 rule: two codes from the same bucket make the order unplaceable, and checkout refuses them with a 400 naming the bucket. The checkout total is the authority. Buyer Protection Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods are demo only. Read buyer protection",
+   "shot": "l4a-checkout3-after-place2-1280.png"
+  },
+  "orders_api": {
+   "status": 200,
+   "count": 0,
+   "first": null
+  },
+  "apiLog": [
+   "GET 200 /api/v1/orders?per_page=20 :: {\"items\":[],\"total\":0,\"page\":1,\"per_page\":20,\"total_pages\":0}",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[],\"subtotal\":0,\"item_count\":0,\"unavailable\":[]}}",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "POST 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "PUT 200 /api/v1/cart/43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578 :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "PUT 200 /api/v1/cart/43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578 :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "PUT 200 /api/v1/cart/43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578 :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "PUT 200 /api/v1/cart/43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578 :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "PUT 200 /api/v1/cart/43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578 :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "PUT 200 /api/v1/cart/43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578 :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "POST 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[],\"discount_total\":0,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"standard\",\"city\":\"Dhaka\",\"total\":7850,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[],\"discount_total\":0,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"economy\",\"city\":\"Dhaka\",\"total\":7850,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[],\"discount_total\":0,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":90,\"shipping_method\":\"express\",\"city\":\"Dhaka\",\"total\":7940,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/coupons/validate :: {\"data\":{\"valid\":true,\"code\":\"NOOKBF370\",\"discount\":370,\"eligible_subtotal\":7850,\"subtotal\":7850}}",
+   "POST 200 /api/v1/coupons/validate :: {\"data\":{\"valid\":true,\"code\":\"NOOKBF500\",\"discount\":500,\"eligible_subtotal\":7850,\"subtotal\":7850}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"economy\",\"city\":\"Dhaka\",\"total\":7350,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"standard\",\"city\":\"Dhaka\",\"total\":7350,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":90,\"shipping_method\":\"express\",\"city\":\"Dhaka\",\"total\":7440,\"item_count\":6,\"placeable\":true}}",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"standard\",\"city\":\"Dhaka\",\"total\":7350,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"economy\",\"city\":\"Dhaka\",\"total\":7350,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":90,\"shipping_method\":\"express\",\"city\":\"Dhaka\",\"total\":7440,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"standard\",\"city\":\"Dhaka\",\"total\":7350,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":90,\"shipping_method\":\"express\",\"city\":\"Dhaka\",\"total\":7440,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"economy\",\"city\":\"Dhaka\",\"total\":7350,\"item_count\":6,\"placeable\":true}}",
+   "GET 200 /api/v1/cart :: {\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"43fd4d9e-a4e9-40d7-91f6-b15d2fe0d578\",\"product_name\":\"Blush Compact Set – Rosy Cheeks\",\"image_path\":\"https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_ADUmWWTEfiM.png\",\"variant_id",
+   "GET 200 /api/v1/coupons :: {\"data\":[{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"product_id\":null,\"max_discount\":null,\"expires_at\":\"2026-12-04 07:59:00\",\"active\":true,\"already_redeemed\":false,\"is_select\":false,\"stacking_type\":\"platform\"},{\"code\":\"NOOKBF500\",\"kind",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"standard\",\"city\":\"Dhaka\",\"total\":7350,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":90,\"shipping_method\":\"express\",\"city\":\"Dhaka\",\"total\":7440,\"item_count\":6,\"placeable\":true}}",
+   "POST 200 /api/v1/checkout/preview :: {\"data\":{\"subtotal\":7850,\"discounts\":[{\"code\":\"NOOKBF500\",\"amount\":500,\"applies\":true,\"reason\":null}],\"discount_total\":500,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"economy\",\"city\":\"Dhaka\",\"total\":7350,\"item_count\":6,\"placeable\":true}}",
+   "POST 400 /api/v1/checkout :: {\"error\":{\"code\":\"bad_request\",\"message\":\"bad request: coupon NOOKBF500 was already redeemed\"}}"
+  ]
+ }
+}

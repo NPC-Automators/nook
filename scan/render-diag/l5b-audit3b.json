@@ -1,0 +1,42 @@
+{
+  "tag": "l5b3b",
+  "checks": [
+    {
+      "name": "CONTROL setup: Inventory-p1 row 1 found on some Products page",
+      "pass": true,
+      "detail": "target=7UP Lemon Lime Soda Cans 6-Pack productsPage=14"
+    },
+    {
+      "name": "CONTROL: Adjust button present for target row",
+      "pass": true,
+      "detail": "7UP Lemon Lime Soda Cans 6-Pack"
+    },
+    {
+      "name": "CONTROL: Adjust modal OPENS once product is in cached Products page",
+      "pass": true,
+      "detail": "{\"open\":true,\"title\":\"Adjust inventory | × | Available units | Save inventory\",\"units\":\"278\"}"
+    },
+    {
+      "name": "CONTROL: Adjust save (same stock) → 'Inventory updated.'",
+      "pass": true,
+      "detail": "toast=true unitsShown=278"
+    },
+    {
+      "name": "CONTROL: Stock History shows the Adjust entry just made",
+      "pass": true,
+      "detail": "Stock history | × | 11/30/2026 — Manual adjust → 278"
+    },
+    {
+      "name": "GLOBAL: zero JS page errors",
+      "pass": true,
+      "detail": "none"
+    }
+  ],
+  "target": {
+    "name": "7UP Lemon Lime Soda Cans 6-Pack",
+    "product_id": "4644ee7c-5b1b-49fe-b7ea-d24d4186b7f1",
+    "stock": 278,
+    "productsPage": 14
+  },
+  "pageErrors": []
+}
