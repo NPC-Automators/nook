@@ -1,0 +1,2517 @@
+{
+  "loop": 25,
+  "lane": "A-follow",
+  "errors": {},
+  "flow": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "addToCart": true,
+    "cartText": "Home\n›\nCart\nCart\n\n1 item\n\nBig Sale\n›\n\nYou've unlocked free shipping on this order\n\nFree shipping on orders over ৳1,500\n Select all (1/1)\nClear cart\n Demo Store\n৳2,799 · 1 item\nBuy from this Seller\n\nL2",
+    "checkoutBtn": "Checkout (1)",
+    "checkoutFields": [
+      {
+        "name": "country",
+        "tag": "SELECT",
+        "type": "select-one"
+      },
+      {
+        "name": "recipient",
+        "tag": "INPUT",
+        "type": "text"
+      },
+      {
+        "name": "phone",
+        "tag": "INPUT",
+        "type": "tel"
+      },
+      {
+        "name": "address",
+        "tag": "INPUT",
+        "type": "text"
+      },
+      {
+        "name": "apt",
+        "tag": "INPUT",
+        "type": "text"
+      },
+      {
+        "name": "state",
+        "tag": "SELECT",
+        "type": "select-one"
+      },
+      {
+        "name": "city",
+        "tag": "SELECT",
+        "type": "select-one"
+      },
+      {
+        "name": "zip",
+        "tag": "INPUT",
+        "type": "text"
+      },
+      {
+        "name": "makeDefault",
+        "tag": "INPUT",
+        "type": "checkbox"
+      },
+      {
+        "name": "ship-option",
+        "tag": "INPUT",
+        "type": "radio"
+      },
+      {
+        "name": "ship-option",
+        "tag": "INPUT",
+        "type": "radio"
+      },
+      {
+        "name": "ship-option",
+        "tag": "INPUT",
+        "type": "radio"
+      },
+      {
+        "name": "payment",
+        "tag": "INPUT",
+        "type": "radio"
+      },
+      {
+        "name": "payment",
+        "tag": "INPUT",
+        "type": "radio"
+      },
+      {
+        "name": "payment",
+        "tag": "INPUT",
+        "type": "radio"
+      },
+      {
+        "name": "payment",
+        "tag": "INPUT",
+        "type": "radio"
+      },
+      {
+        "name": "savePayment",
+        "tag": "INPUT",
+        "type": "checkbox"
+      },
+      {
+        "name": "label",
+        "tag": "INPUT",
+        "type": "text"
+      },
+      {
+        "name": "recipient",
+        "tag": "INPUT",
+        "type": "text"
+      },
+      {
+        "name": "phone",
+        "tag": "INPUT",
+        "type": "tel"
+      },
+      {
+        "name": "country",
+        "tag": "SELECT",
+        "type": "select-one"
+      },
+      {
+        "name": "state",
+        "tag": "SELECT",
+        "type": "select-one"
+      },
+      {
+        "name": "city",
+        "tag": "SELECT",
+        "type": "select-one"
+      },
+      {
+        "name": "address",
+        "tag": "INPUT",
+        "type": "text"
+      },
+      {
+        "name": "apt",
+        "tag": "INPUT",
+        "type": "text"
+      },
+      {
+        "name": "zip",
+        "tag": "INPUT",
+        "type": "text"
+      },
+      {
+        "name": "makeDefault",
+        "tag": "INPUT",
+        "type": "checkbox"
+      },
+      {
+        "name": "",
+        "tag": "INPUT",
+        "type": "checkbox"
+      },
+      {
+        "name": "code",
+        "tag": "INPUT",
+        "type": "text"
+      }
+    ],
+    "filled": {
+      "recipient": "filled",
+      "phone": "filled",
+      "address": "filled",
+      "state": "select:Dhaka",
+      "city": "select:Dhaka",
+      "zip": "filled"
+    },
+    "placeBtn": "Place order",
+    "afterPlace": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=confirmation&placed=NK-20261130-0189",
+      "text": "Home\n›\nOrders\n›\nOrder confirmation\nOrder confirmed\n\nThank you — your order is placed. No payment was taken.\n\nNK-20261130-0189\n\nDec 01, 2026, 2:32 AM · Dhaka · cod\n\nOrder placed\n\nSpykar Men Stripes Grey Sweaters · L × 1 — ৳2,799\n\nGet it by Dec 04 - Dec 06\n\n৳2,429\n\nTrack order\nView orders\nContinue sho",
+      "toast": ""
+    },
+    "ordersApi": {
+      "status": 200,
+      "count": 1,
+      "first": "NK-20261130-0189"
+    },
+    "ordersPage": "Home\n›\nOrders & returns\nOrders & returns\n\nTrack your orders and manage disputes.\n\nBuyer Protection\n\nFull refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment method",
+    "orderDetailOpened": "View all",
+    "orderDetail": "Home\n›\nOrders & returns\nOrders & returns\n\nTrack your orders and manage disputes.\n\nBuyer Protection\n\nFull refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods are demo only.\n\nRead buyer protection\nView all\nPlaced\nProcessing\nProcessed\nCompleted\nTo review\nDis",
+    "nativeDialog": "confirm: Cancel this order? This can't be undone.",
+    "cancelClicked": true,
+    "afterCancel": {
+      "text": "Home\n›\nOrders & returns\nOrders & returns\n\nTrack your orders and manage disputes.\n\nBuyer Protection\n\nFull refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment method",
+      "toast": "Order cancelled"
+    },
+    "ordersAfterCancel": [
+      {
+        "n": "NK-20261130-0189",
+        "s": "cancelled"
+      }
+    ],
+    "cleanup": {
+      "status": 200,
+      "orders_deleted": 1
+    },
+    "reloginAfterDelete": 401
+  },
+  "bnBuyer": {
+    "home": {
+      "totalLatin": 417,
+      "uiCandidateCount": 376,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "কোড:NOOKBF500",
+        "কোড:NOOKBF370",
+        "Spykar Men Stripes Grey Sweaters",
+        "Pink Butterfly Hair Clips – Set of 4",
+        "Crystal Statement Ring – Silver Tone",
+        "Gold Heart Ring Set – Minimalist",
+        "Pressed Powder Compact – Natural Finish",
+        "Blue Enamel Fish Drop Earrings – Silver Tone",
+        "Large Powder Brush – Single, Soft Touch",
+        "Amber Glass Skincare Dropper Bottles – Set",
+        "Bamboo Toothbrush and Toothpaste Tube Set",
+        "Natural Bath Care Set – Soap, Comb and Sponge",
+        "Romantic Eau de Parfum – Red Silk Gift Edition",
+        "Red and Black Lipstick Tubes – Pattern Pack",
+        "Blue Matte Lipstick – Bold Statement Shade",
+        "Men's Classic Eau de Toilette – Woody and Fresh",
+        "Pure Fragrance Oil – Amber Glass Dropper Bottle",
+        "Home Décor Piece — Design 25",
+        "Elegant Eau de Parfum – Gift Presentation",
+        "Home Décor Piece — Design 22",
+        "Home Décor Piece — Design 21",
+        "Home Décor Piece — Design 24",
+        "Home Décor Piece — Design 16",
+        "Home Décor Piece — Design 02",
+        "Home Décor Piece — Design 21",
+        "Home Décor Piece — Design 06",
+        "Home Décor Piece — Design 15",
+        "Home Décor Piece — Design 17",
+        "Home Décor Piece — Design 18",
+        "Home Décor Piece — Design 19",
+        "Home Décor Piece — Design 13",
+        "Home Décor Piece — Design 16",
+        "Home Décor Piece — Design 15",
+        "Home Décor Piece — Design 23",
+        "Home Décor Piece — Design 14",
+        "Home Décor Piece — Design 08",
+        "Home Décor Piece — Design 01",
+        "Home Décor Piece — Design 17",
+        "Home Décor Piece — Design 11",
+        "Home Décor Piece — Design 12",
+        "Home Décor Piece — Design 08",
+        "Classic Kitchen Item — Design 01",
+        "Contemporary Storage Unit",
+        "Home Décor Piece — Design 03",
+        "Minimalist Outdoor Décor Piece — Design 04",
+        "Home Décor Piece — Design 04",
+        "Minimalist Kitchen Appliance — Design 04",
+        "Contemporary Kitchen Item — Design 03",
+        "Home Décor Piece — Design 02",
+        "Home Décor Piece — Design 03",
+        "Modern Kitchen Item — Design 02",
+        "Home Décor Piece — Design 06",
+        "Home Décor Piece — Design 05",
+        "Contemporary Outdoor Décor Piece — Design 03",
+        "Modern Outdoor Décor Piece — Design 02",
+        "Classic Bedding Set"
+      ]
+    },
+    "search": {
+      "totalLatin": 407,
+      "uiCandidateCount": 366,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "কোড:NOOKBF500",
+        "কোড:NOOKBF370",
+        "Spykar Men Stripes Grey Sweaters",
+        "Pink Butterfly Hair Clips – Set of 4",
+        "Crystal Statement Ring – Silver Tone",
+        "Gold Heart Ring Set – Minimalist",
+        "Pressed Powder Compact – Natural Finish",
+        "Blue Enamel Fish Drop Earrings – Silver Tone",
+        "Large Powder Brush – Single, Soft Touch",
+        "Amber Glass Skincare Dropper Bottles – Set",
+        "Bamboo Toothbrush and Toothpaste Tube Set",
+        "Natural Bath Care Set – Soap, Comb and Sponge",
+        "Romantic Eau de Parfum – Red Silk Gift Edition",
+        "Red and Black Lipstick Tubes – Pattern Pack",
+        "Blue Matte Lipstick – Bold Statement Shade",
+        "Men's Classic Eau de Toilette – Woody and Fresh",
+        "Pure Fragrance Oil – Amber Glass Dropper Bottle",
+        "Home Décor Piece — Design 25",
+        "Elegant Eau de Parfum – Gift Presentation",
+        "Home Décor Piece — Design 22",
+        "Home Décor Piece — Design 21",
+        "Home Décor Piece — Design 24",
+        "Home Décor Piece — Design 16",
+        "Home Décor Piece — Design 02",
+        "Home Décor Piece — Design 21",
+        "Home Décor Piece — Design 06",
+        "Home Décor Piece — Design 15",
+        "Home Décor Piece — Design 17",
+        "Home Décor Piece — Design 18",
+        "Home Décor Piece — Design 19",
+        "Home Décor Piece — Design 13",
+        "Home Décor Piece — Design 16",
+        "Home Décor Piece — Design 15",
+        "Home Décor Piece — Design 23",
+        "Home Décor Piece — Design 14",
+        "Home Décor Piece — Design 08",
+        "Home Décor Piece — Design 01",
+        "Home Décor Piece — Design 17",
+        "Home Décor Piece — Design 11",
+        "Home Décor Piece — Design 12",
+        "Home Décor Piece — Design 08",
+        "Classic Kitchen Item — Design 01",
+        "Contemporary Storage Unit",
+        "Home Décor Piece — Design 03",
+        "Minimalist Outdoor Décor Piece — Design 04",
+        "Home Décor Piece — Design 04",
+        "Minimalist Kitchen Appliance — Design 04",
+        "Contemporary Kitchen Item — Design 03",
+        "Home Décor Piece — Design 02",
+        "Home Décor Piece — Design 03",
+        "Modern Kitchen Item — Design 02",
+        "Home Décor Piece — Design 06",
+        "Home Décor Piece — Design 05",
+        "Contemporary Outdoor Décor Piece — Design 03",
+        "Modern Outdoor Décor Piece — Design 02",
+        "Classic Bedding Set"
+      ]
+    },
+    "deals": {
+      "totalLatin": 701,
+      "uiCandidateCount": 653,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "কোড:NOOKBF500",
+        "কোড:NOOKBF370",
+        "Spykar Men Stripes Grey Sweaters",
+        "Pink Butterfly Hair Clips – Set of 4",
+        "Crystal Statement Ring – Silver Tone",
+        "Gold Heart Ring Set – Minimalist",
+        "Pressed Powder Compact – Natural Finish",
+        "Blue Enamel Fish Drop Earrings – Silver Tone",
+        "Large Powder Brush – Single, Soft Touch",
+        "Amber Glass Skincare Dropper Bottles – Set",
+        "Bamboo Toothbrush and Toothpaste Tube Set",
+        "Natural Bath Care Set – Soap, Comb and Sponge",
+        "Romantic Eau de Parfum – Red Silk Gift Edition",
+        "Red and Black Lipstick Tubes – Pattern Pack",
+        "Blue Matte Lipstick – Bold Statement Shade",
+        "Men's Classic Eau de Toilette – Woody and Fresh",
+        "Pure Fragrance Oil – Amber Glass Dropper Bottle",
+        "Home Décor Piece — Design 25",
+        "Elegant Eau de Parfum – Gift Presentation",
+        "Home Décor Piece — Design 22",
+        "Home Décor Piece — Design 21",
+        "Home Décor Piece — Design 24",
+        "Home Décor Piece — Design 16",
+        "Home Décor Piece — Design 02",
+        "Home Décor Piece — Design 21",
+        "Home Décor Piece — Design 06",
+        "Home Décor Piece — Design 15",
+        "Home Décor Piece — Design 17",
+        "Home Décor Piece — Design 18",
+        "Home Décor Piece — Design 19",
+        "Home Décor Piece — Design 13",
+        "Home Décor Piece — Design 16",
+        "Home Décor Piece — Design 15",
+        "Home Décor Piece — Design 23",
+        "Home Décor Piece — Design 14",
+        "Home Décor Piece — Design 08",
+        "Home Décor Piece — Design 01",
+        "Home Décor Piece — Design 17",
+        "Home Décor Piece — Design 11",
+        "Home Décor Piece — Design 12",
+        "Home Décor Piece — Design 08",
+        "Classic Kitchen Item — Design 01",
+        "Contemporary Storage Unit",
+        "Home Décor Piece — Design 03",
+        "Minimalist Outdoor Décor Piece — Design 04",
+        "Home Décor Piece — Design 04",
+        "Minimalist Kitchen Appliance — Design 04",
+        "Contemporary Kitchen Item — Design 03",
+        "Home Décor Piece — Design 02",
+        "Home Décor Piece — Design 03",
+        "Modern Kitchen Item — Design 02",
+        "Home Décor Piece — Design 06",
+        "Home Décor Piece — Design 05",
+        "Contemporary Outdoor Décor Piece — Design 03",
+        "Modern Outdoor Décor Piece — Design 02",
+        "Classic Bedding Set"
+      ]
+    },
+    "pdp": {
+      "totalLatin": 100,
+      "uiCandidateCount": 74,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "Spykar Men Stripes Grey Sweaters",
+        "Spykar Men Stripes Grey Sweaters",
+        "· SKU 00A854BE…",
+        "XL",
+        "Spykar Men Stripes Grey Sweaters — Sweaters for men in grey. Casual wear, Fall 2011 season.",
+        "Service commitment",
+        "Shipping Free",
+        "Delivery Dec 04 - Dec 06",
+        "Return & refund policy ›",
+        "Security & Privacy — Safe payments · Secure personal details",
+        "পাঠানো হবে Not listed",
+        "DS",
+        "Spykar Men Stripes Grey Sweaters",
+        "Red Strawberry Stud Earrings – Cute Fruit",
+        "Black Bow Pearl Drop Earrings",
+        "Spykar Men Stripes Grey Sweaters — Sweaters for men in grey. Casual wear, Fall 2011 season.",
+        "Spykar · Spykar Men Stripes Grey Sweaters in পুরুষদের ফ্যাশন, sold by Demo Store ().",
+        "মূল তথ্য — Color: Grey · Material: Acrylic · Size: S, M, L, XL.",
+        "এই পণ্যে একটি স্টোর কুপন (L21BAPI10) আছে — উপরের কুপন স্ট্রিপ থেকে কোডটি কপি করুন, অথবা দোকানের পৃষ্ঠায় সংগ্রহ করুন।",
+        "ব্যবহারকারী নির্দেশিকা (PDF) — এই পণ্যের কোনো প্রস্তুতকারকের নির্দেশিকা ফাইলে নেই।",
+        "ব্যবহারকারী নির্দেশিকা ডাউনলোড করুন (.txt)",
+        "বৈশিষ্ট্য ডাউনলোড করুন (.txt)",
+        "men-clothing",
+        "Spykar",
+        "Grey",
+        "Acrylic",
+        "S, M, L, XL",
+        "Reid & Taylor Men Brown Blazer",
+        "Dark Green Crew Neck Sweatshirt",
+        "FIFA Men Full Sleeves Hoody Sweatshirt",
+        "Mens Black Crew Neck Sweatshirt",
+        "U.S. Polo Assn. Men Stripes Green Sweater",
+        "Navy Thermal Underwear Set",
+        "Navy Blue Casual Trousers",
+        "Mens Black Fleece Jogger Pants",
+        "Grey Cotton Boxer Briefs",
+        "Black Sports Track Pants",
+        "Mens Black Athletic Shorts",
+        "Red Strawberry Stud Earrings – Cute Fruit",
+        "Black Bow Pearl Drop Earrings",
+        "Red Bow Pearl Drop Earrings",
+        "Red Bow White Pom-Pom Drop Earrings",
+        "Pearl Bracelet with Heart Clasp",
+        "Pink Butterfly Hair Clips – Set of 4",
+        "Red Strawberry Stud Earrings – Cute Fruit",
+        "Gold Metal Hair Claw Clip",
+        "Navy Thermal Underwear Set",
+        "Black Canned Soft Drink 365ml",
+        "Black Bow Pearl Drop Earrings",
+        "Black Velvet Bow Hair Clip",
+        "Blush Compact Set – Rosy Cheeks",
+        "White Split Air Conditioner",
+        "Pearl Necklace and Crystal Earrings Set",
+        "Gold and Black Zip-Around Wallet",
+        "Gentle Shampoo Pump Bottles – Salon Care",
+        "Red Bow Pearl Drop Earrings"
+      ]
+    },
+    "cart": {
+      "totalLatin": 35,
+      "uiCandidateCount": 17,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "Allen Solly",
+        "Amante",
+        "Ant Kids",
+        "Arrow Woman",
+        "Asics",
+        "Aurelle",
+        "Avirate",
+        "Baggit",
+        "Alt",
+        "Shift",
+        "Alt",
+        "Esc",
+        "Enter"
+      ]
+    },
+    "orders": {
+      "totalLatin": 36,
+      "uiCandidateCount": 18,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "Allen Solly",
+        "Amante",
+        "Ant Kids",
+        "Arrow Woman",
+        "Asics",
+        "Aurelle",
+        "Avirate",
+        "Baggit",
+        "Eva",
+        "Alt",
+        "Shift",
+        "Alt",
+        "Esc",
+        "Enter"
+      ]
+    },
+    "account": {
+      "totalLatin": 36,
+      "uiCandidateCount": 18,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "Allen Solly",
+        "Amante",
+        "Ant Kids",
+        "Arrow Woman",
+        "Asics",
+        "Aurelle",
+        "Avirate",
+        "Baggit",
+        "Eva",
+        "Alt",
+        "Shift",
+        "Alt",
+        "Esc",
+        "Enter"
+      ]
+    },
+    "help": {
+      "totalLatin": 36,
+      "uiCandidateCount": 18,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "ARN কী?",
+        "Allen Solly",
+        "Amante",
+        "Ant Kids",
+        "Arrow Woman",
+        "Asics",
+        "Aurelle",
+        "Avirate",
+        "Baggit",
+        "Alt",
+        "Shift",
+        "Alt",
+        "Esc",
+        "Enter"
+      ]
+    },
+    "wholesale": {
+      "totalLatin": 1582,
+      "uiCandidateCount": 1551,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "Nook Business",
+        "Services",
+        "Financial services",
+        "Item analysis",
+        "Dropshipping API",
+        "RFQ for product sourcing",
+        "Tips for starting your business",
+        "WHOLESALE FEST",
+        "Up to 55% off",
+        "Phone cases for resale",
+        "Kitchen gadgets in bulk",
+        "LED strip lights wholesale",
+        "Sourcing",
+        "Shop Radar",
+        "Bulk pricing, quotes, samples and Buyer Protection — for verified business buyers.",
+        "Verify identity to access benefits",
+        "Identity verification isn't open in Nook yet — business registration, bulk pricing tiers and tax exemption need backend support first.",
+        "Based on products you viewed",
+        "Spykar Men Stripes Grey Sweaters",
+        "/ unit · MOQ 20",
+        "Top stores by items sold",
+        "155 items sold",
+        "Spykar Men Stripes Grey Sweaters",
+        "Demo Business Store",
+        "0 items sold",
+        "Demo Direct Store",
+        "0 items sold",
+        "20+ units — per-unit prices for bulk orders",
+        "No bulk savings right now.",
+        "Based on products you viewed",
+        "Spykar Men Stripes Grey Sweaters",
+        "/ unit · MOQ 20",
+        "Red Strawberry Stud Earrings – Cute Fruit",
+        "/ unit · MOQ 20",
+        "Gold Metal Hair Claw Clip",
+        "/ unit · MOQ 20",
+        "Navy Thermal Underwear Set",
+        "/ unit · MOQ 20",
+        "Black Canned Soft Drink 365ml",
+        "/ unit · MOQ 20",
+        "Black Bow Pearl Drop Earrings",
+        "/ unit · MOQ 20",
+        "Black Velvet Bow Hair Clip",
+        "/ unit · MOQ 20",
+        "Blush Compact Set – Rosy Cheeks",
+        "/ unit · MOQ 20",
+        "White Split Air Conditioner",
+        "/ unit · MOQ 20",
+        "Pearl Necklace and Crystal Earrings Set",
+        "/ unit · MOQ 20",
+        "Gold and Black Zip-Around Wallet",
+        "/ unit · MOQ 20",
+        "Gentle Shampoo Pump Bottles – Salon Care",
+        "/ unit · MOQ 20",
+        "Red Bow Pearl Drop Earrings",
+        "/ unit · MOQ 20"
+      ]
+    },
+    "store": {
+      "totalLatin": 265,
+      "uiCandidateCount": 238,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "DS",
+        "Basics",
+        "Black Coffee",
+        "FCUK Underwear",
+        "FIFA",
+        "Fabindia",
+        "Jockey ELANCE",
+        "Jockey MC",
+        "John Miller",
+        "Just Natural",
+        "Lee",
+        "Levis",
+        "Myntra",
+        "Nike",
+        "Nook Choice",
+        "Parx",
+        "Probase",
+        "Reid & Taylor",
+        "SDL by Sweet Dreams",
+        "Scullers",
+        "Spykar",
+        "Status Quo",
+        "U.S. Polo Assn.",
+        "UCB Men's",
+        "United Colors of Benetton",
+        "Wildcraft",
+        "Allen Solly",
+        "Baggit",
+        "Belmonte",
+        "Estelle",
+        "Fabindia",
+        "Femella",
+        "Flying Machine",
+        "Hakashi",
+        "Idee",
+        "Ivory Tag",
+        "Lencia Sterling",
+        "Lucera",
+        "Madagascar 3 Infant",
+        "Manchester United",
+        "Maxima",
+        "Miki Pearl",
+        "Nook Choice",
+        "Nook Essentials",
+        "Pearl & Co.",
+        "Peter England",
+        "Proline",
+        "Puma",
+        "Reid & Taylor",
+        "Revv",
+        "Royal Diadem",
+        "ToniQ",
+        "United Colors of Benetton",
+        "Vogue",
+        "Nook Choice",
+        "Nook Essentials"
+      ]
+    },
+    "categories": {
+      "totalLatin": 229,
+      "uiCandidateCount": 211,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "Explore departments and their subcategories.",
+        "Big Sale",
+        "Up to 55% off",
+        "Shop deals",
+        "Find a category",
+        "47 departments",
+        "Women’s Fashion",
+        "42 items",
+        "Jeans",
+        "T-Shirts & Polos",
+        "Leggings",
+        "Skirts",
+        "Bottoms",
+        "Clothing",
+        "Dresses",
+        "Lingerie & Sleepwear",
+        "Outerwear",
+        "Sarees & Kurtas",
+        "Tops",
+        "Men’s Fashion",
+        "88 items",
+        "Jeans",
+        "Underwear",
+        "Sweaters",
+        "Shirts",
+        "Polo Shirts",
+        "Vests",
+        "Clothing",
+        "Jeans & Trousers",
+        "Outerwear",
+        "T-shirts & Polos",
+        "Underwear & Sleepwear",
+        "Girls’ Fashion",
+        "29 items",
+        "Clothing",
+        "Dresses",
+        "Boys’ Fashion",
+        "33 items",
+        "Clothing",
+        "Shoes & Footwear",
+        "75 items",
+        "Slippers",
+        "Boots",
+        "Dress Shoes",
+        "Sandals",
+        "Flats",
+        "Formal Shoes",
+        "Sandals & Slides",
+        "Sport Shoes",
+        "Jewelry, Watches & Accessories",
+        "62 items",
+        "Rings",
+        "Earrings",
+        "Bags & Handbags",
+        "Belts",
+        "Jewelry"
+      ]
+    },
+    "protection": {
+      "totalLatin": 35,
+      "uiCandidateCount": 17,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "Allen Solly",
+        "Amante",
+        "Ant Kids",
+        "Arrow Woman",
+        "Asics",
+        "Aurelle",
+        "Avirate",
+        "Baggit",
+        "Alt",
+        "Shift",
+        "Alt",
+        "Esc",
+        "Enter"
+      ]
+    },
+    "affiliate": {
+      "totalLatin": 84,
+      "uiCandidateCount": 66,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "Home",
+        "Affiliate programme",
+        "📣 Promote, earn and grow",
+        "Nook Affiliate Programme",
+        "Register your interest in the Nook Affiliate Programme — an invite-only pilot. Commission is only paid once the pilot opens and a campaign s",
+        "725 listings",
+        "12 stores",
+        "29 departments",
+        "Invite-only pilot",
+        "invite-only pilot",
+        "Commission rates are set per campaign",
+        "Promote and earn in 4 simple steps",
+        "1. Choose products and get tracking links",
+        "Pick products from the live Nook catalogue. Tracking links are issued when the pilot opens.",
+        "2. Promote in your channels",
+        "Share your links where your audience already is — any of the 8 channels below.",
+        "3. Bring more traffic and orders",
+        "Once the pilot opens, orders that come through your links would count toward your commission.",
+        "4. Get commission",
+        "Commission would be paid per campaign, at the rate set for that campaign — if and when a campaign sets one. Earnings reports arrive with the",
+        "Channels",
+        "Influencer",
+        "Chat groups",
+        "Content / blog sites",
+        "Coupon sites",
+        "Price comparison sites",
+        "Cashback sites",
+        "Networks and agencies",
+        "Deal sites",
+        "The 8 channels above are the ones affiliate programmes like this support. An affiliate API and real-time order pushes are not available yet ",
+        "Register your interest",
+        "Influencer",
+        "Chat groups",
+        "Content / blog sites",
+        "Coupon sites",
+        "Price comparison sites",
+        "Cashback sites",
+        "Networks and agencies",
+        "Deal sites",
+        "Register interest",
+        "Sent to Nook under your account — you need to be signed in. Approval is manual; there is no fixed commission rate yet, and no rate is promis",
+        "Frequently asked questions",
+        "How does the Affiliate Program work?",
+        "Who can join?",
+        "The pilot is invite-only. Anyone who can promote products to an audience in Bangladesh can register interest; Nook invites pilot publishers ",
+        "What kind of support does Nook provide?",
+        "How do I join?",
+        "Fill in the register-interest form above — it is sent to Nook under your account. Nook will open invites from the registered list when the p",
+        "Support",
+        "Allen Solly",
+        "Amante",
+        "Ant Kids",
+        "Arrow Woman",
+        "Asics",
+        "Aurelle",
+        "Avirate"
+      ]
+    },
+    "ipr": {
+      "totalLatin": 65,
+      "uiCandidateCount": 47,
+      "ui": [
+        "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।",
+        "ডেলিভারি BD · BDT",
+        "বাংলা · BDT",
+        "BDT (৳) — দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।",
+        "Home",
+        "Report IPR infringement",
+        "🛡 Report IPR infringement",
+        "Report IPR infringement",
+        "If a listing on Nook infringes your trademark, copyright or patent, tell us here. Nook removes listings that break the rules — see Terms of ",
+        "How reporting works — 4 steps",
+        "Nook follows the same four steps as the live IPP platform:",
+        "1. Account Registration",
+        "Sign in to your Nook account — reports are filed under your account.",
+        "2. IPR Authentication",
+        "Show you hold the right: give the rights-holder name below and link evidence (registration, licence or publication proof) — up to 5 links.",
+        "3. Notice Submission",
+        "Submit the notice with this form. It is sent to Nook and you get a reference number starting NK-IPR-… Keep it.",
+        "4. Status Check",
+        "Check back with your reference number using the lookup below. Your submitted reports are listed under “My reports”.",
+        "Submit a notice",
+        "Trademark",
+        "Copyright",
+        "Patent",
+        "Evidence is links only — Nook takes no file uploads here. Up to 5 http(s) URLs.",
+        "Submit IPR notice",
+        "Filed under your Nook account. You need to be signed in — the form asks you to sign in if you are not.",
+        "Check a report's status",
+        "Check status",
+        "Only the reporter (and Nook admins) can read a report — any other reference shows “not found”.",
+        "My reports",
+        "Sign in to see the reports filed under your account.",
+        "What happens next",
+        "received",
+        "Disputes & Reports",
+        "Allen Solly",
+        "Amante",
+        "Ant Kids",
+        "Arrow Woman",
+        "Asics",
+        "Aurelle",
+        "Avirate",
+        "Baggit",
+        "Alt",
+        "Shift",
+        "Alt",
+        "Esc",
+        "Enter"
+      ]
+    }
+  },
+  "small": {
+    "1280-home": {
+      "count": 509,
+      "byCtx": {
+        "page": 471,
+        "card": 18,
+        "nav": 13,
+        "footer": 7
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to products",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Coupon Center ›",
+          "h": 18,
+          "w": 95,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Sale banner 1",
+          "h": 28,
+          "w": 28,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Sale banner 2",
+          "h": 28,
+          "w": 28,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "View all",
+          "h": 30,
+          "w": 45,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "‹",
+          "h": 32,
+          "w": 32,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Spykar Men Stripes Grey Sweaters",
+          "h": 31,
+          "w": 141,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Pink Butterfly Hair Clips – Set of 4",
+          "h": 31,
+          "w": 144,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Crystal Statement Ring – Silver Tone",
+          "h": 31,
+          "w": 143,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Gold Heart Ring Set – Minimalist",
+          "h": 31,
+          "w": 123,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Pressed Powder Compact – Natural Finish",
+          "h": 31,
+          "w": 160,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Blue Enamel Fish Drop Earrings – Silver ",
+          "h": 31,
+          "w": 125,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Large Powder Brush – Single, Soft Touch",
+          "h": 31,
+          "w": 123,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Amber Glass Skincare Dropper Bottles – S",
+          "h": 31,
+          "w": 124,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Bamboo Toothbrush and Toothpaste Tube Se",
+          "h": 31,
+          "w": 141,
+          "ctx": "page"
+        }
+      ],
+      "cardSamples": [
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        }
+      ]
+    },
+    "1280-search": {
+      "count": 221,
+      "byCtx": {
+        "page": 178,
+        "nav": 18,
+        "card": 18,
+        "footer": 7
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to products",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "SELECT",
+          "txt": "Featured\nPrice: low to high\nPrice: high ",
+          "h": 35,
+          "w": 159,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "All",
+          "h": 33,
+          "w": 38,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "On sale",
+          "h": 33,
+          "w": 65,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Footwear",
+          "h": 33,
+          "w": 76,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Accessories",
+          "h": 33,
+          "w": 92,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Women’s fashion",
+          "h": 33,
+          "w": 118,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Men’s fashion",
+          "h": 33,
+          "w": 100,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Tech",
+          "h": 33,
+          "w": 50,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Home & living",
+          "h": 33,
+          "w": 98,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Beauty",
+          "h": 33,
+          "w": 64,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Nook Choice",
+          "h": 33,
+          "w": 94,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Retail results",
+          "h": 30,
+          "w": 96,
+          "ctx": "nav"
+        },
+        {
+          "tag": "A",
+          "txt": "Wholesale results",
+          "h": 30,
+          "w": 123,
+          "ctx": "nav"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Clear",
+          "h": 30,
+          "w": 31,
+          "ctx": "page"
+        }
+      ],
+      "cardSamples": [
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        }
+      ]
+    },
+    "1280-deals": {
+      "count": 500,
+      "byCtx": {
+        "page": 450,
+        "nav": 26,
+        "card": 18,
+        "footer": 6
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to products",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "See all coupons in the Coupon Center ›",
+          "h": 16,
+          "w": 240,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "‹",
+          "h": 32,
+          "w": 32,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Spykar Men Stripes Grey Sweaters",
+          "h": 31,
+          "w": 141,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Pink Butterfly Hair Clips – Set of 4",
+          "h": 31,
+          "w": 166,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Crystal Statement Ring – Silver Tone",
+          "h": 31,
+          "w": 143,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Gold Heart Ring Set – Minimalist",
+          "h": 31,
+          "w": 123,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Pressed Powder Compact – Natural Finish",
+          "h": 31,
+          "w": 160,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Blue Enamel Fish Drop Earrings – Silver ",
+          "h": 31,
+          "w": 125,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Large Powder Brush – Single, Soft Touch",
+          "h": 31,
+          "w": 165,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Amber Glass Skincare Dropper Bottles – S",
+          "h": 31,
+          "w": 124,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Bamboo Toothbrush and Toothpaste Tube Se",
+          "h": 31,
+          "w": 141,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Natural Bath Care Set – Soap, Comb and S",
+          "h": 31,
+          "w": 169,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Romantic Eau de Parfum – Red Silk Gift E",
+          "h": 31,
+          "w": 150,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Red and Black Lipstick Tubes – Pattern P",
+          "h": 31,
+          "w": 164,
+          "ctx": "page"
+        }
+      ],
+      "cardSamples": [
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        }
+      ]
+    },
+    "1280-categories": {
+      "count": 183,
+      "byCtx": {
+        "page": 104,
+        "nav": 48,
+        "footer": 31
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to content",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Home",
+          "h": 18,
+          "w": 35,
+          "ctx": "nav"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "Try electronics, fashion, or home",
+          "h": 40,
+          "w": 520,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Women’s Fashion",
+          "h": 22,
+          "w": 136,
+          "ctx": "nav"
+        },
+        {
+          "tag": "A",
+          "txt": "Jeans",
+          "h": 18,
+          "w": 32,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "T-Shirts & Polos",
+          "h": 18,
+          "w": 91,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Leggings",
+          "h": 18,
+          "w": 53,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Skirts",
+          "h": 18,
+          "w": 33,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Bottoms",
+          "h": 18,
+          "w": 51,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Clothing",
+          "h": 18,
+          "w": 50,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Dresses",
+          "h": 18,
+          "w": 45,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Lingerie & Sleepwear",
+          "h": 18,
+          "w": 119,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Outerwear",
+          "h": 18,
+          "w": 62,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Sarees & Kurtas",
+          "h": 18,
+          "w": 89,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Tops",
+          "h": 18,
+          "w": 27,
+          "ctx": "page"
+        }
+      ],
+      "cardSamples": []
+    },
+    "1280-pdp": {
+      "count": 74,
+      "byCtx": {
+        "page": 41,
+        "nav": 2,
+        "footer": 31
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to content",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Home",
+          "h": 18,
+          "w": 35,
+          "ctx": "nav"
+        },
+        {
+          "tag": "A",
+          "txt": "Men’s Fashion",
+          "h": 18,
+          "w": 82,
+          "ctx": "nav"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 18,
+          "w": 70,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "1 Reviews",
+          "h": 18,
+          "w": 53,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "10% off on ৳500\n›",
+          "h": 38,
+          "w": 374,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Size guide",
+          "h": 23,
+          "w": 69,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "L",
+          "h": 36,
+          "w": 31,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "M",
+          "h": 36,
+          "w": 35,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "S",
+          "h": 36,
+          "w": 32,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "XL",
+          "h": 36,
+          "w": 39,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 15,
+          "w": 69,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Retail",
+          "h": 35,
+          "w": 117,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Wholesale",
+          "h": 35,
+          "w": 117,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "−",
+          "h": 34,
+          "w": 34,
+          "ctx": "page"
+        }
+      ],
+      "cardSamples": []
+    },
+    "1280-account": {
+      "count": 33,
+      "byCtx": {
+        "page": 1,
+        "nav": 1,
+        "footer": 31
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to content",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Home",
+          "h": 18,
+          "w": 35,
+          "ctx": "nav"
+        },
+        {
+          "tag": "A",
+          "txt": "Open My Coins",
+          "h": 42,
+          "w": 112,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "headphones",
+          "h": 34,
+          "w": 100,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "sneakers",
+          "h": 34,
+          "w": 79,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "watch",
+          "h": 34,
+          "w": 65,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "lipstick",
+          "h": 34,
+          "w": 70,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "backpack",
+          "h": 34,
+          "w": 86,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "perfume",
+          "h": 34,
+          "w": 77,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "laptop sleeve",
+          "h": 34,
+          "w": 106,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "sari",
+          "h": 34,
+          "w": 48,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "Help center",
+          "h": 24,
+          "w": 260,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "Buyer protection",
+          "h": 24,
+          "w": 260,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "Return & refund",
+          "h": 24,
+          "w": 260,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "Track your order",
+          "h": 24,
+          "w": 260,
+          "ctx": "footer"
+        }
+      ],
+      "cardSamples": []
+    },
+    "390-home": {
+      "count": 355,
+      "byCtx": {
+        "page": 319,
+        "card": 18,
+        "nav": 12,
+        "footer": 6
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to products",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "UP TO 55% OFF >",
+          "h": 43,
+          "w": 270,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Coupon Center ›",
+          "h": 18,
+          "w": 95,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Sale banner 1",
+          "h": 28,
+          "w": 28,
+          "ctx": "page"
+        },
+        {
+          "tag": "BUTTON",
+          "txt": "Sale banner 2",
+          "h": 28,
+          "w": 28,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Gold Heart Ring Set – Minimalist",
+          "h": 31,
+          "w": 91,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Home Décor Piece — Design 11",
+          "h": 31,
+          "w": 100,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Classic Kitchen Item — Design 01",
+          "h": 31,
+          "w": 98,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Contemporary Storage Unit",
+          "h": 31,
+          "w": 85,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Modern Kitchen Item — Design 02",
+          "h": 31,
+          "w": 100,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Classic Bedding Set",
+          "h": 31,
+          "w": 92,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Premium Table",
+          "h": 15,
+          "w": 83,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Modern Chair",
+          "h": 15,
+          "w": 77,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Minimalist Table",
+          "h": 15,
+          "w": 91,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Modern Table",
+          "h": 15,
+          "w": 77,
+          "ctx": "page"
+        }
+      ],
+      "cardSamples": [
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        }
+      ]
+    },
+    "390-search": {
+      "count": 198,
+      "byCtx": {
+        "page": 160,
+        "nav": 14,
+        "card": 18,
+        "footer": 6
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to products",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Retail results",
+          "h": 30,
+          "w": 96,
+          "ctx": "nav"
+        },
+        {
+          "tag": "A",
+          "txt": "Wholesale results",
+          "h": 30,
+          "w": 123,
+          "ctx": "nav"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "1",
+          "h": 13,
+          "w": 13,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "1",
+          "h": 13,
+          "w": 13,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "1",
+          "h": 13,
+          "w": 13,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "0",
+          "h": 13,
+          "w": 140,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "4",
+          "h": 13,
+          "w": 140,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "brand",
+          "h": 13,
+          "w": 140,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "ADIDAS",
+          "h": 13,
+          "w": 140,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "ADIDAS Kids",
+          "h": 13,
+          "w": 140,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "ADIDAS Originals",
+          "h": 13,
+          "w": 140,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "ADIDAS Women's",
+          "h": 13,
+          "w": 140,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "Allen Solly",
+          "h": 13,
+          "w": 140,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "Amante",
+          "h": 13,
+          "w": 140,
+          "ctx": "page"
+        }
+      ],
+      "cardSamples": [
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        }
+      ]
+    },
+    "390-deals": {
+      "count": 463,
+      "byCtx": {
+        "page": 430,
+        "nav": 9,
+        "card": 18,
+        "footer": 6
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to products",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "See all coupons in the Coupon Center ›",
+          "h": 16,
+          "w": 240,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Spykar Men Stripes Grey Sweaters",
+          "h": 31,
+          "w": 141,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Pink Butterfly Hair Clips – Set of 4",
+          "h": 31,
+          "w": 166,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Crystal Statement Ring – Silver Tone",
+          "h": 31,
+          "w": 143,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Gold Heart Ring Set – Minimalist",
+          "h": 31,
+          "w": 123,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Pressed Powder Compact – Natural Finish",
+          "h": 31,
+          "w": 160,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Blue Enamel Fish Drop Earrings – Silver ",
+          "h": 31,
+          "w": 125,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Large Powder Brush – Single, Soft Touch",
+          "h": 31,
+          "w": 165,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Amber Glass Skincare Dropper Bottles – S",
+          "h": 31,
+          "w": 124,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Bamboo Toothbrush and Toothpaste Tube Se",
+          "h": 31,
+          "w": 141,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Natural Bath Care Set – Soap, Comb and S",
+          "h": 31,
+          "w": 169,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Romantic Eau de Parfum – Red Silk Gift E",
+          "h": 31,
+          "w": 150,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Red and Black Lipstick Tubes – Pattern P",
+          "h": 31,
+          "w": 164,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Blue Matte Lipstick – Bold Statement Sha",
+          "h": 31,
+          "w": 148,
+          "ctx": "page"
+        }
+      ],
+      "cardSamples": [
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 13,
+          "w": 63,
+          "ctx": "card"
+        }
+      ]
+    },
+    "390-categories": {
+      "count": 180,
+      "byCtx": {
+        "page": 104,
+        "nav": 46,
+        "footer": 30
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to content",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Home",
+          "h": 18,
+          "w": 35,
+          "ctx": "nav"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "Try electronics, fashion, or home",
+          "h": 40,
+          "w": 366,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Women’s Fashion",
+          "h": 22,
+          "w": 136,
+          "ctx": "nav"
+        },
+        {
+          "tag": "A",
+          "txt": "Jeans",
+          "h": 18,
+          "w": 32,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "T-Shirts & Polos",
+          "h": 18,
+          "w": 91,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Leggings",
+          "h": 18,
+          "w": 53,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Skirts",
+          "h": 18,
+          "w": 33,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Bottoms",
+          "h": 18,
+          "w": 51,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Clothing",
+          "h": 18,
+          "w": 50,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Dresses",
+          "h": 18,
+          "w": 45,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Lingerie & Sleepwear",
+          "h": 18,
+          "w": 119,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Outerwear",
+          "h": 18,
+          "w": 62,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Sarees & Kurtas",
+          "h": 18,
+          "w": 89,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Tops",
+          "h": 18,
+          "w": 27,
+          "ctx": "page"
+        }
+      ],
+      "cardSamples": []
+    },
+    "390-pdp": {
+      "count": 52,
+      "byCtx": {
+        "page": 20,
+        "nav": 2,
+        "footer": 30
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to content",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Home",
+          "h": 18,
+          "w": 35,
+          "ctx": "nav"
+        },
+        {
+          "tag": "A",
+          "txt": "Men’s Fashion",
+          "h": 18,
+          "w": 82,
+          "ctx": "nav"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 18,
+          "w": 70,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "1 Reviews",
+          "h": 18,
+          "w": 53,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 15,
+          "w": 69,
+          "ctx": "page"
+        },
+        {
+          "tag": "INPUT",
+          "txt": "1",
+          "h": 40,
+          "w": 44,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Return & refund policy ›",
+          "h": 15,
+          "w": 137,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Demo Store",
+          "h": 15,
+          "w": 70,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "★★★★★ 4.7 · 1 follower",
+          "h": 15,
+          "w": 145,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "men-clothing",
+          "h": 34,
+          "w": 108,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Spykar",
+          "h": 34,
+          "w": 69,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Men’s Fashion",
+          "h": 34,
+          "w": 110,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Grey",
+          "h": 34,
+          "w": 56,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Acrylic",
+          "h": 34,
+          "w": 68,
+          "ctx": "page"
+        }
+      ],
+      "cardSamples": []
+    },
+    "390-account": {
+      "count": 32,
+      "byCtx": {
+        "page": 1,
+        "nav": 1,
+        "footer": 30
+      },
+      "samples": [
+        {
+          "tag": "A",
+          "txt": "Skip to content",
+          "h": 1,
+          "w": 1,
+          "ctx": "page"
+        },
+        {
+          "tag": "A",
+          "txt": "Home",
+          "h": 18,
+          "w": 35,
+          "ctx": "nav"
+        },
+        {
+          "tag": "A",
+          "txt": "headphones",
+          "h": 34,
+          "w": 100,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "sneakers",
+          "h": 34,
+          "w": 79,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "watch",
+          "h": 34,
+          "w": 65,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "lipstick",
+          "h": 34,
+          "w": 70,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "backpack",
+          "h": 34,
+          "w": 86,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "perfume",
+          "h": 34,
+          "w": 77,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "laptop sleeve",
+          "h": 34,
+          "w": 106,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "sari",
+          "h": 34,
+          "w": 48,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "Help center",
+          "h": 42,
+          "w": 173,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "Buyer protection",
+          "h": 42,
+          "w": 173,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "Return & refund",
+          "h": 42,
+          "w": 173,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "Track your order",
+          "h": 42,
+          "w": 173,
+          "ctx": "footer"
+        },
+        {
+          "tag": "A",
+          "txt": "All categories",
+          "h": 42,
+          "w": 173,
+          "ctx": "footer"
+        }
+      ],
+      "cardSamples": []
+    }
+  }
+}

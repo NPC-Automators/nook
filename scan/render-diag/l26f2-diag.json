@@ -1,0 +1,41 @@
+{
+  "loop": 26,
+  "lane": "f2-diag",
+  "errors": [],
+  "cover": {
+    "viewport": {
+      "w": 390,
+      "h": 844,
+      "scrollY": 0
+    },
+    "btnRect": {
+      "x": 20,
+      "y": 2067,
+      "w": 54,
+      "h": 48
+    },
+    "inViewport": false,
+    "atPoint": null,
+    "btnZ": "auto",
+    "btnPos": "static",
+    "hoverZ": "1",
+    "cardIndex": 0,
+    "afterScroll": {
+      "btnRect": {
+        "x": 20,
+        "y": 398,
+        "w": 54,
+        "h": 48
+      },
+      "atPoint": "BUTTON.preview-btn",
+      "isButtonOnTop": true
+    }
+  },
+  "dispatch": {
+    "tapAfterScroll": {
+      "url": "http://127.0.0.1:3000/",
+      "panelOpen": true,
+      "panelTitle": "Quick view\nSpykar Men Stripes Grey Sweaters\n\n★★★★★ 5.0 · 75 "
+    }
+  }
+}

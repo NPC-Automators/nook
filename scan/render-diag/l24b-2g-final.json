@@ -1,0 +1,52 @@
+{
+  "errors": [],
+  "apiAwaiting": 15,
+  "apiUnread": 271,
+  "overview": {
+    "awaitingLine": "15 orders awaiting shipment",
+    "lowStockLine": "58 products low on stock",
+    "notifBadge": "271"
+  },
+  "inventory": {
+    "firstRowText": "7UP Lemon Lime Soda Cans 6-Pack\n\nSingle (53) · Pack of 3 (78) · Pack of 2 (39)\t4644EE7C\t278\t5\tIn stock\tAdjust Threshold History",
+    "inputs": [],
+    "btns": [
+      "Adjust",
+      "Threshold",
+      "History"
+    ]
+  },
+  "reviewReply": {
+    "savedText": "Seller reply: L24B test seller reply — thanks for shopping with us!"
+  },
+  "reviewReplyAfterReload": {
+    "savedText": "Seller reply: L24B test seller reply — thanks for shopping with us!"
+  },
+  "profileHeadlineInput": true,
+  "profileSaved": true,
+  "profileApi": {
+    "headline": null,
+    "keys": [
+      "id",
+      "owner_user_id",
+      "name",
+      "slug",
+      "type",
+      "description",
+      "phone",
+      "address",
+      "payout_method",
+      "payout_account",
+      "status",
+      "rating",
+      "followers",
+      "created_at",
+      "country",
+      "seller_type",
+      "company_name",
+      "company_address",
+      "tax_number",
+      "rep_name"
+    ]
+  }
+}

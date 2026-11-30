@@ -1,0 +1,42 @@
+{
+  "pdpReviewsBefore": {
+    "f4anywhere": false,
+    "f4els": 0,
+    "reviewWordCount": 4,
+    "hasLoadMore": false
+  },
+  "pdpReviewsAfter": {
+    "f4anywhere": true,
+    "section": "Customer Reviews (2) | Questions & Answers | Store | More to love | Shipping & returns | Wholesale pricing | Customer reviews | Reviews from buyers. The rating above is the live review mean when the catalogue has no rating of its own. | Write a review | You can review after your order is delivered — sign in first. | 5.0 / 5 | ★★★★★ | 2 ratings · mean 5.0 from 1 review | 5★ | 1 | 4★ | 0 | 3★ | 0 | 2★ | 0 | 1★ | 0 | No photo reviews yet — photos can't be attached to reviews yet. | All (1) | With photos (0) | With text (1) | test (1) | review (1) | edited (1) | wording (1) | still (1) | Sort | Sort by default | Newest | Most helpful | Rating | All ratings | 5 stars | 4 stars | 3 stars | 2 stars | 1 star | ★★★★★ | F4 review | F4 test review — edited wording, still good. | F4 Buyer · 2026-11-29 | ✓ Verified purchase | Helpful (0) | … | Listing overview | Summary put together from this listing’s details (price, rating, sales and options). It is not a buyer review. | Spykar · Spykar Men"
+  },
+  "pdpQA": {
+    "section": "Questions & Answers | Store | More to love | Shipping & returns | Wholesale pricing | Customer reviews | Reviews from buyers. The rating above is the live review mean when the catalogue has no rating of its own. | Write a review | You can review after your order is delivered — sign in first. | 5.0 / 5 | ★★★★★ | 2 ratings · mean 5.0 from 1 review | 5★ | 1 | 4★ | 0 | 3★ | 0 | 2★ | 0 | 1★ | 0 | No photo reviews yet — photos can't be attached to reviews yet. | All (1) | With photos (0) | With text (1) | test (1) | review (1) | edited (1) | wording (1",
+    "askPresent": false
+  },
+  "pageErrors": [],
+  "checkout": {
+    "status": 400,
+    "j": {
+      "error": {
+        "code": "bad_request",
+        "message": "bad request: delivery address is required"
+      }
+    }
+  },
+  "ordersPage": "Home | › | Orders & returns | Orders & returns | Track your orders and manage disputes. | Buyer Protection | Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods are demo only. | Read buyer protection | View all | P",
+  "diagnosis": {
+    "totals": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ | General | Overview | Notifications (254) | Selling | Products | Inventory | Orders | Returns & disputes | Draft orders | Abandoned checkouts | Customers | Messages | Customers | Reviews | Q&A | Growth | An"
+  },
+  "demoErrors": [],
+  "cleanup": {
+    "status": 200,
+    "j": {
+      "data": {
+        "deleted": true,
+        "orders_deleted": 0,
+        "store_deleted": false
+      }
+    },
+    "reloginStatus": 401
+  }
+}

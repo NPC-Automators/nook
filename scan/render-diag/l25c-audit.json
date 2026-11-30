@@ -1,0 +1,239 @@
+{
+  "findings": [
+    {
+      "sev": "P3",
+      "title": "radar-tab h2 \"Top stores\" still English in BN",
+      "detail": {
+        "h2s": [
+          "ছবি দিয়ে খুঁজুন",
+          "Top stores",
+          "Demo Store",
+          "বাল্কে উপলব্ধ পণ্য",
+          "কীবোর্ড শর্টকাট"
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "radar tab label \"Shop Radar\" still English in BN",
+      "detail": {
+        "tabs": [
+          "Sourcing",
+          "Shop Radar"
+        ]
+      }
+    },
+    {
+      "sev": "P1",
+      "title": "\"Extra 5% off with coins\" back in storefront.js",
+      "detail": {
+        "fivePct": 1,
+        "welcomeDeal": 0,
+        "fakeStats": 0
+      }
+    }
+  ],
+  "checks": {
+    "sweep": {
+      "loads": 56,
+      "withErrors": 0,
+      "overflow": [],
+      "deadHrefViews": []
+    },
+    "counts": {
+      "apiTotal": 725,
+      "homeShows": "725",
+      "searchApi": 34,
+      "searchShows": "34",
+      "storeShows": "725"
+    },
+    "radar-bn": {
+      "h2s": [
+        "ছবি দিয়ে খুঁজুন",
+        "Top stores",
+        "Demo Store",
+        "বাল্কে উপলব্ধ পণ্য",
+        "কীবোর্ড শর্টকাট"
+      ],
+      "tabs": [
+        "Sourcing",
+        "Shop Radar"
+      ]
+    },
+    "radar-en": {
+      "h2s": [
+        "Search by image",
+        "Top stores",
+        "Demo Store",
+        "Products available in bulk",
+        "Keyboard shortcuts"
+      ],
+      "tabs": [
+        "Sourcing",
+        "Shop Radar"
+      ]
+    },
+    "honesty-served-js": {
+      "suite.js": {
+        "fivePct": 0,
+        "welcomeDeal": 0,
+        "fakeStats": 1
+      },
+      "market.js": {
+        "fivePct": 0,
+        "welcomeDeal": 0,
+        "fakeStats": 0
+      },
+      "seller.js": {
+        "fivePct": 0,
+        "welcomeDeal": 0,
+        "fakeStats": 0
+      },
+      "help.js": {
+        "fivePct": 0,
+        "welcomeDeal": 0,
+        "fakeStats": 0
+      },
+      "storefront.js": {
+        "fivePct": 1,
+        "welcomeDeal": 0,
+        "fakeStats": 0
+      }
+    },
+    "superbuyer-stats": {
+      "stats": [
+        "725\nProducts",
+        "29\nDepartments",
+        "12\nStores"
+      ]
+    },
+    "footer-links-local": {
+      "n": 18,
+      "bad": []
+    },
+    "footer-links-live": {
+      "live": "https://qbhyg-2a04-4e41-24-69d5--cdeb-e9d5.run.pinggy-free.link",
+      "n": 16,
+      "bad": []
+    },
+    "live-ttfb": {
+      "home": {
+        "medianMs": 203,
+        "runs": [
+          176,
+          195,
+          212,
+          223,
+          203
+        ],
+        "live": "https://qbhyg-2a04-4e41-24-69d5--cdeb-e9d5.run.pinggy-free.link"
+      },
+      "products-api": {
+        "medianMs": 152,
+        "runs": [
+          209,
+          152,
+          151,
+          153,
+          150
+        ],
+        "live": "https://qbhyg-2a04-4e41-24-69d5--cdeb-e9d5.run.pinggy-free.link"
+      },
+      "account": {
+        "medianMs": 185,
+        "runs": [
+          174,
+          185,
+          167,
+          195,
+          216
+        ],
+        "live": "https://qbhyg-2a04-4e41-24-69d5--cdeb-e9d5.run.pinggy-free.link"
+      },
+      "pdp-api": {
+        "medianMs": 189,
+        "runs": [
+          170,
+          198,
+          189,
+          172,
+          189
+        ],
+        "live": "https://qbhyg-2a04-4e41-24-69d5--cdeb-e9d5.run.pinggy-free.link"
+      }
+    },
+    "local-perf": {
+      "home": [
+        {
+          "dclMs": 170,
+          "firstContentMs": 575
+        },
+        {
+          "dclMs": 280,
+          "firstContentMs": 577
+        }
+      ],
+      "deals": [
+        {
+          "dclMs": 194,
+          "firstContentMs": 463
+        },
+        {
+          "dclMs": 283,
+          "firstContentMs": 608
+        }
+      ],
+      "search": [
+        {
+          "dclMs": 269,
+          "firstContentMs": 596
+        },
+        {
+          "dclMs": 253,
+          "firstContentMs": 586
+        }
+      ],
+      "pdp": [
+        {
+          "dclMs": 269,
+          "firstContentMs": 675
+        },
+        {
+          "dclMs": 243,
+          "firstContentMs": 601
+        }
+      ],
+      "account": [
+        {
+          "dclMs": 290,
+          "firstContentMs": null
+        },
+        {
+          "dclMs": 287,
+          "firstContentMs": null
+        }
+      ],
+      "seller": [
+        {
+          "dclMs": 248,
+          "firstContentMs": 504
+        },
+        {
+          "dclMs": 290,
+          "firstContentMs": 549
+        }
+      ],
+      "wholesale": [
+        {
+          "dclMs": 270,
+          "firstContentMs": 548
+        },
+        {
+          "dclMs": 294,
+          "firstContentMs": 549
+        }
+      ]
+    }
+  },
+  "errors": []
+}

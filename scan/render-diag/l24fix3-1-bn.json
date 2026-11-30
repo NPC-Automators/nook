@@ -1,0 +1,2594 @@
+{
+  "errors": [],
+  "tabs": {
+    "overview@1280": {
+      "h1": "সংক্ষিপ্ত বিবরণ",
+      "overflow": 0,
+      "bnChars": 859,
+      "latChars": 175,
+      "enCount": 7,
+      "enTotal": 12,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "span",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "span",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "span",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        }
+      ]
+    },
+    "notifications@1280": {
+      "h1": "বিজ্ঞপ্তি",
+      "overflow": 0,
+      "bnChars": 217,
+      "latChars": 12,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "products@1280": {
+      "h1": "পণ্য",
+      "overflow": 0,
+      "bnChars": 1178,
+      "latChars": 15,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "inventory@1280": {
+      "h1": "ইনভেন্টরি",
+      "overflow": 0,
+      "bnChars": 867,
+      "latChars": 814,
+      "enCount": 39,
+      "enTotal": 39,
+      "enItems": [
+        {
+          "tag": "small",
+          "text": "Single (53) · Pack of 3 (78) · Pack of 2 (39)"
+        },
+        {
+          "tag": "td",
+          "text": "4644EE7C"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (42)"
+        },
+        {
+          "tag": "td",
+          "text": "94DBDF57"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (18)"
+        },
+        {
+          "tag": "td",
+          "text": "19CEC92C"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (17)"
+        },
+        {
+          "tag": "td",
+          "text": "0238A9E7"
+        },
+        {
+          "tag": "small",
+          "text": "S (18) · M (18) · L (18) · XL (18)"
+        },
+        {
+          "tag": "td",
+          "text": "6E321BAB"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (7) · EU 40 (6) · EU 41 (6) · EU 42 (6) · EU 43 (6)"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (76) · EU 40 (76) · EU 41 (76) · EU 42 (76) · EU 43 (75)"
+        },
+        {
+          "tag": "td",
+          "text": "E0888B38"
+        },
+        {
+          "tag": "small",
+          "text": "S (31) · M (30) · L (30) · XL (30)"
+        },
+        {
+          "tag": "td",
+          "text": "F835AA3C"
+        },
+        {
+          "tag": "small",
+          "text": "S (100) · M (100) · L (100) · XL (99)"
+        },
+        {
+          "tag": "td",
+          "text": "38C93D36"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (66) · EU 40 (66) · EU 41 (66) · EU 42 (66) · EU 43 (65)"
+        },
+        {
+          "tag": "td",
+          "text": "590BA049"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (37) · EU 40 (37) · EU 41 (37) · EU 42 (37) · EU 43 (36)"
+        },
+        {
+          "tag": "td",
+          "text": "4AA4C1C2"
+        },
+        {
+          "tag": "small",
+          "text": "S (37) · M (37) · L (37) · XL (36)"
+        },
+        {
+          "tag": "td",
+          "text": "3A2AD1F4"
+        },
+        {
+          "tag": "small",
+          "text": "White (45) · Black (45) · Brown (44)"
+        },
+        {
+          "tag": "td",
+          "text": "725DD63F"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (9) · EU 40 (8) · EU 41 (8) · EU 42 (8) · EU 43 (8)"
+        },
+        {
+          "tag": "td",
+          "text": "A4DDD102"
+        },
+        {
+          "tag": "small",
+          "text": "S (86) · M (86) · L (86) · XL (85)"
+        },
+        {
+          "tag": "td",
+          "text": "A00CE7B7"
+        },
+        {
+          "tag": "small",
+          "text": "S (26) · M (26) · L (25) · XL (25)"
+        },
+        {
+          "tag": "td",
+          "text": "01DB0088"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (11)"
+        },
+        {
+          "tag": "td",
+          "text": "A4D44C16"
+        },
+        {
+          "tag": "small",
+          "text": "Navy Blue (0) · Black (0) · Brown (0)"
+        },
+        {
+          "tag": "td",
+          "text": "5C752F8C"
+        },
+        {
+          "tag": "small",
+          "text": "S (50) · M (50) · L (49) · XL (49)"
+        },
+        {
+          "tag": "td",
+          "text": "9F7F6D9C"
+        },
+        {
+          "tag": "small",
+          "text": "2 bottles (20) · 3 bottles (15)"
+        },
+        {
+          "tag": "td",
+          "text": "7DBB5829"
+        }
+      ]
+    },
+    "orders@1280": {
+      "h1": "অর্ডার",
+      "overflow": 0,
+      "bnChars": 1434,
+      "latChars": 441,
+      "enCount": 11,
+      "enTotal": 31,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2 · Dhaka"
+        }
+      ]
+    },
+    "returns@1280": {
+      "h1": "ফেরত ও বিরোধ",
+      "overflow": 0,
+      "bnChars": 770,
+      "latChars": 576,
+      "enCount": 15,
+      "enTotal": 20,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "0cae3bce"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "L14 fix verification dispute 2 — order has not arrived."
+        },
+        {
+          "tag": "td",
+          "text": "186bc6a2"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L6 audit probe: item arrived damaged, requesting return and refund. | Claim: Return & Refund | Refund requested: ৳6,756 | Items: Pearl Necklace and Crystal Earrings Set | Return method: Return the item"
+        },
+        {
+          "tag": "td",
+          "text": "54c41aed"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "L4A audit: item arrived damaged, testing dispute flow. | Claim: Refund Only"
+        },
+        {
+          "tag": "td",
+          "text": "5e37dfdf"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc slice test D4 — final-pass open dispute, countdown target"
+        },
+        {
+          "tag": "td",
+          "text": "c86e8af5"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "SecAudit test dispute - throwaway"
+        }
+      ]
+    },
+    "drafts@1280": {
+      "h1": "খসড়া অর্ডার",
+      "overflow": 0,
+      "bnChars": 279,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "abandoned@1280": {
+      "h1": "অসম্পূর্ণ চেকআউট",
+      "overflow": 0,
+      "bnChars": 281,
+      "latChars": 12,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "messages@1280": {
+      "h1": "বার্তা",
+      "overflow": 0,
+      "bnChars": 370,
+      "latChars": 20,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "customers@1280": {
+      "h1": "গ্রাহক তালিকা",
+      "overflow": 0,
+      "bnChars": 1368,
+      "latChars": 395,
+      "enCount": 27,
+      "enTotal": 27,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "R2 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "L5A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "F4 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F3 Fix Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "Repro Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "W3 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop2 Cart A"
+        },
+        {
+          "tag": "td",
+          "text": "L2D Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Verify Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "FIX-B1 Test"
+        },
+        {
+          "tag": "td",
+          "text": "FixLoop Tester"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "Sweep Tester"
+        }
+      ]
+    },
+    "reviews@1280": {
+      "h1": "রিভিউ",
+      "overflow": 0,
+      "bnChars": 954,
+      "latChars": 598,
+      "enCount": 12,
+      "enTotal": 12,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "p",
+          "text": "Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "small",
+          "text": "— Loop8 QA Tester · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "p",
+          "text": "L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "small",
+          "text": "— L5A Buyer · 11/30/2026"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review two — fine for the price."
+        },
+        {
+          "tag": "small",
+          "text": "— F4 Buyer · 11/30/2026"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        }
+      ]
+    },
+    "qa@1280": {
+      "h1": "প্রশ্নোত্তর",
+      "overflow": 0,
+      "bnChars": 409,
+      "latChars": 457,
+      "enCount": 7,
+      "enTotal": 7,
+      "enItems": [
+        {
+          "tag": "small",
+          "text": "— L14C Buyer2 · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        },
+        {
+          "tag": "small",
+          "text": "— Demo Seller · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        }
+      ]
+    },
+    "analytics@1280": {
+      "h1": "অ্যানালিটিক্স",
+      "overflow": 0,
+      "bnChars": 954,
+      "latChars": 275,
+      "enCount": 9,
+      "enTotal": 9,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "td",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "td",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "td",
+          "text": "White Split Air Conditioner"
+        },
+        {
+          "tag": "td",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "td",
+          "text": "Pearl Necklace and Crystal Earrings Set"
+        },
+        {
+          "tag": "td",
+          "text": "Gold and Black Zip-Around Wallet"
+        },
+        {
+          "tag": "td",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "td",
+          "text": "Black Velvet Bow Hair Clip"
+        }
+      ]
+    },
+    "promotions@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "bnChars": 1177,
+      "latChars": 77,
+      "enCount": 9,
+      "enTotal": 9,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "marketing@1280": {
+      "h1": "মার্কেটিং",
+      "overflow": 0,
+      "bnChars": 292,
+      "latChars": 12,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "discounts@1280": {
+      "h1": "কুপন",
+      "overflow": 0,
+      "bnChars": 1175,
+      "latChars": 77,
+      "enCount": 9,
+      "enTotal": 9,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "campaigns@1280": {
+      "h1": "ক্যাম্পেইন",
+      "overflow": 0,
+      "bnChars": 575,
+      "latChars": 79,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "affiliate@1280": {
+      "h1": "অ্যাফিলিয়েট ও অংশীদার",
+      "overflow": 0,
+      "bnChars": 636,
+      "latChars": 51,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "store-profile@1280": {
+      "h1": "স্টোর প্রোফাইল",
+      "overflow": 0,
+      "bnChars": 1090,
+      "latChars": 84,
+      "enCount": 0,
+      "enTotal": 1,
+      "enItems": []
+    },
+    "verification@1280": {
+      "h1": "যাচাইকরণ (KYC)",
+      "overflow": 0,
+      "bnChars": 1033,
+      "latChars": 197,
+      "enCount": 5,
+      "enTotal": 5,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "d7b4e578-9caa-40bd-a249-353e7e7c0ddf.png"
+        },
+        {
+          "tag": "td",
+          "text": "b840ab78-c16d-46d0-a9d0-22271a6384ae.png"
+        },
+        {
+          "tag": "td",
+          "text": "7c119ea7-d65a-4c55-b8ca-154d62426f7a.png"
+        },
+        {
+          "tag": "td",
+          "text": "89b8f46d-b654-4760-a35b-7ee83e4971e1.mp4"
+        },
+        {
+          "tag": "td",
+          "text": "915c5940-b7d6-48b9-845e-fe37ffbc8b95.png"
+        }
+      ]
+    },
+    "store-categories@1280": {
+      "h1": "দোকানের বিভাগ",
+      "overflow": 0,
+      "bnChars": 376,
+      "latChars": 20,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "collections@1280": {
+      "h1": "কালেকশন",
+      "overflow": 0,
+      "bnChars": 267,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "content@1280": {
+      "h1": "কনটেন্ট",
+      "overflow": 0,
+      "bnChars": 267,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "markets@1280": {
+      "h1": "বাজার",
+      "overflow": 0,
+      "bnChars": 263,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "finances@1280": {
+      "h1": "অর্থ ও পেআউট",
+      "overflow": 0,
+      "bnChars": 1581,
+      "latChars": 328,
+      "enCount": 28,
+      "enTotal": 30,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "PY-2026-397D6E75"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-6ACBAADA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-C7C62ABC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-36FE6E17"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-BABB73CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2EC276EE"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-A45AD9DB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-10C4944E"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D98A1CE4"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-E356E099"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B5A4CFBC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2E575B7C"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-141016CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-55937104"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-DB40B858"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B2DD24FA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-5142E5CD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-7DA68CFB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-FA19DE07"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D195F748"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-04459E74"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D5F5B8C5"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2388CF36"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-AD374063"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B7CD41FF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-48A28FFD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-74E8F979"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-19B9AC56"
+        }
+      ]
+    },
+    "shipping@1280": {
+      "h1": "ডেলিভারি ও শিপিং",
+      "overflow": 0,
+      "bnChars": 492,
+      "latChars": 26,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "payments@1280": {
+      "h1": "পেমেন্ট",
+      "overflow": 0,
+      "bnChars": 283,
+      "latChars": 21,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "performance@1280": {
+      "h1": "কর্মক্ষমতা",
+      "overflow": 0,
+      "bnChars": 834,
+      "latChars": 532,
+      "enCount": 8,
+      "enTotal": 8,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "— Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "small",
+          "text": "(Black Bow Pearl Drop Earrings)"
+        },
+        {
+          "tag": "p",
+          "text": "— Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "small",
+          "text": "(Red Strawberry Stud Earrings – Cute Fruit)"
+        },
+        {
+          "tag": "p",
+          "text": "— L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review two — fine for the price."
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "small",
+          "text": "(Spykar Men Stripes Grey Sweaters)"
+        }
+      ]
+    },
+    "staff@1280": {
+      "h1": "ব্যবহারকারী ও অনুমতি",
+      "overflow": 0,
+      "bnChars": 405,
+      "latChars": 12,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "domains@1280": {
+      "h1": "ডোমেইন",
+      "overflow": 0,
+      "bnChars": 350,
+      "latChars": 23,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "settings@1280": {
+      "h1": "সেটিংস",
+      "overflow": 0,
+      "bnChars": 440,
+      "latChars": 19,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "online-store@1280": {
+      "h1": "অনলাইন স্টোর",
+      "overflow": 0,
+      "bnChars": 279,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "pos@1280": {
+      "h1": "পয়েন্ট অব সেল",
+      "overflow": 0,
+      "bnChars": 282,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "b2b@1280": {
+      "h1": "পাইকারি ও B2B",
+      "overflow": 0,
+      "bnChars": 339,
+      "latChars": 21,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "apps@1280": {
+      "h1": "অ্যাপ",
+      "overflow": 0,
+      "bnChars": 261,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "guides@1280": {
+      "h1": "বিক্রেতা নির্দেশিকা ও নীতি",
+      "overflow": 0,
+      "bnChars": 817,
+      "latChars": 32,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "ds-centre@1280": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "bnChars": 3159,
+      "latChars": 771,
+      "enCount": 15,
+      "enTotal": 15,
+      "enItems": [
+        {
+          "tag": "h3",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "h3",
+          "text": "Gold Metal Hair Claw Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Canned Soft Drink 365ml"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "h3",
+          "text": "White Split Air Conditioner"
+        },
+        {
+          "tag": "h3",
+          "text": "Pearl Necklace and Crystal Earrings Set"
+        },
+        {
+          "tag": "h3",
+          "text": "Gold and Black Zip-Around Wallet"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Bow White Pom-Pom Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Pearl Bracelet with Heart Clasp"
+        },
+        {
+          "tag": "h3",
+          "text": "Pink Butterfly Hair Clips – Set of 4"
+        }
+      ]
+    },
+    "developer@1280": {
+      "h1": "ডেভেলপার ও API",
+      "overflow": 0,
+      "bnChars": 612,
+      "latChars": 1672,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "overview@390": {
+      "h1": "সংক্ষিপ্ত বিবরণ",
+      "overflow": 0,
+      "bnChars": 859,
+      "latChars": 175,
+      "enCount": 7,
+      "enTotal": 12,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "span",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "span",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "span",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        }
+      ]
+    },
+    "notifications@390": {
+      "h1": "বিজ্ঞপ্তি",
+      "overflow": 0,
+      "bnChars": 217,
+      "latChars": 12,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "products@390": {
+      "h1": "পণ্য",
+      "overflow": 0,
+      "bnChars": 1178,
+      "latChars": 15,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "inventory@390": {
+      "h1": "ইনভেন্টরি",
+      "overflow": 0,
+      "bnChars": 867,
+      "latChars": 814,
+      "enCount": 39,
+      "enTotal": 39,
+      "enItems": [
+        {
+          "tag": "small",
+          "text": "Single (53) · Pack of 3 (78) · Pack of 2 (39)"
+        },
+        {
+          "tag": "td",
+          "text": "4644EE7C"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (42)"
+        },
+        {
+          "tag": "td",
+          "text": "94DBDF57"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (18)"
+        },
+        {
+          "tag": "td",
+          "text": "19CEC92C"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (17)"
+        },
+        {
+          "tag": "td",
+          "text": "0238A9E7"
+        },
+        {
+          "tag": "small",
+          "text": "S (18) · M (18) · L (18) · XL (18)"
+        },
+        {
+          "tag": "td",
+          "text": "6E321BAB"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (7) · EU 40 (6) · EU 41 (6) · EU 42 (6) · EU 43 (6)"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (76) · EU 40 (76) · EU 41 (76) · EU 42 (76) · EU 43 (75)"
+        },
+        {
+          "tag": "td",
+          "text": "E0888B38"
+        },
+        {
+          "tag": "small",
+          "text": "S (31) · M (30) · L (30) · XL (30)"
+        },
+        {
+          "tag": "td",
+          "text": "F835AA3C"
+        },
+        {
+          "tag": "small",
+          "text": "S (100) · M (100) · L (100) · XL (99)"
+        },
+        {
+          "tag": "td",
+          "text": "38C93D36"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (66) · EU 40 (66) · EU 41 (66) · EU 42 (66) · EU 43 (65)"
+        },
+        {
+          "tag": "td",
+          "text": "590BA049"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (37) · EU 40 (37) · EU 41 (37) · EU 42 (37) · EU 43 (36)"
+        },
+        {
+          "tag": "td",
+          "text": "4AA4C1C2"
+        },
+        {
+          "tag": "small",
+          "text": "S (37) · M (37) · L (37) · XL (36)"
+        },
+        {
+          "tag": "td",
+          "text": "3A2AD1F4"
+        },
+        {
+          "tag": "small",
+          "text": "White (45) · Black (45) · Brown (44)"
+        },
+        {
+          "tag": "td",
+          "text": "725DD63F"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (9) · EU 40 (8) · EU 41 (8) · EU 42 (8) · EU 43 (8)"
+        },
+        {
+          "tag": "td",
+          "text": "A4DDD102"
+        },
+        {
+          "tag": "small",
+          "text": "S (86) · M (86) · L (86) · XL (85)"
+        },
+        {
+          "tag": "td",
+          "text": "A00CE7B7"
+        },
+        {
+          "tag": "small",
+          "text": "S (26) · M (26) · L (25) · XL (25)"
+        },
+        {
+          "tag": "td",
+          "text": "01DB0088"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (11)"
+        },
+        {
+          "tag": "td",
+          "text": "A4D44C16"
+        },
+        {
+          "tag": "small",
+          "text": "Navy Blue (0) · Black (0) · Brown (0)"
+        },
+        {
+          "tag": "td",
+          "text": "5C752F8C"
+        },
+        {
+          "tag": "small",
+          "text": "S (50) · M (50) · L (49) · XL (49)"
+        },
+        {
+          "tag": "td",
+          "text": "9F7F6D9C"
+        },
+        {
+          "tag": "small",
+          "text": "2 bottles (20) · 3 bottles (15)"
+        },
+        {
+          "tag": "td",
+          "text": "7DBB5829"
+        }
+      ]
+    },
+    "orders@390": {
+      "h1": "অর্ডার",
+      "overflow": 0,
+      "bnChars": 1434,
+      "latChars": 441,
+      "enCount": 11,
+      "enTotal": 31,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2 · Dhaka"
+        }
+      ]
+    },
+    "returns@390": {
+      "h1": "ফেরত ও বিরোধ",
+      "overflow": 0,
+      "bnChars": 770,
+      "latChars": 576,
+      "enCount": 15,
+      "enTotal": 20,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "0cae3bce"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "L14 fix verification dispute 2 — order has not arrived."
+        },
+        {
+          "tag": "td",
+          "text": "186bc6a2"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L6 audit probe: item arrived damaged, requesting return and refund. | Claim: Return & Refund | Refund requested: ৳6,756 | Items: Pearl Necklace and Crystal Earrings Set | Return method: Return the item"
+        },
+        {
+          "tag": "td",
+          "text": "54c41aed"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "L4A audit: item arrived damaged, testing dispute flow. | Claim: Refund Only"
+        },
+        {
+          "tag": "td",
+          "text": "5e37dfdf"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc slice test D4 — final-pass open dispute, countdown target"
+        },
+        {
+          "tag": "td",
+          "text": "c86e8af5"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "SecAudit test dispute - throwaway"
+        }
+      ]
+    },
+    "drafts@390": {
+      "h1": "খসড়া অর্ডার",
+      "overflow": 0,
+      "bnChars": 279,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "abandoned@390": {
+      "h1": "অসম্পূর্ণ চেকআউট",
+      "overflow": 0,
+      "bnChars": 281,
+      "latChars": 12,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "messages@390": {
+      "h1": "বার্তা",
+      "overflow": 0,
+      "bnChars": 370,
+      "latChars": 20,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "customers@390": {
+      "h1": "গ্রাহক তালিকা",
+      "overflow": 0,
+      "bnChars": 1368,
+      "latChars": 395,
+      "enCount": 27,
+      "enTotal": 27,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "R2 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "L5A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "F4 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F3 Fix Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "Repro Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "W3 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop2 Cart A"
+        },
+        {
+          "tag": "td",
+          "text": "L2D Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Verify Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "FIX-B1 Test"
+        },
+        {
+          "tag": "td",
+          "text": "FixLoop Tester"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "Sweep Tester"
+        }
+      ]
+    },
+    "reviews@390": {
+      "h1": "রিভিউ",
+      "overflow": 0,
+      "bnChars": 954,
+      "latChars": 598,
+      "enCount": 12,
+      "enTotal": 12,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "p",
+          "text": "Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "small",
+          "text": "— Loop8 QA Tester · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "p",
+          "text": "L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "small",
+          "text": "— L5A Buyer · 11/30/2026"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review two — fine for the price."
+        },
+        {
+          "tag": "small",
+          "text": "— F4 Buyer · 11/30/2026"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        }
+      ]
+    },
+    "qa@390": {
+      "h1": "প্রশ্নোত্তর",
+      "overflow": 0,
+      "bnChars": 409,
+      "latChars": 457,
+      "enCount": 7,
+      "enTotal": 7,
+      "enItems": [
+        {
+          "tag": "small",
+          "text": "— L14C Buyer2 · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        },
+        {
+          "tag": "small",
+          "text": "— Demo Seller · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        }
+      ]
+    },
+    "analytics@390": {
+      "h1": "অ্যানালিটিক্স",
+      "overflow": 0,
+      "bnChars": 954,
+      "latChars": 275,
+      "enCount": 9,
+      "enTotal": 9,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "td",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "td",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "td",
+          "text": "White Split Air Conditioner"
+        },
+        {
+          "tag": "td",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "td",
+          "text": "Pearl Necklace and Crystal Earrings Set"
+        },
+        {
+          "tag": "td",
+          "text": "Gold and Black Zip-Around Wallet"
+        },
+        {
+          "tag": "td",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "td",
+          "text": "Black Velvet Bow Hair Clip"
+        }
+      ]
+    },
+    "promotions@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "bnChars": 1177,
+      "latChars": 77,
+      "enCount": 9,
+      "enTotal": 9,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "marketing@390": {
+      "h1": "মার্কেটিং",
+      "overflow": 0,
+      "bnChars": 292,
+      "latChars": 12,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "discounts@390": {
+      "h1": "কুপন",
+      "overflow": 0,
+      "bnChars": 1175,
+      "latChars": 77,
+      "enCount": 9,
+      "enTotal": 9,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "campaigns@390": {
+      "h1": "ক্যাম্পেইন",
+      "overflow": 0,
+      "bnChars": 575,
+      "latChars": 79,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "affiliate@390": {
+      "h1": "অ্যাফিলিয়েট ও অংশীদার",
+      "overflow": 0,
+      "bnChars": 636,
+      "latChars": 51,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "store-profile@390": {
+      "h1": "স্টোর প্রোফাইল",
+      "overflow": 0,
+      "bnChars": 1090,
+      "latChars": 84,
+      "enCount": 0,
+      "enTotal": 1,
+      "enItems": []
+    },
+    "verification@390": {
+      "h1": "যাচাইকরণ (KYC)",
+      "overflow": 0,
+      "bnChars": 1033,
+      "latChars": 197,
+      "enCount": 5,
+      "enTotal": 5,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "d7b4e578-9caa-40bd-a249-353e7e7c0ddf.png"
+        },
+        {
+          "tag": "td",
+          "text": "b840ab78-c16d-46d0-a9d0-22271a6384ae.png"
+        },
+        {
+          "tag": "td",
+          "text": "7c119ea7-d65a-4c55-b8ca-154d62426f7a.png"
+        },
+        {
+          "tag": "td",
+          "text": "89b8f46d-b654-4760-a35b-7ee83e4971e1.mp4"
+        },
+        {
+          "tag": "td",
+          "text": "915c5940-b7d6-48b9-845e-fe37ffbc8b95.png"
+        }
+      ]
+    },
+    "store-categories@390": {
+      "h1": "দোকানের বিভাগ",
+      "overflow": 0,
+      "bnChars": 376,
+      "latChars": 20,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "collections@390": {
+      "h1": "কালেকশন",
+      "overflow": 0,
+      "bnChars": 267,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "content@390": {
+      "h1": "কনটেন্ট",
+      "overflow": 0,
+      "bnChars": 267,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "markets@390": {
+      "h1": "বাজার",
+      "overflow": 0,
+      "bnChars": 263,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "finances@390": {
+      "h1": "অর্থ ও পেআউট",
+      "overflow": 0,
+      "bnChars": 1581,
+      "latChars": 328,
+      "enCount": 28,
+      "enTotal": 30,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "PY-2026-397D6E75"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-6ACBAADA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-C7C62ABC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-36FE6E17"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-BABB73CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2EC276EE"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-A45AD9DB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-10C4944E"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D98A1CE4"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-E356E099"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B5A4CFBC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2E575B7C"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-141016CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-55937104"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-DB40B858"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B2DD24FA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-5142E5CD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-7DA68CFB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-FA19DE07"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D195F748"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-04459E74"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D5F5B8C5"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2388CF36"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-AD374063"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B7CD41FF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-48A28FFD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-74E8F979"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-19B9AC56"
+        }
+      ]
+    },
+    "shipping@390": {
+      "h1": "ডেলিভারি ও শিপিং",
+      "overflow": 0,
+      "bnChars": 492,
+      "latChars": 26,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "payments@390": {
+      "h1": "পেমেন্ট",
+      "overflow": 0,
+      "bnChars": 283,
+      "latChars": 21,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "performance@390": {
+      "h1": "কর্মক্ষমতা",
+      "overflow": 0,
+      "bnChars": 834,
+      "latChars": 532,
+      "enCount": 8,
+      "enTotal": 8,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "— Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "small",
+          "text": "(Black Bow Pearl Drop Earrings)"
+        },
+        {
+          "tag": "p",
+          "text": "— Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "small",
+          "text": "(Red Strawberry Stud Earrings – Cute Fruit)"
+        },
+        {
+          "tag": "p",
+          "text": "— L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review two — fine for the price."
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "small",
+          "text": "(Spykar Men Stripes Grey Sweaters)"
+        }
+      ]
+    },
+    "staff@390": {
+      "h1": "ব্যবহারকারী ও অনুমতি",
+      "overflow": 0,
+      "bnChars": 405,
+      "latChars": 12,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "domains@390": {
+      "h1": "ডোমেইন",
+      "overflow": 0,
+      "bnChars": 350,
+      "latChars": 23,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "settings@390": {
+      "h1": "সেটিংস",
+      "overflow": 0,
+      "bnChars": 440,
+      "latChars": 19,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "online-store@390": {
+      "h1": "অনলাইন স্টোর",
+      "overflow": 0,
+      "bnChars": 279,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "pos@390": {
+      "h1": "পয়েন্ট অব সেল",
+      "overflow": 0,
+      "bnChars": 282,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "b2b@390": {
+      "h1": "পাইকারি ও B2B",
+      "overflow": 0,
+      "bnChars": 339,
+      "latChars": 21,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "apps@390": {
+      "h1": "অ্যাপ",
+      "overflow": 0,
+      "bnChars": 261,
+      "latChars": 17,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "guides@390": {
+      "h1": "বিক্রেতা নির্দেশিকা ও নীতি",
+      "overflow": 0,
+      "bnChars": 817,
+      "latChars": 32,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    },
+    "ds-centre@390": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "bnChars": 3159,
+      "latChars": 771,
+      "enCount": 15,
+      "enTotal": 15,
+      "enItems": [
+        {
+          "tag": "h3",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "h3",
+          "text": "Gold Metal Hair Claw Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Canned Soft Drink 365ml"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "h3",
+          "text": "White Split Air Conditioner"
+        },
+        {
+          "tag": "h3",
+          "text": "Pearl Necklace and Crystal Earrings Set"
+        },
+        {
+          "tag": "h3",
+          "text": "Gold and Black Zip-Around Wallet"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Bow White Pom-Pom Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Pearl Bracelet with Heart Clasp"
+        },
+        {
+          "tag": "h3",
+          "text": "Pink Butterfly Hair Clips – Set of 4"
+        }
+      ]
+    },
+    "developer@390": {
+      "h1": "ডেভেলপার ও API",
+      "overflow": 0,
+      "bnChars": 612,
+      "latChars": 1672,
+      "enCount": 0,
+      "enTotal": 0,
+      "enItems": []
+    }
+  },
+  "summary": {
+    "overview": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "সংক্ষিপ্ত বিবরণ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "notifications": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "বিজ্ঞপ্তি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "products": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "পণ্য",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "inventory": {
+      "en1280": 39,
+      "en390": 39,
+      "h1_1280": "ইনভেন্টরি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "orders": {
+      "en1280": 11,
+      "en390": 11,
+      "h1_1280": "অর্ডার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "returns": {
+      "en1280": 15,
+      "en390": 15,
+      "h1_1280": "ফেরত ও বিরোধ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "drafts": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "খসড়া অর্ডার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "abandoned": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "অসম্পূর্ণ চেকআউট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "messages": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "বার্তা",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "customers": {
+      "en1280": 27,
+      "en390": 27,
+      "h1_1280": "গ্রাহক তালিকা",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "reviews": {
+      "en1280": 12,
+      "en390": 12,
+      "h1_1280": "রিভিউ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "qa": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "প্রশ্নোত্তর",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "analytics": {
+      "en1280": 9,
+      "en390": 9,
+      "h1_1280": "অ্যানালিটিক্স",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "promotions": {
+      "en1280": 9,
+      "en390": 9,
+      "h1_1280": "প্রচার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "marketing": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "মার্কেটিং",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "discounts": {
+      "en1280": 9,
+      "en390": 9,
+      "h1_1280": "কুপন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "campaigns": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "ক্যাম্পেইন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "affiliate": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "অ্যাফিলিয়েট ও অংশীদার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "store-profile": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "স্টোর প্রোফাইল",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "verification": {
+      "en1280": 5,
+      "en390": 5,
+      "h1_1280": "যাচাইকরণ (KYC)",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "store-categories": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "দোকানের বিভাগ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "collections": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "কালেকশন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "content": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "কনটেন্ট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "markets": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "বাজার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "finances": {
+      "en1280": 28,
+      "en390": 28,
+      "h1_1280": "অর্থ ও পেআউট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "shipping": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "ডেলিভারি ও শিপিং",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "payments": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "পেমেন্ট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "performance": {
+      "en1280": 8,
+      "en390": 8,
+      "h1_1280": "কর্মক্ষমতা",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "staff": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "ব্যবহারকারী ও অনুমতি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "domains": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "ডোমেইন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "settings": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "সেটিংস",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "online-store": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "অনলাইন স্টোর",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "pos": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "পয়েন্ট অব সেল",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "b2b": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "পাইকারি ও B2B",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "apps": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "অ্যাপ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "guides": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "বিক্রেতা নির্দেশিকা ও নীতি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "ds-centre": {
+      "en1280": 15,
+      "en390": 15,
+      "h1_1280": "ডিএস সেন্টার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "developer": {
+      "en1280": 0,
+      "en390": 0,
+      "h1_1280": "ডেভেলপার ও API",
+      "overflow1280": 0,
+      "overflow390": 0
+    }
+  },
+  "demoLogin": 200
+}

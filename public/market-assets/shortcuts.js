@@ -23,6 +23,23 @@
   if (window.__nookShortcutsInstalled) return;
   window.__nookShortcutsInstalled = true;
 
+  /* Loop 24 F3: Bangla strings for the shortcuts dialog + hint button.
+     Classic script (no imports), so it carries its own tiny map and
+     reads the same localStorage language key as store-language.js. */
+  const BN_SHORTCUTS = {
+    "Keyboard shortcuts": "কীবোর্ড শর্টকাট",
+    "Focus the search box": "সার্চ বক্সে ফোকাস করুন",
+    "Open the cart": "কার্ট খুলুন",
+    "Open this list": "এই তালিকা খুলুন",
+    "Close the open dialog, panel or menu": "খোলা ডায়ালগ, প্যানেল বা মেনু বন্ধ করুন",
+    "Move through search suggestions": "সার্চ পরামর্শগুলোতে ঘুরুন",
+    Close: "বন্ধ করুন",
+  };
+  const isBn = () => {
+    try { return localStorage.getItem("nook-market-store-language") === "bn"; } catch { return false; }
+  };
+  const L = (en) => (isBn() ? BN_SHORTCUTS[en] ?? en : en);
+
   function isTyping(target) {
     if (!target || target === document.body) return false;
     if (target.isContentEditable) return true;
@@ -94,17 +111,17 @@
     dialog.id = "nook-shortcuts-dialog";
     dialog.setAttribute("aria-labelledby", "nook-shortcuts-title");
     dialog.innerHTML =
-      "<h2 id=\"nook-shortcuts-title\">Keyboard shortcuts</h2>" +
+      "<h2 id=\"nook-shortcuts-title\">" + L("Keyboard shortcuts") + "</h2>" +
       "<table>" +
       "<tbody>" +
-      "<tr><td><kbd>/</kbd></td><td>Focus the search box</td></tr>" +
-      "<tr><td><kbd>Alt</kbd> + <kbd>/</kbd></td><td>Focus the search box</td></tr>" +
-      "<tr><td><kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd></td><td>Open the cart</td></tr>" +
-      "<tr><td><kbd>?</kbd></td><td>Open this list</td></tr>" +
-      "<tr><td><kbd>Esc</kbd></td><td>Close the open dialog, panel or menu</td></tr>" +
-      "<tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> then <kbd>Enter</kbd></td><td>Move through search suggestions</td></tr>" +
+      "<tr><td><kbd>/</kbd></td><td>" + L("Focus the search box") + "</td></tr>" +
+      "<tr><td><kbd>Alt</kbd> + <kbd>/</kbd></td><td>" + L("Focus the search box") + "</td></tr>" +
+      "<tr><td><kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd></td><td>" + L("Open the cart") + "</td></tr>" +
+      "<tr><td><kbd>?</kbd></td><td>" + L("Open this list") + "</td></tr>" +
+      "<tr><td><kbd>Esc</kbd></td><td>" + L("Close the open dialog, panel or menu") + "</td></tr>" +
+      "<tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> then <kbd>Enter</kbd></td><td>" + L("Move through search suggestions") + "</td></tr>" +
       "</tbody></table>" +
-      "<form method=\"dialog\"><button type=\"submit\">Close</button></form>";
+      "<form method=\"dialog\"><button type=\"submit\">" + L("Close") + "</button></form>";
     dialog.style.cssText = "max-width:min(92vw,420px);border:1px solid #e8e8e8;border-radius:12px;padding:20px;font:15px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif;color:#191919";
     dialog.querySelector("h2").style.cssText = "margin:0 0 8px;font-size:19px";
     dialog.querySelector("table").style.cssText = "width:100%;border-collapse:collapse";
@@ -120,7 +137,7 @@
     const hint = document.createElement("button");
     hint.id = "nook-shortcuts-hint";
     hint.type = "button";
-    hint.textContent = "Keyboard shortcuts";
+    hint.textContent = L("Keyboard shortcuts");
     hint.setAttribute("aria-haspopup", "dialog");
     hint.addEventListener("click", openShortcutsDialog);
     hint.style.cssText = "background:none;border:0;padding:4px 8px;font:inherit;font-size:14px;color:#5c5c5c;text-decoration:underline;cursor:pointer;min-height:44px";

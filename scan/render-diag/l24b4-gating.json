@@ -1,0 +1,712 @@
+{
+  "findings": [
+    {
+      "sev": "P1",
+      "title": "shipped order still offers Cancel in UI",
+      "detail": {
+        "btns": "× | Mark shipped | Cancel order | Message buyer | Print packing slip | Save status"
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "shipped order still offers Mark shipped in UI",
+      "detail": {
+        "btns": "× | Mark shipped | Cancel order | Message buyer | Print packing slip | Save status"
+      }
+    },
+    {
+      "sev": "P1",
+      "title": "shipped order dropdown still offers Cancelled",
+      "detail": {
+        "selects": [
+          [
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ]
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "Manage modal title shows raw UUID",
+      "detail": {
+        "title": "Manage NK-20261130-0167"
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "seller filter/search inputs <44px",
+      "detail": [
+        {
+          "name": "adminq",
+          "ph": "Products, orders, messages, coupons or payouts",
+          "cls": "",
+          "w": 831,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": true,
+          "parentCls": ""
+        },
+        {
+          "name": "q",
+          "ph": "Name or SKU",
+          "cls": "",
+          "w": 310,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": true,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        }
+      ]
+    }
+  ],
+  "checks": {
+    "checkout-raw-0": {
+      "status": 200,
+      "body": "{\"data\":{\"orders\":[{\"id\":\"8a26a974-3f28-424e-bb90-5126bf53afb2\",\"user_id\":\"a9853476-df9f-4a60-9689-0d47927c49c8\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0166\",\"status\":\"placed\",\"subtotal\":2799,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2799,\"refund_tota"
+    },
+    "checkout-raw-1": {
+      "status": 200,
+      "body": "{\"data\":{\"orders\":[{\"id\":\"76aaf09f-dfcd-409a-92bf-a3ed30f484d4\",\"user_id\":\"a9853476-df9f-4a60-9689-0d47927c49c8\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0167\",\"status\":\"placed\",\"subtotal\":2799,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2799,\"refund_tota"
+    },
+    "buyer-orders": {
+      "n": 2,
+      "list": [
+        {
+          "number": "NK-20261130-0167",
+          "status": "placed",
+          "id8": "76aaf09f"
+        },
+        {
+          "number": "NK-20261130-0166",
+          "status": "placed",
+          "id8": "8a26a974"
+        }
+      ]
+    },
+    "manage-placed": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0167",
+        "btns": [
+          "×",
+          "Confirm order",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Placed",
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "uuidInTitle": true,
+        "uuidAnywhere": null,
+        "head600": "Manage NK-20261130-0167 | × | Buyer | L24B2 Buyer · 01712345678 | Address | House 12, Road 5, Dhanmondi | Status | Placed | Payment | cod | Marketplace fee (5%) | No fee recorded for this order yet — the 5% fee applies to completed orders only | Tracking | Not shipped yet | Spykar Men Stripes Grey Sweaters × 1 — ৳2,799 |  | Shipping ৳0 · Total ৳2,799 |  | Placed | Confirmed | Shipped | Delivered | Confirm order | Mark shipped | Cancel order | Message buyer | Print packing slip | Order status | Placed | Confirmed | Shipped | Cancelled | Courier | — | Pathao | Steadfast | RedX | Tracking number | Save status",
+        "note": null
+      }
+    },
+    "confirm-click": {
+      "conf": true
+    },
+    "manage-confirmed": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0167",
+        "btns": [
+          "×",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "uuidInTitle": true,
+        "uuidAnywhere": null,
+        "head600": "Manage NK-20261130-0167 | × | Buyer | L24B2 Buyer · 01712345678 | Address | House 12, Road 5, Dhanmondi | Status | Confirmed | Payment | cod | Marketplace fee (5%) | No fee recorded for this order yet — the 5% fee applies to completed orders only | Tracking | Not shipped yet | Spykar Men Stripes Grey Sweaters × 1 — ৳2,799 |  | Shipping ৳0 · Total ৳2,799 |  | Placed | Confirmed | Shipped | Delivered | Mark shipped | Cancel order | Message buyer | Print packing slip | Order status | Confirmed | Shipped | Cancelled | Courier | — | Pathao | Steadfast | RedX | Tracking number | Save status",
+        "note": null
+      }
+    },
+    "ship-ui": {
+      "ship": true,
+      "shipForm": "no-submit-btn inputs=id,tracking"
+    },
+    "order0-status-api": {
+      "status": 200,
+      "s": "confirmed"
+    },
+    "manage-shipped": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0167",
+        "btns": [
+          "×",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "uuidInTitle": true,
+        "uuidAnywhere": null,
+        "head600": "Manage NK-20261130-0167 | × | Buyer | L24B2 Buyer · 01712345678 | Address | House 12, Road 5, Dhanmondi | Status | Confirmed | Payment | cod | Marketplace fee (5%) | No fee recorded for this order yet — the 5% fee applies to completed orders only | Tracking | Not shipped yet | Spykar Men Stripes Grey Sweaters × 1 — ৳2,799 |  | Shipping ৳0 · Total ৳2,799 |  | Placed | Confirmed | Shipped | Delivered | Mark shipped | Cancel order | Message buyer | Print packing slip | Order status | Confirmed | Shipped | Cancelled | Courier | — | Pathao | Steadfast | RedX | Tracking number | Save status",
+        "note": null
+      }
+    },
+    "manage-placed-2nd": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0166",
+        "btns": [
+          "×",
+          "Confirm order",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Placed",
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "uuidInTitle": true,
+        "uuidAnywhere": null,
+        "head600": "Manage NK-20261130-0166 | × | Buyer | L24B2 Buyer · 01712345678 | Address | House 12, Road 5, Dhanmondi | Status | Placed | Payment | cod | Marketplace fee (5%) | No fee recorded for this order yet — the 5% fee applies to completed orders only | Tracking | Not shipped yet | Spykar Men Stripes Grey Sweaters × 1 — ৳2,799 |  | Shipping ৳0 · Total ৳2,799 |  | Placed | Confirmed | Shipped | Delivered | Confirm order | Mark shipped | Cancel order | Message buyer | Print packing slip | Order status | Placed | Confirmed | Shipped | Cancelled | Courier | — | Pathao | Steadfast | RedX | Tracking number | Save status",
+        "note": null
+      }
+    },
+    "seller-inputs-products-tab": [
+      {
+        "name": "adminq",
+        "ph": "Products, orders, messages, coupons or payouts",
+        "cls": "",
+        "w": 831,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": true,
+        "parentCls": ""
+      },
+      {
+        "name": "q",
+        "ph": "Name or SKU",
+        "cls": "",
+        "w": 310,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": true,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      }
+    ],
+    "cleanup-cancel-order1": {
+      "status": 200
+    },
+    "cleanup-buyer": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":2,\"store_deleted\":false}}"
+    }
+  },
+  "errors": []
+}

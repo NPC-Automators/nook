@@ -1,0 +1,181 @@
+{
+  "findings": [
+    {
+      "sev": "P2",
+      "title": "SuperDeals count != API deals total",
+      "detail": {
+        "sd": {
+          "line": "1–18 of 275",
+          "rich": 18
+        },
+        "dealsTotal": 725
+      }
+    }
+  ],
+  "checks": {
+    "api-stats": {
+      "products": 725,
+      "stores": 12,
+      "orders": 69,
+      "reviews": 6
+    },
+    "api-totals": {
+      "shirtTotal": 34,
+      "dealsTotal": 725
+    },
+    "counts": {
+      "home": {
+        "line": "1–18 of 725 results",
+        "cards": 18
+      },
+      "search": {
+        "line": "1–18 of 34",
+        "cards": 18
+      },
+      "superdeals": {
+        "line": "1–18 of 275",
+        "rich": 18
+      },
+      "store": {
+        "items": "725 items"
+      },
+      "suppliers": {
+        "cards": 12,
+        "bodyHas12": true
+      }
+    },
+    "footer-links-status-local": {
+      "n": 18,
+      "bad": []
+    },
+    "live-ttfb": {
+      "url": "https://qbhyg-2a04-4e41-24-69d5--cdeb-e9d5.run.pinggy-free.link",
+      "home": {
+        "runs": [
+          {
+            "code": "200",
+            "t": 1.04481
+          },
+          {
+            "code": "200",
+            "t": 0.807495
+          },
+          {
+            "code": "200",
+            "t": 0.706442
+          },
+          {
+            "code": "200",
+            "t": 0.714095
+          },
+          {
+            "code": "200",
+            "t": 0.709403
+          }
+        ],
+        "median": 0.714095
+      },
+      "productsApi": {
+        "runs": [
+          {
+            "code": "200",
+            "t": 0.641448
+          },
+          {
+            "code": "200",
+            "t": 0.824239
+          },
+          {
+            "code": "200",
+            "t": 0.765776
+          },
+          {
+            "code": "200",
+            "t": 0.889086
+          },
+          {
+            "code": "200",
+            "t": 0.751847
+          }
+        ],
+        "median": 0.765776
+      },
+      "account": {
+        "runs": [
+          {
+            "code": "200",
+            "t": 0.645531
+          },
+          {
+            "code": "200",
+            "t": 0.659285
+          },
+          {
+            "code": "200",
+            "t": 0.800165
+          },
+          {
+            "code": "200",
+            "t": 0.925007
+          },
+          {
+            "code": "200",
+            "t": 0.775859
+          }
+        ],
+        "median": 0.775859
+      },
+      "stats": {
+        "runs": [
+          {
+            "code": "200",
+            "t": 0.768587
+          },
+          {
+            "code": "200",
+            "t": 0.615355
+          },
+          {
+            "code": "200",
+            "t": 0.668595
+          },
+          {
+            "code": "200",
+            "t": 0.710178
+          },
+          {
+            "code": "200",
+            "t": 0.670763
+          }
+        ],
+        "median": 0.670763
+      },
+      "pdpApi": {
+        "runs": [
+          {
+            "code": "200",
+            "t": 0.640983
+          },
+          {
+            "code": "200",
+            "t": 0.707032
+          },
+          {
+            "code": "200",
+            "t": 0.747153
+          },
+          {
+            "code": "200",
+            "t": 0.701551
+          },
+          {
+            "code": "200",
+            "t": 0.763344
+          }
+        ],
+        "median": 0.707032
+      }
+    }
+  },
+  "errors": []
+}

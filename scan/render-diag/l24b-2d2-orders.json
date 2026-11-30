@@ -1,0 +1,258 @@
+{
+  "errors": [],
+  "setupRegister": 201,
+  "setupOrders": [
+    {
+      "number": "NK-20261130-0178",
+      "id": "d591f19a-622b-4e3c-891e-8e2b940dd950"
+    },
+    {
+      "number": "NK-20261130-0179",
+      "id": "a0ca6e20-8c70-42fc-b0cd-81298b9d8808"
+    },
+    {
+      "number": "NK-20261130-0180",
+      "id": "76a0856d-e563-4241-bb51-86d95502b4e7"
+    }
+  ],
+  "disputeCreate": {
+    "status": 201,
+    "id": "625ef82a-bd4b-4395-8be9-42caa7095a82"
+  },
+  "manageA": "Confirm order",
+  "dlgPlaced": [
+    {
+      "txt": "×",
+      "h": 35,
+      "w": 35,
+      "disabled": false
+    },
+    {
+      "txt": "Confirm order",
+      "h": 42,
+      "w": 109,
+      "disabled": false
+    },
+    {
+      "txt": "Mark shipped",
+      "h": 42,
+      "w": 105,
+      "disabled": false
+    },
+    {
+      "txt": "Cancel order",
+      "h": 42,
+      "w": 101,
+      "disabled": false
+    },
+    {
+      "txt": "Message buyer",
+      "h": 42,
+      "w": 114,
+      "disabled": false
+    },
+    {
+      "txt": "Print packing slip",
+      "h": 42,
+      "w": 125,
+      "disabled": false
+    },
+    {
+      "txt": "Save status",
+      "h": 42,
+      "w": 91,
+      "disabled": false
+    }
+  ],
+  "clickConfirm": "Confirm order",
+  "statusAfterConfirm": "confirmed",
+  "manageA2": "Mark shipped",
+  "dlgConfirmed": [
+    {
+      "txt": "×",
+      "h": 35,
+      "w": 35,
+      "disabled": false
+    },
+    {
+      "txt": "Mark shipped",
+      "h": 42,
+      "w": 105,
+      "disabled": false
+    },
+    {
+      "txt": "Cancel order",
+      "h": 42,
+      "w": 101,
+      "disabled": false
+    },
+    {
+      "txt": "Message buyer",
+      "h": 42,
+      "w": 114,
+      "disabled": false
+    },
+    {
+      "txt": "Print packing slip",
+      "h": 42,
+      "w": 125,
+      "disabled": false
+    },
+    {
+      "txt": "Save status",
+      "h": 42,
+      "w": 91,
+      "disabled": false
+    }
+  ],
+  "clickShip": "Mark shipped",
+  "shipDialog": {
+    "text": "Mark shipped — NK-20261130-0178\n×\nCourier\nPathao\nSteadfast\nRedX\nTracking number\nMark shipped",
+    "inputs": [
+      "id",
+      "courier",
+      "tracking"
+    ]
+  },
+  "trackingFilled": true,
+  "courierSet": true,
+  "shipSubmitted": true,
+  "statusAfterShip": "shipped",
+  "manageA3": "Mark delivered",
+  "dlgShipped": [
+    {
+      "txt": "×",
+      "h": 35,
+      "w": 35,
+      "disabled": false
+    },
+    {
+      "txt": "Mark delivered",
+      "h": 42,
+      "w": 113,
+      "disabled": false
+    },
+    {
+      "txt": "Issue refund",
+      "h": 42,
+      "w": 96,
+      "disabled": false
+    },
+    {
+      "txt": "Message buyer",
+      "h": 42,
+      "w": 114,
+      "disabled": false
+    },
+    {
+      "txt": "Print packing slip",
+      "h": 42,
+      "w": 125,
+      "disabled": false
+    },
+    {
+      "txt": "Save status",
+      "h": 42,
+      "w": 91,
+      "disabled": false
+    }
+  ],
+  "shippedHasCancel": false,
+  "shippedDropdown": [
+    "shipped",
+    "delivered"
+  ],
+  "clickDeliver": "Mark delivered",
+  "statusAfterDeliver": "delivered",
+  "manageB": "Confirm order",
+  "dlgPlacedB": [
+    {
+      "txt": "×",
+      "h": 35,
+      "w": 35,
+      "disabled": false
+    },
+    {
+      "txt": "Confirm order",
+      "h": 42,
+      "w": 109,
+      "disabled": false
+    },
+    {
+      "txt": "Mark shipped",
+      "h": 42,
+      "w": 105,
+      "disabled": false
+    },
+    {
+      "txt": "Cancel order",
+      "h": 42,
+      "w": 101,
+      "disabled": false
+    },
+    {
+      "txt": "Message buyer",
+      "h": 42,
+      "w": 114,
+      "disabled": false
+    },
+    {
+      "txt": "Print packing slip",
+      "h": 42,
+      "w": 125,
+      "disabled": false
+    },
+    {
+      "txt": "Save status",
+      "h": 42,
+      "w": 91,
+      "disabled": false
+    }
+  ],
+  "clickCancelB": "Cancel order",
+  "cancelDialogB": "Cancel order NK-20261130-0179\n×\nReason\nOut of stock\nBuyer requested\nAddress issue\nCancel order",
+  "cancelConfirm": "Cancel order",
+  "statusAfterCancelB": "cancelled",
+  "disputeDialog": "Dispute — NK-20261130-0180\n×\nBuyer\nL24B Buyer2\nReason\nL24B audit dispute 2 — item not as described, want partial refund\nType\nRefund\nStatus\nOpen\nOpened\n12/1/2026\nResponse due\n12/6/2026 — 5-day seller-response clock; no reply by then escalates the dispute to Nook mediation automatically\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\nReply to buyer\nSend reply\nPropose a partial refund (BDT)\n\nThis is a counter-offer — it proposes a partial refund to the buye",
+  "replyFilled": true,
+  "replySubmitted": true,
+  "disputeAfterReply": "Dispute — NK-20261130-0180\n×\nBuyer\nL24B Buyer2\nReason\nL24B audit dispute 2 — item not as described, want partial refund\nType\nRefund\nStatus\nWaiting on buyer\nOpened\n12/1/2026\nResponse due\nYou replied — the 5-day clock has stopped. Waiting on the buyer's reply.\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\n\nL24B seller reply 2 — sorry about this, we will make it right.\nYou · 12/1/2026\n\nReply to buyer\nSend reply\nPropose a partial refund (BDT)\n\nThis is a counter-offer — it proposes a partial refund to the buyer, who can accept or reject it. It does not se",
+  "counterAmountFilled": true,
+  "counterSubmitted": true,
+  "disputeAfterCounter": "Dispute — NK-20261130-0180\n×\nBuyer\nL24B Buyer2\nReason\nL24B audit dispute 2 — item not as described, want partial refund\nType\nRefund\nStatus\nWaiting on buyer\nOpened\n12/1/2026\nResponse due\nYou replied — the 5-day clock has stopped. Waiting on the buyer's reply.\nCounter-offer\n৳500 · pending\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\n\nL24B seller reply 2 — sorry about this, we will make it right.\nYou · 12/1/2026\n\nReply to buyer\nSend reply\nPropose a partial refund (BDT)\n\nThis is a counter-offer — it proposes a partial refund to the buyer, who can accept",
+  "escalateClicked": "Escalate to Nook",
+  "escalateConfirmDlg": "Escalate to Nook?\n×\n\nSend this dispute about order NK-20261130-0180 to Nook mediation now?\n\nNo money moves now. Nook will review the dispute and decide — you can still reply, propose a partial refund, or resolve it afterwards, but you can't escalate again.\n\nYes, escalate now\nCancel",
+  "escalateConfirmed": "Yes, escalate now",
+  "disputeFinal": {
+    "id": "625ef82a-bd4b-4395-8be9-42caa7095a82",
+    "order_id": "76a0856d-e563-4241-bb51-86d95502b4e7",
+    "user_id": "665beb83-5efb-429c-9b73-1a1d55b83248",
+    "store_id": "demo-store",
+    "type": "refund",
+    "status": "escalated",
+    "reason": "L24B audit dispute 2 — item not as described, want partial refund",
+    "seller_reply": "L24B seller reply 2 — sorry about this, we will make it right.",
+    "resolution": null,
+    "resolution_note": null,
+    "refund_amount": null,
+    "response_due_at": "2026-12-05 19:46:34",
+    "counter_offer_amount": 500,
+    "counter_offer_by": "seller",
+    "counter_offer_status": "pending",
+    "escalated_at": "2026-11-30 19:47:14",
+    "created_at": "2026-11-30 19:46:34",
+    "updated_at": "2026-11-30 19:47:14",
+    "buyer_name": "L24B Buyer2",
+    "order_number": "NK-20261130-0180"
+  },
+  "cleanup": {
+    "status": 200,
+    "j": {
+      "data": {
+        "deleted": true,
+        "orders_deleted": 3,
+        "store_deleted": false
+      }
+    }
+  }
+}

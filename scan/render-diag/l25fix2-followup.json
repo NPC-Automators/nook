@@ -1,0 +1,49 @@
+{
+  "loop": 25,
+  "fix": "F2-followup",
+  "errors": [],
+  "headlineKey": {
+    "headlineInStore": "L25F2 Reload Test"
+  },
+  "headlineAfterReload": "L25F2 Reload Test",
+  "headlineRestored": "",
+  "settings13h": [
+    {
+      "name": "order",
+      "type": "checkbox",
+      "h": 13
+    },
+    {
+      "name": "message",
+      "type": "checkbox",
+      "h": 13
+    },
+    {
+      "name": "returns",
+      "type": "checkbox",
+      "h": 13
+    },
+    {
+      "name": "payout",
+      "type": "checkbox",
+      "h": 13
+    },
+    {
+      "name": "weekly",
+      "type": "checkbox",
+      "h": 13
+    },
+    {
+      "name": "vacation",
+      "type": "checkbox",
+      "h": 13
+    }
+  ],
+  "storeProfile13h": [
+    {
+      "name": "announcementOn",
+      "type": "checkbox",
+      "h": 13
+    }
+  ]
+}

@@ -1,0 +1,1115 @@
+{
+  "findings": [
+    {
+      "sev": "P2",
+      "title": "coupon Delete has no confirmation (deleted immediately)",
+      "detail": {
+        "dialogSeen": null
+      }
+    },
+    {
+      "sev": "P2",
+      "title": ">5MB image: no inline error at selection",
+      "detail": {
+        "newText": []
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "dialog close x <44px @1280",
+      "detail": {
+        "small": [
+          {
+            "txt": "×",
+            "aria": "Close",
+            "cls": "icon-button",
+            "h": 35,
+            "w": 35
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "small targets <44h on seller store-profile @1280",
+      "detail": {
+        "n": 12,
+        "sample": [
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "name": "name",
+            "txt": "Demo Store",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "name": "",
+            "txt": "demo-store",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "name": "headline",
+            "txt": "",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "name": "city",
+            "txt": "Dhaka\nChattogram\nSylhet\nRajshahi\nKhu",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "number",
+            "name": "since",
+            "txt": "2018",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "name": "reply",
+            "txt": "Within 1 hour\nWithin 6 hours\nWithin ",
+            "h": 40,
+            "minH": "40px"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "small targets <44h on seller settings @1280",
+      "detail": {
+        "n": 5,
+        "sample": [
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "name": "name",
+            "txt": "Demo Store",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "email",
+            "name": "email",
+            "txt": "demo-seller@nook.demo",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "name": "",
+            "txt": "BDT (৳) — fixed",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "name": "language",
+            "txt": "English\nবাংলা",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "date",
+            "name": "vacationUntil",
+            "txt": "",
+            "h": 40,
+            "minH": "40px"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "small targets <44h on seller affiliate @1280",
+      "detail": {
+        "n": 2,
+        "sample": [
+          {
+            "tag": "INPUT",
+            "type": "number",
+            "name": "sales",
+            "txt": "",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "number",
+            "name": "returnRate",
+            "txt": "",
+            "h": 40,
+            "minH": "40px"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "small targets <44h on seller verification @1280",
+      "detail": {
+        "n": 5,
+        "sample": [
+          {
+            "tag": "INPUT",
+            "type": "file",
+            "name": "",
+            "txt": "",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "file",
+            "name": "",
+            "txt": "",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "file",
+            "name": "",
+            "txt": "",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "file",
+            "name": "",
+            "txt": "",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "file",
+            "name": "",
+            "txt": "",
+            "h": 40,
+            "minH": "40px"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "small targets <44h on seller orders @1280",
+      "detail": {
+        "n": 2,
+        "sample": [
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "name": "courier",
+            "txt": "—\nPathao\nSteadfast\nRedX",
+            "h": 40,
+            "minH": "40px"
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "name": "tracking",
+            "txt": "",
+            "h": 40,
+            "minH": "40px"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "small targets <44h on seller products @1280",
+      "detail": {
+        "n": 20,
+        "sample": [
+          {
+            "tag": "A",
+            "type": "",
+            "name": "",
+            "txt": "View",
+            "h": 15,
+            "minH": "0px"
+          },
+          {
+            "tag": "A",
+            "type": "",
+            "name": "",
+            "txt": "View",
+            "h": 15,
+            "minH": "0px"
+          },
+          {
+            "tag": "A",
+            "type": "",
+            "name": "",
+            "txt": "View",
+            "h": 15,
+            "minH": "0px"
+          },
+          {
+            "tag": "A",
+            "type": "",
+            "name": "",
+            "txt": "View",
+            "h": 15,
+            "minH": "0px"
+          },
+          {
+            "tag": "A",
+            "type": "",
+            "name": "",
+            "txt": "View",
+            "h": 15,
+            "minH": "0px"
+          },
+          {
+            "tag": "A",
+            "type": "",
+            "name": "",
+            "txt": "View",
+            "h": 15,
+            "minH": "0px"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "PDP BN UI copy still English: \"Service commitment\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "STRONG",
+            "cls": "",
+            "parent": "service-commitment",
+            "txt": "Service commitment"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "PDP BN UI copy still English: \"Shipping Free\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "P",
+            "cls": "",
+            "parent": "service-commitment",
+            "txt": "Shipping Free"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "PDP BN UI copy still English: \"Delivery Dec\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "P",
+            "cls": "",
+            "parent": "service-commitment",
+            "txt": "Delivery Dec 04 - Dec 06"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"Sourcing\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "A",
+            "cls": "active",
+            "parent": "orders-tabs biz-tabs",
+            "txt": "Sourcing"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"Shop Radar\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "A",
+            "cls": "",
+            "parent": "orders-tabs biz-tabs",
+            "txt": "Shop Radar"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"Services\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "SUMMARY",
+            "cls": "",
+            "parent": "biz-services",
+            "txt": "Services"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"Financial services\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "BUTTON",
+            "cls": "quiet",
+            "parent": "",
+            "txt": "Financial services"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"Item analysis\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "BUTTON",
+            "cls": "quiet",
+            "parent": "",
+            "txt": "Item analysis"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"Dropshipping API\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "BUTTON",
+            "cls": "quiet",
+            "parent": "",
+            "txt": "Dropshipping API"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"RFQ for product sourcing\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "BUTTON",
+            "cls": "quiet",
+            "parent": "",
+            "txt": "RFQ for product sourcing"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"Tips for starting your business\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "BUTTON",
+            "cls": "quiet",
+            "parent": "",
+            "txt": "Tips for starting your business"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"WHOLESALE FEST\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "P",
+            "cls": "biz-hero-kicker",
+            "parent": "biz-hero",
+            "txt": "WHOLESALE FEST"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"Phone cases for resale\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "A",
+            "cls": "",
+            "parent": "muted biz-prompts",
+            "txt": "Phone cases for resale"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"Kitchen gadgets in bulk\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "A",
+            "cls": "",
+            "parent": "muted biz-prompts",
+            "txt": "Kitchen gadgets in bulk"
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "wholesale BN UI copy still English: \"LED strip lights wholesale\"",
+      "detail": {
+        "hits": [
+          {
+            "tag": "A",
+            "cls": "",
+            "parent": "muted biz-prompts",
+            "txt": "LED strip lights wholesale"
+          }
+        ]
+      }
+    }
+  ],
+  "checks": {
+    "coupon-create2": {
+      "status": 200,
+      "id": "71cfa4b3-7ff9-4d9f-8851-a734099ba1ff"
+    },
+    "coupon-delete2": {
+      "clicked": "Delete",
+      "dialogSeen": null,
+      "dlgOpen": null,
+      "gone": true
+    },
+    "big-image-diff": {
+      "inputFound": true,
+      "newText": [],
+      "fileShown": false
+    },
+    "dialog-close-x2": {
+      "open": true,
+      "cands": [
+        {
+          "txt": "×",
+          "aria": "Close",
+          "cls": "icon-button",
+          "h": 35,
+          "w": 35
+        },
+        {
+          "txt": "1. Basic information",
+          "aria": "",
+          "cls": "quiet on",
+          "h": 44,
+          "w": 140
+        },
+        {
+          "txt": "2. Price & dimension",
+          "aria": "",
+          "cls": "quiet ",
+          "h": 44,
+          "w": 150
+        },
+        {
+          "txt": "3. Logistics",
+          "aria": "",
+          "cls": "quiet ",
+          "h": 44,
+          "w": 93
+        },
+        {
+          "txt": "4. Detail page",
+          "aria": "",
+          "cls": "quiet ",
+          "h": 44,
+          "w": 107
+        },
+        {
+          "txt": "5. Other settings",
+          "aria": "",
+          "cls": "quiet ",
+          "h": 44,
+          "w": 124
+        },
+        {
+          "txt": "Suggest category fro",
+          "aria": "",
+          "cls": "quiet",
+          "h": 44,
+          "w": 187
+        },
+        {
+          "txt": "Save product",
+          "aria": "",
+          "cls": "solid",
+          "h": 44,
+          "w": 103
+        }
+      ]
+    },
+    "census-store-profile-1280": {
+      "small": [
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "name",
+          "txt": "Demo Store",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "",
+          "txt": "demo-store",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "headline",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "city",
+          "txt": "Dhaka\nChattogram\nSylhet\nRajshahi\nKhu",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "number",
+          "name": "since",
+          "txt": "2018",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "reply",
+          "txt": "Within 1 hour\nWithin 6 hours\nWithin ",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "logoColor",
+          "txt": "#181818\n#F00633\n#018942",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "file",
+          "name": "",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "banner",
+          "txt": "Black\nNook red\nDark grey",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "file",
+          "name": "",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "announcement",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "date",
+          "name": "announcementUntil",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        }
+      ]
+    },
+    "census-settings-1280": {
+      "small": [
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "name",
+          "txt": "Demo Store",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "email",
+          "name": "email",
+          "txt": "demo-seller@nook.demo",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "",
+          "txt": "BDT (৳) — fixed",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "language",
+          "txt": "English\nবাংলা",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "date",
+          "name": "vacationUntil",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        }
+      ]
+    },
+    "census-affiliate-1280": {
+      "small": [
+        {
+          "tag": "INPUT",
+          "type": "number",
+          "name": "sales",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "number",
+          "name": "returnRate",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        }
+      ]
+    },
+    "census-verification-1280": {
+      "small": [
+        {
+          "tag": "INPUT",
+          "type": "file",
+          "name": "",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "file",
+          "name": "",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "file",
+          "name": "",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "file",
+          "name": "",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "file",
+          "name": "",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        }
+      ]
+    },
+    "census-orders-1280": {
+      "small": [
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "courier",
+          "txt": "—\nPathao\nSteadfast\nRedX",
+          "h": 40,
+          "minH": "40px"
+        },
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "tracking",
+          "txt": "",
+          "h": 40,
+          "minH": "40px"
+        }
+      ]
+    },
+    "census-products-1280": {
+      "small": [
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        },
+        {
+          "tag": "A",
+          "type": "",
+          "name": "",
+          "txt": "View",
+          "h": 15,
+          "minH": "0px"
+        }
+      ]
+    },
+    "affiliate-submit2": {
+      "filled": {
+        "hasForm": true,
+        "btn": "Register interest"
+      },
+      "codeAt1200": true,
+      "codeAt3200": true,
+      "confirmAt1200": true,
+      "enrolledAt3200": false,
+      "s1head": "Home | › | Affiliate programme | 📣 Promote, earn and grow | Nook Affiliate Programme |  | Register your interest in the Nook Affiliate Programme — an invite-only pilot. Commission is only paid once the pilot ope",
+      "s2head": "Home | › | Affiliate programme | 📣 Promote, earn and grow | Nook Affiliate Programme |  | Register your interest in the Nook Affiliate Programme — an invite-only pilot. Commission is only paid once the pilot ope"
+    },
+    "cleanup-aff2": {
+      "status": 200
+    },
+    "pdp-bn-context": {
+      "Service commitment": [
+        {
+          "tag": "STRONG",
+          "cls": "",
+          "parent": "service-commitment",
+          "txt": "Service commitment"
+        }
+      ],
+      "Shipping Free": [
+        {
+          "tag": "P",
+          "cls": "",
+          "parent": "service-commitment",
+          "txt": "Shipping Free"
+        }
+      ],
+      "Delivery Dec": [
+        {
+          "tag": "P",
+          "cls": "",
+          "parent": "service-commitment",
+          "txt": "Delivery Dec 04 - Dec 06"
+        }
+      ]
+    },
+    "wholesale-bn-context": {
+      "Sourcing": [
+        {
+          "tag": "A",
+          "cls": "active",
+          "parent": "orders-tabs biz-tabs",
+          "txt": "Sourcing"
+        }
+      ],
+      "Shop Radar": [
+        {
+          "tag": "A",
+          "cls": "",
+          "parent": "orders-tabs biz-tabs",
+          "txt": "Shop Radar"
+        }
+      ],
+      "Services": [
+        {
+          "tag": "SUMMARY",
+          "cls": "",
+          "parent": "biz-services",
+          "txt": "Services"
+        }
+      ],
+      "Financial services": [
+        {
+          "tag": "BUTTON",
+          "cls": "quiet",
+          "parent": "",
+          "txt": "Financial services"
+        }
+      ],
+      "Item analysis": [
+        {
+          "tag": "BUTTON",
+          "cls": "quiet",
+          "parent": "",
+          "txt": "Item analysis"
+        }
+      ],
+      "Dropshipping API": [
+        {
+          "tag": "BUTTON",
+          "cls": "quiet",
+          "parent": "",
+          "txt": "Dropshipping API"
+        }
+      ],
+      "RFQ for product sourcing": [
+        {
+          "tag": "BUTTON",
+          "cls": "quiet",
+          "parent": "",
+          "txt": "RFQ for product sourcing"
+        }
+      ],
+      "Tips for starting your business": [
+        {
+          "tag": "BUTTON",
+          "cls": "quiet",
+          "parent": "",
+          "txt": "Tips for starting your business"
+        }
+      ],
+      "WHOLESALE FEST": [
+        {
+          "tag": "P",
+          "cls": "biz-hero-kicker",
+          "parent": "biz-hero",
+          "txt": "WHOLESALE FEST"
+        }
+      ],
+      "Phone cases for resale": [
+        {
+          "tag": "A",
+          "cls": "",
+          "parent": "muted biz-prompts",
+          "txt": "Phone cases for resale"
+        }
+      ],
+      "Kitchen gadgets in bulk": [
+        {
+          "tag": "A",
+          "cls": "",
+          "parent": "muted biz-prompts",
+          "txt": "Kitchen gadgets in bulk"
+        }
+      ],
+      "LED strip lights wholesale": [
+        {
+          "tag": "A",
+          "cls": "",
+          "parent": "muted biz-prompts",
+          "txt": "LED strip lights wholesale"
+        }
+      ]
+    }
+  },
+  "errors": []
+}

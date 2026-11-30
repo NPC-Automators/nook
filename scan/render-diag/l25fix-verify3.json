@@ -1,0 +1,47 @@
+{
+  "pass": [
+    "nodept-save-blocked",
+    "variant-stock-same-edit",
+    "variant-stock-saved-same-edit"
+  ],
+  "fail": [],
+  "checks": {
+    "nodept-save-blocked-v3": {
+      "fill": {
+        "name": true,
+        "price": true
+      },
+      "notify": "Choose a department.",
+      "dialogOpen": true,
+      "created": false
+    },
+    "variant-live-stocks-v3": {
+      "hasStockS": true,
+      "hasStockM": true,
+      "boxLen": 1925
+    },
+    "variant-e2e": {
+      "found": true,
+      "id": "8165e224-dac4-495a-bb60-c4fdca560381",
+      "category": "men",
+      "variants": [
+        {
+          "id": "678d56d5-9cce-4765-b54a-835e82e0eda1",
+          "name": "Size: S",
+          "price_delta": 0,
+          "stock": 7
+        },
+        {
+          "id": "9bbf4e08-68d7-401c-bf4a-0d686a26cba4",
+          "name": "Size: M",
+          "price_delta": 0,
+          "stock": 9
+        }
+      ]
+    },
+    "cleanup-e2e-product": {
+      "status": 200
+    }
+  },
+  "errors": []
+}

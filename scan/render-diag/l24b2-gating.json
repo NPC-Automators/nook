@@ -1,0 +1,582 @@
+{
+  "findings": [
+    {
+      "sev": "P2",
+      "title": "placed order lost Cancel option",
+      "detail": {
+        "btns": ""
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "placed order lost Mark shipped option",
+      "detail": {
+        "btns": ""
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "seller filter/search inputs <44px",
+      "detail": [
+        {
+          "name": "adminq",
+          "ph": "Products, orders, messages, coupons or payouts",
+          "cls": "",
+          "w": 831,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": true,
+          "parentCls": ""
+        },
+        {
+          "name": "q",
+          "ph": "Name or SKU",
+          "cls": "",
+          "w": 310,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": true,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        }
+      ]
+    }
+  ],
+  "checks": {
+    "checkout-raw-0": {
+      "status": 200,
+      "body": "{\"data\":{\"orders\":[{\"id\":\"35d7c831-c721-4db5-b47a-609d94d74816\",\"user_id\":\"3f5342b0-ff4a-4ae2-93cc-0aa0b6d50bf1\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0160\",\"status\":\"placed\",\"subtotal\":2799,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2799,\"refund_tota"
+    },
+    "checkout-raw-1": {
+      "status": 200,
+      "body": "{\"data\":{\"orders\":[{\"id\":\"ec213ffd-3281-4e87-b156-e222fb7c8dfe\",\"user_id\":\"3f5342b0-ff4a-4ae2-93cc-0aa0b6d50bf1\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0161\",\"status\":\"placed\",\"subtotal\":2799,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2799,\"refund_tota"
+    },
+    "buyer-orders": {
+      "n": 2,
+      "list": [
+        {
+          "status": "placed",
+          "id8": "ec213ffd"
+        },
+        {
+          "status": "placed",
+          "id8": "35d7c831"
+        }
+      ]
+    },
+    "manage-placed": {
+      "ok": "no-row",
+      "modal": {
+        "open": false
+      }
+    },
+    "confirm-click": {
+      "conf": false
+    },
+    "manage-confirmed": {
+      "ok": "no-row",
+      "modal": {
+        "open": false
+      }
+    },
+    "ship-ui": {
+      "ship": false,
+      "shipForm": "no-dialog"
+    },
+    "order0-status-api": {
+      "status": 200,
+      "s": "placed"
+    },
+    "manage-shipped": {
+      "ok": "no-row",
+      "modal": {
+        "open": false
+      }
+    },
+    "gating-shipped-cancel-absent": {
+      "pass": true
+    },
+    "gating-shipped-dropdown": {
+      "pass": true
+    },
+    "manage-placed-2nd": {
+      "ok": "no-row",
+      "modal": {
+        "open": false
+      }
+    },
+    "seller-inputs-products-tab": [
+      {
+        "name": "adminq",
+        "ph": "Products, orders, messages, coupons or payouts",
+        "cls": "",
+        "w": 831,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": true,
+        "parentCls": ""
+      },
+      {
+        "name": "q",
+        "ph": "Name or SKU",
+        "cls": "",
+        "w": 310,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": true,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      }
+    ],
+    "cleanup-cancel-order1": {
+      "status": 200
+    },
+    "cleanup-buyer": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":2,\"store_deleted\":false}}"
+    }
+  },
+  "errors": []
+}

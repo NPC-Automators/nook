@@ -1,0 +1,28 @@
+{
+  "loop": 25,
+  "lane": "B-life2",
+  "errors": [],
+  "lifecycle": {
+    "setup": {
+      "reg": 201,
+      "addr": 201,
+      "checkout": 200
+    },
+    "sellerOrdersApi": {
+      "status": 200,
+      "sample": "{\"items\":[{\"id\":\"74ec540e-a047-44f4-bd4a-08372b2d9303\",\"order_number\":\"NK-20261130-0188\",\"status\":\"placed\",\"subtotal\":2699,\"discount_total\":0,\"shipping_fee\":0,\"total\":2699,\"refund_total\":0,\"recipient\":\"L25B3 Buyer\",\"city\":\"Dhaka\",\"payment_method\":\"cod\",\"shipping_method\":\"standard\",\"carrier\":null,\"tracking_number\":null,\"ship_by\":\"2026-12-03 20:32:43\",\"deleted\":false,\"item_count\":1,\"placed_at\":\"2026-11-30 20:32:43\",\"updated_at\":\"2026-11-30 20:32:43\"},{\"id\":\"e9c1a2a2-feaa-42f1-9d14-829b558f6204\",\"order_number\":\"NK-20261130-0086\",\"status\":\"delivered\",\"subtotal\":380,\"discount_total\":0,\"shipping_fee"
+    },
+    "ordersPageText": "DS\nDemo Store\nMarketplace Store · ★ — · 1 follower\nView storefront ↗\n\nGeneral\n\nOverview\nNotifications\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDraft orders\nAbandoned checkouts\n\nCustomers\n\nMessages\nCustomer list\nReviews\nQ&A\n\nGrowth\n\nAnalytics\nPromotions\nMarketing\nCoupons\nCampaigns\nAffiliate & partners\n\nStore\n\nStore profile\nVerification (KYC)\nStore categories\nCollections\nContent\nMarkets\n\nBusiness\n\nFinances & payouts\nShipping & delivery\nPayments\nPerformance\nUsers & permissions\nDomains\nSettings\n\nSales channels\n\nOnline Store\nPoint of Sale\nWholesale & B2B\nApps\n\nHelp\n\nSeller guides & policies\nDS Centre\nDeveloper & API\n\n+ Open a store\n\nOrders\n\nDemo Store · Manage your store.\n\n🔔 Notifications\nView marketplace ↗\n\nVerification: Verified seller — Verification approved — you can publish products. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nOrders\n20 results\n\nOn this page: Placed (3) · Confirmed (0) · Shipped (2) · Delivered (3) · Completed (1) · Cancelled (11)\n\nSearch, status and dates are filtered on the server. Just-in-time (JIT) orders: no JIT handling exists yet (Phase 3). Packing slips print from the order detail — use “Manage” on an order, then “Print packing slip”.\n\nOrder search\nStatus\nAll statuses\nPlaced\nConfirmed\nShipped\nDelivered\nCompleted\nCancelled\nFrom\nTo\nPayment (this page only)\nAll payments\nbKash\nNagad\nCash on delivery\nCard\nApply filters\nClear\nCourier\n—\nPathao\nSteadfast\nRedX\nTracking number\nMark shipped\nExport CSV\n\tOrder\tBuyer\tItems\tTotal\tPayme",
+    "orderNoOnPage": false,
+    "rowCount": 21,
+    "manageBtns": 20,
+    "opened": {
+      "found": false
+    },
+    "dlg": null,
+    "cleanup": {
+      "status": 200,
+      "orders_deleted": 1
+    }
+  }
+}

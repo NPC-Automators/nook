@@ -1,0 +1,87 @@
+{
+  "loop": 27,
+  "lane": "repaint2",
+  "errors": [],
+  "liveSwitch": {
+    "before": "Home\n›\nAffiliate programme\n📣 Promote, earn and grow\nNook Affiliate Programme\n\nRegister yo",
+    "clicked": {
+      "langBtn": true
+    },
+    "panelOpts": [
+      "English",
+      "বাংলা",
+      "Save"
+    ],
+    "switched": {
+      "bnOption": true,
+      "label": "বাংলা"
+    },
+    "after": "Home\n›\nAffiliate programme\n📣 Promote, earn and grow\nNook Affiliate Programme\n\nRegister yo",
+    "totalMutations": 12,
+    "mutationBuckets500ms": {
+      "0": 6,
+      "1000": 6
+    },
+    "lateMutations": [
+      {
+        "t": 1243,
+        "type": "attributes",
+        "target": "BUTTON.",
+        "added": 0,
+        "removed": 0
+      },
+      {
+        "t": 1243,
+        "type": "attributes",
+        "target": "BUTTON.",
+        "added": 0,
+        "removed": 0
+      },
+      {
+        "t": 1243,
+        "type": "attributes",
+        "target": "DIV.account-menu",
+        "added": 0,
+        "removed": 0
+      },
+      {
+        "t": 1243,
+        "type": "attributes",
+        "target": "BUTTON.market-header-action market-account",
+        "added": 0,
+        "removed": 0
+      },
+      {
+        "t": 1243,
+        "type": "attributes",
+        "target": "DIV.nav-more-menu",
+        "added": 0,
+        "removed": 0
+      },
+      {
+        "t": 1243,
+        "type": "attributes",
+        "target": "BUTTON.nav-more",
+        "added": 0,
+        "removed": 0
+      }
+    ],
+    "latinWordsAfterSwitch": [
+      "Home",
+      "Affiliate programme",
+      "Promote",
+      "earn and grow",
+      "Nook Affiliate Programme",
+      "Register your interest in the Nook Affiliate Programme",
+      "an invite-only pilot",
+      "Commission is only paid once the pilot opens and a campaign sets a rate",
+      "no earnings are promised here",
+      "listings",
+      "stores",
+      "departments",
+      "live from the Nook catalogue right now",
+      "Invite-only pilot",
+      "Nook's product-affiliate programme is an invite-only pilot"
+    ]
+  }
+}

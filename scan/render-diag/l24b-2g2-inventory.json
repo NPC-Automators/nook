@@ -1,0 +1,23 @@
+{
+  "errors": [],
+  "firstRow": "7UP Lemon Lime Soda Cans 6-Pack |  | Single (53) · Pack of 3 (78) · Pack of 2 (39)\t4644EE7C\t278\t5\tIn stock\tAdjust Threshold History",
+  "apiFirst": {
+    "id": "4644ee7c-5b1b-49fe-b7ea-d24d4186b7f1",
+    "name": "7UP Lemon Lime Soda Cans 6-Pack",
+    "stock": 278
+  },
+  "adjustClicked": true,
+  "adjustDialog": {
+    "text": "Adjust inventory\n×\nAvailable units\nSave inventory",
+    "inputs": [
+      "id",
+      "units"
+    ]
+  },
+  "setTo": 279,
+  "saved": true,
+  "apiAfter": {
+    "stock": 279
+  },
+  "restored": true
+}

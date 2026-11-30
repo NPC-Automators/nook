@@ -1,0 +1,67 @@
+{
+  "checkout": {
+    "status": 400,
+    "j": {
+      "error": {
+        "code": "bad_request",
+        "message": "bad request: delivery address is required"
+      }
+    }
+  },
+  "pdpDeep": {
+    "reviewsSection": "Customer Reviews (2) | Questions & Answers | Store | More to love | Shipping & returns | Wholesale pricing | About this item | Spykar Men Stripes Grey Sweaters — Sweaters for men in grey. Casual wear, Fall 2011 season. | Availability | Retail and wholesale | Purchase options | Single item, bulk quote, or sample request | Current offer | 50% below the sample list price | Listing overview | Summary put together from this listing’s details (price, rating, sales and options). It is not a buyer review. | Spykar · Spykar Men Stripes Grey Sweaters in Men’s Fashion, sold by Demo Store (). | Priced at ৳2,699, 50% below the ৳5,399 l",
+    "qaSection": "Questions & Answers | Store | More to love | Shipping & returns | Wholesale pricing | About this item | Spykar Men Stripes Grey Sweaters — Sweaters for men in grey. Casual wear, Fall 2011 season. | Availability | Retail and wholesale | Purchase options | Single item, bulk quote, or sample request | Current offer | 50% below the sample list price | Listing overview | Summary put together from this listing’s details (price, rating, sales and options). It is not a buyer review. | Spykar · Spykar Men Stripes Grey Sweaters in Men’s Fashion, sold by Demo Store (). | Priced at ৳2,699, 50% below the ৳5,399 list price — you save ",
+    "bundleSection": "Frequently bought together | Spykar Men Stripes Grey Sweaters | ৳2,799 | + | Red Strawberry Stud Earrings – Cute Fruit | ৳650 | + | Black Bow Pearl Drop Earrings | ৳960 | Total for 3 items: ৳4,409 | Add all to cart | Description | Specifications | Customer Reviews (2) | Questions & Answers | Store | More to love | Shipping & returns | Wholesale pricing | About this item | Spykar Men Stripes Grey Sweaters — Sweaters for men in grey. Casual wear, Fall 2011 season. | Availability | Retail and wholesale | Purchase options | Single item, bulk quote, or sample request | Current offer | 50% below the sample list price | Listing overview | Summary put",
+    "f4present": false,
+    "reviewCountShown": "2",
+    "qaCount": "Questions & Answers"
+  },
+  "wallet": {
+    "codes": [
+      "NOOKBF370",
+      "NOOKBF500"
+    ],
+    "validUntil": [
+      "Valid until 2026-12-04",
+      "Valid until 2026-12-04"
+    ],
+    "slice": "Home | › | Account | Welcome, L24C Buyer2 | Manage your shopping and sourcing activity. | Overview | Wishlist | Profile | Addresses | Payment | Notifications | My Coupons | My Coins | Followed stores | Recently viewed | Settings | Coupons wallet | Coupons from your account. At checkout you can use up to three coupons together — one Platform coupon, one Store coupon and one Select coupon. Two coupons of the same kind can't be used on the same order. The checkout total is the authority. | L21BAPI10 STORE | 10% off · min ৳500 · store demo-store | Apply at checkout | Copy code | NOOKBF370 PLATFORM | ৳370 off · min ৳1,850 · sitewide · Valid until 2026-12-04 | Apply at checkout | Copy code | NOOKBF500 PLATFORM | ৳500 off · min ৳3,100 · sitewide · Valid until 2026-12-04 | Apply at checkout | Copy code | Go to checkout"
+  },
+  "ordersPage": "Home | › | Orders & returns | Orders & returns | Track your orders and manage disputes. | Buyer Protection | Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods are demo only. | Read buyer protection | View all | Placed | Processing | Processed | Completed | To review | Dis",
+  "pageErrors": [],
+  "count_home": "1–18 of 725",
+  "count_deals": "1–18 of 275",
+  "count_search": "1–18 of 34",
+  "count_store": "725 items",
+  "footerBn": "নুক অ্যাপটি নিন | চলতে চলতে অফার কিনুন। নুকের এখনো কোনো প্রকাশিত অ্যাপ নেই — আপাতত ওয়েব স্টোরই পুরো অভিজ্ঞতা। | অ্যাপ স্টোর — শীঘ্রই আসছে | গুগল প্লে — শীঘ্রই আসছে | গ্রাহক সেবা | সহায়তা কেন্দ্র | আমাদের মতামত জরিপে অংশ নিন | আমাদের সাথে কেনাকাটা | ক্রেতা সুরক্ষা | আমাদের সাথে সহযোগিতা করুন | অ্যাফিলিয়েট প্রোগ্রাম | ডিএস সেন্টার | বিক্রেতা লগ ইন | পেমেন্ট করুন | VISA | Mastercard | CUP | JCB | AMEX | শুধু নমুনা — কোনো আসল পেমেন্ট নেওয়া হয় না। | যুক্ত থাকুন | facebook | twitter | instagram |",
+  "sellerLoggedOut": {
+    "dialogs": [
+      {
+        "open": false,
+        "txt": " |        |          |          |           × |          |        |        |     "
+      },
+      {
+        "open": false,
+        "txt": ""
+      },
+      {
+        "open": false,
+        "txt": "Keyboard shortcuts/Focus the search boxAlt + /Focus the search boxShift + Alt + COpen the cart?Open this listEscClose the open dialog, panel or menu↑ "
+      }
+    ],
+    "demoBtns": 0,
+    "h1": "Welcome to Nook Seller Center",
+    "mainStart": "Welcome to Nook Seller Center | Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only. | Sign in Register — open a store | Try the demo s"
+  },
+  "cleanup": {
+    "status": 200,
+    "j": {
+      "data": {
+        "deleted": true,
+        "orders_deleted": 0,
+        "store_deleted": false
+      }
+    },
+    "reloginStatus": 401
+  }
+}

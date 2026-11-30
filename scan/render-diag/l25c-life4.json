@@ -1,0 +1,98 @@
+{
+  "loop": 25,
+  "lane": "C-life4",
+  "errors": [],
+  "gating": {
+    "order": {
+      "no": "NK-20261130-0191",
+      "id": "2b3b20c9-4ff3-4f0e-96e0-5d8d51e9ca5d",
+      "checkout": 200
+    },
+    "openPlaced": {
+      "row": true
+    },
+    "managePlaced": {
+      "title": "Manage NK-20261130-0191",
+      "btns": [
+        "×",
+        "Confirm order",
+        "Mark shipped",
+        "Cancel order",
+        "Message buyer",
+        "Print packing slip",
+        "Save status"
+      ],
+      "hasCancel": true,
+      "dropdown": [
+        "Placed",
+        "Confirmed",
+        "Shipped",
+        "Cancelled",
+        "—",
+        "Pathao",
+        "Steadfast",
+        "RedX"
+      ]
+    },
+    "afterConfirm": {
+      "confirm": true,
+      "apiStatus": "confirmed"
+    },
+    "openConfirmed": {
+      "row": true
+    },
+    "shipped": {
+      "ship": true,
+      "shipSubmit": {
+        "dlg": true,
+        "trackingFilled": true
+      },
+      "apiStatus": "shipped",
+      "carrier": "Pathao",
+      "tracking": "L25CTRK001"
+    },
+    "openShipped": {
+      "row": true
+    },
+    "manageShipped": {
+      "title": "Manage NK-20261130-0191",
+      "btns": [
+        "×",
+        "Mark delivered",
+        "Issue refund",
+        "Message buyer",
+        "Print packing slip",
+        "Save status"
+      ],
+      "hasCancel": false,
+      "dropdown": [
+        "Shipped",
+        "Delivered",
+        "—",
+        "Pathao",
+        "Steadfast",
+        "RedX"
+      ]
+    },
+    "cleanup": {
+      "status": 200,
+      "orders_deleted": 1
+    }
+  },
+  "pdp": {
+    "overview": {
+      "hasReviewsTab": true,
+      "hasQA": false,
+      "hasBundle": true,
+      "hasRecentlyViewed": false,
+      "tabLabel": "Customer Reviews (1)"
+    },
+    "reviewsTab": "Customer Reviews (1)",
+    "reviewsSection": {
+      "snippet": "ratings · mean 5.0 from 1 review\n5★\n1\n4★\n0\n3★\n0\n2★\n0\n1★\n0\n\nNo photo reviews yet — photos can't be attached to reviews yet.\n\nAll (1)\nWi",
+      "allFilter": "All (1)"
+    },
+    "qaTab": null,
+    "qaSection": "Home\n›\nMen’s Fashion\n›\nSpykar Men Stripes Grey Sweaters\nEnlarge\nMen’s Fashion\nDemo Store\nSpykar Men Stripes Grey Sweaters\n★★★★★\n5.0\n1 Reviews\n· 74 sold\n· SKU 00A854BE…\n৳2,799\n৳5,399\n50% off\n\nSave ৳2,600 (~50% off)\n\nTax excluded, add at checkout if applicable\n\nYou'll earn 5 coins when this order is delivered (once per order)\n\n10% off on ৳500\n›\n\nStore coupon:\nL21BAPI10\n— 10% off orders over ৳500\n\nPl"
+  }
+}

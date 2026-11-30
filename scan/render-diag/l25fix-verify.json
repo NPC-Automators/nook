@@ -1,0 +1,152 @@
+{
+  "pass": [
+    "radar-bn-h2-tabs",
+    "radar-bn-featured-counts",
+    "wholesale-bn-services",
+    "wholesale-service-modal-bn",
+    "wholesale-sourcing-subtitle-bn",
+    "pdp-service-commitment-bn",
+    "pdp-service-commitment-en",
+    "coupon-delete-asks-first",
+    "coupon-delete-confirmed-deletes",
+    "coupon-delete-cancel-keeps",
+    "fee-copy-after-refunds",
+    "headline-in-browser-only-note",
+    "seller-inputs-44-all-tabs",
+    "products-view-link-44",
+    "seller-alert-44",
+    "task-links-44"
+  ],
+  "fail": [
+    {
+      "name": "affiliate-confirm-persists-with-enrolled",
+      "detail": {
+        "s1": {
+          "confirm": true,
+          "code": "NK-AF-ABF1C3AF"
+        },
+        "s2": {
+          "confirm": true,
+          "enrolled": false,
+          "code": "NK-AF-ABF1C3AF"
+        }
+      }
+    }
+  ],
+  "checks": {
+    "radar-bn": {
+      "h2s": [
+        "ছবি দিয়ে খুঁজুন",
+        "শীর্ষ দোকান",
+        "Demo Store",
+        "বাল্কে উপলব্ধ পণ্য",
+        "কীবোর্ড শর্টকাট"
+      ],
+      "tabs": [
+        "সোর্সিং",
+        "শপ রাডার"
+      ],
+      "featured": "১৫৬ বিক্রি · ৭২৫টি পণ্য"
+    },
+    "wholesale-bn": {
+      "summary": "সেবা",
+      "buttons": [
+        "আর্থিক সেবা",
+        "আইটেম বিশ্লেষণ",
+        "ড্রপশিপিং API",
+        "পণ্য সোর্সিংয়ের জন্য RFQ",
+        "ব্যবসা শুরুর টিপস"
+      ],
+      "kicker": "পাইকারি উৎসব",
+      "barLinks": [
+        "সরবরাহকারী",
+        "দরপত্র চান"
+      ]
+    },
+    "wholesale-service-modal-bn": {
+      "modalTxt": "আর্থিক সেবা | × |  | আর্থিক সেবা অটো-পে চালুর পাতায় নিয়ে যায় — নুকে অটো-পে চালু এখনো উপলব্ধ নয়।"
+    },
+    "wholesale-sourcing-subtitle-bn": {
+      "sub": "বিক্রি অনুযায়ী শীর্ষ দোকান"
+    },
+    "pdp-service-commitment-bn": {
+      "sc": "সেবার অঙ্গীকার |  | ডেলিভারি বিনামূল্যে |  | ডিসে ০৪ - ডিসে ০৬ এর মধ্যে পাবেন |  | ফেরত ও রিফান্ড নীতি › |  | নিরাপত্তা ও গোপনীয়তা — নিরাপদ পেমেন্ট · নিরাপদ ব্যক্তিগত তথ্য"
+    },
+    "pdp-service-commitment-en": {
+      "scEn": "Service commitment |  | Shipping Free |  | Delivery Dec 04 - Dec 06 |  | Return & refund policy › |  | Security & Privacy — Safe payments · Secure personal details"
+    },
+    "affiliate-confirm-persist": {
+      "s1": {
+        "confirm": true,
+        "code": "NK-AF-ABF1C3AF"
+      },
+      "s2": {
+        "confirm": true,
+        "enrolled": false,
+        "code": "NK-AF-ABF1C3AF"
+      }
+    },
+    "cleanup-aff": {
+      "status": 200
+    },
+    "coupon-delete-modal": {
+      "clicked": true,
+      "modalTxt": "Delete coupon — L25V1 | × |  | Delete coupon L25V1? This cannot be undone. A never-used coupon is deleted and its code can be reused; a coupon that was already used is deactivated instead and its code stays reserved. |  | Delete coupon",
+      "stillThere": true
+    },
+    "coupon-delete-confirmed": {
+      "gone": true
+    },
+    "coupon-delete-cancel-path": {
+      "stillThere": true
+    },
+    "fee-copy-after": {
+      "fee": [
+        "5% of the goods total after refunds, excluding shipping · moves to Available bala",
+        "5% of the goods total after refunds on completed orders, excluding shipping"
+      ]
+    },
+    "headline-note-after": {
+      "note": "Banner, logo, announcement bar, featured products, store categories and headline are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser w"
+    },
+    "census-after-store-profile": {
+      "small": []
+    },
+    "census-after-settings": {
+      "small": []
+    },
+    "census-after-affiliate": {
+      "small": []
+    },
+    "census-after-verification": {
+      "small": []
+    },
+    "census-after-orders": {
+      "small": []
+    },
+    "census-after-products": {
+      "small": []
+    },
+    "view-link-after": {
+      "viewH": {
+        "h": 44,
+        "minH": "44px"
+      }
+    },
+    "overview-rows-after": {
+      "alert": {
+        "h": 44,
+        "minH": "44px",
+        "display": "flex"
+      },
+      "taskLink": {
+        "h": 44,
+        "minH": "44px",
+        "txt": "Add product ↗"
+      }
+    }
+  },
+  "errors": [
+    "seller-v: Error: page.evaluate: ReferenceError: UUID_RE is not defined\n    at eval (eval at evaluate (:370:30), <anonymous>:1:98)\n    at UtilityScript.evaluate (<anonymous>:372:16)\n    at UtilityScript.<anonymo"
+  ]
+}

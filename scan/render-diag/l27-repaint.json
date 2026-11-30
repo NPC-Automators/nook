@@ -1,0 +1,274 @@
+{
+  "loop": 27,
+  "lane": "repaint-probe",
+  "errors": [],
+  "coldEn": {
+    "snapshots": 38,
+    "textChanges": [
+      {
+        "atMs": 1102,
+        "prevLen": 0,
+        "len": 2555,
+        "head": "Home\n›\nAffiliate programme\n📣 Promote, earn and grow\nNook Affiliate Programme\n\nRegister your interest in the Nook Affili"
+      }
+    ],
+    "mutationBuckets500ms": {
+      "500": 8,
+      "1500": 6
+    },
+    "totalMutations": 14,
+    "lateMutations": [
+      {
+        "t": 1701,
+        "type": "childList",
+        "target": "DIV.mega-brand-list",
+        "added": 12,
+        "removed": 0,
+        "attr": null
+      },
+      {
+        "t": 1761,
+        "type": "attributes",
+        "target": "HEADER.market-header",
+        "added": 0,
+        "removed": 0,
+        "attr": "class"
+      },
+      {
+        "t": 1761,
+        "type": "attributes",
+        "target": "HTML.",
+        "added": 0,
+        "removed": 0,
+        "attr": "lang"
+      },
+      {
+        "t": 1761,
+        "type": "childList",
+        "target": "HEADER.market-header",
+        "added": 4,
+        "removed": 4,
+        "attr": null
+      },
+      {
+        "t": 1877,
+        "type": "childList",
+        "target": "MAIN.suite-main",
+        "added": 5,
+        "removed": 5,
+        "attr": null
+      },
+      {
+        "t": 1877,
+        "type": "childList",
+        "target": "TITLE.",
+        "added": 1,
+        "removed": 1,
+        "attr": null
+      }
+    ],
+    "lateResponses": [
+      {
+        "t": 2312,
+        "url": "http://127.0.0.1:3000/commerce.html?view=affiliate",
+        "status": 200
+      },
+      {
+        "t": 2336,
+        "url": "http://127.0.0.1:3000/market-assets/market.css",
+        "status": 200
+      },
+      {
+        "t": 2337,
+        "url": "http://127.0.0.1:3000/market-assets/suite.css",
+        "status": 200
+      },
+      {
+        "t": 2388,
+        "url": "http://127.0.0.1:3000/market-assets/storefront.css",
+        "status": 200
+      },
+      {
+        "t": 2524,
+        "url": "http://127.0.0.1:3000/market-assets/auth.js",
+        "status": 200
+      },
+      {
+        "t": 2529,
+        "url": "http://127.0.0.1:3000/market-assets/help.js",
+        "status": 200
+      },
+      {
+        "t": 2529,
+        "url": "http://127.0.0.1:3000/market-assets/pwa.js",
+        "status": 200
+      },
+      {
+        "t": 2532,
+        "url": "http://127.0.0.1:3000/market-assets/api.js",
+        "status": 200
+      },
+      {
+        "t": 2532,
+        "url": "http://127.0.0.1:3000/market-assets/shortcuts.js",
+        "status": 200
+      },
+      {
+        "t": 2536,
+        "url": "http://127.0.0.1:3000/market-assets/suite.js",
+        "status": 200
+      },
+      {
+        "t": 2536,
+        "url": "http://127.0.0.1:3000/market-assets/jakarta.woff2",
+        "status": 200
+      },
+      {
+        "t": 2628,
+        "url": "http://127.0.0.1:3000/market-assets/suite-data.js",
+        "status": 200
+      },
+      {
+        "t": 2628,
+        "url": "http://127.0.0.1:3000/market-assets/store-language.js",
+        "status": 200
+      },
+      {
+        "t": 2686,
+        "url": "http://127.0.0.1:3000/market-assets/icons.js",
+        "status": 200
+      },
+      {
+        "t": 2692,
+        "url": "http://127.0.0.1:3000/market-assets/discovery.js",
+        "status": 200
+      }
+    ]
+  },
+  "liveSwitch": {
+    "before": "Home\n›\nAffiliate programme\n📣 Promote, earn and grow\nNook Affiliate Programme\n\nRegister your interes",
+    "switched": {
+      "clicked": "Ship to BD · BDT\nEN · BDT"
+    },
+    "after": "Home\n›\nAffiliate programme\n📣 Promote, earn and grow\nNook Affiliate Programme\n\nRegister your interes",
+    "totalMutations": 12,
+    "mutationBuckets500ms": {
+      "0": 12
+    },
+    "sampleMutations": [
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "DIV.header-panel language-panel",
+        "added": 0,
+        "removed": 0,
+        "attr": "hidden"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "BUTTON.market-header-action market-language",
+        "added": 0,
+        "removed": 0,
+        "attr": "aria-expanded"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "DIV.account-menu",
+        "added": 0,
+        "removed": 0,
+        "attr": "hidden"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "BUTTON.market-header-action market-account",
+        "added": 0,
+        "removed": 0,
+        "attr": "aria-expanded"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "DIV.nav-more-menu",
+        "added": 0,
+        "removed": 0,
+        "attr": "hidden"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "BUTTON.nav-more",
+        "added": 0,
+        "removed": 0,
+        "attr": "aria-expanded"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "DIV.header-panel language-panel",
+        "added": 0,
+        "removed": 0,
+        "attr": "hidden"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "BUTTON.market-header-action market-language",
+        "added": 0,
+        "removed": 0,
+        "attr": "aria-expanded"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "DIV.account-menu",
+        "added": 0,
+        "removed": 0,
+        "attr": "hidden"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "BUTTON.market-header-action market-account",
+        "added": 0,
+        "removed": 0,
+        "attr": "aria-expanded"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "DIV.nav-more-menu",
+        "added": 0,
+        "removed": 0,
+        "attr": "hidden"
+      },
+      {
+        "t": 164,
+        "type": "attributes",
+        "target": "BUTTON.nav-more",
+        "added": 0,
+        "removed": 0,
+        "attr": "aria-expanded"
+      }
+    ]
+  },
+  "freshBn": {
+    "snapshots": 22,
+    "textChanges": [
+      {
+        "atMs": 1375,
+        "prevLen": 0,
+        "len": 2575,
+        "head": "হোম\n›\nঅ্যাফিলিয়েট প্রোগ্রাম\n📣 প্রচার করুন, আয় করুন, বড় হোন\nনুক অ্যাফিলিয়েট প্রোগ্রাম\n\nনুক অ্যাফিলিয়েট প্রোগ্রামে আ"
+      }
+    ],
+    "mutationBuckets500ms": {
+      "500": 6,
+      "1000": 40,
+      "2000": 6
+    },
+    "totalMutations": 52
+  }
+}

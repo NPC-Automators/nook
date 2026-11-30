@@ -1,0 +1,704 @@
+{
+  "findings": [
+    {
+      "sev": "P1",
+      "title": "shipped order still offers Cancel in UI",
+      "detail": {
+        "btns": "× | Mark shipped | Cancel order | Message buyer | Print packing slip | Save status"
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "shipped order still offers Mark shipped in UI",
+      "detail": {
+        "btns": "× | Mark shipped | Cancel order | Message buyer | Print packing slip | Save status"
+      }
+    },
+    {
+      "sev": "P1",
+      "title": "shipped order dropdown still offers Cancelled",
+      "detail": {
+        "selects": [
+          [
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ]
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "Manage modal title shows raw UUID",
+      "detail": {
+        "title": "Manage NK-20261130-0165"
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "seller filter/search inputs <44px",
+      "detail": [
+        {
+          "name": "adminq",
+          "ph": "Products, orders, messages, coupons or payouts",
+          "cls": "",
+          "w": 831,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": true,
+          "parentCls": ""
+        },
+        {
+          "name": "q",
+          "ph": "Name or SKU",
+          "cls": "",
+          "w": 310,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": true,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        },
+        {
+          "name": "sel",
+          "ph": "",
+          "cls": "",
+          "w": 13,
+          "h": 40,
+          "minH": "40px",
+          "height": "40px",
+          "inFilters": false,
+          "parentCls": ""
+        }
+      ]
+    }
+  ],
+  "checks": {
+    "checkout-raw-0": {
+      "status": 200,
+      "body": "{\"data\":{\"orders\":[{\"id\":\"b555227a-d1e7-4226-b1cd-257198b95573\",\"user_id\":\"69296022-3a30-482b-b862-153eb3fd7331\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0164\",\"status\":\"placed\",\"subtotal\":2799,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2799,\"refund_tota"
+    },
+    "checkout-raw-1": {
+      "status": 200,
+      "body": "{\"data\":{\"orders\":[{\"id\":\"eeea07d5-e432-481b-b51a-f238bc95518e\",\"user_id\":\"69296022-3a30-482b-b862-153eb3fd7331\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0165\",\"status\":\"placed\",\"subtotal\":2799,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2799,\"refund_tota"
+    },
+    "buyer-orders": {
+      "n": 2,
+      "list": [
+        {
+          "number": "NK-20261130-0165",
+          "status": "placed",
+          "id8": "eeea07d5"
+        },
+        {
+          "number": "NK-20261130-0164",
+          "status": "placed",
+          "id8": "b555227a"
+        }
+      ]
+    },
+    "manage-placed": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0165",
+        "btns": [
+          "×",
+          "Confirm order",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Placed",
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "uuidInTitle": true,
+        "note": null
+      }
+    },
+    "confirm-click": {
+      "conf": true
+    },
+    "manage-confirmed": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0165",
+        "btns": [
+          "×",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "uuidInTitle": true,
+        "note": null
+      }
+    },
+    "ship-ui": {
+      "ship": true,
+      "shipForm": "no-submit-btn inputs=id,tracking"
+    },
+    "order0-status-api": {
+      "status": 200,
+      "s": "confirmed"
+    },
+    "manage-shipped": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0165",
+        "btns": [
+          "×",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "uuidInTitle": true,
+        "note": null
+      }
+    },
+    "manage-placed-2nd": {
+      "ok": "clicked",
+      "modal": {
+        "open": true,
+        "title": "Manage NK-20261130-0164",
+        "btns": [
+          "×",
+          "Confirm order",
+          "Mark shipped",
+          "Cancel order",
+          "Message buyer",
+          "Print packing slip",
+          "Save status"
+        ],
+        "selects": [
+          [
+            "Placed",
+            "Confirmed",
+            "Shipped",
+            "Cancelled"
+          ],
+          [
+            "—",
+            "Pathao",
+            "Steadfast",
+            "RedX"
+          ]
+        ],
+        "uuidInTitle": true,
+        "note": null
+      }
+    },
+    "seller-inputs-products-tab": [
+      {
+        "name": "adminq",
+        "ph": "Products, orders, messages, coupons or payouts",
+        "cls": "",
+        "w": 831,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": true,
+        "parentCls": ""
+      },
+      {
+        "name": "q",
+        "ph": "Name or SKU",
+        "cls": "",
+        "w": 310,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": true,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      },
+      {
+        "name": "sel",
+        "ph": "",
+        "cls": "",
+        "w": 13,
+        "h": 40,
+        "minH": "40px",
+        "height": "40px",
+        "inFilters": false,
+        "parentCls": ""
+      }
+    ],
+    "cleanup-cancel-order1": {
+      "status": 200
+    },
+    "cleanup-buyer": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":2,\"store_deleted\":false}}"
+    }
+  },
+  "errors": []
+}

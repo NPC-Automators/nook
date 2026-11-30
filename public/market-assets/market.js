@@ -1090,7 +1090,7 @@ function productCardHTML(item) {
         ${isPromotedLocal(item) ? `<span class="ad-label">Ad</span>` : ""}
         <button class="icon-button save" type="button" data-save="${item.id}">${visual("heart")}</button>
         ${!state.bulk && available(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="Add ${esc(item.name)} to cart">${visual("shopping-cart-simple")}</button>` : ""}
-        <span class="card-hover"><button type="button" class="preview-btn" data-product="${item.id}">${local("See preview")}</button><a class="similar-btn" href="${categoryUrl(item.category)}">${local("Similar items")}</a></span>
+        <span class="card-hover"><button type="button" class="preview-btn" data-preview="${item.id}">${local("See preview")}</button><a class="similar-btn" href="${categoryUrl(item.category)}">${local("Similar items")}</a></span>
       </div>
       <div class="product-info"><p class="product-category">${esc(departmentLabel(categories[item.category]?.[0] || departmentMap[item.category]?.name || "Other", departments.findIndex(([id]) => id === item.category)))}</p>
         <h3><button class="product-title" type="button" data-product="${item.id}">${esc(item.name)}</button></h3>
@@ -1466,6 +1466,90 @@ function show(which) {
   document.body.style.overflow = "hidden";
   panel.querySelector(".panel-head button").focus();
 }
+/* Loop 26 F1: home "See preview" opens a quick view in the side panel
+   instead of navigating to the PDP. The suite catalogue's See preview
+   already opens a quick-view modal; home had no equivalent, so the
+   button silently navigated away (and a non-hover click timed out in
+   Playwright because .card-hover is pointer-events:none until hover).
+   Same content as a card, plus qty stepper + Add to cart + View
+   details; URL unchanged. Bulk mode shows wholesale pricing instead
+   of the retail Add to cart, matching the card. */
+let qvHomeQty = 1;
+function showQuickView(id) {
+  const item = byIdOf(id);
+  if (!item) {
+    announce("Couldn't load this product.");
+    return;
+  }
+  qvHomeQty = 1;
+  const stock = stockFor(item);
+  const max = Math.max(1, Math.min(99, stock || 99));
+  const store = storeFor(item);
+  mode = "quickview";
+  title.textContent = local("Quick view");
+  body.innerHTML = `<div class="qv-home">
+    <div class="qv-home-photo">${photo(item)}</div>
+    <h3 class="qv-home-name">${esc(item.name)}</h3>
+    <p class="listing-rating">${item.seller && typeof item.rating !== "number" ? local("New listing") : `<span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}`}</p>
+    <p class="qv-home-price"><span class="money${item.discount ? " sale" : ""}">${price(state.bulk ? bulkUnitPrice(item, 20) : item.price)}</span>${state.bulk ? ` <span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount ? ` <s class="old-price">${price(item.original)}</s>` : ""}</p>
+    ${item.freeShipping ? `<p class="ship-note">${local("Free shipping on orders over ৳1,500")}</p>` : ""}
+    <p class="listing-seller">${t("Sold by", "বিক্রেতা")} <a href="/commerce.html?view=store&id=${esc(store.id)}">${esc(store.name)}</a></p>
+    ${state.bulk
+      ? `<a class="solid qv-home-add" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}&mode=bulk">${local("See wholesale pricing")}</a>`
+      : `<label class="qv-home-qty-label">${local("Quantity")} <span class="qv-home-stepper"><button type="button" class="qv-home-qty-btn" data-qv-qty="-1" aria-label="Decrease quantity">−</button><span class="qv-home-qty" aria-live="polite">1</span><button type="button" class="qv-home-qty-btn" data-qv-qty="1" aria-label="Increase quantity">+</button></span></label>
+    <p class="muted">${t(`${stock} available`, `${bnDigits(stock)}টি উপলব্ধ`)}</p>
+    <button type="button" class="solid qv-home-add" data-qv-add="${item.id}">${local("Add to cart")}</button>`}
+    <div class="qv-home-foot"><a class="quiet" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}">${local("View details")}</a><button type="button" class="quiet" data-save="${item.id}">${saved.has(item.id) ? "♥ " + local("Saved") : "♡ " + local("Save")}</button></div>
+  </div>`;
+  /* Qty stepper + Add to cart are wired here, not via the document
+     delegation: the qty is local to this panel, and Add carries it. */
+  const qtyEl = body.querySelector(".qv-home-qty");
+  body.querySelectorAll("[data-qv-qty]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      qvHomeQty = Math.max(1, Math.min(max, qvHomeQty + Number(btn.dataset.qvQty)));
+      if (qtyEl) qtyEl.textContent = String(qvHomeQty);
+    }),
+  );
+  const addBtn = body.querySelector("[data-qv-add]");
+  if (addBtn) {
+    addBtn.addEventListener("click", async () => {
+      if (!loggedIn) {
+        announce("Sign in to add items to your cart.");
+        return;
+      }
+      if (!available(item)) {
+        announce("This product is unavailable.");
+        return;
+      }
+      if (pendingCartAdds.has(item.id + "|")) return;
+      pendingCartAdds.add(item.id + "|");
+      addBtn.disabled = true;
+      await queueCartOp(item.id + "|", async () => {
+        try {
+          const updated = await addToCart(item.id, qvHomeQty);
+          if (updated) serverCart = updated;
+          countCart();
+          announce("Added to your cart");
+        } catch (err) {
+          if (err?.status === 401) {
+            loggedIn = false;
+            serverCart = null;
+            countCart();
+            announce("Sign in to add items to your cart.");
+          } else {
+            announce(err?.message || "Couldn't update your cart. Please try again.");
+          }
+        } finally {
+          pendingCartAdds.delete(item.id + "|");
+          addBtn.disabled = false;
+        }
+      });
+    });
+  }
+  if (!panel.open) panel.showModal();
+  document.body.style.overflow = "hidden";
+  panel.querySelector(".panel-head button").focus();
+}
 function keepFocus(selector) {
   (
     body.querySelector(selector) ?? panel.querySelector(".panel-head button")
@@ -1473,11 +1557,12 @@ function keepFocus(selector) {
 }
 document.addEventListener("click", async (event) => {
   const control = event.target.closest(
-    "[data-panel],[data-product],[data-category],[data-save],[data-add],[data-minus]",
+    "[data-panel],[data-preview],[data-product],[data-category],[data-save],[data-add],[data-minus]",
   );
   if (!control) return;
   const d = control.dataset;
   if (d.panel) show(d.panel);
+  else if (d.preview) showQuickView(d.preview);
   else if (d.product)
     location.href = `/commerce.html?view=product&id=${encodeURIComponent(d.product)}${state.bulk && control.closest(".product-card") ? "&mode=bulk" : ""}`;
   else if (d.category) {

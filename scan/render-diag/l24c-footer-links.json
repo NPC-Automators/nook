@@ -1,0 +1,74 @@
+[
+  {
+    "t": "Help Center",
+    "href": "/commerce.html?view=help"
+  },
+  {
+    "t": "Buyer Protection",
+    "href": "/commerce.html?view=protection"
+  },
+  {
+    "t": "Affiliate program",
+    "href": "/commerce.html?view=affiliate"
+  },
+  {
+    "t": "DS Center",
+    "href": "/commerce.html?view=seller"
+  },
+  {
+    "t": "Seller Log In",
+    "href": "/commerce.html?view=seller"
+  },
+  {
+    "t": "Disputes & Reports",
+    "href": "/commerce.html?view=disputes-reports"
+  },
+  {
+    "t": "Return & refund policy",
+    "href": "/commerce.html?view=returns-policy"
+  },
+  {
+    "t": "Report IPR infringement",
+    "href": "/commerce.html?view=ipr"
+  },
+  {
+    "t": "Transparency Center",
+    "href": "/commerce.html?view=transparency"
+  },
+  {
+    "t": "All Popular",
+    "href": "/?feed=best#catalogue"
+  },
+  {
+    "t": "Product",
+    "href": "/#catalogue"
+  },
+  {
+    "t": "Promotion",
+    "href": "/?department=deals#catalogue"
+  },
+  {
+    "t": "IP Protection",
+    "href": "/commerce.html?view=ipr"
+  },
+  {
+    "t": "Privacy Policy",
+    "href": "/privacy.html"
+  },
+  {
+    "t": "Sitemap",
+    "href": "/sitemap.xml"
+  },
+  {
+    "t": "Terms of Use",
+    "href": "/terms.html"
+  },
+  {
+    "t": "Accessibility",
+    "href": "/accessibility.html"
+  },
+  {
+    "t": "Robots",
+    "href": "/robots.txt"
+  }
+]

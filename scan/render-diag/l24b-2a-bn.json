@@ -1,0 +1,3922 @@
+{
+  "errors": [],
+  "surfaces": {
+    "register-step1@1280": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 0,
+      "latChars": 1161,
+      "enCount": 31,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "small",
+          "text": "Country cannot be changed after registration. It is saved with your store on registration."
+        },
+        {
+          "tag": "label",
+          "text": "Full name"
+        },
+        {
+          "tag": "small",
+          "text": "No verification email is sent yet — email service coming. Your email is checked for format only."
+        },
+        {
+          "tag": "label",
+          "text": "Phone (BD mobile)"
+        },
+        {
+          "tag": "label",
+          "text": "Password"
+        },
+        {
+          "tag": "small",
+          "text": "At least 8 characters. Your password is only sent when you finish step 5 — never in a saved draft."
+        },
+        {
+          "tag": "label",
+          "text": "Confirm password"
+        },
+        {
+          "tag": "small",
+          "text": "Must match the password above."
+        },
+        {
+          "tag": "legend",
+          "text": "Seller type"
+        },
+        {
+          "tag": "label",
+          "text": "Individual"
+        },
+        {
+          "tag": "label",
+          "text": "Business"
+        },
+        {
+          "tag": "button",
+          "text": "Continue →"
+        }
+      ]
+    },
+    "register-step2@1280": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 0,
+      "latChars": 1845,
+      "enCount": 75,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "span",
+          "text": "Own warehouse + fast delivery."
+        },
+        {
+          "tag": "span",
+          "text": "Standard — zero listing fee, low commission."
+        },
+        {
+          "tag": "p",
+          "text": "Pick carefully — the wrong type may need a fresh application."
+        },
+        {
+          "tag": "legend",
+          "text": "What will you sell?"
+        },
+        {
+          "tag": "label",
+          "text": "My own brand"
+        },
+        {
+          "tag": "label",
+          "text": "Other brands (brand authorisation needed)"
+        },
+        {
+          "tag": "legend",
+          "text": "Category enrollment — departments you plan to sell in"
+        },
+        {
+          "tag": "p",
+          "text": "Pick up to 3. They are saved with your store on registration."
+        },
+        {
+          "tag": "label",
+          "text": "Women’s Fashion"
+        },
+        {
+          "tag": "label",
+          "text": "Men’s Fashion"
+        },
+        {
+          "tag": "label",
+          "text": "Girls’ Fashion"
+        },
+        {
+          "tag": "label",
+          "text": "Boys’ Fashion"
+        },
+        {
+          "tag": "label",
+          "text": "Shoes & Footwear"
+        },
+        {
+          "tag": "label",
+          "text": "Jewelry, Watches & Accessories"
+        },
+        {
+          "tag": "label",
+          "text": "Luggage & Travel Gear"
+        },
+        {
+          "tag": "label",
+          "text": "Electronics"
+        },
+        {
+          "tag": "label",
+          "text": "Phones & Telecommunications"
+        },
+        {
+          "tag": "label",
+          "text": "Computers, Office & Security"
+        },
+        {
+          "tag": "label",
+          "text": "Home & Kitchen"
+        },
+        {
+          "tag": "label",
+          "text": "Furniture"
+        },
+        {
+          "tag": "label",
+          "text": "Lights & Lighting"
+        }
+      ]
+    },
+    "register-step3@1280": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 0,
+      "latChars": 1256,
+      "enCount": 29,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "h3",
+          "text": "Seller Terms — summary"
+        },
+        {
+          "tag": "li",
+          "text": "5% marketplace fee on the goods total of completed orders (shipping excluded). No listing fee."
+        },
+        {
+          "tag": "li",
+          "text": "KYC verification is required before your listings can be published."
+        },
+        {
+          "tag": "li",
+          "text": "a buyer dispute starts a 5-day seller-response clock — no reply by then escalates the dispute to Nook mediation."
+        },
+        {
+          "tag": "li",
+          "text": "15-day returns for general issues (90 days for non-receipt); refund to the original payment method within 3–20 working days."
+        },
+        {
+          "tag": "li",
+          "text": "no counterfeit, unsafe, or illegal goods."
+        },
+        {
+          "tag": "li",
+          "text": "bKash, Nagad, or bank transfer, in 1–2 working days."
+        },
+        {
+          "tag": "a",
+          "text": "Read the full Seller Terms ↗"
+        },
+        {
+          "tag": "label",
+          "text": "I have read and agree to Nook's Seller Terms"
+        },
+        {
+          "tag": "button",
+          "text": "Continue →"
+        }
+      ]
+    },
+    "register-step4@1280": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 0,
+      "latChars": 1719,
+      "enCount": 26,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "label",
+          "text": "Store name"
+        },
+        {
+          "tag": "label",
+          "text": "Store URL slug"
+        },
+        {
+          "tag": "small",
+          "text": "Lowercase letters, numbers and hyphens only."
+        },
+        {
+          "tag": "label",
+          "text": "Main department"
+        },
+        {
+          "tag": "label",
+          "text": "Short description"
+        },
+        {
+          "tag": "p",
+          "text": "Your store certificate / trade license is uploaded in the next step — Verification (KYC)."
+        },
+        {
+          "tag": "button",
+          "text": "Continue →"
+        }
+      ]
+    },
+    "register-step5@1280": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 1,
+      "latChars": 1098,
+      "enCount": 33,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "legend",
+          "text": "Payout method"
+        },
+        {
+          "tag": "label",
+          "text": "Bank transfer"
+        },
+        {
+          "tag": "label",
+          "text": "Mobile number (bKash / Nagad)"
+        },
+        {
+          "tag": "small",
+          "text": "Required when the payout method is bKash or Nagad."
+        },
+        {
+          "tag": "label",
+          "text": "Bank name"
+        },
+        {
+          "tag": "label",
+          "text": "Account name"
+        },
+        {
+          "tag": "label",
+          "text": "Account number"
+        },
+        {
+          "tag": "small",
+          "text": "Required for bank transfer payout — 10–17 digits."
+        },
+        {
+          "tag": "p",
+          "text": "Payouts are demo only for now — requesting a payout records a pending request, no real money moves."
+        },
+        {
+          "tag": "h3",
+          "text": "Shop setup checklist"
+        },
+        {
+          "tag": "label",
+          "text": "Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)"
+        },
+        {
+          "tag": "label",
+          "text": "Turn on Nook Choice for eligible products"
+        },
+        {
+          "tag": "label",
+          "text": "Shipping template"
+        },
+        {
+          "tag": "button",
+          "text": "Open my store"
+        }
+      ]
+    },
+    "register-step6@1280": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 0,
+      "latChars": 1392,
+      "enCount": 34,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "h3",
+          "text": "Verification (KYC)"
+        },
+        {
+          "tag": "p",
+          "text": "Complete steps 1–5 first — your store is created there, then you verify it here."
+        },
+        {
+          "tag": "p",
+          "text": "Upload each document below. Uploads start as soon as you pick a file."
+        },
+        {
+          "tag": "p",
+          "text": "Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence."
+        },
+        {
+          "tag": "label",
+          "text": "NID card — front"
+        },
+        {
+          "tag": "small",
+          "text": "JPG, PNG or WebP, max 5 MB."
+        },
+        {
+          "tag": "p",
+          "text": "Not uploaded yet."
+        },
+        {
+          "tag": "label",
+          "text": "NID card — back"
+        },
+        {
+          "tag": "label",
+          "text": "Owner photo"
+        },
+        {
+          "tag": "label",
+          "text": "Verification video"
+        },
+        {
+          "tag": "small",
+          "text": "MP4 or WebM, max 50 MB, advised ≤ 60 s."
+        },
+        {
+          "tag": "label",
+          "text": "Store certificate / trade license"
+        },
+        {
+          "tag": "button",
+          "text": "Continue to Seller Center"
+        },
+        {
+          "tag": "p",
+          "text": "— skipping does not block your store; you can finish verification any time from the Verification (KYC) tab."
+        },
+        {
+          "tag": "button",
+          "text": "Upload later from Seller Center"
+        }
+      ]
+    },
+    "wizard-basic@1280": {
+      "overflow": 0,
+      "enCount": 30,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "Skip to content"
+        },
+        {
+          "tag": "small",
+          "text": "Marketplace Store · ★ — · 1 follower"
+        },
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        },
+        {
+          "tag": "span",
+          "text": "Nook Market"
+        },
+        {
+          "tag": "button",
+          "text": "Keyboard shortcuts"
+        }
+      ]
+    },
+    "wizard-price@1280": {
+      "overflow": 0,
+      "enCount": 30,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "Skip to content"
+        },
+        {
+          "tag": "small",
+          "text": "Marketplace Store · ★ — · 1 follower"
+        },
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        },
+        {
+          "tag": "span",
+          "text": "Nook Market"
+        },
+        {
+          "tag": "button",
+          "text": "Keyboard shortcuts"
+        }
+      ]
+    },
+    "wizard-logistics@1280": {
+      "overflow": 0,
+      "enCount": 30,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "Skip to content"
+        },
+        {
+          "tag": "small",
+          "text": "Marketplace Store · ★ — · 1 follower"
+        },
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        },
+        {
+          "tag": "span",
+          "text": "Nook Market"
+        },
+        {
+          "tag": "button",
+          "text": "Keyboard shortcuts"
+        }
+      ]
+    },
+    "wizard-detail@1280": {
+      "overflow": 0,
+      "enCount": 30,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "Skip to content"
+        },
+        {
+          "tag": "small",
+          "text": "Marketplace Store · ★ — · 1 follower"
+        },
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        },
+        {
+          "tag": "span",
+          "text": "Nook Market"
+        },
+        {
+          "tag": "button",
+          "text": "Keyboard shortcuts"
+        }
+      ]
+    },
+    "wizard-other@1280": {
+      "overflow": 0,
+      "enCount": 30,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "Skip to content"
+        },
+        {
+          "tag": "small",
+          "text": "Marketplace Store · ★ — · 1 follower"
+        },
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        },
+        {
+          "tag": "span",
+          "text": "Nook Market"
+        },
+        {
+          "tag": "button",
+          "text": "Keyboard shortcuts"
+        }
+      ]
+    },
+    "ds-analysis@1280": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 11,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "DS Centre"
+        },
+        {
+          "tag": "p",
+          "text": "Make dropshipping easy with Winning Products on Nook."
+        },
+        {
+          "tag": "p",
+          "text": "Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s)."
+        },
+        {
+          "tag": "a",
+          "text": "Find products to sell"
+        },
+        {
+          "tag": "a",
+          "text": "Product analysis"
+        },
+        {
+          "tag": "a",
+          "text": "Dropshipping API"
+        },
+        {
+          "tag": "a",
+          "text": "Financial services"
+        },
+        {
+          "tag": "h2",
+          "text": "Product analysis"
+        },
+        {
+          "tag": "label",
+          "text": "Paste a product link"
+        },
+        {
+          "tag": "label",
+          "text": "Or pick a product"
+        },
+        {
+          "tag": "p",
+          "text": "Paste a Nook product link or pick a product to compare price, orders, shipping, and similar listings."
+        }
+      ]
+    },
+    "ds-api@1280": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 31,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "DS Centre"
+        },
+        {
+          "tag": "p",
+          "text": "Make dropshipping easy with Winning Products on Nook."
+        },
+        {
+          "tag": "p",
+          "text": "Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s)."
+        },
+        {
+          "tag": "a",
+          "text": "Find products to sell"
+        },
+        {
+          "tag": "a",
+          "text": "Product analysis"
+        },
+        {
+          "tag": "a",
+          "text": "Dropshipping API"
+        },
+        {
+          "tag": "a",
+          "text": "Financial services"
+        },
+        {
+          "tag": "h2",
+          "text": "Dropshipping API"
+        },
+        {
+          "tag": "h3",
+          "text": "Become a Nook API developer — 4 steps (not built yet)"
+        },
+        {
+          "tag": "li",
+          "text": "Apply for developer access"
+        },
+        {
+          "tag": "li",
+          "text": "Choose API services"
+        },
+        {
+          "tag": "li",
+          "text": "Learn to call them"
+        },
+        {
+          "tag": "li",
+          "text": "Pass a simulation test"
+        },
+        {
+          "tag": "p",
+          "text": "Nook has no DS API onboarding, no app/key concept and no App Console yet — the steps above are what a real onboarding needs (Phase 3). The 16 services below are demo labels, not callable endpoints."
+        },
+        {
+          "tag": "span",
+          "text": "Product search"
+        },
+        {
+          "tag": "span",
+          "text": "Category & attributes"
+        },
+        {
+          "tag": "span",
+          "text": "Freight & shipment"
+        },
+        {
+          "tag": "span",
+          "text": "Product management"
+        },
+        {
+          "tag": "span",
+          "text": "Order sync"
+        },
+        {
+          "tag": "span",
+          "text": "Inventory sync"
+        },
+        {
+          "tag": "span",
+          "text": "Pricing rules"
+        },
+        {
+          "tag": "span",
+          "text": "Image library"
+        },
+        {
+          "tag": "span",
+          "text": "Supplier directory"
+        },
+        {
+          "tag": "span",
+          "text": "Logistics tracking"
+        },
+        {
+          "tag": "span",
+          "text": "Returns sync"
+        },
+        {
+          "tag": "span",
+          "text": "Payout reports"
+        },
+        {
+          "tag": "span",
+          "text": "Coupon engine"
+        },
+        {
+          "tag": "span",
+          "text": "Review import"
+        },
+        {
+          "tag": "span",
+          "text": "Bulk listing"
+        },
+        {
+          "tag": "span",
+          "text": "Webhook events"
+        },
+        {
+          "tag": "p",
+          "text": "Nook’s own real seller endpoints are documented on the Developer & API tab — including the product-image upload endpoint, POST /api/v1/seller/products/:id/images."
+        }
+      ]
+    },
+    "ds-financial@1280": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 9,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "DS Centre"
+        },
+        {
+          "tag": "p",
+          "text": "Make dropshipping easy with Winning Products on Nook."
+        },
+        {
+          "tag": "p",
+          "text": "Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s)."
+        },
+        {
+          "tag": "a",
+          "text": "Find products to sell"
+        },
+        {
+          "tag": "a",
+          "text": "Product analysis"
+        },
+        {
+          "tag": "a",
+          "text": "Dropshipping API"
+        },
+        {
+          "tag": "a",
+          "text": "Financial services"
+        },
+        {
+          "tag": "h2",
+          "text": "Financial services"
+        },
+        {
+          "tag": "p",
+          "text": "Financial services for dropshippers aren’t available in Nook yet — no credit, financing or payment services exist for DS sellers (Phase 3)."
+        }
+      ]
+    },
+    "promo-coupons@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 17,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved."
+        },
+        {
+          "tag": "td",
+          "text": "No expiry"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "promo-sale@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Store sales are saved in this browser only — the seller API has no store-sale endpoint yet, so no sale banner appears on the live storefront (Phase 3)."
+        }
+      ]
+    },
+    "promo-bundles@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Bundle deals are saved in this browser only — the seller API has no bundle endpoint yet, so no “Bundle deal” tag appears on product pages or in the cart (Phase 3)."
+        }
+      ]
+    },
+    "promo-campaigns@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require"
+        }
+      ]
+    },
+    "promo-follow@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 12,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Set up a follow reward (auto-issue coming in Phase 3). The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons in the seller API (Phase 3: follow-reward auto-issue + targeted coupons)."
+        },
+        {
+          "tag": "label",
+          "text": "Activity name (max 32 characters, internal only)"
+        },
+        {
+          "tag": "label",
+          "text": "Reward coupon"
+        },
+        {
+          "tag": "label",
+          "text": "Start date"
+        },
+        {
+          "tag": "label",
+          "text": "End date"
+        },
+        {
+          "tag": "button",
+          "text": "Save activity (this browser only)"
+        }
+      ]
+    },
+    "promo-coins@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 8,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Nook Coins at this store — platform rule, not a seller setting: at checkout. Buyers earn coins from the daily check-in (+20 coins) and confirmed delivery (+5 coins)."
+        },
+        {
+          "tag": "p",
+          "text": "Coin totals aren’t reported by the seller API yet."
+        }
+      ]
+    },
+    "register-step1@390": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 0,
+      "latChars": 1161,
+      "enCount": 31,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "small",
+          "text": "Country cannot be changed after registration. It is saved with your store on registration."
+        },
+        {
+          "tag": "label",
+          "text": "Full name"
+        },
+        {
+          "tag": "small",
+          "text": "No verification email is sent yet — email service coming. Your email is checked for format only."
+        },
+        {
+          "tag": "label",
+          "text": "Phone (BD mobile)"
+        },
+        {
+          "tag": "label",
+          "text": "Password"
+        },
+        {
+          "tag": "small",
+          "text": "At least 8 characters. Your password is only sent when you finish step 5 — never in a saved draft."
+        },
+        {
+          "tag": "label",
+          "text": "Confirm password"
+        },
+        {
+          "tag": "small",
+          "text": "Must match the password above."
+        },
+        {
+          "tag": "legend",
+          "text": "Seller type"
+        },
+        {
+          "tag": "label",
+          "text": "Individual"
+        },
+        {
+          "tag": "label",
+          "text": "Business"
+        },
+        {
+          "tag": "button",
+          "text": "Continue →"
+        }
+      ]
+    },
+    "register-step2@390": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 0,
+      "latChars": 1845,
+      "enCount": 75,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "span",
+          "text": "Own warehouse + fast delivery."
+        },
+        {
+          "tag": "span",
+          "text": "Standard — zero listing fee, low commission."
+        },
+        {
+          "tag": "p",
+          "text": "Pick carefully — the wrong type may need a fresh application."
+        },
+        {
+          "tag": "legend",
+          "text": "What will you sell?"
+        },
+        {
+          "tag": "label",
+          "text": "My own brand"
+        },
+        {
+          "tag": "label",
+          "text": "Other brands (brand authorisation needed)"
+        },
+        {
+          "tag": "legend",
+          "text": "Category enrollment — departments you plan to sell in"
+        },
+        {
+          "tag": "p",
+          "text": "Pick up to 3. They are saved with your store on registration."
+        },
+        {
+          "tag": "label",
+          "text": "Women’s Fashion"
+        },
+        {
+          "tag": "label",
+          "text": "Men’s Fashion"
+        },
+        {
+          "tag": "label",
+          "text": "Girls’ Fashion"
+        },
+        {
+          "tag": "label",
+          "text": "Boys’ Fashion"
+        },
+        {
+          "tag": "label",
+          "text": "Shoes & Footwear"
+        },
+        {
+          "tag": "label",
+          "text": "Jewelry, Watches & Accessories"
+        },
+        {
+          "tag": "label",
+          "text": "Luggage & Travel Gear"
+        },
+        {
+          "tag": "label",
+          "text": "Electronics"
+        },
+        {
+          "tag": "label",
+          "text": "Phones & Telecommunications"
+        },
+        {
+          "tag": "label",
+          "text": "Computers, Office & Security"
+        },
+        {
+          "tag": "label",
+          "text": "Home & Kitchen"
+        },
+        {
+          "tag": "label",
+          "text": "Furniture"
+        },
+        {
+          "tag": "label",
+          "text": "Lights & Lighting"
+        }
+      ]
+    },
+    "register-step3@390": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 0,
+      "latChars": 1256,
+      "enCount": 29,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "h3",
+          "text": "Seller Terms — summary"
+        },
+        {
+          "tag": "li",
+          "text": "5% marketplace fee on the goods total of completed orders (shipping excluded). No listing fee."
+        },
+        {
+          "tag": "li",
+          "text": "KYC verification is required before your listings can be published."
+        },
+        {
+          "tag": "li",
+          "text": "a buyer dispute starts a 5-day seller-response clock — no reply by then escalates the dispute to Nook mediation."
+        },
+        {
+          "tag": "li",
+          "text": "15-day returns for general issues (90 days for non-receipt); refund to the original payment method within 3–20 working days."
+        },
+        {
+          "tag": "li",
+          "text": "no counterfeit, unsafe, or illegal goods."
+        },
+        {
+          "tag": "li",
+          "text": "bKash, Nagad, or bank transfer, in 1–2 working days."
+        },
+        {
+          "tag": "a",
+          "text": "Read the full Seller Terms ↗"
+        },
+        {
+          "tag": "label",
+          "text": "I have read and agree to Nook's Seller Terms"
+        },
+        {
+          "tag": "button",
+          "text": "Continue →"
+        }
+      ]
+    },
+    "register-step4@390": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 0,
+      "latChars": 1719,
+      "enCount": 26,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "label",
+          "text": "Store name"
+        },
+        {
+          "tag": "label",
+          "text": "Store URL slug"
+        },
+        {
+          "tag": "small",
+          "text": "Lowercase letters, numbers and hyphens only."
+        },
+        {
+          "tag": "label",
+          "text": "Main department"
+        },
+        {
+          "tag": "label",
+          "text": "Short description"
+        },
+        {
+          "tag": "p",
+          "text": "Your store certificate / trade license is uploaded in the next step — Verification (KYC)."
+        },
+        {
+          "tag": "button",
+          "text": "Continue →"
+        }
+      ]
+    },
+    "register-step5@390": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 1,
+      "latChars": 1098,
+      "enCount": 33,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "legend",
+          "text": "Payout method"
+        },
+        {
+          "tag": "label",
+          "text": "Bank transfer"
+        },
+        {
+          "tag": "label",
+          "text": "Mobile number (bKash / Nagad)"
+        },
+        {
+          "tag": "small",
+          "text": "Required when the payout method is bKash or Nagad."
+        },
+        {
+          "tag": "label",
+          "text": "Bank name"
+        },
+        {
+          "tag": "label",
+          "text": "Account name"
+        },
+        {
+          "tag": "label",
+          "text": "Account number"
+        },
+        {
+          "tag": "small",
+          "text": "Required for bank transfer payout — 10–17 digits."
+        },
+        {
+          "tag": "p",
+          "text": "Payouts are demo only for now — requesting a payout records a pending request, no real money moves."
+        },
+        {
+          "tag": "h3",
+          "text": "Shop setup checklist"
+        },
+        {
+          "tag": "label",
+          "text": "Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)"
+        },
+        {
+          "tag": "label",
+          "text": "Turn on Nook Choice for eligible products"
+        },
+        {
+          "tag": "label",
+          "text": "Shipping template"
+        },
+        {
+          "tag": "button",
+          "text": "Open my store"
+        }
+      ]
+    },
+    "register-step6@390": {
+      "h1": "Sell on Nook",
+      "overflow": 0,
+      "bnChars": 0,
+      "latChars": 1392,
+      "enCount": 34,
+      "enItems": [
+        {
+          "tag": "h1",
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "p",
+          "text": "Open your store in six quick steps."
+        },
+        {
+          "tag": "a",
+          "text": "Back to marketplace ↗"
+        },
+        {
+          "tag": "h2",
+          "text": "Start selling in 6 steps"
+        },
+        {
+          "tag": "span",
+          "text": "Create your seller account"
+        },
+        {
+          "tag": "span",
+          "text": "Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval"
+        },
+        {
+          "tag": "span",
+          "text": "Add a title, photos, price and stock — save it as a draft right away"
+        },
+        {
+          "tag": "span",
+          "text": "Once verification is approved, your listings go live"
+        },
+        {
+          "tag": "span",
+          "text": "Ship on time and answer the buyer"
+        },
+        {
+          "tag": "span",
+          "text": "Coupons, campaigns and Nook Choice"
+        },
+        {
+          "tag": "p",
+          "text": "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller success stories"
+        },
+        {
+          "tag": "p",
+          "text": "No seller success stories have been published yet — stories from Nook sellers will appear here when they are."
+        },
+        {
+          "tag": "span",
+          "text": "1. Account"
+        },
+        {
+          "tag": "span",
+          "text": "2. Store type"
+        },
+        {
+          "tag": "span",
+          "text": "3. Agreement"
+        },
+        {
+          "tag": "span",
+          "text": "4. Store info"
+        },
+        {
+          "tag": "span",
+          "text": "5. Payout & setup"
+        },
+        {
+          "tag": "span",
+          "text": "6. Verification (KYC)"
+        },
+        {
+          "tag": "h3",
+          "text": "Verification (KYC)"
+        },
+        {
+          "tag": "p",
+          "text": "Complete steps 1–5 first — your store is created there, then you verify it here."
+        },
+        {
+          "tag": "p",
+          "text": "Upload each document below. Uploads start as soon as you pick a file."
+        },
+        {
+          "tag": "p",
+          "text": "Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence."
+        },
+        {
+          "tag": "label",
+          "text": "NID card — front"
+        },
+        {
+          "tag": "small",
+          "text": "JPG, PNG or WebP, max 5 MB."
+        },
+        {
+          "tag": "p",
+          "text": "Not uploaded yet."
+        },
+        {
+          "tag": "label",
+          "text": "NID card — back"
+        },
+        {
+          "tag": "label",
+          "text": "Owner photo"
+        },
+        {
+          "tag": "label",
+          "text": "Verification video"
+        },
+        {
+          "tag": "small",
+          "text": "MP4 or WebM, max 50 MB, advised ≤ 60 s."
+        },
+        {
+          "tag": "label",
+          "text": "Store certificate / trade license"
+        },
+        {
+          "tag": "button",
+          "text": "Continue to Seller Center"
+        },
+        {
+          "tag": "p",
+          "text": "— skipping does not block your store; you can finish verification any time from the Verification (KYC) tab."
+        },
+        {
+          "tag": "button",
+          "text": "Upload later from Seller Center"
+        }
+      ]
+    },
+    "wizard-basic@390": {
+      "overflow": 0,
+      "enCount": 30,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "Skip to content"
+        },
+        {
+          "tag": "small",
+          "text": "Marketplace Store · ★ — · 1 follower"
+        },
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        },
+        {
+          "tag": "span",
+          "text": "Nook Market"
+        },
+        {
+          "tag": "button",
+          "text": "Keyboard shortcuts"
+        }
+      ]
+    },
+    "wizard-price@390": {
+      "overflow": 0,
+      "enCount": 30,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "Skip to content"
+        },
+        {
+          "tag": "small",
+          "text": "Marketplace Store · ★ — · 1 follower"
+        },
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        },
+        {
+          "tag": "span",
+          "text": "Nook Market"
+        },
+        {
+          "tag": "button",
+          "text": "Keyboard shortcuts"
+        }
+      ]
+    },
+    "wizard-logistics@390": {
+      "overflow": 0,
+      "enCount": 30,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "Skip to content"
+        },
+        {
+          "tag": "small",
+          "text": "Marketplace Store · ★ — · 1 follower"
+        },
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        },
+        {
+          "tag": "span",
+          "text": "Nook Market"
+        },
+        {
+          "tag": "button",
+          "text": "Keyboard shortcuts"
+        }
+      ]
+    },
+    "wizard-detail@390": {
+      "overflow": 0,
+      "enCount": 30,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "Skip to content"
+        },
+        {
+          "tag": "small",
+          "text": "Marketplace Store · ★ — · 1 follower"
+        },
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        },
+        {
+          "tag": "span",
+          "text": "Nook Market"
+        },
+        {
+          "tag": "button",
+          "text": "Keyboard shortcuts"
+        }
+      ]
+    },
+    "wizard-other@390": {
+      "overflow": 0,
+      "enCount": 30,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "Skip to content"
+        },
+        {
+          "tag": "small",
+          "text": "Marketplace Store · ★ — · 1 follower"
+        },
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        },
+        {
+          "tag": "span",
+          "text": "Nook Market"
+        },
+        {
+          "tag": "button",
+          "text": "Keyboard shortcuts"
+        }
+      ]
+    },
+    "ds-analysis@390": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 11,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "DS Centre"
+        },
+        {
+          "tag": "p",
+          "text": "Make dropshipping easy with Winning Products on Nook."
+        },
+        {
+          "tag": "p",
+          "text": "Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s)."
+        },
+        {
+          "tag": "a",
+          "text": "Find products to sell"
+        },
+        {
+          "tag": "a",
+          "text": "Product analysis"
+        },
+        {
+          "tag": "a",
+          "text": "Dropshipping API"
+        },
+        {
+          "tag": "a",
+          "text": "Financial services"
+        },
+        {
+          "tag": "h2",
+          "text": "Product analysis"
+        },
+        {
+          "tag": "label",
+          "text": "Paste a product link"
+        },
+        {
+          "tag": "label",
+          "text": "Or pick a product"
+        },
+        {
+          "tag": "p",
+          "text": "Paste a Nook product link or pick a product to compare price, orders, shipping, and similar listings."
+        }
+      ]
+    },
+    "ds-api@390": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 31,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "DS Centre"
+        },
+        {
+          "tag": "p",
+          "text": "Make dropshipping easy with Winning Products on Nook."
+        },
+        {
+          "tag": "p",
+          "text": "Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s)."
+        },
+        {
+          "tag": "a",
+          "text": "Find products to sell"
+        },
+        {
+          "tag": "a",
+          "text": "Product analysis"
+        },
+        {
+          "tag": "a",
+          "text": "Dropshipping API"
+        },
+        {
+          "tag": "a",
+          "text": "Financial services"
+        },
+        {
+          "tag": "h2",
+          "text": "Dropshipping API"
+        },
+        {
+          "tag": "h3",
+          "text": "Become a Nook API developer — 4 steps (not built yet)"
+        },
+        {
+          "tag": "li",
+          "text": "Apply for developer access"
+        },
+        {
+          "tag": "li",
+          "text": "Choose API services"
+        },
+        {
+          "tag": "li",
+          "text": "Learn to call them"
+        },
+        {
+          "tag": "li",
+          "text": "Pass a simulation test"
+        },
+        {
+          "tag": "p",
+          "text": "Nook has no DS API onboarding, no app/key concept and no App Console yet — the steps above are what a real onboarding needs (Phase 3). The 16 services below are demo labels, not callable endpoints."
+        },
+        {
+          "tag": "span",
+          "text": "Product search"
+        },
+        {
+          "tag": "span",
+          "text": "Category & attributes"
+        },
+        {
+          "tag": "span",
+          "text": "Freight & shipment"
+        },
+        {
+          "tag": "span",
+          "text": "Product management"
+        },
+        {
+          "tag": "span",
+          "text": "Order sync"
+        },
+        {
+          "tag": "span",
+          "text": "Inventory sync"
+        },
+        {
+          "tag": "span",
+          "text": "Pricing rules"
+        },
+        {
+          "tag": "span",
+          "text": "Image library"
+        },
+        {
+          "tag": "span",
+          "text": "Supplier directory"
+        },
+        {
+          "tag": "span",
+          "text": "Logistics tracking"
+        },
+        {
+          "tag": "span",
+          "text": "Returns sync"
+        },
+        {
+          "tag": "span",
+          "text": "Payout reports"
+        },
+        {
+          "tag": "span",
+          "text": "Coupon engine"
+        },
+        {
+          "tag": "span",
+          "text": "Review import"
+        },
+        {
+          "tag": "span",
+          "text": "Bulk listing"
+        },
+        {
+          "tag": "span",
+          "text": "Webhook events"
+        },
+        {
+          "tag": "p",
+          "text": "Nook’s own real seller endpoints are documented on the Developer & API tab — including the product-image upload endpoint, POST /api/v1/seller/products/:id/images."
+        }
+      ]
+    },
+    "ds-financial@390": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "enCount": 9,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "DS Centre"
+        },
+        {
+          "tag": "p",
+          "text": "Make dropshipping easy with Winning Products on Nook."
+        },
+        {
+          "tag": "p",
+          "text": "Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s)."
+        },
+        {
+          "tag": "a",
+          "text": "Find products to sell"
+        },
+        {
+          "tag": "a",
+          "text": "Product analysis"
+        },
+        {
+          "tag": "a",
+          "text": "Dropshipping API"
+        },
+        {
+          "tag": "a",
+          "text": "Financial services"
+        },
+        {
+          "tag": "h2",
+          "text": "Financial services"
+        },
+        {
+          "tag": "p",
+          "text": "Financial services for dropshippers aren’t available in Nook yet — no credit, financing or payment services exist for DS sellers (Phase 3)."
+        }
+      ]
+    },
+    "promo-coupons@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 17,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved."
+        },
+        {
+          "tag": "td",
+          "text": "No expiry"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "promo-sale@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Store sales are saved in this browser only — the seller API has no store-sale endpoint yet, so no sale banner appears on the live storefront (Phase 3)."
+        }
+      ]
+    },
+    "promo-bundles@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Bundle deals are saved in this browser only — the seller API has no bundle endpoint yet, so no “Bundle deal” tag appears on product pages or in the cart (Phase 3)."
+        }
+      ]
+    },
+    "promo-campaigns@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require"
+        }
+      ]
+    },
+    "promo-follow@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 12,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Set up a follow reward (auto-issue coming in Phase 3). The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons in the seller API (Phase 3: follow-reward auto-issue + targeted coupons)."
+        },
+        {
+          "tag": "label",
+          "text": "Activity name (max 32 characters, internal only)"
+        },
+        {
+          "tag": "label",
+          "text": "Reward coupon"
+        },
+        {
+          "tag": "label",
+          "text": "Start date"
+        },
+        {
+          "tag": "label",
+          "text": "End date"
+        },
+        {
+          "tag": "button",
+          "text": "Save activity (this browser only)"
+        }
+      ]
+    },
+    "promo-coins@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "enCount": 8,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Nook Coins at this store — platform rule, not a seller setting: at checkout. Buyers earn coins from the daily check-in (+20 coins) and confirmed delivery (+5 coins)."
+        },
+        {
+          "tag": "p",
+          "text": "Coin totals aren’t reported by the seller API yet."
+        }
+      ]
+    }
+  },
+  "demoLogin": 200,
+  "addProductBtn": null,
+  "wizardDialogOpen": false,
+  "campaignDialog": {
+    "clicked": false,
+    "text": null
+  }
+}

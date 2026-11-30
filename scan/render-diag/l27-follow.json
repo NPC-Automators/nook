@@ -1,0 +1,121 @@
+{
+  "loop": 27,
+  "lane": "follow",
+  "errors": [],
+  "buyerFlow": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "address": {
+      "status": 201,
+      "hasId": true
+    },
+    "checkout": {
+      "status": 200,
+      "orderNo": "NK-20261130-0193",
+      "orderId": "5cd84f0e-485a-48b6-bd0b-b5df3de53a3a"
+    },
+    "cancel": {
+      "status": 200,
+      "body": "{\"data\":{\"id\":\"5cd84f0e-485a-48b6-bd0b-b5df3de53a3a\",\"user_id\":\"08c94e9c-8cb2-495e-acff-361aac2fda70\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0193\","
+    },
+    "addedToCart": true,
+    "cleanup": {
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  },
+  "couponDelete": {
+    "create": {
+      "clicked": true,
+      "save": true,
+      "code": "L27F713",
+      "inApi": true
+    },
+    "verify": {
+      "found": true,
+      "btn": true,
+      "nativeDialogs": [],
+      "modal": {
+        "title": "Delete coupon — L27F713",
+        "text": "Delete coupon — L27F713\n×\n\nDelete coupon L27F713? This cannot be undone. A never-used coupon is deleted and its code can be reused; a coupon that was already used is deactivated instead and its code stays reserved.\n\nDelete coupon"
+      },
+      "stillBeforeConfirm": true,
+      "dismissed": false,
+      "stillAfterDismiss": true,
+      "confirmed": {
+        "modal": true,
+        "clicked": "Delete coupon"
+      },
+      "goneAfterConfirm": true
+    }
+  },
+  "headline": {
+    "buttons": [
+      "Search workspace",
+      "Save store profile"
+    ],
+    "saved": {
+      "found": true,
+      "btn": "Save store profile"
+    },
+    "afterSave": {
+      "value": "L27F Headline Test",
+      "toast": "Saved."
+    },
+    "afterReload": "L27F Headline Test",
+    "localStorageHeadline": "L27F Headline Test",
+    "afterClear": ""
+  },
+  "replyBn": [
+    {
+      "name": "city",
+      "options": [
+        "ঢাকা",
+        "চট্টগ্রাম",
+        "সিলেট",
+        "রাজশাহী",
+        "খুলনা",
+        "বরিশাল",
+        "রংপুর",
+        "ময়মনসিংহ",
+        "অন্যান্য জেলা"
+      ]
+    },
+    {
+      "name": "reply",
+      "options": [
+        "১ ঘণ্টার মধ্যে",
+        "৬ ঘণ্টার মধ্যে",
+        "১২ ঘণ্টার মধ্যে",
+        "২৪ ঘণ্টার মধ্যে"
+      ]
+    },
+    {
+      "name": "logoColor",
+      "options": [
+        "#181818",
+        "#F00633",
+        "#018942"
+      ]
+    },
+    {
+      "name": "banner",
+      "options": [
+        "কালো",
+        "Nook লাল",
+        "গাঢ় ধূসর"
+      ]
+    }
+  ],
+  "closeX": {
+    "signInClicked": true,
+    "dialogOpen": true,
+    "closeBtn": {
+      "w": 44,
+      "h": 44
+    }
+  },
+  "demoLogin": 200
+}

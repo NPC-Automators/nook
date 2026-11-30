@@ -1,0 +1,58 @@
+{
+  "loop": 26,
+  "lane": "fix-verify",
+  "errors": [],
+  "quickView": {
+    "enMouseClick": {
+      "beforeUrl": "http://127.0.0.1:3000/",
+      "box": {
+        "w": 51,
+        "h": 48
+      },
+      "url": "http://127.0.0.1:3000/",
+      "panelOpen": true,
+      "panelText": "Quick view\nSpykar Men Stripes Grey Sweaters\n\n★★★★★ 5.0 · 75 sold\n\n৳2,699\n৳5,399\n\nFree shipping on orders over ৳1,500\n\nSold by Demo Store\n\nQuantity\n−\n1\n+\n\n97 available\n\nAdd to cart\nView details\n♡ Save",
+      "closeBtn": {
+        "w": 44,
+        "h": 44
+      }
+    },
+    "stepper": {
+      "plusFound": true,
+      "qty": "3"
+    },
+    "afterClose": {
+      "panelOpen": false,
+      "url": "http://127.0.0.1:3000/"
+    },
+    "bn": {
+      "bnLabel": "প্রিভিউ দেখুন",
+      "title": "দ্রুত দেখুন\nSpykar Men Stripes Grey Sweaters\n\n★★★★★ 5.0 · ৭৫ বিক্রি\n\n৳২,৬৯৯\n৳৫,৩৯৯\n\n১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলিভারি\n\nবিক্রেতা Demo Store\n\nপরিমাণ\n−\n1\n+\n\n৯৭টি উপলব্ধ\n\nকার্টে যোগ করুন\nবিবরণ ",
+      "url": "http://127.0.0.1:3000/",
+      "added": {
+        "found": true
+      },
+      "cartApiStatus": 200,
+      "cartJsonLen": 439
+    },
+    "cleanup": {
+      "deleteStatus": 200
+    }
+  },
+  "touch": {
+    "hoverNone": true,
+    "opacity": "0",
+    "pointerEvents": "none",
+    "elementAtPoint": null,
+    "isButtonOnTop": false,
+    "rect": {
+      "w": 54,
+      "h": 48
+    },
+    "tapResult": {
+      "url": "http://127.0.0.1:3000/",
+      "panelOpen": false,
+      "panelSnippet": "\n      \n        \n        \n          \n            \n          \n        \n      \n      \n    "
+    }
+  }
+}

@@ -1,0 +1,1003 @@
+{
+  "findings": [
+    {
+      "sev": "P2",
+      "title": "controls <44px (home-1280)",
+      "detail": [
+        "header [98,36,\"nook.\",\"market-logo\"]"
+      ]
+    },
+    {
+      "sev": "P3",
+      "title": "controls <44px (home-390)",
+      "detail": [
+        "header [82,29,\"nook.\",\"market-logo\"]"
+      ]
+    },
+    {
+      "sev": "P2",
+      "title": "horizontal overflow bn wholesale @390",
+      "detail": {
+        "sw": 392,
+        "iw": 390,
+        "textLen": 56692,
+        "deadHash": 0
+      }
+    },
+    {
+      "sev": "P1",
+      "title": "affiliate form typing wiped by late repaint (carry-over a)",
+      "detail": {
+        "filled": {
+          "n": 2,
+          "v0": "L24A Affiliate",
+          "v1": "aff@l24a.test"
+        },
+        "at15": [
+          "",
+          ""
+        ],
+        "at30": [
+          "",
+          ""
+        ]
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "wholesale BN @390 overflow (carry-over d)",
+      "detail": {
+        "sw": 392,
+        "iw": 390,
+        "h2s": [
+          "ছবি দিয়ে খুঁজুন",
+          "Business benefits",
+          "আবার অর্ডার করুন",
+          "Top seller picks",
+          "Demo Store",
+          "Demo Business Store",
+          "Demo Direct Store",
+          "Bulk saver hub",
+          "Picked for you",
+          "Products available in bulk",
+          "",
+          "Keyboard shortcuts"
+        ],
+        "bulkSelect": {
+          "right": 392.2,
+          "w": 291
+        }
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "wholesale BN h2s stay English (carry-over b)",
+      "detail": [
+        "Business benefits",
+        "Top seller picks",
+        "Bulk saver hub",
+        "Picked for you",
+        "Products available in bulk"
+      ]
+    }
+  ],
+  "checks": {
+    "cleanup-leftover-buyer": {
+      "status": 200
+    },
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "demo-seller-login": {
+      "status": 200,
+      "hasToken": true
+    },
+    "quickadd-home-1280": {
+      "before": 0,
+      "probe": [
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        null,
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        }
+      ],
+      "box": {
+        "x": 413.59375,
+        "y": 390.984375
+      },
+      "hoverHit": "SPAN.glyph",
+      "clicked": true,
+      "urlAfter": "http://localhost:3000/"
+    },
+    "quickadd-result-home-1280": {
+      "before": 0,
+      "after": 1,
+      "delta": 1,
+      "navigatedAway": false
+    },
+    "quickadd-deals-1280": {
+      "before": 0,
+      "probe": [
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        },
+        {
+          "rect": [
+            44,
+            44
+          ],
+          "centreHit": "glyph|SPAN"
+        }
+      ],
+      "box": {
+        "x": 413.59375,
+        "y": 390.25
+      },
+      "hoverHit": "SPAN.glyph",
+      "clicked": true,
+      "urlAfter": "http://localhost:3000/?department=deals#catalogue"
+    },
+    "quickadd-result-deals-1280": {
+      "before": 0,
+      "after": 1,
+      "delta": 1,
+      "navigatedAway": false
+    },
+    "quickadd-home-390-touch": {
+      "before": 0,
+      "after": 1,
+      "delta": 1,
+      "url": "http://localhost:3000/"
+    },
+    "census-home-1280": {
+      "save": [
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ]
+      ],
+      "resultAction": [
+        [
+          129,
+          44
+        ]
+      ],
+      "ratingStats": null,
+      "hotDeals": null,
+      "header": [
+        [
+          36,
+          "nook.",
+          "market-logo"
+        ],
+        [
+          48,
+          "Deliver toDhaka",
+          "market-header-action market-de"
+        ],
+        [
+          44,
+          "",
+          "search-image"
+        ],
+        [
+          44,
+          "",
+          ""
+        ],
+        [
+          44,
+          "Download theNook app",
+          "market-header-action market-ap"
+        ],
+        [
+          44,
+          "Ship to BD · BDTEN · BDT",
+          "market-header-action market-la"
+        ],
+        [
+          44,
+          "Welcome backMy Account",
+          "market-header-action market-ac"
+        ],
+        [
+          48,
+          "",
+          "market-header-action market-wi"
+        ],
+        [
+          48,
+          "Returns& Orders",
+          "market-header-action market-or"
+        ],
+        [
+          48,
+          "Cart0",
+          "market-header-action market-ca"
+        ],
+        [
+          44,
+          "All Categories",
+          "all-categories-btn"
+        ],
+        [
+          46,
+          "SuperDeals",
+          "nav-superdeals"
+        ],
+        [
+          46,
+          "Nook Business",
+          ""
+        ],
+        [
+          46,
+          "Automotive",
+          ""
+        ],
+        [
+          46,
+          "Appliances",
+          ""
+        ],
+        [
+          46,
+          "Women's Clothing",
+          ""
+        ],
+        [
+          46,
+          "Men's Clothing",
+          ""
+        ],
+        [
+          46,
+          "Toys & Games",
+          ""
+        ],
+        [
+          46,
+          "Beauty & Health",
+          ""
+        ],
+        [
+          46,
+          "More ⌄",
+          "nav-more"
+        ],
+        [
+          46,
+          "Sell on Nook",
+          "market-sell"
+        ]
+      ],
+      "headerSmall": [
+        [
+          98,
+          36,
+          "nook.",
+          "market-logo"
+        ]
+      ],
+      "cardCart": [
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ]
+      ]
+    },
+    "census-home-390": {
+      "save": [
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ]
+      ],
+      "resultAction": [
+        [
+          129,
+          44
+        ]
+      ],
+      "ratingStats": null,
+      "hotDeals": null,
+      "header": [
+        [
+          29,
+          "nook.",
+          "market-logo"
+        ],
+        [
+          44,
+          "Deliver toDhaka",
+          "market-header-action market-de"
+        ],
+        [
+          44,
+          "",
+          "search-image"
+        ],
+        [
+          44,
+          "",
+          ""
+        ],
+        [
+          44,
+          "Ship to BD · BDTEN · BDT",
+          "market-header-action market-la"
+        ],
+        [
+          44,
+          "Welcome backMy Account",
+          "market-header-action market-ac"
+        ],
+        [
+          44,
+          "",
+          "market-header-action market-wi"
+        ],
+        [
+          44,
+          "Cart0",
+          "market-header-action market-ca"
+        ],
+        [
+          44,
+          "All Categories",
+          "all-categories-btn"
+        ],
+        [
+          47,
+          "SuperDeals",
+          "nav-superdeals"
+        ],
+        [
+          47,
+          "Nook Business",
+          ""
+        ],
+        [
+          47,
+          "Automotive",
+          ""
+        ],
+        [
+          47,
+          "Appliances",
+          ""
+        ],
+        [
+          47,
+          "Women's Clothing",
+          ""
+        ],
+        [
+          47,
+          "Men's Clothing",
+          ""
+        ],
+        [
+          47,
+          "Toys & Games",
+          ""
+        ],
+        [
+          47,
+          "Beauty & Health",
+          ""
+        ],
+        [
+          47,
+          "More ⌄",
+          "nav-more"
+        ],
+        [
+          47,
+          "Sell on Nook",
+          "market-sell"
+        ]
+      ],
+      "headerSmall": [
+        [
+          82,
+          29,
+          "nook.",
+          "market-logo"
+        ]
+      ],
+      "cardCart": [
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          44
+        ]
+      ]
+    },
+    "census-store-1280": {
+      "save": [],
+      "resultAction": [],
+      "ratingStats": [
+        189,
+        44
+      ],
+      "hotDeals": [
+        101,
+        44
+      ],
+      "header": [
+        [
+          44,
+          "All Categories",
+          "all-categories-btn"
+        ],
+        [
+          46,
+          "SuperDeals",
+          "nav-superdeals"
+        ],
+        [
+          46,
+          "Nook Business",
+          ""
+        ],
+        [
+          46,
+          "Automotive",
+          ""
+        ],
+        [
+          46,
+          "Appliances",
+          ""
+        ],
+        [
+          46,
+          "Women's Clothing",
+          ""
+        ],
+        [
+          46,
+          "Men's Clothing",
+          ""
+        ],
+        [
+          46,
+          "Toys & Games",
+          ""
+        ],
+        [
+          46,
+          "Beauty & Health",
+          ""
+        ],
+        [
+          46,
+          "More ⌄",
+          "nav-more"
+        ],
+        [
+          46,
+          "Sell on Nook",
+          "market-sell"
+        ]
+      ],
+      "headerSmall": [],
+      "cardCart": []
+    },
+    "census-store-390": {
+      "save": [],
+      "resultAction": [],
+      "ratingStats": [
+        189,
+        44
+      ],
+      "hotDeals": [
+        101,
+        44
+      ],
+      "header": [
+        [
+          44,
+          "All Categories",
+          "all-categories-btn"
+        ],
+        [
+          47,
+          "SuperDeals",
+          "nav-superdeals"
+        ],
+        [
+          47,
+          "Nook Business",
+          ""
+        ],
+        [
+          47,
+          "Automotive",
+          ""
+        ],
+        [
+          47,
+          "Appliances",
+          ""
+        ],
+        [
+          47,
+          "Women's Clothing",
+          ""
+        ],
+        [
+          47,
+          "Men's Clothing",
+          ""
+        ],
+        [
+          47,
+          "Toys & Games",
+          ""
+        ],
+        [
+          47,
+          "Beauty & Health",
+          ""
+        ],
+        [
+          47,
+          "More ⌄",
+          "nav-more"
+        ],
+        [
+          47,
+          "Sell on Nook",
+          "market-sell"
+        ]
+      ],
+      "headerSmall": [],
+      "cardCart": []
+    },
+    "sweep-en-1280": "done 13 views",
+    "sweep-en-390": "done 13 views",
+    "sweep-bn-1280": "done 13 views",
+    "sweep-bn-390": "done 13 views",
+    "affiliate-race": {
+      "filled": {
+        "n": 2,
+        "v0": "L24A Affiliate",
+        "v1": "aff@l24a.test"
+      },
+      "at15": [
+        "",
+        ""
+      ],
+      "at30": [
+        "",
+        ""
+      ]
+    },
+    "wholesale-bn-390": {
+      "sw": 392,
+      "iw": 390,
+      "h2s": [
+        "ছবি দিয়ে খুঁজুন",
+        "Business benefits",
+        "আবার অর্ডার করুন",
+        "Top seller picks",
+        "Demo Store",
+        "Demo Business Store",
+        "Demo Direct Store",
+        "Bulk saver hub",
+        "Picked for you",
+        "Products available in bulk",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bulkSelect": {
+        "right": 392.2,
+        "w": 291
+      }
+    },
+    "auth-title-bn": {
+      "clicked": "স্বাগতমসাইন ইন / রেজিস্টার",
+      "dlg": "no-dialog"
+    },
+    "address": {
+      "status": 201
+    },
+    "cart-add": {
+      "status": 200
+    },
+    "checkout-390": {
+      "sw": 390,
+      "placeOrder": {
+        "disabled": false,
+        "h": 44
+      },
+      "addressShown": true
+    },
+    "place-order": {
+      "clicked": true,
+      "url": "http://localhost:3000/commerce.html?view=confirmation&placed=NK-20261130-0157",
+      "tail": "elp center | Buyer protection | Report IPR infringement | Transparency Center | Affiliate programme | Terms of Use | Privacy Policy | Accessibility | Seller Center | Sitemap | Robots | Payments are demo only — no real money moves | Keyboard shortcuts | Need help? | Home | Categories | Cart | Account"
+    },
+    "order-placed": {
+      "id": "1d0ccf35-aff9-4ae3-819b-7d1599cdee32",
+      "status": "placed"
+    },
+    "ship-deliver": {
+      "ship": 200,
+      "del": 200
+    },
+    "confirm-receipt": {
+      "clicked": true,
+      "afterConf": "Skip to content | nook. | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Lights & Lighting | Appliances | Beauty & Personal Care | Health & Household | Sports & Outdoors | Automotive & Motorcycle | Motorc"
+    },
+    "cleanup-l24a-buyer@nook.test": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    },
+    "cleanup-l24a-aff@nook.test": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":false}}"
+    },
+    "demo-cart-final": {
+      "count": 0
+    }
+  },
+  "errors": []
+}

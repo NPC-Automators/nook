@@ -1,0 +1,219 @@
+{
+  "sections": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "address": {
+      "status": 201,
+      "addrId": "cf65b60b-998a-4fed-9901-d9597d9185d7"
+    },
+    "coupon-validate-NOOKBF370": {
+      "status": 200,
+      "body": "{\"data\":{\"valid\":true,\"code\":\"NOOKBF370\",\"discount\":370,\"eligible_subtotal\":2799,\"subtotal\":2799}}"
+    },
+    "coupon-validate-NOOKBF500": {
+      "status": 200,
+      "body": "{\"data\":{\"valid\":false,\"code\":\"NOOKBF500\",\"discount\":0,\"eligible_subtotal\":2799,\"subtotal\":2799,\"reason\":\"minimum spend of ৳3100 required for this coupon\"}}"
+    },
+    "wallet-codes": [
+      {
+        "code": "L21BAPI10",
+        "kind": "percent",
+        "off": 0,
+        "percent": 10,
+        "min": 500,
+        "scope": "store"
+      },
+      {
+        "code": "NOOKBF370",
+        "kind": "flat",
+        "off": 370,
+        "percent": 0,
+        "min": 1850,
+        "scope": "sitewide"
+      },
+      {
+        "code": "NOOKBF500",
+        "kind": "flat",
+        "off": 500,
+        "percent": 0,
+        "min": 3100,
+        "scope": "sitewide"
+      }
+    ],
+    "place-orderA-api": {
+      "status": 200,
+      "body": "{\"data\":{\"orders\":[{\"id\":\"dafd65d0-33fc-493c-866e-72de2dcaa855\",\"user_id\":\"36bd7ba0-bdd3-4b30-9c6a-fa680311953c\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0170\",\"status\":\"placed\",\"subtotal\":2799,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2799,\"refund_tota"
+    },
+    "orderA": {
+      "number": "NK-20261130-0170",
+      "id": "dafd65d0-33fc-493c-866e-72de2dcaa855",
+      "status": "placed",
+      "total": 2799
+    },
+    "dialog-seen": " | confirm: Cancel this order? This can't be undone.",
+    "cancel-ui-accept": {
+      "clicked": true,
+      "dialogs": " | confirm: Cancel this order? This can't be undone.",
+      "statusAfter": "cancelled",
+      "notify": true
+    },
+    "place-orderB-api": {
+      "status": 200,
+      "body": "{\"data\":{\"orders\":[{\"id\":\"6adbffd2-ace8-415e-add4-af4a267c8385\",\"user_id\":\"36bd7ba0-bdd3-4b30-9c6a-fa680311953c\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0171\",\"status\":\"placed\",\"subtotal\":2799,\"discount_total\":0,\"shipping_fee\":0,\"coins_us"
+    },
+    "orderB": {
+      "number": "NK-20261130-0171",
+      "id": "6adbffd2-ace8-415e-add4-af4a267c8385",
+      "status": "placed"
+    },
+    "ship-orderB": {
+      "status": 200
+    },
+    "order-detail-shipped": {
+      "hasTracking": false,
+      "hasPathao": true,
+      "sw": 390
+    },
+    "track-modal": {
+      "trackClicked": true,
+      "modal": "Track NK-20261130-0171 | × |  | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. |  | Delivery: standard · 01712345678 |  | Tracking number: · Pathao |  | Copy tracking number | Track on 17TRACK |  | Get it by Dec 04 - Dec 06 |  | Order placed | Confirmed | Shipped | Current status | Delivered | Completed | Order placed | 2026-11-30 19:37 — Order placed | Shipped | 2026-11-30 19:37"
+    },
+    "deliver-orderB": {
+      "status": 200
+    },
+    "coins-after-delivery": {
+      "status": 200,
+      "body": "{\"data\":{\"balance\":5,\"expired_coins\":0,\"ledger\":[{\"id\":\"d29de775-2a95-4765-84ea-804cbf60d970\",\"delta\":5,\"reason\":\"delivery\",\"order_id\":\"6adbffd2-ace8-415e-add4-af4a267c8385\",\"balance_after\":5,\"at\":\"20"
+    },
+    "pdp-variant-price-S": {
+      "price": "৳2,699",
+      "base": "৳2,799"
+    },
+    "pdp-variant-price-M": {
+      "price": "৳2,699",
+      "base": "৳2,799"
+    },
+    "pdp-wishlist": {
+      "clicked": null,
+      "wishlist": "{\"items\":[],\"total\":0,\"page\":1,\"per_page\":20,\"total_pages\":0}"
+    },
+    "review-dialog": {
+      "revBtn": false,
+      "has": false,
+      "dialogText": ""
+    },
+    "qa-posted": {
+      "has": false,
+      "hasMine": false,
+      "count": null
+    },
+    "ipr-full-fill": {
+      "ok": true,
+      "right_type": true,
+      "holder": true,
+      "email": true,
+      "listing": true,
+      "desc": true,
+      "evidence": true
+    },
+    "ipr-full-submit": {
+      "sub": "Submit IPR notice",
+      "ref": "NK-IPR-23AF65F6",
+      "err": ""
+    },
+    "eva-page": {
+      "hasEva": true,
+      "inputs": [
+        {
+          "ph": "Headphones",
+          "name": "q"
+        },
+        {
+          "ph": "Type your question…",
+          "name": ""
+        }
+      ]
+    },
+    "eva-ask": {
+      "asked": false,
+      "hasQ": false,
+      "tail": "liate programme | Seller Center | Stay connected | Facebook · Instagram · YouTube · X | Community pages open with the live store. | Pay with | Cash on delivery · Card (demo) · Mobile wallet (demo) | No live payment is collected. |  | Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT). Payments are demo only — no real money moves. |  | Nook Market | Help center | Buyer protection | Report IPR infringement | Transparency Center | Affiliate programme | Terms of Use | Privacy Policy | Accessibility | Seller Center | Sitemap | Robots | Payments are demo only — no real money moves | Keyboard shortcuts"
+    },
+    "superdeals-real": {
+      "sw": 1280,
+      "richCards": 18,
+      "gridChildren": 18,
+      "productCards": 0,
+      "h1": "SuperDeals",
+      "sample": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phon"
+    },
+    "wholesale-overflow-precise2": {
+      "scrollWidth": 391,
+      "iw": 391,
+      "bulk": {
+        "selectRight": 390.6,
+        "selectW": 290,
+        "labelRight": 390.6,
+        "labelCls": ""
+      },
+      "bad": []
+    },
+    "auth-dialog2-bn": {
+      "clicked": null,
+      "dialogOpen": false,
+      "dialogText": "",
+      "panelVisible": "none",
+      "title": "",
+      "bodyHasSignin": false
+    },
+    "auth-dialog2-en": {
+      "clicked": null,
+      "dialogOpen": false,
+      "dialogText": "",
+      "panelVisible": "none",
+      "title": "",
+      "bodyHasSignin": false
+    },
+    "account-390-small-coins": {
+      "sw": 390,
+      "small": []
+    },
+    "account-390-small-coupons": {
+      "sw": 390,
+      "small": []
+    },
+    "account-390-small-settings": {
+      "sw": 390,
+      "small": []
+    },
+    "account-390-small-profile": {
+      "sw": 390,
+      "small": []
+    },
+    "account-390-small-addresses": {
+      "sw": 390,
+      "small": []
+    },
+    "cleanup-buyer3": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":2,\"store_deleted\":false}}"
+    }
+  },
+  "findings": [
+    {
+      "sev": "P2",
+      "title": "Track modal does not show tracking number",
+      "detail": {
+        "modal": "Track NK-20261130-0171 | × |  | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. |  | Delivery: standard · 01712345678 |  | Tracking number: · Pathao |  | Copy tracking number | Track on 17TRACK |  | Get it by"
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "no wishlist/save control found on PDP",
+      "detail": {}
+    }
+  ],
+  "errors": []
+}

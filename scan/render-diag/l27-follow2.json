@@ -1,0 +1,53 @@
+{
+  "loop": 27,
+  "lane": "follow2",
+  "errors": [],
+  "cartShape": {
+    "register": 201,
+    "added": true,
+    "status": 200,
+    "topKeys": [
+      "stores",
+      "subtotal",
+      "item_count",
+      "unavailable"
+    ],
+    "raw": "{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"00a854be-6820-46db-b84c-54d3145599dd\",\"product_name\":\"Spykar Men Stripes Grey Sweaters\",\"image_path\":\"/uploads/f18f610f-c456-444b-bab7-a6dc953f59fa.webp\",\"variant_id\":\"fe5d0427-ebdd-45d0-82e2-1be417ae93df\",\"variant_name\":\"L\",\"qty\":1,\"unit_price\":2799,\"line_total\":2799,\"stock\":14,\"max_per_shopper\":null}],\"store_subtotal\":2799}],\"subtotal\":2799,\"item_count\":1,\"unavailable\":[]}}",
+    "cleanup": {
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  },
+  "stepperQty": {
+    "qtyBefore": "1",
+    "qtyAfter": "3",
+    "panelOpen": true
+  },
+  "couponDismiss": {
+    "create": {
+      "clicked": true,
+      "code": "L27F2478",
+      "inApi": true
+    },
+    "verify": {
+      "modalBtns": [
+        {
+          "txt": "×",
+          "cls": "icon-button"
+        },
+        {
+          "txt": "Delete coupon",
+          "cls": "solid"
+        }
+      ],
+      "dismissedX": true,
+      "stillAfterX": true,
+      "modalClosed": true,
+      "confirmed": {
+        "modal": true,
+        "clicked": "Delete coupon"
+      },
+      "goneAfterConfirm": true
+    }
+  }
+}

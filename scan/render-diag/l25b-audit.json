@@ -1,0 +1,232 @@
+{
+  "findings": [
+    {
+      "sev": "P2",
+      "title": "raw UUID filenames shown on Verification tab",
+      "detail": {
+        "count": 5,
+        "sample": [
+          "d7b4e578-9caa-40bd-a249-353e7e7c0ddf",
+          "b840ab78-c16d-46d0-a9d0-22271a6384ae"
+        ]
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "new product silently filed under a department without choosing one",
+      "detail": {
+        "category": "women",
+        "sub": "women-casual-and-day-dresses"
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "variant stock field absent in the edit that creates the variant (two saves needed)",
+      "detail": {
+        "hasVariantSection": false
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "fee copy omits \"after refunds\"",
+      "detail": {
+        "fee": [
+          "5% of the goods total, excluding shipping · moves to Available balance when the order completes",
+          "5% of completed orders)",
+          "5% of the goods total on completed orders, excluding shipping"
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "overview task rows / small targets <44h desktop",
+      "detail": {
+        "taskRows": [
+          {
+            "tag": "A",
+            "txt": "⚠ 15 orders awaiting shipment ›",
+            "h": 34,
+            "w": 949
+          },
+          {
+            "tag": "A",
+            "txt": "⚠ 58 products low on stock ›",
+            "h": 34,
+            "w": 949
+          },
+          {
+            "tag": "A",
+            "txt": "Add product\n↗",
+            "h": 35,
+            "w": 949
+          },
+          {
+            "tag": "A",
+            "txt": "Review orders\n↗",
+            "h": 35,
+            "w": 949
+          },
+          {
+            "tag": "A",
+            "txt": "Answer messages\n↗",
+            "h": 35,
+            "w": 949
+          },
+          {
+            "tag": "A",
+            "txt": "Create coupon\n↗",
+            "h": 35,
+            "w": 949
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "store-profile Headline saves browser-only without saying so",
+      "detail": {}
+    }
+  ],
+  "checks": {
+    "demo-login": {
+      "status": 200,
+      "hasTok": true
+    },
+    "seller-inputs-en-1280": {
+      "adminq": 44,
+      "q": 44
+    },
+    "seller-inputs-en-390": {
+      "adminq": 44,
+      "q": 44
+    },
+    "seller-inputs-bn-1280": {
+      "adminq": 44,
+      "q": 44
+    },
+    "seller-inputs-bn-390": {
+      "adminq": 44,
+      "q": 44
+    },
+    "auth-dialog-bn": {
+      "dlgTxt": "নুকে সাইন ইন করুন | ইমেইল | পাসওয়ার্ড | সাইন ইন |  | ডেমো বিক্রেতা লগইন — ডেমো অ্যাকাউন্ট, আসল তথ্য নয়। এক ক্লিকে ডেমো বিক্রেতা হিসেবে সাইন ইন হবে এবং বিক্রেতা কেন্দ্র খুলবে। |  | পাসওয়ার্ড (সব ডেম"
+    },
+    "register-step1-bn": {
+      "enLines": []
+    },
+    "coupon-create": {
+      "status": 422,
+      "body": "{\"error\":{\"code\":\"unprocessable_entity\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `kind` at line 1 column 58\"}}"
+    },
+    "coupon-delete": {
+      "clicked": false,
+      "dialogSeen": null,
+      "dlgOpen": null,
+      "gone": true
+    },
+    "verification-uuids": {
+      "uuidCount": 5,
+      "sample": [
+        "d7b4e578-9caa-40bd-a249-353e7e7c0ddf",
+        "b840ab78-c16d-46d0-a9d0-22271a6384ae"
+      ],
+      "snippet": "Verification (KYC) |  | Demo Store · Manage your store. |  | 🔔 Notifications | View marketplace ↗ |  | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › |  | Search Seller Center | Search workspace | Verification (KYC) | Verified seller |  | Verification approved — you can publish products. Your store is created now and drafts can be prepared at once — publishing goes liv"
+    },
+    "wizard-form": {
+      "hasDept": true,
+      "deptVal": "women"
+    },
+    "nodept-product": {
+      "filled": {
+        "name": true,
+        "price": true
+      },
+      "saved": true,
+      "found": true,
+      "category": "women",
+      "sub": "women-casual-and-day-dresses",
+      "id": "bfbec239-55c7-4910-92de-eb364ecc68bc"
+    },
+    "variant-stock-same-edit": {
+      "opened": true,
+      "hasVariantSection": false,
+      "stockInputs": 0,
+      "snippet": "1. Basic information | 2. Price & dimensions | 3. Logistics | 4. Detail page | 5. Other settings | Product name | 18/120 — aim for 79–120 characters: Brand + key feature + model/type. No “Hot Sale”, “Best Quality” or keyword stuffing. | Brand | Use “No Brand” for unbranded goods. Selling a registered brand you do n"
+    },
+    "fee-copy": {
+      "fee": [
+        "5% of the goods total, excluding shipping · moves to Available balance when the order completes",
+        "5% of completed orders)",
+        "5% of the goods total on completed orders, excluding shipping"
+      ]
+    },
+    "overview-small-targets": {
+      "small": [
+        {
+          "tag": "A",
+          "txt": "⚠ 15 orders awaiting shipment ›",
+          "h": 34,
+          "w": 949
+        },
+        {
+          "tag": "A",
+          "txt": "⚠ 58 products low on stock ›",
+          "h": 34,
+          "w": 949
+        },
+        {
+          "tag": "A",
+          "txt": "Add product\n↗",
+          "h": 35,
+          "w": 949
+        },
+        {
+          "tag": "A",
+          "txt": "Review orders\n↗",
+          "h": 35,
+          "w": 949
+        },
+        {
+          "tag": "A",
+          "txt": "Answer messages\n↗",
+          "h": 35,
+          "w": 949
+        },
+        {
+          "tag": "A",
+          "txt": "Create coupon\n↗",
+          "h": 35,
+          "w": 949
+        },
+        {
+          "tag": "A",
+          "txt": "View payouts\n↗",
+          "h": 35,
+          "w": 949
+        }
+      ]
+    },
+    "store-profile-headline": {
+      "hasHeadline": true,
+      "browserOnlyNote": true,
+      "headlineInNote": false,
+      "snippet": "Store profile |  | Demo Store · Manage your store. |  | 🔔 Notifications (274) | View marketplace ↗ |  | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › |  | Search Seller Center | Search workspace | Store profile | Preview storefront ↗ |  | Name, description and city below save to the server. Banner, logo, announcement bar, featured products and store categories are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads "
+    },
+    "dialog-close-x-1280": {
+      "cx": null
+    },
+    "big-image-at-selection": {
+      "inputFound": true,
+      "text": "Add product | × | 1. Basic information | 2. Price & dimensions | 3. Logistics | 4. Detail page | 5. Other settings | Product name | 0/120 — aim for 79–120 characters: Brand + key feature + model/type. No “Hot Sale”, “Best Quality” or keyword stuffing. | Brand | Use “No Brand” for unbranded goods. Selling a registered brand you do not own can get the listing removed. | Department | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Lights & Lighting",
+      "hasInlineError": true
+    },
+    "cleanup-product": {
+      "status": 200,
+      "id": "bfbec239-55c7-4910-92de-eb364ecc68bc"
+    },
+    "cleanup-product-check": {
+      "status": 404
+    }
+  },
+  "errors": []
+}

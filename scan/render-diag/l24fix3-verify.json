@@ -1,0 +1,6598 @@
+{
+  "mode": "bn",
+  "errors": [],
+  "tabs": {
+    "overview@1280": {
+      "h1": "সংক্ষিপ্ত বিবরণ",
+      "overflow": 0,
+      "bnChars": 3174,
+      "latChars": 296,
+      "enCount": 19,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0086"
+        },
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0063"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0037"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0035"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0034"
+        },
+        {
+          "tag": "span",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "span",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "span",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "notifications@1280": {
+      "h1": "বিজ্ঞপ্তি",
+      "overflow": 0,
+      "bnChars": 2532,
+      "latChars": 133,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "products@1280": {
+      "h1": "পণ্য",
+      "overflow": 0,
+      "bnChars": 3493,
+      "latChars": 136,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "inventory@1280": {
+      "h1": "ইনভেন্টরি",
+      "overflow": 0,
+      "bnChars": 3182,
+      "latChars": 935,
+      "enCount": 66,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "strong",
+          "text": "7UP Lemon Lime Soda Cans 6-Pack"
+        },
+        {
+          "tag": "small",
+          "text": "Single (53) · Pack of 3 (78) · Pack of 2 (39)"
+        },
+        {
+          "tag": "td",
+          "text": "4644EE7C"
+        },
+        {
+          "tag": "strong",
+          "text": "9mm Label Tape Cartridge"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (42)"
+        },
+        {
+          "tag": "td",
+          "text": "94DBDF57"
+        },
+        {
+          "tag": "strong",
+          "text": "A4 Copy Paper Box"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (18)"
+        },
+        {
+          "tag": "td",
+          "text": "19CEC92C"
+        },
+        {
+          "tag": "strong",
+          "text": "A4 Copy Paper Reams Pack of 2"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (17)"
+        },
+        {
+          "tag": "td",
+          "text": "0238A9E7"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Kids Boys Solid Red Sweatshirts"
+        },
+        {
+          "tag": "small",
+          "text": "S (18) · M (18) · L (18) · XL (18)"
+        },
+        {
+          "tag": "td",
+          "text": "6E321BAB"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Adi Splash Black Flip Flop"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (7) · EU 40 (6) · EU 41 (6) · EU 42 (6) · EU 43 (6)"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Blue Slide Flip Flop"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (76) · EU 40 (76) · EU 41 (76) · EU 42 (76) · EU 43 (75)"
+        },
+        {
+          "tag": "td",
+          "text": "E0888B38"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Bnce T-Top Black Jackets"
+        },
+        {
+          "tag": "small",
+          "text": "S (31) · M (30) · L (30) · XL (30)"
+        },
+        {
+          "tag": "td",
+          "text": "F835AA3C"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Cress Logohood Grey Sweatshirts"
+        },
+        {
+          "tag": "small",
+          "text": "S (100) · M (100) · L (100) · XL (99)"
+        },
+        {
+          "tag": "td",
+          "text": "38C93D36"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Marathon Black Sports Shoes"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (66) · EU 40 (66) · EU 41 (66) · EU 42 (66) · EU 43 (65)"
+        },
+        {
+          "tag": "td",
+          "text": "590BA049"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Sports Black Sports Shoes"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (37) · EU 40 (37) · EU 41 (37) · EU 42 (37) · EU 43 (36)"
+        },
+        {
+          "tag": "td",
+          "text": "4AA4C1C2"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men White Track Pant"
+        },
+        {
+          "tag": "small",
+          "text": "S (37) · M (37) · L (37) · XL (36)"
+        },
+        {
+          "tag": "td",
+          "text": "3A2AD1F4"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Originals Unisex White Dial Watch ADH2127"
+        },
+        {
+          "tag": "small",
+          "text": "White (45) · Black (45) · Brown (44)"
+        },
+        {
+          "tag": "td",
+          "text": "725DD63F"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Women Adi Light Red White Shoe"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (9) · EU 40 (8) · EU 41 (8) · EU 42 (8) · EU 43 (8)"
+        },
+        {
+          "tag": "td",
+          "text": "A4DDD102"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Women Stripes Blue Sweaters"
+        },
+        {
+          "tag": "small",
+          "text": "S (86) · M (86) · L (86) · XL (85)"
+        },
+        {
+          "tag": "td",
+          "text": "A00CE7B7"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Women's Essential Cinder Grey Capris"
+        },
+        {
+          "tag": "small",
+          "text": "S (26) · M (26) · L (25) · XL (25)"
+        },
+        {
+          "tag": "td",
+          "text": "01DB0088"
+        },
+        {
+          "tag": "strong",
+          "text": "Aged Pu-erh Tea Cake"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (11)"
+        },
+        {
+          "tag": "td",
+          "text": "A4D44C16"
+        },
+        {
+          "tag": "strong",
+          "text": "Allen Solly Men Navy Blue Tie"
+        },
+        {
+          "tag": "small",
+          "text": "Navy Blue (0) · Black (0) · Brown (0)"
+        },
+        {
+          "tag": "td",
+          "text": "5C752F8C"
+        },
+        {
+          "tag": "strong",
+          "text": "Amante Women Pink Briefs PFCL05"
+        },
+        {
+          "tag": "small",
+          "text": "S (50) · M (50) · L (49) · XL (49)"
+        },
+        {
+          "tag": "td",
+          "text": "9F7F6D9C"
+        },
+        {
+          "tag": "strong",
+          "text": "Amber Glass Skincare Dropper Bottles – Set"
+        },
+        {
+          "tag": "small",
+          "text": "2 bottles (20) · 3 bottles (15)"
+        },
+        {
+          "tag": "td",
+          "text": "7DBB5829"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "orders@1280": {
+      "h1": "অর্ডার",
+      "overflow": 0,
+      "bnChars": 3749,
+      "latChars": 562,
+      "enCount": 38,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0086"
+        },
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0063"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0037"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0035"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0034"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0026"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0025"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0024"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0023"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0022"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0021"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0019"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0014"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0013"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0012"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0011"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0007"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0003"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0001"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261129-0047"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2 · Dhaka"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "returns@1280": {
+      "h1": "ফেরত ও বিরোধ",
+      "overflow": 0,
+      "bnChars": 3085,
+      "latChars": 697,
+      "enCount": 27,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "0cae3bce"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0063"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "L14 fix verification dispute 2 — order has not arrived."
+        },
+        {
+          "tag": "td",
+          "text": "186bc6a2"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0001"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L6 audit probe: item arrived damaged, requesting return and refund. | Claim: Return & Refund | Refund requested: ৳6,756 | Items: Pearl Necklace and Crystal Earrings Set | Return method: Return the item"
+        },
+        {
+          "tag": "td",
+          "text": "54c41aed"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261129-0031"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "L4A audit: item arrived damaged, testing dispute flow. | Claim: Refund Only"
+        },
+        {
+          "tag": "td",
+          "text": "5e37dfdf"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261129-0027"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc slice test D4 — final-pass open dispute, countdown target"
+        },
+        {
+          "tag": "td",
+          "text": "c86e8af5"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261129-0006"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "SecAudit test dispute - throwaway"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "drafts@1280": {
+      "h1": "খসড়া অর্ডার",
+      "overflow": 0,
+      "bnChars": 2594,
+      "latChars": 138,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "abandoned@1280": {
+      "h1": "অসম্পূর্ণ চেকআউট",
+      "overflow": 0,
+      "bnChars": 2596,
+      "latChars": 133,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "messages@1280": {
+      "h1": "বার্তা",
+      "overflow": 0,
+      "bnChars": 2685,
+      "latChars": 141,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "customers@1280": {
+      "h1": "গ্রাহক তালিকা",
+      "overflow": 0,
+      "bnChars": 3683,
+      "latChars": 516,
+      "enCount": 34,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "R2 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "L5A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "F4 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F3 Fix Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "Repro Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "W3 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop2 Cart A"
+        },
+        {
+          "tag": "td",
+          "text": "L2D Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Verify Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "FIX-B1 Test"
+        },
+        {
+          "tag": "td",
+          "text": "FixLoop Tester"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "Sweep Tester"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "reviews@1280": {
+      "h1": "রিভিউ",
+      "overflow": 0,
+      "bnChars": 3269,
+      "latChars": 719,
+      "enCount": 24,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "strong",
+          "text": "J2 verified review"
+        },
+        {
+          "tag": "p",
+          "text": "Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "Verification purchase"
+        },
+        {
+          "tag": "p",
+          "text": "Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "small",
+          "text": "— Loop8 QA Tester · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "L5A review"
+        },
+        {
+          "tag": "p",
+          "text": "L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "small",
+          "text": "— L5A Buyer · 11/30/2026"
+        },
+        {
+          "tag": "strong",
+          "text": "F4 second"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review two — fine for the price."
+        },
+        {
+          "tag": "small",
+          "text": "— F4 Buyer · 11/30/2026"
+        },
+        {
+          "tag": "strong",
+          "text": "F4 review"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "qa@1280": {
+      "h1": "প্রশ্নোত্তর",
+      "overflow": 0,
+      "bnChars": 2724,
+      "latChars": 578,
+      "enCount": 19,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "strong",
+          "text": "L14C audit test question — does this come in blue?"
+        },
+        {
+          "tag": "small",
+          "text": "— L14C Buyer2 · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "L11 audit test question — please ignore: does this ship to Chittagong? (Loop 11 audit, 2026-11-30)"
+        },
+        {
+          "tag": "small",
+          "text": "— Demo Seller · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "L10-A audit check: is this the same size as the Black Bow pair?"
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "L10-B audit check: is the pearl drop detachable from the bow?"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "L9-A check: does this come in a gift box by default, or only with the Gift pack option?"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "analytics@1280": {
+      "h1": "অ্যানালিটিক্স",
+      "overflow": 0,
+      "bnChars": 3269,
+      "latChars": 396,
+      "enCount": 16,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "td",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "td",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "td",
+          "text": "White Split Air Conditioner"
+        },
+        {
+          "tag": "td",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "td",
+          "text": "Pearl Necklace and Crystal Earrings Set"
+        },
+        {
+          "tag": "td",
+          "text": "Gold and Black Zip-Around Wallet"
+        },
+        {
+          "tag": "td",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "td",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "bnChars": 3492,
+      "latChars": 198,
+      "enCount": 16,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "marketing@1280": {
+      "h1": "মার্কেটিং",
+      "overflow": 0,
+      "bnChars": 2607,
+      "latChars": 133,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "discounts@1280": {
+      "h1": "কুপন",
+      "overflow": 0,
+      "bnChars": 3490,
+      "latChars": 198,
+      "enCount": 16,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "campaigns@1280": {
+      "h1": "ক্যাম্পেইন",
+      "overflow": 0,
+      "bnChars": 2890,
+      "latChars": 200,
+      "enCount": 10,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "strong",
+          "text": "Nook Big Sale"
+        },
+        {
+          "tag": "strong",
+          "text": "Winter Fest"
+        },
+        {
+          "tag": "strong",
+          "text": "SuperDeals Week"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "affiliate@1280": {
+      "h1": "অ্যাফিলিয়েট ও অংশীদার",
+      "overflow": 0,
+      "bnChars": 2951,
+      "latChars": 172,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "store-profile@1280": {
+      "h1": "স্টোর প্রোফাইল",
+      "overflow": 0,
+      "bnChars": 3405,
+      "latChars": 205,
+      "enCount": 8,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "div",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "verification@1280": {
+      "h1": "যাচাইকরণ (KYC)",
+      "overflow": 0,
+      "bnChars": 3348,
+      "latChars": 318,
+      "enCount": 12,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "d7b4e578-9caa-40bd-a249-353e7e7c0ddf.png"
+        },
+        {
+          "tag": "td",
+          "text": "b840ab78-c16d-46d0-a9d0-22271a6384ae.png"
+        },
+        {
+          "tag": "td",
+          "text": "7c119ea7-d65a-4c55-b8ca-154d62426f7a.png"
+        },
+        {
+          "tag": "td",
+          "text": "89b8f46d-b654-4760-a35b-7ee83e4971e1.mp4"
+        },
+        {
+          "tag": "td",
+          "text": "915c5940-b7d6-48b9-845e-fe37ffbc8b95.png"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "store-categories@1280": {
+      "h1": "দোকানের বিভাগ",
+      "overflow": 0,
+      "bnChars": 2691,
+      "latChars": 141,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "collections@1280": {
+      "h1": "কালেকশন",
+      "overflow": 0,
+      "bnChars": 2582,
+      "latChars": 138,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "content@1280": {
+      "h1": "কনটেন্ট",
+      "overflow": 0,
+      "bnChars": 2582,
+      "latChars": 138,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "markets@1280": {
+      "h1": "বাজার",
+      "overflow": 0,
+      "bnChars": 2578,
+      "latChars": 138,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "finances@1280": {
+      "h1": "অর্থ ও পেআউট",
+      "overflow": 0,
+      "bnChars": 3896,
+      "latChars": 449,
+      "enCount": 37,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-397D6E75"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-6ACBAADA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-C7C62ABC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-36FE6E17"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-BABB73CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2EC276EE"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-A45AD9DB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-10C4944E"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D98A1CE4"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-E356E099"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B5A4CFBC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2E575B7C"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-141016CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-55937104"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-DB40B858"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B2DD24FA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-5142E5CD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-7DA68CFB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-FA19DE07"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D195F748"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-04459E74"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D5F5B8C5"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2388CF36"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-AD374063"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B7CD41FF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-48A28FFD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-74E8F979"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-19B9AC56"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261129-0013"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0011"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "shipping@1280": {
+      "h1": "ডেলিভারি ও শিপিং",
+      "overflow": 0,
+      "bnChars": 2807,
+      "latChars": 147,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "payments@1280": {
+      "h1": "পেমেন্ট",
+      "overflow": 0,
+      "bnChars": 2598,
+      "latChars": 142,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "performance@1280": {
+      "h1": "কর্মক্ষমতা",
+      "overflow": 0,
+      "bnChars": 3149,
+      "latChars": 653,
+      "enCount": 20,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "p",
+          "text": "— Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "strong",
+          "text": "J2 verified review"
+        },
+        {
+          "tag": "small",
+          "text": "(Black Bow Pearl Drop Earrings)"
+        },
+        {
+          "tag": "p",
+          "text": "— Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "strong",
+          "text": "Verification purchase"
+        },
+        {
+          "tag": "small",
+          "text": "(Red Strawberry Stud Earrings – Cute Fruit)"
+        },
+        {
+          "tag": "p",
+          "text": "— L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "strong",
+          "text": "L5A review"
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review two — fine for the price."
+        },
+        {
+          "tag": "strong",
+          "text": "F4 second"
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "strong",
+          "text": "F4 review"
+        },
+        {
+          "tag": "small",
+          "text": "(Spykar Men Stripes Grey Sweaters)"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "staff@1280": {
+      "h1": "ব্যবহারকারী ও অনুমতি",
+      "overflow": 0,
+      "bnChars": 2720,
+      "latChars": 133,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "domains@1280": {
+      "h1": "ডোমেইন",
+      "overflow": 0,
+      "bnChars": 2665,
+      "latChars": 144,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "settings@1280": {
+      "h1": "সেটিংস",
+      "overflow": 0,
+      "bnChars": 2755,
+      "latChars": 140,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "online-store@1280": {
+      "h1": "অনলাইন স্টোর",
+      "overflow": 0,
+      "bnChars": 2594,
+      "latChars": 138,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "pos@1280": {
+      "h1": "পয়েন্ট অব সেল",
+      "overflow": 0,
+      "bnChars": 2597,
+      "latChars": 138,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "b2b@1280": {
+      "h1": "পাইকারি ও B2B",
+      "overflow": 0,
+      "bnChars": 2654,
+      "latChars": 142,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "apps@1280": {
+      "h1": "অ্যাপ",
+      "overflow": 0,
+      "bnChars": 2576,
+      "latChars": 138,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "guides@1280": {
+      "h1": "বিক্রেতা নির্দেশিকা ও নীতি",
+      "overflow": 0,
+      "bnChars": 3132,
+      "latChars": 153,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "ds-centre@1280": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "bnChars": 5474,
+      "latChars": 892,
+      "enCount": 22,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "h3",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "h3",
+          "text": "Gold Metal Hair Claw Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Canned Soft Drink 365ml"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "h3",
+          "text": "White Split Air Conditioner"
+        },
+        {
+          "tag": "h3",
+          "text": "Pearl Necklace and Crystal Earrings Set"
+        },
+        {
+          "tag": "h3",
+          "text": "Gold and Black Zip-Around Wallet"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Bow White Pom-Pom Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Pearl Bracelet with Heart Clasp"
+        },
+        {
+          "tag": "h3",
+          "text": "Pink Butterfly Hair Clips – Set of 4"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "developer@1280": {
+      "h1": "ডেভেলপার ও API",
+      "overflow": 0,
+      "bnChars": 2927,
+      "latChars": 1793,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "overview@390": {
+      "h1": "সংক্ষিপ্ত বিবরণ",
+      "overflow": 0,
+      "bnChars": 3109,
+      "latChars": 288,
+      "enCount": 19,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0086"
+        },
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0063"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0037"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0035"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0034"
+        },
+        {
+          "tag": "span",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "span",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "span",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "notifications@390": {
+      "h1": "বিজ্ঞপ্তি",
+      "overflow": 0,
+      "bnChars": 2467,
+      "latChars": 125,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "products@390": {
+      "h1": "পণ্য",
+      "overflow": 0,
+      "bnChars": 3428,
+      "latChars": 128,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "inventory@390": {
+      "h1": "ইনভেন্টরি",
+      "overflow": 0,
+      "bnChars": 3117,
+      "latChars": 927,
+      "enCount": 66,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "strong",
+          "text": "7UP Lemon Lime Soda Cans 6-Pack"
+        },
+        {
+          "tag": "small",
+          "text": "Single (53) · Pack of 3 (78) · Pack of 2 (39)"
+        },
+        {
+          "tag": "td",
+          "text": "4644EE7C"
+        },
+        {
+          "tag": "strong",
+          "text": "9mm Label Tape Cartridge"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (42)"
+        },
+        {
+          "tag": "td",
+          "text": "94DBDF57"
+        },
+        {
+          "tag": "strong",
+          "text": "A4 Copy Paper Box"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (18)"
+        },
+        {
+          "tag": "td",
+          "text": "19CEC92C"
+        },
+        {
+          "tag": "strong",
+          "text": "A4 Copy Paper Reams Pack of 2"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (17)"
+        },
+        {
+          "tag": "td",
+          "text": "0238A9E7"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Kids Boys Solid Red Sweatshirts"
+        },
+        {
+          "tag": "small",
+          "text": "S (18) · M (18) · L (18) · XL (18)"
+        },
+        {
+          "tag": "td",
+          "text": "6E321BAB"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Adi Splash Black Flip Flop"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (7) · EU 40 (6) · EU 41 (6) · EU 42 (6) · EU 43 (6)"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Blue Slide Flip Flop"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (76) · EU 40 (76) · EU 41 (76) · EU 42 (76) · EU 43 (75)"
+        },
+        {
+          "tag": "td",
+          "text": "E0888B38"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Bnce T-Top Black Jackets"
+        },
+        {
+          "tag": "small",
+          "text": "S (31) · M (30) · L (30) · XL (30)"
+        },
+        {
+          "tag": "td",
+          "text": "F835AA3C"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Cress Logohood Grey Sweatshirts"
+        },
+        {
+          "tag": "small",
+          "text": "S (100) · M (100) · L (100) · XL (99)"
+        },
+        {
+          "tag": "td",
+          "text": "38C93D36"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Marathon Black Sports Shoes"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (66) · EU 40 (66) · EU 41 (66) · EU 42 (66) · EU 43 (65)"
+        },
+        {
+          "tag": "td",
+          "text": "590BA049"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men Sports Black Sports Shoes"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (37) · EU 40 (37) · EU 41 (37) · EU 42 (37) · EU 43 (36)"
+        },
+        {
+          "tag": "td",
+          "text": "4AA4C1C2"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Men White Track Pant"
+        },
+        {
+          "tag": "small",
+          "text": "S (37) · M (37) · L (37) · XL (36)"
+        },
+        {
+          "tag": "td",
+          "text": "3A2AD1F4"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Originals Unisex White Dial Watch ADH2127"
+        },
+        {
+          "tag": "small",
+          "text": "White (45) · Black (45) · Brown (44)"
+        },
+        {
+          "tag": "td",
+          "text": "725DD63F"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Women Adi Light Red White Shoe"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (9) · EU 40 (8) · EU 41 (8) · EU 42 (8) · EU 43 (8)"
+        },
+        {
+          "tag": "td",
+          "text": "A4DDD102"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Women Stripes Blue Sweaters"
+        },
+        {
+          "tag": "small",
+          "text": "S (86) · M (86) · L (86) · XL (85)"
+        },
+        {
+          "tag": "td",
+          "text": "A00CE7B7"
+        },
+        {
+          "tag": "strong",
+          "text": "ADIDAS Women's Essential Cinder Grey Capris"
+        },
+        {
+          "tag": "small",
+          "text": "S (26) · M (26) · L (25) · XL (25)"
+        },
+        {
+          "tag": "td",
+          "text": "01DB0088"
+        },
+        {
+          "tag": "strong",
+          "text": "Aged Pu-erh Tea Cake"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (11)"
+        },
+        {
+          "tag": "td",
+          "text": "A4D44C16"
+        },
+        {
+          "tag": "strong",
+          "text": "Allen Solly Men Navy Blue Tie"
+        },
+        {
+          "tag": "small",
+          "text": "Navy Blue (0) · Black (0) · Brown (0)"
+        },
+        {
+          "tag": "td",
+          "text": "5C752F8C"
+        },
+        {
+          "tag": "strong",
+          "text": "Amante Women Pink Briefs PFCL05"
+        },
+        {
+          "tag": "small",
+          "text": "S (50) · M (50) · L (49) · XL (49)"
+        },
+        {
+          "tag": "td",
+          "text": "9F7F6D9C"
+        },
+        {
+          "tag": "strong",
+          "text": "Amber Glass Skincare Dropper Bottles – Set"
+        },
+        {
+          "tag": "small",
+          "text": "2 bottles (20) · 3 bottles (15)"
+        },
+        {
+          "tag": "td",
+          "text": "7DBB5829"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "orders@390": {
+      "h1": "অর্ডার",
+      "overflow": 0,
+      "bnChars": 3684,
+      "latChars": 554,
+      "enCount": 38,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0086"
+        },
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0063"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0037"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0035"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0034"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0026"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0025"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0024"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0023"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0022"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0021"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0019"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0014"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0013"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0012"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0011"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0007"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0003"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0001"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261129-0047"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2 · Dhaka"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "returns@390": {
+      "h1": "ফেরত ও বিরোধ",
+      "overflow": 0,
+      "bnChars": 3020,
+      "latChars": 689,
+      "enCount": 27,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "0cae3bce"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0063"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "L14 fix verification dispute 2 — order has not arrived."
+        },
+        {
+          "tag": "td",
+          "text": "186bc6a2"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0001"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L6 audit probe: item arrived damaged, requesting return and refund. | Claim: Return & Refund | Refund requested: ৳6,756 | Items: Pearl Necklace and Crystal Earrings Set | Return method: Return the item"
+        },
+        {
+          "tag": "td",
+          "text": "54c41aed"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261129-0031"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "L4A audit: item arrived damaged, testing dispute flow. | Claim: Refund Only"
+        },
+        {
+          "tag": "td",
+          "text": "5e37dfdf"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261129-0027"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc slice test D4 — final-pass open dispute, countdown target"
+        },
+        {
+          "tag": "td",
+          "text": "c86e8af5"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261129-0006"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "SecAudit test dispute - throwaway"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "drafts@390": {
+      "h1": "খসড়া অর্ডার",
+      "overflow": 0,
+      "bnChars": 2529,
+      "latChars": 130,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "abandoned@390": {
+      "h1": "অসম্পূর্ণ চেকআউট",
+      "overflow": 0,
+      "bnChars": 2531,
+      "latChars": 125,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "messages@390": {
+      "h1": "বার্তা",
+      "overflow": 0,
+      "bnChars": 2620,
+      "latChars": 133,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "customers@390": {
+      "h1": "গ্রাহক তালিকা",
+      "overflow": 0,
+      "bnChars": 3618,
+      "latChars": 508,
+      "enCount": 34,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "R2 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "L5A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "F4 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F3 Fix Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "Repro Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "W3 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop2 Cart A"
+        },
+        {
+          "tag": "td",
+          "text": "L2D Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Verify Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "FIX-B1 Test"
+        },
+        {
+          "tag": "td",
+          "text": "FixLoop Tester"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "Sweep Tester"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "reviews@390": {
+      "h1": "রিভিউ",
+      "overflow": 0,
+      "bnChars": 3204,
+      "latChars": 711,
+      "enCount": 24,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "strong",
+          "text": "J2 verified review"
+        },
+        {
+          "tag": "p",
+          "text": "Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "Verification purchase"
+        },
+        {
+          "tag": "p",
+          "text": "Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "small",
+          "text": "— Loop8 QA Tester · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "L5A review"
+        },
+        {
+          "tag": "p",
+          "text": "L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "small",
+          "text": "— L5A Buyer · 11/30/2026"
+        },
+        {
+          "tag": "strong",
+          "text": "F4 second"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review two — fine for the price."
+        },
+        {
+          "tag": "small",
+          "text": "— F4 Buyer · 11/30/2026"
+        },
+        {
+          "tag": "strong",
+          "text": "F4 review"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "qa@390": {
+      "h1": "প্রশ্নোত্তর",
+      "overflow": 0,
+      "bnChars": 2659,
+      "latChars": 570,
+      "enCount": 19,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "strong",
+          "text": "L14C audit test question — does this come in blue?"
+        },
+        {
+          "tag": "small",
+          "text": "— L14C Buyer2 · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "L11 audit test question — please ignore: does this ship to Chittagong? (Loop 11 audit, 2026-11-30)"
+        },
+        {
+          "tag": "small",
+          "text": "— Demo Seller · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "L10-A audit check: is this the same size as the Black Bow pair?"
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "L10-B audit check: is the pearl drop detachable from the bow?"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "strong",
+          "text": "L9-A check: does this come in a gift box by default, or only with the Gift pack option?"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "analytics@390": {
+      "h1": "অ্যানালিটিক্স",
+      "overflow": 0,
+      "bnChars": 3204,
+      "latChars": 388,
+      "enCount": 16,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "td",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "td",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "td",
+          "text": "White Split Air Conditioner"
+        },
+        {
+          "tag": "td",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "td",
+          "text": "Pearl Necklace and Crystal Earrings Set"
+        },
+        {
+          "tag": "td",
+          "text": "Gold and Black Zip-Around Wallet"
+        },
+        {
+          "tag": "td",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "td",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "bnChars": 3427,
+      "latChars": 190,
+      "enCount": 16,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "marketing@390": {
+      "h1": "মার্কেটিং",
+      "overflow": 0,
+      "bnChars": 2542,
+      "latChars": 125,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "discounts@390": {
+      "h1": "কুপন",
+      "overflow": 0,
+      "bnChars": 3425,
+      "latChars": 190,
+      "enCount": 16,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "campaigns@390": {
+      "h1": "ক্যাম্পেইন",
+      "overflow": 0,
+      "bnChars": 2825,
+      "latChars": 192,
+      "enCount": 10,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "strong",
+          "text": "Nook Big Sale"
+        },
+        {
+          "tag": "strong",
+          "text": "Winter Fest"
+        },
+        {
+          "tag": "strong",
+          "text": "SuperDeals Week"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "affiliate@390": {
+      "h1": "অ্যাফিলিয়েট ও অংশীদার",
+      "overflow": 0,
+      "bnChars": 2886,
+      "latChars": 164,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "store-profile@390": {
+      "h1": "স্টোর প্রোফাইল",
+      "overflow": 0,
+      "bnChars": 3340,
+      "latChars": 197,
+      "enCount": 8,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "div",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "verification@390": {
+      "h1": "যাচাইকরণ (KYC)",
+      "overflow": 0,
+      "bnChars": 3283,
+      "latChars": 310,
+      "enCount": 12,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "d7b4e578-9caa-40bd-a249-353e7e7c0ddf.png"
+        },
+        {
+          "tag": "td",
+          "text": "b840ab78-c16d-46d0-a9d0-22271a6384ae.png"
+        },
+        {
+          "tag": "td",
+          "text": "7c119ea7-d65a-4c55-b8ca-154d62426f7a.png"
+        },
+        {
+          "tag": "td",
+          "text": "89b8f46d-b654-4760-a35b-7ee83e4971e1.mp4"
+        },
+        {
+          "tag": "td",
+          "text": "915c5940-b7d6-48b9-845e-fe37ffbc8b95.png"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "store-categories@390": {
+      "h1": "দোকানের বিভাগ",
+      "overflow": 0,
+      "bnChars": 2626,
+      "latChars": 133,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "collections@390": {
+      "h1": "কালেকশন",
+      "overflow": 0,
+      "bnChars": 2517,
+      "latChars": 130,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "content@390": {
+      "h1": "কনটেন্ট",
+      "overflow": 0,
+      "bnChars": 2517,
+      "latChars": 130,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "markets@390": {
+      "h1": "বাজার",
+      "overflow": 0,
+      "bnChars": 2513,
+      "latChars": 130,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "finances@390": {
+      "h1": "অর্থ ও পেআউট",
+      "overflow": 0,
+      "bnChars": 3831,
+      "latChars": 441,
+      "enCount": 37,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-397D6E75"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-6ACBAADA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-C7C62ABC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-36FE6E17"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-BABB73CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2EC276EE"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-A45AD9DB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-10C4944E"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D98A1CE4"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-E356E099"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B5A4CFBC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2E575B7C"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-141016CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-55937104"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-DB40B858"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B2DD24FA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-5142E5CD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-7DA68CFB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-FA19DE07"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D195F748"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-04459E74"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D5F5B8C5"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2388CF36"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-AD374063"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B7CD41FF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-48A28FFD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-74E8F979"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-19B9AC56"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261129-0013"
+        },
+        {
+          "tag": "td",
+          "text": "NK-20261130-0011"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "shipping@390": {
+      "h1": "ডেলিভারি ও শিপিং",
+      "overflow": 0,
+      "bnChars": 2742,
+      "latChars": 139,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "payments@390": {
+      "h1": "পেমেন্ট",
+      "overflow": 0,
+      "bnChars": 2533,
+      "latChars": 134,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "performance@390": {
+      "h1": "কর্মক্ষমতা",
+      "overflow": 0,
+      "bnChars": 3084,
+      "latChars": 645,
+      "enCount": 20,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "p",
+          "text": "— Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "strong",
+          "text": "J2 verified review"
+        },
+        {
+          "tag": "small",
+          "text": "(Black Bow Pearl Drop Earrings)"
+        },
+        {
+          "tag": "p",
+          "text": "— Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "strong",
+          "text": "Verification purchase"
+        },
+        {
+          "tag": "small",
+          "text": "(Red Strawberry Stud Earrings – Cute Fruit)"
+        },
+        {
+          "tag": "p",
+          "text": "— L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "strong",
+          "text": "L5A review"
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review two — fine for the price."
+        },
+        {
+          "tag": "strong",
+          "text": "F4 second"
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "strong",
+          "text": "F4 review"
+        },
+        {
+          "tag": "small",
+          "text": "(Spykar Men Stripes Grey Sweaters)"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "staff@390": {
+      "h1": "ব্যবহারকারী ও অনুমতি",
+      "overflow": 0,
+      "bnChars": 2655,
+      "latChars": 125,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "domains@390": {
+      "h1": "ডোমেইন",
+      "overflow": 0,
+      "bnChars": 2600,
+      "latChars": 136,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "settings@390": {
+      "h1": "সেটিংস",
+      "overflow": 0,
+      "bnChars": 2690,
+      "latChars": 132,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "online-store@390": {
+      "h1": "অনলাইন স্টোর",
+      "overflow": 0,
+      "bnChars": 2529,
+      "latChars": 130,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "pos@390": {
+      "h1": "পয়েন্ট অব সেল",
+      "overflow": 0,
+      "bnChars": 2532,
+      "latChars": 130,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "b2b@390": {
+      "h1": "পাইকারি ও B2B",
+      "overflow": 0,
+      "bnChars": 2589,
+      "latChars": 134,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "apps@390": {
+      "h1": "অ্যাপ",
+      "overflow": 0,
+      "bnChars": 2511,
+      "latChars": 130,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "guides@390": {
+      "h1": "বিক্রেতা নির্দেশিকা ও নীতি",
+      "overflow": 0,
+      "bnChars": 3067,
+      "latChars": 145,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "ds-centre@390": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "bnChars": 5409,
+      "latChars": 884,
+      "enCount": 22,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "h3",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "h3",
+          "text": "Gold Metal Hair Claw Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Canned Soft Drink 365ml"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "h3",
+          "text": "White Split Air Conditioner"
+        },
+        {
+          "tag": "h3",
+          "text": "Pearl Necklace and Crystal Earrings Set"
+        },
+        {
+          "tag": "h3",
+          "text": "Gold and Black Zip-Around Wallet"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Bow White Pom-Pom Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Pearl Bracelet with Heart Clasp"
+        },
+        {
+          "tag": "h3",
+          "text": "Pink Butterfly Hair Clips – Set of 4"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "developer@390": {
+      "h1": "ডেভেলপার ও API",
+      "overflow": 0,
+      "bnChars": 2862,
+      "latChars": 1785,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    }
+  },
+  "surfaces": {
+    "ds-centre-analysis@1280": {
+      "overflow": 0,
+      "bnChars": 2857,
+      "latChars": 2078,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "ds-centre-api@1280": {
+      "overflow": 0,
+      "bnChars": 3635,
+      "latChars": 276,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "ds-centre-financial@1280": {
+      "overflow": 0,
+      "bnChars": 2796,
+      "latChars": 212,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-coupons@1280": {
+      "overflow": 0,
+      "bnChars": 3492,
+      "latChars": 198,
+      "enCount": 16,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-sale@1280": {
+      "overflow": 0,
+      "bnChars": 2701,
+      "latChars": 145,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-bundles@1280": {
+      "overflow": 0,
+      "bnChars": 2716,
+      "latChars": 145,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-campaigns@1280": {
+      "overflow": 0,
+      "bnChars": 2886,
+      "latChars": 200,
+      "enCount": 10,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "strong",
+          "text": "Nook Big Sale"
+        },
+        {
+          "tag": "strong",
+          "text": "Winter Fest"
+        },
+        {
+          "tag": "strong",
+          "text": "SuperDeals Week"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-follow@1280": {
+      "overflow": 0,
+      "bnChars": 2872,
+      "latChars": 211,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-coins@1280": {
+      "overflow": 0,
+      "bnChars": 2713,
+      "latChars": 149,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "auth@1280": {
+      "clicked": true,
+      "title": "নুকে সাইন ইন করুন",
+      "enCount": 0,
+      "enItems": [],
+      "allTexts": [
+        {
+          "tag": "h2",
+          "text": "নুকে সাইন ইন করুন"
+        },
+        {
+          "tag": "button",
+          "text": "×"
+        },
+        {
+          "tag": "label",
+          "text": "ইমেইল"
+        },
+        {
+          "tag": "label",
+          "text": "পাসওয়ার্ড"
+        },
+        {
+          "tag": "button",
+          "text": "সাইন ইন"
+        },
+        {
+          "tag": "p",
+          "text": "— ডেমো অ্যাকাউন্ট, আসল তথ্য নয়। এক ক্লিকে ডেমো বিক্রেতা হিসেবে সাইন ইন হবে এবং বিক্রেতা কেন্দ্র খুলবে।"
+        },
+        {
+          "tag": "p",
+          "text": "পাসওয়ার্ড (সব ডেমো বিক্রেতার জন্য):"
+        },
+        {
+          "tag": "button",
+          "text": "ডেমো বিক্রেতা লগইন — Demo Store (যাচাইকৃত)"
+        },
+        {
+          "tag": "button",
+          "text": "ডেমো ডিরেক্ট বিক্রেতা লগইন — Demo Direct Store (যাচাইকরণ মুলতুবি)"
+        },
+        {
+          "tag": "button",
+          "text": "ডেমো বিজনেস বিক্রেতা লগইন — Demo Business Store (যাচাইকরণ প্রত্যাখ্যাত)"
+        },
+        {
+          "tag": "p",
+          "text": "এই সাইটে ডেমো অ্যাকাউন্ট প্রস্তুত — এক ক্লিকে সাইন ইন হবে। তাদের দোকান ও তালিকা ডেমো তথ্য।"
+        },
+        {
+          "tag": "p",
+          "text": "Nook-এ নতুন?"
+        },
+        {
+          "tag": "button",
+          "text": "অ্যাকাউন্ট তৈরি করুন"
+        }
+      ]
+    },
+    "register-step1@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 2976,
+      "latChars": 156,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "register-step2@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 3601,
+      "latChars": 181,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Marketplace দোকান"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "register-step3@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 3007,
+      "latChars": 177,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "register-step4@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 3445,
+      "latChars": 162,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "register-step5@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 2869,
+      "latChars": 203,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "register-step6@1280": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 3144,
+      "latChars": 251,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "wizard-basic@1280": {
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-price@1280": {
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-logistics@1280": {
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-detail@1280": {
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-other@1280": {
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "campaign@1280": {
+      "clicked": true,
+      "title": "ক্যাম্পেইন তৈরি করুন",
+      "enCount": 0,
+      "enItems": []
+    },
+    "ds-centre-analysis@390": {
+      "overflow": 0,
+      "bnChars": 2792,
+      "latChars": 2070,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "ds-centre-api@390": {
+      "overflow": 0,
+      "bnChars": 3570,
+      "latChars": 268,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "ds-centre-financial@390": {
+      "overflow": 0,
+      "bnChars": 2731,
+      "latChars": 204,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-coupons@390": {
+      "overflow": 0,
+      "bnChars": 3427,
+      "latChars": 190,
+      "enCount": 16,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-sale@390": {
+      "overflow": 0,
+      "bnChars": 2636,
+      "latChars": 137,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-bundles@390": {
+      "overflow": 0,
+      "bnChars": 2651,
+      "latChars": 137,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-campaigns@390": {
+      "overflow": 0,
+      "bnChars": 2821,
+      "latChars": 192,
+      "enCount": 10,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "strong",
+          "text": "Nook Big Sale"
+        },
+        {
+          "tag": "strong",
+          "text": "Winter Fest"
+        },
+        {
+          "tag": "strong",
+          "text": "SuperDeals Week"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-follow@390": {
+      "overflow": 0,
+      "bnChars": 2807,
+      "latChars": 203,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "promotions-coins@390": {
+      "overflow": 0,
+      "bnChars": 2648,
+      "latChars": 141,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Demo Store"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "auth@390": {
+      "clicked": true,
+      "title": "নুকে সাইন ইন করুন",
+      "enCount": 0,
+      "enItems": [],
+      "allTexts": [
+        {
+          "tag": "h2",
+          "text": "নুকে সাইন ইন করুন"
+        },
+        {
+          "tag": "button",
+          "text": "×"
+        },
+        {
+          "tag": "label",
+          "text": "ইমেইল"
+        },
+        {
+          "tag": "label",
+          "text": "পাসওয়ার্ড"
+        },
+        {
+          "tag": "button",
+          "text": "সাইন ইন"
+        },
+        {
+          "tag": "p",
+          "text": "— ডেমো অ্যাকাউন্ট, আসল তথ্য নয়। এক ক্লিকে ডেমো বিক্রেতা হিসেবে সাইন ইন হবে এবং বিক্রেতা কেন্দ্র খুলবে।"
+        },
+        {
+          "tag": "p",
+          "text": "পাসওয়ার্ড (সব ডেমো বিক্রেতার জন্য):"
+        },
+        {
+          "tag": "button",
+          "text": "ডেমো বিক্রেতা লগইন — Demo Store (যাচাইকৃত)"
+        },
+        {
+          "tag": "button",
+          "text": "ডেমো ডিরেক্ট বিক্রেতা লগইন — Demo Direct Store (যাচাইকরণ মুলতুবি)"
+        },
+        {
+          "tag": "button",
+          "text": "ডেমো বিজনেস বিক্রেতা লগইন — Demo Business Store (যাচাইকরণ প্রত্যাখ্যাত)"
+        },
+        {
+          "tag": "p",
+          "text": "এই সাইটে ডেমো অ্যাকাউন্ট প্রস্তুত — এক ক্লিকে সাইন ইন হবে। তাদের দোকান ও তালিকা ডেমো তথ্য।"
+        },
+        {
+          "tag": "p",
+          "text": "Nook-এ নতুন?"
+        },
+        {
+          "tag": "button",
+          "text": "অ্যাকাউন্ট তৈরি করুন"
+        }
+      ]
+    },
+    "register-step1@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 2914,
+      "latChars": 148,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "register-step2@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 3539,
+      "latChars": 173,
+      "enCount": 7,
+      "enItems": [
+        {
+          "tag": "strong",
+          "text": "Marketplace দোকান"
+        },
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "register-step3@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 2945,
+      "latChars": 169,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "register-step4@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 3383,
+      "latChars": 154,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "register-step5@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 2807,
+      "latChars": 195,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "register-step6@390": {
+      "h1": "নুকে বিক্রি করুন",
+      "overflow": 0,
+      "bnChars": 3082,
+      "latChars": 243,
+      "enCount": 6,
+      "enItems": [
+        {
+          "tag": "a",
+          "text": "headphones"
+        },
+        {
+          "tag": "a",
+          "text": "sneakers"
+        },
+        {
+          "tag": "a",
+          "text": "lipstick"
+        },
+        {
+          "tag": "a",
+          "text": "backpack"
+        },
+        {
+          "tag": "a",
+          "text": "laptop sleeve"
+        },
+        {
+          "tag": "span",
+          "text": "Facebook · Instagram · YouTube · X"
+        }
+      ]
+    },
+    "wizard-basic@390": {
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-price@390": {
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-logistics@390": {
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-detail@390": {
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "wizard-other@390": {
+      "overflow": 0,
+      "enCount": 0,
+      "enItems": []
+    },
+    "campaign@390": {
+      "clicked": true,
+      "title": "ক্যাম্পেইন তৈরি করুন",
+      "enCount": 0,
+      "enItems": []
+    }
+  },
+  "demoLogin": 200,
+  "wizardAddBtn": "পণ্য যোগ করুন",
+  "summary": {
+    "overview": {
+      "en1280": 19,
+      "en390": 19,
+      "h1_1280": "সংক্ষিপ্ত বিবরণ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "notifications": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "বিজ্ঞপ্তি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "products": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "পণ্য",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "inventory": {
+      "en1280": 66,
+      "en390": 66,
+      "h1_1280": "ইনভেন্টরি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "orders": {
+      "en1280": 38,
+      "en390": 38,
+      "h1_1280": "অর্ডার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "returns": {
+      "en1280": 27,
+      "en390": 27,
+      "h1_1280": "ফেরত ও বিরোধ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "drafts": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "খসড়া অর্ডার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "abandoned": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "অসম্পূর্ণ চেকআউট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "messages": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "বার্তা",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "customers": {
+      "en1280": 34,
+      "en390": 34,
+      "h1_1280": "গ্রাহক তালিকা",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "reviews": {
+      "en1280": 24,
+      "en390": 24,
+      "h1_1280": "রিভিউ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "qa": {
+      "en1280": 19,
+      "en390": 19,
+      "h1_1280": "প্রশ্নোত্তর",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "analytics": {
+      "en1280": 16,
+      "en390": 16,
+      "h1_1280": "অ্যানালিটিক্স",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "promotions": {
+      "en1280": 16,
+      "en390": 16,
+      "h1_1280": "প্রচার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "marketing": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "মার্কেটিং",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "discounts": {
+      "en1280": 16,
+      "en390": 16,
+      "h1_1280": "কুপন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "campaigns": {
+      "en1280": 10,
+      "en390": 10,
+      "h1_1280": "ক্যাম্পেইন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "affiliate": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "অ্যাফিলিয়েট ও অংশীদার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "store-profile": {
+      "en1280": 8,
+      "en390": 8,
+      "h1_1280": "স্টোর প্রোফাইল",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "verification": {
+      "en1280": 12,
+      "en390": 12,
+      "h1_1280": "যাচাইকরণ (KYC)",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "store-categories": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "দোকানের বিভাগ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "collections": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "কালেকশন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "content": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "কনটেন্ট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "markets": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "বাজার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "finances": {
+      "en1280": 37,
+      "en390": 37,
+      "h1_1280": "অর্থ ও পেআউট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "shipping": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "ডেলিভারি ও শিপিং",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "payments": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "পেমেন্ট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "performance": {
+      "en1280": 20,
+      "en390": 20,
+      "h1_1280": "কর্মক্ষমতা",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "staff": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "ব্যবহারকারী ও অনুমতি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "domains": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "ডোমেইন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "settings": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "সেটিংস",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "online-store": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "অনলাইন স্টোর",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "pos": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "পয়েন্ট অব সেল",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "b2b": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "পাইকারি ও B2B",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "apps": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "অ্যাপ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "guides": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "বিক্রেতা নির্দেশিকা ও নীতি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "ds-centre": {
+      "en1280": 22,
+      "en390": 22,
+      "h1_1280": "ডিএস সেন্টার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "developer": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "ডেভেলপার ও API",
+      "overflow1280": 0,
+      "overflow390": 0
+    }
+  },
+  "totalEn1280": 538,
+  "totalEn390": 538
+}

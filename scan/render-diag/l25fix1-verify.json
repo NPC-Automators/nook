@@ -1,0 +1,200 @@
+{
+  "loop": 25,
+  "fix": "F1-buyer",
+  "errors": [],
+  "affiliate": {
+    "name": "affiliate",
+    "leftoverEnglish": [],
+    "bengaliFound": [
+      "অ্যাফিলিয়েট প্রোগ্রাম",
+      "প্রচার করুন, আয় করুন",
+      "আগ্রহ নিবন্ধন করুন",
+      "শুধু আমন্ত্রিতদের পরীক্ষামূলক",
+      "৪টি সহজ ধাপে",
+      "সচরাচর জিজ্ঞাসিত প্রশ্ন",
+      "প্রধান চ্যানেল"
+    ],
+    "bengaliMissing": []
+  },
+  "ipr": {
+    "name": "ipr",
+    "leftoverEnglish": [],
+    "bengaliFound": [
+      "আইপিআর লঙ্ঘনের অভিযোগ",
+      "অভিযোগ যেভাবে কাজ করে",
+      "বিজ্ঞপ্তি জমা দিন",
+      "আইপিআর ধরন",
+      "অধিকারীর নাম",
+      "প্রমাণের লিংক",
+      "প্রতিবেদনের অবস্থা দেখুন",
+      "আমার প্রতিবেদন",
+      "এরপর কী হবে"
+    ],
+    "bengaliMissing": []
+  },
+  "transparency": {
+    "name": "transparency",
+    "leftoverEnglish": [],
+    "bengaliFound": [
+      "স্বচ্ছতা কেন্দ্র",
+      "নীতিমালা",
+      "প্রতিবেদন",
+      "প্রয়োগমূলক ব্যবস্থা",
+      "বিজ্ঞাপন সংগ্রহশালা"
+    ],
+    "bengaliMissing": []
+  },
+  "wholesale": {
+    "name": "wholesale",
+    "leftoverEnglish": [],
+    "bengaliFound": [
+      "% পর্যন্ত ছাড়",
+      "সুবিধা পেতে পরিচয় যাচাই করুন",
+      "পরিচয় যাচাই এখনো চালু হয়নি",
+      "আপনি যে পণ্যগুলো দেখেছেন",
+      "এখন জনপ্রিয়",
+      "আবার অর্ডার করার কিছু নেই",
+      "কোনো বাল্ক সাশ্রয় নেই",
+      "চেষ্টা করুন:"
+    ],
+    "bengaliMissing": []
+  },
+  "categories": {
+    "name": "categories",
+    "leftoverEnglish": [],
+    "bengaliFound": [
+      "বিভাগ ও তাদের উপবিভাগগুলো দেখুন",
+      "বড় সেল",
+      "ডিল দেখুন",
+      "একটি বিভাগ খুঁজুন",
+      "৪৭টি বিভাগ",
+      "১টি পণ্য"
+    ],
+    "bengaliMissing": []
+  },
+  "pdp": {
+    "name": "pdp",
+    "leftoverEnglish": [],
+    "bengaliFound": [
+      "সেবার অঙ্গীকার",
+      "পাঠানো হবে",
+      "ফেরত ও রিফান্ড নীতি"
+    ],
+    "bengaliMissing": []
+  },
+  "pdpReviewsTab": [
+    "১টি রিভিউ",
+    "গ্রাহকের রিভিউ (১টি)"
+  ],
+  "quickView": {
+    "name": "quickview",
+    "leftoverEnglish": [],
+    "bengaliFound": [],
+    "bengaliMissing": [
+      "সেবার অঙ্গীকার",
+      "বিক্রেতা",
+      "পরিমাণ",
+      "কার্টে যোগ করুন",
+      "বিস্তারিত দেখুন"
+    ]
+  },
+  "quickViewDialog": {
+    "open": false
+  },
+  "controls": {
+    "variantBtns": [
+      {
+        "cls": "variant",
+        "txt": "L",
+        "w": 31,
+        "h": 44
+      },
+      {
+        "cls": "variant",
+        "txt": "M",
+        "w": 35,
+        "h": 44
+      },
+      {
+        "cls": "variant",
+        "txt": "S",
+        "w": 32,
+        "h": 44
+      },
+      {
+        "cls": "variant",
+        "txt": "XL",
+        "w": 39,
+        "h": 44
+      }
+    ],
+    "qtyBtns": [
+      {
+        "cls": "qty-btn",
+        "txt": "−",
+        "w": 44,
+        "h": 44
+      },
+      {
+        "cls": "qty-btn",
+        "txt": "+",
+        "w": 44,
+        "h": 44
+      }
+    ],
+    "qtyInput": [
+      {
+        "cls": "",
+        "txt": "",
+        "w": 44,
+        "h": 44
+      }
+    ],
+    "couponStrip": [
+      {
+        "cls": "coupon-strip",
+        "txt": "১০% ছাড় — ৳৫০০-এর",
+        "w": 374,
+        "h": 44
+      }
+    ],
+    "choiceToggle": [
+      {
+        "cls": "",
+        "txt": "খুচরা",
+        "w": 117,
+        "h": 44
+      },
+      {
+        "cls": "",
+        "txt": "পাইকারি",
+        "w": 117,
+        "h": 44
+      }
+    ],
+    "sizeGuide": [
+      {
+        "cls": "quiet size-guide-link",
+        "txt": "সাইজ গাইড",
+        "w": 72,
+        "h": 44
+      }
+    ],
+    "dirSearch": []
+  },
+  "singularEn": {
+    "has1Review": false,
+    "has1Reviews": false,
+    "tabs": []
+  },
+  "heroDots": [
+    {
+      "w": 44,
+      "h": 44
+    },
+    {
+      "w": 44,
+      "h": 44
+    }
+  ]
+}

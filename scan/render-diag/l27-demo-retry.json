@@ -1,0 +1,85 @@
+{
+  "loop": 27,
+  "lane": "demo-retry",
+  "errors": [],
+  "net": [
+    {
+      "url": "http://127.0.0.1:3000/market-assets/auth.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/departments",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/products?page=1&per_page=100",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/products?page=2&per_page=100",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/products?page=3&per_page=100",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/products?page=4&per_page=100",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/products?page=5&per_page=100",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/products?page=6&per_page=100",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/products?page=7&per_page=100",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/products?page=8&per_page=100",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/stores?page=1&per_page=100",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/auth/me",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1/auth/me",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "http://127.0.0.1:3000/market-assets/auth.js",
+      "status": 200
+    }
+  ],
+  "console": [],
+  "dialogOpen": true,
+  "demoBtn": "Demo seller login — Demo Store (verified)",
+  "t+1s": {
+    "token": false,
+    "dialogOpen": true,
+    "h1": "Welcome to Nook Seller Center"
+  },
+  "t+2s": {
+    "token": false,
+    "dialogOpen": true,
+    "h1": "Welcome to Nook Seller Center"
+  },
+  "t+3s": {
+    "token": true,
+    "dialogOpen": false,
+    "h1": ""
+  }
+}

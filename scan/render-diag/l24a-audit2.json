@@ -1,0 +1,942 @@
+{
+  "sections": {
+    "register-aff-buyer": {
+      "status": 201,
+      "hasToken": true
+    },
+    "affiliate-race-run0": {
+      "run": 0,
+      "w": 1280,
+      "navMs": 1322,
+      "formAtMs": 2809,
+      "filledAtMs": 2834,
+      "at1500": {
+        "name": "L24A2 Affiliate",
+        "email": "l24a2-aff@nook.test"
+      },
+      "at3000": {
+        "name": "L24A2 Affiliate",
+        "email": "l24a2-aff@nook.test"
+      },
+      "at5000": {
+        "name": "",
+        "email": ""
+      },
+      "at8000": {
+        "name": "",
+        "email": ""
+      }
+    },
+    "affiliate-race-run1": {
+      "run": 1,
+      "w": 1280,
+      "navMs": 2166,
+      "formAtMs": 2619,
+      "filledAtMs": 2682,
+      "at1500": {
+        "name": "L24A2 Affiliate",
+        "email": "l24a2-aff@nook.test"
+      },
+      "at3000": {
+        "name": "L24A2 Affiliate",
+        "email": "l24a2-aff@nook.test"
+      },
+      "at5000": {
+        "name": "",
+        "email": ""
+      },
+      "at8000": {
+        "name": "",
+        "email": ""
+      }
+    },
+    "affiliate-race-run2": {
+      "run": 2,
+      "w": 390,
+      "navMs": 605,
+      "formAtMs": 1095,
+      "filledAtMs": 1162,
+      "at1500": {
+        "name": "L24A2 Affiliate",
+        "email": "l24a2-aff@nook.test"
+      },
+      "at3000": {
+        "name": "",
+        "email": ""
+      },
+      "at5000": {
+        "name": "",
+        "email": ""
+      },
+      "at8000": {
+        "name": "",
+        "email": ""
+      }
+    },
+    "wholesale-bn-h2-1280": [
+      "ছবি দিয়ে খুঁজুন",
+      "Business benefits",
+      "আবার অর্ডার করুন",
+      "Top seller picks",
+      "Demo Store",
+      "Demo Business Store",
+      "Demo Direct Store",
+      "Bulk saver hub",
+      "Picked for you",
+      "Products available in bulk",
+      "Keyboard shortcuts"
+    ],
+    "wholesale-bn-390-overflow-precise": {
+      "scrollWidth": 391,
+      "iw": 391,
+      "top": [
+        {
+          "tag": "A",
+          "id": "",
+          "cls": "market-sell",
+          "right": 1399.7,
+          "w": 117,
+          "text": "নুকে বিক্রি করুন",
+          "chain": "A.market-sell > NAV.market-nav > HEADER#suite-header.market-header"
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "cls": "nav-more",
+          "right": 1278.2,
+          "w": 71,
+          "text": "আরও ⌄",
+          "chain": "BUTTON.nav-more > NAV.market-nav > HEADER#suite-header.market-header"
+        },
+        {
+          "tag": "SPAN",
+          "id": "",
+          "cls": "nav-caret",
+          "right": 1268.2,
+          "w": 11,
+          "text": "⌄",
+          "chain": "SPAN.nav-caret > BUTTON.nav-more > NAV.market-nav > HEADER#suite-header.market-header"
+        },
+        {
+          "tag": "A",
+          "id": "",
+          "cls": "",
+          "right": 1203.5,
+          "w": 149,
+          "text": "সৌন্দর্য ও ব্যক্তিগত যত্ন",
+          "chain": "A. > NAV.market-nav > HEADER#suite-header.market-header"
+        },
+        {
+          "tag": "A",
+          "id": "",
+          "cls": "",
+          "right": 1050.8,
+          "w": 95,
+          "text": "খেলনা ও শখ",
+          "chain": "A. > NAV.market-nav > HEADER#suite-header.market-header"
+        },
+        {
+          "tag": "A",
+          "id": "",
+          "cls": "",
+          "right": 951.5,
+          "w": 114,
+          "text": "পুরুষদের ফ্যাশন",
+          "chain": "A. > NAV.market-nav > HEADER#suite-header.market-header"
+        },
+        {
+          "tag": "A",
+          "id": "",
+          "cls": "",
+          "right": 833.3,
+          "w": 108,
+          "text": "নারীদের ফ্যাশন",
+          "chain": "A. > NAV.market-nav > HEADER#suite-header.market-header"
+        },
+        {
+          "tag": "A",
+          "id": "",
+          "cls": "",
+          "right": 721,
+          "w": 116,
+          "text": "গৃহস্থালি যন্ত্রপাতি",
+          "chain": "A. > NAV.market-nav > HEADER#suite-header.market-header"
+        },
+        {
+          "tag": "A",
+          "id": "",
+          "cls": "",
+          "right": 601.2,
+          "w": 147,
+          "text": "গাড়ি ও মোটরসাইকেল",
+          "chain": "A. > NAV.market-nav > HEADER#suite-header.market-header"
+        },
+        {
+          "tag": "A",
+          "id": "",
+          "cls": "",
+          "right": 449.8,
+          "w": 93,
+          "text": "নুক বিজনেস",
+          "chain": "A. > NAV.market-nav > HEADER#suite-header.market-header"
+        }
+      ]
+    },
+    "auth-dialog-bn": {
+      "clicked": "স্বাগতমসাইন ইন / রেজিস্টার",
+      "open": true,
+      "title": "",
+      "firstLines": " |        |          |          |            |              |            |          |        |        |     "
+    },
+    "auth-dialog-en": {
+      "clicked": "WelcomeSign in / Register",
+      "open": true,
+      "title": "",
+      "firstLines": " |        |          |          |            |              |            |          |        |        |     "
+    },
+    "search-controls": {
+      "selects": [
+        {
+          "id": "search-department",
+          "name": "department",
+          "opts": [
+            "All",
+            "Today's deals",
+            "Women’s Fashion",
+            "Men’s Fashion",
+            "Girls’ Fashion",
+            "Boys’ Fashion",
+            "Shoes & Footwear",
+            "Jewelry, Watches & Accessories",
+            "Luggage & Travel Gear",
+            "Electronics"
+          ]
+        },
+        {
+          "id": "sort",
+          "name": "",
+          "opts": [
+            "Featured",
+            "Price: low to high",
+            "Price: high to low",
+            "Biggest discount",
+            "Avg. customer review",
+            "Newest arrivals",
+            "Best sellers"
+          ]
+        },
+        {
+          "id": "",
+          "name": "seller",
+          "opts": [
+            "All sellers",
+            "Demo Store"
+          ]
+        }
+      ],
+      "sortBtns": [],
+      "prices": [
+        "৳824",
+        "৳2,159",
+        "৳934",
+        "৳1,599",
+        "৳503",
+        "৳1,359",
+        "৳1,234",
+        "৳1,439"
+      ]
+    },
+    "search-sort-low": {
+      "sortSelect": true,
+      "chose": "Price: low to high",
+      "prices": [
+        "৳503",
+        "৳599",
+        "৳599",
+        "৳699",
+        "৳779",
+        "৳799",
+        "৳799",
+        "৳824"
+      ]
+    },
+    "search-sort-low-check": {
+      "nums": [
+        503,
+        599,
+        599,
+        699,
+        779,
+        799,
+        799,
+        824
+      ],
+      "ascending": true
+    },
+    "pdp-1280": {
+      "sw": 1280,
+      "price": [
+        "৳2,799",
+        "৳5,399",
+        "৳2,600",
+        "৳500",
+        "৳500"
+      ],
+      "variantBtns": [
+        "L",
+        "M",
+        "S",
+        "XL"
+      ],
+      "hasQA": true,
+      "hasReviews": true,
+      "reviewCount": "2",
+      "qaCount": null,
+      "sections": [
+        "Search by image",
+        "Buyer Protection",
+        "Demo Store",
+        "Frequently bought together",
+        "About this item",
+        "Listing overview",
+        "Item guides & documents",
+        "People also searched",
+        "You may also like",
+        "Reid & Taylor Men Brown Blazer",
+        "Dark Green Crew Neck Sweatshirt",
+        "FIFA Men Full Sleeves Hoody Sweatshirt",
+        "ADIDAS Men Cress Logohood Grey Sweatshirts",
+        "Mens Black Crew Neck Sweatshirt",
+        "U.S. Polo Assn. Men Stripes Green Sweater",
+        "Customers also viewed",
+        "Navy Thermal Underwear Set",
+        "Navy Blue Casual Trousers",
+        "Mens Black Fleece Jogger Pants",
+        "Grey Cotton Boxer Briefs"
+      ]
+    },
+    "pdp-variant-L": {
+      "clicked": true,
+      "before": [
+        "৳2,799",
+        "৳5,399",
+        "৳2,600"
+      ],
+      "after": {
+        "price": [
+          "৳2,799",
+          "৳5,399",
+          "৳2,600"
+        ]
+      }
+    },
+    "pdp-bn-390": {
+      "sw": 390,
+      "iw": 390,
+      "leaks": []
+    },
+    "account-tabs-found": [
+      {
+        "href": "/commerce.html?view=account&tab=coins",
+        "text": "My Coins"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=payment",
+        "text": "Payment"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=saved",
+        "text": "Wish List"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=followed",
+        "text": "My Favorite Stores"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=coupons",
+        "text": "My Coupons"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=settings",
+        "text": "Settings"
+      },
+      {
+        "href": "/commerce.html?view=seller&tab=ds-centre",
+        "text": "DS Center"
+      },
+      {
+        "href": "/commerce.html?view=orders&tab=disputes",
+        "text": "Disputes & Reports"
+      },
+      {
+        "href": "/commerce.html?view=seller&tab=guides",
+        "text": "Penalties information"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=saved",
+        "text": ""
+      },
+      {
+        "href": "/commerce.html?view=account&tab=overview",
+        "text": "Overview"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=saved",
+        "text": "Wishlist"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=profile",
+        "text": "Profile"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=addresses",
+        "text": "Addresses"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=payment",
+        "text": "Payment"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=notifications",
+        "text": "Notifications"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=coupons",
+        "text": "My Coupons"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=coins",
+        "text": "My Coins"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=followed",
+        "text": "Followed stores"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=recent",
+        "text": "Recently viewed"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=settings",
+        "text": "Settings"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=profile",
+        "text": "Edit profile"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=settings",
+        "text": "Settings"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=saved",
+        "text": "Wishlist · 0↗"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=coins",
+        "text": "My Coins · 0 coins↗"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=coupons",
+        "text": "My Coupons · 3 available↗"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=notifications",
+        "text": "Notifications↗"
+      },
+      {
+        "href": "/commerce.html?view=orders&tab=to-pay",
+        "text": "Placed · 0↗"
+      },
+      {
+        "href": "/commerce.html?view=orders&tab=processing",
+        "text": "To be shipped · 0↗"
+      },
+      {
+        "href": "/commerce.html?view=orders&tab=processed",
+        "text": "Shipped · 0↗"
+      },
+      {
+        "href": "/commerce.html?view=orders&tab=to-review",
+        "text": "To be reviewed · 0↗"
+      },
+      {
+        "href": "/commerce.html?view=orders&tab=disputes",
+        "text": "In dispute↗"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=followed",
+        "text": "Followed stores · 0↗"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=profile",
+        "text": "Delivery profile↗"
+      },
+      {
+        "href": "/commerce.html?view=account&tab=coins",
+        "text": "Open My Coins"
+      },
+      {
+        "href": "/commerce.html?view=orders&tab=returns",
+        "text": "Return & refund"
+      }
+    ],
+    "account-tab-coins": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "My Coins",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": [
+        {
+          "h": 42,
+          "t": "Daily check-in · +20 coins"
+        },
+        {
+          "h": 42,
+          "t": "Exchange coins"
+        }
+      ]
+    },
+    "account-tab-payment": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "Saved payment methods",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": [
+        {
+          "h": 42,
+          "t": "Save payment method"
+        }
+      ]
+    },
+    "account-tab-saved": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "Your wishlist is empty",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-followed": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "No stores followed",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-coupons": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "Coupons wallet",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": [
+        {
+          "h": 42,
+          "t": "Apply at checkout"
+        },
+        {
+          "h": 42,
+          "t": "Copy code"
+        },
+        {
+          "h": 42,
+          "t": "Apply at checkout"
+        },
+        {
+          "h": 42,
+          "t": "Copy code"
+        },
+        {
+          "h": 42,
+          "t": "Apply at checkout"
+        },
+        {
+          "h": 42,
+          "t": "Copy code"
+        }
+      ]
+    },
+    "account-tab-settings": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "Settings",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": [
+        {
+          "h": 42,
+          "t": "Save settings"
+        },
+        {
+          "h": 42,
+          "t": "Clear my data"
+        },
+        {
+          "h": 42,
+          "t": "Delete my account"
+        }
+      ]
+    },
+    "account-tab-ds-centre": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "L24A2 Aff",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-disputes": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "L24A2 Aff",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-guides": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "L24A2 Aff",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-overview": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "L24A2 Aff",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-profile": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "Profile",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": [
+        {
+          "h": 42,
+          "t": "Save profile"
+        }
+      ]
+    },
+    "account-tab-addresses": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "Saved addresses",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": [
+        {
+          "h": 42,
+          "t": "Save address"
+        }
+      ]
+    },
+    "account-tab-notifications": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "Notifications",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-recent": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "No products viewed",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-to-pay": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "L24A2 Aff",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-processing": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "L24A2 Aff",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-processed": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "L24A2 Aff",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-to-review": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "L24A2 Aff",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "account-tab-returns": {
+      "sw": 1280,
+      "h1": "Welcome, L24A2 Aff",
+      "h2": [
+        "Search by image",
+        "L24A2 Aff",
+        "",
+        "Keyboard shortcuts"
+      ],
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, ",
+      "smallBtns": []
+    },
+    "coins-api": {
+      "status": 200,
+      "body": "{\"data\":{\"balance\":0,\"expired_coins\":0,\"ledger\":[]}}"
+    },
+    "coupons-api": {
+      "status": 200,
+      "body": "{\"data\":[{\"code\":\"L21BAPI10\",\"kind\":\"percent\",\"percent\":10,\"off\":0,\"min_spend\":500,\"scope\":\"store\",\"store_id\":\"demo-store\",\"product_id\":null,\"max_discount\":null,\"expires_at\":null,\"active\":true,\"already_redeemed\":false,\"already_collected\":false,\"is_select\":false,\"stacking_type\":\"store\"},{\"code\":\"NOOKBF370\",\"kind\":\"flat\",\"percent\":0,\"off\":370,\"min_spend\":1850,\"scope\":\"sitewide\",\"store_id\":null,\"prod"
+    },
+    "notifications-api": {
+      "status": 200,
+      "body": "{\"items\":[],\"total\":0,\"page\":1,\"per_page\":20,\"total_pages\":0}"
+    },
+    "wishlist-api-empty": {
+      "status": 200,
+      "body": "{\"items\":[],\"total\":0,\"page\":1,\"per_page\":20,\"total_pages\":0}"
+    },
+    "wishlist-add-ui": {
+      "clicked": null,
+      "after": "{\"items\":[],\"total\":0,\"page\":1,\"per_page\":20,\"total_pages\":0}"
+    },
+    "wishlist-saved-tab": {
+      "sw": 1280,
+      "hasProduct": false,
+      "bodyStart": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel G"
+    },
+    "help-page": {
+      "sw": 1280,
+      "h1": "Hi, how can we help you today?",
+      "hasEva": true,
+      "inputs": [
+        "Headphones",
+        "Search help articles…"
+      ]
+    },
+    "eva-ask": {
+      "asked": true,
+      "ph": "Search help articles…",
+      "tail": " with the live store. | Pay with | Cash on delivery · Card (demo) · Mobile wallet (demo) | No live payment is collected. |  | Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT). Payments are demo only — no real money moves. |  | Nook Market | Help center | Buyer protection | Report IPR infringement | Transparency Center | Affiliate programme | Terms of Use | Privacy Policy | Accessibility | Seller Center | Sitemap | Robots | Payments are demo only — no real money moves | Keyboard shortcuts",
+      "hasTrack": true
+    },
+    "superdeals-page": {
+      "sw": 1280,
+      "h1": "SuperDeals",
+      "cards": 0,
+      "bodyLen": 9397
+    },
+    "transparency-page": {
+      "sw": 1280,
+      "h1": "Nook Transparency Center",
+      "cards": 0,
+      "bodyLen": 5281
+    },
+    "bn-leak-home-390": {
+      "sw": 390,
+      "leaks": []
+    },
+    "bn-leak-search-390": {
+      "sw": 390,
+      "leaks": []
+    },
+    "bn-leak-pdp-390": {
+      "sw": 390,
+      "leaks": []
+    },
+    "bn-leak-account-390": {
+      "sw": 390,
+      "leaks": []
+    },
+    "bn-leak-checkout-390": {
+      "sw": 390,
+      "leaks": []
+    },
+    "bn-leak-wholesale-390": {
+      "sw": 391,
+      "leaks": [
+        "Search",
+        "Business benefits",
+        "Top seller picks",
+        "Bulk saver hub",
+        "Picked for you",
+        "Products available in bulk"
+      ]
+    },
+    "cleanup-aff-buyer": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":false}}"
+    }
+  },
+  "findings": [
+    {
+      "sev": "P1",
+      "title": "affiliate form typing still wiped by late repaint",
+      "detail": {
+        "wipedRuns": [
+          {
+            "run": 2,
+            "w": 390,
+            "filledAtMs": 1162,
+            "at1500": {
+              "name": "L24A2 Affiliate",
+              "email": "l24a2-aff@nook.test"
+            },
+            "at3000": {
+              "name": "",
+              "email": ""
+            }
+          }
+        ]
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "wholesale BN h2s stay English @1280",
+      "detail": [
+        "Business benefits",
+        "Top seller picks",
+        "Bulk saver hub",
+        "Picked for you",
+        "Products available in bulk"
+      ]
+    },
+    {
+      "sev": "P2",
+      "title": "wholesale BN @390 overflow persists",
+      "detail": {
+        "scrollWidth": 391,
+        "bulkOffender": {
+          "tag": "A",
+          "id": "",
+          "cls": "market-sell",
+          "right": 1399.7,
+          "w": 117,
+          "text": "নুকে বিক্রি করুন",
+          "chain": "A.market-sell > NAV.market-nav > HEADER#suite-header.market-header"
+        }
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "SuperDeals page shows 0 product cards",
+      "detail": {
+        "sw": 1280,
+        "h1": "SuperDeals",
+        "cards": 0,
+        "bodyLen": 9397
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "BN @390 overflow: wholesale",
+      "detail": {
+        "sw": 391
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "BN English leftovers @390: wholesale",
+      "detail": [
+        "Search",
+        "Business benefits",
+        "Top seller picks",
+        "Bulk saver hub",
+        "Picked for you",
+        "Products available in bulk"
+      ]
+    }
+  ],
+  "errors": []
+}

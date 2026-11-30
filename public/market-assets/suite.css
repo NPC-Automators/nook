@@ -171,7 +171,11 @@
 .suite-main .solid,
 .suite-form .solid {
   display: inline-flex;
-  min-height: 42px;
+  /* Loop 24 F1 P3: 42px left the account-tab actions (coins check-in /
+     exchange, payment save, coupons apply/copy, settings ×3, profile,
+     addresses) 2px under the 44px touch target at @1280 — they only
+     reached 44 at @390 by text wrapping. 44px is the loop standard. */
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   gap: 6px;
@@ -194,7 +198,7 @@
 .quiet.block {
   width: 100%;
   margin-top: 8px;
-  min-height: 42px;
+  min-height: 44px;
 }
 .suite-badge {
   display: inline-flex;
@@ -274,7 +278,7 @@
   border: 1px solid var(--line);
   border-radius: 7px;
   background: #fff;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 10px;
   max-width: 100%;
   font: inherit;
@@ -498,6 +502,7 @@
   margin-left: 6px;
 }
 .variant {
+  min-height: 44px;
   padding: 8px 11px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -531,7 +536,7 @@
   border: 0;
   border-radius: 5px;
   background: none;
-  min-height: 35px;
+  min-height: 44px;
 }
 .choice-toggle button[aria-pressed="true"] {
   color: var(--ink);
@@ -1017,7 +1022,9 @@
   font-weight: 800;
 }
 .seller-sidebar nav a {
-  display: block;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   padding: 6px 7px;
   font-size: 12px;
   border-radius: 5px;
@@ -1080,6 +1087,8 @@
 .task-links a {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  min-height: 44px;
   gap: 8px;
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
@@ -1088,6 +1097,17 @@
 }
 .table-wrap {
   overflow: auto;
+}
+/* Loop 25: table action links (e.g. products "View") were 28×15. */
+.seller-content td a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.field-error {
+  color: #b00020;
+  font-size: 12px;
+  margin: 4px 0 0;
 }
 /* Loop 18 (L18-B P3): a scrollable table with no affordance reads as
    clipped — e.g. Recent orders at 390px, where Status is cut at the
@@ -1511,7 +1531,18 @@ button.solid[data-do="confirm-receipt"]:hover {
 .seller-filters label:first-of-type {
   flex: 1 1 240px;
 }
-.seller-filters :is(input, select) {
+/* Loop 24 F2: the 44px rule above LOST to suite.css:269
+   `.suite-main input:not([type="checkbox"])` (min-height 40px) — that
+   selector is (0,2,1) (:not() carries its attribute's specificity) vs
+   this rule's (0,1,1), so both search inputs measured 40px at 1280 AND
+   390 (the storefront.css ≤760px copy is (0,1,1) too and lost the same
+   way). Selects passed only because `.suite-main select` is (0,1,1) and
+   loses the order tie-break to this later rule. The two :not()s inside
+   :is() lift this rule to (0,3,1), which beats (0,2,1) at every width.
+   Checkboxes are excluded here on purpose: the facet-check override
+   below still owns them (and the sel checkboxes are table rows, not
+   filter fields). */
+.seller-filters :is(input:not([type="hidden"]):not([type="checkbox"]), select) {
   min-width: 0;
   min-height: 44px;
   padding: 8px 10px;
@@ -1520,6 +1551,16 @@ button.solid[data-do="confirm-receipt"]:hover {
   border: 1px solid var(--line);
   border-radius: 6px;
   font: inherit;
+}
+/* Loop 25 F2-gap: the same 40px base rule (suite.css:269, (0,2,1)) owned
+   EVERY other seller field too — store-profile/settings/affiliate/
+   verification file inputs, orders bulk-ship courier select + tracking
+   input all measured 40h @1280. Same (0,3,1) :is() lift as the filters
+   rule above, scoped to .seller-content so buyer pages are untouched.
+   Hidden/checkbox/radio inputs are excluded (facet-check + store-type
+   radios keep their own sizing). */
+.seller-content :is(input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  min-height: 44px;
 }
 /* Loop 15 Q3: a checkbox label inside a grid-label form (DS Centre
    "Free shipping over ৳1,500" filter; product-edit "Free shipping"
@@ -1742,7 +1783,7 @@ button.solid[data-do="confirm-receipt"]:hover {
 .seller-step { margin-top: 12px; }
 .seller-side-foot { padding: 10px 5px 0; font-size: 12px; }
 .seller-alerts { display: grid; gap: 6px; margin-bottom: 12px; }
-.seller-alert { display: block; background: var(--red-soft); color: var(--red-dark); border-radius: 999px; padding: 8px 12px; font-size: 12px; font-weight: 700; }
+.seller-alert { display: flex; align-items: center; min-height: 44px; background: var(--red-soft); color: var(--red-dark); border-radius: 999px; padding: 8px 12px; font-size: 12px; font-weight: 700; }
 .seller-bar { height: 8px; background: var(--tile); border-radius: 999px; overflow: hidden; margin: 4px 0 10px; }
 .seller-bar i { display: block; height: 100%; background: var(--ax-green); border-radius: 999px; }
 .seller-trend i.today { background: var(--red); }
@@ -1918,7 +1959,7 @@ button.solid[data-do="confirm-receipt"]:hover {
 .choice-badge { display: inline-block; background: var(--ax-yellow); color: var(--ink); font-size: 11px; font-weight: 800; border-radius: 4px; padding: 2px 6px; margin-top: 8px; }
 .tax-line { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
 .coins-earn-line { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
-.coupon-strip { display: flex; justify-content: space-between; align-items: center; width: 100%; margin-top: 10px; padding: 9px 11px; border: 1px solid #f5a8b8; border-radius: 8px; background: #fff0f3; color: var(--red); font-weight: 800; font-size: 12px; cursor: pointer; }
+.coupon-strip { display: flex; justify-content: space-between; align-items: center; width: 100%; margin-top: 10px; min-height: 44px; padding: 9px 11px; border: 1px solid #f5a8b8; border-radius: 8px; background: #fff0f3; color: var(--red); font-weight: 800; font-size: 12px; cursor: pointer; }
 .coupon-strip:hover { background: #ffe4ea; }
 /* Sticky buy box + Sold By row + green service commitment (P-08). */
 .buy-box { position: sticky; top: 12px; }
@@ -1930,13 +1971,13 @@ button.solid[data-do="confirm-receipt"]:hover {
 .service-commitment a { color: var(--red-deep); font-weight: 750; }
 /* Quantity stepper (P-23). */
 .qty-stepper { display: inline-flex; align-items: center; gap: 0; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: #fff; }
-.qty-stepper input { width: 52px; border: 0; text-align: center; min-height: 34px; }
-.qty-btn { width: 34px; min-height: 34px; border: 0; background: var(--tile); font-size: 16px; font-weight: 800; cursor: pointer; }
+.qty-stepper input { width: 52px; border: 0; text-align: center; min-height: 44px; }
+.qty-btn { width: 44px; min-height: 44px; border: 0; background: var(--tile); font-size: 16px; font-weight: 800; cursor: pointer; }
 .qty-btn:hover { background: var(--line); }
 /* Variant swatches: selected gets the black border (P-05); sold-out
    options are greyed and disabled (P-21). */
 .variant-out { opacity: 0.45; text-decoration: line-through; cursor: not-allowed; }
-.size-guide-link { font-size: 11px; padding: 2px 6px; min-height: 0; }
+.size-guide-link { display: inline-flex; align-items: center; font-size: 11px; padding: 10px 6px; min-height: 44px; }
 /* Frequently Bought Together (P-14, Nook's own version). */
 .fbt-block { margin-top: 20px; }
 .fbt-items { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
@@ -1950,7 +1991,7 @@ button.solid[data-do="confirm-receipt"]:hover {
 .pdp-rail { display: flex; gap: 12px; overflow-x: auto; scroll-behavior: smooth; flex: 1; min-width: 0; padding: 4px 0; scrollbar-width: none; }
 .pdp-rail::-webkit-scrollbar { display: none; }
 .pdp-rail .mini-card { flex: 0 0 190px; }
-.rail-arrow { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: #fff; font-size: 16px; cursor: pointer; }
+.rail-arrow { flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: #fff; font-size: 16px; cursor: pointer; }
 /* Loop 20 W1 (P3): market.css's deals-rail .rail-arrow is position:
    absolute + opacity:0/pointer-events:none — that rule also matched
    these PDP arrows (same class, both sheets load on commerce.html),
@@ -1964,11 +2005,9 @@ button.solid[data-do="confirm-receipt"]:hover {
   opacity: 1;
   pointer-events: auto;
 }
-/* Loop 20 W1 (P3): 32px arrows are below the 44px touch minimum at
-   phone widths — enlarge them there only; desktop keeps 32px. */
-@media (max-width: 650px) {
-  .rail-arrow { width: 44px; height: 44px; }
-}
+/* Loop 25 R1: 32px arrows were below the 44px touch minimum at
+   desktop widths too (the old ≤650px rule only fixed phones) — the
+   base is 44px at all widths now, so that media query is gone. */
 .pdp-belongs { font-size: 12px; color: var(--muted); margin: 18px 0 4px; }
 .pdp-belongs a { color: var(--red-deep); font-weight: 750; }
 /* Reviews: photo strip, chips, sort row, pager (P-15/P-19/P-20). */
@@ -1994,7 +2033,9 @@ button.solid[data-do="confirm-receipt"]:hover {
 /* Quick-view modal (report 30 §1): wide dialog, 3 columns. */
 #suite-dialog.qv-wide, #suite-dialog.similar-wide { width: min(1060px, 96vw); max-width: 1060px; }
 .qv-wrap { position: relative; }
-.qv-close { position: absolute; top: -6px; right: -6px; z-index: 2; width: 34px; height: 34px; border-radius: 50%; border: 0; background: #000; color: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
+.qv-close { position: absolute; top: -6px; right: -6px; z-index: 2; width: 44px; height: 44px; border-radius: 50%; border: 0; background: #000; color: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
+/* Loop 25: dialog close × was 35×35 @1280 (44px only inside the ≤760px block). */
+.icon-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
 .qv-grid { display: grid; grid-template-columns: minmax(220px, 0.9fr) minmax(260px, 1.2fr) minmax(220px, 0.9fr); gap: 20px; align-items: start; }
 .qv-media { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 8px; }
 .qv-main { grid-column: 2; grid-row: 1; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--tile); aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; }
@@ -2067,7 +2108,7 @@ button.solid[data-do="confirm-receipt"]:hover {
 .orders-tabs a.active { color: var(--red); border-bottom-color: var(--red); }
 .orders-tabs a.orders-tab-deleted { margin-left: auto; }
 .orders-search { display: flex; gap: 8px; align-items: center; margin: 0 0 16px; flex-wrap: wrap; }
-.orders-search select, .orders-search input[type="search"] { min-height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.orders-search select, .orders-search input[type="search"] { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .orders-search input[type="search"] { flex: 1; min-width: 220px; }
 .orders-pager { display: flex; gap: 12px; align-items: center; justify-content: flex-end; margin: 16px 0; }
 .empty-orders { text-align: center; padding: 40px 20px; }
@@ -2130,6 +2171,19 @@ button.solid[data-do="confirm-receipt"]:hover {
   .biz-search { flex-wrap: wrap; }
   .biz-search input[type="search"] { flex: 1 1 100%; min-width: 0; }
 }
+/* Loop 24 F1 P2: wholesale BN @390 overflow (scrollWidth 391 vs 390).
+   Cause pinned by hide-candidate probe: NOT the header nav (its links
+   live inside a horizontal-scroll container; hiding it changed
+   nothing) but the bulk Category <select id="bulk-filter"> — right
+   390.6, 290px wide, inside the nowrap .small-heading flex row. The
+   select's intrinsic width (longest Bengali department option) plus
+   flex min-width:auto on the label/select refused to shrink, so the
+   row spilled 1px past the viewport. min-width:0 lets both shrink to
+   the space left by the h2; flex-wrap is the safety net so the label
+   drops to its own line instead of ever overflowing again. */
+.small-heading:has(#bulk-filter) { flex-wrap: wrap; }
+.small-heading:has(#bulk-filter) label { min-width: 0; }
+#bulk-filter { min-width: 0; max-width: 100%; }
 .biz-tabs { margin-top: 16px; }
 .radar-logos { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
 .radar-logo { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 84px; text-align: center; text-decoration: none; color: var(--ink); }

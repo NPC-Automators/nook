@@ -1,0 +1,78 @@
+{
+  "sections": {
+    "place-order": {
+      "status": 200
+    },
+    "order": {
+      "number": "NK-20261130-0173",
+      "id": "8f5fe44b-ab33-4457-b6c8-082be07727df"
+    },
+    "ship-correct-field": {
+      "status": 200,
+      "body": "{\"data\":{\"id\":\"8f5fe44b-ab33-4457-b6c8-082be07727df\",\"order_number\":\"NK-20261130-0173\",\"status\":\"shipped\",\"subtotal\":2799,\"discount_total\":0,\"shipping_fee\":0,\"total\":2799,\"refund_total\":0,\"recipient\":\"L24A4 Buyer\",\"city\":\"Dhaka\",\"payment_method\":\"cod\",\"shipping_method\":\"standard\",\"carrier\":\"Pathao\","
+    },
+    "order-detail-api": {
+      "carrier": "Pathao",
+      "tracking_number": "L24A4TRK004",
+      "status": "shipped"
+    },
+    "order-detail-page-tracking": {
+      "hasTracking": true,
+      "snippet": "tracking: Pathao L24A4TRK004"
+    },
+    "track-modal-real": {
+      "hasNumber": true,
+      "modal": "Track NK-20261130-0173 | × |  | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. |  | Delivery: standard · 01712345678 |  | Tracking number: L24A4TRK004 · Pathao |  | Copy tracking number | Track on 17TRACK |  | Get it by Dec 04 - Dec 06 |  | Order placed | Confirmed | Shipped | Current status | Delivered | Completed | Order placed | 2026-11-30 19:40 — Order placed | Shipped | 2026-11-30 19:40 — tracki"
+    },
+    "deliver": {
+      "status": 200
+    },
+    "pdp-save-wishlist": {
+      "clicked": "Save to wishlist",
+      "api": "{\"items\":[{\"product_id\":\"00a854be-6820-46db-b84c-54d3145599dd\",\"store_id\":\"demo-store\",\"category\":\"men\",\"name\":\"Spykar Men Stripes Grey Sweaters\",\"price\":2699,\"original\":5399,\"discount\":50,\"rating\":5,\"image_path\":\"/uploads/f18f610f-c456-444b-bab7-a6d"
+    },
+    "reviews-tab": {
+      "tabClick": "Customer Reviews (2)",
+      "found": true,
+      "disabled": false
+    },
+    "review-posted": {
+      "hasMine": true,
+      "count": "2"
+    },
+    "qa-tab": {
+      "qaTab": "Questions & Answers",
+      "formPresent": true
+    },
+    "qa-posted": {
+      "hasMine": true
+    },
+    "eva-ask": {
+      "asked": true,
+      "via": "send-btn",
+      "hasQ": true,
+      "hasAnswer": true,
+      "tail": " is collected. |  | Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT). Payments are demo only — no real money moves. |  | Nook Market | Help center | Buyer protection | Report IPR infringement | Transparency Center | Affiliate programme | Terms of Use | Privacy Policy | Accessibility | Seller Center | Sitemap | Robots | Payments are demo only — no real money moves | Keyboard shortcuts"
+    },
+    "auth-dialog-patient-bn": {
+      "signinTextSeen": false,
+      "clicked": null,
+      "dialogOpen": false,
+      "title": "",
+      "dialogText": ""
+    },
+    "auth-dialog-patient-en": {
+      "signinTextSeen": false,
+      "clicked": null,
+      "dialogOpen": false,
+      "title": "",
+      "dialogText": ""
+    },
+    "cleanup-buyer4": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    }
+  },
+  "findings": [],
+  "errors": []
+}

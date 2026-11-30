@@ -1,0 +1,30 @@
+{
+  "loop": 25,
+  "fix": "F1-followup",
+  "errors": [],
+  "singularEn": {
+    "reviewLines": [
+      "1 Review",
+      "Customer Reviews (1)",
+      "Summary put together from this listing’s details (price, rating, sales and options). It is not a buyer review.",
+      "Rated 5.0 out of 5 from 1 review, with 74 sold."
+    ],
+    "has1Review": true,
+    "has1Reviews": false
+  },
+  "qvButtons": 18,
+  "qvDialog": {
+    "open": false,
+    "cls": "",
+    "textLen": 65,
+    "text": "\n      \n        \n        \n          ×\n        \n      \n      \n    "
+  },
+  "quickView": {
+    "leftoverEnglish": [],
+    "bengaliFound": []
+  },
+  "dirSearch": {
+    "h": 44,
+    "w": 520
+  }
+}

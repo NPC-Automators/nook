@@ -1,0 +1,21 @@
+{
+  "errors": [],
+  "createdId": "49e288c8-62a1-43ac-8d86-7f37bd4dbb31",
+  "fillS": true,
+  "fillM": true,
+  "variants": [
+    {
+      "id": "72ac5384-49f9-4007-a8e2-8657d8724268",
+      "name": "Size: S",
+      "price_delta": 0,
+      "stock": 5
+    },
+    {
+      "id": "1ecd0222-b147-4ca3-9e33-794193f2979d",
+      "name": "Size: M",
+      "price_delta": 0,
+      "stock": 7
+    }
+  ],
+  "deleted": 200
+}

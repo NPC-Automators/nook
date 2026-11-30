@@ -1,0 +1,197 @@
+{
+  "loop": 25,
+  "fix": "F2-seller",
+  "errors": [],
+  "v": {
+    "couponDelete": {
+      "created": true,
+      "modalOnDelete": "Delete coupon — L25F2A782",
+      "stillThereAfterModal": true,
+      "stillThereAfterDismiss": true,
+      "modal2Title": "Delete coupon — L25F2A782",
+      "goneAfterConfirm": true,
+      "toast": "Coupon L25F2A782 deleted — the code can be reused."
+    },
+    "uuids": {
+      "fullUuidCount": 0,
+      "shortFormCount": 5,
+      "shortSamples": [
+        "d7b4e578….png",
+        "b840ab78….png",
+        "7c119ea7….png",
+        "89b8f46d….mp4"
+      ]
+    },
+    "deptDefault": {
+      "firstValue": "",
+      "firstText": "Choose a department",
+      "selectedValue": "",
+      "subFirst": "Choose a department first"
+    },
+    "deptBlocked": {
+      "dialogStillOpen": true,
+      "toast": "Choose a department.",
+      "blocked": true
+    },
+    "bigImage": {
+      "errorVisible": true,
+      "errorText": "Image is too large (7.3 MB) — max 5 MB per image. Choose a smaller file.",
+      "filesAttached": 0
+    },
+    "smallImage": {
+      "errorVisible": false,
+      "filesAttached": 1,
+      "fileName": "l24b-test.png"
+    },
+    "variantSameEdit": {
+      "stockInputs": [
+        "vs_Size:S",
+        "vs_Size:M",
+        "vs_Size:L"
+      ],
+      "hasFieldset": true
+    },
+    "variantSaveToast": "Product saved as active. Image uploaded.",
+    "variantProduct": {
+      "setS": true,
+      "product": {
+        "id": "17f024e6-5182-4d8c-9f26-5bcca60fff70",
+        "category": "women",
+        "sub": "women-casual-and-day-dresses",
+        "status": "active"
+      },
+      "detailVariants": [
+        {
+          "id": "8f73657e-b58e-4fa5-9519-3f968a79e44c",
+          "name": "Size: S",
+          "price_delta": 0,
+          "stock": 7
+        },
+        {
+          "id": "8199aac9-d507-4259-bf4d-be3f5919344d",
+          "name": "Size: M",
+          "price_delta": 0,
+          "stock": 0
+        },
+        {
+          "id": "6fa532ea-e719-4614-9b85-24f120c28f6a",
+          "name": "Size: L",
+          "price_delta": 0,
+          "stock": 0
+        }
+      ],
+      "detailImages": [
+        "/uploads/43d59722-bf62-4248-bb98-9b3a6ed35195.png"
+      ],
+      "cleanupDelete": 200
+    },
+    "feeCopy": {
+      "hasAfterRefunds": true,
+      "lines": [
+        "Completed orders, net of fee and refunds, minus withdrawals",
+        "Net value of orders placed, confirmed, shipped or delivered — not yet completed · fee is 5% of the goods total after refunds, excluding shipping · moves to Available balance when the order completes",
+        "Gross revenue (completed orders, before fee)",
+        "Goods total of completed orders, before fee and refunds",
+        "Nook fee (5% of completed orders)",
+        "5% of the goods total after refunds on completed orders, excluding shipping"
+      ]
+    },
+    "census": {
+      "storeProfileForm": [
+        {
+          "tag": "INPUT",
+          "name": "announcementOn",
+          "h": 13
+        }
+      ],
+      "sidebar": [],
+      "settings": [
+        {
+          "tag": "INPUT",
+          "name": "order",
+          "h": 13
+        },
+        {
+          "tag": "INPUT",
+          "name": "message",
+          "h": 13
+        },
+        {
+          "tag": "INPUT",
+          "name": "returns",
+          "h": 13
+        },
+        {
+          "tag": "INPUT",
+          "name": "payout",
+          "h": 13
+        },
+        {
+          "tag": "INPUT",
+          "name": "weekly",
+          "h": 13
+        },
+        {
+          "tag": "INPUT",
+          "name": "vacation",
+          "h": 13
+        }
+      ],
+      "verification": [],
+      "overview": [],
+      "orders": [],
+      "productsView": [
+        {
+          "txt": "View",
+          "h": 44,
+          "w": 28
+        },
+        {
+          "txt": "View",
+          "h": 44,
+          "w": 28
+        },
+        {
+          "txt": "View",
+          "h": 44,
+          "w": 28
+        },
+        {
+          "txt": "View",
+          "h": 44,
+          "w": 28
+        }
+      ],
+      "productsSmall": []
+    },
+    "headline": {
+      "setHl": true,
+      "inputAfterSave": "L25F2 Headline Test",
+      "extrasHeadline": null,
+      "noteMentionsHeadline": true
+    },
+    "closeX1280": {
+      "title": "Add product",
+      "closeX": {
+        "w": 44,
+        "h": 44
+      },
+      "btns": [
+        "×",
+        "1. Basic information",
+        "2. Price & dimensions",
+        "3. Logistics",
+        "4. Detail page",
+        "5. Other settings",
+        "Suggest category from title",
+        "Save product"
+      ]
+    },
+    "replyBn": [
+      "১ ঘণ্টার মধ্যে",
+      "৬ ঘণ্টার মধ্যে",
+      "১২ ঘণ্টার মধ্যে",
+      "২৪ ঘণ্টার মধ্যে"
+    ]
+  }
+}

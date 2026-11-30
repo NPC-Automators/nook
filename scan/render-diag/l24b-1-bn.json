@@ -1,0 +1,5178 @@
+{
+  "errors": [],
+  "tabs": {
+    "overview@1280": {
+      "h1": "সংক্ষিপ্ত বিবরণ",
+      "overflow": 0,
+      "bnChars": 859,
+      "latChars": 175,
+      "enCount": 7,
+      "enTotal": 12,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "span",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "span",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "span",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        }
+      ]
+    },
+    "notifications@1280": {
+      "h1": "বিজ্ঞপ্তি",
+      "overflow": 0,
+      "bnChars": 345,
+      "latChars": 3987,
+      "enCount": 33,
+      "enTotal": 33,
+      "enItems": [
+        {
+          "tag": "span",
+          "text": "— ৳2799 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳2429 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳840 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳2699 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— L23B audit test dispute — item not as described"
+        },
+        {
+          "tag": "span",
+          "text": "— Demo only — no real money moves. Arrives in 1–2 working days (demo)."
+        },
+        {
+          "tag": "span",
+          "text": "— L22A audit question — does this sweater come in navy blue?"
+        },
+        {
+          "tag": "span",
+          "text": "— L22B close-check D8: escalate should close modal."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B close-check D7: refund resolve should close modal."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B close-check D6: escalate should close modal."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B close-check D5: refund resolve should close modal."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B refund-final loop: item arrived broken, want full refund."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B escalate loop: damaged item, no response yet."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B replace loop: wrong item sent, want a replacement."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B refund loop: item not as described, want partial refund."
+        },
+        {
+          "tag": "span",
+          "text": "— ৳3120 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳2329 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳4898 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— L21B E2E return: wrong item sent, want to return it."
+        },
+        {
+          "tag": "span",
+          "text": "— L21B E2E refund-only: item not as described, want partial refund."
+        },
+        {
+          "tag": "span",
+          "text": "— ৳1020 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— Loop 20 verification probe — refund-only dispute"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳5098 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— L20B visibility probe: refund-only dispute."
+        },
+        {
+          "tag": "span",
+          "text": "— ৳710 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— L20B E2E: item not as described, want partial refund."
+        },
+        {
+          "tag": "span",
+          "text": "— L20A test question — does this sweater shrink after wash?"
+        },
+        {
+          "tag": "span",
+          "text": "— L20B verify: item arrived damaged."
+        },
+        {
+          "tag": "span",
+          "text": "— L19B cleanup probe: damaged item."
+        },
+        {
+          "tag": "span",
+          "text": "— L19B audit: item arrived damaged — requesting refund. | Claim: Return & Refund | Items: Red Strawberry Stud Earrings – Cute Fruit | Return method: Return the item"
+        },
+        {
+          "tag": "span",
+          "text": "— L19A FU2 test dispute — item arrived damaged, testing counter-offer flow. | Claim: Refund Only | Refund requested: ৳500"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳1010 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— L19B audit dispute 2: wrong item received."
+        }
+      ]
+    },
+    "products@1280": {
+      "h1": "পণ্য",
+      "overflow": 0,
+      "bnChars": 3005,
+      "latChars": 1492,
+      "enCount": 20,
+      "enTotal": 20,
+      "enItems": [
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        }
+      ]
+    },
+    "inventory@1280": {
+      "h1": "ইনভেন্টরি",
+      "overflow": 0,
+      "bnChars": 867,
+      "latChars": 814,
+      "enCount": 39,
+      "enTotal": 39,
+      "enItems": [
+        {
+          "tag": "small",
+          "text": "Single (53) · Pack of 3 (78) · Pack of 2 (39)"
+        },
+        {
+          "tag": "td",
+          "text": "4644EE7C"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (42)"
+        },
+        {
+          "tag": "td",
+          "text": "94DBDF57"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (18)"
+        },
+        {
+          "tag": "td",
+          "text": "19CEC92C"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (17)"
+        },
+        {
+          "tag": "td",
+          "text": "0238A9E7"
+        },
+        {
+          "tag": "small",
+          "text": "S (18) · M (18) · L (18) · XL (18)"
+        },
+        {
+          "tag": "td",
+          "text": "6E321BAB"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (7) · EU 40 (6) · EU 41 (6) · EU 42 (6) · EU 43 (6)"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (76) · EU 40 (76) · EU 41 (76) · EU 42 (76) · EU 43 (75)"
+        },
+        {
+          "tag": "td",
+          "text": "E0888B38"
+        },
+        {
+          "tag": "small",
+          "text": "S (31) · M (30) · L (30) · XL (30)"
+        },
+        {
+          "tag": "td",
+          "text": "F835AA3C"
+        },
+        {
+          "tag": "small",
+          "text": "S (100) · M (100) · L (100) · XL (99)"
+        },
+        {
+          "tag": "td",
+          "text": "38C93D36"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (66) · EU 40 (66) · EU 41 (66) · EU 42 (66) · EU 43 (65)"
+        },
+        {
+          "tag": "td",
+          "text": "590BA049"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (37) · EU 40 (37) · EU 41 (37) · EU 42 (37) · EU 43 (36)"
+        },
+        {
+          "tag": "td",
+          "text": "4AA4C1C2"
+        },
+        {
+          "tag": "small",
+          "text": "S (37) · M (37) · L (37) · XL (36)"
+        },
+        {
+          "tag": "td",
+          "text": "3A2AD1F4"
+        },
+        {
+          "tag": "small",
+          "text": "White (45) · Black (45) · Brown (44)"
+        },
+        {
+          "tag": "td",
+          "text": "725DD63F"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (9) · EU 40 (8) · EU 41 (8) · EU 42 (8) · EU 43 (8)"
+        },
+        {
+          "tag": "td",
+          "text": "A4DDD102"
+        },
+        {
+          "tag": "small",
+          "text": "S (86) · M (86) · L (86) · XL (85)"
+        },
+        {
+          "tag": "td",
+          "text": "A00CE7B7"
+        },
+        {
+          "tag": "small",
+          "text": "S (26) · M (26) · L (25) · XL (25)"
+        },
+        {
+          "tag": "td",
+          "text": "01DB0088"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (11)"
+        },
+        {
+          "tag": "td",
+          "text": "A4D44C16"
+        },
+        {
+          "tag": "small",
+          "text": "Navy Blue (0) · Black (0) · Brown (0)"
+        },
+        {
+          "tag": "td",
+          "text": "5C752F8C"
+        },
+        {
+          "tag": "small",
+          "text": "S (50) · M (50) · L (49) · XL (49)"
+        },
+        {
+          "tag": "td",
+          "text": "9F7F6D9C"
+        },
+        {
+          "tag": "small",
+          "text": "2 bottles (20) · 3 bottles (15)"
+        },
+        {
+          "tag": "td",
+          "text": "7DBB5829"
+        }
+      ]
+    },
+    "orders@1280": {
+      "h1": "অর্ডার",
+      "overflow": 0,
+      "bnChars": 1434,
+      "latChars": 441,
+      "enCount": 11,
+      "enTotal": 31,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2 · Dhaka"
+        }
+      ]
+    },
+    "returns@1280": {
+      "h1": "ফেরত ও বিরোধ",
+      "overflow": 0,
+      "bnChars": 614,
+      "latChars": 757,
+      "enCount": 19,
+      "enTotal": 24,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "ফেরত নীতি: 15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days."
+        },
+        {
+          "tag": "td",
+          "text": "0cae3bce"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "Not received"
+        },
+        {
+          "tag": "td",
+          "text": "L14 fix verification dispute 2 — order has not arrived."
+        },
+        {
+          "tag": "td",
+          "text": "186bc6a2"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Return & refund"
+        },
+        {
+          "tag": "td",
+          "text": "L6 audit probe: item arrived damaged, requesting return and refund. | Claim: Return & Refund | Refund requested: ৳6,756 | Items: Pearl Necklace and Crystal Earrings Set | Return method: Return the item"
+        },
+        {
+          "tag": "td",
+          "text": "54c41aed"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "Damaged item"
+        },
+        {
+          "tag": "td",
+          "text": "L4A audit: item arrived damaged, testing dispute flow. | Claim: Refund Only"
+        },
+        {
+          "tag": "td",
+          "text": "5e37dfdf"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc slice test D4 — final-pass open dispute, countdown target"
+        },
+        {
+          "tag": "td",
+          "text": "c86e8af5"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "SecAudit test dispute - throwaway"
+        }
+      ]
+    },
+    "drafts@1280": {
+      "h1": "খসড়া অর্ডার",
+      "overflow": 0,
+      "bnChars": 170,
+      "latChars": 128,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Draft orders"
+        },
+        {
+          "tag": "p",
+          "text": "Draft orders isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "abandoned@1280": {
+      "h1": "অসম্পূর্ণ চেকআউট",
+      "overflow": 0,
+      "bnChars": 200,
+      "latChars": 99,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Incomplete checkouts"
+        },
+        {
+          "tag": "p",
+          "text": "The latest checkout started in this browser appears here until an order is placed."
+        }
+      ]
+    },
+    "messages@1280": {
+      "h1": "বার্তা",
+      "overflow": 0,
+      "bnChars": 165,
+      "latChars": 236,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Messages"
+        },
+        {
+          "tag": "p",
+          "text": "Buyer–seller messaging isn’t available yet — there is no server inbox, so no messages can be sent or received here. Buyers cannot message this store yet, and there are no auto-reply rules, read receipts, photo attachments or measured response rate (Phase 3: messaging API)."
+        }
+      ]
+    },
+    "customers@1280": {
+      "h1": "গ্রাহক",
+      "overflow": 0,
+      "bnChars": 868,
+      "latChars": 848,
+      "enCount": 30,
+      "enTotal": 30,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Customers"
+        },
+        {
+          "tag": "p",
+          "text": "Buyers from your orders. Segments are by order count: New (1 order), Regular (2–4), VIP (5+)."
+        },
+        {
+          "tag": "td",
+          "text": "R2 Buyer"
+        },
+        {
+          "tag": "a",
+          "text": "View orders"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "L5A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "F4 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F3 Fix Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "Repro Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "W3 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop2 Cart A"
+        },
+        {
+          "tag": "td",
+          "text": "L2D Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Verify Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "FIX-B1 Test"
+        },
+        {
+          "tag": "td",
+          "text": "FixLoop Tester"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "Sweep Tester"
+        }
+      ]
+    },
+    "reviews@1280": {
+      "h1": "রিভিউ",
+      "overflow": 0,
+      "bnChars": 260,
+      "latChars": 1272,
+      "enCount": 17,
+      "enTotal": 17,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Store reviews"
+        },
+        {
+          "tag": "p",
+          "text": "Latest buyer reviews of this store."
+        },
+        {
+          "tag": "p",
+          "text": "The 3-dimension breakdown (Item as described / Communication / Shipping speed) and positive-feedback % aren’t reported by the seller API yet — reviews are never aggregated to store level (Phase 3: review aggregation)."
+        },
+        {
+          "tag": "p",
+          "text": "Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "button",
+          "text": "Save reply"
+        },
+        {
+          "tag": "small",
+          "text": "Replies are saved in this browser only — buyers don’t see them yet."
+        },
+        {
+          "tag": "p",
+          "text": "Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "small",
+          "text": "— Loop8 QA Tester · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "p",
+          "text": "L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "small",
+          "text": "— L5A Buyer · 11/30/2026"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review two — fine for the price."
+        },
+        {
+          "tag": "small",
+          "text": "— F4 Buyer · 11/30/2026"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        }
+      ]
+    },
+    "qa@1280": {
+      "h1": "প্রশ্নোত্তর",
+      "overflow": 0,
+      "bnChars": 301,
+      "latChars": 577,
+      "enCount": 9,
+      "enTotal": 9,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Questions & Answers"
+        },
+        {
+          "tag": "p",
+          "text": "Questions buyers asked about your products. Seller replies aren’t available yet — you can view the question on the product page."
+        },
+        {
+          "tag": "small",
+          "text": "— L14C Buyer2 · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        },
+        {
+          "tag": "small",
+          "text": "— Demo Seller · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        }
+      ]
+    },
+    "analytics@1280": {
+      "h1": "অ্যানালিটিক্স",
+      "overflow": 0,
+      "bnChars": 333,
+      "latChars": 928,
+      "enCount": 23,
+      "enTotal": 23,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Sales overview"
+        },
+        {
+          "tag": "p",
+          "text": "Sales data covers the last 14 days only — the seller API reports no longer range yet, so there is no 30d or 90d view."
+        },
+        {
+          "tag": "p",
+          "text": "No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export)."
+        },
+        {
+          "tag": "span",
+          "text": "Total sales (gross, placed, last 14 days)"
+        },
+        {
+          "tag": "small",
+          "text": "Gross placed orders · goods + shipping, before fees and refunds; all non-cancelled orders"
+        },
+        {
+          "tag": "small",
+          "text": "Last 14 days · non-cancelled, placed"
+        },
+        {
+          "tag": "span",
+          "text": "Average order value"
+        },
+        {
+          "tag": "small",
+          "text": "Gross placed sales ÷ orders, last 14 days"
+        },
+        {
+          "tag": "span",
+          "text": "Conversion rate"
+        },
+        {
+          "tag": "small",
+          "text": "Last 14 days · visitors not tracked"
+        },
+        {
+          "tag": "h2",
+          "text": "Top products"
+        },
+        {
+          "tag": "td",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "td",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "td",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "td",
+          "text": "White Split Air Conditioner"
+        },
+        {
+          "tag": "td",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "td",
+          "text": "Pearl Necklace and Crystal Earrings Set"
+        },
+        {
+          "tag": "td",
+          "text": "Gold and Black Zip-Around Wallet"
+        },
+        {
+          "tag": "td",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "td",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "h2",
+          "text": "Orders by status"
+        },
+        {
+          "tag": "h2",
+          "text": "Traffic & search"
+        },
+        {
+          "tag": "p",
+          "text": "Traffic sources and top search terms aren’t reported by the seller API yet. Per-product views, click-through rate and conversion are not reported either — the Top products table shows units and revenue only (Phase 3: analytics fields)."
+        }
+      ]
+    },
+    "promotions@1280": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "bnChars": 824,
+      "latChars": 441,
+      "enCount": 17,
+      "enTotal": 17,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved."
+        },
+        {
+          "tag": "td",
+          "text": "No expiry"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "marketing@1280": {
+      "h1": "মার্কেটিং",
+      "overflow": 0,
+      "bnChars": 207,
+      "latChars": 90,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Marketing"
+        },
+        {
+          "tag": "p",
+          "text": "A live (Active) campaign adds an “Ad” label to this store's listings in this browser only."
+        }
+      ]
+    },
+    "discounts@1280": {
+      "h1": "কুপন",
+      "overflow": 0,
+      "bnChars": 822,
+      "latChars": 441,
+      "enCount": 17,
+      "enTotal": 17,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved."
+        },
+        {
+          "tag": "td",
+          "text": "No expiry"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "campaigns@1280": {
+      "h1": "ক্যাম্পেইন",
+      "overflow": 0,
+      "bnChars": 208,
+      "latChars": 475,
+      "enCount": 7,
+      "enTotal": 7,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require"
+        }
+      ]
+    },
+    "affiliate@1280": {
+      "h1": "অ্যাফিলিয়েট ও অংশীদার",
+      "overflow": 0,
+      "bnChars": 179,
+      "latChars": 498,
+      "enCount": 10,
+      "enTotal": 10,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Nook Affiliate"
+        },
+        {
+          "tag": "p",
+          "text": "Nook's product-affiliate programme is an for buyers who promote products — sign up and see your real stats (clicks, orders, commissions) on the . Commission rates are set per campaign; no rate is promised."
+        },
+        {
+          "tag": "a",
+          "text": "Affiliate programme page ↗"
+        },
+        {
+          "tag": "p",
+          "text": "There is no seller-referral programme yet: Nook pays nothing for referring sellers, and no referral link or seller earnings exist — that programme is a product decision, not a page that can be built from the current API."
+        },
+        {
+          "tag": "h2",
+          "text": "Partnerships"
+        },
+        {
+          "tag": "a",
+          "text": "Sell on Nook Business (B2B) ↗"
+        },
+        {
+          "tag": "h3",
+          "text": "Become a Nook Choice seller"
+        },
+        {
+          "tag": "label",
+          "text": "Monthly sales (BDT)"
+        },
+        {
+          "tag": "label",
+          "text": "Return rate (%)"
+        },
+        {
+          "tag": "button",
+          "text": "Submit application"
+        }
+      ]
+    },
+    "store-profile@1280": {
+      "h1": "স্টোর প্রোফাইল",
+      "overflow": 0,
+      "bnChars": 172,
+      "latChars": 1347,
+      "enCount": 34,
+      "enTotal": 35,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Store profile"
+        },
+        {
+          "tag": "a",
+          "text": "Preview storefront ↗"
+        },
+        {
+          "tag": "p",
+          "text": "Name, description and city below save to the server. Banner, logo, announcement bar, featured products and store categories are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser when present and labels them browser-only; ano"
+        },
+        {
+          "tag": "p",
+          "text": "Verification: — Verification approved — you can publish products."
+        },
+        {
+          "tag": "a",
+          "text": "Verification (KYC) ›"
+        },
+        {
+          "tag": "label",
+          "text": "Store name"
+        },
+        {
+          "tag": "label",
+          "text": "Store slug (read-only after registration)"
+        },
+        {
+          "tag": "label",
+          "text": "Headline"
+        },
+        {
+          "tag": "label",
+          "text": "Description"
+        },
+        {
+          "tag": "label",
+          "text": "In business since (year)"
+        },
+        {
+          "tag": "label",
+          "text": "Reply time"
+        },
+        {
+          "tag": "label",
+          "text": "Logo colour"
+        },
+        {
+          "tag": "label",
+          "text": "Logo image (stored in your browser only)"
+        },
+        {
+          "tag": "small",
+          "text": "Stored in your browser only, max 300 KB."
+        },
+        {
+          "tag": "label",
+          "text": "Banner style"
+        },
+        {
+          "tag": "label",
+          "text": "Banner image (stored in your browser only, overrides style)"
+        },
+        {
+          "tag": "label",
+          "text": "Announcement bar"
+        },
+        {
+          "tag": "label",
+          "text": "Announcement until"
+        },
+        {
+          "tag": "label",
+          "text": "Show announcement on storefront"
+        },
+        {
+          "tag": "span",
+          "text": "· 1 follower"
+        },
+        {
+          "tag": "label",
+          "text": "Gold Metal Hair Claw Clip"
+        },
+        {
+          "tag": "label",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "label",
+          "text": "Pink Heart Triple Drop Earrings"
+        },
+        {
+          "tag": "label",
+          "text": "Green Butterfly Hair Clips – Set of 4"
+        },
+        {
+          "tag": "label",
+          "text": "Pink Butterfly Hair Clips – Set of 4"
+        },
+        {
+          "tag": "label",
+          "text": "Crystal Statement Ring – Silver Tone"
+        },
+        {
+          "tag": "label",
+          "text": "Blue Butterfly Chandelier Earrings"
+        },
+        {
+          "tag": "label",
+          "text": "Silver Heart-Link Choker Necklace"
+        },
+        {
+          "tag": "label",
+          "text": "Colourful Daisy Bead Necklace"
+        },
+        {
+          "tag": "label",
+          "text": "Colourful Flower Drop Earrings"
+        },
+        {
+          "tag": "label",
+          "text": "Pearl Bracelet with Heart Clasp"
+        },
+        {
+          "tag": "label",
+          "text": "Long Gold Drop Earrings – Tassel Style"
+        },
+        {
+          "tag": "small",
+          "text": "Featured listings are saved in this browser only — they are shown first on the live storefront when this browser has them saved (labelled browser-only there)."
+        },
+        {
+          "tag": "button",
+          "text": "Save store profile"
+        }
+      ]
+    },
+    "verification@1280": {
+      "h1": "যাচাইকরণ (KYC)",
+      "overflow": 0,
+      "bnChars": 230,
+      "latChars": 898,
+      "enCount": 25,
+      "enTotal": 25,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Verification (KYC)"
+        },
+        {
+          "tag": "p",
+          "text": "Verification approved — you can publish products. Your store is created now and drafts can be prepared at once — publishing goes live after verification is approved."
+        },
+        {
+          "tag": "h3",
+          "text": "Documents"
+        },
+        {
+          "tag": "td",
+          "text": "NID card — front"
+        },
+        {
+          "tag": "td",
+          "text": "d7b4e578-9caa-40bd-a249-353e7e7c0ddf.png"
+        },
+        {
+          "tag": "td",
+          "text": "NID card — back"
+        },
+        {
+          "tag": "td",
+          "text": "b840ab78-c16d-46d0-a9d0-22271a6384ae.png"
+        },
+        {
+          "tag": "td",
+          "text": "Owner photo"
+        },
+        {
+          "tag": "td",
+          "text": "7c119ea7-d65a-4c55-b8ca-154d62426f7a.png"
+        },
+        {
+          "tag": "td",
+          "text": "Verification video"
+        },
+        {
+          "tag": "td",
+          "text": "89b8f46d-b654-4760-a35b-7ee83e4971e1.mp4"
+        },
+        {
+          "tag": "td",
+          "text": "Store certificate / trade license"
+        },
+        {
+          "tag": "td",
+          "text": "915c5940-b7d6-48b9-845e-fe37ffbc8b95.png"
+        },
+        {
+          "tag": "h3",
+          "text": "Upload / re-upload"
+        },
+        {
+          "tag": "p",
+          "text": "Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence."
+        },
+        {
+          "tag": "label",
+          "text": "NID card — front ✓ uploaded"
+        },
+        {
+          "tag": "small",
+          "text": "JPG, PNG or WebP, max 5 MB."
+        },
+        {
+          "tag": "p",
+          "text": "Uploaded."
+        },
+        {
+          "tag": "label",
+          "text": "NID card — back ✓ uploaded"
+        },
+        {
+          "tag": "label",
+          "text": "Owner photo ✓ uploaded"
+        },
+        {
+          "tag": "label",
+          "text": "Verification video ✓ uploaded"
+        },
+        {
+          "tag": "small",
+          "text": "MP4 or WebM, max 50 MB, advised ≤ 60 s."
+        },
+        {
+          "tag": "label",
+          "text": "Store certificate / trade license ✓ uploaded"
+        },
+        {
+          "tag": "button",
+          "text": "Resubmit for review"
+        },
+        {
+          "tag": "small",
+          "text": "Already approved — no resubmission needed."
+        }
+      ]
+    },
+    "store-categories@1280": {
+      "h1": "দোকানের বিভাগ",
+      "overflow": 0,
+      "bnChars": 201,
+      "latChars": 212,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Store categories"
+        },
+        {
+          "tag": "p",
+          "text": "Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there)."
+        }
+      ]
+    },
+    "collections@1280": {
+      "h1": "কালেকশন",
+      "overflow": 0,
+      "bnChars": 166,
+      "latChars": 128,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Collections"
+        },
+        {
+          "tag": "p",
+          "text": "Collections isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "content@1280": {
+      "h1": "কনটেন্ট",
+      "overflow": 0,
+      "bnChars": 166,
+      "latChars": 120,
+      "enCount": 1,
+      "enTotal": 1,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "Content isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "markets@1280": {
+      "h1": "বাজার",
+      "overflow": 0,
+      "bnChars": 164,
+      "latChars": 120,
+      "enCount": 1,
+      "enTotal": 1,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "Markets isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "finances@1280": {
+      "h1": "অর্থ ও পেআউট",
+      "overflow": 0,
+      "bnChars": 1564,
+      "latChars": 319,
+      "enCount": 27,
+      "enTotal": 29,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "PY-2026-6ACBAADA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-C7C62ABC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-36FE6E17"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-BABB73CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2EC276EE"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-A45AD9DB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-10C4944E"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D98A1CE4"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-E356E099"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B5A4CFBC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2E575B7C"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-141016CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-55937104"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-DB40B858"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B2DD24FA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-5142E5CD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-7DA68CFB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-FA19DE07"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D195F748"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-04459E74"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D5F5B8C5"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2388CF36"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-AD374063"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B7CD41FF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-48A28FFD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-74E8F979"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-19B9AC56"
+        }
+      ]
+    },
+    "shipping@1280": {
+      "h1": "ডেলিভারি ও শিপিং",
+      "overflow": 0,
+      "bnChars": 212,
+      "latChars": 313,
+      "enCount": 8,
+      "enTotal": 8,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Shipping templates"
+        },
+        {
+          "tag": "h2",
+          "text": "Courier partners"
+        },
+        {
+          "tag": "p",
+          "text": "No live courier connection exists — a courier is chosen per order and the tracking number is recorded on the order (§ Orders → Manage)."
+        },
+        {
+          "tag": "h2",
+          "text": "Delivery settings"
+        },
+        {
+          "tag": "label",
+          "text": "Handling time"
+        },
+        {
+          "tag": "label",
+          "text": "Ship from (city)"
+        },
+        {
+          "tag": "label",
+          "text": "Note shown to buyers"
+        },
+        {
+          "tag": "button",
+          "text": "Save delivery settings"
+        }
+      ]
+    },
+    "payments@1280": {
+      "h1": "পেমেন্ট",
+      "overflow": 0,
+      "bnChars": 232,
+      "latChars": 73,
+      "enCount": 3,
+      "enTotal": 3,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Payments"
+        },
+        {
+          "tag": "p",
+          "text": "Payout method: bKash · 01711111111"
+        },
+        {
+          "tag": "p",
+          "text": "Nook fee: 5% of completed orders. No listing fee."
+        }
+      ]
+    },
+    "performance@1280": {
+      "h1": "কর্মক্ষমতা",
+      "overflow": 0,
+      "bnChars": 169,
+      "latChars": 1221,
+      "enCount": 18,
+      "enTotal": 18,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Seller score"
+        },
+        {
+          "tag": "p",
+          "text": "Seller score, response and shipping rates, dispute and cancellation rates, and badges aren’t reported by the seller API yet — nothing is shown here until they are."
+        },
+        {
+          "tag": "h3",
+          "text": "Detailed seller ratings (DSR)"
+        },
+        {
+          "tag": "p",
+          "text": "Item as described / Communication / Shipping speed — no 3-dimension breakdown is reported by the seller API yet, and there is no positive-feedback % or feedback-history table (Phase 3: review aggregation)."
+        },
+        {
+          "tag": "h3",
+          "text": "Nook Choice eligibility"
+        },
+        {
+          "tag": "p",
+          "text": "Nook has no Choice eligibility check yet. For reference, other marketplaces typically require ~95% positive feedback, 500+ orders and 6 months of history — Nook does not enforce any of these today (Phase 3)."
+        },
+        {
+          "tag": "h2",
+          "text": "Health Check"
+        },
+        {
+          "tag": "p",
+          "text": "No violation or health data is reported by the seller API yet — no violation record, no penalty points, no risk flags and no optimisation suggestions exist on Nook (Phase 3: violation / penalty system). The Guides tab lists the rules that would be enforced."
+        },
+        {
+          "tag": "h2",
+          "text": "Recent feedback"
+        },
+        {
+          "tag": "a",
+          "text": "See all reviews & reply ↗"
+        },
+        {
+          "tag": "p",
+          "text": "— Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "small",
+          "text": "(Black Bow Pearl Drop Earrings)"
+        },
+        {
+          "tag": "p",
+          "text": "— Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "small",
+          "text": "(Red Strawberry Stud Earrings – Cute Fruit)"
+        },
+        {
+          "tag": "p",
+          "text": "— L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review two — fine for the price."
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "small",
+          "text": "(Spykar Men Stripes Grey Sweaters)"
+        }
+      ]
+    },
+    "staff@1280": {
+      "h1": "ব্যবহারকারী ও অনুমতি",
+      "overflow": 0,
+      "bnChars": 198,
+      "latChars": 199,
+      "enCount": 3,
+      "enTotal": 3,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Users & permissions"
+        },
+        {
+          "tag": "button",
+          "text": "Add team role"
+        },
+        {
+          "tag": "p",
+          "text": "Team invitations aren't available yet — there is no way to invite anyone to this store, so no invitation is sent and no teammate can be added yet. Any roles listed below were saved in this browser only."
+        }
+      ]
+    },
+    "domains@1280": {
+      "h1": "ডোমেইন",
+      "overflow": 0,
+      "bnChars": 195,
+      "latChars": 186,
+      "enCount": 1,
+      "enTotal": 1,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "Custom domains aren't available yet — there is no domain connection on Nook, so a domain saved here stays in this browser only; no DNS is changed and nothing goes live. Your store keeps its Nook address for now."
+        }
+      ]
+    },
+    "settings@1280": {
+      "h1": "সেটিংস",
+      "overflow": 0,
+      "bnChars": 170,
+      "latChars": 300,
+      "enCount": 14,
+      "enTotal": 14,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Settings"
+        },
+        {
+          "tag": "label",
+          "text": "Store name"
+        },
+        {
+          "tag": "label",
+          "text": "Contact email"
+        },
+        {
+          "tag": "label",
+          "text": "Currency"
+        },
+        {
+          "tag": "label",
+          "text": "Language"
+        },
+        {
+          "tag": "p",
+          "text": "Saved to your account — these choices travel with your account."
+        },
+        {
+          "tag": "label",
+          "text": "New order"
+        },
+        {
+          "tag": "label",
+          "text": "New message"
+        },
+        {
+          "tag": "label",
+          "text": "Return request"
+        },
+        {
+          "tag": "label",
+          "text": "Payout completed"
+        },
+        {
+          "tag": "label",
+          "text": "Weekly summary"
+        },
+        {
+          "tag": "label",
+          "text": "Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search)"
+        },
+        {
+          "tag": "label",
+          "text": "Back on (date)"
+        },
+        {
+          "tag": "button",
+          "text": "Save settings"
+        }
+      ]
+    },
+    "online-store@1280": {
+      "h1": "অনলাইন স্টোর",
+      "overflow": 0,
+      "bnChars": 170,
+      "latChars": 128,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Online Store"
+        },
+        {
+          "tag": "p",
+          "text": "Online Store isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "pos@1280": {
+      "h1": "পয়েন্ট অব সেল",
+      "overflow": 0,
+      "bnChars": 171,
+      "latChars": 128,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Point of Sale"
+        },
+        {
+          "tag": "p",
+          "text": "Point of Sale isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "b2b@1280": {
+      "h1": "পাইকারি ও B2B",
+      "overflow": 0,
+      "bnChars": 167,
+      "latChars": 172,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Quote inbox"
+        },
+        {
+          "tag": "p",
+          "text": "Wholesale & B2B quotes aren’t available yet — there is no quote inbox and no request-for-quote endpoint, so no buyer quote requests arrive here and no offers can be sent (Phase 3: B2B quote API)."
+        }
+      ]
+    },
+    "apps@1280": {
+      "h1": "অ্যাপ",
+      "overflow": 0,
+      "bnChars": 164,
+      "latChars": 114,
+      "enCount": 1,
+      "enTotal": 1,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "Apps isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "guides@1280": {
+      "h1": "বিক্রেতা নির্দেশিকা ও নীতি",
+      "overflow": 0,
+      "bnChars": 182,
+      "latChars": 681,
+      "enCount": 32,
+      "enTotal": 32,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Seller guides & policies"
+        },
+        {
+          "tag": "label",
+          "text": "Search guides"
+        },
+        {
+          "tag": "h3",
+          "text": "Basic Rules"
+        },
+        {
+          "tag": "p",
+          "text": "Add a clear title, at least 3 photos, a price, and stock. Publish when the listing quality score reads Good."
+        },
+        {
+          "tag": "p",
+          "text": "Reply quickly, ship on time, and keep disputes low — good service keeps buyers coming back. Nook does not track response, shipping, or dispute rates yet, so there is no enforced performance threshold today."
+        },
+        {
+          "tag": "h3",
+          "text": "Shop Management"
+        },
+        {
+          "tag": "p",
+          "text": "Pack in a sturdy box, include the packing slip, and hand the parcel to your courier within the handling time on your shipping template (shipping templates are saved in this browser only for now)."
+        },
+        {
+          "tag": "p",
+          "text": "Use the announcement bar on your Store profile for sales and holiday notices."
+        },
+        {
+          "tag": "h3",
+          "text": "Product Management"
+        },
+        {
+          "tag": "p",
+          "text": "Titles, photos, descriptions, specs, and variants all count toward the listing quality score."
+        },
+        {
+          "tag": "p",
+          "text": "Track stock per size or colour. Low stock is flagged at 5 units or fewer."
+        },
+        {
+          "tag": "h3",
+          "text": "Transaction Management"
+        },
+        {
+          "tag": "p",
+          "text": "Payouts go to bKash, Nagad, or your bank in 1–2 working days. The 5% marketplace fee is taken from completed orders only."
+        },
+        {
+          "tag": "p",
+          "text": "15-day returns for general issues (90 days for non-receipt). Refunds go back to the original payment method within 3–20 working days."
+        },
+        {
+          "tag": "h3",
+          "text": "Logistics Management"
+        },
+        {
+          "tag": "p",
+          "text": "No live courier connection exists — choose Pathao, Steadfast, or RedX per order and add the courier tracking number when you mark an order shipped."
+        },
+        {
+          "tag": "p",
+          "text": "Set per-zone rates and windows in Shipping templates (saved in this browser only for now). Free shipping over ৳1,500 is the default threshold."
+        },
+        {
+          "tag": "h3",
+          "text": "Violation Penalty Rules"
+        },
+        {
+          "tag": "p",
+          "text": "Counterfeit goods, misleading photos, late shipping, and cancelling paid orders. Repeated violations can pause a store."
+        },
+        {
+          "tag": "h3",
+          "text": "Merchant Service Agreement"
+        },
+        {
+          "tag": "p",
+          "text": "5% on completed orders, no listing fee. Coupons and campaign fees are shown before you confirm them."
+        },
+        {
+          "tag": "p",
+          "text": "Ship on time, answer buyers, and honour the return policy on your store."
+        },
+        {
+          "tag": "h3",
+          "text": "Rule Updates"
+        },
+        {
+          "tag": "p",
+          "text": "Nook Coins launch — buyers earn coins from the daily check-in (+20) and confirmed delivery (+5); 100 coins = ৳10 off at checkout. Campaign nominations for Nook Big Sale — dates not published yet."
+        },
+        {
+          "tag": "h3",
+          "text": "Notice Center"
+        },
+        {
+          "tag": "p",
+          "text": "No platform notices yet — notices from Nook (policy changes, sale dates, payout updates) will appear here when the seller API reports them (Phase 3)."
+        },
+        {
+          "tag": "h3",
+          "text": "Historical rules"
+        },
+        {
+          "tag": "p",
+          "text": "No rule changes have been published yet."
+        },
+        {
+          "tag": "h3",
+          "text": "Contact Nook seller support"
+        },
+        {
+          "tag": "label",
+          "text": "Your question"
+        },
+        {
+          "tag": "button",
+          "text": "Send to support"
+        },
+        {
+          "tag": "p",
+          "text": "We reply within 1 working day (demo)."
+        }
+      ]
+    },
+    "ds-centre@1280": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "bnChars": 661,
+      "latChars": 2843,
+      "enCount": 75,
+      "enTotal": 75,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "DS Centre"
+        },
+        {
+          "tag": "p",
+          "text": "Make dropshipping easy with Winning Products on Nook."
+        },
+        {
+          "tag": "p",
+          "text": "Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s)."
+        },
+        {
+          "tag": "a",
+          "text": "Find products to sell"
+        },
+        {
+          "tag": "a",
+          "text": "Product analysis"
+        },
+        {
+          "tag": "a",
+          "text": "Dropshipping API"
+        },
+        {
+          "tag": "a",
+          "text": "Financial services"
+        },
+        {
+          "tag": "h2",
+          "text": "Find products to sell"
+        },
+        {
+          "tag": "label",
+          "text": "Search products"
+        },
+        {
+          "tag": "label",
+          "text": "Min price (BDT)"
+        },
+        {
+          "tag": "label",
+          "text": "Max price (BDT)"
+        },
+        {
+          "tag": "label",
+          "text": "Free shipping over ৳1,500"
+        },
+        {
+          "tag": "button",
+          "text": "Search by image"
+        },
+        {
+          "tag": "small",
+          "text": "Image search isn’t available yet — no image-recognition service (Phase 3)."
+        },
+        {
+          "tag": "a",
+          "text": "Men’s Fashion"
+        },
+        {
+          "tag": "a",
+          "text": "Jewelry, Watches & Accessories"
+        },
+        {
+          "tag": "a",
+          "text": "Toys, Kids & Hobbies"
+        },
+        {
+          "tag": "a",
+          "text": "Health & Household"
+        },
+        {
+          "tag": "a",
+          "text": "Beauty & Personal Care"
+        },
+        {
+          "tag": "a",
+          "text": "Home & Kitchen"
+        },
+        {
+          "tag": "a",
+          "text": "Patio, Lawn & Garden"
+        },
+        {
+          "tag": "a",
+          "text": "Furniture"
+        },
+        {
+          "tag": "a",
+          "text": "Appliances"
+        },
+        {
+          "tag": "a",
+          "text": "Lights & Lighting"
+        },
+        {
+          "tag": "a",
+          "text": "Sports & Outdoors"
+        },
+        {
+          "tag": "a",
+          "text": "Grocery & Gourmet Food"
+        },
+        {
+          "tag": "a",
+          "text": "Phones & Telecommunications"
+        },
+        {
+          "tag": "a",
+          "text": "Packaging & Printing"
+        },
+        {
+          "tag": "a",
+          "text": "Electronics"
+        },
+        {
+          "tag": "a",
+          "text": "Security & Protection"
+        },
+        {
+          "tag": "a",
+          "text": "Business, Office & Industrial Supplies"
+        },
+        {
+          "tag": "a",
+          "text": "Office & School Supplies"
+        },
+        {
+          "tag": "a",
+          "text": "Arts, Crafts & Sewing"
+        },
+        {
+          "tag": "a",
+          "text": "Automotive & Motorcycle"
+        },
+        {
+          "tag": "a",
+          "text": "Computers, Office & Security"
+        },
+        {
+          "tag": "a",
+          "text": "Luggage & Travel Gear"
+        },
+        {
+          "tag": "a",
+          "text": "Shoes & Footwear"
+        },
+        {
+          "tag": "a",
+          "text": "Women’s Fashion"
+        },
+        {
+          "tag": "a",
+          "text": "Boys’ Fashion"
+        },
+        {
+          "tag": "a",
+          "text": "Girls’ Fashion"
+        },
+        {
+          "tag": "a",
+          "text": "Food Service & Hospitality"
+        },
+        {
+          "tag": "a",
+          "text": "Baby & Maternity"
+        },
+        {
+          "tag": "a",
+          "text": "Weddings & Events"
+        },
+        {
+          "tag": "h2",
+          "text": "Winning products — recent bestselling"
+        },
+        {
+          "tag": "p",
+          "text": "Winning cards show sold counts only, no prices."
+        },
+        {
+          "tag": "h3",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "a",
+          "text": "Go to analyze ↗"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "h3",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Canned Soft Drink 365ml"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Gold Metal Hair Claw Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "h2",
+          "text": "Fast delivery"
+        },
+        {
+          "tag": "p",
+          "text": "Enjoy speedy shipping service here — free-shipping picks (free over ৳1,500), fastest first by sales."
+        },
+        {
+          "tag": "small",
+          "text": "62 sold · Free shipping over ৳1,500"
+        },
+        {
+          "tag": "small",
+          "text": "7 sold · Free shipping over ৳1,500"
+        },
+        {
+          "tag": "small",
+          "text": "6 sold · Free shipping over ৳1,500"
+        },
+        {
+          "tag": "small",
+          "text": "5 sold · Free shipping over ৳1,500"
+        }
+      ]
+    },
+    "developer@1280": {
+      "h1": "ডেভেলপার ও API",
+      "overflow": 0,
+      "bnChars": 168,
+      "latChars": 2096,
+      "enCount": 13,
+      "enTotal": 13,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Developer & API"
+        },
+        {
+          "tag": "p",
+          "text": "Reference for Nook’s seller APIs. No calls are made from this page."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller API"
+        },
+        {
+          "tag": "h3",
+          "text": "Products"
+        },
+        {
+          "tag": "h3",
+          "text": "Inventory"
+        },
+        {
+          "tag": "h3",
+          "text": "Disputes"
+        },
+        {
+          "tag": "h3",
+          "text": "Finances & analytics"
+        },
+        {
+          "tag": "h3",
+          "text": "Notifications"
+        },
+        {
+          "tag": "h3",
+          "text": "Product images (upload)"
+        },
+        {
+          "tag": "h3",
+          "text": "Verification (KYC)"
+        },
+        {
+          "tag": "p",
+          "text": "Never put a real token in a listing or a shared file."
+        },
+        {
+          "tag": "h3",
+          "text": "What Nook’s developer platform does not have yet"
+        },
+        {
+          "tag": "p",
+          "text": "No app/key concept, no App Console, no API permission requests, no OAuth authorisation flow, no announcements, community or support tickets, and no error taxonomy page — the seller API uses a Bearer JWT only. A developer platform needs backend work (Phase 3)."
+        }
+      ]
+    },
+    "overview@390": {
+      "h1": "সংক্ষিপ্ত বিবরণ",
+      "overflow": 0,
+      "bnChars": 859,
+      "latChars": 175,
+      "enCount": 7,
+      "enTotal": 12,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "span",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "span",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "span",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        }
+      ]
+    },
+    "notifications@390": {
+      "h1": "বিজ্ঞপ্তি",
+      "overflow": 0,
+      "bnChars": 345,
+      "latChars": 3987,
+      "enCount": 33,
+      "enTotal": 33,
+      "enItems": [
+        {
+          "tag": "span",
+          "text": "— ৳2799 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳2429 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳840 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳2699 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— L23B audit test dispute — item not as described"
+        },
+        {
+          "tag": "span",
+          "text": "— Demo only — no real money moves. Arrives in 1–2 working days (demo)."
+        },
+        {
+          "tag": "span",
+          "text": "— L22A audit question — does this sweater come in navy blue?"
+        },
+        {
+          "tag": "span",
+          "text": "— L22B close-check D8: escalate should close modal."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B close-check D7: refund resolve should close modal."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B close-check D6: escalate should close modal."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B close-check D5: refund resolve should close modal."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B refund-final loop: item arrived broken, want full refund."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B escalate loop: damaged item, no response yet."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B replace loop: wrong item sent, want a replacement."
+        },
+        {
+          "tag": "span",
+          "text": "— L22B refund loop: item not as described, want partial refund."
+        },
+        {
+          "tag": "span",
+          "text": "— ৳3120 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳2329 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳4898 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— L21B E2E return: wrong item sent, want to return it."
+        },
+        {
+          "tag": "span",
+          "text": "— L21B E2E refund-only: item not as described, want partial refund."
+        },
+        {
+          "tag": "span",
+          "text": "— ৳1020 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— Loop 20 verification probe — refund-only dispute"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳5098 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— L20B visibility probe: refund-only dispute."
+        },
+        {
+          "tag": "span",
+          "text": "— ৳710 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— L20B E2E: item not as described, want partial refund."
+        },
+        {
+          "tag": "span",
+          "text": "— L20A test question — does this sweater shrink after wash?"
+        },
+        {
+          "tag": "span",
+          "text": "— L20B verify: item arrived damaged."
+        },
+        {
+          "tag": "span",
+          "text": "— L19B cleanup probe: damaged item."
+        },
+        {
+          "tag": "span",
+          "text": "— L19B audit: item arrived damaged — requesting refund. | Claim: Return & Refund | Items: Red Strawberry Stud Earrings – Cute Fruit | Return method: Return the item"
+        },
+        {
+          "tag": "span",
+          "text": "— L19A FU2 test dispute — item arrived damaged, testing counter-offer flow. | Claim: Refund Only | Refund requested: ৳500"
+        },
+        {
+          "tag": "span",
+          "text": "— ৳1010 · 1 item(s)"
+        },
+        {
+          "tag": "span",
+          "text": "— L19B audit dispute 2: wrong item received."
+        }
+      ]
+    },
+    "products@390": {
+      "h1": "পণ্য",
+      "overflow": 0,
+      "bnChars": 3005,
+      "latChars": 1492,
+      "enCount": 20,
+      "enTotal": 20,
+      "enItems": [
+        {
+          "tag": "small",
+          "text": "EA11C3BA"
+        },
+        {
+          "tag": "small",
+          "text": "CA76CF72"
+        },
+        {
+          "tag": "small",
+          "text": "C0EE72DC"
+        },
+        {
+          "tag": "small",
+          "text": "5ABEC509"
+        },
+        {
+          "tag": "small",
+          "text": "24B12572"
+        },
+        {
+          "tag": "small",
+          "text": "AD835C4C"
+        },
+        {
+          "tag": "small",
+          "text": "B30F7A22"
+        },
+        {
+          "tag": "small",
+          "text": "C6E081AA"
+        },
+        {
+          "tag": "small",
+          "text": "F3854D9A"
+        },
+        {
+          "tag": "small",
+          "text": "B554823D"
+        },
+        {
+          "tag": "small",
+          "text": "218B8EEC"
+        },
+        {
+          "tag": "small",
+          "text": "F84B9F34"
+        },
+        {
+          "tag": "small",
+          "text": "A36CD8A6"
+        },
+        {
+          "tag": "small",
+          "text": "A9AD507F"
+        },
+        {
+          "tag": "small",
+          "text": "AF57D6DF"
+        },
+        {
+          "tag": "small",
+          "text": "2649A5F0"
+        },
+        {
+          "tag": "small",
+          "text": "B4F6BCFE"
+        },
+        {
+          "tag": "small",
+          "text": "2100BE7E"
+        },
+        {
+          "tag": "small",
+          "text": "15A9C4B0"
+        },
+        {
+          "tag": "small",
+          "text": "1597F9BB"
+        }
+      ]
+    },
+    "inventory@390": {
+      "h1": "ইনভেন্টরি",
+      "overflow": 0,
+      "bnChars": 867,
+      "latChars": 814,
+      "enCount": 39,
+      "enTotal": 39,
+      "enItems": [
+        {
+          "tag": "small",
+          "text": "Single (53) · Pack of 3 (78) · Pack of 2 (39)"
+        },
+        {
+          "tag": "td",
+          "text": "4644EE7C"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (42)"
+        },
+        {
+          "tag": "td",
+          "text": "94DBDF57"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (18)"
+        },
+        {
+          "tag": "td",
+          "text": "19CEC92C"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (17)"
+        },
+        {
+          "tag": "td",
+          "text": "0238A9E7"
+        },
+        {
+          "tag": "small",
+          "text": "S (18) · M (18) · L (18) · XL (18)"
+        },
+        {
+          "tag": "td",
+          "text": "6E321BAB"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (7) · EU 40 (6) · EU 41 (6) · EU 42 (6) · EU 43 (6)"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (76) · EU 40 (76) · EU 41 (76) · EU 42 (76) · EU 43 (75)"
+        },
+        {
+          "tag": "td",
+          "text": "E0888B38"
+        },
+        {
+          "tag": "small",
+          "text": "S (31) · M (30) · L (30) · XL (30)"
+        },
+        {
+          "tag": "td",
+          "text": "F835AA3C"
+        },
+        {
+          "tag": "small",
+          "text": "S (100) · M (100) · L (100) · XL (99)"
+        },
+        {
+          "tag": "td",
+          "text": "38C93D36"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (66) · EU 40 (66) · EU 41 (66) · EU 42 (66) · EU 43 (65)"
+        },
+        {
+          "tag": "td",
+          "text": "590BA049"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (37) · EU 40 (37) · EU 41 (37) · EU 42 (37) · EU 43 (36)"
+        },
+        {
+          "tag": "td",
+          "text": "4AA4C1C2"
+        },
+        {
+          "tag": "small",
+          "text": "S (37) · M (37) · L (37) · XL (36)"
+        },
+        {
+          "tag": "td",
+          "text": "3A2AD1F4"
+        },
+        {
+          "tag": "small",
+          "text": "White (45) · Black (45) · Brown (44)"
+        },
+        {
+          "tag": "td",
+          "text": "725DD63F"
+        },
+        {
+          "tag": "small",
+          "text": "EU 39 (9) · EU 40 (8) · EU 41 (8) · EU 42 (8) · EU 43 (8)"
+        },
+        {
+          "tag": "td",
+          "text": "A4DDD102"
+        },
+        {
+          "tag": "small",
+          "text": "S (86) · M (86) · L (86) · XL (85)"
+        },
+        {
+          "tag": "td",
+          "text": "A00CE7B7"
+        },
+        {
+          "tag": "small",
+          "text": "S (26) · M (26) · L (25) · XL (25)"
+        },
+        {
+          "tag": "td",
+          "text": "01DB0088"
+        },
+        {
+          "tag": "small",
+          "text": "Standard (11)"
+        },
+        {
+          "tag": "td",
+          "text": "A4D44C16"
+        },
+        {
+          "tag": "small",
+          "text": "Navy Blue (0) · Black (0) · Brown (0)"
+        },
+        {
+          "tag": "td",
+          "text": "5C752F8C"
+        },
+        {
+          "tag": "small",
+          "text": "S (50) · M (50) · L (49) · XL (49)"
+        },
+        {
+          "tag": "td",
+          "text": "9F7F6D9C"
+        },
+        {
+          "tag": "small",
+          "text": "2 bottles (20) · 3 bottles (15)"
+        },
+        {
+          "tag": "td",
+          "text": "7DBB5829"
+        }
+      ]
+    },
+    "orders@390": {
+      "h1": "অর্ডার",
+      "overflow": 0,
+      "bnChars": 1434,
+      "latChars": 441,
+      "enCount": 11,
+      "enTotal": 31,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "R2 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2 · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer · Dhaka"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2 · Dhaka"
+        }
+      ]
+    },
+    "returns@390": {
+      "h1": "ফেরত ও বিরোধ",
+      "overflow": 0,
+      "bnChars": 614,
+      "latChars": 757,
+      "enCount": 19,
+      "enTotal": 24,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "ফেরত নীতি: 15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days."
+        },
+        {
+          "tag": "td",
+          "text": "0cae3bce"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "Not received"
+        },
+        {
+          "tag": "td",
+          "text": "L14 fix verification dispute 2 — order has not arrived."
+        },
+        {
+          "tag": "td",
+          "text": "186bc6a2"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Return & refund"
+        },
+        {
+          "tag": "td",
+          "text": "L6 audit probe: item arrived damaged, requesting return and refund. | Claim: Return & Refund | Refund requested: ৳6,756 | Items: Pearl Necklace and Crystal Earrings Set | Return method: Return the item"
+        },
+        {
+          "tag": "td",
+          "text": "54c41aed"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "Damaged item"
+        },
+        {
+          "tag": "td",
+          "text": "L4A audit: item arrived damaged, testing dispute flow. | Claim: Refund Only"
+        },
+        {
+          "tag": "td",
+          "text": "5e37dfdf"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc slice test D4 — final-pass open dispute, countdown target"
+        },
+        {
+          "tag": "td",
+          "text": "c86e8af5"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "SecAudit test dispute - throwaway"
+        }
+      ]
+    },
+    "drafts@390": {
+      "h1": "খসড়া অর্ডার",
+      "overflow": 0,
+      "bnChars": 170,
+      "latChars": 128,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Draft orders"
+        },
+        {
+          "tag": "p",
+          "text": "Draft orders isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "abandoned@390": {
+      "h1": "অসম্পূর্ণ চেকআউট",
+      "overflow": 0,
+      "bnChars": 200,
+      "latChars": 99,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Incomplete checkouts"
+        },
+        {
+          "tag": "p",
+          "text": "The latest checkout started in this browser appears here until an order is placed."
+        }
+      ]
+    },
+    "messages@390": {
+      "h1": "বার্তা",
+      "overflow": 0,
+      "bnChars": 165,
+      "latChars": 236,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Messages"
+        },
+        {
+          "tag": "p",
+          "text": "Buyer–seller messaging isn’t available yet — there is no server inbox, so no messages can be sent or received here. Buyers cannot message this store yet, and there are no auto-reply rules, read receipts, photo attachments or measured response rate (Phase 3: messaging API)."
+        }
+      ]
+    },
+    "customers@390": {
+      "h1": "গ্রাহক",
+      "overflow": 0,
+      "bnChars": 868,
+      "latChars": 848,
+      "enCount": 30,
+      "enTotal": 30,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Customers"
+        },
+        {
+          "tag": "p",
+          "text": "Buyers from your orders. Segments are by order count: New (1 order), Regular (2–4), VIP (5+)."
+        },
+        {
+          "tag": "td",
+          "text": "R2 Buyer"
+        },
+        {
+          "tag": "a",
+          "text": "View orders"
+        },
+        {
+          "tag": "td",
+          "text": "L14 Fix Buyer3"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L12A Buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "L11A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Esc Test Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop8 QA Tester"
+        },
+        {
+          "tag": "td",
+          "text": "I1 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "H1 buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L6A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "G1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "L5A Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer2"
+        },
+        {
+          "tag": "td",
+          "text": "F1 buyer1"
+        },
+        {
+          "tag": "td",
+          "text": "F4 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "F3 Fix Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "L4A Buyer4"
+        },
+        {
+          "tag": "td",
+          "text": "Repro Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "W3 Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Loop2 Cart A"
+        },
+        {
+          "tag": "td",
+          "text": "L2D Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "Verify Buyer"
+        },
+        {
+          "tag": "td",
+          "text": "FIX-B1 Test"
+        },
+        {
+          "tag": "td",
+          "text": "FixLoop Tester"
+        },
+        {
+          "tag": "td",
+          "text": "Sec Audit B"
+        },
+        {
+          "tag": "td",
+          "text": "Sweep Tester"
+        }
+      ]
+    },
+    "reviews@390": {
+      "h1": "রিভিউ",
+      "overflow": 0,
+      "bnChars": 260,
+      "latChars": 1272,
+      "enCount": 17,
+      "enTotal": 17,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Store reviews"
+        },
+        {
+          "tag": "p",
+          "text": "Latest buyer reviews of this store."
+        },
+        {
+          "tag": "p",
+          "text": "The 3-dimension breakdown (Item as described / Communication / Shipping speed) and positive-feedback % aren’t reported by the seller API yet — reviews are never aggregated to store level (Phase 3: review aggregation)."
+        },
+        {
+          "tag": "p",
+          "text": "Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "button",
+          "text": "Save reply"
+        },
+        {
+          "tag": "small",
+          "text": "Replies are saved in this browser only — buyers don’t see them yet."
+        },
+        {
+          "tag": "p",
+          "text": "Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "small",
+          "text": "— Loop8 QA Tester · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "p",
+          "text": "L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "small",
+          "text": "— L5A Buyer · 11/30/2026"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review two — fine for the price."
+        },
+        {
+          "tag": "small",
+          "text": "— F4 Buyer · 11/30/2026"
+        },
+        {
+          "tag": "p",
+          "text": "F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        }
+      ]
+    },
+    "qa@390": {
+      "h1": "প্রশ্নোত্তর",
+      "overflow": 0,
+      "bnChars": 301,
+      "latChars": 577,
+      "enCount": 9,
+      "enTotal": 9,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Questions & Answers"
+        },
+        {
+          "tag": "p",
+          "text": "Questions buyers asked about your products. Seller replies aren’t available yet — you can view the question on the product page."
+        },
+        {
+          "tag": "small",
+          "text": "— L14C Buyer2 · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Spykar Men Stripes Grey Sweaters ↗"
+        },
+        {
+          "tag": "small",
+          "text": "— Demo Seller · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit ↗"
+        },
+        {
+          "tag": "small",
+          "text": "— Esc Test Buyer · 11/30/2026"
+        },
+        {
+          "tag": "a",
+          "text": "Red Bow Pearl Drop Earrings ↗"
+        },
+        {
+          "tag": "a",
+          "text": "Black Bow Pearl Drop Earrings ↗"
+        }
+      ]
+    },
+    "analytics@390": {
+      "h1": "অ্যানালিটিক্স",
+      "overflow": 0,
+      "bnChars": 333,
+      "latChars": 928,
+      "enCount": 23,
+      "enTotal": 23,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Sales overview"
+        },
+        {
+          "tag": "p",
+          "text": "Sales data covers the last 14 days only — the seller API reports no longer range yet, so there is no 30d or 90d view."
+        },
+        {
+          "tag": "p",
+          "text": "No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export)."
+        },
+        {
+          "tag": "span",
+          "text": "Total sales (gross, placed, last 14 days)"
+        },
+        {
+          "tag": "small",
+          "text": "Gross placed orders · goods + shipping, before fees and refunds; all non-cancelled orders"
+        },
+        {
+          "tag": "small",
+          "text": "Last 14 days · non-cancelled, placed"
+        },
+        {
+          "tag": "span",
+          "text": "Average order value"
+        },
+        {
+          "tag": "small",
+          "text": "Gross placed sales ÷ orders, last 14 days"
+        },
+        {
+          "tag": "span",
+          "text": "Conversion rate"
+        },
+        {
+          "tag": "small",
+          "text": "Last 14 days · visitors not tracked"
+        },
+        {
+          "tag": "h2",
+          "text": "Top products"
+        },
+        {
+          "tag": "td",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "td",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "td",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "td",
+          "text": "White Split Air Conditioner"
+        },
+        {
+          "tag": "td",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "td",
+          "text": "Pearl Necklace and Crystal Earrings Set"
+        },
+        {
+          "tag": "td",
+          "text": "Gold and Black Zip-Around Wallet"
+        },
+        {
+          "tag": "td",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "td",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "h2",
+          "text": "Orders by status"
+        },
+        {
+          "tag": "h2",
+          "text": "Traffic & search"
+        },
+        {
+          "tag": "p",
+          "text": "Traffic sources and top search terms aren’t reported by the seller API yet. Per-product views, click-through rate and conversion are not reported either — the Top products table shows units and revenue only (Phase 3: analytics fields)."
+        }
+      ]
+    },
+    "promotions@390": {
+      "h1": "প্রচার",
+      "overflow": 0,
+      "bnChars": 824,
+      "latChars": 441,
+      "enCount": 17,
+      "enTotal": 17,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved."
+        },
+        {
+          "tag": "td",
+          "text": "No expiry"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "marketing@390": {
+      "h1": "মার্কেটিং",
+      "overflow": 0,
+      "bnChars": 207,
+      "latChars": 90,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Marketing"
+        },
+        {
+          "tag": "p",
+          "text": "A live (Active) campaign adds an “Ad” label to this store's listings in this browser only."
+        }
+      ]
+    },
+    "discounts@390": {
+      "h1": "কুপন",
+      "overflow": 0,
+      "bnChars": 822,
+      "latChars": 441,
+      "enCount": 17,
+      "enTotal": 17,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved."
+        },
+        {
+          "tag": "td",
+          "text": "No expiry"
+        },
+        {
+          "tag": "td",
+          "text": "L12ATEST"
+        },
+        {
+          "tag": "td",
+          "text": "L21BAPI10"
+        },
+        {
+          "tag": "td",
+          "text": "L6ATEST50"
+        },
+        {
+          "tag": "td",
+          "text": "L8ASTK01"
+        },
+        {
+          "tag": "td",
+          "text": "L8BCPN20"
+        },
+        {
+          "tag": "td",
+          "text": "L8BSEL99"
+        },
+        {
+          "tag": "td",
+          "text": "M1L11TEST"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST20"
+        },
+        {
+          "tag": "td",
+          "text": "N3TEST202"
+        }
+      ]
+    },
+    "campaigns@390": {
+      "h1": "ক্যাম্পেইন",
+      "overflow": 0,
+      "bnChars": 208,
+      "latChars": 475,
+      "enCount": 7,
+      "enTotal": 7,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Promotions"
+        },
+        {
+          "tag": "a",
+          "text": "Store sale"
+        },
+        {
+          "tag": "a",
+          "text": "Bundle deals"
+        },
+        {
+          "tag": "a",
+          "text": "Flash deals & campaigns"
+        },
+        {
+          "tag": "a",
+          "text": "Follow & rewards"
+        },
+        {
+          "tag": "a",
+          "text": "Nook Coins"
+        },
+        {
+          "tag": "p",
+          "text": "Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require"
+        }
+      ]
+    },
+    "affiliate@390": {
+      "h1": "অ্যাফিলিয়েট ও অংশীদার",
+      "overflow": 0,
+      "bnChars": 179,
+      "latChars": 498,
+      "enCount": 10,
+      "enTotal": 10,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Nook Affiliate"
+        },
+        {
+          "tag": "p",
+          "text": "Nook's product-affiliate programme is an for buyers who promote products — sign up and see your real stats (clicks, orders, commissions) on the . Commission rates are set per campaign; no rate is promised."
+        },
+        {
+          "tag": "a",
+          "text": "Affiliate programme page ↗"
+        },
+        {
+          "tag": "p",
+          "text": "There is no seller-referral programme yet: Nook pays nothing for referring sellers, and no referral link or seller earnings exist — that programme is a product decision, not a page that can be built from the current API."
+        },
+        {
+          "tag": "h2",
+          "text": "Partnerships"
+        },
+        {
+          "tag": "a",
+          "text": "Sell on Nook Business (B2B) ↗"
+        },
+        {
+          "tag": "h3",
+          "text": "Become a Nook Choice seller"
+        },
+        {
+          "tag": "label",
+          "text": "Monthly sales (BDT)"
+        },
+        {
+          "tag": "label",
+          "text": "Return rate (%)"
+        },
+        {
+          "tag": "button",
+          "text": "Submit application"
+        }
+      ]
+    },
+    "store-profile@390": {
+      "h1": "স্টোর প্রোফাইল",
+      "overflow": 0,
+      "bnChars": 172,
+      "latChars": 1347,
+      "enCount": 34,
+      "enTotal": 35,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Store profile"
+        },
+        {
+          "tag": "a",
+          "text": "Preview storefront ↗"
+        },
+        {
+          "tag": "p",
+          "text": "Name, description and city below save to the server. Banner, logo, announcement bar, featured products and store categories are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser when present and labels them browser-only; ano"
+        },
+        {
+          "tag": "p",
+          "text": "Verification: — Verification approved — you can publish products."
+        },
+        {
+          "tag": "a",
+          "text": "Verification (KYC) ›"
+        },
+        {
+          "tag": "label",
+          "text": "Store name"
+        },
+        {
+          "tag": "label",
+          "text": "Store slug (read-only after registration)"
+        },
+        {
+          "tag": "label",
+          "text": "Headline"
+        },
+        {
+          "tag": "label",
+          "text": "Description"
+        },
+        {
+          "tag": "label",
+          "text": "In business since (year)"
+        },
+        {
+          "tag": "label",
+          "text": "Reply time"
+        },
+        {
+          "tag": "label",
+          "text": "Logo colour"
+        },
+        {
+          "tag": "label",
+          "text": "Logo image (stored in your browser only)"
+        },
+        {
+          "tag": "small",
+          "text": "Stored in your browser only, max 300 KB."
+        },
+        {
+          "tag": "label",
+          "text": "Banner style"
+        },
+        {
+          "tag": "label",
+          "text": "Banner image (stored in your browser only, overrides style)"
+        },
+        {
+          "tag": "label",
+          "text": "Announcement bar"
+        },
+        {
+          "tag": "label",
+          "text": "Announcement until"
+        },
+        {
+          "tag": "label",
+          "text": "Show announcement on storefront"
+        },
+        {
+          "tag": "span",
+          "text": "· 1 follower"
+        },
+        {
+          "tag": "label",
+          "text": "Gold Metal Hair Claw Clip"
+        },
+        {
+          "tag": "label",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "label",
+          "text": "Pink Heart Triple Drop Earrings"
+        },
+        {
+          "tag": "label",
+          "text": "Green Butterfly Hair Clips – Set of 4"
+        },
+        {
+          "tag": "label",
+          "text": "Pink Butterfly Hair Clips – Set of 4"
+        },
+        {
+          "tag": "label",
+          "text": "Crystal Statement Ring – Silver Tone"
+        },
+        {
+          "tag": "label",
+          "text": "Blue Butterfly Chandelier Earrings"
+        },
+        {
+          "tag": "label",
+          "text": "Silver Heart-Link Choker Necklace"
+        },
+        {
+          "tag": "label",
+          "text": "Colourful Daisy Bead Necklace"
+        },
+        {
+          "tag": "label",
+          "text": "Colourful Flower Drop Earrings"
+        },
+        {
+          "tag": "label",
+          "text": "Pearl Bracelet with Heart Clasp"
+        },
+        {
+          "tag": "label",
+          "text": "Long Gold Drop Earrings – Tassel Style"
+        },
+        {
+          "tag": "small",
+          "text": "Featured listings are saved in this browser only — they are shown first on the live storefront when this browser has them saved (labelled browser-only there)."
+        },
+        {
+          "tag": "button",
+          "text": "Save store profile"
+        }
+      ]
+    },
+    "verification@390": {
+      "h1": "যাচাইকরণ (KYC)",
+      "overflow": 0,
+      "bnChars": 230,
+      "latChars": 898,
+      "enCount": 25,
+      "enTotal": 25,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Verification (KYC)"
+        },
+        {
+          "tag": "p",
+          "text": "Verification approved — you can publish products. Your store is created now and drafts can be prepared at once — publishing goes live after verification is approved."
+        },
+        {
+          "tag": "h3",
+          "text": "Documents"
+        },
+        {
+          "tag": "td",
+          "text": "NID card — front"
+        },
+        {
+          "tag": "td",
+          "text": "d7b4e578-9caa-40bd-a249-353e7e7c0ddf.png"
+        },
+        {
+          "tag": "td",
+          "text": "NID card — back"
+        },
+        {
+          "tag": "td",
+          "text": "b840ab78-c16d-46d0-a9d0-22271a6384ae.png"
+        },
+        {
+          "tag": "td",
+          "text": "Owner photo"
+        },
+        {
+          "tag": "td",
+          "text": "7c119ea7-d65a-4c55-b8ca-154d62426f7a.png"
+        },
+        {
+          "tag": "td",
+          "text": "Verification video"
+        },
+        {
+          "tag": "td",
+          "text": "89b8f46d-b654-4760-a35b-7ee83e4971e1.mp4"
+        },
+        {
+          "tag": "td",
+          "text": "Store certificate / trade license"
+        },
+        {
+          "tag": "td",
+          "text": "915c5940-b7d6-48b9-845e-fe37ffbc8b95.png"
+        },
+        {
+          "tag": "h3",
+          "text": "Upload / re-upload"
+        },
+        {
+          "tag": "p",
+          "text": "Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence."
+        },
+        {
+          "tag": "label",
+          "text": "NID card — front ✓ uploaded"
+        },
+        {
+          "tag": "small",
+          "text": "JPG, PNG or WebP, max 5 MB."
+        },
+        {
+          "tag": "p",
+          "text": "Uploaded."
+        },
+        {
+          "tag": "label",
+          "text": "NID card — back ✓ uploaded"
+        },
+        {
+          "tag": "label",
+          "text": "Owner photo ✓ uploaded"
+        },
+        {
+          "tag": "label",
+          "text": "Verification video ✓ uploaded"
+        },
+        {
+          "tag": "small",
+          "text": "MP4 or WebM, max 50 MB, advised ≤ 60 s."
+        },
+        {
+          "tag": "label",
+          "text": "Store certificate / trade license ✓ uploaded"
+        },
+        {
+          "tag": "button",
+          "text": "Resubmit for review"
+        },
+        {
+          "tag": "small",
+          "text": "Already approved — no resubmission needed."
+        }
+      ]
+    },
+    "store-categories@390": {
+      "h1": "দোকানের বিভাগ",
+      "overflow": 0,
+      "bnChars": 201,
+      "latChars": 212,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Store categories"
+        },
+        {
+          "tag": "p",
+          "text": "Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there)."
+        }
+      ]
+    },
+    "collections@390": {
+      "h1": "কালেকশন",
+      "overflow": 0,
+      "bnChars": 166,
+      "latChars": 128,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Collections"
+        },
+        {
+          "tag": "p",
+          "text": "Collections isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "content@390": {
+      "h1": "কনটেন্ট",
+      "overflow": 0,
+      "bnChars": 166,
+      "latChars": 120,
+      "enCount": 1,
+      "enTotal": 1,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "Content isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "markets@390": {
+      "h1": "বাজার",
+      "overflow": 0,
+      "bnChars": 164,
+      "latChars": 120,
+      "enCount": 1,
+      "enTotal": 1,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "Markets isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "finances@390": {
+      "h1": "অর্থ ও পেআউট",
+      "overflow": 0,
+      "bnChars": 1564,
+      "latChars": 319,
+      "enCount": 27,
+      "enTotal": 29,
+      "enItems": [
+        {
+          "tag": "td",
+          "text": "PY-2026-6ACBAADA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-C7C62ABC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-36FE6E17"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-BABB73CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2EC276EE"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-A45AD9DB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-10C4944E"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D98A1CE4"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-E356E099"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B5A4CFBC"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2E575B7C"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-141016CF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-55937104"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-DB40B858"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B2DD24FA"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-5142E5CD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-7DA68CFB"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-FA19DE07"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D195F748"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-04459E74"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-D5F5B8C5"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-2388CF36"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-AD374063"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-B7CD41FF"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-48A28FFD"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-74E8F979"
+        },
+        {
+          "tag": "td",
+          "text": "PY-2026-19B9AC56"
+        }
+      ]
+    },
+    "shipping@390": {
+      "h1": "ডেলিভারি ও শিপিং",
+      "overflow": 0,
+      "bnChars": 212,
+      "latChars": 313,
+      "enCount": 8,
+      "enTotal": 8,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Shipping templates"
+        },
+        {
+          "tag": "h2",
+          "text": "Courier partners"
+        },
+        {
+          "tag": "p",
+          "text": "No live courier connection exists — a courier is chosen per order and the tracking number is recorded on the order (§ Orders → Manage)."
+        },
+        {
+          "tag": "h2",
+          "text": "Delivery settings"
+        },
+        {
+          "tag": "label",
+          "text": "Handling time"
+        },
+        {
+          "tag": "label",
+          "text": "Ship from (city)"
+        },
+        {
+          "tag": "label",
+          "text": "Note shown to buyers"
+        },
+        {
+          "tag": "button",
+          "text": "Save delivery settings"
+        }
+      ]
+    },
+    "payments@390": {
+      "h1": "পেমেন্ট",
+      "overflow": 0,
+      "bnChars": 232,
+      "latChars": 73,
+      "enCount": 3,
+      "enTotal": 3,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Payments"
+        },
+        {
+          "tag": "p",
+          "text": "Payout method: bKash · 01711111111"
+        },
+        {
+          "tag": "p",
+          "text": "Nook fee: 5% of completed orders. No listing fee."
+        }
+      ]
+    },
+    "performance@390": {
+      "h1": "কর্মক্ষমতা",
+      "overflow": 0,
+      "bnChars": 169,
+      "latChars": 1221,
+      "enCount": 18,
+      "enTotal": 18,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Seller score"
+        },
+        {
+          "tag": "p",
+          "text": "Seller score, response and shipping rates, dispute and cancellation rates, and badges aren’t reported by the seller API yet — nothing is shown here until they are."
+        },
+        {
+          "tag": "h3",
+          "text": "Detailed seller ratings (DSR)"
+        },
+        {
+          "tag": "p",
+          "text": "Item as described / Communication / Shipping speed — no 3-dimension breakdown is reported by the seller API yet, and there is no positive-feedback % or feedback-history table (Phase 3: review aggregation)."
+        },
+        {
+          "tag": "h3",
+          "text": "Nook Choice eligibility"
+        },
+        {
+          "tag": "p",
+          "text": "Nook has no Choice eligibility check yet. For reference, other marketplaces typically require ~95% positive feedback, 500+ orders and 6 months of history — Nook does not enforce any of these today (Phase 3)."
+        },
+        {
+          "tag": "h2",
+          "text": "Health Check"
+        },
+        {
+          "tag": "p",
+          "text": "No violation or health data is reported by the seller API yet — no violation record, no penalty points, no risk flags and no optimisation suggestions exist on Nook (Phase 3: violation / penalty system). The Guides tab lists the rules that would be enforced."
+        },
+        {
+          "tag": "h2",
+          "text": "Recent feedback"
+        },
+        {
+          "tag": "a",
+          "text": "See all reviews & reply ↗"
+        },
+        {
+          "tag": "p",
+          "text": "— Bought and received — J2 Loop 8 verified-purchase check."
+        },
+        {
+          "tag": "small",
+          "text": "(Black Bow Pearl Drop Earrings)"
+        },
+        {
+          "tag": "p",
+          "text": "— Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown."
+        },
+        {
+          "tag": "small",
+          "text": "(Red Strawberry Stud Earrings – Cute Fruit)"
+        },
+        {
+          "tag": "p",
+          "text": "— L5A test review — arrived as described, good value."
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review two — fine for the price."
+        },
+        {
+          "tag": "p",
+          "text": "— F4 test review — edited wording, still good."
+        },
+        {
+          "tag": "small",
+          "text": "(Spykar Men Stripes Grey Sweaters)"
+        }
+      ]
+    },
+    "staff@390": {
+      "h1": "ব্যবহারকারী ও অনুমতি",
+      "overflow": 0,
+      "bnChars": 198,
+      "latChars": 199,
+      "enCount": 3,
+      "enTotal": 3,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Users & permissions"
+        },
+        {
+          "tag": "button",
+          "text": "Add team role"
+        },
+        {
+          "tag": "p",
+          "text": "Team invitations aren't available yet — there is no way to invite anyone to this store, so no invitation is sent and no teammate can be added yet. Any roles listed below were saved in this browser only."
+        }
+      ]
+    },
+    "domains@390": {
+      "h1": "ডোমেইন",
+      "overflow": 0,
+      "bnChars": 195,
+      "latChars": 186,
+      "enCount": 1,
+      "enTotal": 1,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "Custom domains aren't available yet — there is no domain connection on Nook, so a domain saved here stays in this browser only; no DNS is changed and nothing goes live. Your store keeps its Nook address for now."
+        }
+      ]
+    },
+    "settings@390": {
+      "h1": "সেটিংস",
+      "overflow": 0,
+      "bnChars": 170,
+      "latChars": 300,
+      "enCount": 14,
+      "enTotal": 14,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Settings"
+        },
+        {
+          "tag": "label",
+          "text": "Store name"
+        },
+        {
+          "tag": "label",
+          "text": "Contact email"
+        },
+        {
+          "tag": "label",
+          "text": "Currency"
+        },
+        {
+          "tag": "label",
+          "text": "Language"
+        },
+        {
+          "tag": "p",
+          "text": "Saved to your account — these choices travel with your account."
+        },
+        {
+          "tag": "label",
+          "text": "New order"
+        },
+        {
+          "tag": "label",
+          "text": "New message"
+        },
+        {
+          "tag": "label",
+          "text": "Return request"
+        },
+        {
+          "tag": "label",
+          "text": "Payout completed"
+        },
+        {
+          "tag": "label",
+          "text": "Weekly summary"
+        },
+        {
+          "tag": "label",
+          "text": "Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search)"
+        },
+        {
+          "tag": "label",
+          "text": "Back on (date)"
+        },
+        {
+          "tag": "button",
+          "text": "Save settings"
+        }
+      ]
+    },
+    "online-store@390": {
+      "h1": "অনলাইন স্টোর",
+      "overflow": 0,
+      "bnChars": 170,
+      "latChars": 128,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Online Store"
+        },
+        {
+          "tag": "p",
+          "text": "Online Store isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "pos@390": {
+      "h1": "পয়েন্ট অব সেল",
+      "overflow": 0,
+      "bnChars": 171,
+      "latChars": 128,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Point of Sale"
+        },
+        {
+          "tag": "p",
+          "text": "Point of Sale isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "b2b@390": {
+      "h1": "পাইকারি ও B2B",
+      "overflow": 0,
+      "bnChars": 167,
+      "latChars": 172,
+      "enCount": 2,
+      "enTotal": 2,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Quote inbox"
+        },
+        {
+          "tag": "p",
+          "text": "Wholesale & B2B quotes aren’t available yet — there is no quote inbox and no request-for-quote endpoint, so no buyer quote requests arrive here and no offers can be sent (Phase 3: B2B quote API)."
+        }
+      ]
+    },
+    "apps@390": {
+      "h1": "অ্যাপ",
+      "overflow": 0,
+      "bnChars": 164,
+      "latChars": 114,
+      "enCount": 1,
+      "enTotal": 1,
+      "enItems": [
+        {
+          "tag": "p",
+          "text": "Apps isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3)."
+        }
+      ]
+    },
+    "guides@390": {
+      "h1": "বিক্রেতা নির্দেশিকা ও নীতি",
+      "overflow": 0,
+      "bnChars": 182,
+      "latChars": 681,
+      "enCount": 32,
+      "enTotal": 32,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Seller guides & policies"
+        },
+        {
+          "tag": "label",
+          "text": "Search guides"
+        },
+        {
+          "tag": "h3",
+          "text": "Basic Rules"
+        },
+        {
+          "tag": "p",
+          "text": "Add a clear title, at least 3 photos, a price, and stock. Publish when the listing quality score reads Good."
+        },
+        {
+          "tag": "p",
+          "text": "Reply quickly, ship on time, and keep disputes low — good service keeps buyers coming back. Nook does not track response, shipping, or dispute rates yet, so there is no enforced performance threshold today."
+        },
+        {
+          "tag": "h3",
+          "text": "Shop Management"
+        },
+        {
+          "tag": "p",
+          "text": "Pack in a sturdy box, include the packing slip, and hand the parcel to your courier within the handling time on your shipping template (shipping templates are saved in this browser only for now)."
+        },
+        {
+          "tag": "p",
+          "text": "Use the announcement bar on your Store profile for sales and holiday notices."
+        },
+        {
+          "tag": "h3",
+          "text": "Product Management"
+        },
+        {
+          "tag": "p",
+          "text": "Titles, photos, descriptions, specs, and variants all count toward the listing quality score."
+        },
+        {
+          "tag": "p",
+          "text": "Track stock per size or colour. Low stock is flagged at 5 units or fewer."
+        },
+        {
+          "tag": "h3",
+          "text": "Transaction Management"
+        },
+        {
+          "tag": "p",
+          "text": "Payouts go to bKash, Nagad, or your bank in 1–2 working days. The 5% marketplace fee is taken from completed orders only."
+        },
+        {
+          "tag": "p",
+          "text": "15-day returns for general issues (90 days for non-receipt). Refunds go back to the original payment method within 3–20 working days."
+        },
+        {
+          "tag": "h3",
+          "text": "Logistics Management"
+        },
+        {
+          "tag": "p",
+          "text": "No live courier connection exists — choose Pathao, Steadfast, or RedX per order and add the courier tracking number when you mark an order shipped."
+        },
+        {
+          "tag": "p",
+          "text": "Set per-zone rates and windows in Shipping templates (saved in this browser only for now). Free shipping over ৳1,500 is the default threshold."
+        },
+        {
+          "tag": "h3",
+          "text": "Violation Penalty Rules"
+        },
+        {
+          "tag": "p",
+          "text": "Counterfeit goods, misleading photos, late shipping, and cancelling paid orders. Repeated violations can pause a store."
+        },
+        {
+          "tag": "h3",
+          "text": "Merchant Service Agreement"
+        },
+        {
+          "tag": "p",
+          "text": "5% on completed orders, no listing fee. Coupons and campaign fees are shown before you confirm them."
+        },
+        {
+          "tag": "p",
+          "text": "Ship on time, answer buyers, and honour the return policy on your store."
+        },
+        {
+          "tag": "h3",
+          "text": "Rule Updates"
+        },
+        {
+          "tag": "p",
+          "text": "Nook Coins launch — buyers earn coins from the daily check-in (+20) and confirmed delivery (+5); 100 coins = ৳10 off at checkout. Campaign nominations for Nook Big Sale — dates not published yet."
+        },
+        {
+          "tag": "h3",
+          "text": "Notice Center"
+        },
+        {
+          "tag": "p",
+          "text": "No platform notices yet — notices from Nook (policy changes, sale dates, payout updates) will appear here when the seller API reports them (Phase 3)."
+        },
+        {
+          "tag": "h3",
+          "text": "Historical rules"
+        },
+        {
+          "tag": "p",
+          "text": "No rule changes have been published yet."
+        },
+        {
+          "tag": "h3",
+          "text": "Contact Nook seller support"
+        },
+        {
+          "tag": "label",
+          "text": "Your question"
+        },
+        {
+          "tag": "button",
+          "text": "Send to support"
+        },
+        {
+          "tag": "p",
+          "text": "We reply within 1 working day (demo)."
+        }
+      ]
+    },
+    "ds-centre@390": {
+      "h1": "ডিএস সেন্টার",
+      "overflow": 0,
+      "bnChars": 661,
+      "latChars": 2843,
+      "enCount": 75,
+      "enTotal": 75,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "DS Centre"
+        },
+        {
+          "tag": "p",
+          "text": "Make dropshipping easy with Winning Products on Nook."
+        },
+        {
+          "tag": "p",
+          "text": "Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s)."
+        },
+        {
+          "tag": "a",
+          "text": "Find products to sell"
+        },
+        {
+          "tag": "a",
+          "text": "Product analysis"
+        },
+        {
+          "tag": "a",
+          "text": "Dropshipping API"
+        },
+        {
+          "tag": "a",
+          "text": "Financial services"
+        },
+        {
+          "tag": "h2",
+          "text": "Find products to sell"
+        },
+        {
+          "tag": "label",
+          "text": "Search products"
+        },
+        {
+          "tag": "label",
+          "text": "Min price (BDT)"
+        },
+        {
+          "tag": "label",
+          "text": "Max price (BDT)"
+        },
+        {
+          "tag": "label",
+          "text": "Free shipping over ৳1,500"
+        },
+        {
+          "tag": "button",
+          "text": "Search by image"
+        },
+        {
+          "tag": "small",
+          "text": "Image search isn’t available yet — no image-recognition service (Phase 3)."
+        },
+        {
+          "tag": "a",
+          "text": "Men’s Fashion"
+        },
+        {
+          "tag": "a",
+          "text": "Jewelry, Watches & Accessories"
+        },
+        {
+          "tag": "a",
+          "text": "Toys, Kids & Hobbies"
+        },
+        {
+          "tag": "a",
+          "text": "Health & Household"
+        },
+        {
+          "tag": "a",
+          "text": "Beauty & Personal Care"
+        },
+        {
+          "tag": "a",
+          "text": "Home & Kitchen"
+        },
+        {
+          "tag": "a",
+          "text": "Patio, Lawn & Garden"
+        },
+        {
+          "tag": "a",
+          "text": "Furniture"
+        },
+        {
+          "tag": "a",
+          "text": "Appliances"
+        },
+        {
+          "tag": "a",
+          "text": "Lights & Lighting"
+        },
+        {
+          "tag": "a",
+          "text": "Sports & Outdoors"
+        },
+        {
+          "tag": "a",
+          "text": "Grocery & Gourmet Food"
+        },
+        {
+          "tag": "a",
+          "text": "Phones & Telecommunications"
+        },
+        {
+          "tag": "a",
+          "text": "Packaging & Printing"
+        },
+        {
+          "tag": "a",
+          "text": "Electronics"
+        },
+        {
+          "tag": "a",
+          "text": "Security & Protection"
+        },
+        {
+          "tag": "a",
+          "text": "Business, Office & Industrial Supplies"
+        },
+        {
+          "tag": "a",
+          "text": "Office & School Supplies"
+        },
+        {
+          "tag": "a",
+          "text": "Arts, Crafts & Sewing"
+        },
+        {
+          "tag": "a",
+          "text": "Automotive & Motorcycle"
+        },
+        {
+          "tag": "a",
+          "text": "Computers, Office & Security"
+        },
+        {
+          "tag": "a",
+          "text": "Luggage & Travel Gear"
+        },
+        {
+          "tag": "a",
+          "text": "Shoes & Footwear"
+        },
+        {
+          "tag": "a",
+          "text": "Women’s Fashion"
+        },
+        {
+          "tag": "a",
+          "text": "Boys’ Fashion"
+        },
+        {
+          "tag": "a",
+          "text": "Girls’ Fashion"
+        },
+        {
+          "tag": "a",
+          "text": "Food Service & Hospitality"
+        },
+        {
+          "tag": "a",
+          "text": "Baby & Maternity"
+        },
+        {
+          "tag": "a",
+          "text": "Weddings & Events"
+        },
+        {
+          "tag": "h2",
+          "text": "Winning products — recent bestselling"
+        },
+        {
+          "tag": "p",
+          "text": "Winning cards show sold counts only, no prices."
+        },
+        {
+          "tag": "h3",
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "a",
+          "text": "Go to analyze ↗"
+        },
+        {
+          "tag": "h3",
+          "text": "Red Strawberry Stud Earrings – Cute Fruit"
+        },
+        {
+          "tag": "h3",
+          "text": "Navy Thermal Underwear Set"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Canned Soft Drink 365ml"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Bow Pearl Drop Earrings"
+        },
+        {
+          "tag": "h3",
+          "text": "Black Velvet Bow Hair Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Gold Metal Hair Claw Clip"
+        },
+        {
+          "tag": "h3",
+          "text": "Blush Compact Set – Rosy Cheeks"
+        },
+        {
+          "tag": "h2",
+          "text": "Fast delivery"
+        },
+        {
+          "tag": "p",
+          "text": "Enjoy speedy shipping service here — free-shipping picks (free over ৳1,500), fastest first by sales."
+        },
+        {
+          "tag": "small",
+          "text": "62 sold · Free shipping over ৳1,500"
+        },
+        {
+          "tag": "small",
+          "text": "7 sold · Free shipping over ৳1,500"
+        },
+        {
+          "tag": "small",
+          "text": "6 sold · Free shipping over ৳1,500"
+        },
+        {
+          "tag": "small",
+          "text": "5 sold · Free shipping over ৳1,500"
+        }
+      ]
+    },
+    "developer@390": {
+      "h1": "ডেভেলপার ও API",
+      "overflow": 0,
+      "bnChars": 168,
+      "latChars": 2096,
+      "enCount": 13,
+      "enTotal": 13,
+      "enItems": [
+        {
+          "tag": "h2",
+          "text": "Developer & API"
+        },
+        {
+          "tag": "p",
+          "text": "Reference for Nook’s seller APIs. No calls are made from this page."
+        },
+        {
+          "tag": "h3",
+          "text": "Seller API"
+        },
+        {
+          "tag": "h3",
+          "text": "Products"
+        },
+        {
+          "tag": "h3",
+          "text": "Inventory"
+        },
+        {
+          "tag": "h3",
+          "text": "Disputes"
+        },
+        {
+          "tag": "h3",
+          "text": "Finances & analytics"
+        },
+        {
+          "tag": "h3",
+          "text": "Notifications"
+        },
+        {
+          "tag": "h3",
+          "text": "Product images (upload)"
+        },
+        {
+          "tag": "h3",
+          "text": "Verification (KYC)"
+        },
+        {
+          "tag": "p",
+          "text": "Never put a real token in a listing or a shared file."
+        },
+        {
+          "tag": "h3",
+          "text": "What Nook’s developer platform does not have yet"
+        },
+        {
+          "tag": "p",
+          "text": "No app/key concept, no App Console, no API permission requests, no OAuth authorisation flow, no announcements, community or support tickets, and no error taxonomy page — the seller API uses a Bearer JWT only. A developer platform needs backend work (Phase 3)."
+        }
+      ]
+    }
+  },
+  "summary": {
+    "overview": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "সংক্ষিপ্ত বিবরণ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "notifications": {
+      "en1280": 33,
+      "en390": 33,
+      "h1_1280": "বিজ্ঞপ্তি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "products": {
+      "en1280": 20,
+      "en390": 20,
+      "h1_1280": "পণ্য",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "inventory": {
+      "en1280": 39,
+      "en390": 39,
+      "h1_1280": "ইনভেন্টরি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "orders": {
+      "en1280": 11,
+      "en390": 11,
+      "h1_1280": "অর্ডার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "returns": {
+      "en1280": 19,
+      "en390": 19,
+      "h1_1280": "ফেরত ও বিরোধ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "drafts": {
+      "en1280": 2,
+      "en390": 2,
+      "h1_1280": "খসড়া অর্ডার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "abandoned": {
+      "en1280": 2,
+      "en390": 2,
+      "h1_1280": "অসম্পূর্ণ চেকআউট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "messages": {
+      "en1280": 2,
+      "en390": 2,
+      "h1_1280": "বার্তা",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "customers": {
+      "en1280": 30,
+      "en390": 30,
+      "h1_1280": "গ্রাহক",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "reviews": {
+      "en1280": 17,
+      "en390": 17,
+      "h1_1280": "রিভিউ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "qa": {
+      "en1280": 9,
+      "en390": 9,
+      "h1_1280": "প্রশ্নোত্তর",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "analytics": {
+      "en1280": 23,
+      "en390": 23,
+      "h1_1280": "অ্যানালিটিক্স",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "promotions": {
+      "en1280": 17,
+      "en390": 17,
+      "h1_1280": "প্রচার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "marketing": {
+      "en1280": 2,
+      "en390": 2,
+      "h1_1280": "মার্কেটিং",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "discounts": {
+      "en1280": 17,
+      "en390": 17,
+      "h1_1280": "কুপন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "campaigns": {
+      "en1280": 7,
+      "en390": 7,
+      "h1_1280": "ক্যাম্পেইন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "affiliate": {
+      "en1280": 10,
+      "en390": 10,
+      "h1_1280": "অ্যাফিলিয়েট ও অংশীদার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "store-profile": {
+      "en1280": 34,
+      "en390": 34,
+      "h1_1280": "স্টোর প্রোফাইল",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "verification": {
+      "en1280": 25,
+      "en390": 25,
+      "h1_1280": "যাচাইকরণ (KYC)",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "store-categories": {
+      "en1280": 2,
+      "en390": 2,
+      "h1_1280": "দোকানের বিভাগ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "collections": {
+      "en1280": 2,
+      "en390": 2,
+      "h1_1280": "কালেকশন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "content": {
+      "en1280": 1,
+      "en390": 1,
+      "h1_1280": "কনটেন্ট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "markets": {
+      "en1280": 1,
+      "en390": 1,
+      "h1_1280": "বাজার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "finances": {
+      "en1280": 27,
+      "en390": 27,
+      "h1_1280": "অর্থ ও পেআউট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "shipping": {
+      "en1280": 8,
+      "en390": 8,
+      "h1_1280": "ডেলিভারি ও শিপিং",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "payments": {
+      "en1280": 3,
+      "en390": 3,
+      "h1_1280": "পেমেন্ট",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "performance": {
+      "en1280": 18,
+      "en390": 18,
+      "h1_1280": "কর্মক্ষমতা",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "staff": {
+      "en1280": 3,
+      "en390": 3,
+      "h1_1280": "ব্যবহারকারী ও অনুমতি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "domains": {
+      "en1280": 1,
+      "en390": 1,
+      "h1_1280": "ডোমেইন",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "settings": {
+      "en1280": 14,
+      "en390": 14,
+      "h1_1280": "সেটিংস",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "online-store": {
+      "en1280": 2,
+      "en390": 2,
+      "h1_1280": "অনলাইন স্টোর",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "pos": {
+      "en1280": 2,
+      "en390": 2,
+      "h1_1280": "পয়েন্ট অব সেল",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "b2b": {
+      "en1280": 2,
+      "en390": 2,
+      "h1_1280": "পাইকারি ও B2B",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "apps": {
+      "en1280": 1,
+      "en390": 1,
+      "h1_1280": "অ্যাপ",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "guides": {
+      "en1280": 32,
+      "en390": 32,
+      "h1_1280": "বিক্রেতা নির্দেশিকা ও নীতি",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "ds-centre": {
+      "en1280": 75,
+      "en390": 75,
+      "h1_1280": "ডিএস সেন্টার",
+      "overflow1280": 0,
+      "overflow390": 0
+    },
+    "developer": {
+      "en1280": 13,
+      "en390": 13,
+      "h1_1280": "ডেভেলপার ও API",
+      "overflow1280": 0,
+      "overflow390": 0
+    }
+  },
+  "demoLogin": 200
+}

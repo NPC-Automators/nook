@@ -1,0 +1,144 @@
+{
+  "register": {
+    "status": 201
+  },
+  "address": {
+    "status": 422,
+    "j": {
+      "error": {
+        "code": "unprocessable_entity",
+        "message": "Failed to deserialize the JSON body into the target type: missing field `address_line` at line 1 column 121"
+      }
+    }
+  },
+  "previewCheap": {
+    "data": {
+      "subtotal": 350,
+      "discounts": [],
+      "discount_total": 0,
+      "coins_discount": 0,
+      "coins_spent": 0,
+      "coins_balance": 0,
+      "shipping_fee": 60,
+      "shipping_method": "standard",
+      "city": "Dhaka",
+      "total": 410,
+      "item_count": 1,
+      "placeable": true
+    }
+  },
+  "previewBig": {
+    "data": {
+      "subtotal": 3049,
+      "discounts": [],
+      "discount_total": 0,
+      "coins_discount": 0,
+      "coins_spent": 0,
+      "coins_balance": 0,
+      "shipping_fee": 0,
+      "shipping_method": "standard",
+      "city": "Dhaka",
+      "total": 3049,
+      "item_count": 2,
+      "placeable": true
+    }
+  },
+  "previewCoupon": {
+    "data": {
+      "subtotal": 3049,
+      "discounts": [
+        {
+          "code": "NOOKBF370",
+          "amount": 370,
+          "applies": true,
+          "reason": null
+        }
+      ],
+      "discount_total": 370,
+      "coins_discount": 0,
+      "coins_spent": 0,
+      "coins_balance": 0,
+      "shipping_fee": 0,
+      "shipping_method": "standard",
+      "city": "Dhaka",
+      "total": 2679,
+      "item_count": 2,
+      "placeable": true
+    }
+  },
+  "checkout": {
+    "status": 400,
+    "j": {
+      "error": {
+        "code": "bad_request",
+        "message": "bad request: delivery address is required"
+      }
+    }
+  },
+  "pdp": {
+    "reviewsHeading": "Customer Reviews (2)",
+    "reviewCards": 30,
+    "reviewNames": 1,
+    "qaHeading": "Questions & Answers",
+    "bundle": "Frequently bought together",
+    "bundleRail": null,
+    "shipNote": "Free shipping on orders over ৳1,500.",
+    "priceShown": "৳2,799",
+    "eva": false
+  },
+  "pdpHeads": {
+    "heads": [
+      "Frequently bought together"
+    ],
+    "bodyHasF4": false
+  },
+  "recentlyViewed": {
+    "hasRail": true,
+    "hasSpykar": true
+  },
+  "f1cart": {
+    "beforeCount": 2,
+    "afterCount": 3,
+    "urlAfter": "http://127.0.0.1:3000/",
+    "centreHit": "glyph"
+  },
+  "accountCoupons": {
+    "coupons": [],
+    "expiry": [],
+    "tabs": [
+      "Wishlist",
+      "Addresses",
+      "Notifications",
+      "My Coupons",
+      "My Coins",
+      "Followed stores",
+      "Settings",
+      "Settings",
+      "Wishlist · 0↗",
+      "My Coins · 0 coins↗",
+      "My Coupons · 3 available↗",
+      "Notifications↗"
+    ]
+  },
+  "eva": {
+    "hasEva": true,
+    "snippet": "Eva — automated help Service Records",
+    "autoLabel": true
+  },
+  "appBanner": {
+    "appNote": "Nook has no published app yet — the web store is the full experience for now.",
+    "hasAppStoreLink": false
+  },
+  "pageErrors": [],
+  "cleanup": {
+    "status": 200,
+    "j": {
+      "data": {
+        "deleted": true,
+        "orders_deleted": 0,
+        "store_deleted": false
+      }
+    },
+    "reloginStatus": 401
+  }
+}

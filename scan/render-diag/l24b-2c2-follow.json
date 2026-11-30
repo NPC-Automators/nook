@@ -1,0 +1,44 @@
+{
+  "errors": [],
+  "created": {
+    "status": 201,
+    "id": "007bbf04-34e9-420f-b85e-daaa1e9c0f70",
+    "name": "L24B Audit Widget 2"
+  },
+  "pdp": {
+    "h1": "L24B Audit Widget 2",
+    "hasPrice": true,
+    "overflow": 0
+  },
+  "bigSet": true,
+  "dialogTextAfterBig": "5 MB. Images are optional — listings without a photo show an “Image unavailable” placeholder; 1:1 or 3:4, minimum 800×800 recommended, no watermarks or promo text. The first image is the main image. Uploads after the product is saved (POST /api/v1/seller/products/:id/images → 201).",
+  "toastAfterBigSave": "Product updated. bad request: image too large (max 5 MB)",
+  "imagesAfterBig": [],
+  "variantStockFields": [
+    {
+      "name": "vs_Size:S",
+      "value": "0",
+      "visible": true
+    },
+    {
+      "name": "vs_Size:M",
+      "value": "0",
+      "visible": true
+    }
+  ],
+  "variantsAfterStockEdit": [
+    {
+      "id": "05b710b2-8a3d-40a7-a239-253cf1753dce",
+      "name": "Size: S",
+      "price_delta": 0,
+      "stock": 0
+    },
+    {
+      "id": "9fd5e0e6-43a7-42ab-8801-50b488ab4ba6",
+      "name": "Size: M",
+      "price_delta": 0,
+      "stock": 0
+    }
+  ],
+  "deleted": 200
+}

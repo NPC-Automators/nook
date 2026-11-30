@@ -1,0 +1,68 @@
+{
+  "pass": [
+    "affiliate-confirm-survives-repaint",
+    "verification-uuids-shortened",
+    "nodept-empty-default",
+    "nodept-save-blocked",
+    "big-image-inline-error",
+    "dialog-close-x-44"
+  ],
+  "fail": [
+    {
+      "name": "variant-stock-same-edit",
+      "detail": {
+        "hasStockS": false,
+        "hasStockM": false
+      }
+    }
+  ],
+  "checks": {
+    "affiliate-repaint": {
+      "pre": {
+        "confirm": true,
+        "code": "NK-AF-7F7C3E8A"
+      },
+      "post": {
+        "confirm": true,
+        "enrolled": true,
+        "code": "NK-AF-7F7C3E8A",
+        "confirmHead": "Interest registered — code NK-AF-7F7C3E8A\n\nThanks, L25F Aff2. Your signup (Chat groups) is pending — approval is manual."
+      }
+    },
+    "cleanup-aff2": {
+      "status": 200
+    },
+    "verification-uuids-after": {
+      "fullUuid": false,
+      "shortForm": true,
+      "sample": "d7b4e578….png"
+    },
+    "nodept-default": {
+      "val": "",
+      "firstOpt": "Choose a department",
+      "subVal": "",
+      "subFirst": "Choose a department first"
+    },
+    "nodept-save-blocked": {
+      "notifyShown": true,
+      "dialogStillOpen": true,
+      "created": false
+    },
+    "big-image-inline": {
+      "inputFound": true,
+      "hidden": false,
+      "text": "Image is too large (7.7 MB) — max 5 MB per image. Choose a smaller file."
+    },
+    "variant-live-stocks": {
+      "hasStockS": false,
+      "hasStockM": false
+    },
+    "dialog-close-x-after": {
+      "cx": {
+        "h": 44,
+        "w": 44
+      }
+    }
+  },
+  "errors": []
+}

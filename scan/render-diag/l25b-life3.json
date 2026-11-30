@@ -1,0 +1,65 @@
+{
+  "loop": 25,
+  "lane": "B-life3",
+  "errors": [],
+  "r": {
+    "order": {
+      "checkout": 200
+    },
+    "page1": {
+      "shownOrderNumbers": [
+        "NK-20261130-0190",
+        "NK-20261130-0086",
+        "NK-20261130-0063",
+        "NK-20261130-0037",
+        "NK-20261130-0035",
+        "NK-20261130-0034",
+        "NK-20261130-0026",
+        "NK-20261130-0025",
+        "NK-20261130-0024",
+        "NK-20261130-0023",
+        "NK-20261130-0022",
+        "NK-20261130-0021",
+        "NK-20261130-0019",
+        "NK-20261130-0014",
+        "NK-20261130-0013",
+        "NK-20261130-0012",
+        "NK-20261130-0011",
+        "NK-20261130-0007",
+        "NK-20261130-0003",
+        "NK-20261130-0001"
+      ],
+      "pager": [
+        "Verification (KYC) ›",
+        "Next →"
+      ],
+      "header": "Orders\n20 results"
+    },
+    "orderOnPage1": false,
+    "search": {
+      "input": true,
+      "submitted": true,
+      "orderOnPageAfterSearch": true,
+      "pageText": "DS\nDemo Store\nMarketplace Store · ★ — · 1 follower\nView storefront ↗\n\nGeneral\n\nOverview\nNotifications (278)\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDraft orders\nAbandoned checkouts\n\nCustomers\n\nMessages\nCustomer list\nReviews\nQ&A\n\nGrowth\n\nAnalytics\nPromotions\nMarketing\nCoupons\nCampaigns\nAffiliate & partners\n\nStore\n\nStore profile\nVerification (KYC)\nStore categories\nCollections\nContent\nMarkets\n\nBusiness\n\nFinances & payouts\nShipping & delivery\nPayments\nPerformance\nUsers & permissions\nDomains\nSettings\n\nSales channels\n\nOnline Store\nPoint of Sale\nWholesale & B2B\nApps\n\nHelp\n\nSeller guide"
+    },
+    "opened": {
+      "found": false
+    },
+    "managePlaced": null,
+    "afterConfirm": {
+      "confirm": false
+    },
+    "shipped": {
+      "opened2": false,
+      "ship": false,
+      "shipSubmit": {
+        "dlg": false
+      }
+    },
+    "manageShipped": null,
+    "cleanup": {
+      "status": 200,
+      "orders_deleted": 1
+    }
+  }
+}

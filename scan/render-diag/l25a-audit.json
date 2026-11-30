@@ -1,0 +1,323 @@
+{
+  "findings": [
+    {
+      "sev": "P2",
+      "title": "wholesale BN h2s stay English @1280",
+      "detail": {
+        "eng": [
+          "Demo Business Store",
+          "Demo Direct Store"
+        ]
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "wholesale BN h2s stay English @390",
+      "detail": {
+        "eng": [
+          "Demo Business Store",
+          "Demo Direct Store"
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "BN English leak on home @390",
+      "detail": {
+        "leaks": [
+          "Bangladesh",
+          "Spykar Men Stripes Grey Sweaters",
+          "Bamboo Toothbrush and Toothpaste Tube Set",
+          "Contemporary Storage Unit",
+          "Classic Bedding Set",
+          "Premium Table",
+          "Modern Chair",
+          "Minimalist Table",
+          "Modern Table",
+          "Classic Chair",
+          "Elegant Chair",
+          "Elegant Sofa"
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "BN English leak on search @390",
+      "detail": {
+        "leaks": [
+          "Bangladesh",
+          "Spykar Men Stripes Grey Sweaters",
+          "Bamboo Toothbrush and Toothpaste Tube Set",
+          "Contemporary Storage Unit",
+          "Classic Bedding Set",
+          "Premium Table",
+          "Modern Chair",
+          "Minimalist Table",
+          "Modern Table",
+          "Classic Chair",
+          "Elegant Chair",
+          "Elegant Sofa"
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "BN English leak on pdp @390",
+      "detail": {
+        "leaks": [
+          "Spykar Men Stripes Grey Sweaters",
+          "L21BAPI10",
+          "NOOKBF370",
+          "NOOKBF500",
+          "Service commitment",
+          "Shipping Free",
+          "Delivery Dec 04 - Dec 06",
+          "Black Bow Pearl Drop Earrings",
+          "men-clothing",
+          "S, M, L, XL",
+          "Reid & Taylor Men Brown Blazer",
+          "Dark Green Crew Neck Sweatshirt"
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "BN English leak on account @390",
+      "detail": {
+        "leaks": [
+          "L25A Buyer"
+        ]
+      }
+    },
+    {
+      "sev": "P3",
+      "title": "BN English leak on wholesale @390",
+      "detail": {
+        "leaks": [
+          "Services",
+          "Financial services",
+          "Item analysis",
+          "Dropshipping API",
+          "RFQ for product sourcing",
+          "Tips for starting your business",
+          "WHOLESALE FEST",
+          "Phone cases for resale",
+          "Kitchen gadgets in bulk",
+          "LED strip lights wholesale",
+          "Sourcing",
+          "Shop Radar"
+        ]
+      }
+    }
+  ],
+  "checks": {
+    "setup": {
+      "buyer": 201,
+      "aff": 201,
+      "seller": 200,
+      "hasTok": true
+    },
+    "affiliate-race": {
+      "filled": {
+        "name": "L25A Aff",
+        "email": "l25a-aff@nook.test",
+        "t": 1796070544436
+      },
+      "at15": [
+        "L25A Aff",
+        "l25a-aff@nook.test"
+      ],
+      "at30": [
+        "L25A Aff",
+        "l25a-aff@nook.test"
+      ],
+      "at50": [
+        "L25A Aff",
+        "l25a-aff@nook.test"
+      ]
+    },
+    "affiliate-submit": {
+      "clicked": true,
+      "confirmAt800ms": false,
+      "enrolledAt2300ms": false,
+      "c1": "Home\n›\nAffiliate programme\n📣 Promote, earn and grow\nNook Affiliate Programme\n\nRegister your interest in the Nook Affiliate Programme — an invite-only pilot. Co",
+      "c2": "Home\n›\nAffiliate programme\n📣 Promote, earn and grow\nNook Affiliate Programme\n\nRegister your interest in the Nook Affiliate Programme — an invite-only pilot. Co"
+    },
+    "wholesale-bn-1280": {
+      "h2s": [
+        "ছবি দিয়ে খুঁজুন",
+        "ব্যবসায়িক সুবিধা",
+        "আবার অর্ডার করুন",
+        "সেরা বিক্রেতাদের পছন্দ",
+        "Demo Store",
+        "Demo Business Store",
+        "Demo Direct Store",
+        "বাল্ক সেভার হাব",
+        "আপনার জন্য বাছাই করা",
+        "বাল্কে উপলব্ধ পণ্য",
+        "কীবোর্ড শর্টকাট"
+      ],
+      "scrollWidth": 1280,
+      "innerWidth": 1280,
+      "logo": {
+        "h": 44,
+        "w": 97.609375
+      }
+    },
+    "wholesale-bn-390": {
+      "h2s": [
+        "ছবি দিয়ে খুঁজুন",
+        "ব্যবসায়িক সুবিধা",
+        "আবার অর্ডার করুন",
+        "সেরা বিক্রেতাদের পছন্দ",
+        "Demo Store",
+        "Demo Business Store",
+        "Demo Direct Store",
+        "বাল্ক সেভার হাব",
+        "আপনার জন্য বাছাই করা",
+        "বাল্কে উপলব্ধ পণ্য",
+        "কীবোর্ড শর্টকাট"
+      ],
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "logo": {
+        "h": 44,
+        "w": 82.421875
+      }
+    },
+    "wholesale-en-390": {
+      "h2s": [
+        "Search by image",
+        "Business benefits",
+        "Order it again",
+        "Top seller picks",
+        "Demo Store",
+        "Demo Business Store",
+        "Demo Direct Store",
+        "Bulk saver hub",
+        "Picked for you",
+        "Products available in bulk",
+        "Keyboard shortcuts"
+      ],
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "logo": {
+        "h": 44,
+        "w": 82.421875
+      }
+    },
+    "seller-inputs-en-1280": {
+      "adminq": {
+        "h": 44,
+        "minH": "44px"
+      },
+      "q": {
+        "h": 44,
+        "minH": "auto"
+      }
+    },
+    "seller-inputs-bn-390": {
+      "adminq": {
+        "h": 44,
+        "minH": "44px"
+      },
+      "q": {
+        "h": 44,
+        "minH": "auto"
+      }
+    },
+    "home-1280": {
+      "cards": 18,
+      "sw": 1280,
+      "iw": 1280
+    },
+    "pdp-review-count": {
+      "tab": 1,
+      "section": null,
+      "liveTotal": 1
+    },
+    "cart-add-api": {
+      "status": 200,
+      "pid": "00a854be-6820-46db-b84c-54d3145599dd"
+    },
+    "cart-390": {
+      "cartTxt": "Home | › | Cart | Cart |  | 1 item |  | Big Sale | › |  | You've unlocked free shipping on this order |  | Free shipping on orders over ৳1,500 |  Select all (1/1) | Clear cart |  Demo Store | ৳2,699 · 1 item | Buy from this Seller |  | L2"
+    },
+    "bn-leak-home-390": {
+      "leaks": [
+        "Bangladesh",
+        "Spykar Men Stripes Grey Sweaters",
+        "Bamboo Toothbrush and Toothpaste Tube Set",
+        "Contemporary Storage Unit",
+        "Classic Bedding Set",
+        "Premium Table",
+        "Modern Chair",
+        "Minimalist Table",
+        "Modern Table",
+        "Classic Chair",
+        "Elegant Chair",
+        "Elegant Sofa"
+      ]
+    },
+    "bn-leak-search-390": {
+      "leaks": [
+        "Bangladesh",
+        "Spykar Men Stripes Grey Sweaters",
+        "Bamboo Toothbrush and Toothpaste Tube Set",
+        "Contemporary Storage Unit",
+        "Classic Bedding Set",
+        "Premium Table",
+        "Modern Chair",
+        "Minimalist Table",
+        "Modern Table",
+        "Classic Chair",
+        "Elegant Chair",
+        "Elegant Sofa"
+      ]
+    },
+    "bn-leak-pdp-390": {
+      "leaks": [
+        "Spykar Men Stripes Grey Sweaters",
+        "L21BAPI10",
+        "NOOKBF370",
+        "NOOKBF500",
+        "Service commitment",
+        "Shipping Free",
+        "Delivery Dec 04 - Dec 06",
+        "Black Bow Pearl Drop Earrings",
+        "men-clothing",
+        "S, M, L, XL",
+        "Reid & Taylor Men Brown Blazer",
+        "Dark Green Crew Neck Sweatshirt"
+      ]
+    },
+    "bn-leak-account-390": {
+      "leaks": [
+        "L25A Buyer"
+      ]
+    },
+    "bn-leak-wholesale-390": {
+      "leaks": [
+        "Services",
+        "Financial services",
+        "Item analysis",
+        "Dropshipping API",
+        "RFQ for product sourcing",
+        "Tips for starting your business",
+        "WHOLESALE FEST",
+        "Phone cases for resale",
+        "Kitchen gadgets in bulk",
+        "LED strip lights wholesale",
+        "Sourcing",
+        "Shop Radar"
+      ]
+    },
+    "cleanup-l25a-buyer@nook.test": {
+      "status": 200
+    },
+    "cleanup-l25a-aff@nook.test": {
+      "status": 200
+    }
+  },
+  "errors": []
+}

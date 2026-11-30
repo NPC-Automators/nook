@@ -1,0 +1,26 @@
+{
+  "loop": 25,
+  "fix": "F1-followup3",
+  "errors": [],
+  "suitePreviewBtns": 3,
+  "clicked": {
+    "found": true,
+    "value": "00a854be-6820-46db-b84c-54d3145599dd"
+  },
+  "dialog": {
+    "open": true,
+    "cls": "qv-wide",
+    "textLen": 510
+  },
+  "quickView": {
+    "leftoverEnglish": [],
+    "bengaliFound": [
+      "সেবার অঙ্গীকার",
+      "বিক্রেতা",
+      "পরিমাণ",
+      "কার্টে যোগ করুন",
+      "ফেরত ও রিফান্ড নীতি",
+      "নিরাপত্তা ও গোপনীয়তা"
+    ]
+  }
+}

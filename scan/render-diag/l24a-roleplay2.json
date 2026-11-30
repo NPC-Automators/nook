@@ -1,0 +1,179 @@
+{
+  "sections": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "address": {
+      "status": 201
+    },
+    "pdp-ui-add": {
+      "variantLClicked": true,
+      "addClicked": true,
+      "cartLines": [
+        {
+          "name": "",
+          "variant": "L",
+          "qty": 1
+        }
+      ]
+    },
+    "preview-no-coupon": {
+      "status": 200,
+      "body": "{\"data\":{\"subtotal\":2799,\"discounts\":[],\"discount_total\":0,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"standard\",\"city\":\"Dhaka\",\"total\":2799,\"item_count\":1,\"placeable\":true}}"
+    },
+    "coupon-validate-NOOKBF370": {
+      "status": 422,
+      "body": "{\"error\":{\"code\":\"unprocessable_entity\",\"message\":\"Failed to deserialize the JSON body into the target type: items[0]: missing field `qty` at line 1 column 95\"}}"
+    },
+    "coupon-validate-NOOKBF500": {
+      "status": 422,
+      "body": "{\"error\":{\"code\":\"unprocessable_entity\",\"message\":\"Failed to deserialize the JSON body into the target type: items[0]: missing field `qty` at line 1 column 95\"}}"
+    },
+    "checkout-390-ui": {
+      "sw": 390,
+      "payments": [
+        "Cash on delivery",
+        "bKash",
+        "Nagad",
+        "Card"
+      ],
+      "hasCouponInput": false,
+      "totals": {
+        "subtotal": "Subtotal",
+        "discount": "Discount",
+        "total": "total"
+      },
+      "bodyHas": "Skip to content | nook. | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Lights & Lighting | A"
+    },
+    "checkout-coupon-ui-500": {
+      "applied": false,
+      "reason": "no-input",
+      "discount": "Discount",
+      "total": "total",
+      "has500": false
+    },
+    "place-order-1": {
+      "clicked": true,
+      "url": "http://localhost:3000/commerce.html?view=confirmation&placed=NK-20261130-0169",
+      "tail": "Skip to content | nook. | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Lights & Lighting | Appliances | Beauty & Personal Care | Health & Household | Sports"
+    },
+    "order1-api": {
+      "number": "NK-20261130-0169",
+      "id": "d87b72ad-b24e-41bf-8f4d-ef7c8b3cfe9c",
+      "status": "placed",
+      "total": 2429,
+      "payment": "cod",
+      "discount": 370
+    },
+    "cancel-ui": {
+      "cancelBtn": "Cancel order",
+      "confirmBtn": null,
+      "statusAfter": "placed",
+      "body": "{\"data\":{\"id\":\"d87b72ad-b24e-41bf-8f4d-ef7c8b3cfe9c\",\"user_id\":\"05bc2923-3f01-4069-9075-d6adae115254\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0169\",\"status\":\"placed\",\"subtotal\":2799,\"disco"
+    },
+    "reorder-ui": {
+      "clicked": "Reorder",
+      "cartLines": 1,
+      "url": "http://localhost:3000/commerce.html?view=cart"
+    },
+    "place-order2-api": {
+      "status": 400,
+      "body": "{\"error\":{\"code\":\"bad_request\",\"message\":\"bad request: delivery address is required\"}}"
+    },
+    "order2-api": {
+      "number": "NK-20261130-0169",
+      "id": "d87b72ad-b24e-41bf-8f4d-ef7c8b3cfe9c",
+      "status": "placed",
+      "total": 2429
+    },
+    "ship-order2": {
+      "status": 200
+    },
+    "track-ui": {
+      "clicked": "Track order",
+      "url": "http://localhost:3000/commerce.html?view=orders",
+      "hasTracking": false,
+      "hasPathao": true,
+      "tail": "Skip to content | nook. | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Lights & Lighting | A"
+    },
+    "deliver-order2": {
+      "status": 200
+    },
+    "confirm-receipt-2": {
+      "clicked": true
+    },
+    "review-post": {
+      "posted": false,
+      "reason": "no-textarea",
+      "hasMyReview": false,
+      "reviewCount": "2"
+    },
+    "qa-post": {
+      "posted": false,
+      "reason": "no-q-input",
+      "placeholders": [],
+      "hasMyQ": false,
+      "qaCount": null
+    },
+    "ipr-fill": {
+      "ok": true,
+      "name": true,
+      "email": true,
+      "fields": [
+        "right_type",
+        "holder_name",
+        "contact_email",
+        "listing",
+        "description",
+        "evidence_urls"
+      ]
+    },
+    "ipr-submit": {
+      "submitted": "Submit IPR notice",
+      "ref": null,
+      "tail": "om local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT). Payments are demo only — no real money moves. |  | Nook Market | Help center | Buyer protection | Report IPR infringement | Transparency Center | Affiliate programme | Terms of Use | Privacy Policy | Accessibility | Seller Center | Sitemap | Robots | Payments are demo only — no real money moves | Keyboard shortcuts"
+    },
+    "affiliate-submit-postsettle": {
+      "filled": {
+        "ok": true
+      },
+      "hasCode": true,
+      "tail": "om local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT). Payments are demo only — no real money moves. |  | Nook Market | Help center | Buyer protection | Report IPR infringement | Transparency Center | Affiliate programme | Terms of Use | Privacy Policy | Accessibility | Seller Center | Sitemap | Robots | Payments are demo only — no real money moves | Keyboard shortcuts"
+    },
+    "cleanup-buyer2": {
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    }
+  },
+  "findings": [
+    {
+      "sev": "P2",
+      "title": "order cancel via UI did not cancel",
+      "detail": {
+        "cancel": "Cancel order",
+        "confirmed": null,
+        "status": "placed"
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "track view does not show tracking number",
+      "detail": {
+        "url": "http://localhost:3000/commerce.html?view=orders",
+        "hasTracking": false,
+        "hasPathao": true,
+        "tail": "Skip to content | nook. | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Lights & Lighting | A"
+      }
+    },
+    {
+      "sev": "P2",
+      "title": "IPR submit clicked but no reference shown",
+      "detail": {
+        "ref": null,
+        "tail": "om local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT). Payments are demo only — no real money moves. |  | Nook Market | Help center | Buyer protection | Report IPR infringement | Transparency Center | Affiliate programme | Terms of Use | Privacy Policy | Accessibility | Seller Center | Sitemap | Robots | Payments are demo only — no real money moves | Keyboard shortcuts"
+      }
+    }
+  ],
+  "errors": []
+}

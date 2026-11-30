@@ -652,10 +652,19 @@ export const ratingLabel = (product) => {
   const r = ratingFor(product);
   return r > 0 ? r.toFixed(1) : label("Not rated");
 };
-/* Live review count: the catalogue figure wins when it is positive;
-   when it is 0/absent the live total (fetched reviews, or the detail's
-   sample summary) wins instead of the stale 0. */
-export const reviewCountFor = (product, liveTotal) => {
+/* Live review count (Loop 24 F1 P2): the LIVE total wins once the reviews
+   fetch has resolved (liveResolved — the caller passes
+   serverReviews != null, set by loadProductServerData). The catalogue
+   reviews_count goes stale when a review is deleted (Spykar: catalogue
+   2 vs live total 1 — the tab said "(2)" while the section itself
+   rendered "from 1 review"), so a resolved live total — including 0 —
+   is the truth. While the fetch has NOT resolved yet (first paint,
+   or a stale reviewTotal carried from the previous product) the old
+   order stands: catalogue when positive, else the live total, else
+   the detail's sample summary. */
+export const reviewCountFor = (product, liveTotal, liveResolved) => {
+  if (liveResolved && typeof liveTotal === "number" && liveTotal >= 0)
+    return liveTotal;
   const catalogue =
     typeof product.reviews === "number"
       ? product.reviews
