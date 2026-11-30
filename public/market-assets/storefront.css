@@ -42,6 +42,7 @@
   gap: 5px;
   align-items: center;
   align-self: stretch;
+  min-height: 44px;
   line-height: 1.2;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -78,7 +79,10 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 47px;
   min-width: 0;
-  height: 42px;
+  /* L23-F1 (P3-2): 46px outer = 44px buttons inside the 1px border
+     (same as the ≤650px rule below); the camera + submit buttons
+     measured 42px when the form was 44px. */
+  height: 46px;
   overflow: hidden;
   border: 1px solid #000;
   border-radius: 999px;
@@ -129,14 +133,15 @@
   color: inherit;
   font-size: 14px;
   font-weight: 500;
-  padding: 6px 9px;
+  min-height: 44px;
+  padding: 12px 9px;
   white-space: nowrap;
   border-radius: 6px;
 }
 .market-nav :is(a,button):hover { color: var(--ax-red); }
 .market-nav .all-categories-btn {
   width: 251px;
-  height: 38px;
+  height: 44px;
   justify-content: flex-start;
   gap: 10px;
   padding: 0 16px;
@@ -153,7 +158,7 @@
   align-items: center;
   gap: 10px;
   width: 251px;
-  height: 38px;
+  height: 44px;
   padding: 0 16px;
   border: 0;
   border-radius: 999px;
@@ -684,13 +689,19 @@ dialog.market-drawer[open] {
 .product-bottom { justify-content: start; align-items: baseline; flex-wrap: wrap; gap: 5px; }
 .product-bottom .money { color: var(--ink); font-size: 20px; line-height: 1; }
 .product-bottom .money.sale { color: var(--ax-red); }
+/* L23-F1 (P2-2): "Check availability" on out-of-stock cards was 29px
+   tall — min-height:44px + taller padding makes it a full target. */
 .result-action {
   justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
   border: 1px solid var(--line);
   background: #fff;
   color: #191919;
   border-radius: 999px;
-  padding: 5px 11px;
+  padding: 12px 16px;
   font-size: 11px;
   font-weight: 800;
 }
@@ -700,11 +711,13 @@ dialog.market-drawer[open] {
   border-color: var(--store-secondary);
 }
 .result-action.result-bulk:hover { background: #fbea9c; border-color: #fbea9c; }
-/* Homepage cart action: small white circular button with a black icon. */
+/* Homepage cart action: small white circular button with a black icon.
+   L23-F1: 44px to match the 44px touch-target bar (was 38px). */
 .result-action.result-cart {
   justify-self: end;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
   padding: 0;
   border-radius: 50%;
   display: inline-grid;
@@ -738,6 +751,12 @@ dialog.market-drawer[open] {
 @media (max-width: 650px) {
   .market-header-main { grid-template-columns: auto 1fr auto auto; padding: 4px 9px 8px; }
   .market-search { grid-column: 1/-1; grid-row: 2; }
+  /* Loop 16 R1: in bn mode the row-1 nowrap labels (logo + delivery +
+     language + account) summed to 391px in a 372px content box, so the
+     full-width search row — and the whole page — scrolled sideways by
+     10px at 390px. Let the two-line action labels wrap instead of
+     forcing the grid wider than the viewport. */
+  .market-header-main .market-header-action { white-space: normal; }
   .market-orders { display: none; }
   .market-header-action { padding-inline: 3px; }
   .market-header-action small { font-size: 9px; }
@@ -786,6 +805,14 @@ dialog.market-drawer[open] {
 }
 .suite-form .seller-activate input { width: auto; min-height: 0; }
 
+/* Loop 21 P3: a photo-less product renders a visual tile, not bare
+   text — neutral background, image glyph, same footprint as a product
+   image. Tiles built by noImageTile() (storefront.js) carry the inline
+   SVG below; the legacy text spans productImage()/nookImgFallback in
+   suite-data.js still get the same look here: their text is sized
+   to 0 and the ::before icon (only when no inline <svg> is present)
+   draws the glyph, so no surface ever shows bare "Image unavailable"
+   text. The words survive only as the span's aria-label. */
 .product-no-image {
   display: grid;
   place-items: center;
@@ -793,9 +820,24 @@ dialog.market-drawer[open] {
   height: 100%;
   width: 100%;
   border-radius: 6px;
-  background: #f5f5f5;
-  color: #606472;
-  font-size: 11px;
+  background: #eceef1;
+  color: #8a919c;
+  font-size: 0;
+  line-height: 0;
+}
+.product-no-image svg {
+  width: 36%;
+  height: 36%;
+  max-width: 64px;
+  max-height: 64px;
+}
+.product-no-image:not(:has(svg))::before {
+  content: "";
+  display: block;
+  width: 36%;
+  aspect-ratio: 1;
+  max-width: 64px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a919c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-5-5L5 21'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .pdp-no-photo { grid-column: 1/-1; }
 
@@ -920,7 +962,11 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   z-index: 70;
   width: 290px;
   min-width: 290px;
-  max-height: min(78vh, 700px);
+  /* L15LOGIN: the old min(78vh, 700px) cap clipped ~46px of the menu on
+     390px screens (content 704px vs 658px cap) — the last link was cut
+     off and needed an inner scroll. Cap by the viewport minus the
+     header instead, so the whole menu fits on small screens too. */
+  max-height: min(calc(100vh - 76px), 760px);
   overflow-y: auto;
   background: #fff;
   border: 1px solid #e5e5e5;
@@ -951,7 +997,11 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   color: #191919;
   white-space: nowrap;
 }
-.account-menu a .glyph { width: 16px; height: 16px; flex-shrink: 0; color: #606472; }
+/* L15LOGIN: .account-menu a span { flex: 1 } also matched the icon
+   wrapper, so the 16px glyph stretched to flex:1 (121px) and pushed
+   every icon link's label ~105px right of the plain links' labels
+   (875.6 vs 770.6). Pin the glyph to 16px so all labels line up. */
+.account-menu a .glyph { width: 16px; height: 16px; flex: 0 0 16px; color: #606472; }
 .account-menu a span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Plain-text links align with the icon links' labels. */
 .account-menu a:not(:has(.glyph)) { padding-left: 38px; }
@@ -976,7 +1026,11 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 .account-signin:hover { background: #000; }
 .account-register {
   display: block;
-  width: 100%;
+  /* L15LOGIN: same width/margin as the Sign in pill above it — it was
+     width:100% with no margin, so its edges sat 6px left/right of the
+     pill (732.6/276 vs 738.6/264). */
+  width: calc(100% - 12px);
+  margin: 2px 6px 0;
   border: 0;
   background: none;
   color: #606472;
@@ -988,6 +1042,12 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 .account-register:hover { color: var(--ax-red); }
 /* Signed-in-only entries (My Favorite Stores, Sign out) stay hidden
    until the wrap carries .authed; the auth block hides then. */
+/* T1 (Loop 17 P2): .account-authed-only { display:none } lost to
+   .account-menu a { display:flex } (higher specificity), so "My Favorite
+   Stores" showed in the LOGGED-OUT menu while Sign out (a <button>, no
+   competing `a` rule) hid correctly. Pin the links down too; the
+   .authed rule below still wins when signed in. */
+.account-menu a.account-authed-only { display: none; }
 .account-authed-only { display: none; }
 .market-account-wrap.authed .account-authed-only { display: flex; }
 .market-account-wrap.authed .account-auth { display: none; }
@@ -1175,7 +1235,8 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   border: 1px solid transparent;
   border-radius: 999px;
   background: none;
-  padding: 7px 13px;
+  min-height: 44px;
+  padding: 12px 14px;
   font-size: 13px;
   font-weight: 650;
   color: #191919;
@@ -1196,13 +1257,14 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   gap: 4px;
   margin-top: 18px;
 }
+/* L23-F1 (P3-1): store pagination / "Go" buttons were 34px tall. */
 .store-pages button {
-  min-width: 34px;
-  min-height: 34px;
+  min-width: 44px;
+  min-height: 44px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: #fff;
-  padding: 5px 10px;
+  padding: 10px 12px;
   font-size: 13px;
   font-weight: 650;
 }
@@ -1218,6 +1280,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 }
 .store-goto input {
   width: 60px;
+  min-height: 44px;
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 6px 8px;
@@ -1230,6 +1293,13 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   .store-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .store-count { margin-left: 0; }
   .market-search { grid-template-columns: auto minmax(0, 1fr) 38px 47px; }
+  /* Loop 20 W1 (P1): the all-items layout stacks at narrow widths —
+     the 200px category aside + 240px-min grid side by side overflowed
+     390px (scrollWidth 472). The !important rules beat the inline
+     flex/grid styles in storefront.js. */
+  .store-all-items { flex-direction: column; }
+  .store-all-items > aside { flex: 1 1 auto !important; width: 100%; }
+  .store-all-items .store-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 }
 
 /* Suggest dropdown must escape the search pill, so the pill keeps its shape
@@ -1574,4 +1644,127 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
      sideways (search form 539px wide). Hide the pill on mobile;
      Categories stays reachable from the bottom nav (<=760px). */
   .market-header-main .all-categories-btn { display: none; }
+}
+
+/* ---- Loop 18 U3: rotating hero controls, headline chevron, 2-row
+   mobile header (all frontend-only; this block sits last in the file
+   so it wins over the earlier <=650px header rules). ---- */
+/* F-9: rotating hero — dots + prev/next arrows (market.js builds the
+   controls). The controls are an in-flow full-width row at the bottom
+   of the hero: side-mounted arrows would sit under the fixed
+   floating quick-actions rail (right:12px, vertically centered) and
+   be unclickable, so the cluster is centered [‹] [dots] [›] instead.
+   It works at every width, including phones. */
+.sale-hero { position: relative; }
+.hero-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex: 1 1 100%;
+  order: 10;
+  padding-top: 14px;
+}
+.hero-prev,
+.hero-next {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.hero-prev:hover,
+.hero-next:hover { background: rgb(255 255 255 / 0.3); }
+.hero-dots {
+  display: flex;
+  gap: 2px;
+}
+.hero-dot {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.hero-dot span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.45);
+}
+.hero-dot.is-active span { background: #fff; }
+/* P3-6: the hero headline's trailing chevron rides in a nowrap span
+   with the last word (see heroHeadlineHTML in market.js), so at 390px
+   it can never wrap onto a line of its own. */
+.hero-headline-tail { white-space: nowrap; }
+
+@media (max-width: 650px) {
+  /* P3-5: 2-row mobile header — row 1 is logo + icon-only actions
+     (delivery / language / account lose their text labels; the
+     account glyph the ESC slice hid comes back, otherwise the button
+     would be empty), row 2 is the full-width search. The 1fr track
+     is the delivery column, so the icons sit right. F-6: the search
+     form is 46px tall here (border-box, so 44px content height) and
+     both the submit and the search-by-image buttons measure 44px.
+     Row-1 actions get a 44px min-height so the icon buttons are full
+     touch targets too. */
+  .market-header-main {
+    grid-template-columns: auto 1fr auto auto auto auto;
+    gap: 6px;
+    padding: 4px 9px 6px;
+  }
+  .market-header-main .market-logo { grid-column: 1; grid-row: 1; }
+  .market-header-main .market-delivery { grid-column: 2; grid-row: 1; justify-self: start; }
+  .market-header-main .market-language-wrap { grid-column: 3; grid-row: 1; }
+  .market-header-main .market-account-wrap { grid-column: 4; grid-row: 1; }
+  .market-header-main .market-wishlist { grid-column: 5; grid-row: 1; }
+  .market-header-main .market-cart { grid-column: 6; grid-row: 1; }
+  .market-header-main .market-search { grid-column: 1 / -1; grid-row: 2; height: 46px; }
+  .market-header-main .market-delivery > span:last-child,
+  .market-header-main .market-language > span:last-child,
+  .market-header-main .market-account > span:last-child { display: none; }
+  .market-header-main .market-account > svg { display: block; width: 24px; height: 24px; }
+  .market-header-main .market-header-action { min-height: 44px; }
+}
+
+/* ---- Loop 19 V3 P3: header icon buttons ≥44px wide at 390px ----
+   Row 1 is icon-only at ≤650px (Loop 18), so the buttons measured
+   30–42px wide (glyph + padding). min-width:44px + centred content
+   makes every row-1 action a full touch target; the 1fr delivery
+   track absorbs the extra width, so the 2-row header keeps its
+   161px height with no overflow. The search-by-image button is the
+   38px track of the search grid — widened to 44px here (the 47px
+   submit already clears 44px). */
+@media (max-width: 650px) {
+  .market-header-main .market-header-action { min-width: 44px; justify-content: center; }
+  .market-header-main .market-search { grid-template-columns: auto minmax(0, 1fr) 44px 47px; }
+}
+
+/* ---- Loop 21 P2: home overflows horizontally at 320px ----
+   Baseline: documentElement.scrollWidth 341 at a 320px viewport —
+   the row-1 header tracks (logo + delivery + language + account +
+   wishlist + cart, each min-width:44px from the Loop 19 touch-target
+   rule) summed past 320px, and the full-width search row spanning
+   1/-1 inherited the over-wide grid. At <=360px the wishlist button
+   hides (wishlist stays reachable from the account/cart flows), the
+   logo shrinks, and the grid drops to 5 tracks with tighter gaps, so
+   row 1 fits 320px and the search row measures the viewport width.
+   390px and 1280px keep the Loop 18/19 header untouched. */
+@media (max-width: 360px) {
+  .market-header-main {
+    grid-template-columns: auto 1fr auto auto auto;
+    gap: 4px;
+    padding: 4px 6px 6px;
+  }
+  .market-header-main .market-wishlist { display: none; }
+  .market-header-main .market-logo { font-size: 24px; }
+  .market-header-main .market-search select { width: 60px; }
 }

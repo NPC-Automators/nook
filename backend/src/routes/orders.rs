@@ -990,6 +990,7 @@ async fn checkout(
                 coins_used: coins_used_here,
                 coins_discount: store_coins[idx],
                 total: order_total,
+                refund_total: 0,
                 recipient: Some(address.recipient.clone()),
                 phone: Some(phone.clone()),
                 address: Some(address.address_line.clone()),
@@ -1399,6 +1400,7 @@ fn order_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<Order> {
         coins_used: r.try_get("coins_used")?,
         coins_discount: r.try_get("coins_discount")?,
         total: r.try_get("total")?,
+        refund_total: r.try_get("refund_total").unwrap_or(0),
         recipient: r.try_get("recipient")?,
         phone: r.try_get("phone")?,
         address: r.try_get("address")?,
@@ -2015,6 +2017,7 @@ async fn invoice(
         coins_used: order.coins_used,
         coins_discount: order.coins_discount,
         total: order.total,
+        refund_total: order.refund_total,
         payment_method: order.payment_method.clone(),
     })))
 }
@@ -2344,6 +2347,59 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn order_detail_and_invoice_expose_refund_total_l15() {
+        // Loop 15 P2: the audit case — order NK-20261130-0065 was
+        // resolved with a ৳780 dispute refund, but the buyer order
+        // page and invoice showed no refund (the serializers never
+        // exposed orders.refund_total; only the seller view mapped
+        // it). Seed the same shape directly and assert both buyer
+        // surfaces carry it.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total, refund_total) \
+             VALUES ('o-ref', '00000000-0000-4000-8000-000000000001', 'urban', 'NK-REFUND', 'completed', 840, 840, 780)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('oi-ref', 'o-ref', 'p1', 'Widget', 840, 1, 840)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let detail = get_order(State(state.clone()), test_user(), Path("o-ref".into()))
+            .await
+            .unwrap();
+        assert_eq!(detail.data.order.refund_total, 780);
+        assert_eq!(detail.data.order.total, 840);
+        let inv = invoice(State(state.clone()), test_user(), Path("o-ref".into()))
+            .await
+            .unwrap();
+        assert_eq!(inv.data.refund_total, 780);
+        assert_eq!(inv.data.total, 840);
+        // An order with no refund reports 0 (column DEFAULT 0, read
+        // through order_from_row), never a missing field.
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('o-fresh', '00000000-0000-4000-8000-000000000001', 'urban', 'NK-FRESH', 'placed', 100, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let fresh = get_order(State(state.clone()), test_user(), Path("o-fresh".into()))
+            .await
+            .unwrap();
+        assert_eq!(fresh.data.order.refund_total, 0);
+        let fresh_inv = invoice(State(state.clone()), test_user(), Path("o-fresh".into()))
+            .await
+            .unwrap();
+        assert_eq!(fresh_inv.data.refund_total, 0);
     }
 
     #[tokio::test]

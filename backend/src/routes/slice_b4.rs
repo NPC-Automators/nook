@@ -246,9 +246,10 @@ async fn list_followed_stores(
 /// * `action_taken` — upheld: the listing was removed / action taken.
 /// * `rejected` — the claim did not hold; the listing stays.
 /// * `closed` — closed without action (e.g. withdrawn / duplicate).
+///
 /// Terminal states (`action_taken`, `rejected`, `closed`) cannot be
 /// changed again — a resolution is final.
-
+///
 /// Valid review transitions out of each status.
 fn ipr_next_statuses(status: &str) -> &'static [&'static str] {
     match status {
@@ -717,8 +718,13 @@ fn affiliate_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<AffiliateRecord> 
 
 #[derive(Debug, Serialize)]
 pub struct AffiliateSignupResponse {
+    /// Flattened record fields when the user has signed up; absent
+    /// (serialised as no fields) when they have not — a routine
+    /// "not enrolled" check is a 200 with `already_signed_up: false`,
+    /// not a 404 (Loop 14 P3: the affiliate page logged a console 404
+    /// on every visit for non-affiliates).
     #[serde(flatten)]
-    pub record: AffiliateRecord,
+    pub record: Option<AffiliateRecord>,
     pub already_signed_up: bool,
     /// Approval is manual: a human reviews pilot signups; there is no
     /// auto-approve and no invite-code check yet.
@@ -776,7 +782,7 @@ async fn affiliate_signup(
         return Ok((
             StatusCode::OK,
             Json(ApiResponse::new(AffiliateSignupResponse {
-                record: affiliate_from_row(&row)?,
+                record: Some(affiliate_from_row(&row)?),
                 already_signed_up: true,
                 approval_note: APPROVAL_NOTE,
             })),
@@ -807,13 +813,18 @@ async fn affiliate_signup(
     Ok((
         StatusCode::CREATED,
         Json(ApiResponse::new(AffiliateSignupResponse {
-            record: affiliate_from_row(&row)?,
+            record: Some(affiliate_from_row(&row)?),
             already_signed_up: false,
             approval_note: APPROVAL_NOTE,
         })),
     ))
 }
 
+/// `GET /affiliate/me` — the signed-in user's record, or a 200 with
+/// `already_signed_up: false` and no record fields when they have not
+/// signed up. (Loop 14 P3: this used to 404 for non-affiliates, which
+/// logged a console 404 on every affiliate-page visit; a routine
+/// enrolment check is not a missing resource.)
 async fn affiliate_me(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -821,13 +832,19 @@ async fn affiliate_me(
     let row = sqlx::query("SELECT * FROM affiliates WHERE user_id = ?")
         .bind(&auth.user_id)
         .fetch_optional(&state.pool)
-        .await?
-        .ok_or_else(|| ApiError::NotFound("no affiliate record for this user".into()))?;
-    Ok(Json(ApiResponse::new(AffiliateSignupResponse {
-        record: affiliate_from_row(&row)?,
-        already_signed_up: true,
-        approval_note: APPROVAL_NOTE,
-    })))
+        .await?;
+    match row {
+        Some(row) => Ok(Json(ApiResponse::new(AffiliateSignupResponse {
+            record: Some(affiliate_from_row(&row)?),
+            already_signed_up: true,
+            approval_note: APPROVAL_NOTE,
+        }))),
+        None => Ok(Json(ApiResponse::new(AffiliateSignupResponse {
+            record: None,
+            already_signed_up: false,
+            approval_note: APPROVAL_NOTE,
+        }))),
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -1315,11 +1332,17 @@ mod tests {
         let (pool, dir) = test_pool().await;
         fixture(&pool).await;
         let st = state(pool);
-        // /me and /stats 404 before signup.
-        assert!(matches!(
-            affiliate_me(State(st.clone()), buyer()).await.unwrap_err(),
-            ApiError::NotFound(_)
-        ));
+        // /me is a 200 with no record before signup (Loop 14 P3: it
+        // used to 404, logging a console 404 on every affiliate-page
+        // visit for non-affiliates); /stats still 404s — the page
+        // only calls it for enrolled users.
+        let me = affiliate_me(State(st.clone()), buyer())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(!me.already_signed_up);
+        assert!(me.record.is_none());
         assert!(matches!(
             affiliate_stats(State(st.clone()), buyer())
                 .await
@@ -1340,9 +1363,16 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(code, StatusCode::CREATED);
-        assert_eq!(res.0.data.record.status, "pending");
-        assert_eq!(res.0.data.record.commission_rate, None);
-        assert!(res.0.data.record.code.starts_with("NK-AF-"));
+        assert_eq!(res.0.data.record.as_ref().unwrap().status, "pending");
+        assert_eq!(res.0.data.record.as_ref().unwrap().commission_rate, None);
+        assert!(res
+            .0
+            .data
+            .record
+            .as_ref()
+            .unwrap()
+            .code
+            .starts_with("NK-AF-"));
         assert!(!res.0.data.already_signed_up);
         // Repeat signup returns the same record (200, idempotent).
         let (code, res) = affiliate_signup(
@@ -1359,14 +1389,14 @@ mod tests {
         .unwrap();
         assert_eq!(code, StatusCode::OK);
         assert!(res.0.data.already_signed_up);
-        assert_eq!(res.0.data.record.channel, "Influencer");
+        assert_eq!(res.0.data.record.as_ref().unwrap().channel, "Influencer");
         // /me returns the record; /stats are real zeros, rate null.
         let me = affiliate_me(State(st.clone()), buyer())
             .await
             .unwrap()
             .0
             .data;
-        assert_eq!(me.record.status, "pending");
+        assert_eq!(me.record.as_ref().unwrap().status, "pending");
         let stats = affiliate_stats(State(st.clone()), buyer())
             .await
             .unwrap()
@@ -1376,11 +1406,15 @@ mod tests {
         assert_eq!(stats.orders, 0);
         assert_eq!(stats.commissions, 0);
         assert_eq!(stats.commission_rate, None);
-        // Other user has no record (ownership isolation).
-        assert!(matches!(
-            affiliate_me(State(st.clone()), other()).await.unwrap_err(),
-            ApiError::NotFound(_)
-        ));
+        // Other user has no record (ownership isolation): /me is a
+        // 200 with already_signed_up false, not a 404.
+        let other_me = affiliate_me(State(st.clone()), other())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(!other_me.already_signed_up);
+        assert!(other_me.record.is_none());
         // Bad channel is a 400.
         let err = affiliate_signup(
             State(st.clone()),

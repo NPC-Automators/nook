@@ -56,13 +56,14 @@ use crate::models::{ApiResponse, ListCounts, Paginated, Pagination};
 use crate::state::AppState;
 use crate::uploads::{
     image_extension, image_extension_from_bytes, kyc_upload_path, mime_for_extension,
-    mime_for_video_extension, upload_path, upload_url, video_extension_from_bytes, KYC_UPLOAD_DIR,
-    MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, UPLOAD_DIR,
+    mime_for_video_extension, remove_local_upload, upload_path, upload_url,
+    video_extension_from_bytes, KYC_UPLOAD_DIR, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, UPLOAD_DIR,
 };
 
 use super::cart::coins_balance;
 use super::coins::grant_delivery_coins;
 use super::notifications::notify;
+use super::products::escape_like;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -101,6 +102,7 @@ pub fn router() -> Router<AppState> {
         .route("/orders/:id/status", patch(update_order_status))
         .route("/orders/:id/shipping", patch(update_order_shipping))
         .route("/disputes", get(list_disputes))
+        .route("/returns", get(list_returns))
         .route("/disputes/:id", get(get_dispute))
         .route("/disputes/:id/reply", post(reply_dispute))
         .route("/disputes/:id/resolve", post(resolve_dispute))
@@ -309,6 +311,13 @@ struct InventoryFilter {
     /// loaded page client-side.
     #[serde(default)]
     out_of_stock_only: Option<bool>,
+    /// Loop 15 P2: substring search on the product name, so the
+    /// Inventory tab can find a product among hundreds without paging
+    /// through them. (There is no SKU column in the schema — the SKU
+    /// field on the add-product form is browser-only — so name is the
+    /// only searchable text here.)
+    #[serde(default)]
+    q: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -2084,8 +2093,8 @@ struct DiagnosisFilter {
 }
 
 /// Score one listing exactly like the frontend `qualityScore()` in
-/// seller.js (name 20, >=3 photos 25, description >=50 chars 20,
-/// >=3 specs/attributes 20, any variant 15; Good >=80, Fair >=50,
+/// seller.js (name 20, 3+ photos 25, description 50+ chars 20,
+/// 3+ specs/attributes 20, any variant 15; Good 80+, Fair 50+,
 /// else Needs work) — same thresholds, same `missing` wording, so the
 /// server view and the editor's score can never disagree.
 fn diagnose_product(
@@ -2197,7 +2206,7 @@ async fn list_diagnosis(
     };
     let (page, per_page) = pagination.normalized();
     let total = filtered.len() as u64;
-    let total_pages = ((total + per_page as u64 - 1) / per_page as u64).max(1) as u32;
+    let total_pages = total.div_ceil(per_page as u64).max(1) as u32;
     let offset = pagination.offset() as usize;
     let items: Vec<DiagnosisItem> = filtered
         .into_iter()
@@ -2760,10 +2769,36 @@ async fn delete_product(
             "cannot delete: {referencing} non-cancelled order(s) reference this product"
         )));
     }
+    // Loop 15 P2: a deleted product's images must not survive it —
+    // collect the stored file URLs BEFORE the rows go (product_images
+    // + the primary image_path), then delete the rows and remove the
+    // local files, exactly like Loop 14's account delete. Remote URLs
+    // are ignored by the remover; a missing file is not an error.
+    let mut image_urls: Vec<String> =
+        sqlx::query_scalar("SELECT url FROM product_images WHERE product_id = ?")
+            .bind(&id)
+            .fetch_all(&state.pool)
+            .await?;
+    let thumb: Option<String> = sqlx::query_scalar("SELECT image_path FROM products WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
+    if let Some(t) = thumb {
+        if !t.is_empty() {
+            image_urls.push(t);
+        }
+    }
     sqlx::query("UPDATE products SET deleted = 1 WHERE id = ?")
         .bind(&id)
         .execute(&state.pool)
         .await?;
+    sqlx::query("DELETE FROM product_images WHERE product_id = ?")
+        .bind(&id)
+        .execute(&state.pool)
+        .await?;
+    for url in &image_urls {
+        remove_local_upload(url);
+    }
     Ok(Json(ApiResponse::new(json!({ "deleted": true, "id": id }))))
 }
 
@@ -2800,21 +2835,39 @@ async fn list_inventory(
     } else {
         String::new()
     };
-    let total: i64 = sqlx::query_scalar(&format!(
-        "SELECT COUNT(*) FROM products WHERE store_id = ? AND deleted = 0 {filter_sql}"
-    ))
-    .bind(&store_id)
-    .fetch_one(&state.pool)
-    .await?;
-    let rows = sqlx::query(&format!(
-        "SELECT * FROM products WHERE store_id = ? AND deleted = 0 {filter_sql}
-         ORDER BY name LIMIT ? OFFSET ?",
-    ))
-    .bind(&store_id)
-    .bind(pagination.limit() as i64)
-    .bind(pagination.offset() as i64)
-    .fetch_all(&state.pool)
-    .await?;
+    // Loop 15 P2: `q` is a substring match on the product name
+    // (LIKE-escaped, so `%`/`_` in the query cannot widen it).
+    let search = filter.q.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let search_sql = if search.is_some() {
+        " AND name LIKE ? ESCAPE '\\'".to_string()
+    } else {
+        String::new()
+    };
+    let search_pat = search.map(|q| format!("%{}%", escape_like(q)));
+    let total_sql = format!(
+        "SELECT COUNT(*) FROM products WHERE store_id = ? AND deleted = 0 {filter_sql}{search_sql}"
+    );
+    let total: i64 = {
+        let mut qb = sqlx::query_scalar(&total_sql).bind(&store_id);
+        if let Some(pat) = &search_pat {
+            qb = qb.bind(pat);
+        }
+        qb.fetch_one(&state.pool).await?
+    };
+    let rows_sql = format!(
+        "SELECT * FROM products WHERE store_id = ? AND deleted = 0 {filter_sql}{search_sql}
+         ORDER BY name LIMIT ? OFFSET ?"
+    );
+    let rows = {
+        let mut qb = sqlx::query(&rows_sql).bind(&store_id);
+        if let Some(pat) = &search_pat {
+            qb = qb.bind(pat);
+        }
+        qb.bind(pagination.limit() as i64)
+            .bind(pagination.offset() as i64)
+            .fetch_all(&state.pool)
+            .await?
+    };
     let product_ids: Vec<String> = rows
         .iter()
         .map(|r| r.try_get::<String, _>("id"))
@@ -3643,6 +3696,51 @@ async fn list_disputes(
         list_q = list_q.bind(s);
     }
     if let Some(s) = &filter.status {
+        list_q = list_q.bind(s);
+    }
+    let rows = list_q
+        .bind(pagination.limit() as i64)
+        .bind(pagination.offset() as i64)
+        .fetch_all(&state.pool)
+        .await?;
+    let mut items = Vec::new();
+    for r in &rows {
+        items.push(dispute_row_from_row(r)?);
+    }
+    Ok(Json(Paginated::new(items, total, &pagination)))
+}
+
+/// GET /api/v1/seller/returns — the seller's return requests, newest
+/// first, paginated (Loop 16 R2 P2). A return request IS a dispute of
+/// type `return` (buyer opens it via POST /disputes); before this
+/// endpoint the Returns tab read browser localStorage, which no buyer
+/// flow ever writes, so it could never list a real return. Same
+/// `DisputeRow` shape and store scoping as `list_disputes`, filtered
+/// to `type = 'return'`; other dispute types stay on the Disputes tab.
+/// A seller with no store gets 404 (via `list_scope`); a buyer gets
+/// 403 (via `require_seller`).
+async fn list_returns(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(pagination): Query<Pagination>,
+) -> Result<Json<Paginated<DisputeRow>>> {
+    require_seller(&auth)?;
+    let scope = list_scope(&state.pool, &auth).await?;
+    let store_sql = scope.as_deref().map(|_| "AND d.store_id = ?").unwrap_or("");
+    let count_sql = format!("SELECT COUNT(*) FROM disputes d WHERE d.type = 'return' {store_sql}");
+    let mut count_q = sqlx::query_scalar::<_, i64>(&count_sql);
+    if let Some(s) = &scope {
+        count_q = count_q.bind(s);
+    }
+    let total = count_q.fetch_one(&state.pool).await? as u64;
+    let list_sql = format!(
+        "SELECT d.*, u.name AS buyer_name, o.order_number AS order_number FROM disputes d \
+         LEFT JOIN users u ON u.id = d.user_id LEFT JOIN orders o ON o.id = d.order_id \
+         WHERE d.type = 'return' {store_sql}
+         ORDER BY d.created_at DESC, d.rowid DESC LIMIT ? OFFSET ?"
+    );
+    let mut list_q = sqlx::query(&list_sql);
+    if let Some(s) = &scope {
         list_q = list_q.bind(s);
     }
     let rows = list_q
@@ -8600,6 +8698,7 @@ mod tests {
             Query(InventoryFilter {
                 low_stock_only: Some(true),
                 out_of_stock_only: None,
+                q: None,
             }),
         )
         .await
@@ -8617,12 +8716,147 @@ mod tests {
             Query(InventoryFilter {
                 low_stock_only: None,
                 out_of_stock_only: Some(true),
+                q: None,
             }),
         )
         .await
         .unwrap();
         assert_eq!(inv_out.0.total, 2);
         assert!(inv_out.0.items.iter().all(|r| r.stock == 0 && !r.low_stock));
+    }
+
+    #[tokio::test]
+    async fn inventory_search_matches_name_substring_l15() {
+        // Loop 15 P2: GET /seller/inventory?q=<name> is a substring
+        // match on the product name, so the Inventory tab can find one
+        // product among hundreds without paging. It composes with the
+        // low/out filters, and a LIKE wildcard in the query cannot
+        // widen the match.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "invq@nook.test", "invq-store").await;
+        for (id, name, stock) in [
+            ("invq-1", "Blue Cotton Tote Bag", 10),
+            ("invq-2", "Red Cotton Saree", 3),
+            ("invq-3", "Blue Denim Jacket", 0),
+        ] {
+            sqlx::query(
+                "INSERT INTO products (id, store_id, category, name, price, original, stock) \
+                 VALUES (?, ?, 'women', ?, 1000, 1000, ?)",
+            )
+            .bind(id)
+            .bind(&store_id)
+            .bind(name)
+            .bind(stock)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let search = async |q: &str| {
+            list_inventory(
+                State(state.clone()),
+                auth(&seller_id, "invq@nook.test", "seller"),
+                Query(Pagination::default()),
+                Query(InventoryFilter {
+                    low_stock_only: None,
+                    out_of_stock_only: None,
+                    q: Some(q.to_string()),
+                }),
+            )
+            .await
+            .unwrap()
+            .0
+        };
+        let cotton = search("cotton").await;
+        assert_eq!(cotton.total, 2);
+        assert!(cotton.items.iter().all(|r| r.name.contains("Cotton")));
+        // Case-insensitive substring.
+        let blue = search("BLUE").await;
+        assert_eq!(blue.total, 2);
+        // No match is an honest empty page.
+        assert_eq!(search("zzz-no-such").await.total, 0);
+        // A literal `%` in the query must not widen the match.
+        assert_eq!(search("%").await.total, 0);
+        // Empty/blank q behaves like no q at all.
+        let all = search("   ").await;
+        assert_eq!(all.total, 3);
+        // Composes with the low-stock filter: only the low cotton item.
+        let low_cotton = list_inventory(
+            State(state.clone()),
+            auth(&seller_id, "invq@nook.test", "seller"),
+            Query(Pagination::default()),
+            Query(InventoryFilter {
+                low_stock_only: Some(true),
+                out_of_stock_only: None,
+                q: Some("cotton".into()),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(low_cotton.total, 1);
+        assert_eq!(low_cotton.items[0].product_id, "invq-2");
+    }
+
+    #[tokio::test]
+    async fn delete_product_removes_images_and_files_l15() {
+        // Loop 15 P2: deleting a product must remove its
+        // product_images rows AND its local image files — the old code
+        // only set deleted=1, so GET /uploads/<file> kept serving the
+        // image of a deleted product (audit orphan
+        // 13e71bf6-9e2a-4599-b3a6-fb1c565b8edf.png).
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "delimg@nook.test", "delimg-store").await;
+        // A real file under the uploads dir (uuid name, removed by the
+        // code under test; defensively removed again at the end).
+        let filename = format!("{}-l15.png", Uuid::new_v4());
+        let path = std::path::Path::new(UPLOAD_DIR).join(&filename);
+        std::fs::write(&path, b"fake-png").unwrap();
+        let url = format!("/uploads/{filename}");
+        let product_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, image_path) \
+             VALUES (?, ?, 'women', 'Delete Me Tote', 500, 500, 5, ?)",
+        )
+        .bind(&product_id)
+        .bind(&store_id)
+        .bind(&url)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO product_images (id, product_id, url, position) VALUES (?, ?, ?, 0)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&product_id)
+        .bind(&url)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let res = delete_product(
+            State(state.clone()),
+            auth(&seller_id, "delimg@nook.test", "seller"),
+            Path(product_id.clone()),
+        )
+        .await
+        .unwrap();
+        assert!(res.0.data["deleted"].as_bool().unwrap());
+        let deleted: i64 = sqlx::query_scalar("SELECT deleted FROM products WHERE id = ?")
+            .bind(&product_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(deleted, 1);
+        let rows_left: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM product_images WHERE product_id = ?")
+                .bind(&product_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(rows_left, 0, "product_images rows must go with the product");
+        assert!(!path.exists(), "local image file must be removed");
+        std::fs::remove_file(&path).ok();
     }
 
     // --- Seller reviews + Q&A (Loop 9, K1) ---------------------------
@@ -8922,5 +9156,119 @@ mod tests {
         .0;
         assert_eq!(res.total, 0);
         assert!(res.questions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn list_returns_only_return_type_disputes_for_own_store() {
+        // Loop 16 R2 P2: GET /seller/returns lists the seller's
+        // return-type disputes (a return request IS a dispute of type
+        // `return`); refund/damaged disputes stay on the Disputes tab
+        // and another store's returns never leak.
+        let pool = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_a, store_a) = make_seller(&pool, "ra@nook.test", "ra-store").await;
+        let (seller_b, store_b) = make_seller(&pool, "rb@nook.test", "rb-store").await;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES ('buyer-r', 'rbuyer@nook.test', 'x', 'R Buyer', 'buyer')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) VALUES \
+             ('o-ra', 'buyer-r', ?, 'NK-R1', 'delivered', 380, 380), \
+             ('o-ra2', 'buyer-r', ?, 'NK-R3', 'delivered', 200, 200), \
+             ('o-rb', 'buyer-r', ?, 'NK-R2', 'delivered', 100, 100)",
+        )
+        .bind(&store_a)
+        .bind(&store_a)
+        .bind(&store_b)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason) VALUES \
+             ('d-ret', 'o-ra', 'buyer-r', ?, 'return', 'open', 'wrong size'), \
+             ('d-ref', 'o-ra2', 'buyer-r', ?, 'refund', 'open', 'never arrived'), \
+             ('d-ret2', 'o-ra', 'buyer-r', ?, 'return', 'resolved', 'damaged in transit'), \
+             ('d-other', 'o-rb', 'buyer-r', ?, 'return', 'open', 'other store return')",
+        )
+        .bind(&store_a)
+        .bind(&store_a)
+        .bind(&store_a)
+        .bind(&store_b)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mine = list_returns(
+            State(state.clone()),
+            auth(&seller_a, "ra@nook.test", "seller"),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(mine.total, 2, "only the own store's return disputes");
+        assert!(mine.items.iter().all(|d| d.dispute_type == "return"));
+        assert!(mine.items.iter().any(|d| d.id == "d-ret"));
+        assert!(mine.items.iter().any(|d| d.id == "d-ret2"));
+        assert_eq!(
+            mine.items
+                .iter()
+                .find(|d| d.id == "d-ret")
+                .unwrap()
+                .order_number
+                .as_deref(),
+            Some("NK-R1")
+        );
+        assert_eq!(
+            mine.items
+                .iter()
+                .find(|d| d.id == "d-ret")
+                .unwrap()
+                .buyer_name
+                .as_deref(),
+            Some("R Buyer")
+        );
+        // The other store sees only its own return.
+        let theirs = list_returns(
+            State(state.clone()),
+            auth(&seller_b, "rb@nook.test", "seller"),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(theirs.total, 1);
+        assert_eq!(theirs.items[0].id, "d-other");
+        // A buyer gets 403, a seller with no store gets 404.
+        assert!(matches!(
+            list_returns(
+                State(state.clone()),
+                auth("buyer-r", "rbuyer@nook.test", "buyer"),
+                Query(Pagination::default()),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Forbidden(_)
+        ));
+        let (nobody, _) = (Uuid::new_v4().to_string(), ());
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, 'nostore@nook.test', 'x', 'No Store', 'seller')",
+        )
+        .bind(&nobody)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(matches!(
+            list_returns(
+                State(state.clone()),
+                auth(&nobody, "nostore@nook.test", "seller"),
+                Query(Pagination::default()),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
     }
 }

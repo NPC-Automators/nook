@@ -61,6 +61,7 @@ use super::cart::coupon_owners;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/coupons", get(list_coupons))
+        .route("/api/v1/coupons/public", get(list_public_coupons))
         .route("/api/v1/coupons/validate", post(validate_coupon))
         .route("/api/v1/coupons/:code", get(get_coupon))
 }
@@ -496,6 +497,47 @@ async fn list_coupons(
             redeemed_ids.contains(&row.id),
             collected_ids.contains(&row.id),
         ));
+    }
+    Ok(Json(ApiResponse::new(out)))
+}
+
+/// GET /api/v1/coupons/public — NO AUTH. The Coupon Center must show
+/// active platform coupons to logged-out visitors (Loop 15 P1): the
+/// authed wallet list is unreachable without a token, so visitors saw
+/// "No coupons right now" while NOOKBF370/500 were live. Only
+/// sitewide, non-Select coupons (the "platform" stacking bucket) are
+/// returned, and only when active and unexpired. Coupons bound to a
+/// user (`user_coupons`) are never listed here — without an
+/// authenticated user there is no way to know whose they are, so they
+/// are hidden rather than leaked. `already_redeemed` /
+/// `already_collected` are always false for a visitor (unknown without
+/// a user); the authed wallet endpoint remains the source of truth
+/// once signed in.
+async fn list_public_coupons(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<CouponView>>>> {
+    let rows = sqlx::query_as::<_, CouponRow>(
+        "SELECT id, product_id, store_id, code, kind, percent, off, min_spend, \
+         scope, max_discount, expires_at, active, is_select \
+         FROM product_coupons WHERE active = 1 AND scope = 'sitewide' AND is_select = 0 \
+         ORDER BY code",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let owners = coupon_owners(
+        &state.pool,
+        &rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>(),
+    )
+    .await?;
+    let mut out = Vec::new();
+    for row in &rows {
+        if is_expired(row) {
+            continue;
+        }
+        if owners.contains_key(&row.id) {
+            continue;
+        }
+        out.push(to_view(row, false, false));
     }
     Ok(Json(ApiResponse::new(out)))
 }
@@ -1189,6 +1231,58 @@ mod tests {
             .await
             .unwrap();
         assert!(one.0.data.already_collected);
+    }
+
+    #[tokio::test]
+    async fn public_coupons_lists_active_sitewide_only_no_auth() {
+        // Loop 15 P1: GET /api/v1/coupons/public needs NO auth and
+        // returns exactly the active, unexpired, unbound sitewide
+        // (platform-bucket) coupons — the ones the logged-out Coupon
+        // Center must show. Expired, inactive, store-scoped and
+        // user-bound coupons are all hidden.
+        let pool = test_pool().await;
+        sqlx::query(
+            "INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, \
+             max_discount, expires_at, active) VALUES \
+             ('c-bf','MYBF500','flat',0,500,3100,'sitewide',NULL,'2999-01-01 00:00:00',1), \
+             ('c-exp','EXPIRED','flat',0,100,0,'sitewide',NULL,'2020-01-01 00:00:00',1), \
+             ('c-off','TURNOFF','flat',0,100,0,'sitewide',NULL,NULL,0), \
+             ('c-store','STORE20','percent',20,0,0,'store',NULL,NULL,1), \
+             ('c-bound','BOUND','flat',0,100,0,'sitewide',NULL,NULL,1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO user_coupons (user_id, coupon_id) VALUES ('u1', 'c-bound')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (state, _) = test_state(pool);
+        // No AuthUser is passed at all — the handler takes none.
+        let res = list_public_coupons(State(state)).await.unwrap();
+        let codes: Vec<&str> = res.0.data.iter().map(|c| c.code.as_str()).collect();
+        // test_pool seeds NOOK10 (sitewide, active, no expiry) and
+        // NOTE500 (product scope); only NOOK10 + MYBF500 may appear.
+        assert!(
+            codes.contains(&"NOOK10"),
+            "active sitewide listed: {codes:?}"
+        );
+        assert!(
+            codes.contains(&"MYBF500"),
+            "live flat sitewide listed: {codes:?}"
+        );
+        for hidden in ["EXPIRED", "TURNOFF", "STORE20", "BOUND", "NOTE500"] {
+            assert!(
+                !codes.contains(&hidden),
+                "{hidden} must not appear in the public list: {codes:?}"
+            );
+        }
+        for c in &res.0.data {
+            assert!(c.active);
+            assert!(!c.already_redeemed, "visitor redemption is unknown: false");
+            assert!(!c.already_collected, "visitor collection is unknown: false");
+            assert_eq!(c.stacking_type, "platform");
+        }
     }
 
     #[tokio::test]

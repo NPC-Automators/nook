@@ -538,6 +538,11 @@ export function searchFilters(state, opts = {}) {
     : "";
   const preset = pricePresetFor(state.min, state.max);
   const chips = opts.chipsHref ? filterChips(state, opts.chipsHref) : "";
+  /* Loop 14 (L14-A P3): the Seller filter listed every store, including
+     empty test stores with zero products (Loop2 names leaked through).
+     Only stores with >= 1 product are offered — plus the currently
+     selected seller, so an explicitly chosen store is never dropped
+     mid-search. */
   return `${chips}<div class="small-heading"><h3>${label("Filters")}</h3><button type="button" class="text-button" data-search-clear>${label("Clear")}</button></div>
  <details class="facet-group" open><summary>${label("Deals & discounts")}</summary><div class="facet-options">
  <label class="facet-check"><input type="checkbox" name="deals" value="1" ${state.deal ? "checked" : ""}> ${label("Sale")}</label>
@@ -547,7 +552,7 @@ export function searchFilters(state, opts = {}) {
  <label class="facet-radio"><input type="radio" name="rating" value="0" ${!state.rating ? "checked" : ""}> ${label("All")}</label>
  <label class="facet-radio"><input type="radio" name="rating" value="4" ${state.rating === 4 ? "checked" : ""}> ★★★★ &amp; ${label("up")}</label></div></details>
  ${brandHtml}
- <label>${label("Seller")}<select name="seller"><option value="">${label("All sellers")}</option>${stores.map((s) => `<option value="${s.id}" ${s.id === state.seller ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+ <label>${label("Seller")}<select name="seller"><option value="">${label("All sellers")}</option>${stores.filter((s) => (s.product_count ?? 0) > 0 || s.id === state.seller).map((s) => `<option value="${s.id}" ${s.id === state.seller ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
  ${attrHtml}
  <fieldset><legend>${label("Price (BDT)")}</legend><div class="facet-options">${PRICE_PRESETS.map(
    (p) =>
@@ -637,10 +642,15 @@ export const ratingFor = (product) => {
   return Math.round(((base * weight + mine.reduce((s, r) => s + r.stars, 0)) / (weight + mine.length)) * 10) / 10;
 };
 /* "Not rated" instead of "0.0": ratingFor() returns 0 only for a
-   seller product with no catalogue rating and no live reviews. */
+   seller product with no catalogue rating and no live reviews.
+   L22-Y1 (P2): return the translated label — callers render this raw
+   (market.js / storefront.js), so a hardcoded "Not rated" stayed
+   English in Bangla mode. label() is identity in English and a
+   dictionary lookup in Bangla ("রেটিং নেই"); callers that already
+   wrap it in local()/label() are unaffected (unknown key → itself). */
 export const ratingLabel = (product) => {
   const r = ratingFor(product);
-  return r > 0 ? r.toFixed(1) : "Not rated";
+  return r > 0 ? r.toFixed(1) : label("Not rated");
 };
 /* Live review count: the catalogue figure wins when it is positive;
    when it is 0/absent the live total (fetched reviews, or the detail's
@@ -1006,6 +1016,22 @@ export async function fetchDepartments() {
   cacheSubIds(raw);
   const { departments: rows, subCounts } = normalizeApiDepartments(raw);
   return { source: "api", ok: true, departments: rows, subCounts };
+}
+/* Loop 13 P4 — ONE definition of "departments" for shopper-facing
+   counts: departments with >= 1 product, from GET /departments
+   (subCounts). The taxonomy lists 47 rows but 17 are empty; the
+   home SuperBuyer banner already used this count while the
+   Transparency / Affiliate hero used departments.length (47). Both
+   now call this. Returns null when the live call failed, so callers
+   can fall back to the taxonomy length instead of showing 0. */
+export function nonEmptyDepartmentCount(deptRes) {
+  if (!deptRes?.ok) return null;
+  const subCounts = deptRes.subCounts ?? new Map();
+  return new Set(
+    [...subCounts.entries()]
+      .filter(([, n]) => (n ?? 0) > 0)
+      .map(([key]) => key.split("|")[0]),
+  ).size;
 }
 export async function refreshDepartments() {
   const raw = await fetchRawDepartments();

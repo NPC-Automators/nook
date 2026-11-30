@@ -250,6 +250,13 @@
 .directory-search,
 .suite-form label {
   display: grid;
+  /* L22-Y1 (P1): a long <select> option (~410px min-content, e.g. the
+     saved delivery-address option on checkout) sized this label's
+     implicit grid track and blew the form to 438px at 320/390px
+     viewports. Pin the track to the container so grid items shrink
+     instead of sizing the track. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 6px;
   font-weight: 750;
   font-size: 13px;
@@ -272,6 +279,15 @@
   max-width: 100%;
   font: inherit;
   color: var(--ink);
+}
+/* L22-Y1 (P1): grid items default min-width:auto, so a long <select>
+   option sized the .suite-form track even with max-width:100% above
+   (the % resolves against the content-sized track). Let the select
+   shrink to its track; the displayed value ellipsizes. */
+.suite-form select {
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
 }
 .suite-main .search input {
   border: 0;
@@ -414,8 +430,11 @@
   color: var(--muted);
   margin-bottom: 11px;
 }
-.pdp-info h1 {
-  font-size: clamp(31px, 3.4vw, 53px);
+/* Loop 18 F-5: .pdp-info h1 needs the .pdp ancestor — storefront.css
+   (loaded after suite.css) sets the same selector to
+   clamp(25px, 3vw, 44px), which won on equal specificity. */
+.pdp .pdp-info h1 {
+  font-size: clamp(26px, 2.4vw, 34px);
   margin-bottom: 12px;
 }
 .review-link {
@@ -438,12 +457,27 @@
   margin-top: 18px;
 }
 .pdp-price .money {
-  font-size: 32px;
+  font-size: 40px;
   color: var(--ink);
   letter-spacing: -0.04em;
 }
 .pdp-price .money.sale {
   color: var(--red);
+}
+/* Loop 18 F-5: the red sale price is the eye's first stop, and the
+   PDP primary "Buy now" is AliExpress red — the near-black .solid
+   stays the theme everywhere else. */
+.buy-box [data-do="buy-now"].solid,
+.pdp-buybar [data-do="buy-now"].solid {
+  background: var(--red);
+}
+.buy-box [data-do="buy-now"].solid:hover,
+.pdp-buybar [data-do="buy-now"].solid:hover {
+  background: #c7052b;
+}
+/* Loop 18 P3-3: keep a delivery date range on one line. */
+.nowrap {
+  white-space: nowrap;
 }
 .pdp-price s,
 .mini-copy s {
@@ -779,6 +813,10 @@
 }
 .suite-form {
   display: grid;
+  /* L22-Y1 (P1): see the label/select notes above — without an
+     explicit track the implicit column sizes to the widest grid item
+     (the saved-address <select> option) and overflows 320/390px. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 11px;
   margin-top: 11px;
 }
@@ -788,6 +826,18 @@
 .suite-form .solid {
   justify-self: start;
 }
+/* L15LOGIN — auth modal alignment (auth.js [data-auth-form]):
+   - The primary submit shrank to its label (62px "Sign in" under 393px
+     inputs) because .suite-form .solid sets justify-self:start. Stretch
+     it to the form width like the inputs and demo buttons.
+   - The mode-switch link ("Create an account") dropped to its own line
+     because .text-button is display:flex (block-level). Inline it.
+   - The three demo-login buttons wrapped to different line counts
+     (50/68/68px). The .demo-login-btns grid gives them equal heights. */
+.suite-form[data-auth-form] > [type="submit"] { justify-self: stretch; }
+.suite-form[data-auth-form] .text-button { display: inline-flex; }
+.demo-login-btns { display: grid; grid-auto-rows: 1fr; gap: 8px; }
+.suite-form .demo-login-btns .solid { justify-self: stretch; }
 .demo-note {
   background: var(--tile);
   padding: 8px 10px;
@@ -1039,6 +1089,60 @@
 .table-wrap {
   overflow: auto;
 }
+/* Loop 18 (L18-B P3): a scrollable table with no affordance reads as
+   clipped — e.g. Recent orders at 390px, where Status is cut at the
+   card edge. Scroll-shadow: a soft shadow sits at the right edge
+   only while there is more content to scroll to (the local-attachment
+   masks hide it once scrolled to the end, and when nothing overflows
+   there is no shadow at all). */
+.table-wrap {
+  background:
+    linear-gradient(to right, #fff 30%, rgba(255, 255, 255, 0)),
+    linear-gradient(to right, rgba(255, 255, 255, 0), #fff 70%) 100% 0,
+    radial-gradient(farthest-side at 0% 50%, rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0)),
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0)) 100% 0;
+  background-repeat: no-repeat;
+  background-color: #fff;
+  background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+/* Loop 18 (L18-B design-parity): primary money actions stand out in
+   AliExpress red (#F00633, --red) instead of the neutral black pill.
+   .solid.money is set in seller.js on Request payout / Resolve with
+   refund / Save coupon; Confirm receipt lives in suite.js (not this
+   loop's file), so it is reached by its data-do hook instead. Neutral
+   buttons are untouched. */
+.suite-main .solid.money,
+.suite-form .solid.money,
+button.solid[data-do="confirm-receipt"] {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+.suite-main .solid.money:hover,
+.suite-form .solid.money:hover,
+button.solid[data-do="confirm-receipt"]:hover {
+  background: var(--red-dark);
+  border-color: var(--red-dark);
+}
+/* Loop 15 Q3: the disputes Reason column is long free text — with
+   nowrap it stretched the table to ~1630px in a ~950px column, pushing
+   Status/Action off the right edge at 1280px. Let Reason wrap so the
+   whole table fits without horizontal scrolling. */
+.disputes-table .commerce-table td:nth-child(4) {
+  white-space: normal;
+  min-width: 200px;
+  overflow-wrap: break-word;
+}
+/* Loop 16 R2: same for the Returns table — its Reason column is the
+   same long free text (claim + items + return method), and with nowrap
+   it stretched the table to ~1560px in a ~1000px column, pushing
+   Status/Action off the right edge at 1280px. Reason is column 3 here. */
+.returns-table .commerce-table td:nth-child(3) {
+  white-space: normal;
+  min-width: 200px;
+  overflow-wrap: break-word;
+}
 .commerce-table {
   border-collapse: collapse;
   width: 100%;
@@ -1058,6 +1162,20 @@
 .commerce-table .quiet {
   min-height: 28px;
   padding: 3px 7px;
+}
+/* Loop 23 F2: desktop seller controls hit the 44px touch target the
+   ≤850px rules already enforce — .commerce-table .quiet was 28px and
+   .seller-filters fields 40px at 1280px while the same controls measure
+   44px at 390px. Scoped to .seller-content so buyer tables keep their
+   dense 28px rows; the .seller-filters 40px -> 44px change above is
+   seller-only too. */
+.seller-content .quiet,
+.seller-content .solid,
+.seller-content .commerce-table .quiet {
+  min-height: 44px;
+}
+.seller-content .commerce-table .quiet {
+  padding: 10px 8px;
 }
 .seller-product {
   display: flex;
@@ -1146,8 +1264,8 @@
   .pdp-photo {
     aspect-ratio: 1.35;
   }
-  .pdp-info h1 {
-    font-size: 32px;
+  .pdp .pdp-info h1 {
+    font-size: 28px;
   }
   .suite-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1162,12 +1280,33 @@
   .seller-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* Loop 18 (L18-B P1): the old ≤650px sidebar capped max-height at
+     125px while its ~35 links flowed past it — the overflow painted
+     UNDER the main content, so only Overview / Notifications were
+     visible or tappable at 390px. Let the sidebar grow to fit: each
+     nav group wraps its links onto as many rows as needed, so every
+     tab is visible and tappable. Matches the desktop stacked nav. */
   .seller-sidebar {
     position: static;
-    max-height: 125px;
+    max-height: none;
+    overflow: visible;
+  }
+  .seller-sidebar nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .seller-sidebar nav p {
+    flex: 1 0 100%;
+    margin: 6px 0 0;
   }
   .seller-sidebar nav a {
-    display: inline-block;
+    /* Loop 19 V3 (P3): 44px touch height at 390px — inline-flex keeps
+       the Loop 18 wrapped-group layout above, min-height makes every
+       link a full touch target. */
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
   .metric-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1374,13 +1513,56 @@
 }
 .seller-filters :is(input, select) {
   min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 10px;
   color: var(--ink);
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 6px;
   font: inherit;
+}
+/* Loop 15 Q3: a checkbox label inside a grid-label form (DS Centre
+   "Free shipping over ৳1,500" filter; product-edit "Free shipping"
+   box) split apart — the grid label put the box on its own row and
+   the field rules stretched it to a 40px-tall box. Keep box + text
+   together on one line. Specificity beats .seller-filters label /
+   .suite-form label and the 44px touch-target rules. */
+.seller-filters label.facet-check,
+.suite-form label.facet-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.seller-filters label.facet-check input[type="checkbox"],
+.suite-form label.facet-check input[type="checkbox"],
+/* T1 (Loop 17 P2): radios had no equivalent override — the field rule
+   stretched every .suite-form radio to a 40px-tall box, so the wizard's
+   "Seller type" / "What will you sell?" / "Payout method" fieldsets
+   were mostly dead space. Same reset as the checkboxes. */
+.suite-form label.facet-check input[type="radio"] {
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+/* T1 (Loop 17 P2): the step-2 store-type cards were the worst case —
+   .suite-form label { display:grid } beats .seller-type-card's
+   display:block, so the radio is a grid item stretched to the full card
+   width and rendered as a giant ~40px circle in the middle of the card.
+   Native-size radio, pinned left, so the card reads radio / title /
+   description top to bottom. Specificity (0,3,2) must beat both the
+   field rule and storefront.css's ≤850px touch-target rule
+   (.suite-form input:not([type="hidden"]) { min-height:44px }), which
+   otherwise re-stretches the radio on mobile. */
+.suite-form label.seller-type-card input[type="radio"] {
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  justify-self: start;
 }
 .seller-search {
   background: var(--paper);
@@ -1541,6 +1723,15 @@
 .seller-steps span { padding: 6px 12px; border-radius: 999px; background: var(--tile); font-size: 12px; font-weight: 700; color: var(--muted); }
 .seller-steps span.on { background: var(--ink); color: #fff; }
 .seller-steps span.done { background: var(--ax-cream); color: var(--ink); }
+/* T1 (Loop 17 P2): the "Start selling in 6 steps" diagram had no rules
+   at all, so each item's <strong> title and <span> description ran
+   together ("01 RegisterCreate your seller account"). Lay each item out
+   as a row with a gap; the "01"–"06" in the titles already numbers the
+   steps, so the duplicate <ol> markers go. */
+.seller-steps-diagram { display: grid; gap: 10px; margin: 6px 0; padding: 0; list-style: none; }
+.seller-steps-diagram li { display: flex; gap: 8px; align-items: baseline; }
+.seller-steps-diagram li strong { flex-shrink: 0; }
+.seller-steps-diagram li span { min-width: 0; }
 .seller-demo-note { background: var(--ax-cream); border-radius: 8px; padding: 10px 12px; font-size: 12px; }
 .seller-welcome { background: var(--ax-green-soft); border-radius: 8px; padding: 10px 12px; font-weight: 700; font-size: 13px; }
 .seller-type-card { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 8px; cursor: pointer; }
@@ -1605,14 +1796,29 @@
 .rich-card .ad-label { left: auto; right: 6px; }
 .rich-card { transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
 .rich-card:hover { transform: translateY(-3px); box-shadow: 0 8px 22px rgb(25 25 25 / 0.14); border-color: var(--ink); }
-.rich-card .card-hover { position: absolute; left: 5px; right: 5px; bottom: 5px; display: flex; gap: 6px; opacity: 0; pointer-events: none; transition: opacity 0.15s; z-index: 1; }
+.rich-card .card-hover { position: absolute; left: 5px; right: 50px; bottom: 5px; display: flex; gap: 6px; opacity: 0; pointer-events: none; transition: opacity 0.15s; z-index: 1; }
+/* Merge 22 fixup: right:46px left a 3px sliver overlap with the 44px
+   .rich-cart (right:5px -> cart left edge is 49px from the image's
+   right edge). right:50px clears it by 1px; re-verified with bbox +
+   centre-hit + real tap in merge22-fixups2. */
 .rich-card:hover .card-hover, .rich-card:focus-within .card-hover { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .rich-card .card-hover { opacity: 1; pointer-events: auto; } }
-.rich-card .preview-btn { flex: 1; border: 0; border-radius: 6px; background: var(--ink); color: #fff; padding: 8px 6px; font-size: 12px; font-weight: 800; cursor: pointer; }
-.rich-card .similar-btn { flex: 1; border: 1px solid #fff; border-radius: 6px; background: rgb(255 255 255 / 0.92); color: var(--ink); padding: 8px 6px; font-size: 12px; font-weight: 800; cursor: pointer; }
-.rich-cart { position: absolute; right: 5px; bottom: 5px; width: 35px; height: 35px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgb(25 25 25 / 0.18); display: grid; place-items: center; cursor: pointer; z-index: 2; }
+/* L22-Y1 (P2): at 320/390px the 3-col grid gives 94/117px cards, but
+   the two flex:1 buttons kept min-content ≈54px each, so "Similar
+   items" ended 25px past the viewport edge (clipped by the card's
+   overflow:hidden). Two fixes: (1) the 35px round quick-add cart sits
+   at right:5px bottom:5px ON TOP of the overlay (z-index 2), so the
+   old right:5px overlay ran underneath it and "Similar items" read
+   "Similar ite" at EVERY width, desktop included — the overlay now
+   ends at right:46px, clear of the cart. (2) Buttons shrink below
+   min-content (min-width:0) and wrap their labels at word boundaries
+   instead of overflowing the card; no overflow-wrap:anywhere, which
+   broke "Similar" mid-word ("Sim"/"ilar"). */
+.rich-card .preview-btn { flex: 1; min-width: 0; border: 0; border-radius: 6px; background: var(--ink); color: #fff; padding: 8px 6px; font-size: 12px; line-height: 1.25; font-weight: 800; cursor: pointer; }
+.rich-card .similar-btn { flex: 1; min-width: 0; border: 1px solid #fff; border-radius: 6px; background: rgb(255 255 255 / 0.92); color: var(--ink); padding: 8px 6px; font-size: 12px; line-height: 1.25; font-weight: 800; cursor: pointer; }
+.rich-cart { position: absolute; right: 5px; bottom: 5px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgb(25 25 25 / 0.18); display: grid; place-items: center; cursor: pointer; z-index: 2; }
 .rich-cart:hover { background: var(--ink); color: #fff; }
-.rich-cart .glyph { width: 18px; height: 18px; }
+.rich-cart .glyph { width: 20px; height: 20px; }
 .bf-tag { position: absolute; top: 6px; left: 6px; font-size: 10px; font-weight: 800; background: var(--red); color: #fff; border-radius: 4px; padding: 2px 6px; }
 .welcome-strip { position: absolute; left: 0; right: 0; bottom: 0; background: #ffe4ec; color: var(--red); font-size: 10px; font-weight: 800; text-align: center; padding: 3px 4px; }
 .rich-tagline { font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
@@ -1687,6 +1893,20 @@
   .tile-circle, .tile-thumb { width: 56px; height: 56px; font-size: 19px; }
   .brand-circle, .brand-thumb { width: 52px; height: 52px; font-size: 11px; }
 }
+/* L22-Y1 (P2): 3-col search grid at ≤480px gives 94–117px cards whose
+   overlay buttons cannot fit (see .card-hover note above); AliExpress
+   mobile uses 2 columns. Drop to 2 columns and shrink the overlay
+   buttons a touch. Placed after the ≤1150px 3-col rule so it wins.
+   Desktop (≥481px) is unchanged: 3 cols ≤1150px, 4 cols above. */
+@media (max-width: 480px) {
+  .suite-grid.search-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* L22-Y1 (P2): side-by-side the two buttons are ~43–64px wide at
+     2-col, too narrow for "Similar items" even wrapped; stack them
+     full-width (each ~91px at 320px) so both labels fit on one line
+     in English and wrap cleanly at word boundaries in Bangla. */
+  .rich-card .card-hover { flex-direction: column; }
+  .rich-card .preview-btn, .rich-card .similar-btn { font-size: 11px; padding: 8px 4px; }
+}
 
 /* ---- PK-D (Phase 2, Wave 2 slot 2): PDP, quick view, similar items,
    share modal, report control ---- */
@@ -1731,6 +1951,24 @@
 .pdp-rail::-webkit-scrollbar { display: none; }
 .pdp-rail .mini-card { flex: 0 0 190px; }
 .rail-arrow { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: #fff; font-size: 16px; cursor: pointer; }
+/* Loop 20 W1 (P3): market.css's deals-rail .rail-arrow is position:
+   absolute + opacity:0/pointer-events:none — that rule also matched
+   these PDP arrows (same class, both sheets load on commerce.html),
+   so they rendered at top:50% of a distant ancestor, under the
+   gallery, and could never be clicked. Scope the PDP arrows back to
+   in-flow flex items. Deals rails (.rail-body) are untouched. */
+.pdp-rail-wrap .rail-arrow {
+  position: static;
+  top: auto;
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+/* Loop 20 W1 (P3): 32px arrows are below the 44px touch minimum at
+   phone widths — enlarge them there only; desktop keeps 32px. */
+@media (max-width: 650px) {
+  .rail-arrow { width: 44px; height: 44px; }
+}
 .pdp-belongs { font-size: 12px; color: var(--muted); margin: 18px 0 4px; }
 .pdp-belongs a { color: var(--red-deep); font-weight: 750; }
 /* Reviews: photo strip, chips, sort row, pager (P-15/P-19/P-20). */
@@ -1855,6 +2093,12 @@
 .policy-banner { background: linear-gradient(90deg, #ffd6e7, #ffe9f3); border-radius: 12px; padding: 34px 20px; font-size: 22px; font-weight: 800; color: #7a0033; }
 .policy-body { display: grid; gap: 16px; }
 .policy-table { width: 100%; }
+/* Loop 16 R1: .commerce-table forces nowrap, so a policy table's
+   min-content width (e.g. the long country cell) blew past 390px
+   viewports and scrolled the whole page sideways. Policy-table cells
+   wrap; the wrapper still clips anything that cannot wrap. */
+.policy-table-wrap { overflow-x: auto; }
+.policy-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
 .policy-divergence { background: var(--ax-cream); border: 1px solid var(--ax-yellow); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
 
 /* Disputes & Reports nav page. */

@@ -23,6 +23,7 @@
  *   Speed Packages, index question links, "More questions") are NOT
  *   copied: all of them work here. */
 import { isLoggedIn } from "./api.js";
+import { label as local, t } from "./store-language.js";
 import {
   getOrders,
   getOrder,
@@ -52,7 +53,7 @@ const STATUS_LABEL = {
   completed: "Completed",
   cancelled: "Cancelled",
 };
-const statusLabel = (s) => STATUS_LABEL[s] || s || "Unknown";
+const statusLabel = (s) => local(STATUS_LABEL[s] || s || "Unknown");
 const fmtDate = (iso) => String(iso ?? "").slice(0, 10) || "—";
 
 /* ---- Static article bodies (HTML). Every claim is grounded in real
@@ -273,7 +274,7 @@ const ARTICLES = {
     "What are the detailed categories and items?",
     "Returns",
     "free return categories items exclusions not eligible return",
-    `<p>Free returns do not apply to these categories:</p><table class="commerce-table policy-table"><thead><tr><th scope="col">Category</th><th scope="col">Examples</th></tr></thead><tbody><tr><td>Formal clothing</td><td>Dresses, suits, formal attire</td></tr><tr><td>Hair</td><td>Human hair wigs</td></tr><tr><td>Accessories &amp; luggage</td><td>Shoes, bags &amp; luggage</td></tr><tr><td>Electronics</td><td>Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles</td></tr></tbody></table><p>Other items can be returned within the 15-day Buyer Protection window after delivery (90 days for non-receipt) — see the <a href="/commerce.html?view=returns-policy">Return &amp; refund policy</a>.</p>`,
+    `<p>Free returns do not apply to these categories:</p><div class="policy-table-wrap"><table class="commerce-table policy-table"><thead><tr><th scope="col">Category</th><th scope="col">Examples</th></tr></thead><tbody><tr><td>Formal clothing</td><td>Dresses, suits, formal attire</td></tr><tr><td>Hair</td><td>Human hair wigs</td></tr><tr><td>Accessories &amp; luggage</td><td>Shoes, bags &amp; luggage</td></tr><tr><td>Electronics</td><td>Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles</td></tr></tbody></table></div><p>Other items can be returned within the 15-day Buyer Protection window after delivery (90 days for non-receipt) — see the <a href="/commerce.html?view=returns-policy">Return &amp; refund policy</a>.</p>`,
   ),
   "return-cancel": A(
     "How can I cancel my return request?",
@@ -522,14 +523,14 @@ const POPULAR = [
 
 /* ---- Shared bits ---- */
 const crumbHTML = (trail) =>
-  `<nav class="help-crumb" aria-label="Breadcrumb"><a href="${helpUrl()}">Help Center</a>${trail
+  `<nav class="help-crumb" aria-label="Breadcrumb"><a href="${helpUrl()}">${local("Help Center")}</a>${trail
     .map(([label, href]) =>
-      href ? ` › <a href="${href}">${esc(label)}</a>` : ` › <span>${esc(label)}</span>`,
+      href ? ` › <a href="${href}">${esc(local(label))}</a>` : ` › <span>${esc(local(label))}</span>`,
     )
     .join("")}</nav>`;
 const signInNote = (what) =>
-  `<div class="help-empty"><p>Sign in to ${esc(what)}.</p><p><button type="button" class="solid" data-help-signin>Sign in</button></p></div>`;
-const noOrderFound = `<p class="help-empty">No order found.</p>`;
+  `<div class="help-empty"><p>${esc(local("Sign in to " + what + "."))}</p><p><button type="button" class="solid" data-help-signin>${local("Sign in")}</button></p></div>`;
+const noOrderFound = `<p class="help-empty">${local("No order found.")}</p>`;
 
 /* ---- Order data (live API, signed-in user only; cached per page) ---- */
 let ordersCache = null;
@@ -567,7 +568,7 @@ async function renderPicker(kind, host) {
     host.innerHTML = signInNote("see your orders");
     return;
   }
-  host.innerHTML = `<p class="muted">Loading your orders…</p>`;
+  host.innerHTML = `<p class="muted">${local("Loading your orders…")}</p>`;
   const orders = await loadOrders();
   if (!orders || !orders.length) {
     host.innerHTML = noOrderFound;
@@ -579,9 +580,9 @@ async function renderPicker(kind, host) {
     refund: "Choose an order to check its refund",
     cancel: "Choose an order to cancel",
   };
-  host.innerHTML = `<p class="muted">${esc(titles[kind] || "Choose an order")}</p>
-    <form class="help-order-lookup" data-help-order-lookup><label class="sr-only" for="help-order-lookup">Find an older order by number</label><input id="help-order-lookup" name="order" type="search" placeholder="Find an older order by number" autocomplete="off"><button class="quiet" type="submit">Find</button></form>
-    <p class="muted" data-help-order-lookup-note>Showing your 20 most recent orders.</p>
+  host.innerHTML = `<p class="muted">${esc(local(titles[kind] || "Choose an order"))}</p>
+    <form class="help-order-lookup" data-help-order-lookup><label class="sr-only" for="help-order-lookup">${local("Find an older order by number")}</label><input id="help-order-lookup" name="order" type="search" placeholder="${local("Find an older order by number")}" autocomplete="off"><button class="quiet" type="submit">${local("Find")}</button></form>
+    <p class="muted" data-help-order-lookup-note>${local("Showing your 20 most recent orders.")}</p>
     <div class="help-order-list">${orders.map(orderLine).join("")}</div>
     <div class="help-picker-detail" id="help-picker-detail"></div>`;
 }
@@ -595,19 +596,19 @@ async function lookupOrderByNumber(form) {
   const list = host?.querySelector(".help-order-list");
   const note = host?.querySelector("[data-help-order-lookup-note]");
   if (!term || !list) return;
-  list.innerHTML = `<p class="muted">Searching…</p>`;
+  list.innerHTML = `<p class="muted">${local("Searching…")}</p>`;
   try {
     const pg = await getOrders({ search: term, page: 1, per_page: 5 });
     const items = Array.isArray(pg) ? pg : (pg?.items ?? []);
     if (!items.length) {
-      list.innerHTML = `<p class="help-empty">No order matches “${esc(term)}”.</p>`;
-      if (note) note.textContent = "No match — check the order number and try again.";
+      list.innerHTML = `<p class="help-empty">${t(`No order matches “${esc(term)}”.`, `“${esc(term)}” এর সাথে কোনো অর্ডার মেলেনি।`)}</p>`;
+      if (note) note.textContent = local("No match — check the order number and try again.");
       return;
     }
     list.innerHTML = items.map(orderLine).join("");
-    if (note) note.textContent = `${items.length} match${items.length === 1 ? "" : "es"} for “${term}”.`;
+    if (note) note.textContent = t(`${items.length} match${items.length === 1 ? "" : "es"} for “${term}”.`, `“${term}” এর জন্য ${bnDigits(items.length)}টি মিল পাওয়া গেছে।`);
   } catch {
-    list.innerHTML = `<p class="help-empty">Couldn't search orders — try again.</p>`;
+    list.innerHTML = `<p class="help-empty">${local("Couldn't search orders — try again.")}</p>`;
   }
 }
 
@@ -630,12 +631,12 @@ function trackingFromHistory(detail) {
 }
 
 async function renderPickedOrder(kind, orderId, host) {
-  host.innerHTML = `<p class="muted">Loading order…</p>`;
+  host.innerHTML = `<p class="muted">${local("Loading order…")}</p>`;
   let detail = null;
   try {
     detail = await getOrder(orderId);
   } catch {
-    host.innerHTML = `<p class="help-empty">This order couldn't be loaded. It may belong to another account.</p>`;
+    host.innerHTML = `<p class="help-empty">${local("This order couldn't be loaded. It may belong to another account.")}</p>`;
     return;
   }
   const o = detail?.order ?? detail ?? {};
@@ -645,65 +646,65 @@ async function renderPickedOrder(kind, orderId, host) {
     .map((it) => `<li>${esc(it.name)}${it.variant_name ? ` · ${esc(it.variant_name)}` : ""} × ${it.qty} — ${money(it.line_total)}</li>`)
     .join("");
   const head = `<div class="help-order-head"><strong>${esc(o.order_number || o.id)}</strong>
-    <span>${esc(statusLabel(o.status))} · Placed ${esc(fmtDate(o.placed_at))} · ${money(o.total ?? 0)}</span></div>
+    <span>${esc(statusLabel(o.status))} · ${t("Placed ", "অর্ডার দেওয়া হয়েছে ")}${esc(fmtDate(o.placed_at))} · ${money(o.total ?? 0)}</span></div>
     ${items ? `<ul class="help-order-items">${items}</ul>` : ""}
-    <p><a class="quiet" href="/commerce.html?view=order&id=${esc(o.id)}">View full order</a></p>`;
+    <p><a class="quiet" href="/commerce.html?view=order&id=${esc(o.id)}">${local("View full order")}</a></p>`;
   if (kind === "track") {
     const timeline = (detail?.history ?? [])
       .map((h) => `<li><strong>${esc(statusLabel(h.status))}</strong> · ${esc(fmtDate(h.at))}${h.note ? ` — ${esc(h.note)}` : ""}</li>`)
       .join("");
     host.innerHTML =
       head +
-      `<h3>Delivery status</h3>
-       ${track ? `<p>Tracking: ${track.courier ? esc(track.courier) + " · " : ""}${esc(track.number)}</p>` : `<p class="muted">No tracking number has been added for this order yet.</p>`}
-       ${timeline ? `<ol class="order-timeline">${timeline}</ol>` : `<p class="muted">No status history recorded yet.</p>`}`;
+      `<h3>${local("Delivery status")}</h3>
+       ${track ? `<p>${t(`Tracking: ${track.courier ? esc(track.courier) + " · " : ""}${esc(track.number)}`, `ট্র্যাকিং: ${track.courier ? esc(track.courier) + " · " : ""}${esc(track.number)}`)}</p>` : `<p class="muted">${local("No tracking number has been added for this order yet.")}</p>`}
+       ${timeline ? `<ol class="order-timeline">${timeline}</ol>` : `<p class="muted">${local("No status history recorded yet.")}</p>`}`;
   } else if (kind === "return") {
     host.innerHTML =
       head +
       (disputes.length
-        ? `<h3>Return / dispute for this order</h3>` +
+        ? `<h3>${local("Return / dispute for this order")}</h3>` +
           disputes
             .map((d) => `<p><strong>${esc(d.status)}</strong> — ${esc(d.reason ?? "")}${d.refund_amount ? ` · Refund ${money(d.refund_amount)}` : ""}</p>`)
             .join("") +
-          `<p><a href="/commerce.html?view=orders&tab=disputes">View in Disputes</a></p>`
-        : `<h3>Return this order</h3>
-           <p>Returns are opened from the order itself. On the order page, choose <strong>Request a return</strong> (delivered orders) or <strong>Open dispute</strong>, pick the items and the reason, and choose refund-only or return &amp; refund. Buyer Protection covers delivered orders for 15 days after delivery (90 days for non-receipt).</p>
-           <p><a class="solid" href="/commerce.html?view=order&id=${esc(o.id)}">Open the order to start a return</a></p>`);
+          `<p><a href="/commerce.html?view=orders&tab=disputes">${local("View in Disputes")}</a></p>`
+        : `<h3>${local("Return this order")}</h3>
+           <p>${t("Returns are opened from the order itself. On the order page, choose <strong>Request a return</strong> (delivered orders) or <strong>Open dispute</strong>, pick the items and the reason, and choose refund-only or return & refund. Buyer Protection covers delivered orders for 15 days after delivery (90 days for non-receipt).", "রিটার্ন অর্ডার থেকেই খোলা হয়। অর্ডারের পৃষ্ঠায় <strong>রিটার্নের অনুরোধ করুন</strong> (ডেলিভারি হওয়া অর্ডার) অথবা <strong>বিরোধ খুলুন</strong> বেছে নিন, পণ্য ও কারণ বেছে নিন, এবং শুধু ফেরত অথবা রিটার্ন ও ফেরত বেছে নিন। ক্রেতা সুরক্ষা ডেলিভারি হওয়া অর্ডারে ডেলিভারির পর ১৫ দিন (না পাওয়ার ক্ষেত্রে ৯০ দিন) পর্যন্ত প্রযোজ্য।")}</p>
+           <p><a class="solid" href="/commerce.html?view=order&id=${esc(o.id)}">${local("Open the order to start a return")}</a></p>`);
   } else if (kind === "refund") {
     host.innerHTML =
       head +
       (disputes.length
-        ? `<h3>Refund for this order</h3>` +
+        ? `<h3>${local("Refund for this order")}</h3>` +
           disputes
             .map(
               (d) =>
-                `<p><strong>${esc(d.status)}</strong> — ${esc(d.reason ?? "")}${d.refund_amount ? ` · Refund amount ${money(d.refund_amount)}` : " · No refund amount set yet"}${d.resolution ? ` — ${esc(d.resolution)}` : ""}</p>`,
+                `<p><strong>${esc(d.status)}</strong> — ${esc(d.reason ?? "")}${d.refund_amount ? t(` · Refund amount ${money(d.refund_amount)}`, ` · ফেরতের অঙ্ক ${money(d.refund_amount)}`) : t(" · No refund amount set yet", " · এখনো কোনো ফেরতের অঙ্ক নির্ধারণ হয়নি")}${d.resolution ? ` — ${esc(d.resolution)}` : ""}</p>`,
             )
             .join("") +
-          `<p class="muted">Refunds typically take 3–20 working days to reach the original payment method once approved.</p>`
-        : `<h3>Refund for this order</h3><p>No refund in progress for this order. A refund only starts when a dispute on the order is resolved in your favour or the seller agrees to it.</p>
-           <p><a class="solid" href="/commerce.html?view=order&id=${esc(o.id)}">Open the order</a></p>`);
+          `<p class="muted">${local("Refunds typically take 3–20 working days to reach the original payment method once approved.")}</p>`
+        : `<h3>${local("Refund for this order")}</h3><p>${local("No refund in progress for this order. A refund only starts when a dispute on the order is resolved in your favour or the seller agrees to it.")}</p>
+           <p><a class="solid" href="/commerce.html?view=order&id=${esc(o.id)}">${local("Open the order")}</a></p>`);
   } else if (kind === "cancel") {
     const canCancel = o.status === "placed" || o.status === "confirmed";
     host.innerHTML =
       head +
       (o.status === "cancelled"
-        ? `<p>This order is already cancelled.</p>`
+        ? `<p>${local("This order is already cancelled.")}</p>`
         : canCancel
-          ? `<h3>Cancel this order</h3><p>This order has not shipped yet, so it can be cancelled. Cancelling restores the items to stock.</p>
-             <p><button type="button" class="solid" data-help-cancel="${esc(o.id)}">Cancel this order</button></p>`
-          : `<h3>Cancel this order</h3><p>This order can't be cancelled anymore — it is ${esc(statusLabel(o.status).toLowerCase())}. Only orders that have not shipped yet (Placed or Confirmed) can be cancelled.</p>`);
+          ? `<h3>${local("Cancel this order")}</h3><p>${local("This order has not shipped yet, so it can be cancelled. Cancelling restores the items to stock.")}</p>
+             <p><button type="button" class="solid" data-help-cancel="${esc(o.id)}">${local("Cancel this order")}</button></p>`
+          : `<h3>${local("Cancel this order")}</h3><p>${t(`This order can't be cancelled anymore — it is ${esc(statusLabel(o.status).toLowerCase())}. Only orders that have not shipped yet (Placed or Confirmed) can be cancelled.`, `এই অর্ডারটি আর বাতিল করা যাবে না — এটি ${esc(statusLabel(o.status).toLowerCase())}। শুধু যেসব অর্ডার এখনো পাঠানো হয়নি (Placed অথবা Confirmed) সেগুলোই বাতিল করা যায়।`)}</p>`);
   }
 }
 
 async function doCancelOrder(orderId, button) {
   if (button.dataset.confirm !== "1") {
     button.dataset.confirm = "1";
-    button.textContent = "Tap again to confirm cancel";
+    button.textContent = local("Tap again to confirm cancel");
     return;
   }
   button.disabled = true;
-  button.textContent = "Cancelling…";
+  button.textContent = local("Cancelling…");
   try {
     await cancelOrder(orderId);
     ordersCache = null;
@@ -713,9 +714,9 @@ async function doCancelOrder(orderId, button) {
     if (host) await renderPickedOrder("cancel", orderId, host);
   } catch (e) {
     button.disabled = false;
-    button.textContent = "Cancel this order";
+    button.textContent = local("Cancel this order");
     button.dataset.confirm = "";
-    button.insertAdjacentHTML("afterend", `<p class="help-error">${esc(e?.message || "Couldn't cancel this order.")}</p>`);
+    button.insertAdjacentHTML("afterend", `<p class="help-error">${esc(e?.message || local("Couldn't cancel this order."))}</p>`);
   }
 }
 
@@ -733,49 +734,49 @@ function helpHomeHTML() {
   return `<div class="help-root" data-help-root>
   ${crumbHTML([])}
   <section class="help-hero">
-    <h1>Hi, how can we help you today?</h1>
+    <h1>${local("Hi, how can we help you today?")}</h1>
     <form class="help-search" data-help-search-form role="search">
-      <label class="sr-only" for="help-search">Search help articles</label>
-      <input id="help-search" type="search" placeholder="Search help articles…" autocomplete="off">
-      <button class="solid" type="submit">Search</button>
+      <label class="sr-only" for="help-search">${local("Search help articles")}</label>
+      <input id="help-search" type="search" placeholder="${local("Search help articles…")}" autocomplete="off">
+      <button class="solid" type="submit">${local("Search")}</button>
     </form>
     <div class="help-search-results" id="help-search-results" hidden></div>
-    <p class="help-quick">Quick links:
-      <a href="${articleUrl("track")}">I haven't received my goods</a> ·
-      <a href="${articleUrl("refund")}">Refund issues</a> ·
-      <a href="${articleUrl("product-issue")}">Not satisfied with the product</a>
+    <p class="help-quick">${local("Quick links:")}
+      <a href="${articleUrl("track")}">${local("I haven't received my goods")}</a> ·
+      <a href="${articleUrl("refund")}">${local("Refund issues")}</a> ·
+      <a href="${articleUrl("product-issue")}">${local("Not satisfied with the product")}</a>
     </p>
   </section>
   <section class="help-section" aria-labelledby="help-popular">
-    <h2 id="help-popular">Popular solutions</h2>
+    <h2 id="help-popular">${local("Popular solutions")}</h2>
     <div class="help-popular">${POPULAR.map(
-      (s) => `<a class="help-popular-btn" href="${articleUrl(s.id)}">${esc(s.label)}</a>`,
+      (s) => `<a class="help-popular-btn" href="${articleUrl(s.id)}">${esc(local(s.label))}</a>`,
     ).join("")}</div>
   </section>
   <section class="help-section" aria-labelledby="help-faq">
-    <div class="help-faq-head"><h2 id="help-faq">FAQs</h2><a href="${helpUrl({ section: "index" })}">More topics</a></div>
+    <div class="help-faq-head"><h2 id="help-faq">${local("FAQs")}</h2><a href="${helpUrl({ section: "index" })}">${local("More topics")}</a></div>
     <div class="help-faqs">${FAQ_TOPICS.map(
       ([topic, qs], i) => `<div class="help-faq-topic">
-        <button type="button" class="help-faq-topic-btn" data-help-faq-topic="${i}" aria-expanded="false">${esc(topic)} <span aria-hidden="true">›</span></button>
+        <button type="button" class="help-faq-topic-btn" data-help-faq-topic="${i}" aria-expanded="false">${esc(local(topic))} <span aria-hidden="true">›</span></button>
         <div class="help-faq-qs" id="help-faq-topic-${i}" hidden>
           ${qs
             .map(
               (qid) => `<div class="help-faq-q">
-              <button type="button" class="help-faq-q-btn" data-help-faq-q="${esc(qid)}" aria-expanded="false">${esc(articleTitle(qid))}</button>
+              <button type="button" class="help-faq-q-btn" data-help-faq-q="${esc(qid)}" aria-expanded="false">${esc(local(articleTitle(qid)))}</button>
               <div class="help-faq-a" id="help-faq-a-${esc(qid)}" hidden></div>
             </div>`,
             )
             .join("")}
-          <p><a href="${helpUrl({ section: "index" })}">More questions</a></p>
+          <p><a href="${helpUrl({ section: "index" })}">${local("More questions")}</a></p>
         </div>
       </div>`,
     ).join("")}</div>
   </section>
-  <section class="help-section help-more" aria-label="Need more help?">
-    <h2>Need more help?</h2>
-    <p><a class="solid" href="${helpUrl({ section: "eva" })}">Ask Eva — automated help</a>
-    <a class="quiet" href="${helpUrl({ section: "records" })}">Service Records</a></p>
-    <p class="muted">Online Service is Eva, Nook's automated help assistant — not a human agent.</p>
+  <section class="help-section help-more" aria-label="${local("Need more help?")}">
+    <h2>${local("Need more help?")}</h2>
+    <p><a class="solid" href="${helpUrl({ section: "eva" })}">${local("Ask Eva — automated help")}</a>
+    <a class="quiet" href="${helpUrl({ section: "records" })}">${local("Service Records")}</a></p>
+    <p class="muted">${local("Online Service is Eva, Nook's automated help assistant — not a human agent.")}</p>
   </section>
 </div>`;
 }
@@ -800,35 +801,35 @@ function renderSearchResults(query) {
     .map((x) => x.a);
   host.hidden = false;
   host.innerHTML = hits.length
-    ? `<ul>${hits.map((a) => `<li><a href="${articleUrl(a.id)}">${esc(a.title)}</a> <small class="muted">· ${esc(a.group)}</small></li>`).join("")}</ul>`
-    : `<p class="help-empty">No help articles match “${esc(query.trim())}”. Try different words, or <a href="${helpUrl({ section: "index" })}">browse all categories</a>.</p>`;
+    ? `<ul>${hits.map((a) => `<li><a href="${articleUrl(a.id)}">${esc(local(a.title))}</a> <small class="muted">· ${esc(local(a.group))}</small></li>`).join("")}</ul>`
+    : `<p class="help-empty">${t(`No help articles match “${esc(query.trim())}”. Try different words, or `, `“${esc(query.trim())}” এর সাথে কোনো সাহায্য নিবন্ধ মেলেনি। অন্য শব্দ চেষ্টা করুন, অথবা `)}<a href="${helpUrl({ section: "index" })}">${local("browse all categories")}</a>.</p>`;
 }
 
 /* ---- Article page ---- */
 function articleHTML(id) {
   const a = ARTICLES[id];
   if (!a) {
-    return `<div class="help-root" data-help-root>${crumbHTML([["Article not found"]])}<p class="help-empty">This help article does not exist. <a href="${helpUrl()}">Back to the Help Center</a></p></div>`;
+    return `<div class="help-root" data-help-root>${crumbHTML([[local("Article not found")]])}<p class="help-empty">${local("This help article does not exist.")} <a href="${helpUrl()}">${local("Back to the Help Center")}</a></p></div>`;
   }
   let body = "";
   if (a.kind === "picker") {
-    body = `<div id="help-picker" data-help-picker="${esc(a.picker)}"><p class="muted">Loading your orders…</p></div>`;
+    body = `<div id="help-picker" data-help-picker="${esc(a.picker)}"><p class="muted">${local("Loading your orders…")}</p></div>`;
   } else if (a.kind === "recovery") {
-    body = `<p>Choose how to find your account:</p>
+    body = `<p>${local("Choose how to find your account:")}</p>
       <div class="help-recovery">
-        <button type="button" class="help-recovery-row" data-help-recovery="email">By email address <span aria-hidden="true">›</span></button>
-        <button type="button" class="help-recovery-row" data-help-recovery="phone">By phone number <span aria-hidden="true">›</span></button>
-        <button type="button" class="help-recovery-row" data-help-recovery="order">By order information <span aria-hidden="true">›</span></button>
+        <button type="button" class="help-recovery-row" data-help-recovery="email">${local("By email address")} <span aria-hidden="true">›</span></button>
+        <button type="button" class="help-recovery-row" data-help-recovery="phone">${local("By phone number")} <span aria-hidden="true">›</span></button>
+        <button type="button" class="help-recovery-row" data-help-recovery="order">${local("By order information")} <span aria-hidden="true">›</span></button>
       </div>
       <div class="help-recovery-detail" id="help-recovery-detail"></div>`;
   } else {
     body = `<div class="help-article-body">${a.body}</div>`;
   }
   return `<div class="help-root" data-help-root>
-    ${crumbHTML([[a.group, helpUrl({ section: "index" })], [a.title]])}
-    <h1>${esc(a.title)}</h1>
+    ${crumbHTML([[local(a.group), helpUrl({ section: "index" })], [local(a.title)]])}
+    <h1>${esc(local(a.title))}</h1>
     ${body}
-    <p><a href="${helpUrl()}">← Back to the Help Center</a></p>
+    <p><a href="${helpUrl()}">${local("← Back to the Help Center")}</a></p>
   </div>`;
 }
 
@@ -844,29 +845,29 @@ const RECOVERY_TEXT = {
 /* ---- All-categories index ---- */
 function indexHTML() {
   return `<div class="help-root" data-help-root>
-  ${crumbHTML([["All categories"]])}
-  <h1>Help Center</h1>
+  ${crumbHTML([[local("All categories")]])}
+  <h1>${local("Help Center")}</h1>
   <div class="help-index">
     <aside class="help-index-side" aria-label="Categories">
       <ul>
-        <li><button type="button" class="help-index-cat active" data-help-index-cat="all">All categories</button></li>
-        ${GROUPS.map(([g]) => `<li><button type="button" class="help-index-cat" data-help-index-cat="${esc(g)}">${esc(g)}</button></li>`).join("")}
+        <li><button type="button" class="help-index-cat active" data-help-index-cat="all">${local("All categories")}</button></li>
+        ${GROUPS.map(([g]) => `<li><button type="button" class="help-index-cat" data-help-index-cat="${esc(g)}">${esc(local(g))}</button></li>`).join("")}
       </ul>
     </aside>
     <div class="help-index-main">
       <form class="help-search" data-help-search-form role="search">
-        <label class="sr-only" for="help-search">Search help articles</label>
-        <input id="help-search" type="search" placeholder="Search help articles…" autocomplete="off">
-        <button class="solid" type="submit">Search</button>
+        <label class="sr-only" for="help-search">${local("Search help articles")}</label>
+        <input id="help-search" type="search" placeholder="${local("Search help articles…")}" autocomplete="off">
+        <button class="solid" type="submit">${local("Search")}</button>
       </form>
       <div class="help-search-results" id="help-search-results" hidden></div>
       ${GROUPS.map(
         ([g, ids]) => `<section class="help-index-group" data-help-group="${esc(g)}">
-          <h2>${esc(g)}</h2>
-          <ul>${ids.map((id) => `<li><a href="${articleUrl(id)}">${esc(articleTitle(id))}</a></li>`).join("")}</ul>
+          <h2>${esc(local(g))}</h2>
+          <ul>${ids.map((id) => `<li><a href="${articleUrl(id)}">${esc(local(articleTitle(id)))}</a></li>`).join("")}</ul>
         </section>`,
       ).join("")}
-      <p><a class="quiet" href="${helpUrl({ section: "eva" })}">Ask Eva — automated help</a></p>
+      <p><a class="quiet" href="${helpUrl({ section: "eva" })}">${local("Ask Eva — automated help")}</a></p>
     </div>
   </div>
 </div>`;
@@ -880,31 +881,31 @@ function indexHTML() {
    not a service record — the page says so instead of mixing the two. */
 function recordsHTML() {
   return `<div class="help-root" data-help-root>
-  ${crumbHTML([["Service Records"]])}
-  <h1>Service Records</h1>
-  <div data-service-records><p class="muted">Loading your service records…</p></div>
-  <p><a href="${helpUrl()}">← Back to the Help Center</a></p>
+  ${crumbHTML([[local("Service Records")]])}
+  <h1>${local("Service Records")}</h1>
+  <div data-service-records><p class="muted">${local("Loading your service records…")}</p></div>
+  <p><a href="${helpUrl()}">${local("← Back to the Help Center")}</a></p>
 </div>`;
 }
 async function renderServiceRecords(host) {
   if (!host) return;
   if (!isLoggedIn()) {
-    host.innerHTML = `<div class="help-empty"><p>Sign in to see your service records.</p></div><p class="muted">Your Eva chat history is stored on this device only — you can review it on the <a href="${helpUrl({ section: "eva" })}">Eva page</a>.</p>`;
+    host.innerHTML = `<div class="help-empty"><p>${local("Sign in to see your service records.")}</p></div><p class="muted">${t("Your Eva chat history is stored on this device only — you can review it on the ", "আপনার ইভা চ্যাটের ইতিহাস শুধু এই ডিভাইসে সংরক্ষিত আছে — এটি দেখুন ")}<a href="${helpUrl({ section: "eva" })}">${local("Eva page")}</a>${t(".", "।")}</p>`;
     return;
   }
   let data;
   try {
     data = await getServiceRecords();
   } catch (error) {
-    host.innerHTML = `<div class="help-empty"><p>Couldn't load your service records — ${esc(error?.message || "try again.")}</p></div>`;
+    host.innerHTML = `<div class="help-empty"><p>${t(`Couldn't load your service records — ${esc(error?.message || "try again.")}`, `আপনার পরিষেবা রেকর্ড লোড করা যায়নি — ${esc(error?.message || "আবার চেষ্টা করুন।")}`)}</p></div>`;
     return;
   }
   const records = Array.isArray(data?.records) ? data.records : [];
   if (!records.length) {
-    host.innerHTML = `<div class="help-empty"><p>No service records yet.</p>${data?.note ? `<p class="muted">${esc(data.note)}</p>` : ""}</div><p class="muted">Your Eva chat history is stored on this device only — you can review it on the <a href="${helpUrl({ section: "eva" })}">Eva page</a>.</p>`;
+    host.innerHTML = `<div class="help-empty"><p>${local("No service records yet.")}</p>${data?.note ? `<p class="muted">${esc(data.note)}</p>` : ""}</div><p class="muted">${t("Your Eva chat history is stored on this device only — you can review it on the ", "আপনার ইভা চ্যাটের ইতিহাস শুধু এই ডিভাইসে সংরক্ষিত আছে — এটি দেখুন ")}<a href="${helpUrl({ section: "eva" })}">${local("Eva page")}</a>${t(".", "।")}</p>`;
     return;
   }
-  host.innerHTML = `<ul>${records.map((r) => `<li><strong>${esc(r.title ?? r.kind ?? "Record")}</strong> — ${esc(fmtDate(r.at ?? r.created_at))}${r.summary ? `<br>${esc(r.summary)}` : ""}</li>`).join("")}</ul><p class="muted">Your Eva chat history is stored on this device only — you can review it on the <a href="${helpUrl({ section: "eva" })}">Eva page</a>.</p>`;
+  host.innerHTML = `<ul>${records.map((r) => `<li><strong>${esc(r.title ?? r.kind ?? local("Record"))}</strong> — ${esc(fmtDate(r.at ?? r.created_at))}${r.summary ? `<br>${esc(r.summary)}` : ""}</li>`).join("")}</ul><p class="muted">${t("Your Eva chat history is stored on this device only — you can review it on the ", "আপনার ইভা চ্যাটের ইতিহাস শুধু এই ডিভাইসে সংরক্ষিত আছে — এটি দেখুন ")}<a href="${helpUrl({ section: "eva" })}">${local("Eva page")}</a>${t(".", "।")}</p>`;
 }
 
 /* ---- Eva — automated help assistant ----
@@ -947,7 +948,7 @@ function evaAdd(from, text) {
   }
 }
 const evaBubbleHTML = (m) =>
-  `<div class="eva-msg eva-msg-${esc(m.from)}"><span class="eva-msg-from">${m.from === "eva" ? "Eva · automated" : "You"}</span><p>${esc(m.text)}</p></div>`;
+  `<div class="eva-msg eva-msg-${esc(m.from)}"><span class="eva-msg-from">${m.from === "eva" ? local("Eva · automated") : local("You")}</span><p>${esc(m.text)}</p></div>`;
 
 async function evaAnswer(topic) {
   if (topic === "not-received") {
@@ -1045,7 +1046,7 @@ function evaFreeText(text) {
 
 function evaTyping() {
   for (const log of document.querySelectorAll("[data-eva-log]")) {
-    log.insertAdjacentHTML("beforeend", `<div class="eva-msg eva-msg-eva eva-typing"><span class="eva-msg-from">Eva · automated</span><p>…</p></div>`);
+    log.insertAdjacentHTML("beforeend", `<div class="eva-msg eva-msg-eva eva-typing"><span class="eva-msg-from">${local("Eva · automated")}</span><p>…</p></div>`);
     log.scrollTop = log.scrollHeight;
   }
 }
@@ -1074,15 +1075,15 @@ async function evaHandleInput(text, scope) {
 }
 
 function evaPanelHTML(scope) {
-  return `<div class="eva-log" data-eva-log role="log" aria-label="Conversation with Eva">${evaMessages.map(evaBubbleHTML).join("") || `<div class="eva-msg eva-msg-eva"><span class="eva-msg-from">Eva · automated</span><p>Hi, I'm Eva — Nook's automated help assistant, not a human agent. I can look up your real orders, refunds and disputes. Pick a topic below, or type your question.</p></div>`}</div>
-  <div class="eva-topics">${EVA_TOPICS.map((t) => `<button type="button" class="eva-topic" data-eva-topic="${esc(t.id)}">${esc(t.label)}</button>`).join("")}</div>
-  <div class="eva-chips">${EVA_CHIPS.map((c) => `<button type="button" class="eva-chip" data-eva-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+  return `<div class="eva-log" data-eva-log role="log" aria-label="${local("Conversation with Eva")}">${evaMessages.map(evaBubbleHTML).join("") || `<div class="eva-msg eva-msg-eva"><span class="eva-msg-from">${local("Eva · automated")}</span><p>${local("Hi, I'm Eva — Nook's automated help assistant, not a human agent. I can look up your real orders, refunds and disputes. Pick a topic below, or type your question.")}</p></div>`}</div>
+  <div class="eva-topics">${EVA_TOPICS.map((t) => `<button type="button" class="eva-topic" data-eva-topic="${esc(t.id)}">${esc(local(t.label))}</button>`).join("")}</div>
+  <div class="eva-chips">${EVA_CHIPS.map((c) => `<button type="button" class="eva-chip" data-eva-chip="${esc(c)}">${esc(local(c))}</button>`).join("")}</div>
   <form class="eva-composer" data-eva-form data-eva-scope="${esc(scope)}">
-    <label class="eva-attach" title="Attach an image">📎<input type="file" accept="image/*" data-eva-attach hidden></label>
-    <label class="eva-attach" title="Attach a file">＋<input type="file" data-eva-attach hidden></label>
-    <label class="sr-only" for="eva-input-${esc(scope)}">Message Eva</label>
-    <input id="eva-input-${esc(scope)}" type="text" placeholder="Type your question…" autocomplete="off">
-    <button class="solid" type="submit">Send</button>
+    <label class="eva-attach" title="${local("Attach an image")}">📎<input type="file" accept="image/*" data-eva-attach hidden></label>
+    <label class="eva-attach" title="${local("Attach a file")}">＋<input type="file" data-eva-attach hidden></label>
+    <label class="sr-only" for="eva-input-${esc(scope)}">${local("Message Eva")}</label>
+    <input id="eva-input-${esc(scope)}" type="text" placeholder="${local("Type your question…")}" autocomplete="off">
+    <button class="solid" type="submit">${local("Send")}</button>
   </form>`;
 }
 
@@ -1095,17 +1096,17 @@ function evaFullHTML() {
     }
   })();
   return `<div class="help-root" data-help-root>
-  <p><a href="${helpUrl()}">← Back to the Help Center</a></p>
+  <p><a href="${helpUrl()}">${local("← Back to the Help Center")}</a></p>
   <section class="eva-full">
     <header class="eva-full-head">
       <span class="eva-avatar" aria-hidden="true">E</span>
-      <div><h1>Eva</h1><p class="muted">24/7 · Automated help — not a human agent</p></div>
-      <button type="button" class="quiet" data-eva-rate>${rated ? `You rated ${rated}/5 — thanks` : "Rate"}</button>
+      <div><h1>Eva</h1><p class="muted">${local("24/7 · Automated help — not a human agent")}</p></div>
+      <button type="button" class="quiet" data-eva-rate>${rated ? t(`You rated ${rated}/5 — thanks`, `আপনি ${bnDigits(rated)}/৫ রেটিং দিয়েছেন — ধন্যবাদ`) : local("Rate")}</button>
     </header>
-    <p><button type="button" class="quiet" data-eva-history-toggle>view history messages</button></p>
-    <div class="eva-history" id="eva-history" hidden>${evaMessages.length ? evaMessages.map(evaBubbleHTML).join("") : "<p class=\"muted\">No messages yet.</p>"}</div>
+    <p><button type="button" class="quiet" data-eva-history-toggle>${local("view history messages")}</button></p>
+    <div class="eva-history" id="eva-history" hidden>${evaMessages.length ? evaMessages.map(evaBubbleHTML).join("") : `<p class="muted">${local("No messages yet.")}</p>`}</div>
     <div class="eva-topic-card">
-      <p><strong>What do you need help with?</strong></p>
+      <p><strong>${local("What do you need help with?")}</strong></p>
       ${evaPanelHTML("full")}
     </div>
   </section>
@@ -1119,11 +1120,11 @@ function mountEvaWidget() {
   const wrap = document.createElement("div");
   wrap.id = "eva-widget";
   wrap.innerHTML = `
-    <button type="button" class="eva-pill" data-eva-toggle aria-expanded="false">Need help?</button>
+    <button type="button" class="eva-pill" data-eva-toggle aria-expanded="false">${local("Need help?")}</button>
     <section class="eva-panel" id="eva-panel" hidden aria-label="Eva automated help">
-      <header class="eva-panel-head"><strong>Eva</strong><span class="muted">Automated help</span>
-        <button type="button" class="icon-button" data-eva-toggle aria-label="Close help panel">×</button></header>
-      <p class="muted eva-note">Automated assistant — not a human agent. <a href="${helpUrl({ section: "eva" })}">Open full page</a></p>
+      <header class="eva-panel-head"><strong>Eva</strong><span class="muted">${local("Automated help")}</span>
+        <button type="button" class="icon-button" data-eva-toggle aria-label="${local("Close help panel")}">×</button></header>
+      <p class="muted eva-note">${local("Automated assistant — not a human agent.")} <a href="${helpUrl({ section: "eva" })}">${local("Open full page")}</a></p>
       ${evaPanelHTML("widget")}
     </section>`;
   document.body.append(wrap);
@@ -1144,7 +1145,7 @@ function mountHelp() {
   else if (section === "index") html = indexHTML();
   else html = helpHomeHTML();
   main.innerHTML = html;
-  document.title = `${main.querySelector("h1")?.textContent ?? "Help Center"} · Nook Market`;
+  document.title = `${main.querySelector("h1")?.textContent ?? local("Help Center")} · Nook Market`;
   /* Picker articles and service records load live data after the paint. */
   const pickerHost = $("help-picker");
   if (pickerHost) renderPicker(pickerHost.dataset.helpPicker, pickerHost);
@@ -1221,7 +1222,7 @@ document.addEventListener("click", async (event) => {
   }
   if (t.hasAttribute("data-help-recovery")) {
     const host = $("help-recovery-detail");
-    if (host) host.innerHTML = `<p class="help-empty">${esc(RECOVERY_TEXT[t.dataset.helpRecovery] || "")}</p>`;
+    if (host) host.innerHTML = `<p class="help-empty">${esc(local(RECOVERY_TEXT[t.dataset.helpRecovery] || ""))}</p>`;
     return;
   }
   if (t.hasAttribute("data-help-index-cat")) {

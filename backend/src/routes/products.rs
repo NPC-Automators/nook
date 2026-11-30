@@ -155,7 +155,7 @@ fn parse_bool(v: &Option<String>) -> bool {
 }
 
 /// Escape `%`, `_` and `\` so a user query cannot widen a LIKE pattern.
-fn escape_like(s: &str) -> String {
+pub(crate) fn escape_like(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if matches!(c, '%' | '_' | '\\') {
@@ -164,6 +164,163 @@ fn escape_like(s: &str) -> String {
         out.push(c);
     }
     out
+}
+
+/// Bangla → Latin alias map for product search (Loop 15 P2). The
+/// catalogue's names/brands/descriptions are Latin-script, so a Bangla
+/// query (`শাড়ি`) matched nothing while the Latin spelling (`saree`)
+/// found the product. Full transliteration is out of scope; this map
+/// covers the common shopping nouns (plus colours, so `লাল শাড়ি` →
+/// `red saree`) and is deliberately small and reviewable. Unknown
+/// Bangla tokens are left as-is — they simply match nothing, exactly
+/// as before — and Latin queries never reach this map, so Latin search
+/// behaviour is unchanged.
+const BANGLA_TO_LATIN: &[(&str, &str)] = &[
+    ("শাড়ি", "saree"),
+    ("শাড়ী", "saree"),
+    // Same words with the precomposed RRA letter (U+09DC) instead of
+    // ড + nukta — some keyboards emit the single codepoint.
+    ("শা\u{9DC}ি", "saree"),
+    ("শা\u{9DC}ী", "saree"),
+    ("সালোয়ার", "salwar"),
+    ("কামিজ", "kameez"),
+    ("কুর্তা", "kurta"),
+    ("কুর্তি", "kurti"),
+    ("শার্ট", "shirt"),
+    ("টি-শার্ট", "t-shirt"),
+    ("টিশার্ট", "t-shirt"),
+    ("পাঞ্জাবি", "panjabi"),
+    ("প্যান্ট", "pant"),
+    ("জিন্স", "jeans"),
+    ("জুতা", "shoe"),
+    ("জুতো", "shoe"),
+    ("স্যান্ডেল", "sandal"),
+    ("স্নিকার্স", "sneakers"),
+    ("হিল", "heel"),
+    ("জ্যাকেট", "jacket"),
+    ("হুডি", "hoodie"),
+    ("সোয়েটার", "sweater"),
+    ("ব্লেজার", "blazer"),
+    ("টপ", "top"),
+    ("স্কার্ট", "skirt"),
+    ("শর্টস", "shorts"),
+    ("মোজা", "socks"),
+    ("টুপি", "cap"),
+    ("ঘড়ি", "watch"),
+    ("ব্যাগ", "bag"),
+    ("চশমা", "glasses"),
+    ("সানগ্লাস", "sunglasses"),
+    ("গহনা", "jewellery"),
+    ("আংটি", "ring"),
+    ("হার", "necklace"),
+    ("চুড়ি", "bangle"),
+    ("চু\u{9DC}ি", "bangle"),
+    ("শাল", "shawl"),
+    ("ওড়না", "dupatta"),
+    ("ও\u{9DC}না", "dupatta"),
+    ("লেহেঙ্গা", "lehenga"),
+    ("পারফিউম", "perfume"),
+    ("ক্রিম", "cream"),
+    ("সাবান", "soap"),
+    ("শ্যাম্পু", "shampoo"),
+    ("লিপস্টিক", "lipstick"),
+    ("মোবাইল", "mobile"),
+    ("ফোন", "phone"),
+    ("ল্যাপটপ", "laptop"),
+    ("ক্যামেরা", "camera"),
+    ("হেডফোন", "headphone"),
+    ("ইয়ারফোন", "earphone"),
+    ("স্পিকার", "speaker"),
+    ("চার্জার", "charger"),
+    ("কীবোর্ড", "keyboard"),
+    ("মাউস", "mouse"),
+    ("টিভি", "tv"),
+    ("ফ্রিজ", "fridge"),
+    ("খেলনা", "toy"),
+    ("বই", "book"),
+    ("চেয়ার", "chair"),
+    ("টেবিল", "table"),
+    ("বাতি", "lamp"),
+    ("বিছানা", "bed"),
+    ("কম্বল", "blanket"),
+    ("তোয়ালে", "towel"),
+    ("বালিশ", "pillow"),
+    ("রান্নাঘর", "kitchen"),
+    ("গাড়ি", "car"),
+    ("সাইকেল", "cycle"),
+    ("জামা", "dress"),
+    ("চামড়া", "leather"),
+    ("সুতি", "cotton"),
+    ("সিল্ক", "silk"),
+    ("জর্জেট", "georgette"),
+    ("পুরুষ", "men"),
+    ("মহিলা", "women"),
+    ("শিশু", "kids"),
+    ("বাচ্চা", "baby"),
+    ("লাল", "red"),
+    ("নীল", "blue"),
+    ("সবুজ", "green"),
+    ("কালো", "black"),
+    ("সাদা", "white"),
+    ("হলুদ", "yellow"),
+    ("গোলাপি", "pink"),
+    ("বেগুনি", "purple"),
+    ("কমলা", "orange"),
+    ("বাদামি", "brown"),
+];
+
+/// Multi-word Bangla phrases that must translate as a unit (checked
+/// before per-token mapping): `কানের দুল` is one item ("earring"),
+/// not two tokens.
+const BANGLA_PHRASES: &[(&str, &str)] = &[("কানের দুল", "earring"), ("কানেরদুল", "earring")];
+
+/// Translate a query containing Bangla tokens to its Latin equivalent.
+/// Returns `None` when nothing maps (the caller then searches the raw
+/// query only). Phrases are replaced first, then each whitespace token
+/// is looked up with surrounding ASCII punctuation trimmed. NOTE: the
+/// lookup key must NOT filter with `is_alphanumeric` — Bangla nukta
+/// (U+09BC) and vowel signs are combining marks, so that filter strips
+/// them and "শাড়ি" would never match its map entry.
+fn translate_bangla_query(q: &str) -> Option<String> {
+    let mut out = q.to_string();
+    let mut changed = false;
+    for (bn, latin) in BANGLA_PHRASES {
+        if out.contains(bn) {
+            out = out.replace(bn, latin);
+            changed = true;
+        }
+    }
+    let translated: Vec<String> = out
+        .split_whitespace()
+        .map(|tok| {
+            let key = tok.trim_matches(|c: char| c.is_ascii_punctuation());
+            match BANGLA_TO_LATIN.iter().find(|(bn, _)| *bn == key) {
+                Some((_, latin)) => {
+                    changed = true;
+                    latin.to_string()
+                }
+                None => tok.to_string(),
+            }
+        })
+        .collect();
+    if changed {
+        Some(translated.join(" "))
+    } else {
+        None
+    }
+}
+
+/// Search patterns for a query: the raw query first, plus its Latin
+/// translation when one exists. Latin queries yield exactly one
+/// pattern, so their behaviour is unchanged.
+fn search_patterns(q: &str) -> Vec<String> {
+    let mut patterns = vec![q.to_string()];
+    if let Some(translated) = translate_bangla_query(q) {
+        if translated != q {
+            patterns.push(translated);
+        }
+    }
+    patterns
 }
 
 fn sort_sql(sort: &str) -> &'static str {
@@ -189,14 +346,49 @@ fn apply_filters<'a>(
     f: &'a ListFilters,
 ) -> QueryBuilder<'a, Sqlite> {
     if let Some(q) = &f.q {
-        let pat = format!("%{}%", escape_like(q));
-        qb.push(" AND (p.name LIKE ");
-        qb.push_bind(pat.clone());
-        qb.push(" ESCAPE '\\' OR p.brand LIKE ");
-        qb.push_bind(pat.clone());
-        qb.push(" ESCAPE '\\' OR p.description LIKE ");
-        qb.push_bind(pat);
-        qb.push(" ESCAPE '\\')");
+        // Loop 15 P2: a Bangla query also searches its Latin
+        // translation (শাড়ি → saree) — each pattern is OR'd across
+        // name/brand/description. Latin queries yield one pattern, so
+        // their behaviour is unchanged.
+        let patterns = search_patterns(q);
+        // A multi-token Bangla translation also matches token-wise:
+        // লাল শাড়ি → "red saree" must find "Red Cotton Saree", where
+        // the words are not contiguous. Latin queries stay phrase-only.
+        let translated_tokens: Vec<String> = translate_bangla_query(q)
+            .map(|t| t.split_whitespace().map(str::to_string).collect())
+            .unwrap_or_default();
+        qb.push(" AND (");
+        for (i, pat) in patterns.iter().enumerate() {
+            if i > 0 {
+                qb.push(" OR ");
+            }
+            let like = format!("%{}%", escape_like(pat));
+            qb.push("(p.name LIKE ");
+            qb.push_bind(like.clone());
+            qb.push(" ESCAPE '\\' OR p.brand LIKE ");
+            qb.push_bind(like.clone());
+            qb.push(" ESCAPE '\\' OR p.description LIKE ");
+            qb.push_bind(like);
+            qb.push(" ESCAPE '\\')");
+        }
+        if translated_tokens.len() > 1 {
+            qb.push(" OR (");
+            for (i, tok) in translated_tokens.iter().enumerate() {
+                if i > 0 {
+                    qb.push(" AND ");
+                }
+                let like = format!("%{}%", escape_like(tok));
+                qb.push("(p.name LIKE ");
+                qb.push_bind(like.clone());
+                qb.push(" ESCAPE '\\' OR p.brand LIKE ");
+                qb.push_bind(like.clone());
+                qb.push(" ESCAPE '\\' OR p.description LIKE ");
+                qb.push_bind(like);
+                qb.push(" ESCAPE '\\')");
+            }
+            qb.push(")");
+        }
+        qb.push(")");
     }
     if let Some(c) = &f.category {
         qb.push(" AND p.category = ");
@@ -945,7 +1137,6 @@ async fn search_suggestions(
             "q must be at least 2 characters".into(),
         ));
     }
-    let pat = format!("%{}%", escape_like(q));
     let mut out: Vec<Suggestion> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     let mut push = |kind: &str, text: String| {
@@ -958,36 +1149,44 @@ async fn search_suggestions(
             });
         }
     };
-    let products: Vec<String> = sqlx::query_scalar(
-        "SELECT name FROM products WHERE deleted = 0 AND status = 'active' \
+    // Loop 15 P2: Bangla queries also search their Latin translation
+    // (শাড়ি → saree), same as the product list — each pattern runs
+    // the three lookups, results deduped by `push`.
+    for pat in search_patterns(q)
+        .iter()
+        .map(|p| format!("%{}%", escape_like(p)))
+    {
+        let products: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM products WHERE deleted = 0 AND status = 'active' \
          AND name LIKE ? ESCAPE '\\' ORDER BY sold DESC LIMIT 5",
-    )
-    .bind(&pat)
-    .fetch_all(&state.pool)
-    .await?;
-    for p in products {
-        push("product", p);
-    }
-    let brands: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT brand FROM products WHERE deleted = 0 AND status = 'active' \
+        )
+        .bind(&pat)
+        .fetch_all(&state.pool)
+        .await?;
+        for p in products {
+            push("product", p);
+        }
+        let brands: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT brand FROM products WHERE deleted = 0 AND status = 'active' \
          AND brand IS NOT NULL \
          AND brand LIKE ? ESCAPE '\\' ORDER BY brand LIMIT 5",
-    )
-    .bind(&pat)
-    .fetch_all(&state.pool)
-    .await?;
-    for b in brands {
-        push("brand", b);
-    }
-    let subs: Vec<String> = sqlx::query_scalar(
-        "SELECT name FROM categories WHERE parent_id IS NOT NULL \
+        )
+        .bind(&pat)
+        .fetch_all(&state.pool)
+        .await?;
+        for b in brands {
+            push("brand", b);
+        }
+        let subs: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM categories WHERE parent_id IS NOT NULL \
          AND name LIKE ? ESCAPE '\\' ORDER BY name LIMIT 5",
-    )
-    .bind(&pat)
-    .fetch_all(&state.pool)
-    .await?;
-    for s in subs {
-        push("subcategory", s);
+        )
+        .bind(&pat)
+        .fetch_all(&state.pool)
+        .await?;
+        for s in subs {
+            push("subcategory", s);
+        }
     }
     out.truncate(10);
     Ok(Json(ApiResponse::new(out)))
@@ -1688,6 +1887,122 @@ mod tests {
             .0;
         assert_eq!(page.total, 0);
         assert_eq!(page.total_pages, 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn bangla_alias_translation_l15() {
+        // Loop 15 P2: pure translation unit tests — Latin queries
+        // translate to nothing, unknown Bangla tokens translate to
+        // nothing, known ones map (colours included, so multi-token
+        // queries translate as a phrase).
+        assert_eq!(translate_bangla_query("শাড়ি").as_deref(), Some("saree"));
+        // Precomposed RRA (U+09DC) spells the same word.
+        assert_eq!(
+            translate_bangla_query("শা\u{9DC}ি").as_deref(),
+            Some("saree")
+        );
+        assert_eq!(
+            translate_bangla_query("লাল শাড়ি").as_deref(),
+            Some("red saree")
+        );
+        assert_eq!(
+            translate_bangla_query("কানের দুল").as_deref(),
+            Some("earring")
+        );
+        assert_eq!(translate_bangla_query("saree"), None);
+        assert_eq!(translate_bangla_query("অজানা"), None);
+        assert_eq!(
+            search_patterns("saree"),
+            vec!["saree".to_string()],
+            "Latin search must yield exactly one pattern"
+        );
+        assert_eq!(
+            search_patterns("শাড়ি"),
+            vec!["শাড়ি".to_string(), "saree".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn bangla_search_finds_latin_catalogue_l15() {
+        // Loop 15 P2, the audit case: q=শাড়ি returned 0 while
+        // q=saree returned 1. Both must now find the same product,
+        // and Latin search must be unaffected.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        for (id, name) in [
+            (
+                "saree1",
+                "Fabindia Off White Embroidered Traditional Cotton Saree",
+            ),
+            ("saree2", "Red Cotton Saree"),
+            ("shirt1", "Mens Cotton Shirt"),
+        ] {
+            sqlx::query(
+                "INSERT INTO products (id, store_id, category, sub, name, description, price, original, discount, rating, reviews_count, sold, stock, brand, choice, free_shipping, bundle_qty, bundle_unit, image_path, created_at) VALUES (?, 'urban', 'women', 'Sarees', ?, 'd', 2000, 2000, 0, 4.0, 0, 10, 10, 'Fabindia', 0, 0, NULL, NULL, '/img.webp', '2026-01-01')",
+            )
+            .bind(id)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let st = state(pool);
+        // Audit case: Bangla and Latin find the same products.
+        for q in ["শাড়ি", "saree", "SAREE"] {
+            let mut query = list_q();
+            query.q = Some(q.into());
+            let page = list_products(State(st.clone()), Query(query), Query(vec![]))
+                .await
+                .unwrap()
+                .0;
+            assert_eq!(page.total, 2, "q={q}");
+        }
+        // Multi-token Bangla phrase translates as a phrase.
+        let mut query = list_q();
+        query.q = Some("লাল শাড়ি".into());
+        let page = list_products(State(st.clone()), Query(query), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        // Both sarees match token-wise ("red" + "saree"): saree2 by
+        // its name, saree1 because "Embroidered" contains "red" as a
+        // substring — the same substring property Latin search has
+        // always had (q=red matches "Embroidered" too).
+        assert_eq!(page.total, 2, "লাল শাড়ি must find both sarees");
+        assert!(page.items.iter().any(|p| p.id == "saree2"));
+        // Another noun: শার্ট → shirt.
+        let mut query = list_q();
+        query.q = Some("শার্ট".into());
+        let page = list_products(State(st.clone()), Query(query), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 1, "শার্ট must find the shirt");
+        assert_eq!(page.items[0].id, "shirt1");
+        // Unknown Bangla is an honest empty page, not an error.
+        let mut query = list_q();
+        query.q = Some("অজানাশব্দ".into());
+        let page = list_products(State(st.clone()), Query(query), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 0);
+        // Suggestions translate too.
+        let sugg = search_suggestions(
+            State(st.clone()),
+            Query(SuggestionsQuery {
+                q: "শাড়ি".into()
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert!(
+            sugg.data.iter().any(|s| s.text.contains("Saree")),
+            "Bangla suggestions must surface the saree: {:?}",
+            sugg.data
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

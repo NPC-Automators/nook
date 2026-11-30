@@ -23,12 +23,14 @@ import {
   getOrders,
   getOrder,
   getCoupons,
+  getPublicCoupons,
   getPublicStats,
   validateCoupon,
   getWishlist,
   addWishlist,
   removeWishlist,
   productImage,
+  image,
   bulkUnitPrice,
   esc,
   storeFor,
@@ -50,6 +52,7 @@ import {
   refreshBrands,
   refreshDepartments,
   fetchDepartments,
+  nonEmptyDepartmentCount,
   pageLinks,
   ratingFor,
   ratingLabel,
@@ -60,8 +63,8 @@ import {
 import { departments, departmentMap } from "./taxonomy.js";
 import { fetchCatalogPage } from "./catalog.js";
 import { icons } from "./icons.js";
-import { label as local, t, displayNumber, departmentLabel } from "./store-language.js";
-import { storefrontHeader, bindStorefrontHeader, skeletonGridHTML, updateBottomNavCart } from "./storefront.js";
+import { label as local, t, displayNumber, departmentLabel, pctOffLabel, soldLabel, bnDigits, applyStaticLabels } from "./store-language.js";
+import { storefrontHeader, bindStorefrontHeader, skeletonGridHTML, updateBottomNavCart, noImageTile } from "./storefront.js";
 
 const categories = {
   all: ["All products", "squares-four"],
@@ -93,15 +96,21 @@ const topDiscount = () =>
 /* Rotating hero headline (single slide — the headline and the
    product tiles rotate inside it, per the live AliExpress render).
    D-05 decided: single-slide hero like AE, rotating headline inside,
-   no dots / prev-next arrows / slide counter. */
+   no dots / prev-next arrows / slide counter. L18 F-9 OVERRIDES D-05
+   (user-ordered Loop 18 fix): the audit found the static hero reads
+   as a dead banner next to AE's rotating sale banners, so the hero
+   now has dots + prev/next arrows and pauses on hover. The slides
+   are still only the existing sale headlines — no new sale claims. */
 let heroHeadlineIdx = 0;
 let heroHeadlines = [];
+let heroRotationPaused = false;
+let heroHoverBound = false;
 function buildHeroHeadlines() {
   const top = topDiscount();
   heroHeadlines =
     top > 0
-      ? [`UP TO ${top}% OFF >`, "Price cut with coupons >"]
-      : ["Price cut with coupons >", "Big Sale — daily deals >"];
+      ? [t(`UP TO ${displayNumber(top)}% OFF >`, `${displayNumber(top)}% পর্যন্ত ছাড় >`), `${local("Price cut with coupons")} >`]
+      : [`${local("Price cut with coupons")} >`, `${local("Big Sale — daily deals")} >`];
   heroHeadlineIdx %= heroHeadlines.length;
 }
 let heroTileOffset = 0;
@@ -141,6 +150,12 @@ let couponCodes = [];
 /* GET /coupons wallet, normalised (null = not loaded / logged out).
    An empty array means the API wallet is genuinely empty. */
 let walletCoupons = null;
+/* Loop 15 Q2 (P1): active platform coupons from the PUBLIC endpoint
+   (no auth) — the only coupon source a logged-out visitor has. The
+   wallet API is auth-gated, so without this the Coupon Center told
+   logged-out visitors "No coupons right now" while NOOKBF370/500
+   were live. Null = not loaded yet. */
+let publicCoupons = null;
 let hasDealCards = false;
 let hasDeptTiles = false;
 let hasTrending = false;
@@ -202,10 +217,47 @@ function buildCatalogDerived() {
 }
 /* Coupons to show: the API wallet when it has loaded (its scope —
    sitewide / store / product — comes from the backend), else the
-   catalogue-derived list. Either way the tile scope label comes from
-   the coupon's own scope, never a blanket "on any order" promise. */
+   public platform coupons + the catalogue-derived list (deduped by
+   code, public first), so logged-out visitors see the live platform
+   codes too. Either way the tile scope label comes from the
+   coupon's own scope, never a blanket "on any order" promise. */
 function displayCoupons() {
-  return walletCoupons ?? couponCodes;
+  if (walletCoupons) return walletCoupons;
+  const seen = new Set();
+  return [...(publicCoupons ?? []), ...couponCodes].filter((coupon) => {
+    if (!coupon?.code || seen.has(coupon.code)) return false;
+    seen.add(coupon.code);
+    return true;
+  });
+}
+/* Normalise one public-coupon row to the tile shape (same fields the
+   wallet mapping in refreshServerState() produces, plus the server
+   stacking_type / is_select so couponTypeOf() classifies it right).
+   Accepts a bare array or a {items|coupons} page. */
+function normalisePublicCoupons(raw) {
+  const rows = Array.isArray(raw) ? raw : (raw?.items ?? raw?.coupons ?? []);
+  return (Array.isArray(rows) ? rows : [])
+    .filter((coupon) => coupon?.code && coupon.active !== false)
+    .map((coupon) => ({
+      code: coupon.code,
+      percent: coupon.kind === "percent" ? coupon.percent || 0 : 0,
+      off: coupon.kind === "percent" ? 0 : coupon.off || 0,
+      min: coupon.min_spend || 0,
+      cap: coupon.max_discount ?? null,
+      expires_at: coupon.expires_at ?? null,
+      scope: coupon.scope || "sitewide",
+      product: coupon.product_id ?? null,
+      productName: coupon.product_id
+        ? (byIdOf(coupon.product_id)?.name ?? coupon.product_id)
+        : null,
+      store: coupon.store_id ?? null,
+      storeName: coupon.store_id
+        ? (stores.find((store) => store.id === coupon.store_id)?.name ?? coupon.store_id)
+        : null,
+      stacking_type: coupon.stacking_type ?? null,
+      is_select: coupon.is_select ?? false,
+    }))
+    .sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0));
 }
 /* PK-F-B coupon types + Coupon Center tiles. Slice B3: the backend
    DOES carry a type — `stacking_type` ("platform" | "store" |
@@ -246,20 +298,20 @@ function couponDeptsOf(coupon) {
    wherever expires_at exists (wallet coupons carry it, D-07). */
 function couponTileHTML(coupon) {
   const type = couponTypeOf(coupon);
-  const deal = coupon.percent ? `${coupon.percent}% OFF` : coupon.off ? `${price(coupon.off)} OFF` : "";
+  const deal = coupon.percent ? pctOffLabel(coupon.percent) : coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : "";
   const storeId = couponStoreOf(coupon);
   const storeName = storeId ? (stores.find((store) => store.id === storeId)?.name ?? storeId) : null;
   return `<article class="coupon-tile">
     <div class="coupon-tile-main">
-      <span class="coupon-type-badge coupon-type--${type}">${type === "store" ? "Store" : type === "select" ? "Select" : "Platform"}</span>
+      <span class="coupon-type-badge coupon-type--${type}">${local(type === "store" ? "Store" : type === "select" ? "Select" : "Platform")}</span>
       ${deal ? `<strong>${esc(deal)}</strong>` : ""}
-      ${coupon.min ? `<small>on orders ${price(coupon.min)}+</small>` : ""}
-      ${coupon.product ? `<small>on ${esc(coupon.productName ?? coupon.product)}</small>` : storeName ? `<small>at ${esc(storeName)}</small>` : ""}
-      ${coupon.cap ? `<small>max ${price(coupon.cap)} off</small>` : ""}
-      ${coupon.expires_at ? `<small>Valid until ${esc(String(coupon.expires_at).slice(0, 10))}</small>` : ""}
-      <code>Code: ${esc(coupon.code)}</code>
+      ${coupon.min ? `<small>${t(`on orders ${price(coupon.min)}+`, `${price(coupon.min)}+ অর্ডারে`)}</small>` : ""}
+      ${coupon.product ? `<small>${t(`on ${esc(coupon.productName ?? coupon.product)}`, `${esc(coupon.productName ?? coupon.product)} পণ্যে`)}</small>` : storeName ? `<small>${t(`at ${esc(storeName)}`, `${esc(storeName)} স্টোরে`)}</small>` : ""}
+      ${coupon.cap ? `<small>${t(`max ${price(coupon.cap)} off`, `সর্বোচ্চ ${price(coupon.cap)} ছাড়`)}</small>` : ""}
+      ${coupon.expires_at ? `<small>${t(`Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, `${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`)}</small>` : ""}
+      <code>${t("Code: ", "কোড: ")}${esc(coupon.code)}</code>
     </div>
-    <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">Copy</button>
+    <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">${local("Copy")}</button>
   </article>`;
 }
 let couponCenterDept = "all";
@@ -297,16 +349,16 @@ function renderCouponCenterView(show) {
   const shownStore = couponCenterDept === "all" ? store : store.filter((coupon) => couponDeptsOf(coupon).includes(couponCenterDept));
   el.innerHTML = `
     <header class="coupon-center-head">
-      <h2>Coupon Center</h2>
-      <p>Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.</p>
-      <p><a href="/commerce.html?view=account&amp;tab=coupons">Coupons in your wallet ›</a></p>
+      <h2>${local("Coupon Center")}</h2>
+      <p>${local("Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.")}</p>
+      <p><a href="/commerce.html?view=account&amp;tab=coupons">${local("Coupons in your wallet")} ›</a></p>
     </header>
-    ${!coupons.length ? `<p class="empty">No coupons right now — check back when stores add new codes.${loggedIn ? "" : " Sign in to see the coupons saved to your account."}</p>` : `
-    ${platform.length ? `<section aria-labelledby="cc-platform"><h3 id="cc-platform">Platform coupons</h3><div class="coupon-tiles">${platform.map(couponTileHTML).join("")}</div></section>` : ""}
-    ${select.length ? `<section aria-labelledby="cc-select"><h3 id="cc-select">Select coupons</h3><div class="coupon-tiles">${select.map(couponTileHTML).join("")}</div></section>` : ""}
-    <section aria-labelledby="cc-store"><h3 id="cc-store">Store coupons</h3>
-      ${!store.length ? `<p class="empty">No store coupons right now.</p>` : `<div class="coupon-pills" role="group" aria-label="Store coupon departments">${["all", ...storeDepts].map((key) => `<button type="button" class="coupon-pill" data-coupon-dept="${esc(key)}" aria-pressed="${couponCenterDept === key}">${key === "all" ? "All" : esc(departmentLabel(departmentMap[key]?.name ?? key, departments.findIndex(([id]) => id === key)))}</button>`).join("")}</div>
-      ${shownStore.length ? `<div class="coupon-tiles">${shownStore.map(couponTileHTML).join("")}</div>` : `<p class="empty">We couldn't find any coupon codes for this department yet.</p>`}`}
+    ${!coupons.length ? `<p class="empty">${local("No coupons right now — check back when stores add new codes.")}${loggedIn ? "" : " " + local("Sign in to see the coupons saved to your account.")}</p>` : `
+    ${platform.length ? `<section aria-labelledby="cc-platform"><h3 id="cc-platform">${local("Platform coupons")}</h3><div class="coupon-tiles">${platform.map(couponTileHTML).join("")}</div></section>` : ""}
+    ${select.length ? `<section aria-labelledby="cc-select"><h3 id="cc-select">${local("Select coupons")}</h3><div class="coupon-tiles">${select.map(couponTileHTML).join("")}</div></section>` : ""}
+    <section aria-labelledby="cc-store"><h3 id="cc-store">${local("Store coupons")}</h3>
+      ${!store.length ? `<p class="empty">${local("No store coupons right now.")}</p>` : `<div class="coupon-pills" role="group" aria-label="${local("Store coupon departments")}">${["all", ...storeDepts].map((key) => `<button type="button" class="coupon-pill" data-coupon-dept="${esc(key)}" aria-pressed="${couponCenterDept === key}">${key === "all" ? local("All") : esc(departmentLabel(departmentMap[key]?.name ?? key, departments.findIndex(([id]) => id === key)))}</button>`).join("")}</div>
+      ${shownStore.length ? `<div class="coupon-tiles">${shownStore.map(couponTileHTML).join("")}</div>` : `<p class="empty">${local("We couldn't find any coupon codes for this department yet.")}</p>`}`}
     </section>`}`;
 }
 let choiceOnly = false;
@@ -317,9 +369,9 @@ let dealDept = "all";
    blocks on validation, and nothing is claimed without the API. */
 async function copyCode(code, button) {
   const done = (note) => {
-    button.textContent = "Copied";
+    button.textContent = local("Copied");
     announce(note ?? `Code ${code} copied`);
-    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+    setTimeout(() => { button.textContent = local("Copy"); }, 2000);
   };
   const fail = () => {
     button.textContent = code;
@@ -341,8 +393,12 @@ async function copyCode(code, button) {
     return;
   }
   try {
+    /* Loop 13 P2: validate must see the variant — without variant_id
+       a variant line prices at its base price and the "৳X off your
+       cart" toast understates the discount, same bug as the checkout
+       manual-apply status (suite.js checkoutItemsPayload). */
     const items = (serverCart?.stores ?? []).flatMap((group) =>
-      (group.lines ?? []).map((line) => ({ product_id: line.product_id, qty: line.qty })),
+      (group.lines ?? []).map((line) => ({ product_id: line.product_id, ...(line.variant_id ? { variant_id: line.variant_id } : {}), qty: line.qty })),
     );
     const result = await validateCoupon(code, items);
     if (result?.valid)
@@ -362,11 +418,12 @@ const visual = (name) =>
    `/market-assets/products/<id>.webp` from the product id, a file
    that does not exist for API products (UUID ids), so every
    photo-less product 404d. productImage() renders the real image
-   when one exists and the honest "Image unavailable" placeholder
-   when it does not — no failed request is issued either way. */
+   when one exists; a photo-less product gets the Loop 21 visual
+   no-image tile (noImageTile, storefront.js) instead of the bare
+   "Image unavailable" text span — no failed request either way. */
 const photo = (item, extra = "") =>
-  !item
-    ? `<span class="product-no-image" role="img" aria-label="Image unavailable">Image unavailable</span>`
+  !item || !image(item)
+    ? noImageTile()
     : productImage(item, "", 'loading="lazy"');
 /* Stars that match the numeric rating (cards used to show a fixed ★★★★). */
 const stars = (rating) => {
@@ -401,6 +458,62 @@ const facets = get("search-facets");
 const facetShell = get("facet-shell");
 get("search").value = state.query;
 get("deals-title").textContent = local("Today’s Deals");
+/* Loop 15 Q2 (P2): the home page's STATIC copy (index.html) stayed
+   English in bn mode — the hero, free-shipping line, SuperBuyer,
+   section headings and the floating right rail are plain HTML, so
+   translate them here at boot. Product names/prices stay English by
+   design. Elements are guarded: a missing node just skips. */
+function translateHomeStatic() {
+  const setText = (sel, value) => { const el = document.querySelector(sel); if (el) el.textContent = value; };
+  setText(".sale-hero-kicker", local("Big Sale"));
+  setText(".hero-gift strong", local("Big Sale"));
+  const shipStrip = get("hero-shipping-strip");
+  if (shipStrip) {
+    const first = shipStrip.querySelector("span:first-child");
+    if (first) first.innerHTML = `<strong>${local("Free shipping")}</strong> — ${local("On orders over ৳1,500")}`;
+    setText(".hero-shipping-more", `${local("Our promise")} ›`);
+  }
+  const choiceStrip = get("choice-strip");
+  if (choiceStrip) {
+    const free = choiceStrip.querySelector("span:nth-child(2)");
+    if (free) free.innerHTML = `<strong>${local("Free shipping")}</strong> — ${local("On orders over ৳1,500")}`;
+    setText(".choice-strip-more", `${local("Our promise")} ›`);
+  }
+  setText("#superbuyer-title", local("SuperBuyer"));
+  document.querySelectorAll(".superbuyer-copy li").forEach((li, i) => {
+    li.textContent = local(["Tax exemptions", "Express payment", "Financial support"][i] ?? li.textContent);
+  });
+  setText(".superbuyer-shop", local("Shop now"));
+  document.querySelectorAll(".superbuyer-stats li span").forEach((span, i) => {
+    span.textContent = local(["Products listed", "Departments", "Stores"][i] ?? span.textContent);
+  });
+  setText("#bulk-saver-title", local("Bulk Saver Hub"));
+  setText("#buy-again-title", local("Buy again"));
+  setText("#recently-viewed-title", local("Recently viewed"));
+  setText("#trending-title", local("Popular searches"));
+  setText("#more-load", local("Load more"));
+  setText("#more-loading", local("Loading more…"));
+  setText("#bulk-saver .section-head a", local("Shop wholesale"));
+  setText("#buy-again .section-head a", local("View orders"));
+  setText("#recently-viewed .section-head a", local("View all"));
+  const railLabel = (sel, value, aria) => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    /* The visible label is the button/link's LAST DIRECT-CHILD span —
+       a plain "span:last-child" would match the icon glyph span nested
+       inside [data-icon] first (it is a last-child of its own parent)
+       and leave the visible "Cart"/"Coupons" in English. */
+    const span = el.querySelector(":scope > span:last-child");
+    if (span) span.textContent = value;
+    if (aria) el.setAttribute("aria-label", aria);
+  };
+  railLabel('.floating-rail [data-panel="cart"]', local("Cart"), local("Open cart"));
+  railLabel('.floating-rail a[aria-label="Account"]', local("Account"), local("Account"));
+  railLabel('.floating-rail a[aria-label="Coupons"]', local("Coupons"), local("Coupons"));
+  railLabel("#rail-feedback", local("Feedback"), local("Send feedback"));
+  railLabel("#rail-close", local("Close"), local("Hide quick actions"));
+}
+translateHomeStatic();
 document.querySelector(".skip").textContent = local("Skip to products");
 document.querySelector("#facet-shell > summary").textContent = local("Search filters");
 document.querySelector(".sort > span").textContent = local("Sort by");
@@ -439,10 +552,10 @@ function renderHeroCoupons() {
   get("hero-coupon-tiles").innerHTML = HERO_COUPONS.map(
     (coupon) => `
   <article class="hero-coupon">
-    <div><strong>${price(coupon.off)} OFF</strong><small>orders ${price(coupon.min)}+</small><code>Code:${esc(coupon.code)}</code></div>
-    <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">Copy</button>
+    <div><strong>${price(coupon.off)} ${local("OFF")}</strong><small>${t(`orders ${price(coupon.min)}+`, `${price(coupon.min)}+ অর্ডারে`)}</small><code>${t("Code:", "কোড:")}${esc(coupon.code)}</code></div>
+    <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">${local("Copy")}</button>
   </article>`,
-  ).join("") + `<a class="hero-coupon-more" href="/?view=coupons#catalogue">Coupon Center ›</a>`;
+  ).join("") + `<a class="hero-coupon-more" href="/?view=coupons#catalogue">${local("Coupon Center")} ›</a>`;
 }
 function heroProductPool() {
   const byDiscount = [...catalog]
@@ -468,31 +581,115 @@ function renderHeroProducts() {
     return;
   }
   /* Rotate through the pool two at a time; with fewer than 3 products
-     the tiles stay put and only the headline rotates. */
-  const pick = (offset) => pool.length > 2 ? pool[offset % pool.length] : null;
+     the tiles stay put and only the headline rotates. Negative offsets
+     (prev-arrow) wrap the same way as forward ones. */
+  const pick = (offset) => pool.length > 2 ? pool[((offset % pool.length) + pool.length) % pool.length] : null;
   const first = pick(heroTileOffset) ?? top;
   const second = pick(heroTileOffset + 1) ?? gear;
-  tiles.innerHTML = heroTileHTML(first, "Top deals") + heroTileHTML(second, "Drive gear");
+  tiles.innerHTML = heroTileHTML(first, local("Top deals")) + heroTileHTML(second, local("Drive gear"));
+}
+/* L18 F-9 + P3-6: the hero headline renders with its trailing ">"
+   chevron wrapped together with the last word in a nowrap span, so
+   at 390px the chevron can never wrap onto a line of its own. */
+function heroHeadlineHTML(text) {
+  const clean = String(text).replace(/\s*>\s*$/, "");
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return esc(text);
+  const tail = words.pop();
+  return `${esc(words.join(" "))} <span class="hero-headline-tail">${esc(tail)} &gt;</span>`;
+}
+function renderHeroHeadline() {
+  get("hero-headline-link").innerHTML = heroHeadlineHTML(heroHeadlines[heroHeadlineIdx]);
+}
+/* L18 F-9: dots + prev/next arrows for the rotating hero. Built once
+   (renderHero runs on every render); dots rebuild only if the slide
+   count changes. Manual navigation restarts the 6s timer. */
+function ensureHeroControls() {
+  const hero = get("sale-hero");
+  if (!hero) return;
+  let controls = hero.querySelector(".hero-controls");
+  if (!controls) {
+    controls = document.createElement("div");
+    controls.className = "hero-controls";
+    controls.innerHTML = `
+      <button type="button" class="hero-prev" aria-label="${t("Previous sale banner", "আগের ছাড়ের ব্যানার")}">‹</button>
+      <span class="hero-dots" role="tablist" aria-label="${t("Sale banners", "ছাড়ের ব্যানার")}"></span>
+      <button type="button" class="hero-next" aria-label="${t("Next sale banner", "পরের ছাড়ের ব্যানার")}">›</button>`;
+    hero.append(controls);
+    controls.querySelector(".hero-prev").addEventListener("click", () => showHeroSlide(heroHeadlineIdx - 1));
+    controls.querySelector(".hero-next").addEventListener("click", () => showHeroSlide(heroHeadlineIdx + 1));
+    controls.querySelector(".hero-dots").addEventListener("click", (event) => {
+      const dot = event.target.closest(".hero-dot");
+      if (dot) showHeroSlide(Number(dot.dataset.slide));
+    });
+  }
+  const dots = controls.querySelector(".hero-dots");
+  if (dots.childElementCount !== heroHeadlines.length) {
+    dots.innerHTML = heroHeadlines.map((_, i) => `<button type="button" class="hero-dot" role="tab" data-slide="${i}" aria-label="${t("Sale banner", "ছাড়ের ব্যানার")} ${displayNumber(i + 1)}"><span></span></button>`).join("");
+  }
+  dots.querySelectorAll(".hero-dot").forEach((dot, i) => {
+    const current = i === heroHeadlineIdx;
+    dot.setAttribute("aria-current", current ? "true" : "false");
+    /* Loop 20 W1 (P3): role="tab" dots must carry aria-selected
+       tracking the active slide (aria-current alone is not enough). */
+    dot.setAttribute("aria-selected", current ? "true" : "false");
+    dot.classList.toggle("is-active", current);
+  });
+}
+function bindHeroHover() {
+  if (heroHoverBound) return;
+  const hero = get("sale-hero");
+  if (!hero) return;
+  heroHoverBound = true;
+  hero.addEventListener("mouseenter", () => {
+    heroRotationPaused = true;
+    stopHeroRotation();
+  });
+  hero.addEventListener("mouseleave", () => {
+    heroRotationPaused = false;
+    startHeroRotation();
+  });
+}
+function showHeroSlide(index) {
+  const count = heroHeadlines.length;
+  if (!count) return;
+  heroHeadlineIdx = ((index % count) + count) % count;
+  /* Tile offset tracks the slide so a manual jump lands on the same
+     product pair the auto-rotation would show for that slide. */
+  heroTileOffset = heroHeadlineIdx * 2;
+  renderHeroHeadline();
+  renderHeroProducts();
+  ensureHeroControls();
+  restartHeroRotation();
 }
 function renderHero() {
   /* The static HTML headline is a no-JS fallback with no % claim;
      the live headline is always the computed figure (D-04). No sale
      end-date line: there is no campaign end date (L4-C P3). */
   buildHeroHeadlines();
-  get("hero-headline-link").textContent = heroHeadlines[heroHeadlineIdx];
+  renderHeroHeadline();
   renderHeroCoupons();
   renderHeroProducts();
+  ensureHeroControls();
+  bindHeroHover();
 }
-function rotateHero() {
-  heroHeadlineIdx = (heroHeadlineIdx + 1) % heroHeadlines.length;
-  get("hero-headline-link").textContent = heroHeadlines[heroHeadlineIdx];
-  heroTileOffset += 2;
-  renderHeroProducts();
+function rotateHero(dir = 1) {
+  showHeroSlide(heroHeadlineIdx + dir);
+}
+function stopHeroRotation() {
+  if (heroRotationTimer) {
+    clearInterval(heroRotationTimer);
+    heroRotationTimer = null;
+  }
+}
+function restartHeroRotation() {
+  stopHeroRotation();
+  startHeroRotation();
 }
 function startHeroRotation() {
-  if (heroRotationTimer || reducedMotion.matches) return;
+  if (heroRotationTimer || reducedMotion.matches || heroRotationPaused) return;
   heroRotationTimer = setInterval(() => {
-    if (!document.hidden) rotateHero();
+    if (!document.hidden) rotateHero(1);
   }, 6000);
 }
 /* Department tiles resolve against the live API catalogue; pairs and
@@ -525,9 +722,9 @@ function renderDepartmentTiles() {
   hasDeptTiles = Boolean(tiles);
   get("department-tiles").innerHTML = tiles;
 }
-/* Sold count in AliExpress form ("5,000+ sold" / "266 sold"). */
-const soldLabel = (count) =>
-  count >= 1000 ? `${Math.floor(count / 1000)}K+ sold` : `${count} sold`;
+/* L22-Y1 (P2): sold counts use the shared translated soldLabel from
+   store-language.js ("266 sold" / "৫০০০+ বিক্রি") instead of a local
+   hardcoded English one, so home cards translate in Bangla mode. */
 /* "Ad" follows the same local seller-marketing rule the commerce
    cards use (suite.js isPromoted): only when a seller-marketing
    campaign exists for the active store — never invented. */
@@ -596,13 +793,13 @@ function stripCard(item, action, tag) {
     <a class="strip-photo" href="/commerce.html?view=product&id=${item.id}">${photo(item)}</a>
     ${tag ? `<span class="hub-tag">${esc(tag)}</span>` : ""}
     <h3><a href="/commerce.html?view=product&id=${item.id}">${esc(item.name)}</a></h3>
-    <p class="strip-badges">${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}${item.discount >= 25 ? `<span class="superdeals-badge">SuperDeals</span>` : superDealBadge(item)}${item.choice ? `<span class="choice-badge">Choice</span>` : ""}${item.coupon ? `<span class="coupons-eligible">Coupons eligible</span>` : ""}</p>
+    <p class="strip-badges">${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}${item.discount >= 25 ? `<span class="superdeals-badge">${local("SuperDeals")}</span>` : superDealBadge(item)}${item.choice ? `<span class="choice-badge">Choice</span>` : ""}${item.coupon ? `<span class="coupons-eligible">Coupons eligible</span>` : ""}</p>
     <p class="strip-price"><span class="money sale">${price(headline)}</span>${bundle ? `<s>${price(item.price)}</s>` : save ? `<s>${price(item.original)}</s>` : ""}</p>
     ${save ? `<p class="save-line">Save ${price(save)}</p>` : ""}
     ${item.bundle ? `<p class="bundle-tag">Bundle: buy ${item.bundle.qty} for ${price(item.bundle.unit)} each</p>` : bundleTag(item)}
     ${item.seller && typeof item.rating !== "number" ? "" : `<p class="strip-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}</p>`}
     ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
-    ${item.freeShipping ? `<p class="ship-note">Free shipping on orders over ৳1,500</p>` : ""}
+    ${item.freeShipping ? `<p class="ship-note">${local("Free shipping on orders over ৳1,500")}</p>` : ""}
     ${stock === 0 ? `<p class="urgency-line">Out of stock</p>` : isLowStock(stock) ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
     <p class="strip-actions"><button class="icon-button strip-save" type="button" data-save="${item.id}" aria-label="Save ${esc(item.name)}">${visual("heart")}</button><button class="icon-button strip-add" type="button" data-add="${item.id}" aria-label="Add ${esc(item.name)} to cart">${visual("shopping-cart-simple")}</button></p>
     ${action === "buy-again"
@@ -632,7 +829,7 @@ function superDealCard(item) {
   </article>`;
 }
 function railHTML(id, pill, sub, items, cardFn, viewAllHref) {
-  return `<div class="rail-head"><h3><span class="rail-pill">${esc(pill)}</span> <span class="rail-sub">${esc(sub)}</span></h3><a class="text-button" href="${viewAllHref}">View all</a></div>
+  return `<div class="rail-head"><h3><span class="rail-pill">${esc(pill)}</span> <span class="rail-sub">${esc(sub)}</span></h3><a class="text-button" href="${viewAllHref}">${local("View all")}</a></div>
   <div class="rail-body">
     <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="Previous ${esc(pill)}">‹</button>
     <div class="rail-track">${items.map(cardFn).join("")}</div>
@@ -656,13 +853,13 @@ async function renderTodayDeals() {
     .map((item) => activeBundle(item)?.unit ?? item.bundle?.unit)
     .filter((unit) => Number.isFinite(unit));
   const bundleSub = bundleUnits.length
-    ? `3 from ${price(Math.min(...bundleUnits))} each`
-    : "Buy 3 or more, save on each";
+    ? t(`3 from ${price(Math.min(...bundleUnits))} each`, `${price(Math.min(...bundleUnits))} করে ৩টি কিনুন`)
+    : t("Buy 3 or more, save on each", "৩টি বা বেশি কিনলে প্রতিটিতে সাশ্রয় করুন");
   get("bundle-rail").innerHTML = bundles.length
-    ? railHTML("bundle-rail", "Bundle deals", bundleSub, bundles, bundleCard, "/?department=deals#catalogue")
+    ? railHTML("bundle-rail", local("Bundle deals"), bundleSub, bundles, bundleCard, "/?department=deals#catalogue")
     : "";
   get("superdeals-rail").innerHTML = supers.length
-    ? railHTML("superdeals-rail", "SuperDeals", `Up to ${topDiscount()}% off`, supers, superDealCard, "/?department=deals#catalogue")
+    ? railHTML("superdeals-rail", local("SuperDeals"), t(`Up to ${displayNumber(topDiscount())}% off`, `${displayNumber(topDiscount())}% পর্যন্ত ছাড়`), supers, superDealCard, "/?department=deals#catalogue")
     : "";
   get("bargain-rail").innerHTML = bargain.length
     ? railHTML("bargain-rail", local("Under ৳500"), local("Bargain finds under ৳500"), bargain, superDealCard, "/?max=499#catalogue")
@@ -788,7 +985,7 @@ function dealPills() {
     .map((key) => {
       const name =
         key === "all"
-          ? "Recommended"
+          ? local("Recommended")
           : departmentLabel(departmentMap[key]?.name ?? key, departments.findIndex(([id]) => id === key));
       return `<button type="button" class="deal-pill" data-deal-dept="${key}" aria-pressed="${dealDept === key}">${esc(name)}</button>`;
     })
@@ -810,21 +1007,21 @@ function renderDealsView() {
   const top = topDiscount();
   view.innerHTML = `
     ${deals.length ? `<header class="superdeals-head">
-      <h2 id="deals-view-title">${visual("lightning")} SuperDeals <span>— Up to ${top}% off</span></h2>
-      <p class="superdeals-sub">Limited-time deals</p>
+      <h2 id="deals-view-title">${visual("lightning")} ${local("SuperDeals")} <span>— ${t(`Up to ${displayNumber(top)}% off`, `${displayNumber(top)}% পর্যন্ত ছাড়`)}</span></h2>
+      <p class="superdeals-sub">${local("Limited-time deals")}</p>
     </header>` : ""}
     ${coupons.length ? `<div class="coupon-carousel" aria-label="Deal coupons">
-      ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? price(coupon.off) + " OFF" : coupon.percent + "% OFF"}${coupon.product ? ` · on ${esc(coupon.productName)}` : coupon.store ? ` · at ${esc(coupon.storeName ?? coupon.store)}` : coupon.min ? ` · over ${price(coupon.min)}` : coupon.cap ? ` · max ${price(coupon.cap)} off` : ""}${coupon.expires_at ? ` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}` : ""} <button type="button" data-copy="${esc(coupon.code)}">Copy</button></span>`).join("")}
+      ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : pctOffLabel(coupon.percent)}${coupon.product ? t(` · on ${esc(coupon.productName)}`, ` · ${esc(coupon.productName)} পণ্যে`) : coupon.store ? t(` · at ${esc(coupon.storeName ?? coupon.store)}`, ` · ${esc(coupon.storeName ?? coupon.store)} স্টোরে`) : coupon.min ? t(` · over ${price(coupon.min)}`, ` · ${price(coupon.min)}-এর বেশি অর্ডারে`) : coupon.cap ? t(` · max ${price(coupon.cap)} off`, ` · সর্বোচ্চ ${price(coupon.cap)} ছাড়`) : ""}${coupon.expires_at ? t(` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, ` · ${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`) : ""} <button type="button" data-copy="${esc(coupon.code)}">${local("Copy")}</button></span>`).join("")}
     </div>
-    <p class="coupon-center-link"><a href="/?view=coupons#catalogue">See all coupons in the Coupon Center ›</a></p>` : ""}
+    <p class="coupon-center-link"><a href="/?view=coupons#catalogue">${local("See all coupons in the Coupon Center")} ›</a></p>` : ""}
     ${deals.length ? `<div class="deal-pills" role="group" aria-label="Deal categories">${dealPills()}</div>
-    <h3 class="deals-subhead">Today's deals</h3>
+    <h3 class="deals-subhead">${local("Today's deals")}</h3>
     <div class="rail"><div class="rail-body">
       <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="Previous deals">‹</button>
       <div class="rail-track deals-carousel">${shown.map((item) => superDealCard(item)).join("") || `<p class="empty">No deals in this category right now.</p>`}</div>
       <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="Next deals">›</button>
     </div></div>` : ""}
-    ${bundles.length ? `<h3 class="deals-subhead">Bundle deals</h3><div class="rail"><div class="rail-body">
+    ${bundles.length ? `<h3 class="deals-subhead">${local("Bundle deals")}</h3><div class="rail"><div class="rail-body">
       <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="Previous bundle deals">‹</button>
       <div class="rail-track deals-carousel">${bundles.map((item) => bundleCard(item)).join("")}</div>
       <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="Next bundle deals">›</button>
@@ -861,12 +1058,12 @@ function couponLine(item) {
   if (!item.coupon) return "";
   const coupon = item.coupon;
   const deal = coupon.percent
-    ? `${coupon.percent}% off`
+    ? pctOffLabel(coupon.percent)
     : coupon.off
-      ? `${price(coupon.off)} off`
+      ? t(`${price(coupon.off)} off`, `${price(coupon.off)} ছাড়`)
       : "";
-  const scope = coupon.min ? ` on ${price(coupon.min)}` : "";
-  return `<p class="coupon-line">${deal}${scope} · Code: ${esc(coupon.code)}</p>`;
+  const scope = coupon.min ? t(` on ${price(coupon.min)}`, ` ${price(coupon.min)}-এর বেশি অর্ডারে`) : "";
+  return `<p class="coupon-line">${deal}${scope} · ${t("Code: ", "কোড: ")}${esc(coupon.code)}</p>`;
 }
 function extraLine(item, stock) {
   if (topSellingIds.has(item.id)) return "Top selling on Nook";
@@ -889,11 +1086,11 @@ function productCardHTML(item) {
     <article class="product-card">
       <div class="product-visual">
         <button class="product-photo" type="button" data-product="${item.id}" aria-label="View ${esc(item.name)}">${photo(item)}</button>
-        <span class="card-badges">${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}${item.choice ? `<span class="choice-badge">Choice</span>` : ""}${item.discount >= 25 ? `<span class="superdeals-badge">SuperDeals</span>` : superDealBadge(item)}${topSellingIds.has(item.id) ? `<span class="card-label">Top selling</span>` : ""}${bestPriceIds.has(item.id) ? `<span class="card-label">Best price</span>` : ""}</span>
+        <span class="card-badges">${isSaleLive() && item.discount > 0 ? `<span class="bf-tag">${local("Sale")}</span>` : ""}${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}${item.choice ? `<span class="choice-badge">Choice</span>` : ""}${item.discount >= 25 ? `<span class="superdeals-badge">${local("SuperDeals")}</span>` : superDealBadge(item)}${topSellingIds.has(item.id) ? `<span class="card-label">Top selling</span>` : ""}${bestPriceIds.has(item.id) ? `<span class="card-label">Best price</span>` : ""}</span>
         ${isPromotedLocal(item) ? `<span class="ad-label">Ad</span>` : ""}
         <button class="icon-button save" type="button" data-save="${item.id}">${visual("heart")}</button>
         ${!state.bulk && available(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="Add ${esc(item.name)} to cart">${visual("shopping-cart-simple")}</button>` : ""}
-        <span class="card-hover"><button type="button" class="preview-btn" data-product="${item.id}">See preview</button><a class="similar-btn" href="${categoryUrl(item.category)}">Similar items</a></span>
+        <span class="card-hover"><button type="button" class="preview-btn" data-product="${item.id}">${local("See preview")}</button><a class="similar-btn" href="${categoryUrl(item.category)}">${local("Similar items")}</a></span>
       </div>
       <div class="product-info"><p class="product-category">${esc(departmentLabel(categories[item.category]?.[0] || departmentMap[item.category]?.name || "Other", departments.findIndex(([id]) => id === item.category)))}</p>
         <h3><button class="product-title" type="button" data-product="${item.id}">${esc(item.name)}</button></h3>
@@ -903,7 +1100,7 @@ function productCardHTML(item) {
         ${couponLine(item)}
         ${extra ? `<p class="extra-line">${esc(extra)}</p>` : ""}
         ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
-        ${item.freeShipping ? `<p class="ship-note">Free shipping on orders over ৳1,500</p>` : ""}
+        ${item.freeShipping ? `<p class="ship-note">${local("Free shipping on orders over ৳1,500")}</p>` : ""}
         ${stock === 0 ? `<p class="urgency-line">Out of stock</p>` : lowStock ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
         <p class="listing-seller">${t("Sold by", "বিক্রেতা")} <a href="/commerce.html?view=store&id=${esc(storeFor(item).id)}">${esc(storeFor(item).name)}</a></p>
         ${state.bulk || !available(item) ? `<button class="result-action${state.bulk ? " result-bulk" : ""}" type="button" ${state.bulk
@@ -1058,6 +1255,7 @@ async function render() {
   get("department-tiles").hidden = isBrowse || isCouponsView || !hasDeptTiles;
   renderDealsView();
   renderCouponCenterView(isCouponsView);
+  applyStaticLabels(document);
   get("catalogue").hidden = isCouponsView;
   /* Reduced footer variant on SuperDeals-type pages (homepage footer
      only — the commerce footer lives in commerce.html, PK-F's file). */
@@ -1079,7 +1277,11 @@ async function render() {
   document.body.classList.toggle("search-view", isBrowse || isCouponsView);
   /* PK-C (S-01): active-filter chips render at the top of the facet
      form; each chip links to the same search with that filter removed. */
-  facets.innerHTML = searchFilters(state, { chipsHref: (next) => urlState(next) }) + `<p class="muted">No rated products yet — the ★★★★ &amp; up rating filter has nothing to match.</p>`;
+  /* Loop 21 P3: the "No rated products yet" note is a disclosure for
+     the ★★★★ & up filter matching nothing — it only renders when the
+     rating filter is active AND matched 0 rows. A plain search must
+     never show it. The filter itself stays offered. */
+  facets.innerHTML = searchFilters(state, { chipsHref: (next) => urlState(next) }) + (state.rating && matches.length === 0 ? `<p class="muted">No rated products yet — the ★★★★ &amp; up rating filter has nothing to match.</p>` : "");
   get("purchase-modes").hidden = !isBrowse;
   get("purchase-modes").innerHTML = [
     ["Retail results", false],
@@ -1157,7 +1359,7 @@ function cartQtyOf(productId, variantId) {
    note stays: payments are demo-only. */
 async function renderCart() {
   if (!loggedIn) {
-    body.innerHTML = "<p>Sign in to see your cart.</p>";
+    body.innerHTML = `<p>${local("Sign in to see your cart.")}</p>`;
     return;
   }
   if (!serverCart) body.innerHTML = "<p>Loading your cart…</p>";
@@ -1171,7 +1373,7 @@ async function renderCart() {
       loggedIn = false;
       serverCart = null;
       countCart();
-      body.innerHTML = "<p>Sign in to see your cart.</p>";
+      body.innerHTML = `<p>${local("Sign in to see your cart.")}</p>`;
       return;
     }
     if (!cart) {
@@ -1522,6 +1724,11 @@ function maybeShowBfModal() {
   if (scrollY < 500) return;
   /* Homepage feed only — never over search results or another dialog. */
   if (document.body.classList.contains("search-view")) return;
+  /* L18 U3 (P3-1): never over the Coupon Center (?view=coupons) — on
+     first visit the modal fired as soon as the visitor scrolled and
+     covered the Store coupons section + app band. The once-per-browser
+     flag still applies everywhere else. */
+  if (new URLSearchParams(location.search).get("view") === "coupons") return;
   if (document.querySelector("dialog[open]")) return;
   const modal = get("bf-modal");
   if (modal.open) return;
@@ -1630,6 +1837,15 @@ function refreshServerState() {
       serverCart = null;
       saved = new Set();
       walletCoupons = null;
+      /* Loop 15 Q2 (P1): logged-out visitors still get the public
+         platform coupons — a failed fetch just leaves the
+         catalogue-derived list (never a login modal: no token, no
+         401 handler trip). */
+      try {
+        publicCoupons = normalisePublicCoupons(await getPublicCoupons());
+      } catch {
+        publicCoupons = [];
+      }
       buyAgainItems = [];
       countCart();
       await render();
@@ -1730,13 +1946,10 @@ async function renderSuperbuyerStats() {
     /* A failed departments fetch (ok:false) leaves the "—"
        placeholder — never a "0" for departments that exist. */
     if (deptRes?.ok) {
-      const subCounts = deptRes.subCounts ?? new Map();
-      const deptIds = new Set(
-        [...subCounts.entries()]
-          .filter(([, n]) => (n ?? 0) > 0)
-          .map(([key]) => key.split("|")[0]),
-      );
-      set("departments", deptIds.size);
+      /* Loop 13 P4: the non-empty count, shared with pkfCounts
+         (suite.js) — one definition everywhere. */
+      const n = nonEmptyDepartmentCount(deptRes);
+      if (n !== null) set("departments", n);
     }
   } catch {
     /* Placeholders stay — never a stale hardcoded number. */

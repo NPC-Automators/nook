@@ -1,5 +1,5 @@
 import { api, idempotencyKey } from "./api.js";
-import { departmentLabel, displayNumber } from "./store-language.js";
+import { label as local, departmentLabel, displayNumber } from "./store-language.js";
 import { departments, departmentMap } from "./taxonomy.js";
 
 /* NO DEMO DATA: no hardcoded stores. The store registry starts EMPTY
@@ -131,8 +131,10 @@ export function nookImgFallback(img) {
   const span = document.createElement("span");
   span.className = "product-no-image";
   span.setAttribute("role", "img");
-  span.setAttribute("aria-label", "Image unavailable");
-  span.textContent = "Image unavailable";
+  /* Loop 17 S2: the fallback block is user-visible copy — translate
+     it like the template placeholder below. */
+  span.setAttribute("aria-label", local("Image unavailable"));
+  span.textContent = local("Image unavailable");
   img.replaceWith(span);
 }
 if (typeof window !== "undefined" && !window.__nookImgFallbackInstalled) {
@@ -155,7 +157,7 @@ export function productImage(item, alt = "", options = "") {
     // onerror swaps a dead image for the "Image unavailable" block
     // (L4-C P1) instead of leaving a blank card area.
     ? `<img src="${esc(src)}" alt="${esc(alt)}" ${options} onerror="window.__nookImgFallback&&window.__nookImgFallback(this)">`
-    : `<span class="product-no-image" role="img" aria-label="Image unavailable">Image unavailable</span>`;
+    : `<span class="product-no-image" role="img" aria-label="${local("Image unavailable")}">${local("Image unavailable")}</span>`;
 }
 
 /* ---- Phase 4 — seller promotions (nook-market-seller-promotions) ----
@@ -186,7 +188,7 @@ export function bundleUnitPrice(entry, bundle) {
 }
 export function superDealBadge(entry) {
   return isSuperDeal(entry)
-    ? `<span class="superdeals-badge">SuperDeals</span>`
+    ? `<span class="superdeals-badge">${local("SuperDeals")}</span>`
     : "";
 }
 /* The bundle a shopper can unlock on this product: a seller-promotion
@@ -764,6 +766,12 @@ export async function exchangeCoins(coins) {
 }
 export async function getCoupons() {
   return api(`${API}/coupons`);
+}
+/* Loop 15 Q2 (P1): GET /api/v1/coupons/public lists the active
+   platform coupons with NO auth, so logged-out visitors can see them
+   in the Coupon Center too. Same row shape as GET /coupons. */
+export async function getPublicCoupons() {
+  return api(`${API}/coupons/public`, { auth: false });
 }
 export async function validateCoupon(code, items) {
   return api(`${API}/coupons/validate`, {

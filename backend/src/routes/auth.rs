@@ -52,6 +52,7 @@ use crate::models::user::{
 };
 use crate::models::ApiResponse;
 use crate::state::AppState;
+use crate::uploads::{remove_kyc_store_dir, remove_local_upload};
 
 /// Mount point (wired by the parent in `main.rs`):
 /// `.nest("/api/v1/auth", crate::routes::auth::router())`
@@ -797,9 +798,22 @@ pub struct DeleteAccountResponse {
 ///   `PRAGMA foreign_keys` by default), so every dependent row is
 ///   deleted explicitly, in one transaction — and every table that
 ///   references `users(id)` must either carry an ON DELETE action
-///   (CASCADE/SET NULL) or be deleted here. Loop 12 audit: the only
-///   NO ACTION reference is `product_qa.user_id` (migration 020),
-///   deleted explicitly below; all others are CASCADE or SET NULL.
+///   (CASCADE/SET NULL) or be deleted here. NO ACTION references in
+///   the schema (verified against the live DB, Loop 13): only
+///   `product_qa.user_id` (migration 020) points at `users(id)` with
+///   no action, deleted explicitly below; the other two —
+///   `order_coupons.coupon_id` (migration 019, ON DELETE CASCADE
+///   since migration 024 — Loop 13 P1: it 500d seller account
+///   deletion while a redeemed coupon's row survived on the buyer's
+///   kept order) and `products.category` (migration 001, categories
+///   are never deleted here) — do not point at `users(id)`.
+/// * Files on disk are NOT rows: the seller's stored product images
+///   (`uploads/<uuid>.<ext>`) and KYC documents
+///   (`uploads/kyc/<store_id>/…`, rows cascade with the store per
+///   migration 013) are removed best-effort AFTER the transaction
+///   commits, so a filesystem failure can never roll back or block
+///   the deletion — a missing file is fine. (Loop 14: both survived
+///   account delete until now.)
 pub async fn delete_account(
     auth: AuthUser,
     State(state): State<AppState>,
@@ -839,6 +853,29 @@ pub async fn delete_account(
     }
 
     let mut tx = state.pool.begin().await?;
+    // Loop 14: collect the seller's stored file URLs BEFORE their rows
+    // are deleted, so the files can be removed from disk after the
+    // commit. Remote URLs (e.g. Hugging Face) are ignored by the
+    // remover; only local `/uploads/…` files are touched.
+    let mut local_files: Vec<String> = Vec::new();
+    for store_id in &store_ids {
+        let urls: Vec<String> = sqlx::query_scalar(
+            "SELECT url FROM product_images WHERE product_id IN \
+             (SELECT id FROM products WHERE store_id = ?)",
+        )
+        .bind(store_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        local_files.extend(urls);
+        let thumbs: Vec<String> = sqlx::query_scalar(
+            "SELECT image_path FROM products WHERE store_id = ? \
+             AND image_path IS NOT NULL AND image_path <> ''",
+        )
+        .bind(store_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        local_files.extend(thumbs);
+    }
     // --- Owned stores + their listings (only reached when no live orders).
     for store_id in &store_ids {
         let product_ids: Vec<String> =
@@ -1001,8 +1038,9 @@ pub async fn delete_account(
         .execute(&mut *tx)
         .await?;
     // Loop 12 P1: the asker's own Q&A questions. `product_qa.user_id`
-    // (migration 020) is the ONE `users(id)` reference with no ON
-    // DELETE action, so deleting the user row 500s with SQLite FK
+    // (migration 020) is the `users(id)` reference with no ON DELETE
+    // action (see the `delete_account` doc comment for the full
+    // NO ACTION list), so deleting the user row 500s with SQLite FK
     // error 787 while any question of theirs survives. (sqlx enables
     // foreign-key enforcement by default, so the old "FKs are NOT
     // enforced" comment below was wrong.) Delete the questions here,
@@ -1018,6 +1056,15 @@ pub async fn delete_account(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    // Loop 14: remove the seller's files from disk now that their rows
+    // are gone. Best-effort — a missing file or a failed removal never
+    // fails the deletion (see the doc comment above).
+    for url in &local_files {
+        remove_local_upload(url);
+    }
+    for store_id in &store_ids {
+        remove_kyc_store_dir(store_id);
+    }
     Ok(Json(ApiResponse::new(DeleteAccountResponse {
         deleted: true,
         orders_deleted,
@@ -2119,6 +2166,134 @@ mod tests {
             .unwrap();
         assert_eq!(n, 0);
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE id = 'ord-del'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[tokio::test]
+    async fn delete_account_succeeds_when_store_coupon_was_redeemed_l13_p1() {
+        // Loop 13 P1: a seller whose store coupon was redeemed on a
+        // buyer's order deleted with 500 (SQLite FK error 787) —
+        // `order_coupons.coupon_id` (migration 019) had NO ON DELETE
+        // action, so `delete_account`'s `DELETE FROM product_coupons`
+        // failed while the buyer's kept (cancelled, detached) order
+        // still held its `order_coupons` row. Migration 024 gives it
+        // ON DELETE CASCADE, matching `coupons_redemptions.coupon_id`
+        // (migration 002). The buyer's order itself must survive.
+        let state = test_state().await;
+        let seller_id = Uuid::new_v4().to_string();
+        let buyer_id = Uuid::new_v4().to_string();
+        let hash = hash_password(TEST_PASSWORD).unwrap();
+        for (uid, email, role) in [
+            (seller_id.as_str(), "seller-l13@nook.test", "seller"),
+            (buyer_id.as_str(), "buyer-l13@nook.test", "buyer"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(uid)
+            .bind(email)
+            .bind(&hash)
+            .bind("L13")
+            .bind(role)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO stores (id, owner_user_id, name, slug, status) \
+             VALUES ('store-l13', ?, 'L13 Store', 'l13-store', 'active')",
+        )
+        .bind(&seller_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO categories (id, name, parent_id) VALUES ('dept-l13', 'Dept', NULL)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock) \
+             VALUES ('prod-l13', 'store-l13', 'dept-l13', 'Widget', 1000, 1000, 5)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO product_coupons (id, store_id, code, kind, percent, scope) \
+             VALUES ('coup-l13', 'store-l13', 'L13TEN', 'percent', 10, 'store')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        // Buyer redeems the 10% coupon at checkout (৳1000 -> ৳100 off),
+        // then cancels the order — exactly the Loop 13 repro shape.
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, discount_total, total) \
+             VALUES ('ord-l13', ?, 'store-l13', 'NK-20261130-9999', 'cancelled', 1000, 100, 900)",
+        )
+        .bind(&buyer_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_coupons (id, order_id, coupon_id, code, amount) \
+             VALUES ('oc-l13', 'ord-l13', 'coup-l13', 'L13TEN', 100)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO coupons_redemptions (id, user_id, coupon_id, order_id, amount) \
+             VALUES ('red-l13', ?, 'coup-l13', 'ord-l13', 100)",
+        )
+        .bind(&buyer_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let auth = AuthUser {
+            user_id: seller_id.clone(),
+            email: "seller-l13@nook.test".into(),
+            role: "seller".into(),
+        };
+        let Json(res) = delete_account(
+            auth,
+            state_arg(&state),
+            Json(DeleteAccountRequest {
+                password: TEST_PASSWORD.to_string(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.data.deleted);
+        assert!(res.data.store_deleted);
+        // Coupon + its order_coupons row are gone (cascade); the
+        // buyer's cancelled order survives with its discount total.
+        for (table, id) in [
+            ("product_coupons", "coup-l13"),
+            ("order_coupons", "oc-l13"),
+            ("coupons_redemptions", "red-l13"),
+        ] {
+            let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table} WHERE id = ?"))
+                .bind(id)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+            assert_eq!(n, 0, "{table} row {id} must be gone with the coupon");
+        }
+        let order: (String, i64) =
+            sqlx::query_as("SELECT status, discount_total FROM orders WHERE id = 'ord-l13'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(order.0, "cancelled");
+        assert_eq!(order.1, 100);
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
+            .bind(&seller_id)
             .fetch_one(&state.pool)
             .await
             .unwrap();

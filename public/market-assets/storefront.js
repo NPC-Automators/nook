@@ -1,10 +1,10 @@
 import { departments } from "./taxonomy.js";
 import { esc, home as homeUrl, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, isSaleLive, getStoreFeedbackSummary, getStoreFeedback } from "./suite-data.js";
-import { ratingFor, ratingLabel, salesFor, fetchBrands } from "./discovery.js";
+import { ratingFor, ratingLabel, salesFor, fetchBrands, refreshDepartments } from "./discovery.js";
 import { fetchSearchSuggestions, fetchCatalogPage, getApi, noteApiError } from "./catalog.js";
-import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber } from "./store-language.js";
+import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber, bnDigits, itemsLabel, pctOffLabel, soldLabel } from "./store-language.js";
 import { icons } from "./icons.js";
-import { isLoggedIn, logout } from "./api.js";
+import { api, isLoggedIn, logout } from "./api.js";
 import { showLogin, showRegister } from "./auth.js";
 
 /* Filled/empty stars by rounded rating (same helper as suite.js). */
@@ -18,6 +18,54 @@ const cameraSvg = `<svg viewBox="0 0 256 256" width="20" height="20" fill="curre
 /* Account (user) glyph — icons.js has no person icon, so this is inline
    like the camera glyph above. */
 const userSvg = `<svg viewBox="0 0 256 256" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M128 128a48 48 0 1 0-48-48 48 48 0 0 0 48 48Zm0 16c-35.35 0-96 17.71-96 48v16a8 8 0 0 0 8 8h176a8 8 0 0 0 8-8v-16c0-30.29-60.65-48-96-48Z"/></svg>`;
+
+/* Loop 21 P3: a product with no image gets a proper visual placeholder
+   tile — same footprint as a product image, neutral background, an
+   image glyph (Feather "image" icon, inline SVG like the glyphs above)
+   — never bare "Image unavailable" text. The words survive only as the
+   aria-label for screen readers. Callers that render productImage()
+   directly (suite-data.js) still get the old text span; storefront.css
+   styles .product-no-image as the same icon tile there (font-size:0 +
+   ::before icon) so every surface looks intentional. */
+const noImageSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>`;
+export const noImageTile = () =>
+  `<span class="product-no-image" role="img" aria-label="${esc(label("Image unavailable"))}">${noImageSvg}</span>`;
+
+/* Render-time wrapper for storefront.js's own productImage() calls
+   (store card, mega picks): a photo-less item gets the tile above
+   instead of suite-data.js's bare-text span. */
+const photoOrTile = (item, alt = "") => {
+  const html = productImage(item, alt);
+  return html.includes("product-no-image") ? noImageTile() : html;
+};
+
+/* Loop 21 P3 (cont.): suite-data.js productImage()/nookImgFallback
+   still emit the bare-text span (that file is out of scope here), and
+   the fallback also fires when a remote image fails to load — the
+   <img> is swapped for the text span after render. This sweep rewrites
+   any such span the moment it lands in the DOM: text out, the same
+   image glyph in, aria-label kept. Guarded by the <svg> check so a
+   rewritten tile is never touched again (the rewrite itself mutates
+   the DOM and re-fires the observer). Installed once, at import —
+   storefront.js loads on every buyer page. */
+const swapNoImageText = (root) => {
+  if (!root || root.nodeType !== 1) return;
+  const spans = root.classList?.contains("product-no-image")
+    ? [root, ...root.querySelectorAll(".product-no-image")]
+    : [...root.querySelectorAll(".product-no-image")];
+  for (const span of spans) {
+    if (span.querySelector("svg")) continue;
+    span.textContent = "";
+    span.insertAdjacentHTML("beforeend", noImageSvg);
+  }
+};
+if (typeof document !== "undefined" && typeof window !== "undefined" && !window.__nookNoImageSweepInstalled) {
+  window.__nookNoImageSweepInstalled = true;
+  new MutationObserver((mutations) => {
+    for (const m of mutations) for (const node of m.addedNodes) swapNoImageText(node);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  swapNoImageText(document);
+}
 
 /* Rotating search placeholder terms (H-03) + the trending tier in
    suggestions (H-06). Every term is a real Nook subcategory, so a
@@ -178,7 +226,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
         <label class="sr-only" for="search-department">${label("Search department")}</label>
         <select id="search-department" name="department">
           <option value="all">${label("All")}</option>
-          <option value="deals" ${department === "deals" ? "selected" : ""}>Today's deals</option>
+          <option value="deals" ${department === "deals" ? "selected" : ""}>${label("Today's deals")}</option>
           ${departments.map(([key, name], index) => `<option value="${key}" ${key === department ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("")}
         </select>
         <label class="sr-only" for="search">${label("Search products")}</label>
@@ -236,7 +284,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
             <a href="${url("account", { tab: "settings" })}"><span>${label("Settings")}</span></a>
             <a href="${url("wholesale")}"><span>${label("Nook Business")}</span></a>
             <a href="${url("seller", { tab: "ds-centre" })}"><span>${label("DS Center")}</span></a>
-            <a href="${url("seller")}"><span>${label(isSeller ? "Seller Center" : "Seller Log In")}</span></a>
+            <a href="${url("seller")}"><span data-seller-link>${label(isSeller ? "Seller Center" : "Seller Log In")}</span></a>
           </div>
           <hr class="account-div">
           <div class="account-group">
@@ -258,10 +306,10 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
     ${simpleHeader ? "" : `
     <nav class="market-nav" aria-label="${label("Marketplace sections")}">
       <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>
-      <a class="nav-superdeals" href="/?department=deals&disableNav=YES#catalogue" target="_blank" rel="noopener">SuperDeals</a>
+      <a class="nav-superdeals" href="/?department=deals&disableNav=YES#catalogue" target="_blank" rel="noopener">${label("SuperDeals")}</a>
       <a href="${url("wholesale")}">${label("Nook Business")}</a>
-      ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${homeUrl(id)}">${esc(aeMenuLabel(id))}</a>`).join("")}
-      <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">More <span class="nav-caret">⌄</span></button>
+      ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${homeUrl(id)}">${esc(departmentLabel(aeMenuLabel(id), departments.findIndex(([key]) => key === id)))}</a>`).join("")}
+      <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">${label("More")} <span class="nav-caret">⌄</span></button>
       <a href="${url("seller")}" class="market-sell">${label("Sell on Nook")}</a>
       <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${label(text)}</a>`).join("")}</div>
     </nav>`}`;
@@ -564,6 +612,92 @@ export function bindStorefrontHeader(container, onDelivery) {
     if (strong) strong.textContent = authed ? label("My Account") : label("Sign in / Register");
   };
   window.addEventListener("nook:auth-changed", syncAccountTrigger);
+  /* Loop 14 (L14-A P3): the seller link above is painted from the
+     cached role in "seller-api-cache" — but that cache was only
+     invalidated by seller.js, which loads on seller pages. On every
+     other page a token swap (buyer -> demo seller, sign-out ->
+     buyer sign-in) left the stale role painted forever, even across
+     a reload. So the header revalidates the role itself: one
+     GET /auth/me per mount (and on every nook:auth-changed), the
+     cache is refreshed from the live answer (merged, never wiped —
+     seller.js keeps store/dashboard data in the same key), and the
+     link label is re-painted live. Logged-out mounts never call
+     /auth/me at all, and the check passes authRequired: false so an
+     expired token never pops the sign-in modal from a background
+     role check. */
+  const saveSellerMe = (meValue) => {
+    try { write("seller-api-cache", { ...read("seller-api-cache", {}), me: meValue }); } catch { /* storage unavailable — link just keeps the painted value */ }
+  };
+  const syncSellerLink = () => {
+    const span = container.querySelector("[data-seller-link]");
+    if (!span) return;
+    const role = (() => { try { return read("seller-api-cache", {})?.me?.role; } catch { return undefined; } })();
+    span.textContent = label(["seller", "admin"].includes(role) ? "Seller Center" : "Seller Log In");
+  };
+  let headerMeValidated = false;
+  let headerMeLoading = false;
+  const revalidateHeaderRole = async () => {
+    if (headerMeValidated || headerMeLoading) return;
+    if (!isLoggedIn()) { headerMeValidated = true; syncSellerLink(); return; }
+    headerMeLoading = true;
+    try {
+      const user = await api("/api/v1/auth/me", { authRequired: false });
+      saveSellerMe(user ? { id: user.id, email: user.email, name: user.name, role: user.role } : null);
+      headerMeValidated = true;
+    } catch (err) {
+      // 401 (expired token): clear the stale role so the link falls
+      // back to "Seller Log In". Anything else leaves the cached
+      // value, so a transient failure cannot flip the link.
+      if (err?.status === 401) {
+        saveSellerMe(null);
+        headerMeValidated = true;
+      }
+    } finally {
+      headerMeLoading = false;
+      syncSellerLink();
+    }
+  };
+  window.addEventListener("nook:auth-changed", () => {
+    // Token swapped in this page: the cached role belongs to the
+    // previous account — drop it, then re-resolve from the live user.
+    headerMeValidated = false;
+    saveSellerMe(null);
+    syncSellerLink();
+    void revalidateHeaderRole();
+  });
+  void revalidateHeaderRole();
+  /* Loop 14 (L14-C P3): the search department <select> above is
+     painted from the static taxonomy — all 47 departments, 18 of
+     them empty — while the site claims 29 departments with products.
+     Rebuild it from the live GET /departments sub-counts once they
+     land, keeping only departments with >= 1 product (plus the
+     current selection, so an explicitly chosen department is never
+     dropped mid-search). departmentLabel() takes the TAXONOMY index
+     for its Bangla label, so the original index is carried through
+     the filter. On a failed fetch the full taxonomy list stays — no
+     regression. */
+  void (async () => {
+    const select = container.querySelector("#search-department");
+    if (!select) return;
+    let res;
+    try { res = await refreshDepartments(); } catch { return; }
+    if (!res?.ok) return;
+    const nonEmpty = new Set(
+      [...(res.subCounts ?? new Map()).entries()]
+        .filter(([, n]) => (n ?? 0) > 0)
+        .map(([key]) => key.split("|")[0]),
+    );
+    const current = select.value || department || "all";
+    const keep = departments
+      .map(([key, name], index) => [key, name, index])
+      .filter(([key]) => nonEmpty.has(key) || key === current);
+    if (keep.length === departments.length) return; // nothing to trim
+    select.innerHTML =
+      `<option value="all">${label("All")}</option>` +
+      `<option value="deals" ${current === "deals" ? "selected" : ""}>${label("Today's deals")}</option>` +
+      keep.map(([key, name, index]) => `<option value="${key}" ${key === current ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("");
+    select.value = current;
+  })();
   /* Keyboard shortcuts (H-07): Alt+/ focuses search, Shift+Alt+C opens
      the cart. Ignored while typing in a field (except Escape paths). */
   document.addEventListener("keydown", (event) => {
@@ -882,7 +1016,7 @@ function buildMegaMenu(menu) {
   menu.innerHTML = `
     <div class="mega-list-wrap">
       <ul class="mega-list">
-        ${aeMenuRows.map(([id, aeName]) => `<li><button type="button" class="mega-row" data-dept="${id}" data-ae="${esc(aeName)}" aria-expanded="false">${icon(deptIcon(id))}<span class="mega-label">${esc(aeName)}</span><span class="mega-chevron">›</span></button></li>`).join("")}
+        ${aeMenuRows.map(([id, aeName]) => `<li><button type="button" class="mega-row" data-dept="${id}" data-ae="${esc(aeName)}" aria-expanded="false">${icon(deptIcon(id))}<span class="mega-label">${esc(departmentLabel(aeName, departments.findIndex(([key]) => key === id)))}</span><span class="mega-chevron">›</span></button></li>`).join("")}
       </ul>
       <a class="mega-all" href="${url("categories")}"><strong>${label("Browse all departments")}</strong>${icon("arrow-right")}</a>
       <div class="mega-brands"><h4>${t("Shop by brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-list"></div></div>
@@ -1044,33 +1178,33 @@ function storeCardHTML(item) {
   const save = item.original > item.price ? item.original - item.price : 0;
   return `<article class="product-card">
     <div class="product-visual">
-      <a class="product-photo" href="${url("product", { id: item.id })}">${productImage(item, item.name)}</a>
+      <a class="product-photo" href="${url("product", { id: item.id })}">${photoOrTile(item, item.name)}</a>
       ${item.brand ? `<span aria-hidden="true" style="position:absolute;top:7px;right:7px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#e00;color:#fff;font-size:11px;font-weight:800;padding:2px 7px;border-radius:4px;">${esc(item.brand)}</span>` : ""}
       ${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}
       ${item.choice ? `<span class="choice-badge store-choice" style="${item.discount ? "" : "top:7px"}">Choice</span>` : ""}
     </div>
     <div class="product-info">
-      ${isSaleLive() ? `<span style="color:#e00;font-size:12px;font-weight:800;">Sale</span>` : ""}
+      ${isSaleLive() ? `<span style="color:#e00;font-size:12px;font-weight:800;">${label("Sale")}</span>` : ""}
       <h3><a class="product-title" href="${url("product", { id: item.id })}" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(item.name)}</a></h3>
       ${superDealBadge(item)}
-      <p class="listing-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${salesFor(item)} sold</p>
+      <p class="listing-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}</p>
       <div class="product-bottom"><span class="money sale">${cash(item.price)}</span>${item.discount ? `<s class="old-price">${cash(item.original)}</s>` : ""}</div>
-      ${save ? `<p class="save-line">Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}</p>` : ""}
-      ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
-      ${item.freeShipping ? `<p class="ship-note">Free shipping on orders over ৳1,500</p>` : ""}
+      ${save ? `<p class="save-line">${t(`Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}`, `সাশ্রয় ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% ছাড়" : "সাশ্রয় " + cash(item.coupon.off)} সহ ${esc(item.coupon.code)}` : ""}`)}</p>` : ""}
+      ${item.choice ? `<p class="coins-note">${label("Pay with coins at checkout")}</p>` : ""}
+      ${item.freeShipping ? `<p class="ship-note">${label("Free shipping on orders over ৳1,500")}</p>` : ""}
     </div>
   </article>`;
 }
 /* Grid in blocks with a "View more deals" button between blocks
    (Y-17). Not a page size — the button just reveals the next block. */
 function storeGridBlocksHTML(rows, state) {
-  if (!rows.length) return `<p class="empty">No products match this store search.</p>`;
+  if (!rows.length) return `<p class="empty">${label("No products match this store search.")}</p>`;
   const shown = rows.slice(0, STORE_BLOCK_SIZE * state.blocks);
   let html = "";
   for (let i = 0; i < shown.length; i += STORE_BLOCK_SIZE) {
     html += `<div class="store-grid" data-store-block="${i / STORE_BLOCK_SIZE + 1}" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr));">${rows.slice(i, i + STORE_BLOCK_SIZE).map(storeCardHTML).join("")}</div>`;
     if (i + STORE_BLOCK_SIZE < rows.length)
-      html += `<p style="text-align:center;margin:16px 0;"><button type="button" class="quiet" data-store-more>View more deals</button></p>`;
+      html += `<p style="text-align:center;margin:16px 0;"><button type="button" class="quiet" data-store-more>${label("View more deals")}</button></p>`;
   }
   return html;
 }
@@ -1122,16 +1256,21 @@ function storeBarHTML(store, follow) {
   const followers = follow?.follow_count ?? store.follow_count ?? store.followers ?? 0;
   /* Loop 6 (H3): "1 followers" is wrong — pluralize. */
   const followersWord = followers === 1 ? "follower" : "followers";
+  /* Loop 19 V3 (P2): BN store chrome — the words go through label()
+     (dict keys; a missing key falls back to English until V1 adds it)
+     and the digits through t()/displayNumber so BN shows Bengali
+     digits. EN output is unchanged. */
+  const followersBn = t(compactCount(followers), displayNumber(followers));
   const stats = rating === null
-    ? `Not rated yet · ${compactCount(followers)} ${followersWord}`
-    : `${rating.toFixed(1)}★ store rating · ${compactCount(followers)} ${followersWord}`;
+    ? `${label("Not rated yet")} · ${followersBn} ${label(followersWord)}`
+    : `${t(rating.toFixed(1), bnDigits(rating.toFixed(1)))}★ ${label("store rating")} · ${followersBn} ${label(followersWord)}`;
   const followed = follow?.followed === true;
   return `<section class="store-bar" style="flex-wrap:wrap;">
     <div style="display:flex;align-items:center;gap:12px;min-width:0;">${storeLogoHTML(store)}<h1>${esc(store.name)}</h1>${store.tier ? `<span style="flex:none;border:1px solid #fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;">${esc(store.tier)}</span>` : ""}</div>
-    <p style="margin:0;text-align:center;"><button type="button" data-store-tab="feedback" title="See store feedback" style="background:none;border:0;padding:0;color:#fff;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;">${esc(stats)}</button></p>
+    <p style="margin:0;text-align:center;"><button type="button" data-store-tab="feedback" title="See store feedback" style="background:none;border:0;display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 10px;color:#fff;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;">${esc(stats)}</button></p>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#191919;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;">${followed ? "✓ FOLLOWING" : "+ FOLLOW"}</button>
-      <button type="button" data-store-search-pill style="flex:none;border:0;border-radius:999px;background:#555;color:#fff;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;">Search in this store</button>
+      <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#191919;min-height:44px;padding:12px 18px;font-size:13px;font-weight:800;cursor:pointer;">${followed ? label("✓ FOLLOWING") : label("+ FOLLOW")}</button>
+      <button type="button" data-store-search-pill style="flex:none;border:0;border-radius:999px;background:#555;color:#fff;min-height:44px;padding:12px 14px;font-size:13px;font-weight:700;cursor:pointer;">${label("Search in this store")}</button>
     </div>
   </section>
   <p data-store-follow-note hidden role="status" style="background:#fff8e1;border:1px solid #f5d9a0;border-radius:8px;padding:8px 12px;margin:0 0 14px;font-size:13px;"></p>`;
@@ -1145,25 +1284,29 @@ function productsDropdownHTML(items) {
   if (!cats.length) return "";
   return cats.map((cat) => `
     <span data-store-cat-row="${esc(cat.id)}" style="position:relative;display:block;border-top:1px solid #f0f0f0;">
-      <button type="button" data-store-cat="${esc(cat.id)}" style="display:flex;width:100%;align-items:center;gap:6px;border:0;background:none;padding:9px 12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;">${esc(cat.name)}<span style="margin-left:auto;color:#9094a0;">${cat.brands.length ? "›" : ""}</span></button>
-      ${cat.brands.length ? `<span data-store-brands hidden style="position:absolute;left:100%;top:0;width:200px;background:#fff;border:1px solid #e5e5e5;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:60;padding:4px 0;">${cat.brands.map((brand) => `<button type="button" data-store-brand="${esc(cat.id)}|${esc(brand)}" style="display:block;width:100%;border:0;background:none;padding:9px 12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;">${esc(brand)}</button>`).join("")}</span>` : ""}
+      <button type="button" data-store-cat="${esc(cat.id)}" style="display:flex;width:100%;box-sizing:border-box;min-height:44px;align-items:center;gap:6px;border:0;background:none;padding:12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;">${esc(cat.name)}<span style="margin-left:auto;color:#9094a0;">${cat.brands.length ? "›" : ""}</span></button>
+      ${cat.brands.length ? `<span data-store-brands hidden style="position:absolute;left:100%;top:0;width:200px;background:#fff;border:1px solid #e5e5e5;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:60;padding:4px 0;">${cat.brands.map((brand) => `<button type="button" data-store-brand="${esc(cat.id)}|${esc(brand)}" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;background:none;padding:12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;">${esc(brand)}</button>`).join("")}</span>` : ""}
     </span>`).join("") +
-    `<span style="display:block;border-top:1px solid #f0f0f0;"><button type="button" data-store-view-all style="display:flex;width:100%;align-items:center;gap:6px;border:0;background:none;padding:9px 12px;font:inherit;font-size:13px;font-weight:700;text-align:left;cursor:pointer;">view all products<span style="margin-left:auto;color:#9094a0;">›</span></button></span>`;
+    `<span style="display:block;border-top:1px solid #f0f0f0;"><button type="button" data-store-view-all style="display:flex;width:100%;box-sizing:border-box;min-height:44px;align-items:center;gap:6px;border:0;background:none;padding:12px;font:inherit;font-size:13px;font-weight:700;text-align:left;cursor:pointer;">${label("view all products")}<span style="margin-left:auto;color:#9094a0;">›</span></button></span>`;
 }
 function storeTabsHTML(tab, items) {
   const btn = (key, labelText, extra = "") => {
     const active = tab === key || (key === "products" && tab === "all-items");
-    const style = `border:0;border-bottom:2px solid ${active ? "#191919" : "transparent"};background:none;padding:10px 12px;font:inherit;font-size:14px;font-weight:${active ? 800 : 650};color:#191919;cursor:pointer;${extra}`;
+    const style = `border:0;border-bottom:2px solid ${active ? "#191919" : "transparent"};background:none;min-height:44px;padding:11px 12px;font:inherit;font-size:14px;font-weight:${active ? 800 : 650};color:#191919;cursor:pointer;${extra}`;
     return `<button type="button" data-store-tab="${key}" aria-current="${active ? "true" : "false"}" style="${style}">${labelText}</button>`;
   };
+  /* L18 U3 (F-4): tab labels go through label() so the BN store page
+     translates them. "Sale"/"Feedback" already have dictionary keys;
+     "Store Home"/"Products" do not yet — label() falls back to the
+     English text until U1 adds the keys. */
   return `<nav class="store-tabs" aria-label="Store sections" style="display:flex;gap:2px;align-items:flex-end;border-bottom:1px solid #e5e5e5;margin-bottom:14px;">
-    ${btn("home", "Store Home")}
+    ${btn("home", label("Store Home"))}
     <span data-store-products-wrap style="position:relative;">
-      <button type="button" data-store-tab="products" aria-haspopup="true" aria-expanded="false" style="border:0;border-bottom:2px solid ${tab === "all-items" ? "#191919" : "transparent"};background:none;padding:10px 12px;font:inherit;font-size:14px;font-weight:${tab === "all-items" ? 800 : 650};color:#191919;cursor:pointer;">Products <span data-store-products-caret>⌄</span></button>
-      <span data-store-products-drop hidden style="position:absolute;left:0;top:100%;width:220px;background:#fff;border:1px solid #e5e5e5;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:50;padding:4px 0;">${productsDropdownHTML(items)}</span>
+      <button type="button" data-store-tab="products" aria-haspopup="true" aria-expanded="false" style="border:0;border-bottom:2px solid ${tab === "all-items" ? "#191919" : "transparent"};background:none;min-height:44px;padding:11px 12px;font:inherit;font-size:14px;font-weight:${tab === "all-items" ? 800 : 650};color:#191919;cursor:pointer;">${label("Products")} <span data-store-products-caret>⌄</span></button>
+      <span data-store-products-drop hidden style="position:absolute;left:0;top:100%;width:220px;max-height:min(70vh,560px);overflow-y:auto;background:#fff;border:1px solid #e5e5e5;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:50;padding:4px 0;">${productsDropdownHTML(items)}</span>
     </span>
-    ${btn("blackfriday", "Sale", "color:#d70000;")}
-    ${btn("feedback", "Feedback")}
+    ${btn("blackfriday", label("Sale"), "color:#d70000;")}
+    ${btn("feedback", label("Feedback"))}
   </nav>`;
 }
 /* Store coupons come from the signed-in wallet (GET /coupons): store
@@ -1207,30 +1350,30 @@ async function fetchStoreFollowStatus(store) {
   }
 }
 function couponTileHTML(coupon, collected) {
-  const amount = coupon.kind === "percent" ? `${coupon.percent}% off` : cash(coupon.off ?? 0);
-  const expiry = coupon.expires_at ? `Expires ${String(coupon.expires_at).slice(0, 10)}` : "No expiry shown";
-  const threshold = coupon.min_spend ? `Spend ${cash(coupon.min_spend)}` : "No minimum spend";
+  const amount = coupon.kind === "percent" ? pctOffLabel(coupon.percent) : cash(coupon.off ?? 0);
+  const expiry = coupon.expires_at ? t(`Expires ${String(coupon.expires_at).slice(0, 10)}`, `মেয়াদ শেষ ${bnDigits(String(coupon.expires_at).slice(0, 10))}`) : label("No expiry shown");
+  const threshold = coupon.min_spend ? t(`Spend ${cash(coupon.min_spend)}`, `${cash(coupon.min_spend)} খরচে প্রযোজ্য`) : label("No minimum spend");
   const isCollected = collected?.has(coupon.code) || coupon.already_collected === true;
   return `<div style="flex:0 0 220px;background:#fff8e1;border:1px solid #f5d9a0;border-radius:10px;padding:12px;">
     <p style="margin:0;font-size:18px;font-weight:800;color:#d70000;">${esc(amount)}</p>
     <p style="margin:4px 0;"><button type="button" data-store-copy="${esc(coupon.code)}" title="Copy code" style="border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer;">${esc(coupon.code)}</button></p>
     <p style="margin:0;font-size:12px;color:#606472;">${esc(threshold)}</p>
     <p style="margin:0 0 10px;font-size:12px;color:#606472;">${esc(expiry)}</p>
-    <button type="button" data-store-collect="${esc(coupon.code)}" ${isCollected ? "disabled" : ""} style="border:0;border-radius:999px;background:#d70000;color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${isCollected ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${isCollected ? "Collected ✓" : "Collect"}</button>
+    <button type="button" data-store-collect="${esc(coupon.code)}" ${isCollected ? "disabled" : ""} style="border:0;border-radius:999px;background:#d70000;color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${isCollected ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${isCollected ? label("Collected ✓") : label("Collect")}</button>
   </div>`;
 }
 function couponCarouselHTML(state) {
   const cp = state._coupons ?? { status: "idle", signedIn: false, coupons: [] };
   let inner;
-  if (cp.status === "idle" || cp.status === "loading") inner = `<p class="muted">Loading this store's coupons…</p>`;
-  else if (cp.status === "error") inner = `<p class="muted">Couldn't load this store's coupons.</p>`;
-  else if (!cp.signedIn) inner = `<p class="muted">Sign in to see this store's coupons.</p>`;
-  else if (!cp.coupons.length) inner = `<p class="muted">This store has no coupons right now.</p>`;
+  if (cp.status === "idle" || cp.status === "loading") inner = `<p class="muted">${label("Loading this store's coupons…")}</p>`;
+  else if (cp.status === "error") inner = `<p class="muted">${label("Couldn't load this store's coupons.")}</p>`;
+  else if (!cp.signedIn) inner = `<p class="muted">${label("Sign in to see this store's coupons.")}</p>`;
+  else if (!cp.coupons.length) inner = `<p class="muted">${label("This store has no coupons right now.")}</p>`;
   else inner = `<div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${cp.coupons.map((c) => couponTileHTML(c, state._collected)).join("")}</div>`;
-  return `<section aria-label="Discounts and coupons" style="margin-bottom:20px;">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">Discounts &amp; coupons</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="coupons:-1" aria-label="Previous coupons" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="coupons:1" aria-label="Next coupons" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
+  return `<section aria-label="${label("Discounts & coupons")}" style="margin-bottom:20px;">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Discounts & coupons")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="coupons:-1" aria-label="Previous coupons" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="coupons:1" aria-label="Next coupons" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
     ${inner}
-    <p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(state._collectNote ?? "Collect saves a coupon to your wallet — or copy a code above and enter it at checkout.")}</p>
+    <p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(state._collectNote ?? label("Collect saves a coupon to your wallet — or copy a code above and enter it at checkout."))}</p>
   </section>`;
 }
 /* Recently viewed (Y-16): the same localStorage last-12 the homepage
@@ -1242,8 +1385,8 @@ function recentlyViewedHTML(items) {
   const byId = new Map(items.map((x) => [x.id, x]));
   const rows = recent.map((id) => byId.get(id)).filter(Boolean).slice(0, 10);
   if (!rows.length) return "";
-  return `<section aria-label="Recently viewed" style="margin-bottom:20px;">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">Recently viewed</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="recent:-1" aria-label="Previous recently viewed" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="recent:1" aria-label="Next recently viewed" style="min-width:30px;min-height:30px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
+  return `<section aria-label="${label("Recently viewed")}" style="margin-bottom:20px;">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Recently viewed")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="recent:-1" aria-label="Previous recently viewed" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="recent:1" aria-label="Next recently viewed" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
     <div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${rows.map((item) => `<div style="flex:0 0 200px;">${storeCardHTML(item)}</div>`).join("")}</div>
   </section>`;
 }
@@ -1251,8 +1394,8 @@ function recentlyViewedHTML(items) {
 function hotDealsHTML(items) {
   const top = [...items].sort((a, b) => salesFor(b) - salesFor(a)).slice(0, 3);
   if (!top.length) return "";
-  return `<section aria-label="Hot deals" style="margin-bottom:20px;">
-    <h2 style="margin:0 0 4px;font-size:16px;"><button type="button" data-store-hot style="border:0;background:none;padding:0;font:inherit;font-weight:800;cursor:pointer;">Hot deals →</button></h2>
+  return `<section aria-label="${label("Hot deals")}" style="margin-bottom:20px;">
+    <h2 style="margin:0 0 4px;font-size:16px;"><button type="button" data-store-hot style="border:0;background:none;display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 4px;font:inherit;font-weight:800;cursor:pointer;">${label("Hot deals →")}</button></h2>
     <ol style="list-style:none;margin:0;padding:0;">${top.map((item, i) => `<li style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #eee;"><span aria-hidden="true" style="font-size:20px;font-weight:800;color:#d70000;width:24px;flex:none;">${i + 1}</span><a href="${url("product", { id: item.id })}" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(item.name)}</a><strong style="flex:none;">${cash(item.price)}</strong></li>`).join("")}</ol>
   </section>`;
 }
@@ -1264,10 +1407,10 @@ function featuredHTML(items) {
   if (!ids.length) return "";
   const rows = ids.map((id) => items.find((x) => x.id === id)).filter(Boolean);
   if (!rows.length) return "";
-  return `<section aria-label="Featured products" style="margin-bottom:20px;">
-    <h2 style="margin:0 0 8px;font-size:16px;">Featured</h2>
+  return `<section aria-label="${label("Featured products")}" style="margin-bottom:20px;">
+    <h2 style="margin:0 0 8px;font-size:16px;">${label("Featured")}</h2>
     <div class="store-grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr));">${rows.map(storeCardHTML).join("")}</div>
-    <p class="muted" style="font-size:12px;margin:6px 0 0;">Featured picks set in Seller Center — saved in this browser only.</p>
+    <p class="muted" style="font-size:12px;margin:6px 0 0;">${label("Featured picks set in Seller Center — saved in this browser only.")}</p>
   </section>`;
 }
 function storeSortRowHTML(state) {
@@ -1277,14 +1420,14 @@ function storeSortRowHTML(state) {
     ${storeSorts.map(([key, name]) => {
       const active = key === "price" ? state.sort === "price" || state.sort === "price_desc" : state.sort === key;
       const arrow = key === "price" && active ? (state.sort === "price_desc" ? " ↓" : " ↑") : "";
-      return `<button type="button" data-store-sort="${key}" aria-pressed="${active}">${name}${arrow}</button>`;
+      return `<button type="button" data-store-sort="${key}" aria-pressed="${active}">${label(name)}${arrow}</button>`;
     }).join("")}
   </div>`;
 }
 function storeHomeHTML(store, items, state) {
   /* Same "N items" count the all-items tab shows (no filters on Home,
      so the total is the store's item count). */
-  return `${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}<p class="store-count">${items.length} item${items.length === 1 ? "" : "s"}</p>${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
+  return `${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}<p class="store-count">${itemsLabel(items.length)}</p>${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
 }
 function storeBlackFridayHTML(store, items, state) {
   return `<section aria-label="Big Sale" style="background:#191919;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
@@ -1365,19 +1508,19 @@ function storeFeedbackHTML(store, items, state) {
   const left = `<section aria-label="Store credibility" style="flex:0 0 260px;">
     <h2 style="margin:0 0 4px;font-size:18px;">${esc(store.name)}</h2>
     ${store.description ? `<p class="muted" style="font-size:13px;">${esc(store.description)}</p>` : ""}
-    <p style="font-size:13px;"><strong>Store Credibility</strong> <span class="muted" title="No credibility-details page exists yet (Phase 3).">Details</span></p>
-    <p style="margin:8px 0;font-size:28px;font-weight:800;">${rating === null ? "Not rated yet" : `${rating.toFixed(1)} store rating`}</p>
+    <p style="font-size:13px;"><strong>${label("Store Credibility")}</strong> <span class="muted" title="No credibility-details page exists yet (Phase 3).">${label("Details")}</span></p>
+    <p style="margin:8px 0;font-size:28px;font-weight:800;">${rating === null ? label("Not rated yet") : `${t(rating.toFixed(1), bnDigits(rating.toFixed(1)))} ${label("store rating")}`}</p>
     <dl style="margin:0;font-size:13px;">
-      <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>Items as described</dt><dd style="margin:0;">Not rated yet</dd></div>
-      <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>Communication</dt><dd style="margin:0;">Not rated yet</dd></div>
-      <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>Shipping speed</dt><dd style="margin:0;">Not rated yet</dd></div>
+      <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>${label("Items as described")}</dt><dd style="margin:0;">${label("Not rated yet")}</dd></div>
+      <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>${label("Communication")}</dt><dd style="margin:0;">${label("Not rated yet")}</dd></div>
+      <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>${label("Shipping speed")}</dt><dd style="margin:0;">${label("Not rated yet")}</dd></div>
     </dl>
     <p class="muted" style="font-size:12px;">Store feedback is aggregated by GET /stores/:id/feedback-summary (average rating, total reviews, positive %), but that summary carries no per-dimension breakdown — Item as described / Communication / Shipping speed are not reported yet.</p>
   </section>`;
   if (fb.status === "idle" || fb.status === "loading")
-    return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}<section style="flex:1;min-width:260px;"><h2 style="margin:0;font-size:16px;">Customer reviews</h2><p class="muted">Loading this store's reviews…</p></section></div>`;
+    return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}<section style="flex:1;min-width:260px;"><h2 style="margin:0;font-size:16px;">${label("Customer reviews")}</h2><p class="muted">${label("Loading this store's reviews…")}</p></section></div>`;
   if (fb.status === "error")
-    return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}<section style="flex:1;min-width:260px;"><h2 style="margin:0;font-size:16px;">Customer reviews</h2><p class="muted">Couldn't load this store's reviews.</p></section></div>`;
+    return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}<section style="flex:1;min-width:260px;"><h2 style="margin:0;font-size:16px;">${label("Customer reviews")}</h2><p class="muted">${label("Couldn't load this store's reviews.")}</p></section></div>`;
   const reviews = fb.reviews;
   /* FE-1: counts come from the feedback SUMMARY (the full store
      total), never from re-counting the fetched rows — the rows may
@@ -1390,15 +1533,15 @@ function storeFeedbackHTML(store, items, state) {
   const pct = summary?.positive_pct ?? (total ? (pos / total * 100).toFixed(1) : null);
   const bar = (count, color) => `<span style="display:inline-block;width:140px;max-width:40vw;height:8px;background:#eee;border-radius:4px;overflow:hidden;vertical-align:middle;"><span style="display:block;height:8px;width:${total ? (count / total * 100).toFixed(1) : 0}%;background:${color};"></span></span>`;
   const counts = `<div style="margin:12px 0;font-size:13px;">
-    <p style="margin:4px 0;font-size:18px;font-weight:800;">${pct === null ? "No reviews yet" : `${pct}% positive reviews${Number(pct) >= 90 ? " Top" : ""}`}</p>
-    <p style="margin:4px 0;">Positive ${pos} ${bar(pos, "#018942")}</p>
-    <p style="margin:4px 0;">Neutral ${neu} ${bar(neu, "#e8a13a")}</p>
-    <p style="margin:4px 0;">Negative ${neg} ${bar(neg, "#d70000")}</p>
+    <p style="margin:4px 0;font-size:18px;font-weight:800;">${pct === null ? label("No reviews yet") : t(`${pct}% positive reviews${Number(pct) >= 90 ? " Top" : ""}`, `${bnDigits(pct)}% ইতিবাচক রিভিউ${Number(pct) >= 90 ? " · সেরা" : ""}`)}</p>
+    <p style="margin:4px 0;">${label("Positive")} ${displayNumber(pos)} ${bar(pos, "#018942")}</p>
+    <p style="margin:4px 0;">${label("Neutral")} ${displayNumber(neu)} ${bar(neu, "#e8a13a")}</p>
+    <p style="margin:4px 0;">${label("Negative")} ${displayNumber(neg)} ${bar(neg, "#d70000")}</p>
   </div>`;
   const withText = reviews.filter((r) => r.copy.trim()).length;
   const starCount = (n) => reviews.filter((r) => r.stars === n).length;
   const chip = (key, labelText, count, disabled = false, title = "") =>
-    `<button type="button" data-store-fb-filter="${key}" aria-pressed="${state.fbFilter === key}" ${disabled ? "disabled" : ""} title="${esc(title)}" style="border:1px solid ${state.fbFilter === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;padding:6px 12px;font-size:13px;font-weight:${state.fbFilter === key ? 800 : 650};cursor:${disabled ? "not-allowed" : "pointer"};opacity:${disabled ? .55 : 1};">${labelText}${count === null ? "" : ` (${count})`}</button>`;
+    `<button type="button" data-store-fb-filter="${key}" aria-pressed="${state.fbFilter === key}" ${disabled ? "disabled" : ""} title="${esc(title)}" style="border:1px solid ${state.fbFilter === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;box-sizing:border-box;min-height:44px;padding:12px 14px;font-size:13px;font-weight:${state.fbFilter === key ? 800 : 650};cursor:${disabled ? "not-allowed" : "pointer"};opacity:${disabled ? .55 : 1};">${labelText}${count === null ? "" : ` (${displayNumber(count)})`}</button>`;
   let filtered = reviews;
   if (state.fbFilter === "text") filtered = reviews.filter((r) => r.copy.trim());
   else if (/^star[1-5]$/.test(state.fbFilter)) filtered = reviews.filter((r) => r.stars === Number(state.fbFilter.slice(4)));
@@ -1411,22 +1554,22 @@ function storeFeedbackHTML(store, items, state) {
   const rows = filtered.slice((page - 1) * STORE_FB_PAGE_SIZE, page * STORE_FB_PAGE_SIZE);
   const pageNums = windowedPageNums(pages, page);
   const right = `<section style="flex:1;min-width:260px;">
-    <h2 style="margin:0;font-size:16px;">Customer reviews (${total})</h2>
+    <h2 style="margin:0;font-size:16px;">${label("Customer reviews")} (${displayNumber(total)})</h2>
     ${counts}
-    ${fb.truncated ? `<p class="muted" style="font-size:12px;">Showing the ${reviews.length} most recent reviews below — the counts above are the full store total.</p>` : ""}
+    ${fb.truncated ? `<p class="muted" style="font-size:12px;">${t(`Showing the ${reviews.length} most recent reviews below — the counts above are the full store total.`, `নিচে সবচেয়ে সাম্প্রতিক ${bnDigits(reviews.length)}টি রিভিউ দেখানো হচ্ছে — উপরের সংখ্যাগুলো দোকানের মোট সংখ্যা।`)}</p>` : ""}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-      ${chip("all", "All", total)}
-      ${chip("photo", "Photo", 0, true, "Review photos aren't supported yet — the review API has no photo field (Phase 3).")}
-      ${chip("country", "Country", null, true, "Reviewer country isn't stored — the review API carries no country field (Phase 3).")}
-      ${chip("text", "With text", withText)}
-      ${[5, 4, 3, 2, 1].map((n) => chip(`star${n}`, `${n}★`, starCount(n))).join("")}
+      ${chip("all", label("All"), total)}
+      ${chip("photo", label("Photo"), 0, true, "Review photos aren't supported yet — the review API has no photo field (Phase 3).")}
+      ${chip("country", label("Country"), null, true, "Reviewer country isn't stored — the review API carries no country field (Phase 3).")}
+      ${chip("text", label("With text"), withText)}
+      ${[5, 4, 3, 2, 1].map((n) => chip(`star${n}`, t(`${n}★`, `${bnDigits(n)}★`), starCount(n))).join("")}
     </div>
     <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;">
-      <label style="font-size:13px;">Sort by <select data-store-fb-sort style="font:inherit;padding:6px 8px;border:1px solid #e5e5e5;border-radius:6px;"><option value="default" ${state.fbSort === "default" ? "selected" : ""}>Default</option><option value="newest" ${state.fbSort === "newest" ? "selected" : ""}>Newest to oldest</option></select></label>
-      <span class="muted" title="All reviews are shown as written — there are no translated copies to show the original of." style="font-size:13px;">Show original</span>
+      <label style="font-size:13px;">${label("Sort by")} <select data-store-fb-sort style="font:inherit;padding:6px 8px;border:1px solid #e5e5e5;border-radius:6px;"><option value="default" ${state.fbSort === "default" ? "selected" : ""}>${label("Default")}</option><option value="newest" ${state.fbSort === "newest" ? "selected" : ""}>${label("Newest to oldest")}</option></select></label>
+      <span class="muted" title="All reviews are shown as written — there are no translated copies to show the original of." style="font-size:13px;">${label("Show original")}</span>
     </div>
     ${total === 0
-      ? `<p class="empty">This store has no reviews yet.</p><p class="muted" style="font-size:12px;">Review photos, reviewer country and follow-up comments ("Additional comments after N day(s)") need review-API fields that don't exist yet (Phase 3).</p>`
+      ? `<p class="empty">${label("This store has no reviews yet.")}</p><p class="muted" style="font-size:12px;">Review photos, reviewer country and follow-up comments ("Additional comments after N day(s)") need review-API fields that don't exist yet (Phase 3).</p>`
       : `${rows.map((r) => `<article style="border-top:1px solid #eee;padding:12px 0;">
           <p style="margin:0 0 4px;"><span aria-hidden="true">${stars(r.stars)}</span> <a href="${url("product", { id: r.product?.id ?? "" })}">${esc(r.product?.name ?? "")}</a></p>
           <p class="muted" style="margin:0 0 4px;font-size:13px;">${esc(r.name)} · ${esc(r.date)}</p>
@@ -1435,7 +1578,7 @@ function storeFeedbackHTML(store, items, state) {
         </article>`).join("")}
         <nav class="store-pages" aria-label="Review pages" style="margin-top:14px;">
           ${pageNumButtons(pageNums, page, "store-fb-page")}
-          <label class="store-goto">Go to Page <input type="number" min="1" max="${pages}" value="${page}" data-store-fb-goto> <button type="button" data-store-fb-goto-go>Go</button></label>
+          <label class="store-goto">${label("Go to Page")} <input type="number" min="1" max="${pages}" value="${page}" data-store-fb-goto> <button type="button" data-store-fb-goto-go>${label("Go")}</button></label>
         </nav>`}
   </section>`;
   return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}${right}</div>`;
@@ -1472,46 +1615,46 @@ function storeAllItemsHTML(store, items, state) {
      p, p+1 … N) so a large store never renders a wall of page buttons. */
   const pageNums = windowedPageNums(pages, page);
   const chipBtn = (key, labelText) =>
-    `<button type="button" data-store-chip="${key}" aria-pressed="${state.chip === key}" style="border:1px solid ${state.chip === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;padding:6px 12px;font-size:13px;font-weight:${state.chip === key ? 800 : 650};cursor:pointer;">${labelText}</button>`;
+    `<button type="button" data-store-chip="${key}" aria-pressed="${state.chip === key}" style="border:1px solid ${state.chip === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;box-sizing:border-box;min-height:44px;padding:12px 14px;font-size:13px;font-weight:${state.chip === key ? 800 : 650};cursor:pointer;">${labelText}</button>`;
   const leftCol = `<aside style="flex:0 0 200px;">
-    <h2 style="margin:0 0 8px;font-size:15px;">Store categories</h2>
+    <h2 style="margin:0 0 8px;font-size:15px;">${label("Store categories")}</h2>
     <div style="border:1px solid #eee;border-radius:8px;overflow:hidden;">
-      <button type="button" data-store-cat="" style="display:block;width:100%;border:0;border-bottom:1px solid #f0f0f0;background:${!state.category ? "#f5f5f5" : "#fff"};padding:9px 12px;font:inherit;font-size:13px;font-weight:${!state.category ? 800 : 650};text-align:left;cursor:pointer;">All products</button>
+      <button type="button" data-store-cat="" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;border-bottom:1px solid #f0f0f0;background:${!state.category ? "#f5f5f5" : "#fff"};padding:12px;font:inherit;font-size:13px;font-weight:${!state.category ? 800 : 650};text-align:left;cursor:pointer;">${label("All products")}</button>
       ${cats.map((cat) => {
         const active = state.category === cat.id;
         return `<div style="border-bottom:1px solid #f0f0f0;">
-          <button type="button" data-store-cat="${esc(cat.id)}" style="display:block;width:100%;border:0;background:${active ? "#f5f5f5" : "#fff"};padding:9px 12px;font:inherit;font-size:13px;font-weight:${active ? 800 : 650};text-align:left;cursor:pointer;">${esc(cat.name)} (${cat.count})</button>
+          <button type="button" data-store-cat="${esc(cat.id)}" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;background:${active ? "#f5f5f5" : "#fff"};padding:12px;font:inherit;font-size:13px;font-weight:${active ? 800 : 650};text-align:left;cursor:pointer;">${esc(cat.name)} (${cat.count})</button>
           ${active && cat.brands.length ? `<div style="padding:2px 0 6px 22px;">${cat.brands.map((brand) => `<button type="button" data-store-brand="${esc(cat.id)}|${esc(brand)}" style="display:block;border:0;background:none;padding:4px 0;font:inherit;font-size:13px;font-weight:${state.brand === brand ? 800 : 400};text-align:left;cursor:pointer;">${esc(brand)}</button>`).join("")}</div>` : ""}
         </div>`;
       }).join("")}
     </div>
   </aside>`;
-  return `<div style="display:flex;gap:20px;align-items:flex-start;">
+  return `<div class="store-all-items" style="display:flex;gap:20px;align-items:flex-start;">
     ${leftCol}
     <div style="flex:1;min-width:0;">
-      <label class="store-search" style="max-width:420px;margin-bottom:12px;"><span class="sr-only">Search in this store</span><input type="search" data-store-search value="${esc(state.query ?? "")}" placeholder="Search in this store">${icon("magnifying-glass")}</label>
+      <label class="store-search" style="max-width:420px;margin-bottom:12px;"><span class="sr-only">${label("Search in this store")}</span><input type="search" data-store-search value="${esc(state.query ?? "")}" placeholder="${esc(label("Search in this store"))}">${icon("magnifying-glass")}</label>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
         <div class="store-sorts" role="group" aria-label="Sort store products">
           ${storeSorts.map(([key, name]) => {
             const active = key === "price" ? sort === "price" || sort === "price_desc" : sort === key;
             const arrow = key === "price" && active ? (sort === "price_desc" ? " ↓" : " ↑") : "";
-            return `<button type="button" data-store-sort="${key}" aria-pressed="${active}">${name}${arrow}</button>`;
+            return `<button type="button" data-store-sort="${key}" aria-pressed="${active}">${label(name)}${arrow}</button>`;
           }).join("")}
         </div>
-        ${chipBtn("freeship", "Free shipping over ৳1,500")}
-        ${chipBtn("new", "New Arrivals")}
-        ${chipBtn("topselling", "Top Selling")}
-        ${chipBtn("blackfriday", "Sale")}
-        <p class="store-count">${filtered.length} item${filtered.length === 1 ? "" : "s"}</p>
+        ${chipBtn("freeship", label("Free shipping over ৳1,500"))}
+        ${chipBtn("new", label("New Arrivals"))}
+        ${chipBtn("topselling", label("Top Selling"))}
+        ${chipBtn("blackfriday", label("Sale"))}
+        <p class="store-count">${itemsLabel(filtered.length)}</p>
       </div>
       ${rows.length
         ? `<div class="store-grid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr));">${rows.map(storeCardHTML).join("")}</div>`
-        : `<p class="empty">No products match this store search.</p>`}
+        : `<p class="empty">${label("No products match this store search.")}</p>`}
       <nav class="store-pages" aria-label="Store pages">
-        ${page > 1 ? `<button type="button" data-store-page="${page - 1}">‹ Previous</button>` : ""}
+        ${page > 1 ? `<button type="button" data-store-page="${page - 1}">${label("‹ Previous")}</button>` : ""}
         ${pageNumButtons(pageNums, page, "store-page")}
-        ${page < pages ? `<button type="button" data-store-page="${page + 1}">Next ›</button>` : ""}
-        <label class="store-goto">Go to Page <input type="number" min="1" max="${pages}" value="${page}" data-store-goto> <button type="button" data-store-goto-go>Go</button></label>
+        ${page < pages ? `<button type="button" data-store-page="${page + 1}">${label("Next ›")}</button>` : ""}
+        <label class="store-goto">${label("Go to Page")} <input type="number" min="1" max="${pages}" value="${page}" data-store-goto> <button type="button" data-store-goto-go>${label("Go")}</button></label>
       </nav>
     </div>
   </div>`;
@@ -1536,10 +1679,10 @@ function sortStoreItems(items, sort) {
    says so honestly instead of showing blanks. */
 function sellerInfoHTML(store) {
   const rows = [];
-  if (store.tier) rows.push(["Tier", esc(store.tier)]);
-  if (store.since) rows.push(["Seller since", esc(String(store.since).slice(0, 10))]);
-  if (store.country) rows.push(["Country", esc(store.country)]);
-  return `<section class="surface pad" aria-label="Seller information" style="margin-bottom:14px;"><h2 style="margin:0 0 8px;font-size:16px;">Seller info</h2>${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<p class="muted">No seller details listed yet.</p>`}</section>`;
+  if (store.tier) rows.push([label("Tier"), esc(store.tier)]);
+  if (store.since) rows.push([label("Seller since"), esc(String(store.since).slice(0, 10))]);
+  if (store.country) rows.push([label("Country"), esc(store.country)]);
+  return `<section class="surface pad" aria-label="Seller information" style="margin-bottom:14px;"><h2 style="margin:0 0 8px;font-size:16px;">${label("Seller info")}</h2>${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<p class="muted">${label("No seller details listed yet.")}</p>`}</section>`;
 }
 /* Shared-coupon landing (Loop 3, W4): seller Share links carry
    ?coupon=CODE, but nothing ever read it — the parameter was dead.
@@ -1557,7 +1700,7 @@ function sharedCouponHTML(st) {
   const wrap = (inner) => `<section aria-label="Shared coupon" style="margin-bottom:14px;padding:12px 14px;border:1px solid #ffd6d6;border-radius:10px;background:#fff5f5;"><p style="margin:0 0 6px;font-size:14px;">${inner}</p><p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(st._collectNote ?? "")}</p></section>`;
   if (sc.status === "loading") return wrap(`🎟 Checking coupon <strong>${esc(sc.code)}</strong>…`);
   if (sc.status === "signed-out")
-    return wrap(`🎟 You were shared coupon <strong>${esc(sc.code)}</strong> — sign in to see what it's worth and collect it. ${collectBtn("Collect", false)}`);
+    return wrap(`🎟 You were shared coupon <strong>${esc(sc.code)}</strong> — sign in to see what it's worth and collect it. ${collectBtn(label("Collect"), false)}`);
   if (sc.status === "error")
     return wrap(`🎟 Coupon <strong>${esc(sc.code)}</strong> doesn't exist, has expired, or isn't available for your account.`);
   if (sc.status === "done" && sc.coupon) {
@@ -1570,7 +1713,7 @@ function sharedCouponHTML(st) {
        GET /coupons/:code returns already_collected:true. Without it
        the tile reverted to "Collect" on reload. */
     const done = c.already_collected === true || c.already_redeemed === true || (st._collected && st._collected.has(sc.code));
-    return wrap(`🎟 Shared coupon <strong>${esc(c.code)}</strong> — ${esc(amount)}${esc(threshold)}${esc(expiry)}. ${done ? "Already in your wallet." : "Collect it to your wallet, then use it at checkout."} ${collectBtn(done ? "Collected ✓" : "Collect", done)}`);
+    return wrap(`🎟 Shared coupon <strong>${esc(c.code)}</strong> — ${esc(amount)}${esc(threshold)}${esc(expiry)}. ${done ? "Already in your wallet." : "Collect it to your wallet, then use it at checkout."} ${collectBtn(done ? label("Collected ✓") : label("Collect"), done)}`);
   }
   return "";
 }
@@ -1647,6 +1790,11 @@ export function bindStorefrontPage(container, store, items) {
       else u.searchParams.delete("SearchText");
       if (state.category) u.searchParams.set("category", state.category);
       else u.searchParams.delete("category");
+      /* Loop 20 W1 (P3): the brand filter was state-only — a reload
+         or share lost it (storeStateFromUrl already reads `brand`,
+         but syncUrl never wrote it). */
+      if (state.brand) u.searchParams.set("brand", state.brand);
+      else u.searchParams.delete("brand");
       if (state.sort && state.sort !== "best") u.searchParams.set("sort", state.sort);
       else u.searchParams.delete("sort");
       history.replaceState(null, "", u);
@@ -2009,7 +2157,7 @@ function renderFlyout(menu, id) {
     <div class="mega-recommended">
       <a class="mega-tile" href="/?feed=best#catalogue"><span class="mega-tile-img">${icon("sparkle")}</span><span>${label("Best Sellers")}</span></a>
       <a class="mega-tile" href="/?feed=new#catalogue"><span class="mega-tile-img">${icon("plus")}</span><span>${label("New Arrivals")}</span></a>
-      <a class="mega-tile" href="/?department=deals#catalogue"><span class="mega-tile-img">${icon("lightning")}</span><span>SuperDeals</span></a>
+      <a class="mega-tile" href="/?department=deals#catalogue"><span class="mega-tile-img">${icon("lightning")}</span><span>${label("SuperDeals")}</span></a>
       <a class="mega-tile" href="${homeUrl(id)}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${t("Shop all", "সব দেখুন")}</span></a>
     </div>
     ${flyoutTilesHTML(id, subList)}
@@ -2031,7 +2179,7 @@ function renderFlyout(menu, id) {
     }
     const picksBox = flyout.querySelector(".mega-flyout-picks");
     if (picksBox && picks.length) {
-      picksBox.innerHTML = `<div class="mega-picks"><h4>${t("Top picks", "সেরা পছন্দ")}</h4><div class="mega-picks-grid">${picks.map((item) => `<a class="mega-pick" href="${url("product", { id: item.id })}"><span class="mega-pick-img">${productImage(item, item.name)}</span><span><span class="mega-pick-name">${esc(item.name)}</span><span class="mega-pick-price">${cash(item.price)}</span></span></a>`).join("")}</div></div>`;
+      picksBox.innerHTML = `<div class="mega-picks"><h4>${t("Top picks", "সেরা পছন্দ")}</h4><div class="mega-picks-grid">${picks.map((item) => `<a class="mega-pick" href="${url("product", { id: item.id })}"><span class="mega-pick-img">${photoOrTile(item, item.name)}</span><span><span class="mega-pick-name">${esc(item.name)}</span><span class="mega-pick-price">${cash(item.price)}</span></span></a>`).join("")}</div></div>`;
     } else if (picksBox) {
       picksBox.innerHTML = "";
     }
