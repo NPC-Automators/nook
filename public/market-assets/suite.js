@@ -449,9 +449,16 @@ async function prefetchCommerce() {
          platform + 1 store + 1 Select, using the server's
          stacking_type on each wallet coupon. The server preview is
          the authority on what each code pays, so this only ever
-         applies codes the server validates. */
+         applies codes the server validates.
+         Loop 12 (collect-gating): platform coupons auto-apply by
+         design (no collect step); store/select coupons auto-apply
+         ONLY when the buyer collected them
+         (already_collected === true) — an uncollected store code is
+         never auto-applied. Explicit entry is unaffected: a buyer
+         may still type an uncollected code at checkout and the
+         server validates it. */
       if (!appliedCoupons.length && (serverCoupons ?? []).length && typeof s.validateCoupon === "function") {
-        const codes = serverCoupons.filter((w) => !w.already_redeemed).map((w) => w.code).slice(0, 6);
+        const codes = serverCoupons.filter((w) => !w.already_redeemed && (w.stacking_type === "platform" || w.already_collected === true)).map((w) => w.code).slice(0, 6);
         const bestByType = new Map();
         for (const code of codes) {
           try {

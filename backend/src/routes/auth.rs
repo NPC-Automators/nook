@@ -793,9 +793,13 @@ pub struct DeleteAccountResponse {
 /// * Otherwise the store and its listings are deleted with the account.
 /// * The buyer's own orders are deleted (no anonymised retention — the
 ///   schema does not require keeping them).
-/// * SQLite foreign keys are NOT enforced by this service (no
-///   `PRAGMA foreign_keys`), so every dependent row is deleted
-///   explicitly, in one transaction.
+/// * SQLite foreign keys ARE enforced by this service (sqlx enables
+///   `PRAGMA foreign_keys` by default), so every dependent row is
+///   deleted explicitly, in one transaction — and every table that
+///   references `users(id)` must either carry an ON DELETE action
+///   (CASCADE/SET NULL) or be deleted here. Loop 12 audit: the only
+///   NO ACTION reference is `product_qa.user_id` (migration 020),
+///   deleted explicitly below; all others are CASCADE or SET NULL.
 pub async fn delete_account(
     auth: AuthUser,
     State(state): State<AppState>,
@@ -993,6 +997,19 @@ pub async fn delete_account(
     .execute(&mut *tx)
     .await?;
     sqlx::query("DELETE FROM reviews WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    // Loop 12 P1: the asker's own Q&A questions. `product_qa.user_id`
+    // (migration 020) is the ONE `users(id)` reference with no ON
+    // DELETE action, so deleting the user row 500s with SQLite FK
+    // error 787 while any question of theirs survives. (sqlx enables
+    // foreign-key enforcement by default, so the old "FKs are NOT
+    // enforced" comment below was wrong.) Delete the questions here,
+    // before the user row goes; questions on the user's own store
+    // products are already gone with the products (014: product_id
+    // is ON DELETE CASCADE).
+    sqlx::query("DELETE FROM product_qa WHERE user_id = ?")
         .bind(&auth.user_id)
         .execute(&mut *tx)
         .await?;
@@ -1925,6 +1942,86 @@ mod tests {
         )
         .await
         .is_err());
+    }
+
+    #[tokio::test]
+    async fn delete_account_with_qa_question_succeeds_l12_p1() {
+        // Loop 12 P1: a buyer who asked a Q&A question deleted with
+        // 500 (SQLite FK error 787) — `product_qa.user_id` (migration
+        // 020) is the only `users(id)` reference with no ON DELETE
+        // action, and `delete_account` never removed those rows.
+        let state = test_state().await;
+        let created = register_user(&state, "qa-del@nook.test", TEST_PASSWORD, "Qa").await;
+        // A product on somebody else's store, with a question from
+        // the deleting user.
+        let owner_id = Uuid::new_v4().to_string();
+        let hash = hash_password(TEST_PASSWORD).unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, 'seller')",
+        )
+        .bind(&owner_id)
+        .bind("qa-owner@nook.test")
+        .bind(&hash)
+        .bind("Owner")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO stores (id, owner_user_id, name, slug, status) \
+             VALUES ('store-qa', ?, 'QA Store', 'qa-store', 'active')",
+        )
+        .bind(&owner_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO categories (id, name, parent_id) VALUES ('dept-qa', 'Dept', NULL)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock) \
+             VALUES ('prod-qa', 'store-qa', 'dept-qa', 'Widget', 100, 100, 5)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO product_qa (id, product_id, user_id, question, answer) \
+             VALUES ('qa-del-1', 'prod-qa', ?, 'Does it ship to Chittagong?', NULL)",
+        )
+        .bind(&created.user.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        let Json(res) = delete_account(
+            auth,
+            state_arg(&state),
+            Json(DeleteAccountRequest {
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.data.deleted);
+        let qa_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM product_qa WHERE user_id = ?")
+            .bind(&created.user.id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(qa_left, 0, "asker's questions must go with the account");
+        let user_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
+            .bind(&created.user.id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(user_left, 0);
     }
 
     #[tokio::test]
