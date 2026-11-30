@@ -1,0 +1,120 @@
+{
+  "register": {
+    "token": true,
+    "headerShows": [
+      "Account",
+      "Account"
+    ]
+  },
+  "cart_before": {
+    "status": 200,
+    "items": null,
+    "subtotal": 0,
+    "raw": "{\"data\":{\"stores\":[],\"subtotal\":0,\"item_count\":0,\"unavailable\":[]}}"
+  },
+  "search_sweater": {
+    "cards": 6,
+    "hasSpykar": true
+  },
+  "pdp": {
+    "priceShown": [
+      "৳2,799",
+      "৳5,399",
+      "৳2,600",
+      "৳500",
+      "৳500",
+      "৳370"
+    ],
+    "shipsFrom": [
+      "Ships from Not listed"
+    ],
+    "variantBtns": [
+      "L",
+      "M",
+      "S",
+      "XL"
+    ],
+    "hasAddToCart": true,
+    "hasBuyNow": true,
+    "hasWishlist": true,
+    "hasQA": false,
+    "hasReviews": true,
+    "hasCoupons": true,
+    "hasShare": true
+  },
+  "pdp_M_price": {
+    "mClicked": true,
+    "priceAfterM": [
+      "৳2,699",
+      "৳5,399",
+      "৳2,600",
+      "৳500"
+    ]
+  },
+  "cart_after_add": {
+    "status": 200,
+    "raw": "{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"00a854be-6820-46db-b84c-54d3145599dd\",\"product_name\":\"Spykar Men Stripes Grey Sweaters\",\"image_path\":\"/uploads/f18f610f-c456-444b-bab7-a6dc953f59fa.webp\",\"variant_id\":\"d2b2a94e-dc9d-4ecf-9e50-41d07c98301d\",\"variant_name\":\"M\",\"qty\":1,\"unit_price\":2699,\"line_total\":2699,\"stock\":33,\"max_per_shopper\":null}],\"store_subtotal\":2699}],\"subtotal\":2699,\"item_count\":1,\"unavailable\":[]}}"
+  },
+  "cart_view": {
+    "lines": 3,
+    "subtotalLine": [
+      "Subtotal (1 selected)"
+    ],
+    "hasCheckoutBtn": true
+  },
+  "checkout_preview_api": {
+    "status": 200,
+    "raw": "{\"data\":{\"subtotal\":2699,\"discounts\":[],\"discount_total\":0,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"standard\",\"city\":\"Dhaka\",\"total\":2699,\"item_count\":1,\"placeable\":true}}"
+  },
+  "checkout_ui": {
+    "subtotal": [
+      "Subtotal"
+    ],
+    "delivery": [
+      "Delivery options",
+      "Delivery is charged once per order, not per store."
+    ],
+    "discount": [
+      "Discount"
+    ],
+    "coins": [
+      "Coins (0 available · 100 = ৳10)",
+      "Coins"
+    ],
+    "tax": [
+      "Tax (VAT)"
+    ],
+    "total": [
+      "Total"
+    ],
+    "placeDisabled": false
+  },
+  "checkout_after_address": {
+    "placeDisabled": false,
+    "total": [
+      "Total"
+    ],
+    "discount": [
+      "Discount"
+    ],
+    "subtotal": [
+      "Subtotal"
+    ]
+  },
+  "order_placed": {
+    "url": "http://localhost:3000/commerce.html?view=confirmation&placed=NK-20261130-0137",
+    "tail": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & Motorcycle\nMotorcycles & Powersports\nTools & Home Improvement\nBaby & Maternity\nToys, Kids & Hobbies\nPet Supplies\nPatio, Lawn & Garden\nGrocery & Gourmet Food\nOffice & School Supplies\nArts, Crafts & Sew"
+  },
+  "orders_api": {
+    "status": 200,
+    "raw": "{\"items\":[{\"id\":\"fc277631-030f-4f1b-9bb6-c9a44aca3afc\",\"user_id\":\"711c82ce-d4c9-4649-aa64-341d020640e5\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0137\",\"status\":\"placed\",\"subtotal\":2699,\"discount_total\":370,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2329,\"refund_total\":0,\"recipient\":\"L22A Buyer\",\"phone\":\"01712345678\",\"address\":\"House 12, Road 5, Dhanmondi\",\"city\":\"Dhaka\",\"shipping_method\":\"standard\",\"payment_method\":\"cod\",\"carrier\":null,\"tracking_number\":null,\"ship_by\":\"2026-12-03 17:33:48\",\"deleted\":false,\"deleted_at\":null,\"placed_at\":\"2026-11-30 17:33:48\",\"updated_at\":\"2026-11-30 17:33:48\"}],\"total\":1,\"page\":1,\"per_page\":20,\"total_pages\":1}"
+  },
+  "errors": [
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ]
+}

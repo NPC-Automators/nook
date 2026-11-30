@@ -1,0 +1,11 @@
+demo login OK
+product created: 21d24174-7131-48ae-910e-6899a6369c54
+image uploaded: /uploads/63a350fd-4f91-48d9-a858-d47523e03df6.png
+GET image before delete: 200 (expect 200)
+{
+  "deleted": true,
+  "id": "21d24174-7131-48ae-910e-6899a6369c54"
+}
+GET image after delete: 404 (expect 404)
+GET product after delete: 404 (expect 404)
+PASS: deleted product image is gone

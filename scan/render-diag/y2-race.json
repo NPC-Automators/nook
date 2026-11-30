@@ -1,0 +1,488 @@
+{
+ "pass": true,
+ "errors": [],
+ "runs": {
+  "fill500a": {
+   "typeAtMs": 500,
+   "filledAtMs": 906,
+   "survived": true,
+   "everLostAfterFill": false,
+   "finalName": "Y2 Race",
+   "finalEmail": "y2-race@nook.test",
+   "finalActive": "email",
+   "samples": [
+    {
+     "t": 1188,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1357,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1512,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1665,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1819,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1975,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2128,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2282,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2437,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2591,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2744,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2897,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3050,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3203,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3356,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3508,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3662,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3814,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3967,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    }
+   ]
+  },
+  "fill500b": {
+   "typeAtMs": 500,
+   "filledAtMs": 644,
+   "survived": true,
+   "everLostAfterFill": false,
+   "finalName": "Y2 Race",
+   "finalEmail": "y2-race@nook.test",
+   "finalActive": "email",
+   "samples": [
+    {
+     "t": 904,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1059,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1234,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1387,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1541,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1694,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1847,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2000,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2153,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2306,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2460,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2613,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2767,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2920,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3074,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3227,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3384,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3537,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3690,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3843,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    }
+   ]
+  },
+  "fill800a": {
+   "typeAtMs": 800,
+   "filledAtMs": 1001,
+   "survived": true,
+   "everLostAfterFill": false,
+   "finalName": "Y2 Race",
+   "finalEmail": "y2-race@nook.test",
+   "finalActive": "email",
+   "samples": [
+    {
+     "t": 1462,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1661,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1815,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2019,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2175,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2328,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2482,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2644,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2798,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2951,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3104,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3258,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3412,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3565,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3718,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3882,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    }
+   ]
+  },
+  "fill800b": {
+   "typeAtMs": 800,
+   "filledAtMs": 877,
+   "survived": true,
+   "everLostAfterFill": false,
+   "finalName": "Y2 Race",
+   "finalEmail": "y2-race@nook.test",
+   "finalActive": "email",
+   "samples": [
+    {
+     "t": 1080,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1259,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1415,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1569,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1727,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 1908,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2063,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2252,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2409,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2654,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2806,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 2961,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3114,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3267,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3419,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3572,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3725,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    },
+    {
+     "t": 3880,
+     "name": "Y2 Race",
+     "email": "y2-race@nook.test",
+     "active": "email"
+    }
+   ]
+  }
+ }
+}

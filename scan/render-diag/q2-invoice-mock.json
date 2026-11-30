@@ -1,0 +1,41 @@
+{
+  "steps": [
+    {
+      "name": "real order placed for invoice mock",
+      "ok": true,
+      "detail": "NK-20261130-0073"
+    },
+    {
+      "name": "Invoice button present",
+      "ok": true,
+      "detail": "found"
+    },
+    {
+      "name": "MOCKED invoice modal shows Refund −৳234",
+      "ok": true,
+      "detail": "Invoice NK-20261130-0073 | × | Printable invoice — use “Print invoice” below for a print-friendly copy. | Order | NK-20261130-0073 | Status | placed | Placed | 2026-11-30 | Subtotal | ৳234 | Discounts | — | Shipping (standard) | ৳60 | Tax (VAT) | ৳0 — no VAT is collected on Nook yet | Coins discount | ৳0 | Refund | −৳234 | Total after refund | ৳60 | Total | ৳294 | Payment | cod | Navy Thermal Underwear Set × 1 — ৳234 | Print invoice"
+    },
+    {
+      "name": "MOCKED invoice modal shows Total after refund ৳60",
+      "ok": true,
+      "detail": "Invoice NK-20261130-0073 | × | Printable invoice — use “Print invoice” below for a print-friendly copy. | Order | NK-20261130-0073 | Status | placed | Placed | 2026-11-30 | Subtotal | ৳234 | Discounts | — | Shipping (standard) | ৳60 | Tax (VAT) | ৳0 — no VAT is collected on Nook yet | Coins discount | ৳0 | Refund | −৳234 | Total after refund | ৳60 | Total | ৳294 | Payment | cod | Navy Thermal Underwear Set × 1 — ৳234 | Print invoice"
+    },
+    {
+      "name": "MOCKED print popup shows Refund −৳234",
+      "ok": true,
+      "detail": "Nook Market — Invoice | Order: NK-20261130-0073 | Status: placed | Placed: 2026-11-30 | Payment: cod | Buyer: Q2 Inv Buyer · q2-inv-mx37leni@nook.test | House 1, Road 2, Dhanmondi, Dhaka | Store: Demo Store | Item\tQty\tUnit price\tTotal | Navy Thermal Underwear Set\t1\t৳234\t৳234 | Subtotal\t৳234 | Shipping (standard)\t৳60 | Tax (VAT) — no VAT is collected on Nook yet\t৳0 | Coins discount\t৳0 | Refund\t−৳234 | Total after refund\t৳60 | Total\t৳294 | Demo document — no real payment was taken. | Print invoice"
+    },
+    {
+      "name": "MOCKED print popup shows Total after refund ৳60",
+      "ok": true,
+      "detail": "Nook Market — Invoice | Order: NK-20261130-0073 | Status: placed | Placed: 2026-11-30 | Payment: cod | Buyer: Q2 Inv Buyer · q2-inv-mx37leni@nook.test | House 1, Road 2, Dhanmondi, Dhaka | Store: Demo Store | Item\tQty\tUnit price\tTotal | Navy Thermal Underwear Set\t1\t৳234\t৳234 | Subtotal\t৳234 | Shipping (standard)\t৳60 | Tax (VAT) — no VAT is collected on Nook yet\t৳0 | Coins discount\t৳0 | Refund\t−৳234 | Total after refund\t৳60 | Total\t৳294 | Demo document — no real payment was taken. | Print invoice"
+    },
+    {
+      "name": "invoice mock buyer deleted via API",
+      "ok": true,
+      "detail": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    }
+  ],
+  "orderId": "a5cffcf2-c73f-4e61-8a94-ee15dc6e6285",
+  "mocked": true
+}

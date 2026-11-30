@@ -1,0 +1,215 @@
+{
+  "results": [
+    {
+      "name": "S2b-filter-chip-deal=true",
+      "ok": false,
+      "param": "deal=true",
+      "clicked": null,
+      "before": {
+        "rich": 18,
+        "chips": [],
+        "url": "http://localhost:3000/commerce.html?view=search&q=shirt&deal=true"
+      },
+      "after": {
+        "rich": 18,
+        "url": "http://localhost:3000/commerce.html?view=search&q=shirt&deal=true"
+      }
+    },
+    {
+      "name": "S2b-filter-chip-choice=true",
+      "ok": false,
+      "param": "choice=true",
+      "clicked": null,
+      "before": {
+        "rich": 18,
+        "chips": [],
+        "url": "http://localhost:3000/commerce.html?view=search&q=shirt&choice=true"
+      },
+      "after": {
+        "rich": 18,
+        "url": "http://localhost:3000/commerce.html?view=search&q=shirt&choice=true"
+      }
+    },
+    {
+      "name": "S2b-filter-chip-freeship=true",
+      "ok": false,
+      "param": "freeship=true",
+      "clicked": null,
+      "before": {
+        "rich": 18,
+        "chips": [],
+        "url": "http://localhost:3000/commerce.html?view=search&q=shirt&freeship=true"
+      },
+      "after": {
+        "rich": 18,
+        "url": "http://localhost:3000/commerce.html?view=search&q=shirt&freeship=true"
+      }
+    },
+    {
+      "name": "S2b-facet-form-structure",
+      "ok": true,
+      "form": true,
+      "inputs": [
+        {
+          "name": "deals",
+          "type": "checkbox",
+          "val": "1"
+        },
+        {
+          "name": "freeship",
+          "type": "checkbox",
+          "val": "1"
+        },
+        {
+          "name": "choice",
+          "type": "checkbox",
+          "val": "1"
+        },
+        {
+          "name": "rating",
+          "type": "radio",
+          "val": "0"
+        },
+        {
+          "name": "rating",
+          "type": "radio",
+          "val": "4"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": ""
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "ADIDAS"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "ADIDAS Kids"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "ADIDAS Originals"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "ADIDAS Women's"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "Allen Solly"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "Amante"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "Ant Kids"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "Arrow Woman"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "Asics"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "Aurelle"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "Avirate"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "Baggit"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "Basics"
+        },
+        {
+          "name": "brand",
+          "type": "radio",
+          "val": "Bata"
+        }
+      ],
+      "applyBtn": true
+    },
+    {
+      "name": "S3-store-products-drop-targeted",
+      "ok": true,
+      "before": {
+        "tag": "SPAN",
+        "cls": "",
+        "vis": false,
+        "display": "none",
+        "w": 0,
+        "h": 0,
+        "links": [],
+        "txt": "পুরুষদের ফ্যাশন›\n      ADIDASBasicsBlack CoffeeFCUK UnderwearFIFAFabindiaJockey ELANCEJockey MCJohn "
+      },
+      "afterHover": {
+        "tag": "SPAN",
+        "cls": "",
+        "vis": true,
+        "display": "block",
+        "w": 220,
+        "h": 1165,
+        "links": [],
+        "txt": "পুরুষদের ফ্যাশন›\n      ADIDASBasicsBlack CoffeeFCUK UnderwearFIFAFabindiaJockey ELANCEJockey MCJohn "
+      },
+      "clickRes": {
+        "clicked": null,
+        "urlAfter": "http://localhost:3000/commerce.html?view=store&id=demo-store"
+      },
+      "afterLeave": {
+        "tag": "SPAN",
+        "cls": "",
+        "vis": false,
+        "display": "none",
+        "w": 0,
+        "h": 0,
+        "links": [],
+        "txt": "পুরুষদের ফ্যাশন›\n      ADIDASBasicsBlack CoffeeFCUK UnderwearFIFAFabindiaJockey ELANCEJockey MCJohn "
+      }
+    },
+    {
+      "name": "S4-pdp-buy-service-en",
+      "ok": true,
+      "buyService": [
+        "Delivery to Dhaka | Change | Estimated 3–5 days · from ৳60 (estimated)",
+        "Returns & buyer protection | View policy | View applicable terms before placing an order.",
+        "Sold by Demo Store | Ships from Not listed"
+      ],
+      "protectionBox": false
+    },
+    {
+      "name": "S4-pdp-buy-service-bn",
+      "ok": true,
+      "buyService": [
+        "ডেলিভারি হবে ঢাকা | বদলান | আনুমানিক ৩–৫ দিন · থেকে ৳৬০ (আনুমানিক)",
+        "ফেরত ও ক্রেতা সুরক্ষা | নীতি দেখুন | অর্ডার দেওয়ার আগে প্রযোজ্য শর্তগুলো দেখুন।",
+        "বিক্রেতা Demo Store | পাঠানো হবে Not listed"
+      ],
+      "protectionBox": false
+    }
+  ]
+}

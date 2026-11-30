@@ -1,0 +1,68 @@
+{
+  "pdp-rail-rich-cart": {
+    "totalRichCart": 0,
+    "railRichCart": [],
+    "overflowX": false
+  },
+  "cart-add-click": {
+    "found": true,
+    "label": "Add Bridal White Floral Eau de Parfum to cart"
+  },
+  "cart-filled": {
+    "totalRichCart": 0,
+    "richCart": [],
+    "cartButtons": [
+      "All Categories",
+      "Deliver toDhaka",
+      "×",
+      "Upload a photo",
+      "Download theNook app",
+      "Ship to BD · BDTEN · BDT",
+      "English",
+      "বাংলা",
+      "Save",
+      "WelcomeSign in / Register",
+      "Sign in",
+      "Register",
+      "Sign out",
+      "Sign in",
+      "Keyboard shortcuts",
+      "×",
+      "Automotive›",
+      "Appliances›",
+      "Women's Clothing›",
+      "Men's Clothing›",
+      "Toys & Games›",
+      "Beauty & Health›",
+      "Home & Living›",
+      "Jewelry & Accessories›",
+      "Cell Phones & Accessories›",
+      "Furniture›",
+      "Shoes›",
+      "Electronics›",
+      "Tools & Home Improvement›",
+      "Sports & Outdoors›",
+      "Pet Supplies›",
+      "Hair Extensions & Wigs›",
+      "Office & School Supplies›",
+      "Bags & Luggage›",
+      "Baby & Maternity›",
+      "Food & Grocery›",
+      "Novelty & Special Use›",
+      "Arts, Crafts & Sewing›",
+      "Motorcycles & Powersports›",
+      "Business, Industry & Science›"
+    ],
+    "overflowX": false,
+    "bodyHasText": false
+  },
+  "cart-cleanup": {
+    "clicked": [],
+    "after": {
+      "richCartLeft": 0,
+      "cartEmptyText": false,
+      "bodySnippet": "Skip to content\nnook.\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nP"
+    },
+    "pageErrors": []
+  }
+}

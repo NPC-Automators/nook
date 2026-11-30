@@ -1,0 +1,64 @@
+{
+ "steps": [
+  {
+   "step": "p-create-modal-opens",
+   "status": "PASS",
+   "detail": "open=true"
+  },
+  {
+   "step": "p-image-selected",
+   "status": "PASS",
+   "detail": "test-product.png attached"
+  },
+  {
+   "step": "p-status-default",
+   "status": "PASS",
+   "detail": "published select=yes (demo seller KYC approved, expect yes)"
+  },
+  {
+   "step": "p-saved-listed",
+   "status": "PASS",
+   "detail": "name visible after save=true"
+  },
+  {
+   "step": "p-api-created",
+   "status": "PASS",
+   "detail": "{\"id\":\"f3246e5d-d18e-451a-9439-0cef6e386ca6\",\"price\":499,\"stock\":10,\"images\":null}"
+  },
+  {
+   "step": "p-image-loads",
+   "status": "FAIL",
+   "detail": "no image on created product: {\"id\":\"f3246e5d-d18e-451a-9439-0cef6e386ca6\",\"store_id\":\"demo-store\",\"category\":\"women\",\"sub\":\"women-casual-and-day-dresses\",\"name\":\"L22B Test Widget Red\",\"price\":499,\"original\":699,\"discount\":28,\"stock\":10,\"brand\":\"L22B\",\"choice\":false,\"free_shipping\":false,\"status\":\"active\",\"sold\":0,\"rating\":0,\"cr"
+  },
+  {
+   "step": "p-edit-price",
+   "status": "PASS",
+   "detail": "price now=549"
+  },
+  {
+   "step": "p-delete-confirm",
+   "status": "INFO",
+   "detail": "confirm shown: Delete this listing?\n×\n\n“L22B Test Widget Red” will be removed. This cannot be undone. (Deleting fails if a non-cancelled order references it.)\n\nDelete listing"
+  },
+  {
+   "step": "p-deleted-via-api",
+   "status": "PASS",
+   "detail": "gone=true"
+  },
+  {
+   "step": "page-errors-5",
+   "status": "PASS",
+   "detail": "[]"
+  }
+ ],
+ "errors": [],
+ "created": {
+  "product": {
+   "id": "f3246e5d-d18e-451a-9439-0cef6e386ca6",
+   "price": 499,
+   "stock": 10,
+   "images": null
+  },
+  "deleted": true
+ }
+}

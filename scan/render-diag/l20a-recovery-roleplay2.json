@@ -1,0 +1,90 @@
+{
+  "results": [
+    {
+      "name": "RP2-buyer-login",
+      "ok": true,
+      "status": 200
+    },
+    {
+      "name": "RP2-seller-login",
+      "ok": true,
+      "status": 200
+    },
+    {
+      "name": "RP2-seller-advance",
+      "ok": true,
+      "steps": [
+        {
+          "st": "confirmed",
+          "status": 200,
+          "body": "{\"data\":{\"id\":\"102ff6a6-72fa-4bd7-aee8-0b2d2248a32b\",\"order_number\":\"NK-20261130-0127\",\"status\":\"confirmed\",\"subtotal\":2799,\"discount_total\":370,\"ship"
+        },
+        {
+          "st": "shipped",
+          "status": 200,
+          "body": "{\"data\":{\"id\":\"102ff6a6-72fa-4bd7-aee8-0b2d2248a32b\",\"order_number\":\"NK-20261130-0127\",\"status\":\"shipped\",\"subtotal\":2799,\"discount_total\":370,\"shippi"
+        },
+        {
+          "st": "delivered",
+          "status": 200,
+          "body": "{\"data\":{\"id\":\"102ff6a6-72fa-4bd7-aee8-0b2d2248a32b\",\"order_number\":\"NK-20261130-0127\",\"status\":\"delivered\",\"subtotal\":2799,\"discount_total\":370,\"ship"
+        }
+      ]
+    },
+    {
+      "name": "RP2-order-status-now",
+      "ok": true,
+      "status": "delivered"
+    },
+    {
+      "name": "RP2-ui-logged-in",
+      "ok": true
+    },
+    {
+      "name": "RP2-order-detail",
+      "ok": true,
+      "hasConfirm": true,
+      "hasReview": false,
+      "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\n"
+    },
+    {
+      "name": "RP2-confirm-receipt",
+      "ok": true,
+      "clicked": true,
+      "hasReview": false,
+      "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComput"
+    },
+    {
+      "name": "RP2-review-modal",
+      "ok": false,
+      "revBtn": null,
+      "form": false,
+      "dialogs": []
+    },
+    {
+      "name": "RP2-cleanup-l20a2-buyer-zwey5@nook.test",
+      "ok": true,
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    },
+    {
+      "name": "RP2-cleanup-verified-l20a2-buyer-zwey5@nook.test",
+      "ok": true,
+      "loginStatus": 401
+    },
+    {
+      "name": "RP2-cleanup-l20a2-buyer-u0tdx@nook.test",
+      "ok": true,
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":false}}"
+    },
+    {
+      "name": "RP2-cleanup-verified-l20a2-buyer-u0tdx@nook.test",
+      "ok": true,
+      "loginStatus": 401
+    }
+  ],
+  "email": "l20a2-buyer-zwey5@nook.test",
+  "orderNum": "NK-20261130-0127",
+  "orderId": "102ff6a6-72fa-4bd7-aee8-0b2d2248a32b"
+}

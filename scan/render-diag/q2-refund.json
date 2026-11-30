@@ -1,0 +1,81 @@
+{
+  "steps": [
+    {
+      "name": "refund buyer registered",
+      "ok": true,
+      "detail": "token ok"
+    },
+    {
+      "name": "cheap product added to cart via API",
+      "ok": true,
+      "detail": "{\"status\":200,\"body\":{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"a43c3661-289f-4ed8-ae45-665f887f0c3e\",\"product_name\":\"Navy Thermal Underwear Set\",\"im"
+    },
+    {
+      "name": "checkout form present",
+      "ok": true,
+      "detail": "found"
+    },
+    {
+      "name": "order placed (COD)",
+      "ok": true,
+      "detail": "NK-20261130-0076 total=294"
+    },
+    {
+      "name": "dispute opened (201)",
+      "ok": true,
+      "detail": "{\"status\":201,\"body\":{\"data\":{\"id\":\"4692ab58-ca20-40ef-8a5a-bedcf181fe1c\",\"order_id\":\"388c265a-d2b5-4f53-8d1a-a3fb396efff5\",\"store_id\":\"demo-store\",\"type\":\"refund\",\"status\":\"open\",\"reason\":\"Q2 Loop 15 test — item arrived damaged, requesting refund.\",\"evidence_urls\":[],\"seller_reply\":null,\"resolution"
+    },
+    {
+      "name": "demo seller button present",
+      "ok": true,
+      "detail": "found"
+    },
+    {
+      "name": "logged in as demo seller",
+      "ok": true,
+      "detail": "{\"id\":\"b274d79e-7651-4517-b818-4fdaae23223f\",\"email\":\"demo-seller@nook.demo\",\"name\":\"Demo Seller\",\"phone\":\"01711111111\",\"role\":\"seller\",\"created_at\":\"2026-11-29 16:08:10\"}"
+    },
+    {
+      "name": "dispute resolved with refund",
+      "ok": true,
+      "detail": "{\"status\":200,\"body\":{\"data\":{\"id\":\"4692ab58-ca20-40ef-8a5a-bedcf181fe1c\",\"order_id\":\"388c265a-d2b5-4f53-8d1a-a3fb396efff5\",\"user_id\":\"6323e348-3347-4c6b-8744-9af350ef94f9\",\"store_id\":\"demo-store\",\"type\":\"refund\",\"status\":\"resolved\",\"reason\":\"Q2 Loop 15 test — item arrived damaged, requesting refund"
+    },
+    {
+      "name": "order API exposes refund_total > 0 (Q1)",
+      "ok": true,
+      "detail": "refund_total=234"
+    },
+    {
+      "name": "order page shows Refund row in Order summary",
+      "ok": true,
+      "detail": " | Subtotal | ৳234 | Delivery | ৳60 | Discount | ৳0 | Tax (VAT) | ৳0 | Coins | ৳0 | Refund | −৳234 | Total after refund | ৳60 | Total | ৳294 | Paid with cod. No real payment was taken. | Buyer Protection | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. | You can: dispute. General issues: 15 days after deli"
+    },
+    {
+      "name": "order page shows refund amount",
+      "ok": true,
+      "detail": " | Subtotal | ৳234 | Delivery | ৳60 | Discount | ৳0 | Tax (VAT) | ৳0 | Coins | ৳0 | Refund | −৳234 | Total after refund | ৳60 | Total | ৳294 | Paid with cod. No real payment was taken. | Buyer Protection | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. | You can: dispute. General issues: 15 days after deli"
+    },
+    {
+      "name": "order page shows Total after refund",
+      "ok": true,
+      "detail": " | Subtotal | ৳234 | Delivery | ৳60 | Discount | ৳0 | Tax (VAT) | ৳0 | Coins | ৳0 | Refund | −৳234 | Total after refund | ৳60 | Total | ৳294 | Paid with cod. No real payment was taken. | Buyer Protection | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. | You can: dispute. General issues: 15 days after deli"
+    },
+    {
+      "name": "invoice API exposes refund_total > 0 (Q1)",
+      "ok": true,
+      "detail": "refund_total=234"
+    },
+    {
+      "name": "refund buyer deleted via API",
+      "ok": true,
+      "detail": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    }
+  ],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "orderId": "388c265a-d2b5-4f53-8d1a-a3fb396efff5",
+  "orderNumber": "NK-20261130-0076",
+  "disputeId": "4692ab58-ca20-40ef-8a5a-bedcf181fe1c",
+  "refundAmount": 234,
+  "apiRefund": 234
+}

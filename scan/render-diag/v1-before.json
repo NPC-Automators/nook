@@ -1,0 +1,124 @@
+{
+  "f1-spykar-provenance-visible": true,
+  "f1-spykar-desc-snippet": "Product from the Myntra fashion catalogue (Hugging Face ashraq/fashion-product-images-small, row 15701).",
+  "f1-mad-provenance-visible": true,
+  "f1-jag-provenance-visible": true,
+  "f1-pdp-pageerrors": [
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ],
+  "f1-pdp-failed-responses": [],
+  "f2-bn-store-1280-bf-tags": [],
+  "f2-bn-store-1280-welcome-strips": [],
+  "f2-bn-store-1280-pageerrors": [
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ],
+  "f2-bn-store-390-bf-tags": [],
+  "f2-bn-store-390-welcome-strips": [],
+  "f2-bn-store-390-pageerrors": [
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ],
+  "f3-bn-search-1280-facet-summaries": [
+    "Deals & discounts",
+    "Quality & trust",
+    "ব্র্যান্ড"
+  ],
+  "f3-bn-search-1280-pageerrors": [],
+  "f3-bn-search-390-facet-summaries": [
+    "Deals & discounts",
+    "Quality & trust",
+    "ব্র্যান্ড"
+  ],
+  "f3-bn-search-390-pageerrors": [],
+  "f4-search200-1280-overflow": {
+    "overflowX": true,
+    "docScrollW": 3309,
+    "clientW": 1280,
+    "h1ScrollW": 3283,
+    "h1ClientW": 1229
+  },
+  "f4-search200-1280-pageerrors": [],
+  "f4-search200-390-overflow": {
+    "overflowX": true,
+    "docScrollW": 2189,
+    "clientW": 390,
+    "h1ScrollW": 2177,
+    "h1ClientW": 366
+  },
+  "f4-search200-390-pageerrors": [],
+  "f5-rail-1280": {
+    "scrollW": 1229,
+    "clientW": 1229,
+    "scrollable": false,
+    "arrows": [
+      {
+        "disabled": false,
+        "hidden": false,
+        "visible": true
+      },
+      {
+        "disabled": false,
+        "hidden": false,
+        "visible": true
+      }
+    ]
+  },
+  "f5-rail-1280-pageerrors": [
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ],
+  "f5-rail-390": {
+    "scrollW": 1200,
+    "clientW": 366,
+    "scrollable": true,
+    "arrows": [
+      {
+        "disabled": false,
+        "hidden": false,
+        "visible": true
+      },
+      {
+        "disabled": false,
+        "hidden": false,
+        "visible": true
+      }
+    ]
+  },
+  "f5-rail-390-pageerrors": [
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ],
+  "f6-p1001-failed-responses": [
+    "404 http://127.0.0.1:3000/api/v1/products/p1001"
+  ],
+  "f6-p1001-body-snippet": "Skip to content\nnook.\nডেলিভারি হবে\nঢাকা\nঅনুসন্ধানের বিভাগ\nসব\nআজকের অফার\nনারীদের ফ্যাশন\nপুরুষদের ফ্যাশন\nমেয়েদের ফ্যাশন\nছেলেদের ফ্যাশন\nজুতা\nগয়না, ঘড়ি ও অনুষঙ্গ\nলাগেজ ও ভ্রমণ সামগ্রী\nইলেকট্রনিকস\nফোন ও টেলিযোগাযোগ\nকম্পিউটার, অফিস ও নিরাপত্তা\nবাড়ি ও রান্নাঘর\nআসবাবপত্র\nবাতি ও আলো\nগৃহস্থালি যন্ত্রপাতি\n",
+  "f6-p1001-pageerrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "f6-wishlist-me-failed-responses": [
+    "404 http://127.0.0.1:3000/api/v1/wishlist/shared/me"
+  ],
+  "f6-wishlist-me-body-snippet": "Skip to content\nnook.\nডেলিভারি হবে\nঢাকা\nঅনুসন্ধানের বিভাগ\nসব\nআজকের অফার\nনারীদের ফ্যাশন\nপুরুষদের ফ্যাশন\nমেয়েদের ফ্যাশন\nছেলেদের ফ্যাশন\nজুতা\nগয়না, ঘড়ি ও অনুষঙ্গ\nলাগেজ ও ভ্রমণ সামগ্রী\nইলেকট্রনিকস\nফোন ও টেলিযোগাযোগ\nকম্পিউটার, অফিস ও নিরাপত্তা\nবাড়ি ও রান্নাঘর\nআসবাবপত্র\nবাতি ও আলো\nগৃহস্থালি যন্ত্রপাতি\n",
+  "f6-wishlist-me-pageerrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+}

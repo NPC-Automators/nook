@@ -26,6 +26,14 @@ pub struct Order {
     pub coins_used: i64,
     pub coins_discount: i64,
     pub total: i64,
+    /// Taka refunded on this order via a resolved dispute (orders
+    /// table, migration 004; updated by the dispute resolve path).
+    /// 0 when nothing was refunded. Exposed on the buyer order detail
+    /// and invoice (Loop 15 P2) exactly as the seller order view
+    /// already maps it — a dispute-refunded order must show its
+    /// refund to the buyer, not only to the seller.
+    #[serde(default)]
+    pub refund_total: i64,
     pub recipient: Option<String>,
     pub phone: Option<String>,
     pub address: Option<String>,
@@ -116,6 +124,11 @@ pub struct InvoiceData {
     pub coins_used: i64,
     pub coins_discount: i64,
     pub total: i64,
+    /// Taka refunded on this order via a resolved dispute (Loop 15
+    /// P2 — mirrors `Order::refund_total`, which the seller view
+    /// already maps). The invoice total stays the amount originally
+    /// charged; this field is what came back.
+    pub refund_total: i64,
     pub payment_method: Option<String>,
 }
 

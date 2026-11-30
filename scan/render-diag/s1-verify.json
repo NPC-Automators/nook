@@ -1,0 +1,427 @@
+{
+  "email": "s1-buyer-mx3bp01i@nook.test",
+  "steps": [
+    {
+      "name": "setup: UI registration creates buyer",
+      "ok": true,
+      "detail": "200 {\"data\":{\"id\":\"0868aaad-d1de-4139-a770-e3e4fe6ac8ac\",\"email\":\"s1-buyer-mx3bp01i@nook.test\",\"name\":\"S1 Buyer\",\"phone\":\"01712345678\",\"role\":\"buyer\",\"created_at\":\"2026-11-30 13:47:55\"}}"
+    },
+    {
+      "name": "setup: sweater M added to cart",
+      "ok": true,
+      "detail": "clicked"
+    },
+    {
+      "name": "bn mode active (home shows Bangla)",
+      "ok": true,
+      "detail": "bnChars=6556 sample=পণ্যে যান | nook. | ডেলিভারি হবে | ঢাকা | অনুসন্ধানের বিভাগ | সব | আজকের অফার | নারীদের ফ্যাশন | পুরুষদের ফ্যাশন | মেয়েদের ফ্যাশন | ছেলেদের ফ্যাশন | জুতা | গয়না, ঘড়ি ও অনুষঙ্গ | লাগেজ ও ভ্রমণ সামগ্রী | ইলেকট্রনিকস | ফোন ও টেলিয"
+    },
+    {
+      "name": "PDP bn: audit strings translated",
+      "ok": true,
+      "detail": "bnChars=4330 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "PDP svc-commitment block: OUT OF SCOPE per task (date stays English)",
+      "ok": true,
+      "detail": "Service commitment |  | Shipping Free |  | Delivery Dec 03 - Dec 05 |  | Return & refund policy › |  | Security & Privacy — Safe payments · Secure personal details"
+    },
+    {
+      "name": "cart bn: audit strings translated",
+      "ok": true,
+      "detail": "bnChars=2005 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "cart bn: still holds sweater",
+      "ok": true,
+      "detail": "হোম | › | কার্ট | কার্ট |  | ১টি পণ্য |  | বড় ছাড় | › |  | এই অর্ডারে বিনামূল্যে ডেলিভারি পেয়ে গেছেন |  | ৳১,৫০০-এর বেশি অর্ডারে বিনামূল্যে ডেলিভারি |  সব নির্বাচন করুন (১/১) | কার্ট মুছুন |  Demo Store | ৳২,৬৯৯ · ১টি পণ্য | এই বিক"
+    },
+    {
+      "name": "checkout bn: form present (non-empty cart)",
+      "ok": true,
+      "detail": "found"
+    },
+    {
+      "name": "checkout bn: form + breadcrumb translated",
+      "ok": true,
+      "detail": "bnChars=1411 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "checkout bn: breadcrumb is Bangla",
+      "ok": true,
+      "detail": "crumb=হোম | › | কার্ট | › | চেকআউট"
+    },
+    {
+      "name": "order placed (COD)",
+      "ok": true,
+      "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=confirmation&placed=NK-20261130-0098\",\"text\":\"হোম | › | অর্ডার | › | অর্ডারের নিশ্চিতকরণ | অর্ডার নিশ্চিত হয়েছে |  | ধন্যবাদ — আপনার অর্ডার দেওয়া হয়েছে। কোনো পেমেন্ট নেওয়া হয়নি। |  | NK-20261130-0098 |  | Nov 30, 2026, 7:48 PM · Dhaka · cod |  | "
+    },
+    {
+      "name": "orders list bn: audit strings translated",
+      "ok": true,
+      "detail": "bnChars=1035 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "orders list bn: shows the new order",
+      "ok": true,
+      "detail": "হোম | › | অর্ডার ও ফেরত | অর্ডার ও ফেরত |  | আপনার অর্ডার ট্র্যাক করুন ও বিরোধ পরিচালনা করুন। |  | ক্রেতা সুরক্ষা |  | অর্ডার না পৌঁছালে বা বিবরণ অনুযায়ী না হলে সম্পূর্ণ রিফান্ড। ডেলিভারির পর সাধারণ সমস্যায় ১৫ দিন ও না পেলে ৯০ দিন পর্যন্ত সুরক্ষা। নুকে আসলে কোনো পেমেন্ট নেওয়া হয় না — পেমেন্ট পদ্ধতিগুলো শুধু নমুনা"
+    },
+    {
+      "name": "order detail bn: audit strings translated",
+      "ok": true,
+      "detail": "bnChars=533 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "track modal bn: translated",
+      "ok": true,
+      "detail": "bnChars=183 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "invoice modal bn: labels translated",
+      "ok": true,
+      "detail": "bnChars=221 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "invoice doc bn: labels translated",
+      "ok": true,
+      "detail": "bnChars=223 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab overview bn",
+      "ok": true,
+      "detail": "bnChars=451 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab overview bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "account tab saved bn",
+      "ok": true,
+      "detail": "bnChars=225 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab saved bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "account tab profile bn",
+      "ok": true,
+      "detail": "bnChars=266 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab profile bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "account tab addresses bn",
+      "ok": true,
+      "detail": "bnChars=456 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab addresses bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "account tab payment bn",
+      "ok": true,
+      "detail": "bnChars=555 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab payment bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "account tab notifications bn",
+      "ok": true,
+      "detail": "bnChars=219 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab notifications bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "account tab coupons bn",
+      "ok": true,
+      "detail": "bnChars=511 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab coupons bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "account tab coins bn",
+      "ok": true,
+      "detail": "bnChars=869 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab coins bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "account tab followed bn",
+      "ok": true,
+      "detail": "bnChars=236 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab followed bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "account tab recent bn",
+      "ok": true,
+      "detail": "bnChars=190 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab recent bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "account tab settings bn",
+      "ok": true,
+      "detail": "bnChars=802 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "account tab settings bn: renders (no crash)",
+      "ok": true,
+      "detail": "হোম | › | অ্যাকাউন্ট | স্বাগতম, S1 Buyer |  | আপনার কেনাকাটা ও সোর্সিং কার্যক্রম পরিচালনা করুন। |  | সংক্ষিপ্ত বিবরণ | পছন্দের তালিকা | প্"
+    },
+    {
+      "name": "help home bn: chrome translated",
+      "ok": true,
+      "detail": "bnChars=467 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "help bn: search placeholder + button Bangla",
+      "ok": true,
+      "detail": "{\"placeholder\":\"সাহায্য নিবন্ধ খুঁজুন…\",\"buttons\":[\"খুঁজুন\",\"ডেলিভারি ও শিপিং ›\",\"আমার অর্ডার কবে পাব?\",\"বিক্রেতা কবে পণ্য পাঠাবেন?\",\"নুকে অর্ডার কীভাবে ট্র্যাক করব?\",\"প্যাকেজ দ্রুত কীভাবে পাব?\",\"রিফান্ড ›\",\"রিফান্ডের সমস্যা\"]}"
+    },
+    {
+      "name": "help article bn: breadcrumb Bangla",
+      "ok": true,
+      "detail": "crumb=সহায়তা কেন্দ্র › ডেলিভারি ও শিপিং › পার্সেল ট্র্যাক করুন"
+    },
+    {
+      "name": "help Eva bn: chrome renders with Bangla",
+      "ok": true,
+      "detail": "← সাহায্য কেন্দ্রে ফিরুন |  | E | Eva |  | ২৪/৭ · স্বয়ংক্রিয় সহায়তা — কোনো মানুষ নয় |  | রেট দিন |  | আগের মেসেজ দেখুন |  | কী বিষয়ে সাহায্য দরকার? |  | ইভা · স্বয়ংক্রিয় |  | হ্যালো, আমি ইভা — নুকের স্বয়ংক্রিয় সহায়তা, কো"
+    },
+    {
+      "name": "coupon center bn: audit strings translated",
+      "ok": true,
+      "detail": "bnChars=1609 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "home footer bn: leaf strings translated",
+      "ok": true,
+      "detail": "bnChars=559 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "commerce footer bn: leaf strings translated",
+      "ok": true,
+      "detail": "bnChars=590 leaked=[] missingBn=[]"
+    },
+    {
+      "name": "cleanup: test order cancelled",
+      "ok": true,
+      "detail": "cancelled"
+    },
+    {
+      "name": "cleanup: test buyer account deleted via API",
+      "ok": true,
+      "detail": "200 {\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "pageErrors": [],
+  "failed": [
+    "401 http://127.0.0.1:3000/api/v1/auth/me"
+  ],
+  "meAfterDelete": "401 {\"error\":{\"code\":\"unauthorized\",\"message\":\"unauthorized: user no longer exists\"}}"
+}

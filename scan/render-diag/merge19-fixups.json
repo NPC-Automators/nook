@@ -1,0 +1,93 @@
+{
+  "results": [
+    {
+      "name": "F4-recently-viewed-bn",
+      "ok": true,
+      "recentBn": true,
+      "recentEn": false,
+      "featuredBn": false,
+      "featuredEn": false
+    },
+    {
+      "name": "F1-feedback-tab-bn",
+      "ok": false,
+      "reviewsBn": false,
+      "reviewsEn": false,
+      "credibilityBn": false,
+      "credibilityEnDt": false,
+      "dts": [],
+      "ratingBn": false
+    },
+    {
+      "name": "F2-all-items-cats-bn",
+      "ok": false,
+      "catsBn": false,
+      "catsEn": false
+    },
+    {
+      "name": "F2b-all-items-390-overflow",
+      "ok": true,
+      "info": {
+        "scrollW": 390,
+        "innerW": 390,
+        "overflowX": false
+      }
+    },
+    {
+      "name": "F3-hover-view-all-bn",
+      "ok": true,
+      "dropVisible": true,
+      "viewAllBn": true,
+      "viewAllEn": false,
+      "btnText": "সব পণ্য দেখুন›"
+    },
+    {
+      "name": "F5-header-44px-390-visible",
+      "ok": true,
+      "actions": [
+        {
+          "cls": "market-delivery",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "cls": "market-language",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "cls": "market-account",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "cls": "market-wishlist",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "cls": "market-cart",
+          "w": 51,
+          "h": 44
+        }
+      ],
+      "searchBtns": [
+        {
+          "label": "Search by image",
+          "w": 44
+        },
+        {
+          "label": "Search",
+          "w": 47
+        }
+      ],
+      "headerH": 106
+    },
+    {
+      "name": "F6-demo-login-e2e",
+      "ok": false,
+      "error": "TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('button, a').filter({ hasText: /^Sign in$/ }).first()\n    - locator resolved to <button type=\"button\" class=\"ac"
+    }
+  ],
+  "pageErrors": []
+}

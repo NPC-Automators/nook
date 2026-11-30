@@ -1,0 +1,293 @@
+{
+  "results": [
+    {
+      "name": "home",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 23255,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "superdeals",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 23327,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "search",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 7848,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "pdp",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 7740,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "department",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2430,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "store",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 4455,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "coupons",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2755,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "help",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2905,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "seller-login",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2837,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "seller-register",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 3968,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "account-loggedout",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2463,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "cart",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2347,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "home-390",
+      "ok": true,
+      "width": 390,
+      "bodyLen": 21286,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "seller-register-390",
+      "ok": true,
+      "width": 390,
+      "bodyLen": 3883,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "pdp-390",
+      "ok": true,
+      "width": 390,
+      "bodyLen": 7659,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "M1-allitems-390-en",
+      "ok": true,
+      "scrollW": 390,
+      "innerW": 390,
+      "overflowX": false
+    },
+    {
+      "name": "M1-allitems-390-bn",
+      "ok": true,
+      "scrollW": 390,
+      "innerW": 390,
+      "overflowX": false
+    },
+    {
+      "name": "M2-home-sale-badge-en",
+      "ok": true,
+      "badgeCount": 8,
+      "sample": [
+        "Sale",
+        "Sale",
+        "Sale"
+      ],
+      "want": "Sale"
+    },
+    {
+      "name": "M2-home-sale-badge-bn",
+      "ok": false,
+      "badgeCount": 8,
+      "sample": [
+        "Sale",
+        "Sale",
+        "Sale"
+      ],
+      "want": "ছাড়"
+    },
+    {
+      "name": "M3-pdp-protection-box",
+      "ok": true,
+      "protBox": true
+    },
+    {
+      "name": "M6-rail-arrows-1280-state",
+      "ok": true,
+      "info": [
+        {
+          "hidden": false,
+          "disabled": true
+        },
+        {
+          "hidden": false,
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "name": "M8-hero-dots-aria-selected",
+      "ok": true,
+      "dots": [
+        "true",
+        "false"
+      ]
+    },
+    {
+      "name": "M6-rail-arrows-44px-390",
+      "ok": true,
+      "arrows": [
+        {
+          "w": 44,
+          "h": 44,
+          "disabled": true,
+          "label": "Previous items"
+        },
+        {
+          "w": 44,
+          "h": 44,
+          "disabled": false,
+          "label": "Next items"
+        }
+      ]
+    },
+    {
+      "name": "M6-rail-next-scrolls-390",
+      "ok": true,
+      "before": 0,
+      "after": 209
+    },
+    {
+      "name": "M5-brand-in-url-reload",
+      "ok": true,
+      "brand": "ADIDAS",
+      "urlAfterClick": "0/commerce.html?view=store&id=demo-store&tab=all-items&category=men&brand=ADIDAS",
+      "urlAfterReload": "0/commerce.html?view=store&id=demo-store&tab=all-items&category=men&brand=ADIDAS",
+      "cardsBefore": "3 items",
+      "cardsAfter": 3
+    },
+    {
+      "name": "M4-review-button-type-submit",
+      "ok": false,
+      "found": false
+    },
+    {
+      "name": "M9-demo-login-e2e",
+      "ok": true,
+      "hasDemoStore": true,
+      "hasDashboard": true
+    },
+    {
+      "name": "M10-returns-open-disputes",
+      "ok": true,
+      "hasOpenDisputes": true,
+      "hasTypeCol": true,
+      "header": "Disputes (5 open)"
+    },
+    {
+      "name": "M10-kpi-definitions",
+      "ok": true,
+      "netDef": true,
+      "grossDef": true
+    },
+    {
+      "name": "M10-analytics-no-30-90d",
+      "ok": false,
+      "has30d": true,
+      "has90d": true,
+      "has14dNote": true
+    },
+    {
+      "name": "M10-register-wording",
+      "ok": true,
+      "opensImmediately": false,
+      "createdNow": true
+    },
+    {
+      "name": "M10-domains-no-example",
+      "ok": true,
+      "hasExample": false,
+      "hasNotAvailable": true
+    },
+    {
+      "name": "M10-staff-add-disabled",
+      "ok": true,
+      "count": 1,
+      "disabled": [
+        true
+      ]
+    },
+    {
+      "name": "M10-notifications-paging",
+      "ok": true,
+      "hasLoadMore": true,
+      "hasShowing": true
+    }
+  ],
+  "pageErrors": []
+}

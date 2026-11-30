@@ -1,0 +1,153 @@
+{
+  "home_320_en": {
+    "innerWidth": 320,
+    "scrollWidth": 320,
+    "bodyScrollWidth": 320,
+    "imgUnavailable": 0,
+    "tiles": 12,
+    "svgTiles": 12,
+    "bottomNav": [
+      "SuperDeals",
+      "Nook Business",
+      "Automotive",
+      "Appliances",
+      "Women's Clothing",
+      "Men's Clothing",
+      "Toys & Games",
+      "Beauty & Health"
+    ],
+    "bodyLen": 20926,
+    "hasSuperDeals": true,
+    "errors": [
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ]
+  },
+  "home_360_en": {
+    "innerWidth": 360,
+    "scrollWidth": 360,
+    "bodyScrollWidth": 360,
+    "imgUnavailable": 0,
+    "tiles": 13,
+    "svgTiles": 13,
+    "bottomNav": [
+      "SuperDeals",
+      "Nook Business",
+      "Automotive",
+      "Appliances",
+      "Women's Clothing",
+      "Men's Clothing",
+      "Toys & Games",
+      "Beauty & Health"
+    ],
+    "bodyLen": 20926,
+    "hasSuperDeals": true,
+    "errors": [
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ]
+  },
+  "home_390_bn": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "imgUnavailable": 0,
+    "tiles": 12,
+    "svgTiles": 12,
+    "bottomNav": [
+      "সুপারডিলস",
+      "নুক বিজনেস",
+      "গাড়ি ও মোটরসাইকেল",
+      "গৃহস্থালি যন্ত্রপাতি",
+      "নারীদের ফ্যাশন",
+      "পুরুষদের ফ্যাশন",
+      "খেলনা ও শখ",
+      "সৌন্দর্য ও ব্যক্তিগত যত্ন"
+    ],
+    "bodyLen": 21237,
+    "hasSuperDeals": false,
+    "errors": [
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ]
+  },
+  "home_1280_en": {
+    "innerWidth": 1280,
+    "scrollWidth": 1280,
+    "bodyScrollWidth": 1280,
+    "imgUnavailable": 0,
+    "tiles": 18,
+    "svgTiles": 18,
+    "bottomNav": [
+      "SuperDeals",
+      "Nook Business",
+      "Automotive",
+      "Appliances",
+      "Women's Clothing",
+      "Men's Clothing",
+      "Toys & Games",
+      "Beauty & Health"
+    ],
+    "bodyLen": 22927,
+    "hasSuperDeals": true,
+    "errors": [
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ]
+  },
+  "search_plain": {
+    "noteCount": 0,
+    "resultCards": 36,
+    "ratingChips": [],
+    "hasSearchMarker": false,
+    "errors": [
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ]
+  },
+  "search_rating4": {
+    "noteCount": 1,
+    "resultCards": 0,
+    "ratingChips": [],
+    "hasSearchMarker": false,
+    "errors": []
+  },
+  "pdp_spykar": {
+    "ships": [
+      "Ships from Not listed"
+    ],
+    "hasName": true,
+    "pricePresent": true,
+    "variantButtons": [
+      "L",
+      "M",
+      "S",
+      "XL"
+    ],
+    "hasQA": true,
+    "hasReviews": true,
+    "bodyLen": 7684,
+    "errors": [
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ]
+  },
+  "seller_loggedout": {
+    "bodyLen": 2752,
+    "needsLogin": true,
+    "hasSeller": true,
+    "errors": []
+  }
+}

@@ -1,0 +1,65 @@
+{
+ "steps": [
+  {
+   "step": "d1-resolved-modal",
+   "status": "PASS",
+   "detail": "Dispute — NK-20261130-0138\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B refund loop: item not as described, want partial refund.\nType\nRefund\nStatus\nResolved\nOpened\n11/30/2026\nCounter-offer\n৳100 · accepted\nOrder total\n৳3,120\nGoods total\n৳3,120 — refunds cover the goods total only, shipping excluded\nResolution\nrefund · ৳100\nResolution note\nCounter-offer accepted by buyer\n\nL22B seller reply: sorry about th"
+  },
+  {
+   "step": "d1-resolved-no-actions",
+   "status": "PASS",
+   "detail": "actions hidden=true"
+  },
+  {
+   "step": "d4-modal-opens",
+   "status": "PASS",
+   "detail": "Dispute — NK-20261130-0141\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B refund-final loop: item arrived broken, want full refund.\nType\nRefund\nStatus\nOpen\nOpened\n11/30/2026\nResponse due\n12/5/2026 — 5-day sel"
+  },
+  {
+   "step": "d4-resolve-refund-ui",
+   "status": "FAIL",
+   "detail": "Dispute — NK-20261130-0141\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B refund-final loop: item arrived broken, want full refund.\nType\nRefund\nStatus\nWaiting on buyer\nOpened\n11/30/2026\nResponse due\nYou replied — the 5-day clock has stopped. Waiting on the buyer's reply.\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\n\nL22B seller reply D4: full refund approved.\nY"
+  },
+  {
+   "step": "d2-modal-opens",
+   "status": "PASS",
+   "detail": "Dispute — NK-20261130-0139\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B replace loop: wrong item sent, want a replacement.\nType\nReturn & refund\nStatus\nOpen\nOpened\n11/30/2026\nResponse due\n12/5/2026 — 5-day s"
+  },
+  {
+   "step": "d2-replace-enabled",
+   "status": "PASS",
+   "detail": "disabled=false"
+  },
+  {
+   "step": "d2-resolve-replace-ui",
+   "status": "FAIL",
+   "detail": "Dispute — NK-20261130-0139\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B replace loop: wrong item sent, want a replacement.\nType\nReturn & refund\nStatus\nWaiting on buyer\nOpened\n11/30/2026\nResponse due\nYou replied — the 5-day clock has stopped. Waiting on the buyer's reply.\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\n\nL22B seller reply D2: replacement on its wa"
+  },
+  {
+   "step": "d3-modal-opens",
+   "status": "PASS",
+   "detail": "Dispute — NK-20261130-0140\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B escalate loop: damaged item, no response yet.\nType\nRefund\nStatus\nOpen\nOpened\n11/30/2026\nResponse due\n12/5/2026 — 5-day seller-response"
+  },
+  {
+   "step": "d3-escalate-confirm-dialog",
+   "status": "PASS",
+   "detail": "Escalate to Nook?\n×\n\nSend this dispute about order NK-20261130-0140 to Nook mediation now?\n\nNo money moves now. Nook will review the dispute and decide — you can still reply, propose a partial refund, or resolve it afterwards, but you can't escalate again.\n\nYes, escalate now\nCancel"
+  },
+  {
+   "step": "d3-escalated",
+   "status": "FAIL",
+   "detail": "\n      \n        Escalate to Nook?\n        \n          ×\n        \n      \n      Send this dispute about order NK-20261130-0140 to Nook mediation now?No money moves now. Nook will review the dispute and decide — you can still reply, propose a partial refund, or resolve it afterwards, but you can't escalate again.Yes, escalate nowCancel\n    "
+  },
+  {
+   "step": "d3-mediation-note-still-actionable",
+   "status": "FAIL",
+   "detail": "\n      \n        Escalate to Nook?\n        \n          ×\n        \n      \n      Send this dispute about order NK-20261130-0140 to Nook mediation now?No money moves now. Nook will review the dispute and decide — you can still reply, propose a partial refund, or resolve it afterwards, but you can't escalate again.Yes, escalate nowCancel\n    "
+  },
+  {
+   "step": "page-errors-4b",
+   "status": "PASS",
+   "detail": "[]"
+  }
+ ],
+ "errors": []
+}

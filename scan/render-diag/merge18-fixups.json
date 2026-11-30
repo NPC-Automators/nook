@@ -1,0 +1,22 @@
+{
+  "results": [
+    {
+      "name": "bn-loggedout-cart",
+      "ok": false
+    },
+    {
+      "name": "pdp-price-cta",
+      "ok": false,
+      "priceSize": null,
+      "priceColor": null,
+      "h1Size": null,
+      "buyBg": null,
+      "buyFound": false
+    },
+    {
+      "name": "bn-store-tabs",
+      "ok": true
+    }
+  ],
+  "pageErrors": []
+}

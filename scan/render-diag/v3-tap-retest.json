@@ -1,0 +1,702 @@
+{
+  "overflow": {
+    "en": {
+      "scrollW": 472,
+      "vw": 390,
+      "offenders": [
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 484,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 586,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 686,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 833,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 956,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 1074,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 1205,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "right": 1278,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "right": 1268,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "right": 1386,
+          "w": 104,
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "ARTICLE",
+          "cls": "product-card",
+          "right": 472,
+          "w": 240,
+          "text": "Spykar\n      −50%\n      \n    \n    \n     "
+        },
+        {
+          "tag": "DIV",
+          "cls": "product-visual",
+          "right": 467,
+          "w": 230,
+          "text": "Spykar\n      −50%"
+        },
+        {
+          "tag": "A",
+          "cls": "product-photo",
+          "right": 467,
+          "w": 230,
+          "text": ""
+        },
+        {
+          "tag": "IMG",
+          "cls": "IMG",
+          "right": 457,
+          "w": 210,
+          "text": ""
+        },
+        {
+          "tag": "SPAN",
+          "cls": "SPAN",
+          "right": 460,
+          "w": 52,
+          "text": "Spykar"
+        },
+        {
+          "tag": "DIV",
+          "cls": "product-info",
+          "right": 472,
+          "w": 240,
+          "text": "Sale\n      Spykar Men Stripes Grey Sweat"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "SPAN",
+          "right": 463,
+          "w": 222,
+          "text": "Sale"
+        },
+        {
+          "tag": "H3",
+          "cls": "H3",
+          "right": 463,
+          "w": 222,
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "A",
+          "cls": "product-title",
+          "right": 463,
+          "w": 222,
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "P",
+          "cls": "listing-rating",
+          "right": 463,
+          "w": 222,
+          "text": "★★★★★ 5.0 · 40 sold"
+        },
+        {
+          "tag": "DIV",
+          "cls": "product-bottom",
+          "right": 463,
+          "w": 222,
+          "text": "৳2,699৳5,399"
+        },
+        {
+          "tag": "P",
+          "cls": "save-line",
+          "right": 463,
+          "w": 222,
+          "text": "Save ৳2,700"
+        },
+        {
+          "tag": "P",
+          "cls": "ship-note",
+          "right": 463,
+          "w": 222,
+          "text": "Free shipping on orders over ৳1,500"
+        },
+        {
+          "tag": "ARTICLE",
+          "cls": "product-card",
+          "right": 472,
+          "w": 240,
+          "text": "Image unavailable\n      Pearl & Co.\n    "
+        },
+        {
+          "tag": "DIV",
+          "cls": "product-visual",
+          "right": 467,
+          "w": 230,
+          "text": "Image unavailable\n      Pearl & Co."
+        }
+      ]
+    },
+    "bn": {
+      "scrollW": 472,
+      "vw": 390,
+      "offenders": [
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 450,
+          "w": 93,
+          "text": "নুক বিজনেস"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 601,
+          "w": 147,
+          "text": "গাড়ি ও মোটরসাইকেল"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 721,
+          "w": 116,
+          "text": "গৃহস্থালি যন্ত্রপাতি"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 833,
+          "w": 108,
+          "text": "নারীদের ফ্যাশন"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 952,
+          "w": 114,
+          "text": "পুরুষদের ফ্যাশন"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 1051,
+          "w": 95,
+          "text": "খেলনা ও শখ"
+        },
+        {
+          "tag": "A",
+          "cls": "A",
+          "right": 1204,
+          "w": 149,
+          "text": "সৌন্দর্য ও ব্যক্তিগত যত্ন"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "right": 1278,
+          "w": 71,
+          "text": "আরও ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "right": 1268,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "right": 1400,
+          "w": 117,
+          "text": "নুকে বিক্রি করুন"
+        },
+        {
+          "tag": "ARTICLE",
+          "cls": "product-card",
+          "right": 472,
+          "w": 240,
+          "text": "Spykar\n      −50%\n      \n    \n    \n     "
+        },
+        {
+          "tag": "DIV",
+          "cls": "product-visual",
+          "right": 467,
+          "w": 230,
+          "text": "Spykar\n      −50%"
+        },
+        {
+          "tag": "A",
+          "cls": "product-photo",
+          "right": 467,
+          "w": 230,
+          "text": ""
+        },
+        {
+          "tag": "IMG",
+          "cls": "IMG",
+          "right": 457,
+          "w": 210,
+          "text": ""
+        },
+        {
+          "tag": "SPAN",
+          "cls": "SPAN",
+          "right": 460,
+          "w": 52,
+          "text": "Spykar"
+        },
+        {
+          "tag": "DIV",
+          "cls": "product-info",
+          "right": 472,
+          "w": 240,
+          "text": "ছাড়\n      Spykar Men Stripes Grey Sweat"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "SPAN",
+          "right": 463,
+          "w": 222,
+          "text": "ছাড়"
+        },
+        {
+          "tag": "H3",
+          "cls": "H3",
+          "right": 463,
+          "w": 222,
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "A",
+          "cls": "product-title",
+          "right": 463,
+          "w": 222,
+          "text": "Spykar Men Stripes Grey Sweaters"
+        },
+        {
+          "tag": "P",
+          "cls": "listing-rating",
+          "right": 463,
+          "w": 222,
+          "text": "★★★★★ 5.0 · 40 sold"
+        },
+        {
+          "tag": "DIV",
+          "cls": "product-bottom",
+          "right": 463,
+          "w": 222,
+          "text": "৳২,৬৯৯৳৫,৩৯৯"
+        },
+        {
+          "tag": "P",
+          "cls": "save-line",
+          "right": 463,
+          "w": 222,
+          "text": "Save ৳২,৭০০"
+        },
+        {
+          "tag": "P",
+          "cls": "ship-note",
+          "right": 463,
+          "w": 222,
+          "text": "১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলি"
+        },
+        {
+          "tag": "ARTICLE",
+          "cls": "product-card",
+          "right": 472,
+          "w": 240,
+          "text": "ছবি পাওয়া যায়নি\n      Pearl & Co.\n    "
+        },
+        {
+          "tag": "DIV",
+          "cls": "product-visual",
+          "right": 467,
+          "w": 230,
+          "text": "ছবি পাওয়া যায়নি\n      Pearl & Co."
+        }
+      ]
+    }
+  },
+  "taps": [
+    {
+      "i": 0,
+      "name": "Overview",
+      "ok": true,
+      "to": "?view=seller&tab=overview",
+      "current": [
+        "Overview"
+      ]
+    },
+    {
+      "i": 1,
+      "name": "Notifications (100)",
+      "ok": true,
+      "to": "?view=seller&tab=notifications",
+      "current": [
+        "Notifications (100)"
+      ]
+    },
+    {
+      "i": 2,
+      "name": "Products",
+      "ok": true,
+      "to": "?view=seller&tab=products",
+      "current": [
+        "Products"
+      ]
+    },
+    {
+      "i": 3,
+      "name": "Inventory",
+      "ok": true,
+      "to": "?view=seller&tab=inventory",
+      "current": [
+        "Inventory"
+      ]
+    },
+    {
+      "i": 4,
+      "name": "Orders",
+      "ok": true,
+      "to": "?view=seller&tab=orders",
+      "current": [
+        "Orders"
+      ]
+    },
+    {
+      "i": 5,
+      "name": "Returns & disputes",
+      "ok": true,
+      "to": "?view=seller&tab=returns",
+      "current": [
+        "Returns & disputes"
+      ]
+    },
+    {
+      "i": 6,
+      "name": "Draft orders",
+      "ok": true,
+      "to": "?view=seller&tab=drafts",
+      "current": [
+        "Draft orders"
+      ]
+    },
+    {
+      "i": 7,
+      "name": "Abandoned checkouts",
+      "ok": true,
+      "to": "?view=seller&tab=abandoned",
+      "current": [
+        "Abandoned checkouts"
+      ]
+    },
+    {
+      "i": 8,
+      "name": "Messages",
+      "ok": true,
+      "to": "?view=seller&tab=messages",
+      "current": [
+        "Messages"
+      ]
+    },
+    {
+      "i": 9,
+      "name": "Customers",
+      "ok": true,
+      "to": "?view=seller&tab=customers",
+      "current": [
+        "Customers"
+      ]
+    },
+    {
+      "i": 10,
+      "name": "Reviews",
+      "ok": true,
+      "to": "?view=seller&tab=reviews",
+      "current": [
+        "Reviews"
+      ]
+    },
+    {
+      "i": 11,
+      "name": "Q&A",
+      "ok": true,
+      "to": "?view=seller&tab=qa",
+      "current": [
+        "Q&A"
+      ]
+    },
+    {
+      "i": 12,
+      "name": "Analytics",
+      "ok": true,
+      "to": "?view=seller&tab=analytics",
+      "current": [
+        "Analytics"
+      ]
+    },
+    {
+      "i": 13,
+      "name": "Promotions",
+      "ok": true,
+      "to": "?view=seller&tab=promotions",
+      "current": [
+        "Promotions"
+      ]
+    },
+    {
+      "i": 14,
+      "name": "Marketing",
+      "ok": true,
+      "to": "?view=seller&tab=marketing",
+      "current": [
+        "Marketing"
+      ]
+    },
+    {
+      "i": 15,
+      "name": "Coupons",
+      "ok": true,
+      "to": "?view=seller&tab=discounts",
+      "current": [
+        "Coupons"
+      ]
+    },
+    {
+      "i": 16,
+      "name": "Campaigns",
+      "ok": true,
+      "to": "?view=seller&tab=campaigns",
+      "current": [
+        "Campaigns"
+      ]
+    },
+    {
+      "i": 17,
+      "name": "Affiliate & partners",
+      "ok": true,
+      "to": "?view=seller&tab=affiliate",
+      "current": [
+        "Affiliate & partners"
+      ]
+    },
+    {
+      "i": 18,
+      "name": "Store profile",
+      "ok": true,
+      "to": "?view=seller&tab=store-profile",
+      "current": [
+        "Store profile"
+      ]
+    },
+    {
+      "i": 19,
+      "name": "Verification (KYC)",
+      "ok": true,
+      "to": "?view=seller&tab=verification",
+      "current": [
+        "Verification (KYC)"
+      ]
+    },
+    {
+      "i": 20,
+      "name": "Store categories",
+      "ok": true,
+      "to": "?view=seller&tab=store-categories",
+      "current": [
+        "Store categories"
+      ]
+    },
+    {
+      "i": 21,
+      "name": "Collections",
+      "ok": true,
+      "to": "?view=seller&tab=collections",
+      "current": [
+        "Collections"
+      ]
+    },
+    {
+      "i": 22,
+      "name": "Content",
+      "ok": true,
+      "to": "?view=seller&tab=content",
+      "current": [
+        "Content"
+      ]
+    },
+    {
+      "i": 23,
+      "name": "Markets",
+      "ok": true,
+      "to": "?view=seller&tab=markets",
+      "current": [
+        "Markets"
+      ]
+    },
+    {
+      "i": 24,
+      "name": "Finances & payouts",
+      "ok": true,
+      "to": "?view=seller&tab=finances",
+      "current": [
+        "Finances & payouts"
+      ]
+    },
+    {
+      "i": 25,
+      "name": "Shipping & delivery",
+      "ok": true,
+      "to": "?view=seller&tab=shipping",
+      "current": [
+        "Shipping & delivery"
+      ]
+    },
+    {
+      "i": 26,
+      "name": "Payments",
+      "ok": true,
+      "to": "?view=seller&tab=payments",
+      "current": [
+        "Payments"
+      ]
+    },
+    {
+      "i": 27,
+      "name": "Performance",
+      "ok": true,
+      "to": "?view=seller&tab=performance",
+      "current": [
+        "Performance"
+      ]
+    },
+    {
+      "i": 28,
+      "name": "Users & permissions",
+      "ok": true,
+      "to": "?view=seller&tab=staff",
+      "current": [
+        "Users & permissions"
+      ]
+    },
+    {
+      "i": 29,
+      "name": "Domains",
+      "ok": true,
+      "to": "?view=seller&tab=domains",
+      "current": [
+        "Domains"
+      ]
+    },
+    {
+      "i": 30,
+      "name": "Settings",
+      "ok": true,
+      "to": "?view=seller&tab=settings",
+      "current": [
+        "Settings"
+      ]
+    },
+    {
+      "i": 31,
+      "name": "Online Store",
+      "ok": true,
+      "to": "?view=seller&tab=online-store",
+      "current": [
+        "Online Store"
+      ]
+    },
+    {
+      "i": 32,
+      "name": "Point of Sale",
+      "ok": true,
+      "to": "?view=seller&tab=pos",
+      "current": [
+        "Point of Sale"
+      ]
+    },
+    {
+      "i": 33,
+      "name": "Wholesale & B2B",
+      "ok": true,
+      "to": "?view=seller&tab=b2b",
+      "current": [
+        "Wholesale & B2B"
+      ]
+    },
+    {
+      "i": 34,
+      "name": "Apps",
+      "ok": true,
+      "to": "?view=seller&tab=b2b",
+      "current": [
+        "Wholesale & B2B"
+      ]
+    },
+    {
+      "i": 35,
+      "name": "Seller guides & policies",
+      "ok": false,
+      "why": "TimeoutError: locator.click: Timeout 8000ms exceeded."
+    },
+    {
+      "i": 36,
+      "name": "DS Centre",
+      "ok": false,
+      "why": "TimeoutError: locator.click: Timeout 8000ms exceeded."
+    },
+    {
+      "i": 37,
+      "name": "Developer & API",
+      "ok": false,
+      "why": "TimeoutError: locator.click: Timeout 8000ms exceeded."
+    }
+  ],
+  "errs": []
+}

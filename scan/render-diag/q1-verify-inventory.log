@@ -1,0 +1,8 @@
+demo login OK
+== Fix 5: inventory q ==
+q=saree total: 1
+Fabindia Off White Embroidered Traditional Cotton Saree
+q=zzz-no-such total: 0
+q= (blank) total: 725
+PASS: q=saree finds Demo Store saree(s)
+PASS: nonsense q returns 0

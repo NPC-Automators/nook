@@ -1,0 +1,11 @@
+== Fix 1: GET /api/v1/coupons/public (no auth) ==
+HTTP 200
+NOOKBF370 scope=sitewide active=true stacking=platform already_redeemed=false already_collected=false
+NOOKBF500 scope=sitewide active=true stacking=platform already_redeemed=false already_collected=false
+--- assertions ---
+PASS: NOOKBF370 present
+PASS: NOOKBF500 present
+total public coupons: 2
+PASS: all sitewide + active
+== Control: GET /api/v1/coupons without auth must be 401 ==
+HTTP 401

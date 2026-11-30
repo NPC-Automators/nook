@@ -1,0 +1,20 @@
+{
+  "help": {
+    "len": 2905,
+    "overflowX": false,
+    "head": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | "
+  },
+  "signin": "Sign in",
+  "demoVisible": {
+    "label": "Demo seller login — Demo Store (verified)",
+    "visible": true
+  },
+  "after": {
+    "url": "http://localhost:3000/commerce.html?view=seller",
+    "hasSellerCenter": true,
+    "hasDemoStore": true,
+    "len": 4352
+  },
+  "demoOk": true,
+  "pageErrors": []
+}

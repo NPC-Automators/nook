@@ -1,0 +1,19 @@
+{
+ "steps": [
+  {
+   "step": "f1-409-dialog",
+   "status": "PASS",
+   "detail": "dlg=true"
+  },
+  {
+   "step": "f1-newemail-focus-polled",
+   "status": "PASS",
+   "detail": "{\"everFocused\":true,\"finalState\":{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=1\",\"val\":\"\",\"focused\":true,\"active\":\"email\"}}"
+  },
+  {
+   "step": "f2-inventory-search-filters",
+   "status": "PASS",
+   "detail": "found=true ms=5 url=http://127.0.0.1:3000/commerce.html?view=seller&tab=inventory&q=Gold+Metal+Hair+Claw+Clip&filter=all"
+  }
+ ]
+}

@@ -1,0 +1,129 @@
+{
+  "step1Prefill": {
+    "emailValue": ""
+  },
+  "dialogAgain": true,
+  "trail": [
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": false,
+      "emailValue": null,
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    },
+    {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailExists": true,
+      "emailValue": "",
+      "active": "BODY"
+    }
+  ],
+  "pageErrors": []
+}

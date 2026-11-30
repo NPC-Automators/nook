@@ -1,0 +1,36 @@
+{
+ "before": {
+  "status": "placed",
+  "number": "NK-20261130-0147",
+  "id": "2c1be72c-dae8-4472-b293-2999648663e6"
+ },
+ "manageOpened": true,
+ "confirmBtnPresent": true,
+ "confirmToast": "Order confirmed.",
+ "dialogClosedAfterConfirm": true,
+ "afterConfirmApi": {
+  "status": "confirmed",
+  "number": "NK-20261130-0147",
+  "id": "2c1be72c-dae8-4472-b293-2999648663e6"
+ },
+ "reopen": {
+  "statusConfirmed": true,
+  "timelineConfirmedBold": true,
+  "confirmBtnAbsent": true,
+  "text": "Manage NK-20261130-0147\n×\nBuyer\nY2 Buyer · 01712345678\nAddress\n1 Test Road\nStatus\nConfirmed\nPayment\ncod\nMarketplace fee (5%)\nNo fee recorded for this order yet — the 5% fee applies to completed orders only\nTracking\nNot shipped yet\nGold Metal Hair Claw Clip × 1 — ৳780\n\nShipping ৳60 · Total ৳840\n\nPlac"
+ },
+ "shipBtnPresent": true,
+ "afterShipApi": {
+  "status": "shipped",
+  "number": "NK-20261130-0147",
+  "id": "2c1be72c-dae8-4472-b293-2999648663e6"
+ },
+ "bulkSelected": true,
+ "bulkToast": {
+  "hasCorrected": true,
+  "hasOldFalse": false,
+  "match": "0 orders marked shipped (Pathao TRY2BULK01); 1 failed (an order already shipped, delivered, completed or cancelled can't be marked shipped)."
+ },
+ "errors": [],
+ "pass": true
+}

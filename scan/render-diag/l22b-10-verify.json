@@ -1,0 +1,35 @@
+{
+ "steps": [
+  {
+   "step": "v-signed-in-lands",
+   "status": "PASS",
+   "detail": "h1=Overview url=http://127.0.0.1:3000/commerce.html?view=seller"
+  },
+  {
+   "step": "v-pending-state",
+   "status": "PASS",
+   "detail": "Verification (KYC)\n\nL22B Happy Store · Manage your store.\n\n🔔 Notifications\nView marketplace ↗\n\nVerification: Pending — Upload your documents to get verified. Missing: NID card — back, Owner photo, Verification video, Store certificate / trade license. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nVerification (KYC)\nPending\n\nUpload your documents to get verified. Your store is created now and drafts can be prepared at once — publishing goes live after verification is approved.\n\nSta"
+  },
+  {
+   "step": "v-uploaded-shown",
+   "status": "PASS",
+   "detail": "Verification (KYC)\n\nL22B Happy Store · Manage your store.\n\n🔔 Notifications\nView marketplace ↗\n\nVerification: Pending — Upload your documents to get verified. Missing: NID card — back, Owner photo, Verification video, Store certificate / trade license. Verification (KYC) ›\n\nSearch Seller Center\nSear"
+  },
+  {
+   "step": "v-store-profile-renders",
+   "status": "PASS",
+   "detail": "Store profile\n\nL22B Happy Store · Manage your store.\n\n🔔 Notifications\nView marketplace ↗\n\nVerification: Pending — Upload your documents to get verified. Missing: NID card — back, Owner photo, Verification video, Store certificate / trade license. Verification (KYC) ›\n\nSearch Seller Center\nSearch wo"
+  },
+  {
+   "step": "v-store-profile-save",
+   "status": "PASS",
+   "detail": "toast=\"saved\""
+  },
+  {
+   "step": "page-errors-10",
+   "status": "PASS",
+   "detail": "[]"
+  }
+ ],
+ "errors": []
+}

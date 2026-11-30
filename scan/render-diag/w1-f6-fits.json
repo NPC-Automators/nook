@@ -1,0 +1,20 @@
+{
+  "cards": 3,
+  "scrollable": false,
+  "scrollW": 1229,
+  "clientW": 1229,
+  "arrows": [
+    {
+      "hidden": true,
+      "disabled": true,
+      "w": 0
+    },
+    {
+      "hidden": true,
+      "disabled": true,
+      "w": 0
+    }
+  ],
+  "ok": true,
+  "pageErrors": []
+}

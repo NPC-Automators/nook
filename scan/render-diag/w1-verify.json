@@ -1,0 +1,115 @@
+{
+  "results": [
+    {
+      "name": "F1-store-allitems-390-en",
+      "ok": true,
+      "detail": "innerWidth=390 scrollWidth=390 offscreenCards=0 cards=30 url=http://127.0.0.1:3000/commerce.html?view=store&id=demo-store&tab=all-items"
+    },
+    {
+      "name": "F1-store-allitems-390-bn",
+      "ok": true,
+      "detail": "innerWidth=390 scrollWidth=390 offscreenCards=0 cards=30 url=http://127.0.0.1:3000/commerce.html?view=store&id=demo-store&tab=all-items"
+    },
+    {
+      "name": "F1-store-allitems-1280",
+      "ok": true,
+      "detail": "scrollWidth=1280 asidePresent=true gridCols=244.703px 244.703px 244.703px 244.703px"
+    },
+    {
+      "name": "F2-home-sale-badge-1280-en",
+      "ok": true,
+      "detail": "cards=18 bfTags=8 discounted=8 sample=[\"Sale\",\"Sale\",\"Sale\"]"
+    },
+    {
+      "name": "F2-home-sale-badge-390-en",
+      "ok": true,
+      "detail": "cards=18 bfTags=8 discounted=8 sample=[\"Sale\",\"Sale\",\"Sale\"]"
+    },
+    {
+      "name": "F2-home-sale-badge-1280-bn",
+      "ok": true,
+      "detail": "cards=18 bfTags=8 discounted=8 sample=[\"ছাড়\",\"ছাড়\",\"ছাড়\"]"
+    },
+    {
+      "name": "F2-home-sale-badge-390-bn",
+      "ok": true,
+      "detail": "cards=18 bfTags=8 discounted=8 sample=[\"ছাড়\",\"ছাড়\",\"ছাড়\"]"
+    },
+    {
+      "name": "F3-pdp-protection-1280",
+      "ok": true,
+      "detail": "Buyer ProtectionFull refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods ar"
+    },
+    {
+      "name": "F3-pdp-protection-390",
+      "ok": true,
+      "detail": "Buyer ProtectionFull refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods ar"
+    },
+    {
+      "name": "F5-brand-cat-men-present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "F5-brand-adidas-present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "F5-brand-in-url",
+      "ok": true,
+      "detail": "http://127.0.0.1:3000/commerce.html?view=store&id=demo-store&tab=all-items&category=men&brand=ADIDAS"
+    },
+    {
+      "name": "F5-brand-survives-reload",
+      "ok": true,
+      "detail": "before=3 after=3 url=http://127.0.0.1:3000/commerce.html?view=store&id=demo-store&tab=all-items&category=men&brand=ADIDAS"
+    },
+    {
+      "name": "F6-rail-arrows-390-size",
+      "ok": true,
+      "detail": "[{\"w\":44,\"h\":44,\"hidden\":false,\"disabled\":true,\"visible\":true},{\"w\":44,\"h\":44,\"hidden\":false,\"disabled\":false,\"visible\":true}]"
+    },
+    {
+      "name": "F6-rail-arrows-390-state",
+      "ok": true,
+      "detail": "prevDisabled=true nextDisabled=false scrollable=true"
+    },
+    {
+      "name": "F6-rail-next-scrolls",
+      "ok": true,
+      "detail": "scrollLeft 0 -> 209"
+    },
+    {
+      "name": "F6-rail-arrows-1280",
+      "ok": true,
+      "detail": "scrollable=true arrows=[{\"w\":32,\"h\":32,\"hidden\":false,\"disabled\":true,\"visible\":true},{\"w\":32,\"h\":32,\"hidden\":false,\"disabled\":false,\"visible\":true}]"
+    },
+    {
+      "name": "F8-hero-dots-aria-selected",
+      "ok": true,
+      "detail": "[\"true\",\"false\"]"
+    },
+    {
+      "name": "F8-hero-dots-track-active",
+      "ok": true,
+      "detail": "before=0 after=1"
+    },
+    {
+      "name": "F9-coupons-route",
+      "ok": true,
+      "detail": "http=200 heading=Coupon Center NOOKBF370=true"
+    },
+    {
+      "name": "F9-ui-coupon-links",
+      "ok": true,
+      "detail": "[\"/?view=coupons#catalogue\"]"
+    },
+    {
+      "name": "pageerrors-zero",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "pageErrors": []
+}

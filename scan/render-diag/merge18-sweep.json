@@ -1,0 +1,181 @@
+{
+  "results": [
+    {
+      "name": "home",
+      "url": "http://localhost:3000/",
+      "width": 1280,
+      "ttfbMs": 2886,
+      "bodyLen": 23161,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "superdeals",
+      "url": "http://localhost:3000/?view=superdeals",
+      "width": 1280,
+      "ttfbMs": 2798,
+      "bodyLen": 23287,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "search",
+      "url": "http://localhost:3000/?view=search&q=shirt",
+      "width": 1280,
+      "ttfbMs": 2773,
+      "bodyLen": 7778,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "pdp",
+      "url": "http://localhost:3000/?view=product&id=p1001",
+      "width": 1280,
+      "ttfbMs": 2726,
+      "bodyLen": 23287,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "department",
+      "url": "http://localhost:3000/?view=department&id=electronics",
+      "width": 1280,
+      "ttfbMs": 2683,
+      "bodyLen": 23287,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "store",
+      "url": "http://localhost:3000/commerce.html?view=store&id=demo-store",
+      "width": 1280,
+      "ttfbMs": 2714,
+      "bodyLen": 4298,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "coupons",
+      "url": "http://localhost:3000/?view=coupons",
+      "width": 1280,
+      "ttfbMs": 2684,
+      "bodyLen": 2755,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "help",
+      "url": "http://localhost:3000/commerce.html?view=help",
+      "width": 1280,
+      "ttfbMs": 2683,
+      "bodyLen": 2905,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "seller-login",
+      "url": "http://localhost:3000/commerce.html?view=seller",
+      "width": 1280,
+      "ttfbMs": 2737,
+      "bodyLen": 2837,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "seller-register",
+      "url": "http://localhost:3000/commerce.html?view=seller-register",
+      "width": 1280,
+      "ttfbMs": 2604,
+      "bodyLen": 3971,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "account-loggedout",
+      "url": "http://localhost:3000/?view=account",
+      "width": 1280,
+      "ttfbMs": 2682,
+      "bodyLen": 23287,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "cart",
+      "url": "http://localhost:3000/?view=cart",
+      "width": 1280,
+      "ttfbMs": 2675,
+      "bodyLen": 23159,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "home-390",
+      "url": "http://localhost:3000/",
+      "width": 390,
+      "ttfbMs": 2649,
+      "bodyLen": 21102,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "seller-register-390",
+      "url": "http://localhost:3000/commerce.html?view=seller-register",
+      "width": 390,
+      "ttfbMs": 2672,
+      "bodyLen": 3886,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "pdp-390",
+      "url": "http://localhost:3000/?view=product&id=p1001",
+      "width": 390,
+      "ttfbMs": 2625,
+      "bodyLen": 21120,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "bn-loggedout-cart",
+      "ok": false
+    },
+    {
+      "name": "pdp-price-cta",
+      "ok": false,
+      "priceSize": "14px",
+      "priceColor": "rgb(25, 25, 25)",
+      "h1Size": null,
+      "buyBg": null
+    },
+    {
+      "name": "bn-store-tabs",
+      "ok": false
+    },
+    {
+      "name": "sidebar-390-taps",
+      "ok": true,
+      "tapped": 12
+    },
+    {
+      "name": "demo-login-e2e",
+      "ok": true,
+      "url": "http://localhost:3000/commerce.html?view=seller"
+    }
+  ],
+  "pageErrors": []
+}

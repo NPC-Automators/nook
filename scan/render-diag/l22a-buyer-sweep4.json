@@ -1,0 +1,33 @@
+{
+  "eva_fill": "filled",
+  "eva_reply": {
+    "msgs": [
+      "Eva · automated\n\nHi, I'm Eva — Nook's automated help assistant, not a human agent. I can look up your real orders, refunds and disputes. Pick a topic below, or type your question.",
+      "You\n\nWhere is my order NK-20261130-0137?",
+      "Eva · automated\n\nYour most recent order NK-20261130-0137 is completed (placed 2026-11-30)."
+    ],
+    "hasOrderMention": true
+  },
+  "sort_low": {
+    "n": 0,
+    "first8": [],
+    "isAsc": true,
+    "isDesc": true
+  },
+  "sort_high": {
+    "n": 0,
+    "first8": [],
+    "isAsc": true,
+    "isDesc": true
+  },
+  "pdp_shipping_tab": "Shipping & returns\nStandard delivery\n3–5 days to Dhaka; 5–7 days elsewhere.\nShipping fee\nShown at checkout — the server prices it from your address.\nReturns\nOpen a dispute from the order within the buyer-protection window after delivery — 15 days for general issues, 90 days for non-receipt.\nRead buyer protection",
+  "size_guide": {
+    "open": true,
+    "text": "Size guide\n×\n\nThe seller hasn't provided a size chart for this product. Check the description and specifications for measurements, or ask the seller before ordering."
+  },
+  "w390_checkout": {
+    "innerWidth": 390,
+    "scrollWidth": 438,
+    "bodyLen": 4065
+  }
+}

@@ -1,0 +1,244 @@
+{
+  "checkout390": {
+    "scrollWidth": 438,
+    "innerWidth": 390,
+    "offenders": [
+      {
+        "tag": "A",
+        "cls": "market-sell",
+        "right": 1386,
+        "w": 104,
+        "text": "Sell on Nook"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "nav-more",
+        "right": 1278,
+        "w": 70,
+        "text": "More\n⌄"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "nav-caret",
+        "right": 1268,
+        "w": 11,
+        "text": "⌄"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 1205,
+        "w": 127,
+        "text": "Beauty & Health"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 1074,
+        "w": 114,
+        "text": "Toys & Games"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 956,
+        "w": 120,
+        "text": "Men's Clothing"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 833,
+        "w": 143,
+        "text": "Women's Clothing"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 686,
+        "w": 95,
+        "text": "Appliances"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 586,
+        "w": 98,
+        "text": "Automotive"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 484,
+        "w": 118,
+        "text": "Nook Business"
+      },
+      {
+        "tag": "P",
+        "cls": "demo-note",
+        "right": 438,
+        "w": 410,
+        "text": "No real payment is taken — payment methods are dem"
+      },
+      {
+        "tag": "LABEL",
+        "cls": "",
+        "right": 438,
+        "w": 410,
+        "text": "Delivery address\nHome — L22A Buyer, House 12, Road"
+      },
+      {
+        "tag": "SELECT",
+        "cls": "",
+        "right": 438,
+        "w": 410,
+        "text": "Home — L22A Buyer, House 12, Road 5, Dhanmondi, Dh"
+      },
+      {
+        "tag": "LABEL",
+        "cls": "",
+        "right": 438,
+        "w": 410,
+        "text": "Country/region\nBangladesh"
+      },
+      {
+        "tag": "SELECT",
+        "cls": "",
+        "right": 438,
+        "w": 410,
+        "text": "Bangladesh"
+      }
+    ]
+  },
+  "checkout390b": {
+    "scrollWidth": 438,
+    "innerWidth": 390,
+    "offenders": [
+      {
+        "tag": "A",
+        "cls": "market-sell",
+        "right": 1386,
+        "w": 104,
+        "text": "Sell on Nook"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "nav-more",
+        "right": 1278,
+        "w": 70,
+        "text": "More\n⌄"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "nav-caret",
+        "right": 1268,
+        "w": 11,
+        "text": "⌄"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 1205,
+        "w": 127,
+        "text": "Beauty & Health"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 1074,
+        "w": 114,
+        "text": "Toys & Games"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 956,
+        "w": 120,
+        "text": "Men's Clothing"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 833,
+        "w": 143,
+        "text": "Women's Clothing"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 686,
+        "w": 95,
+        "text": "Appliances"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 586,
+        "w": 98,
+        "text": "Automotive"
+      },
+      {
+        "tag": "A",
+        "cls": "",
+        "right": 484,
+        "w": 118,
+        "text": "Nook Business"
+      },
+      {
+        "tag": "P",
+        "cls": "demo-note",
+        "right": 438,
+        "w": 410,
+        "text": "No real payment is taken — payment methods are dem"
+      },
+      {
+        "tag": "LABEL",
+        "cls": "",
+        "right": 438,
+        "w": 410,
+        "text": "Delivery address\nHome — L22A Buyer, House 12, Road"
+      },
+      {
+        "tag": "SELECT",
+        "cls": "",
+        "right": 438,
+        "w": 410,
+        "text": "Home — L22A Buyer, House 12, Road 5, Dhanmondi, Dh"
+      },
+      {
+        "tag": "LABEL",
+        "cls": "",
+        "right": 438,
+        "w": 410,
+        "text": "Country/region\nBangladesh"
+      },
+      {
+        "tag": "SELECT",
+        "cls": "",
+        "right": 438,
+        "w": 410,
+        "text": "Bangladesh"
+      }
+    ]
+  },
+  "checkout320": {
+    "innerWidth": 320,
+    "scrollWidth": 438
+  },
+  "cart390": {
+    "innerWidth": 390,
+    "scrollWidth": 390
+  },
+  "sort2_low": {
+    "n": 0,
+    "first10": [],
+    "isAsc": true,
+    "isDesc": true
+  },
+  "sort2_high": {
+    "n": 0,
+    "first10": [],
+    "isAsc": true,
+    "isDesc": true
+  }
+}

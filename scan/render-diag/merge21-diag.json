@@ -1,0 +1,35 @@
+{
+  "at": "2026-11-30T17:19:09.459Z",
+  "results": [
+    {
+      "id": "D1",
+      "name": "home renders (correct marker)",
+      "pass": true,
+      "detail": "len=22927 SuperDeals=true pageerrors=0"
+    },
+    {
+      "id": "D2",
+      "name": "wishlist tab renders logged-in",
+      "pass": true,
+      "detail": "wishlistWord=true signInPrompt=false snippet=\"Skip to content\\nnook.\\nDeliver to\\nDhaka\\nSearch department\\nAll\\nToday's deals\\nWomen’s Fashion\\nMen’s Fashion\\nGirls’ Fashion\\nBoys’ Fashion\\nShoes & Footwear\\nJewelry, \" pageerrors=0"
+    },
+    {
+      "id": "D3",
+      "name": "buyer notice on seller-register (cold load or SPA)",
+      "pass": false,
+      "detail": "t3={\"tokPresent\":true,\"meRole\":\"{\\\"error\\\":{\\\"code\\\":\\\"unauthorized\\\",\\\"message\\\":\\\"unauthorized: missing or malformed Authorization header\\\"}}\",\"notice\":false,\"emailShown\":false} t6={\"tokPresent\":true,\"meRole\":\"{\\\"error\\\":{\\\"code\\\":\\\"unauthorized\\\",\\\"message\\\":\\\"unauthorized: missing or malformed Authorization header\\\"}}\",\"notice\":false,\"emailShown\":false} spa=no-link spaProbe={\"tokPresent\":true,\"meRole\":\"{\\\"error\\\":{\\\"code\\\":\\\"unauthorized\\\",\\\"message\\\":\\\"unauthorized: missing or malformed Authorization header\\\"}}\",\"notice\":false,\"emailShown\":false} pageerrors=0"
+    },
+    {
+      "id": "D4",
+      "name": "\"Use a different email\" focus poll",
+      "pass": false,
+      "detail": "path=shortcut-step5 dialogHeading=false btn=false — 409 dialog did not appear; cannot test focus"
+    },
+    {
+      "id": "D5",
+      "name": "\"View storefront\" 44px + navigates; \"+ Open a store\" 44px",
+      "pass": true,
+      "detail": "view={\"h\":44,\"href\":\"/commerce.html?view=store&id=demo-store\"} navigated=true open={\"h\":44,\"href\":\"/commerce.html?view=seller-register\"} pageerrors=0"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+buyer registered: q1-refund-1796039670@nook.test
+product: Black Bow Pearl Drop Earrings (price 960, id 1597f9bb-5257-4062-9cf6-ce4c7ae8a21a)
+order placed: NK-20261130-0075 (id 60a08c40-477b-498b-9678-a8a5b739b5db)
+dispute opened: dd143fb9-9bd5-4e2d-91e2-cb3c8dc636b4
+dispute resolved with refund 780
+buyer order refund_total: 780 (expect 780)
+buyer invoice refund_total: 780 (expect 780)
+PASS: order detail shows refund_total=780
+PASS: invoice shows refund_total=780
+{
+  "deleted": true,
+  "orders_deleted": 1,
+  "store_deleted": false
+}
+buyer deleted; order NK-20261130-0075 gone with it

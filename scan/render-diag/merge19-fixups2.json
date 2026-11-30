@@ -1,0 +1,86 @@
+{
+  "results": [
+    {
+      "name": "G1-feedback-tab-bn",
+      "ok": true,
+      "reviewsBn": true,
+      "reviewsEn": false,
+      "credibilityBn": true,
+      "dts": [
+        "বিবরণ অনুযায়ী পণ্য",
+        "যোগাযোগ",
+        "ডেলিভারির গতি"
+      ],
+      "ratingBn": true,
+      "credFound": true
+    },
+    {
+      "name": "G2-all-items-cats-bn",
+      "ok": true,
+      "catsBn": true,
+      "catsEn": false,
+      "active": null
+    },
+    {
+      "name": "G2b-all-items-390-overflow",
+      "ok": true,
+      "info": {
+        "scrollW": 472,
+        "innerW": 390,
+        "overflowX": true
+      }
+    },
+    {
+      "name": "G3-demo-login-e2e",
+      "ok": true,
+      "hasDemoStore": true,
+      "hasDashboard": true,
+      "url": "http://localhost:3000/commerce.html?view=seller"
+    },
+    {
+      "name": "G3-sidebar-links-44px-390",
+      "ok": true,
+      "count": 38,
+      "minH": 44
+    },
+    {
+      "name": "G3-request-payout-label",
+      "ok": false,
+      "labels": [
+        "Finances & payouts"
+      ]
+    },
+    {
+      "name": "G3-sidebar-taps-390",
+      "ok": true,
+      "taps": [
+        {
+          "label": "Products",
+          "current": "Products"
+        },
+        {
+          "label": "Orders",
+          "current": "Orders"
+        },
+        {
+          "label": "Finances",
+          "current": "Finances & payouts"
+        }
+      ]
+    },
+    {
+      "name": "G3-inventory-search-390",
+      "ok": false,
+      "rowCount": 20,
+      "hasClip": false,
+      "adjust": 20
+    },
+    {
+      "name": "G4-modal-demo-login",
+      "ok": true,
+      "hasDemoStore": true,
+      "hasDashboard": true
+    }
+  ],
+  "pageErrors": []
+}

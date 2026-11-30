@@ -1,0 +1,53 @@
+{
+  "at": "2026-11-30T17:17:24.477Z",
+  "results": [
+    {
+      "id": "N11a",
+      "name": "step-1 signed-in buyer notice",
+      "pass": false,
+      "detail": "notice=false email=false pageerrors=0"
+    },
+    {
+      "id": "N6",
+      "name": "P0 409 dialog with both actions",
+      "pass": true,
+      "detail": "heading=true signinBtn=true newEmailBtn=true dialogVisible=true reachedStep2=2 pageerrors=0"
+    },
+    {
+      "id": "N11b",
+      "name": "banner gated off steps 1+5",
+      "pass": true,
+      "detail": "step1Banner=0 step5Banner=0"
+    },
+    {
+      "id": "N6b",
+      "name": "\"Use a different email\" returns to step 1 empty+focused",
+      "pass": false,
+      "detail": "step=1 email=\"\" focused=null"
+    },
+    {
+      "id": "N9",
+      "name": "demo login E2E @390",
+      "pass": true,
+      "detail": "demoBtn=true dashboard=true pageerrors=0"
+    },
+    {
+      "id": "N7",
+      "name": "sidebar links >=44px @390",
+      "pass": true,
+      "detail": "links=38 minH=44 small=[] pageerrors=0"
+    },
+    {
+      "id": "N7b",
+      "name": "\"View storefront\" tap navigates",
+      "pass": false,
+      "detail": "tap=missing storePage=true"
+    },
+    {
+      "id": "N8",
+      "name": "Analytics tile defined (gross, placed, last 14 days)",
+      "pass": true,
+      "detail": "label=true pageerrors=0"
+    }
+  ]
+}

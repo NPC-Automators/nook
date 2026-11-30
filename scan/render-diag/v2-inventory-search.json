@@ -1,0 +1,17 @@
+{
+  "product": "Gold Metal Hair Claw Clip",
+  "baseStock": 27,
+  "results": {
+    "seller-login": true,
+    "api-search-baseline": "total=1 stock=27",
+    "1280-unfiltered": "rows=20 adjust=20 url=http://127.0.0.1:3000/commerce.html?view=seller&tab=inventory",
+    "1280-search-exact": "hasClip=false rows=20 adjust=20 names=[\"7UP Lemon Lime Soda Cans 6-Pack\",\"9mm Label Tape Cartridge\",\"A4 Copy Paper Box\",\"A4 Copy Paper Reams Pack of 2\",\"ADIDAS Kids Boys Solid Red Sweatshirts\",\"ADIDAS Men Adi Splash Black Flip Flop\",\"ADIDAS Men Blue Slide Flip Flop\",\"ADIDAS Men Bnce T-Top Black Jackets\",\"ADIDAS Men Cress Logohood Grey Sweatshirts\",\"ADIDAS Men Marathon Black Sports Shoes\",\"ADIDAS Men Sports Black Sports Shoes\",\"ADIDAS Men White Track Pant\",\"ADIDAS Originals Unisex White Dial Watch ADH2127\",\"ADIDAS Women Adi Light Red White Shoe\",\"ADIDAS Women Stripes Blue Sweaters\",\"ADIDAS Women's Essential Cinder Grey Capris\",\"Aged Pu-erh Tea Cake\",\"Allen Solly Men Navy Blue Tie\",\"Amante Women Pink Briefs PFCL05\",\"Amber Glass Skincare Dropper Bottles – Set\"] url=http://127.0.0.1:3000/commerce.html?view=seller&tab=inventory",
+    "1280-adjust-modal": "PASS",
+    "1280-adjust-save": "stock=27 expected=279",
+    "1280-adjust-restore": "PASS restored 27",
+    "1280-search-partial": "hasClip=false rows=20 names=[\"7UP Lemon Lime Soda Cans 6-Pack\",\"9mm Label Tape Cartridge\",\"A4 Copy Paper Box\",\"A4 Copy Paper Reams Pack of 2\",\"ADIDAS Kids Boys Solid Red Sweatshirts\",\"ADIDAS Men Adi Splash Black Flip Flop\",\"ADIDAS Men Blue Slide Flip Flop\",\"ADIDAS Men Bnce T-Top Black Jackets\",\"ADIDAS Men Cress Logohood Grey Sweatshirts\",\"ADIDAS Men Marathon Black Sports Shoes\",\"ADIDAS Men Sports Black Sports Shoes\",\"ADIDAS Men White Track Pant\",\"ADIDAS Originals Unisex White Dial Watch ADH2127\",\"ADIDAS Women Adi Light Red White Shoe\",\"ADIDAS Women Stripes Blue Sweaters\",\"ADIDAS Women's Essential Cinder Grey Capris\",\"Aged Pu-erh Tea Cake\",\"Allen Solly Men Navy Blue Tie\",\"Amante Women Pink Briefs PFCL05\",\"Amber Glass Skincare Dropper Bottles – Set\"]",
+    "390-search-exact": "hasClip=false rows=20 adjust=20 names=[\"7UP Lemon Lime Soda Cans 6-Pack\",\"9mm Label Tape Cartridge\",\"A4 Copy Paper Box\",\"A4 Copy Paper Reams Pack of 2\",\"ADIDAS Kids Boys Solid Red Sweatshirts\",\"ADIDAS Men Adi Splash Black Flip Flop\",\"ADIDAS Men Blue Slide Flip Flop\",\"ADIDAS Men Bnce T-Top Black Jackets\",\"ADIDAS Men Cress Logohood Grey Sweatshirts\",\"ADIDAS Men Marathon Black Sports Shoes\",\"ADIDAS Men Sports Black Sports Shoes\",\"ADIDAS Men White Track Pant\",\"ADIDAS Originals Unisex White Dial Watch ADH2127\",\"ADIDAS Women Adi Light Red White Shoe\",\"ADIDAS Women Stripes Blue Sweaters\",\"ADIDAS Women's Essential Cinder Grey Capris\",\"Aged Pu-erh Tea Cake\",\"Allen Solly Men Navy Blue Tie\",\"Amante Women Pink Briefs PFCL05\",\"Amber Glass Skincare Dropper Bottles – Set\"]",
+    "page-errors": "PASS (0)"
+  },
+  "errs": []
+}

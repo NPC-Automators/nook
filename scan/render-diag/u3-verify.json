@@ -1,0 +1,21 @@
+{
+  "failures": [],
+  "notes": [
+    "hero dots + prev/next arrows present at 1280",
+    "hero auto-rotated: \"UP TO 55% OFF >\" -> \"Price cut with coupons >\"",
+    "hero next arrow works: \"Price cut with coupons >\" -> \"UP TO 55% OFF >\"",
+    "hero prev arrow returns to previous headline",
+    "dot[1] clicked, headline now \"Price cut with coupons >\" (dots=2)",
+    "hero rotation pauses on hover",
+    "header 390 is 2-row (row tops [4,54], height 106px)",
+    "search submit 44px >= 44",
+    "search-by-image 44px >= 44",
+    "no horizontal overflow at 390 (scrollW 390 <= vw 390)",
+    "hero chevron shares a line with its text at 390px",
+    "BIG SALE modal did not fire on ?view=coupons",
+    "BIG SALE modal still fires on homepage scroll (once-per-browser intact)",
+    "store tabs wired through label() in bn mode (Sale->ছাড়, Feedback->মতামত; \"Products\"/\"Store Home\" fall back to English pending U1 dictionary keys)",
+    "0 page errors across all probes"
+  ],
+  "pageErrors": []
+}

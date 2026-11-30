@@ -1,0 +1,40 @@
+{
+  "steps": [
+    {
+      "name": "setup buyer holds 20 coins",
+      "ok": true,
+      "detail": "checkin=201 balance=20"
+    },
+    {
+      "name": "F3 EN note on tick",
+      "ok": true,
+      "detail": "You need at least 100 coins to use them at checkout — you have 20."
+    },
+    {
+      "name": "F3 page is bn after reload",
+      "ok": true,
+      "detail": "{\"lang\":\"bn\",\"stored\":\"bn\"}"
+    },
+    {
+      "name": "F3 Bangla note on reload with persisted tick",
+      "ok": true,
+      "detail": "{\"lang\":\"bn\",\"stored\":\"bn\",\"note\":\"চেকআউটে কয়েন ব্যবহার করতে কমপক্ষে ১০০ কয়েন লাগবে — আপনার 20টি কয়েন আছে।\",\"checked\":true}"
+    },
+    {
+      "name": "F2 cart placeholders in Bangla",
+      "ok": true,
+      "detail": "lang=bn n=7 bad=[]"
+    },
+    {
+      "name": "cleanup test buyer deleted",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "cleanup token revoked after delete",
+      "ok": true,
+      "detail": "status=401"
+    }
+  ],
+  "pageErrors": []
+}

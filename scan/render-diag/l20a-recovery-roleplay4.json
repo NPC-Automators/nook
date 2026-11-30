@@ -1,0 +1,203 @@
+{
+  "results": [
+    {
+      "name": "N7-superdeals-390",
+      "ok": true,
+      "scrollW": 390,
+      "innerW": 390,
+      "overflowX": false,
+      "h1": "SuperDeals"
+    },
+    {
+      "name": "N8-bn-home-todays-deals-heading",
+      "ok": false,
+      "heads": [
+        "ছবি দিয়ে খুঁজুন",
+        "৫৫% পর্যন্ত ছাড় >",
+        "আজকের অফার",
+        "সুপারবায়ার",
+        "বাল্ক সেভার হাব",
+        "আবার কিনুন",
+        "সম্প্রতি দেখা",
+        "আরও পছন্দের পণ্য",
+        "জনপ্রিয় খোঁজ",
+        "Nook Commitment",
+        "BIG SALE",
+        "Send feedback",
+        "Keyboard shortcuts"
+      ],
+      "todaysDealsEn": false,
+      "todaysDealsBn": false
+    },
+    {
+      "name": "N6b-eva-section",
+      "ok": true,
+      "hasEva": true,
+      "inputs": [
+        {
+          "t": "INPUT",
+          "ph": "Headphones",
+          "name": "q"
+        },
+        {
+          "t": "INPUT",
+          "ph": "আপনার প্রশ্ন লিখুন…",
+          "name": ""
+        }
+      ],
+      "chips": [
+        "ডেলিভারি হবেঢাকা",
+        "",
+        "",
+        "ডাউনলোড করুননুক অ্যাপ",
+        "ডেলিভারি BD · BDTবাংলা · BDT",
+        "স্বাগতমসাইন ইন / রেজিস্টার",
+        "সব বিভাগ",
+        "আরও ⌄",
+        "রেট দিন",
+        "আগের মেসেজ দেখুন",
+        "পণ্য না পেলে কী করব?",
+        "রিফান্ডের সমস্যা"
+      ]
+    },
+    {
+      "name": "N6b-eva-send",
+      "ok": true,
+      "sent": {
+        "found": true,
+        "clicked": true
+      },
+      "txt": "া।\n\nNook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT). Payments are demo only — no real money moves.\n\nNook Market\nসহায়তা কেন্দ্র\nক্রেতা সুরক্ষা\nআইপিআর লঙ্ঘনের প্রতিবেদন\nস্বচ্ছতা কেন্দ্র\nঅ্যাফিলিয়েট প্রোগ্রাম\nব্যবহারের শর্তাবলি\nগোপনীয়তা নীতি\nঅ্যাক্সেসিবিলিটি\nবিক্রেতা কেন্দ্র\nসাইটম্যাপ\nরোবট\nপেমেন্ট শুধু নমুনা — কোনো আসল টাকা চলে না\nKeyboard shortcuts"
+    },
+    {
+      "name": "RP4-register",
+      "ok": true,
+      "status": 201,
+      "email": "l20a2-buyer-3dr9u@nook.test"
+    },
+    {
+      "name": "RP4-logged-in",
+      "ok": true
+    },
+    {
+      "name": "RP4-checkout-place-order",
+      "ok": true,
+      "url": "http://localhost:3000/commerce.html?view=confirmation&placed=NK-20261130-0129",
+      "orderNum": "NK-20261130-0129"
+    },
+    {
+      "name": "RP4-orders-raw-shape",
+      "ok": true,
+      "keys": [
+        "items",
+        "total",
+        "page",
+        "per_page",
+        "total_pages"
+      ],
+      "dataKeys": null,
+      "dataIsArray": false
+    },
+    {
+      "name": "RP4-order-resolved",
+      "ok": true,
+      "orderId": "8c22945b-dbca-4e59-b19d-cc254fd5f33a",
+      "count": 1
+    },
+    {
+      "name": "RP4-seller-advance",
+      "ok": true,
+      "adv": [
+        {
+          "st": "confirmed",
+          "s": 200
+        },
+        {
+          "st": "shipped",
+          "s": 200
+        },
+        {
+          "st": "delivered",
+          "s": 200
+        }
+      ]
+    },
+    {
+      "name": "RP4-confirm-receipt",
+      "ok": true,
+      "status": 200
+    },
+    {
+      "name": "RP4-review-button",
+      "ok": true,
+      "revTab": "Customer Reviews (1)",
+      "writeBtn": "Write a review"
+    },
+    {
+      "name": "RP4-review-modal",
+      "ok": true,
+      "form": true,
+      "btns": [
+        {
+          "txt": "Post review",
+          "type": "submit",
+          "aria": null
+        }
+      ],
+      "inputs": [
+        {
+          "tag": "SELECT",
+          "name": "stars",
+          "type": "select-one"
+        },
+        {
+          "tag": "INPUT",
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "tag": "TEXTAREA",
+          "name": "copy",
+          "type": "textarea"
+        }
+      ],
+      "html": "<form class=\"suite-form\" data-form=\"review\"><label>Rating<select name=\"stars\"><option value=\"5\">5 stars</option><option value=\"4\">4 stars</option><option value=\"3\">3 stars</option><option value=\"2\">2 stars</option><option value=\"1\">1 star</option></select></label><label>Title<input name=\"title\" required=\"\" maxlength=\"80\"></label><label>Review<textarea name=\"copy\" required=\"\" maxlength=\"400\" rows=\"3\"></textarea></label><p class=\"muted\">Photos can't be attached yet — the review API accepts text only.</p><button class=\"solid\">Post review</button></form>"
+    },
+    {
+      "name": "RP4-review-submit",
+      "ok": false,
+      "fillR": {
+        "star": false,
+        "starBtns": 0,
+        "title": true,
+        "copy": true,
+        "textarea": true
+      },
+      "sub": {
+        "found": "alt",
+        "txt": "Post review"
+      },
+      "url": "http://localhost:3000/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+      "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComput"
+    },
+    {
+      "name": "RP4-review-persisted",
+      "ok": true,
+      "snippet": "{\"items\":[{\"id\":\"9df892ae-f1af-497b-9deb-c750df040304\",\"product_id\":\"00a854be-6820-46db-b84c-54d3145599dd\",\"user_id\":\"8bba95be-806f-4f0b-a832-e885b3ac6b47\",\"reviewer_name\":\"L20A2 Buyer4\",\"rating\":5,\"title\":\"Great sweater\",\"body\":\"Fits well, good quality for the price.\",\"helpful\":0,\"created_at\":\"2026-11-30 16:10:09\",\"verified_purchase\":true},{\"id\":\"6aec0f0b-ea25-4fd8-a738-50203732ad87\",\"product_id\""
+    },
+    {
+      "name": "RP4-cleanup",
+      "ok": true,
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    },
+    {
+      "name": "RP4-cleanup-verified",
+      "ok": true,
+      "loginStatus": 401
+    }
+  ],
+  "email": "l20a2-buyer-3dr9u@nook.test",
+  "orderNum": "NK-20261130-0129",
+  "orderId": "8c22945b-dbca-4e59-b19d-cc254fd5f33a"
+}

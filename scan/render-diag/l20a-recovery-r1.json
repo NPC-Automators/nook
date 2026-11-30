@@ -1,0 +1,470 @@
+{
+  "results": [
+    {
+      "name": "R1-header-visible-buttons-44px-390",
+      "ok": true,
+      "innerWidth": 390,
+      "count": 8,
+      "small": [],
+      "all": [
+        {
+          "label": "Deliver toDhaka",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "label": "Search by image",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "label": "Search",
+          "w": 47,
+          "h": 44
+        },
+        {
+          "label": "Change language and currency",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "label": "WelcomeSign in / Register",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "label": "Cart, 0 items",
+          "w": 51,
+          "h": 44
+        },
+        {
+          "label": "All Categories",
+          "w": 251,
+          "h": 44
+        },
+        {
+          "label": "More ⌄",
+          "w": 70,
+          "h": 47
+        }
+      ],
+      "logo": [
+        {
+          "label": "Nook Market home",
+          "w": 82,
+          "h": 29
+        },
+        {
+          "label": "Wish List",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "label": "",
+          "w": 99,
+          "h": 47
+        },
+        {
+          "label": "",
+          "w": 118,
+          "h": 47
+        },
+        {
+          "label": "",
+          "w": 98,
+          "h": 47
+        },
+        {
+          "label": "",
+          "w": 95,
+          "h": 47
+        },
+        {
+          "label": "",
+          "w": 143,
+          "h": 47
+        },
+        {
+          "label": "",
+          "w": 120,
+          "h": 47
+        },
+        {
+          "label": "",
+          "w": 114,
+          "h": 47
+        },
+        {
+          "label": "",
+          "w": 127,
+          "h": 47
+        },
+        {
+          "label": "",
+          "w": 104,
+          "h": 47
+        }
+      ]
+    },
+    {
+      "name": "R2-sale-badge-en",
+      "ok": true,
+      "home": {
+        "cards": 18,
+        "saleTags": []
+      },
+      "searches": {
+        "spykar": {
+          "cards": 0,
+          "saleTags": []
+        },
+        "shirt": {
+          "cards": 0,
+          "saleTags": []
+        },
+        "dress": {
+          "cards": 0,
+          "saleTags": []
+        }
+      },
+      "note": "badge renders on search cards when product discounted; home cards carry no badge element"
+    },
+    {
+      "name": "R2-sale-badge-bn",
+      "ok": true,
+      "home": {
+        "cards": 18,
+        "saleTags": []
+      },
+      "searches": {
+        "spykar": {
+          "cards": 0,
+          "saleTags": []
+        },
+        "shirt": {
+          "cards": 0,
+          "saleTags": []
+        },
+        "dress": {
+          "cards": 0,
+          "saleTags": []
+        }
+      },
+      "note": "badge renders on search cards when product discounted; home cards carry no badge element"
+    },
+    {
+      "name": "R3-bn-store-feedback-dts-1280",
+      "ok": true,
+      "dts": [
+        "দেশ",
+        "বিবরণ অনুযায়ী পণ্য",
+        "যোগাযোগ",
+        "ডেলিভারির গতি"
+      ],
+      "allBn": true,
+      "feedbackTabClicked": true,
+      "storeUrl": "http://localhost:3000/commerce.html?view=store&id=demo-store"
+    },
+    {
+      "name": "R3-bn-store-feedback-dts-390",
+      "ok": true,
+      "dts": [
+        "দেশ",
+        "বিবরণ অনুযায়ী পণ্য",
+        "যোগাযোগ",
+        "ডেলিভারির গতি"
+      ],
+      "allBn": true,
+      "feedbackTabClicked": true,
+      "storeUrl": "http://localhost:3000/commerce.html?view=store&id=demo-store"
+    },
+    {
+      "name": "R4-products-hover-drop",
+      "ok": null,
+      "before": [],
+      "after": [],
+      "urlBefore": "http://localhost:3000/commerce.html?view=store&id=demo-store",
+      "urlAfterClick": "http://localhost:3000/commerce.html?view=store&id=demo-store&tab=all-items",
+      "note": "determine real fail condition from before/after"
+    },
+    {
+      "name": "R5-search-chips-listed",
+      "ok": true,
+      "count": 64,
+      "chips": [
+        {
+          "i": 0,
+          "txt": "Deliver toDhaka",
+          "cls": "market-header-action market-delivery"
+        },
+        {
+          "i": 3,
+          "txt": "Download theNook app",
+          "cls": "market-header-action market-app"
+        },
+        {
+          "i": 4,
+          "txt": "Ship to BD · BDTEN · BDT",
+          "cls": "market-header-action market-language"
+        },
+        {
+          "i": 5,
+          "txt": "WelcomeSign in / Register",
+          "cls": "market-header-action market-account"
+        },
+        {
+          "i": 6,
+          "txt": "All Categories",
+          "cls": "all-categories-btn"
+        },
+        {
+          "i": 7,
+          "txt": "More ⌄",
+          "cls": "nav-more"
+        },
+        {
+          "i": 8,
+          "txt": "Clear",
+          "cls": "text-button"
+        },
+        {
+          "i": 9,
+          "txt": "OK",
+          "cls": "solid price-ok"
+        },
+        {
+          "i": 10,
+          "txt": "Apply filters",
+          "cls": "solid"
+        },
+        {
+          "i": 12,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        },
+        {
+          "i": 13,
+          "txt": "Similar items",
+          "cls": "similar-btn"
+        },
+        {
+          "i": 14,
+          "txt": "Report fraud item",
+          "cls": "quiet rich-fraud"
+        },
+        {
+          "i": 16,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        },
+        {
+          "i": 17,
+          "txt": "Similar items",
+          "cls": "similar-btn"
+        },
+        {
+          "i": 18,
+          "txt": "Report fraud item",
+          "cls": "quiet rich-fraud"
+        },
+        {
+          "i": 20,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        },
+        {
+          "i": 21,
+          "txt": "Similar items",
+          "cls": "similar-btn"
+        },
+        {
+          "i": 22,
+          "txt": "Report fraud item",
+          "cls": "quiet rich-fraud"
+        },
+        {
+          "i": 24,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        },
+        {
+          "i": 25,
+          "txt": "Similar items",
+          "cls": "similar-btn"
+        },
+        {
+          "i": 26,
+          "txt": "Report fraud item",
+          "cls": "quiet rich-fraud"
+        },
+        {
+          "i": 28,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        },
+        {
+          "i": 29,
+          "txt": "Similar items",
+          "cls": "similar-btn"
+        },
+        {
+          "i": 30,
+          "txt": "Report fraud item",
+          "cls": "quiet rich-fraud"
+        },
+        {
+          "i": 32,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        },
+        {
+          "i": 33,
+          "txt": "Similar items",
+          "cls": "similar-btn"
+        },
+        {
+          "i": 34,
+          "txt": "Report fraud item",
+          "cls": "quiet rich-fraud"
+        },
+        {
+          "i": 36,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        },
+        {
+          "i": 37,
+          "txt": "Similar items",
+          "cls": "similar-btn"
+        },
+        {
+          "i": 38,
+          "txt": "Report fraud item",
+          "cls": "quiet rich-fraud"
+        },
+        {
+          "i": 40,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        },
+        {
+          "i": 41,
+          "txt": "Similar items",
+          "cls": "similar-btn"
+        },
+        {
+          "i": 42,
+          "txt": "Report fraud item",
+          "cls": "quiet rich-fraud"
+        },
+        {
+          "i": 44,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        },
+        {
+          "i": 45,
+          "txt": "Similar items",
+          "cls": "similar-btn"
+        },
+        {
+          "i": 46,
+          "txt": "Report fraud item",
+          "cls": "quiet rich-fraud"
+        },
+        {
+          "i": 48,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        },
+        {
+          "i": 49,
+          "txt": "Similar items",
+          "cls": "similar-btn"
+        },
+        {
+          "i": 50,
+          "txt": "Report fraud item",
+          "cls": "quiet rich-fraud"
+        },
+        {
+          "i": 52,
+          "txt": "See preview",
+          "cls": "preview-btn"
+        }
+      ]
+    },
+    {
+      "name": "R5-search-filter-chip-reprobe",
+      "ok": false,
+      "before": 0,
+      "trials": [
+        {
+          "chip": "Ship to BD · BDTEN · BDT",
+          "cardsBefore": 0,
+          "cardsAfter": 0,
+          "urlBefore": "http://localhost:3000/commerce.html?view=search&q=shirt",
+          "urlAfter": "http://localhost:3000/commerce.html?view=search&q=shirt",
+          "changed": false
+        }
+      ]
+    },
+    {
+      "name": "R6-pdp-protection-00a854be",
+      "ok": true,
+      "id": "00a854be-6820-46db-b84c-54d3145599dd",
+      "title": "Spykar Men Stripes Grey Sweaters",
+      "protection": true,
+      "protectionBn": false,
+      "guarantee": true,
+      "share": true,
+      "fbt": true,
+      "reportFraud": true
+    },
+    {
+      "name": "R6-pdp-protection-010f6e21",
+      "ok": true,
+      "id": "010f6e21-845a-4fa6-90a1-cd610ec4bca3",
+      "title": "Red Strawberry Stud Earrings – Cute Fruit",
+      "protection": true,
+      "protectionBn": false,
+      "guarantee": true,
+      "share": true,
+      "fbt": true,
+      "reportFraud": true
+    },
+    {
+      "name": "R6-pdp-protection-1597f9bb",
+      "ok": true,
+      "id": "1597f9bb-5257-4062-9cf6-ce4c7ae8a21a",
+      "title": "Black Bow Pearl Drop Earrings",
+      "protection": true,
+      "protectionBn": false,
+      "guarantee": true,
+      "share": true,
+      "fbt": true,
+      "reportFraud": true
+    },
+    {
+      "name": "R7-store-allitems-overflow-390-en",
+      "ok": false,
+      "scrollW": 472,
+      "innerW": 390,
+      "overflowX": true
+    },
+    {
+      "name": "R7-store-allitems-overflow-390-bn",
+      "ok": false,
+      "scrollW": 472,
+      "innerW": 390,
+      "overflowX": true
+    },
+    {
+      "name": "R8-pdp-description-provenance",
+      "ok": true,
+      "myntra": false,
+      "hf": false,
+      "fashionCatalogue": false
+    }
+  ]
+}

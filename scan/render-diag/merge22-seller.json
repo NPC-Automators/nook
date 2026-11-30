@@ -1,0 +1,41 @@
+{
+  "at": "2026-11-30T18:03:47.430Z",
+  "results": [
+    {
+      "id": "M5-500ms-r1",
+      "name": "race fill @500ms run 1 survives",
+      "pass": true,
+      "detail": "lost=false pageerrors=0"
+    },
+    {
+      "id": "M5-500ms-r2",
+      "name": "race fill @500ms run 2 survives",
+      "pass": true,
+      "detail": "lost=false pageerrors=0"
+    },
+    {
+      "id": "M5-800ms-r1",
+      "name": "race fill @800ms run 1 survives",
+      "pass": true,
+      "detail": "lost=false pageerrors=0"
+    },
+    {
+      "id": "M5-800ms-r2",
+      "name": "race fill @800ms run 2 survives",
+      "pass": true,
+      "detail": "lost=false pageerrors=0"
+    },
+    {
+      "id": "M6",
+      "name": "409 \"Use a different email\" focus held 4s",
+      "pass": true,
+      "detail": "endFocused=true heldLast1s=true focusedSamples=38/40 final={\"step\":\"1\",\"email\":\"\"} pageerrors=0"
+    },
+    {
+      "id": "M7",
+      "name": "Confirm button confirms placed order",
+      "pass": false,
+      "detail": "order=NK-20261130-0148 opened=clicked-manage hasConfirm=false toastConfirmed=false pageerrors=0"
+    }
+  ]
+}

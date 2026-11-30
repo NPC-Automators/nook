@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "step": "returns-table-fits",
+      "status": "OK",
+      "detail": "{\"sectionClass\":true,\"secClient\":999,\"tblClient\":949,\"docScroll\":1280,\"win\":1280,\"actionBtn\":{\"x\":1126,\"right\":1221,\"visible\":true},\"rows\":1}"
+    },
+    {
+      "step": "returns-action-button-in-viewport",
+      "status": "OK",
+      "detail": "{\"x\":1126,\"right\":1221,\"visible\":true}"
+    }
+  ],
+  "measure": {
+    "sectionClass": true,
+    "secClient": 999,
+    "tblClient": 949,
+    "docScroll": 1280,
+    "win": 1280,
+    "actionBtn": {
+      "x": 1126,
+      "right": 1221,
+      "visible": true
+    },
+    "rows": 1
+  }
+}

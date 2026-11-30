@@ -1,0 +1,11 @@
+{
+  "checkout390_noaddr": {
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "hasSavedAddrSelect": false,
+    "formW": 334,
+    "formGridCols": "334px",
+    "hasNoAddrNote": true,
+    "cartAdd": 200
+  }
+}

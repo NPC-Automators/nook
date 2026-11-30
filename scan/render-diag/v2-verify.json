@@ -1,0 +1,24 @@
+{
+  "product": "Gold Metal Hair Claw Clip",
+  "baseStock": 27,
+  "finalStock": 27,
+  "results": {
+    "seller-login": true,
+    "clip-stock-baseline": 27,
+    "1280-search-exact": "PASS",
+    "1280-adjust-modal": "PASS",
+    "1280-adjust-save": "PASS stock 27->28",
+    "1280-adjust-restore-ui": "PASS restored 27 via UI",
+    "1280-finances-button-label": "PASS",
+    "finances-available": null,
+    "1280-payout-modal": "{\"titleNear\":\"Skip to content\\nnook.\\nDeliver to\\nDhaka\\nSearch department\\nAll\\nToday's deals\\nWomen’s Fashion\\nMen’s Fashion\\nGirls’ Fashion\\nBoys’ Fashion\\nShoes & Footwear\\nJewelry, Watches & Accessories\\nLuggage & Travel G\"}",
+    "1280-payout-created": "PASS ref=PY-2026-55937104 pendingCount100=4",
+    "1280-payout-cancel-btn": "PASS",
+    "1280-payout-cancelled": "PASS",
+    "390-search-exact": "PASS",
+    "390-finances-button-label": "PASS",
+    "final-clip-stock": "PASS 27",
+    "page-errors": "PASS (0)"
+  },
+  "errs": []
+}

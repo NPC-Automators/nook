@@ -1,0 +1,82 @@
+{
+ "steps": [
+  {
+   "step": "reg-s1-no-notice-loggedout",
+   "status": "PASS",
+   "detail": "notice=false"
+  },
+  {
+   "step": "reg-step2-1280",
+   "status": "PASS",
+   "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=2\",\"overflowX\":false,\"h2\":\"\"}"
+  },
+  {
+   "step": "reg-step3-1280",
+   "status": "PASS",
+   "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=3\",\"overflowX\":false,\"h2\":\"Seller Terms — summary\"}"
+  },
+  {
+   "step": "reg-step4-1280",
+   "status": "PASS",
+   "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=4\",\"overflowX\":false,\"h2\":\"\"}"
+  },
+  {
+   "step": "reg-step5-1280",
+   "status": "PASS",
+   "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=5\",\"overflowX\":false,\"h2\":\"Shop setup checklist\"}"
+  },
+  {
+   "step": "reg-banner-absent-step5",
+   "status": "PASS",
+   "detail": "bannerAt5=false"
+  },
+  {
+   "step": "reg-reaches-step6",
+   "status": "PASS",
+   "detail": "url=http://127.0.0.1:3000/commerce.html?view=seller-register&step=6"
+  },
+  {
+   "step": "reg-banner-present-step6",
+   "status": "PASS",
+   "detail": "bannerAt6=true"
+  },
+  {
+   "step": "reg-step6-kyc-visible",
+   "status": "PASS",
+   "detail": "{\"nid\":true,\"owner\":true,\"video\":true,\"license\":true,\"status\":true}"
+  },
+  {
+   "step": "reg-kyc-nid-upload",
+   "status": "PASS",
+   "detail": "uploaded=true"
+  },
+  {
+   "step": "reg-kyc-api-docs",
+   "status": "PASS",
+   "detail": "[\"nid_front\"]"
+  },
+  {
+   "step": "reg-step6-continue-lands",
+   "status": "PASS",
+   "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller&tab=verification\",\"h1\":\"Verification (KYC)\"}"
+  },
+  {
+   "step": "reg-step1-390-overflow",
+   "status": "PASS",
+   "detail": "{\"iw\":390,\"overflowX\":false,\"scrollW\":390}"
+  },
+  {
+   "step": "page-errors-7",
+   "status": "PASS",
+   "detail": "[]"
+  }
+ ],
+ "errors": [],
+ "created": {
+  "email": "l22b-happy-wz4qhuxu@nook.test",
+  "slug": "l22b-happy-wz4qhuxu",
+  "kycDocs": [
+   "nid_front"
+  ]
+ }
+}

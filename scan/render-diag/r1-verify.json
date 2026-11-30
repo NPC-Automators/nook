@@ -1,0 +1,110 @@
+{
+  "tag": "verify",
+  "productId": "00a854be-6820-46db-b84c-54d3145599dd",
+  "checks": {
+    "returns-policy 390 no-h-overflow": {
+      "pass": true,
+      "detail": "scrollWidth=390 innerWidth=390 tables=[334,334]"
+    },
+    "returns-policy 390 no-pageerrors": {
+      "pass": true,
+      "detail": "[]"
+    },
+    "help return-categories 390 no-h-overflow": {
+      "pass": true,
+      "detail": "scrollWidth=390 innerWidth=390 tables=[334] articleShown=true"
+    },
+    "transparency 390 no-h-overflow": {
+      "pass": true,
+      "detail": "scrollWidth=390 innerWidth=390 tables=[334] wide=[\"A. right=450 w=93 :: নুক বিজনেস\",\"A. right=601 w=147 :: গাড়ি ও মোটরসাইকেল\",\"A. right=721 w=116 :: গৃহস্থালি যন্ত্রপাতি\",\"A. right=833 w=108 :: নারীদের ফ্যাশন\",\"A. right=952 w=114 :: পুরুষদের ফ্যাশন\",\"A. right=1051 w=95 :: খেলনা ও শখ\",\"A. right=1204 w=149 :: সৌন্দর্য ও ব্যক্তিগত যত্ন\",\"BUTTON.nav-more right=1278 w=71 :: আরও ⌄\"]"
+    },
+    "header nav deals option Bangla": {
+      "pass": true,
+      "detail": "\"আজকের অফার\""
+    },
+    "home ship-note Bangla": {
+      "pass": true,
+      "detail": "[\"১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলিভারি\",\"১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলিভারি\",\"১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলিভারি\"]"
+    },
+    "home deals heading Bangla": {
+      "pass": true,
+      "detail": "{\"dealsH\":[],\"hasBnDeals\":true}"
+    },
+    "PDP 1280 more-tab Bangla": {
+      "pass": true,
+      "detail": "\"আরও পছন্দের পণ্য\""
+    },
+    "PDP 1280 more-h2 Bangla": {
+      "pass": true,
+      "detail": "[\"আরও পছন্দের পণ্য\"]"
+    },
+    "PDP 1280 stock line Bangla": {
+      "pass": true,
+      "detail": "[\"স্টকে আছে\",\"স্টকে আছে (১৩৬টি)।\"]"
+    },
+    "PDP 1280 free-ship bullet Bangla": {
+      "pass": true,
+      "detail": "[\"১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলিভারি.\"]"
+    },
+    "PDP 1280 no-pageerrors": {
+      "pass": true,
+      "detail": "[]"
+    },
+    "PDP 390 more-tab Bangla": {
+      "pass": true,
+      "detail": "\"আরও পছন্দের পণ্য\""
+    },
+    "PDP 390 more-h2 Bangla": {
+      "pass": true,
+      "detail": "[\"আরও পছন্দের পণ্য\"]"
+    },
+    "PDP 390 stock line Bangla": {
+      "pass": true,
+      "detail": "[\"স্টকে আছে\",\"স্টকে আছে (১৩৬টি)।\"]"
+    },
+    "PDP 390 free-ship bullet Bangla": {
+      "pass": true,
+      "detail": "[\"১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলিভারি.\"]"
+    },
+    "PDP 390 no-pageerrors": {
+      "pass": true,
+      "detail": "[]"
+    },
+    "cart logged-out prompt Bangla": {
+      "pass": true,
+      "detail": "{\"hasEnglishPrompt\":false,\"hasBanglaPrompt\":true,\"signInBtn\":\"সাইন ইন\"}"
+    },
+    "cart logged-out button Bangla": {
+      "pass": true,
+      "detail": "{\"hasEnglishPrompt\":false,\"hasBanglaPrompt\":true,\"signInBtn\":\"সাইন ইন\"}"
+    },
+    "checkout 1280 tax Bangla": {
+      "pass": true,
+      "detail": "{\"hasEnglishTax\":false,\"hasBanglaTax\":true,\"hasEnglishSafe\":false,\"hasBanglaSafe\":true,\"summaryShown\":true}"
+    },
+    "checkout 1280 safe-payments Bangla": {
+      "pass": true,
+      "detail": "{\"hasEnglishTax\":false,\"hasBanglaTax\":true,\"hasEnglishSafe\":false,\"hasBanglaSafe\":true,\"summaryShown\":true}"
+    },
+    "checkout 1280 summary renders": {
+      "pass": true,
+      "detail": "{\"hasEnglishTax\":false,\"hasBanglaTax\":true,\"hasEnglishSafe\":false,\"hasBanglaSafe\":true,\"summaryShown\":true}"
+    },
+    "checkout 390 tax Bangla": {
+      "pass": true,
+      "detail": "{\"hasEnglishTax\":false,\"hasBanglaTax\":true,\"hasEnglishSafe\":false,\"hasBanglaSafe\":true,\"summaryShown\":true}"
+    },
+    "checkout 390 safe-payments Bangla": {
+      "pass": true,
+      "detail": "{\"hasEnglishTax\":false,\"hasBanglaTax\":true,\"hasEnglishSafe\":false,\"hasBanglaSafe\":true,\"summaryShown\":true}"
+    },
+    "checkout 390 summary renders": {
+      "pass": true,
+      "detail": "{\"hasEnglishTax\":false,\"hasBanglaTax\":true,\"hasEnglishSafe\":false,\"hasBanglaSafe\":true,\"summaryShown\":true}"
+    },
+    "returns-policy 1280 no-h-overflow": {
+      "pass": true,
+      "detail": "scrollWidth=1280 innerWidth=1280"
+    }
+  }
+}

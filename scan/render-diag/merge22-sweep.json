@@ -1,0 +1,155 @@
+{
+  "at": "2026-11-30T17:58:26.884Z",
+  "results": [
+    {
+      "id": "S-home",
+      "name": "standard home",
+      "pass": true,
+      "detail": "http=200 len=22927 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-search",
+      "name": "standard search",
+      "pass": true,
+      "detail": "http=200 len=8795 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-pdp",
+      "name": "standard pdp",
+      "pass": true,
+      "detail": "http=200 len=7684 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-department",
+      "name": "standard department",
+      "pass": true,
+      "detail": "http=200 len=2430 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-store",
+      "name": "standard store",
+      "pass": true,
+      "detail": "http=200 len=4136 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-cart",
+      "name": "standard cart",
+      "pass": true,
+      "detail": "http=200 len=2347 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-account",
+      "name": "standard account",
+      "pass": true,
+      "detail": "http=200 len=2463 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-help",
+      "name": "standard help",
+      "pass": true,
+      "detail": "http=200 len=2905 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-coupons",
+      "name": "standard coupons",
+      "pass": true,
+      "detail": "http=200 len=2755 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-seller",
+      "name": "standard seller",
+      "pass": true,
+      "detail": "http=200 len=2837 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-seller-register",
+      "name": "standard seller-register",
+      "pass": true,
+      "detail": "http=200 len=3830 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-checkout",
+      "name": "standard checkout",
+      "pass": true,
+      "detail": "http=200 len=2439 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-orders",
+      "name": "standard orders",
+      "pass": true,
+      "detail": "http=200 len=2463 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-deals",
+      "name": "standard deals",
+      "pass": true,
+      "detail": "http=200 len=22927 marker=true pageerrors=0"
+    },
+    {
+      "id": "S-wishlist",
+      "name": "standard wishlist",
+      "pass": true,
+      "detail": "http=200 len=2463 marker=true pageerrors=0"
+    },
+    {
+      "id": "M1-320",
+      "name": "checkout saved-address overflow @320px",
+      "pass": true,
+      "detail": "scrollWidth=320 selectW=264 placeVisible=true placeDisabled=false pageerrors=0"
+    },
+    {
+      "id": "M1-390",
+      "name": "checkout saved-address overflow @390px",
+      "pass": true,
+      "detail": "scrollWidth=390 selectW=334 placeVisible=true placeDisabled=false pageerrors=0"
+    },
+    {
+      "id": "M1-1280",
+      "name": "checkout saved-address overflow @1280px",
+      "pass": true,
+      "detail": "scrollWidth=1280 selectW=804 placeVisible=true placeDisabled=false pageerrors=0"
+    },
+    {
+      "id": "M2-320",
+      "name": "search overlay buttons @320px touch",
+      "pass": false,
+      "detail": "cards=0 btns=0 overViewport=0 outsideCard=0 textOverflow=0 cartOverlap=0 centreHitBtn=0 centreHitOther=0 pageerrors=0"
+    },
+    {
+      "id": "M2-390",
+      "name": "search overlay buttons @390px touch",
+      "pass": false,
+      "detail": "cards=0 btns=0 overViewport=0 outsideCard=0 textOverflow=0 cartOverlap=0 centreHitBtn=0 centreHitOther=0 pageerrors=0"
+    },
+    {
+      "id": "M2-1280",
+      "name": "search overlay buttons @1280px",
+      "pass": false,
+      "detail": "cards=0 btns=0 overViewport=0 outsideCard=0 textOverflow=0 cartOverlap=0 centreHitBtn=0 centreHitOther=0 pageerrors=0"
+    },
+    {
+      "id": "M2-click",
+      "name": "Similar items button real-click does something",
+      "pass": false,
+      "detail": "clicked=clicked hrefChanged=false pageerrors=0"
+    },
+    {
+      "id": "M3",
+      "name": "BN preview/similar/sold/Not-rated translated",
+      "pass": true,
+      "detail": "homePreview=true homeSimilar=true homeSold=true storeRated=true noEnglishLeft=true pageerrors=0"
+    },
+    {
+      "id": "M8",
+      "name": "touch targets ≥44px @390 spot census",
+      "pass": false,
+      "detail": "richCart=44 productTitle=-1 dealPill=-1 sortPills=45.5 follow=19.5 arrows=-1 tabs=19.5 pageerrors=0"
+    },
+    {
+      "id": "M9",
+      "name": "demo login E2E",
+      "pass": true,
+      "detail": "demoBtn=true dashboard=true pageerrors=0"
+    }
+  ]
+}

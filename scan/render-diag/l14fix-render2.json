@@ -1,0 +1,76 @@
+{
+  "log": [
+    {
+      "n": "dispute-seller-login",
+      "role": "seller",
+      "email": "demo-seller@nook.demo"
+    },
+    {
+      "n": "dispute-row",
+      "count": 0
+    },
+    {
+      "n": "dispute-modal-open",
+      "open": false,
+      "title": ""
+    },
+    {
+      "n": "dispute-reply-form",
+      "count": 0
+    },
+    {
+      "n": "diag-seller-register",
+      "status": 200,
+      "ok": true
+    },
+    {
+      "n": "diag-seller-login",
+      "role": "seller",
+      "email": "l14fix-seller3-mx35rrhb@nook.test"
+    },
+    {
+      "n": "diag-0-product",
+      "hasNewCopy": true,
+      "hasOldCopy": false,
+      "verdict": "FIXED"
+    },
+    {
+      "n": "diag-seller-delete",
+      "status": 200,
+      "deleted": true
+    },
+    {
+      "n": "cleanup-buyer-login",
+      "ok": true
+    },
+    {
+      "n": "cleanup-find-order",
+      "found": true,
+      "id": "7fdbe48b-eee0-4355-baf6-28800ac598b9",
+      "status": "placed"
+    },
+    {
+      "n": "cleanup-cancel-order",
+      "status": 200
+    },
+    {
+      "n": "cleanup-delete-buyer",
+      "status": 200,
+      "deleted": true
+    },
+    {
+      "n": "cleanup-buyer-gone",
+      "loginStatus": 401
+    },
+    {
+      "n": "cleanup-delete-buyer2",
+      "email": "l14fix-buyer2-mx35p6hm@nook.test",
+      "status": 200
+    },
+    {
+      "n": "cleanup-delete-buyer2",
+      "email": "l14fix-buyer2-mx35q8xy@nook.test",
+      "status": 200
+    }
+  ]
+}

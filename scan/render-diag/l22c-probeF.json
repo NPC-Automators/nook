@@ -1,0 +1,32 @@
+{
+  "bare-product": {
+    "h1": "",
+    "bodyStart": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhon",
+    "bodyLen": 2444,
+    "pageErrors": []
+  },
+  "bare-store": {
+    "h1": "",
+    "bodyStart": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhon",
+    "bodyLen": 2426,
+    "pageErrors": []
+  },
+  "bare-checkout-loggedout": {
+    "h1": "",
+    "bodyStart": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhon",
+    "bodyLen": 2439,
+    "pageErrors": []
+  },
+  "bare-orders-loggedout": {
+    "h1": "",
+    "bodyStart": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhon",
+    "bodyLen": 2440,
+    "pageErrors": []
+  },
+  "bad-view": {
+    "h1": "",
+    "bodyStart": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhon",
+    "bodyLen": 2403,
+    "pageErrors": []
+  }
+}

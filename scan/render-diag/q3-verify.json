@@ -1,0 +1,80 @@
+{
+  "steps": [
+    {
+      "step": "demo-login",
+      "status": "OK",
+      "detail": ""
+    },
+    {
+      "step": "fix3-disputes-table-no-hscroll",
+      "status": "OK",
+      "detail": "{\"table\":true,\"sectionClass\":true,\"rows\":11,\"wrapScrollW\":949,\"wrapClientW\":949,\"needsHScroll\":false,\"actionColRight\":1228,\"wrapRight\":1228,\"viewportW\":1280}"
+    },
+    {
+      "step": "fix4-ds-checkbox-attached",
+      "status": "OK",
+      "detail": "{\"found\":true,\"labelDisplay\":\"flex\",\"labelH\":19,\"cb\":{\"x\":895,\"y\":756,\"w\":13,\"h\":13,\"minH\":\"0px\"},\"text\":{\"x\":917,\"y\":754,\"w\":149,\"h\":15},\"sameRow\":true,\"gapPx\":9}"
+    },
+    {
+      "step": "fix2-inventory-search-input",
+      "status": "OK",
+      "detail": "{\"form\":true,\"hasQ\":true,\"placeholder\":\"Search by product name\",\"value\":\"\"}"
+    },
+    {
+      "step": "fix2-search-sends-q",
+      "status": "OK",
+      "detail": "requests=[\"http://127.0.0.1:3000/api/v1/seller/inventory?q=Velvet+Bow&page=1&per_page=20\"] url=http://127.0.0.1:3000/commerce.html?view=seller&tab=inventory&q=Velvet+Bow&filter=all"
+    },
+    {
+      "step": "fix2-search-finds-product",
+      "status": "OK",
+      "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller&tab=inventory&q=Velvet+Bow&filter=all\",\"heading\":\"Inventory | 1 result\",\"rows\":[\"Black Velvet Bow Hair Clip |  | Standard (20) · Gift pack (12)\\tCA76CF72\\t389\\t5\\tIn stock\\tAdjust Threshold History\"],\"rowCount\":1}"
+    }
+  ],
+  "disputes": {
+    "table": true,
+    "sectionClass": true,
+    "rows": 11,
+    "wrapScrollW": 949,
+    "wrapClientW": 949,
+    "needsHScroll": false,
+    "actionColRight": 1228,
+    "wrapRight": 1228,
+    "viewportW": 1280
+  },
+  "dsCentre": {
+    "found": true,
+    "labelDisplay": "flex",
+    "labelH": 19,
+    "cb": {
+      "x": 895,
+      "y": 756,
+      "w": 13,
+      "h": 13,
+      "minH": "0px"
+    },
+    "text": {
+      "x": 917,
+      "y": 754,
+      "w": 149,
+      "h": 15
+    },
+    "sameRow": true,
+    "gapPx": 9
+  },
+  "inventoryInput": {
+    "form": true,
+    "hasQ": true,
+    "placeholder": "Search by product name",
+    "value": ""
+  },
+  "inventorySearch": {
+    "sentQ": "http://127.0.0.1:3000/api/v1/seller/inventory?q=Velvet+Bow&page=1&per_page=20",
+    "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=inventory&q=Velvet+Bow&filter=all",
+    "heading": "Inventory | 1 result",
+    "rows": [
+      "Black Velvet Bow Hair Clip |  | Standard (20) · Gift pack (12)\tCA76CF72\t389\t5\tIn stock\tAdjust Threshold History"
+    ],
+    "rowCount": 1
+  }
+}

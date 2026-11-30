@@ -1,0 +1,70 @@
+{
+ "steps": [
+  {
+   "name": "1 home",
+   "ok": true,
+   "detail": "contains: Nook"
+  },
+  {
+   "name": "2 search shoes",
+   "ok": true,
+   "detail": "contains: results"
+  },
+  {
+   "name": "3 PDP",
+   "ok": true,
+   "detail": "contains: Add to cart"
+  },
+  {
+   "name": "4 superdeals",
+   "ok": true,
+   "detail": "contains: Deal"
+  },
+  {
+   "name": "5 coupons logged-out",
+   "ok": true,
+   "detail": "contains: NOOKBF500 | NOOKBF370"
+  },
+  {
+   "name": "6 help",
+   "ok": true,
+   "detail": "contains: Help"
+  },
+  {
+   "name": "7 cart empty",
+   "ok": true,
+   "detail": "contains: cart"
+  },
+  {
+   "name": "8 checkout empty",
+   "ok": true,
+   "detail": "contains: check out"
+  },
+  {
+   "name": "9 bangla search saree",
+   "ok": true,
+   "detail": "contains: 1 result"
+  },
+  {
+   "name": "10 demo login E2E",
+   "ok": true,
+   "detail": "Seller Center loaded as Demo Store"
+  },
+  {
+   "name": "11 seller products",
+   "ok": true,
+   "detail": "contains: Product"
+  },
+  {
+   "name": "12 seller disputes",
+   "ok": true,
+   "detail": "contains: Dispute"
+  }
+ ],
+ "pageErrors": [],
+ "consoleErrors": [],
+ "failedRequests": [
+  "http://127.0.0.1:3000/api/v1/auth/me",
+  "http://127.0.0.1:3000/api/v1/auth/me"
+ ]
+}

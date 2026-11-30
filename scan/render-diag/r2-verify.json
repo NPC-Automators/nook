@@ -1,0 +1,145 @@
+{
+  "steps": [
+    {
+      "step": "setup-buyer-register",
+      "status": "OK",
+      "detail": "status=201"
+    },
+    {
+      "step": "setup-buyer-address",
+      "status": "OK",
+      "detail": "id=57ff86d9-976a-410f-81ae-a2bdb387fd66"
+    },
+    {
+      "step": "setup-order-checkout",
+      "status": "OK",
+      "detail": "order=NK-20261130-0088 id=12bf2343-0000-4a6a-b2a1-fb99c2bb3d61 total=440"
+    },
+    {
+      "step": "setup-seller-token-via-ui",
+      "status": "OK",
+      "detail": "demo seller logged in via UI"
+    },
+    {
+      "step": "baseline-returns-total",
+      "status": "OK",
+      "detail": "status=200 total=1"
+    },
+    {
+      "step": "setup-order-confirmed",
+      "status": "OK",
+      "detail": "status=200 {\"data\":{\"id\":\"12bf2343-0000-4a6a-b2a1-fb99c2bb3d61\",\"order_number\":\"NK-20261130-0088\",\"status\":\"confirmed\",\"subtotal\":3"
+    },
+    {
+      "step": "setup-order-shipped",
+      "status": "OK",
+      "detail": "status=200 {\"data\":{\"id\":\"12bf2343-0000-4a6a-b2a1-fb99c2bb3d61\",\"order_number\":\"NK-20261130-0088\",\"status\":\"shipped\",\"subtotal\":380"
+    },
+    {
+      "step": "setup-order-delivered",
+      "status": "OK",
+      "detail": "status=200 {\"data\":{\"id\":\"12bf2343-0000-4a6a-b2a1-fb99c2bb3d61\",\"order_number\":\"NK-20261130-0088\",\"status\":\"delivered\",\"subtotal\":3"
+    },
+    {
+      "step": "buyer-return-button-on-delivered-order",
+      "status": "OK",
+      "detail": "present ('Request a return')"
+    },
+    {
+      "step": "buyer-return-form",
+      "status": "OK",
+      "detail": "{\"form\":true,\"claimReturn\":true,\"hasReason\":true}"
+    },
+    {
+      "step": "buyer-return-dispute-exists",
+      "status": "OK",
+      "detail": "id=c6424684-149f-4c03-aa5f-786aed750388 type=return status=open"
+    },
+    {
+      "step": "api-returns-lists-new-return",
+      "status": "OK",
+      "detail": "status=200 total=2 found=true"
+    },
+    {
+      "step": "ui-returns-tab-lists-order",
+      "status": "OK",
+      "detail": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (91) |  | Selling |  | Products | Inventory | Orders | Returns & disputes | Draft orders | Abandoned checkouts |  | Customers |  | Messages | Customers | Reviews | Q&A |  | Growth |  | Analytics | Promotions | Marketing | Coupons | Campaigns | Affiliate & partners |  | Store |  | Store profile | Verification (KYC) | Store categories | Collections | Content | Markets |  | Business |  | Finances & payouts | Shipping & delivery | Payments | Performance | Users & permissions | Doma"
+    },
+    {
+      "step": "ui-returns-open-dispute-button",
+      "status": "OK",
+      "detail": "present, wires to dispute"
+    },
+    {
+      "step": "ui-returns-dispute-modal",
+      "status": "OK",
+      "detail": "{\"text\":\"Dispute — NK-20261130-0088\\n×\\nBuyer\\nR2 Buyer\\nReason\\nR2 test return — wrong size, want a return | Claim: Return & Refund | Items: Black Velvet Bow Hair Clip | Return method: Return the item\\nType\\nReturn & refund\\nStatus\\nOpen\\nOpened\\n11/30/2026\\nResponse due\\n12/5/2026 — 5-day seller-response clock; no reply by then escalates the dispute to Nook mediation automatically\\nOrder total\\n৳440\\nGoods total\\n৳380 — refunds cover the goods total only, shipping excluded\\nReply to buyer\\nSend reply\\nPropose a partial re\",\"hasReply\":true,\"hasAccept\":true,\"hasReplace\":true}"
+    },
+    {
+      "step": "ui-products-hint-hidden-verified",
+      "status": "OK",
+      "detail": "hintShown=false bannerApproved=true :: DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (91) |  | Selling |  | Products | Inventory | Orders | Returns & disputes | Draft orders | Abandoned checkouts |  | Customers |  | Messages | Customers | Reviews | Q&A |  | Growth | "
+    },
+    {
+      "step": "setup-fresh-seller-register",
+      "status": "OK",
+      "detail": "status=200 "
+    },
+    {
+      "step": "setup-fresh-seller-kyc-pending",
+      "status": "OK",
+      "detail": "status=pending"
+    },
+    {
+      "step": "ui-products-hint-shown-pending",
+      "status": "OK",
+      "detail": "RT | R2 Test Store 2e5d021b | Marketplace Store · ★ — · 0 followers | View storefront ↗ |  | General |  | Overview | Notifications |  | Selling |  | Products | Inventory | Orders | Returns & disputes | Draft orders | Abandoned checkouts |  | Customers |  | Messages | Customers | Reviews | Q&A |  | G"
+    },
+    {
+      "step": "cleanup-dispute-resolve-replace",
+      "status": "OK",
+      "detail": "status=200 {\"data\":{\"id\":\"c6424684-149f-4c03-aa5f-786aed750388\",\"order_id\":\"12bf2343-0000-4a6a-b2a1-fb99c2bb3d61\",\"user_id\":\"75f1e830-8d90-4bf6-926e-643457b2d9c1"
+    },
+    {
+      "step": "cleanup-buyer-deleted",
+      "status": "OK",
+      "detail": "status=200 {\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    },
+    {
+      "step": "cleanup-fresh-seller-deleted",
+      "status": "OK",
+      "detail": "status=200 {\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":true}}"
+    },
+    {
+      "step": "cleanup-buyer-login-401",
+      "status": "OK",
+      "detail": "status=401"
+    },
+    {
+      "step": "cleanup-stock-restored",
+      "status": "OK",
+      "detail": "before=388 after=388"
+    },
+    {
+      "step": "cleanup-returns-total-restored",
+      "status": "OK",
+      "detail": "before=1 after=1"
+    }
+  ],
+  "order": {
+    "id": "12bf2343-0000-4a6a-b2a1-fb99c2bb3d61",
+    "order_number": "NK-20261130-0088",
+    "total": 440
+  },
+  "stockBefore": 388,
+  "baselineReturnsTotal": 1,
+  "delivered": true,
+  "dispute": {
+    "id": "c6424684-149f-4c03-aa5f-786aed750388",
+    "type": "return",
+    "status": "open"
+  },
+  "resolveStatus": "resolved",
+  "stockAfter": 388,
+  "returnsTotalAfter": 1
+}

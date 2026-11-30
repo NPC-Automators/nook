@@ -1,0 +1,348 @@
+{
+  "errors": [],
+  "setup": {
+    "addrBuyer": {
+      "hasAddress": true,
+      "addrId": true
+    },
+    "noAddrBuyer": {
+      "hasAddress": false
+    }
+  },
+  "item1": {
+    "w320": {
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "hasSavedAddrSelect": true,
+      "selectRect": {
+        "l": 28,
+        "r": 292,
+        "w": 264
+      },
+      "selectOptionLen": 87,
+      "placeOrder": {
+        "l": 28,
+        "r": 119,
+        "w": 91,
+        "visible": true,
+        "disabled": false
+      }
+    },
+    "w390": {
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "hasSavedAddrSelect": true,
+      "selectRect": {
+        "l": 28,
+        "r": 362,
+        "w": 334
+      },
+      "selectOptionLen": 87,
+      "placeOrder": {
+        "l": 28,
+        "r": 119,
+        "w": 91,
+        "visible": true,
+        "disabled": false
+      }
+    },
+    "w1280": {
+      "scrollWidth": 1280,
+      "innerWidth": 1280,
+      "hasSavedAddrSelect": true,
+      "selectRect": {
+        "l": 52,
+        "r": 855,
+        "w": 804
+      },
+      "selectOptionLen": 87,
+      "placeOrder": {
+        "l": 52,
+        "r": 143,
+        "w": 91,
+        "visible": true,
+        "disabled": false
+      }
+    },
+    "controlNoAddr390": {
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "hasSavedAddrSelect": false,
+      "selectRect": null,
+      "selectOptionLen": 0,
+      "placeOrder": {
+        "l": 28,
+        "r": 119,
+        "w": 91,
+        "visible": true,
+        "disabled": false
+      }
+    }
+  },
+  "item2": {
+    "en320": {
+      "vw": 320,
+      "cards": 18,
+      "cols": 2,
+      "btns": 36,
+      "overCount": 0,
+      "overSample": [],
+      "labels": [
+        "See preview",
+        "See preview",
+        "See preview"
+      ],
+      "simLabels": [
+        "Similar items",
+        "Similar items",
+        "Similar items"
+      ],
+      "hoverState": {
+        "opacity": "1"
+      }
+    },
+    "en390": {
+      "vw": 390,
+      "cards": 18,
+      "cols": 2,
+      "btns": 36,
+      "overCount": 0,
+      "overSample": [],
+      "labels": [
+        "See preview",
+        "See preview",
+        "See preview"
+      ],
+      "simLabels": [
+        "Similar items",
+        "Similar items",
+        "Similar items"
+      ],
+      "hoverState": {
+        "opacity": "1"
+      }
+    },
+    "en390touch": {
+      "vw": 390,
+      "cards": 18,
+      "cols": 2,
+      "btns": 36,
+      "overCount": 0,
+      "overSample": [],
+      "labels": [
+        "See preview",
+        "See preview",
+        "See preview"
+      ],
+      "simLabels": [
+        "Similar items",
+        "Similar items",
+        "Similar items"
+      ],
+      "hoverState": null
+    },
+    "en1280": {
+      "vw": 1280,
+      "cards": 18,
+      "cols": 4,
+      "btns": 36,
+      "overCount": 0,
+      "overSample": [],
+      "labels": [
+        "See preview",
+        "See preview",
+        "See preview"
+      ],
+      "simLabels": [
+        "Similar items",
+        "Similar items",
+        "Similar items"
+      ],
+      "hoverState": {
+        "opacity": "1"
+      }
+    },
+    "bn320": {
+      "vw": 320,
+      "cards": 18,
+      "cols": 2,
+      "btns": 36,
+      "overCount": 0,
+      "overSample": [],
+      "labels": [
+        "প্রিভিউ দেখুন",
+        "প্রিভিউ দেখুন",
+        "প্রিভিউ দেখুন"
+      ],
+      "simLabels": [
+        "একই ধরনের পণ্য",
+        "একই ধরনের পণ্য",
+        "একই ধরনের পণ্য"
+      ],
+      "hoverState": {
+        "opacity": "1"
+      }
+    },
+    "bn390touch": {
+      "vw": 390,
+      "cards": 18,
+      "cols": 2,
+      "btns": 36,
+      "overCount": 0,
+      "overSample": [],
+      "labels": [
+        "প্রিভিউ দেখুন",
+        "প্রিভিউ দেখুন",
+        "প্রিভিউ দেখুন"
+      ],
+      "simLabels": [
+        "একই ধরনের পণ্য",
+        "একই ধরনের পণ্য",
+        "একই ধরনের পণ্য"
+      ],
+      "hoverState": null
+    }
+  },
+  "item3": {
+    "homeBN": {
+      "ratings": [
+        "★★★★★ 5.0 · ৫০ বিক্রি",
+        "★★★★★ 4.5 · ২৬ বিক্রি",
+        "★★★★★ 5.0 · ৬ বিক্রি",
+        "☆☆☆☆☆ রেটিং নেই · ০ বিক্রি",
+        "☆☆☆☆☆ রেটিং নেই · ০ বিক্রি",
+        "☆☆☆☆☆ রেটিং নেই · ০ বিক্রি",
+        "☆☆☆☆☆ রেটিং নেই · ০ বিক্রি",
+        "☆☆☆☆☆ রেটিং নেই · ২ বিক্রি"
+      ],
+      "preview": [
+        "প্রিভিউ দেখুন",
+        "প্রিভিউ দেখুন",
+        "প্রিভিউ দেখুন"
+      ],
+      "similar": [
+        "একই ধরনের পণ্য",
+        "একই ধরনের পণ্য",
+        "একই ধরনের পণ্য"
+      ],
+      "hasNotRated": false,
+      "hasSoldEn": false,
+      "hasBnSold": true,
+      "hasBnNotRated": true,
+      "hasSeePreviewEn": false,
+      "hasSimilarEn": false
+    },
+    "homeEN": {
+      "ratings": [
+        "★★★★★ 5.0 · 50 sold",
+        "★★★★★ 4.5 · 26 sold",
+        "★★★★★ 5.0 · 6 sold",
+        "☆☆☆☆☆ Not rated · 0 sold",
+        "☆☆☆☆☆ Not rated · 0 sold",
+        "☆☆☆☆☆ Not rated · 0 sold",
+        "☆☆☆☆☆ Not rated · 0 sold",
+        "☆☆☆☆☆ Not rated · 2 sold"
+      ],
+      "preview": [
+        "See preview",
+        "See preview",
+        "See preview"
+      ],
+      "similar": [
+        "Similar items",
+        "Similar items",
+        "Similar items"
+      ],
+      "hasNotRated": true,
+      "hasSoldEn": true,
+      "hasBnSold": false,
+      "hasBnNotRated": false,
+      "hasSeePreviewEn": true,
+      "hasSimilarEn": true
+    },
+    "storeBN": {
+      "ratings": [
+        "★★★★★ 5.0 · ৫০ বিক্রি",
+        "★★★★★ 4.5 · ২৬ বিক্রি",
+        "★★★★★ 5.0 · ৬ বিক্রি",
+        "☆☆☆☆☆ রেটিং নেই · ০ বিক্রি",
+        "☆☆☆☆☆ রেটিং নেই · ০ বিক্রি",
+        "☆☆☆☆☆ রেটিং নেই · ০ বিক্রি",
+        "☆☆☆☆☆ রেটিং নেই · ০ বিক্রি",
+        "☆☆☆☆☆ রেটিং নেই · ২ বিক্রি"
+      ],
+      "preview": [],
+      "similar": [],
+      "hasNotRated": false,
+      "hasSoldEn": false,
+      "hasBnSold": true,
+      "hasBnNotRated": true,
+      "hasSeePreviewEn": false,
+      "hasSimilarEn": false
+    },
+    "storeEN": {
+      "ratings": [
+        "★★★★★ 5.0 · 50 sold",
+        "★★★★★ 4.5 · 26 sold",
+        "★★★★★ 5.0 · 6 sold",
+        "☆☆☆☆☆ Not rated · 0 sold",
+        "☆☆☆☆☆ Not rated · 0 sold",
+        "☆☆☆☆☆ Not rated · 0 sold",
+        "☆☆☆☆☆ Not rated · 0 sold",
+        "☆☆☆☆☆ Not rated · 2 sold"
+      ],
+      "preview": [],
+      "similar": [],
+      "hasNotRated": true,
+      "hasSoldEn": true,
+      "hasBnSold": false,
+      "hasBnNotRated": false,
+      "hasSeePreviewEn": false,
+      "hasSimilarEn": false
+    }
+  },
+  "item4": {
+    "totalLocs": 60,
+    "bareProduct": [],
+    "gated": [],
+    "badStatus": [],
+    "view_product": {
+      "newPageErrors": 0,
+      "bodyHasNotFound": true,
+      "bodyLen": 400
+    },
+    "view_bogus-view-xyz": {
+      "newPageErrors": 0,
+      "bodyHasNotFound": true,
+      "bodyLen": 400
+    },
+    "note": "Graceful-state recheck in y1-followup.json (full-body scan): both bare product and bogus view render a not-found state with 0 JS errors."
+  },
+  "pageErrors": [
+    "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ],
+  "pageErrorCount": 79,
+  "cleanup": {
+    "addr": {
+      "clearCart": 200,
+      "deleteAddress": 200,
+      "deleteAccount": 200
+    },
+    "noaddr": {
+      "clearCart": 200,
+      "deleteAddress": "n/a",
+      "deleteAccount": 200
+    },
+    "note": "Accounts deleted via DELETE /api/v1/auth/account with password confirmation after first attempt (415: body required); re-verified 0 users matching y1-%@nook.test remain."
+  },
+  "pageErrorNote": "All 79 console entries were net::ERR_TUNNEL_CONNECTION_FAILED on remote huggingface.co image URLs (pre-existing egress-proxy noise, y1-followup.json homeFailedReqs); 0 JS pageerror exceptions on every page."
+}

@@ -1,0 +1,41 @@
+{
+  "at": "2026-11-30T18:02:38.777Z",
+  "results": [
+    {
+      "id": "M2-320",
+      "name": "search overlay buttons (scrolled) @320px touch",
+      "pass": true,
+      "detail": "cards=6 btns=12 overViewport=0 outsideCard=0 textOverflow=0 cartOverlap=0 centreHitBtn=12 centreHitOther=0 () pageerrors=0"
+    },
+    {
+      "id": "M2-390",
+      "name": "search overlay buttons (scrolled) @390px touch",
+      "pass": true,
+      "detail": "cards=6 btns=12 overViewport=0 outsideCard=0 textOverflow=0 cartOverlap=0 centreHitBtn=12 centreHitOther=0 () pageerrors=0"
+    },
+    {
+      "id": "M2-1280",
+      "name": "search overlay buttons (scrolled) @1280px",
+      "pass": false,
+      "detail": "cards=6 btns=12 overViewport=0 outsideCard=0 textOverflow=0 cartOverlap=0 centreHitBtn=0 centreHitOther=12 (SPAN.product-no-image) pageerrors=0"
+    },
+    {
+      "id": "M2-tap",
+      "name": "Similar items real tap (scrolled) opens dialog",
+      "pass": true,
+      "detail": "tapAt={\"x\":79.25,\"y\":422.15625} dialogOpen=true pageerrors=0"
+    },
+    {
+      "id": "M8-deals",
+      "name": "deal-pill ≥44px @390 (deals filter state)",
+      "pass": true,
+      "detail": "filter=clicked n=24 minH=44 url=http://localhost:3000/?department=deals#catalogue pageerrors=0"
+    },
+    {
+      "id": "M8-tabs",
+      "name": "4 store tabs ≥44px @390 (rating-stats 20px is Y3 out-of-scope, Loop 23)",
+      "pass": true,
+      "detail": "tabs=[{\"txt\":\"Store Home\",\"h\":45},{\"txt\":\"Products ⌄\",\"h\":45},{\"txt\":\"Sale\",\"h\":45},{\"txt\":\"Feedback\",\"h\":45}] ratingStats={\"txt\":\"4.7★ store rating \",\"h\":20} pageerrors=0"
+    }
+  ]
+}

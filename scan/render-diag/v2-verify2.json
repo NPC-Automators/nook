@@ -1,0 +1,44 @@
+{
+  "results": {
+    "finances-shape": "{\"data\":{\"gross_revenue\":1300,\"fee_5_percent\":59,\"net_revenue\":1141,\"pending_payout\":301492,\"available_balance\":841,\"pending_withdrawals\":300,\"refunded_total\":100,\"withdrawn_total\":300,\"per_order\":[{\"order_id\":\"f8fd623d-00bd-4411-bd6d-acfaa47976a7\",\"order_number\":\"NK-20261129-0013\",\"total\":650,\"fee\"",
+    "withdrawals-summary": {
+      "total": 22,
+      "pending": [
+        {
+          "ref": "PY-2026-A45AD9DB",
+          "amount": 100,
+          "created": "2026-11-30 15:18:28"
+        },
+        {
+          "ref": "PY-2026-B5A4CFBC",
+          "amount": 100,
+          "created": "2026-11-30 14:14:06"
+        },
+        {
+          "ref": "PY-2026-2E575B7C",
+          "amount": 100,
+          "created": "2026-11-30 14:10:09"
+        }
+      ],
+      "cancelled100": [
+        "PY-2026-10C4944E",
+        "PY-2026-D98A1CE4",
+        "PY-2026-E356E099",
+        "PY-2026-141016CF",
+        "PY-2026-55937104",
+        "PY-2026-DB40B858",
+        "PY-2026-B2DD24FA",
+        "PY-2026-5142E5CD",
+        "PY-2026-7DA68CFB",
+        "PY-2026-FA19DE07",
+        "PY-2026-D195F748",
+        "PY-2026-04459E74"
+      ]
+    },
+    "payout-modal-live": "PASS title=\"Request payout\" submit=\"Request payout\" tabBtn=\"Request payout\" amountLabel=\"Amount (BDT) — available ৳841\"",
+    "payout-modal-closed-no-submit": "modal still present",
+    "no-withdrawal-from-modal-open": "PASS",
+    "page-errors": "PASS (0)"
+  },
+  "errs": []
+}

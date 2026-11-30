@@ -1,0 +1,125 @@
+{
+  "steps": [
+    {
+      "name": "F1 early select snapshot (info only — first paint is static 42)",
+      "ok": true,
+      "detail": "earlyN=44 prime=ABSENT (expected: the 5 API rows join on merge, after first paint)"
+    },
+    {
+      "name": "F1 prime suggested in Bangla via header search",
+      "ok": true,
+      "detail": "[\"prime=স্ট্রিমিং ও ভিডিও\",\"tech=ইলেকট্রনিকস\"]"
+    },
+    {
+      "name": "F1 settled dept select all Bangla",
+      "ok": true,
+      "detail": "n=31 bad=[]"
+    },
+    {
+      "name": "F1 note: prime trimmed from settled select (0 products, expected)",
+      "ok": true,
+      "detail": "absent (trimmed)"
+    },
+    {
+      "name": "F4 SuperDeals badges in Bangla",
+      "ok": true,
+      "detail": "[\"সুপারডিলস\"] n=4"
+    },
+    {
+      "name": "F2 home image placeholders in Bangla",
+      "ok": true,
+      "detail": "[\"ছবি পাওয়া যায়নি\"] n=28"
+    },
+    {
+      "name": "F5 store ship-note translated",
+      "ok": true,
+      "detail": "true"
+    },
+    {
+      "name": "F5 store coupons sign-in translated",
+      "ok": true,
+      "detail": "true"
+    },
+    {
+      "name": "F5 store search pill translated (home tab; input lives on all-items tab)",
+      "ok": true,
+      "detail": "{\"pill\":\"এই দোকানে খুঁজুন\",\"placeholder\":\"NO INPUT\"}"
+    },
+    {
+      "name": "F5 store sorts translated (home tab)",
+      "ok": true,
+      "detail": "[\"সেরা মিল\",\"অর্ডার\",\"নতুন\",\"মূল্য\"]"
+    },
+    {
+      "name": "F5 store search input placeholder translated (all-items tab)",
+      "ok": true,
+      "detail": "\"এই দোকানে খুঁজুন\""
+    },
+    {
+      "name": "F5 store sorts translated (all-items tab)",
+      "ok": true,
+      "detail": "[\"সেরা মিল\",\"অর্ডার\",\"নতুন\",\"মূল্য\"]"
+    },
+    {
+      "name": "setup buyer registered",
+      "ok": true,
+      "detail": "status=201 {\"data\":{\"user\":{\"id\":\"c0069a90-6ec2-42e2-89d4-8c2de94c6b8c\",\"email\":\"s2-coins-mx3arbx1@nook.test\",\"name\":\"S2 Coins\",\"phone\":null,\"role\":\"buyer\",\"created_at\":\"2026-11-30 13:22:06\"},\"token\":\"eyJ0eXAiOi"
+    },
+    {
+      "name": "setup buyer logged in",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "setup buyer holds 20 coins",
+      "ok": true,
+      "detail": "checkin=201 balance=20"
+    },
+    {
+      "name": "setup product added to cart",
+      "ok": true,
+      "detail": "clicked"
+    },
+    {
+      "name": "checkout renders with use-coins box",
+      "ok": true,
+      "detail": "{\"hasBox\":true,\"coinsLine\":\"৳0\",\"total\":\"৳2,329\",\"bodyHasAddressForm\":true}"
+    },
+    {
+      "name": "F3 ticking use-coins shows honest explanation (EN)",
+      "ok": true,
+      "detail": "{\"note\":\"You need at least 100 coins to use them at checkout — you have 20.\",\"coins\":\"৳0\",\"total\":\"৳2,329\",\"checked\":true}"
+    },
+    {
+      "name": "F3 coins discount stays ৳0",
+      "ok": true,
+      "detail": "coins=৳0"
+    },
+    {
+      "name": "F3 total unchanged by tick",
+      "ok": true,
+      "detail": "before=৳2,329 after=৳2,329"
+    },
+    {
+      "name": "F3 Bangla note on reload with persisted tick",
+      "ok": false,
+      "detail": "{\"note\":\"You need at least 100 coins to use them at checkout — you have 20.\",\"checked\":true,\"coinsLine\":\"Coins (20 available · 100 = ৳10)৳0\"}"
+    },
+    {
+      "name": "F2 cart image placeholders in Bangla (if any shown)",
+      "ok": false,
+      "detail": "[{\"text\":\"Image unavailable\",\"where\":\"rich-card\"},{\"text\":\"Image unavailable\",\"where\":\"rich-card\"},{\"text\":\"Image unavailable\",\"where\":\"rich-card\"},{\"text\":\"Image unavailable\",\"where\":\"rich-card\"},{\"text\":\"Image unavailable\",\"where\":\"rich-card\"},{\"text\":\"Image unavailable\",\"where\":\"rich-card\"},{\"text\":\"Image unavailable\",\"where\":\"rich-card\"}] n=7"
+    },
+    {
+      "name": "cleanup test buyer deleted",
+      "ok": true,
+      "detail": "status=200 {\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":false}}"
+    },
+    {
+      "name": "cleanup token revoked after delete",
+      "ok": true,
+      "detail": "status=401"
+    }
+  ],
+  "pageErrors": []
+}

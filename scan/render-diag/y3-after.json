@@ -1,0 +1,4575 @@
+{
+  "similar-btn-320": {
+    "vw": 320,
+    "sw": 320,
+    "btns": [
+      {
+        "right": 146,
+        "w": 59,
+        "h": 46,
+        "cardRight": 146,
+        "hitAtCentre": "none",
+        "hitIsSelf": null
+      },
+      {
+        "right": 297,
+        "w": 59,
+        "h": 46,
+        "cardRight": 297,
+        "hitAtCentre": "none",
+        "hitIsSelf": null
+      },
+      {
+        "right": 146,
+        "w": 59,
+        "h": 46,
+        "cardRight": 146,
+        "hitAtCentre": "none",
+        "hitIsSelf": null
+      }
+    ],
+    "richCart": [
+      {
+        "w": 44,
+        "h": 44
+      },
+      {
+        "w": 44,
+        "h": 44
+      },
+      {
+        "w": 44,
+        "h": 44
+      }
+    ],
+    "overflowX": false,
+    "pageErrors": []
+  },
+  "similar-btn-390": {
+    "vw": 390,
+    "sw": 390,
+    "btns": [
+      {
+        "right": 181,
+        "w": 77,
+        "h": 46,
+        "cardRight": 181,
+        "hitAtCentre": "none",
+        "hitIsSelf": null
+      },
+      {
+        "right": 367,
+        "w": 77,
+        "h": 46,
+        "cardRight": 367,
+        "hitAtCentre": "none",
+        "hitIsSelf": null
+      },
+      {
+        "right": 181,
+        "w": 77,
+        "h": 46,
+        "cardRight": 181,
+        "hitAtCentre": "none",
+        "hitIsSelf": null
+      }
+    ],
+    "richCart": [
+      {
+        "w": 44,
+        "h": 44
+      },
+      {
+        "w": 44,
+        "h": 44
+      },
+      {
+        "w": 44,
+        "h": 44
+      }
+    ],
+    "overflowX": false,
+    "pageErrors": []
+  },
+  "btn-census-390-home": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "overflowX": false,
+    "totalVisibleButtons": 212,
+    "smallGroups": {
+      "hero-dot is-active :: ": {
+        "n": 1,
+        "w": 28,
+        "h": 28
+      },
+      "hero-dot :: ": {
+        "n": 1,
+        "w": 28,
+        "h": 28
+      },
+      "filter :: All": {
+        "n": 1,
+        "w": 44,
+        "h": 44
+      },
+      "result-action :: Check availability": {
+        "n": 2,
+        "w": 119,
+        "h": 29
+      }
+    },
+    "smallDetail": [
+      {
+        "cls": "hero-dot is-active",
+        "text": "",
+        "w": 28,
+        "h": 28,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "hero-dot",
+        "text": "",
+        "w": 28,
+        "h": 28,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "All",
+        "w": 44,
+        "h": 44,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "result-action",
+        "text": "Check availability",
+        "w": 119,
+        "h": 29,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "result-action",
+        "text": "Check availability",
+        "w": 119,
+        "h": 29,
+        "tag": "BUTTON"
+      }
+    ],
+    "pageErrors": []
+  },
+  "btn-census-390-search": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "overflowX": false,
+    "totalVisibleButtons": 143,
+    "smallGroups": {
+      "text-button :: Clear": {
+        "n": 1,
+        "w": 31,
+        "h": 44
+      }
+    },
+    "smallDetail": [
+      {
+        "cls": "text-button",
+        "text": "Clear",
+        "w": 31,
+        "h": 44,
+        "tag": "BUTTON"
+      }
+    ],
+    "pageErrors": []
+  },
+  "btn-census-390-pdp": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "overflowX": false,
+    "totalVisibleButtons": 49,
+    "smallGroups": {
+      "variant :: L": {
+        "n": 1,
+        "w": 37,
+        "h": 44
+      },
+      "variant :: M": {
+        "n": 1,
+        "w": 41,
+        "h": 44
+      },
+      "variant :: S": {
+        "n": 1,
+        "w": 38,
+        "h": 44
+      }
+    },
+    "smallDetail": [
+      {
+        "cls": "variant",
+        "text": "L",
+        "w": 37,
+        "h": 44,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "variant",
+        "text": "M",
+        "w": 41,
+        "h": 44,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "variant",
+        "text": "S",
+        "w": 38,
+        "h": 44,
+        "tag": "BUTTON"
+      }
+    ],
+    "pageErrors": []
+  },
+  "btn-census-390-store": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "overflowX": false,
+    "totalVisibleButtons": 23,
+    "smallGroups": {
+      "(no-class) :: 4.7★ store rating · 1 follow": {
+        "n": 1,
+        "w": 169,
+        "h": 20
+      },
+      "(no-class) :: Hot deals →": {
+        "n": 1,
+        "w": 93,
+        "h": 19
+      }
+    },
+    "smallDetail": [
+      {
+        "cls": "(no-class)",
+        "text": "4.7★ store rating · 1 follower",
+        "w": 169,
+        "h": 20,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "(no-class)",
+        "text": "Hot deals →",
+        "w": 93,
+        "h": 19,
+        "tag": "BUTTON"
+      }
+    ],
+    "pageErrors": []
+  },
+  "btn-census-390-deals": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "overflowX": false,
+    "totalVisibleButtons": 139,
+    "smallGroups": {
+      "filter :: All": {
+        "n": 1,
+        "w": 44,
+        "h": 44
+      }
+    },
+    "smallDetail": [
+      {
+        "cls": "filter",
+        "text": "All",
+        "w": 44,
+        "h": 44,
+        "tag": "BUTTON"
+      }
+    ],
+    "pageErrors": []
+  },
+  "btn-census-390-cart": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "overflowX": false,
+    "totalVisibleButtons": 7,
+    "smallGroups": {},
+    "smallDetail": [],
+    "pageErrors": []
+  },
+  "btn-census-390-coupons": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "overflowX": false,
+    "totalVisibleButtons": 8,
+    "smallGroups": {},
+    "smallDetail": [],
+    "pageErrors": []
+  },
+  "btn-census-390-help": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "overflowX": false,
+    "totalVisibleButtons": 15,
+    "smallGroups": {},
+    "smallDetail": [],
+    "pageErrors": []
+  },
+  "store-tabs-390": {
+    "tabs": {
+      "home": {
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "overflowX": false,
+        "totalVisibleButtons": 23,
+        "smallGroups": {
+          "(no-class) :: 4.7★ store rating · 1 follow": {
+            "n": 1,
+            "w": 169,
+            "h": 20
+          },
+          "(no-class) :: Hot deals →": {
+            "n": 1,
+            "w": 93,
+            "h": 19
+          }
+        },
+        "smallDetail": [
+          {
+            "cls": "(no-class)",
+            "text": "4.7★ store rating · 1 follower",
+            "w": 169,
+            "h": 20,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Hot deals →",
+            "w": 93,
+            "h": 19,
+            "tag": "BUTTON"
+          }
+        ]
+      },
+      "products": {
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "overflowX": false,
+        "totalVisibleButtons": 88,
+        "smallGroups": {
+          "(no-class) :: 4.7★ store rating · 1 follow": {
+            "n": 1,
+            "w": 169,
+            "h": 20
+          },
+          "(no-class) :: Men’s Fashion›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Toys, Kids & Hobbies›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Health & Household›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Beauty & Personal Care›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Home & Kitchen›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Patio, Lawn & Garden›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Furniture›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Appliances›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Lights & Lighting›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Sports & Outdoors›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Grocery & Gourmet Food›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Packaging & Printing›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Electronics›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Security & Protection›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Office & School Supplies›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Arts, Crafts & Sewing›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Automotive & Motorcycle›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Computers, Office & Security": {
+            "n": 2,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Luggage & Travel Gear›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Shoes & Footwear›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Women’s Fashion›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Boys’ Fashion›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Girls’ Fashion›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Food Service & Hospitality›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Baby & Maternity›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: Weddings & Events›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: view all products›": {
+            "n": 1,
+            "w": 218,
+            "h": 38
+          },
+          "(no-class) :: All products": {
+            "n": 1,
+            "w": 364,
+            "h": 39
+          },
+          "(no-class) :: Men’s Fashion (88)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Jewelry, Watches & Accessori": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Toys, Kids & Hobbies (19)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Health & Household (16)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Beauty & Personal Care (81)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Home & Kitchen (77)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Patio, Lawn & Garden (4)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Furniture (47)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Appliances (25)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Lights & Lighting (10)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Sports & Outdoors (17)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Grocery & Gourmet Food (28)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Phones & Telecommunications ": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Packaging & Printing (1)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Electronics (8)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Security & Protection (1)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Business, Office & Industria": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Office & School Supplies (2)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Arts, Crafts & Sewing (1)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Automotive & Motorcycle (1)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Luggage & Travel Gear (39)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Shoes & Footwear (75)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Women’s Fashion (42)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Boys’ Fashion (33)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Girls’ Fashion (29)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Food Service & Hospitality (": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Baby & Maternity (8)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Weddings & Events (2)": {
+            "n": 1,
+            "w": 364,
+            "h": 38
+          },
+          "(no-class) :: Free shipping over ৳1,500": {
+            "n": 1,
+            "w": 188,
+            "h": 34
+          },
+          "(no-class) :: New Arrivals": {
+            "n": 1,
+            "w": 104,
+            "h": 34
+          },
+          "(no-class) :: Top Selling": {
+            "n": 1,
+            "w": 94,
+            "h": 34
+          },
+          "(no-class) :: Sale": {
+            "n": 1,
+            "w": 53,
+            "h": 34
+          },
+          "(no-class) :: 1": {
+            "n": 1,
+            "w": 34,
+            "h": 34
+          },
+          "(no-class) :: 2": {
+            "n": 1,
+            "w": 34,
+            "h": 34
+          },
+          "(no-class) :: 25": {
+            "n": 1,
+            "w": 38,
+            "h": 34
+          },
+          "(no-class) :: Next ›": {
+            "n": 1,
+            "w": 59,
+            "h": 34
+          },
+          "(no-class) :: Go": {
+            "n": 1,
+            "w": 41,
+            "h": 34
+          }
+        },
+        "smallDetail": [
+          {
+            "cls": "(no-class)",
+            "text": "4.7★ store rating · 1 follower",
+            "w": 169,
+            "h": 20,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Men’s Fashion›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Toys, Kids & Hobbies›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Health & Household›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Beauty & Personal Care›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Home & Kitchen›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Patio, Lawn & Garden›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Furniture›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Appliances›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Lights & Lighting›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Sports & Outdoors›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Grocery & Gourmet Food›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Packaging & Printing›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Electronics›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Security & Protection›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Office & School Supplies›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Arts, Crafts & Sewing›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Automotive & Motorcycle›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Computers, Office & Security›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Luggage & Travel Gear›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Shoes & Footwear›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Women’s Fashion›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Boys’ Fashion›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Girls’ Fashion›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Food Service & Hospitality›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Baby & Maternity›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Weddings & Events›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "view all products›",
+            "w": 218,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "All products",
+            "w": 364,
+            "h": 39,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Men’s Fashion (88)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Jewelry, Watches & Accessories (62)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Toys, Kids & Hobbies (19)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Health & Household (16)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Beauty & Personal Care (81)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Home & Kitchen (77)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Patio, Lawn & Garden (4)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Furniture (47)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Appliances (25)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Lights & Lighting (10)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Sports & Outdoors (17)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Grocery & Gourmet Food (28)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Phones & Telecommunications (1)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Packaging & Printing (1)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Electronics (8)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Security & Protection (1)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Business, Office & Industrial Supplies (",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Office & School Supplies (2)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Arts, Crafts & Sewing (1)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Automotive & Motorcycle (1)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Computers, Office & Security (4)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Luggage & Travel Gear (39)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Shoes & Footwear (75)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Women’s Fashion (42)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Boys’ Fashion (33)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Girls’ Fashion (29)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Food Service & Hospitality (1)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Baby & Maternity (8)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Weddings & Events (2)",
+            "w": 364,
+            "h": 38,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Free shipping over ৳1,500",
+            "w": 188,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "New Arrivals",
+            "w": 104,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Top Selling",
+            "w": 94,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Sale",
+            "w": 53,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "1",
+            "w": 34,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "2",
+            "w": 34,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "25",
+            "w": 38,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Next ›",
+            "w": 59,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Go",
+            "w": 41,
+            "h": 34,
+            "tag": "BUTTON"
+          }
+        ]
+      },
+      "blackfriday": {
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "overflowX": false,
+        "totalVisibleButtons": 18,
+        "smallGroups": {
+          "(no-class) :: 4.7★ store rating · 1 follow": {
+            "n": 1,
+            "w": 169,
+            "h": 20
+          }
+        },
+        "smallDetail": [
+          {
+            "cls": "(no-class)",
+            "text": "4.7★ store rating · 1 follower",
+            "w": 169,
+            "h": 20,
+            "tag": "BUTTON"
+          }
+        ]
+      },
+      "feedback": {
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "overflowX": false,
+        "totalVisibleButtons": 26,
+        "smallGroups": {
+          "(no-class) :: 4.7★ store rating · 1 follow": {
+            "n": 1,
+            "w": 169,
+            "h": 20
+          },
+          "(no-class) :: All (6)": {
+            "n": 1,
+            "w": 63,
+            "h": 34
+          },
+          "(no-class) :: Photo (0)": {
+            "n": 1,
+            "w": 85,
+            "h": 34
+          },
+          "(no-class) :: Country": {
+            "n": 1,
+            "w": 77,
+            "h": 34
+          },
+          "(no-class) :: With text (6)": {
+            "n": 1,
+            "w": 103,
+            "h": 34
+          },
+          "(no-class) :: 5★ (4)": {
+            "n": 1,
+            "w": 66,
+            "h": 34
+          },
+          "(no-class) :: 4★ (2)": {
+            "n": 1,
+            "w": 66,
+            "h": 34
+          },
+          "(no-class) :: 3★ (0)": {
+            "n": 1,
+            "w": 67,
+            "h": 34
+          },
+          "(no-class) :: 2★ (0)": {
+            "n": 1,
+            "w": 66,
+            "h": 34
+          },
+          "(no-class) :: 1★ (0)": {
+            "n": 1,
+            "w": 64,
+            "h": 34
+          },
+          "(no-class) :: 1": {
+            "n": 1,
+            "w": 34,
+            "h": 34
+          },
+          "(no-class) :: Go": {
+            "n": 1,
+            "w": 41,
+            "h": 34
+          }
+        },
+        "smallDetail": [
+          {
+            "cls": "(no-class)",
+            "text": "4.7★ store rating · 1 follower",
+            "w": 169,
+            "h": 20,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "All (6)",
+            "w": 63,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Photo (0)",
+            "w": 85,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Country",
+            "w": 77,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "With text (6)",
+            "w": 103,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "5★ (4)",
+            "w": 66,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "4★ (2)",
+            "w": 66,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "3★ (0)",
+            "w": 67,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "2★ (0)",
+            "w": 66,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "1★ (0)",
+            "w": 64,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "1",
+            "w": 34,
+            "h": 34,
+            "tag": "BUTTON"
+          },
+          {
+            "cls": "(no-class)",
+            "text": "Go",
+            "w": 41,
+            "h": 34,
+            "tag": "BUTTON"
+          }
+        ]
+      }
+    },
+    "pageErrors": []
+  },
+  "check-1280-home": {
+    "innerWidth": 1280,
+    "scrollWidth": 1280,
+    "overflowX": false,
+    "totalVisibleButtons": 579,
+    "smallGroups": {
+      "search-image :: ": {
+        "n": 1,
+        "w": 38,
+        "h": 40
+      },
+      "(no-class) :: ": {
+        "n": 1,
+        "w": 47,
+        "h": 40
+      },
+      "market-header-action market-app :: Download theNook app": {
+        "n": 1,
+        "w": 116,
+        "h": 41
+      },
+      "market-header-action market-language :: Ship to BD · BDTEN · BDT": {
+        "n": 1,
+        "w": 123,
+        "h": 41
+      },
+      "market-header-action market-account :: WelcomeSign in / Register": {
+        "n": 1,
+        "w": 148,
+        "h": 41
+      },
+      "all-categories-btn :: All Categories": {
+        "n": 1,
+        "w": 251,
+        "h": 38
+      },
+      "nav-more :: More ⌄": {
+        "n": 1,
+        "w": 61,
+        "h": 34
+      },
+      "hero-dot is-active :: ": {
+        "n": 1,
+        "w": 28,
+        "h": 28
+      },
+      "hero-dot :: ": {
+        "n": 1,
+        "w": 28,
+        "h": 28
+      },
+      "filter :: All": {
+        "n": 1,
+        "w": 38,
+        "h": 33
+      },
+      "filter :: On sale": {
+        "n": 1,
+        "w": 64,
+        "h": 33
+      },
+      "filter :: Footwear": {
+        "n": 1,
+        "w": 76,
+        "h": 33
+      },
+      "filter :: Accessories": {
+        "n": 1,
+        "w": 90,
+        "h": 33
+      },
+      "filter :: Women’s fashion": {
+        "n": 1,
+        "w": 117,
+        "h": 33
+      },
+      "filter :: Men’s fashion": {
+        "n": 1,
+        "w": 99,
+        "h": 33
+      },
+      "filter :: Tech": {
+        "n": 1,
+        "w": 49,
+        "h": 33
+      },
+      "filter :: Home & living": {
+        "n": 1,
+        "w": 97,
+        "h": 33
+      },
+      "filter :: Beauty": {
+        "n": 1,
+        "w": 62,
+        "h": 33
+      },
+      "filter filter-choice :: Nook Choice": {
+        "n": 1,
+        "w": 93,
+        "h": 33
+      },
+      "text-button :: Clear": {
+        "n": 1,
+        "w": 31,
+        "h": 30
+      },
+      "solid price-ok :: OK": {
+        "n": 1,
+        "w": 46,
+        "h": 42
+      },
+      "solid :: Apply filters": {
+        "n": 1,
+        "w": 195,
+        "h": 42
+      },
+      "icon-button save :: ": {
+        "n": 108,
+        "w": 31,
+        "h": 31
+      },
+      "icon-button card-cart :: ": {
+        "n": 103,
+        "w": 35,
+        "h": 35
+      },
+      "result-action :: Check availability": {
+        "n": 5,
+        "w": 119,
+        "h": 29
+      },
+      "solid more-load :: Load more": {
+        "n": 1,
+        "w": 97,
+        "h": 42
+      },
+      "footer-link-button :: Take our feedback survey": {
+        "n": 1,
+        "w": 156,
+        "h": 26
+      },
+      "text-button :: View more": {
+        "n": 1,
+        "w": 63,
+        "h": 30
+      },
+      "(no-class) :: ×": {
+        "n": 1,
+        "w": 18,
+        "h": 20
+      },
+      "icon-button bf-close :: ": {
+        "n": 1,
+        "w": 35,
+        "h": 35
+      }
+    },
+    "smallDetail": [
+      {
+        "cls": "search-image",
+        "text": "",
+        "w": 38,
+        "h": 40,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "(no-class)",
+        "text": "",
+        "w": 47,
+        "h": 40,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-app",
+        "text": "Download theNook app",
+        "w": 116,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-language",
+        "text": "Ship to BD · BDTEN · BDT",
+        "w": 123,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-account",
+        "text": "WelcomeSign in / Register",
+        "w": 148,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "all-categories-btn",
+        "text": "All Categories",
+        "w": 251,
+        "h": 38,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "nav-more",
+        "text": "More ⌄",
+        "w": 61,
+        "h": 34,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "hero-dot is-active",
+        "text": "",
+        "w": 28,
+        "h": 28,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "hero-dot",
+        "text": "",
+        "w": 28,
+        "h": 28,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "All",
+        "w": 38,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "On sale",
+        "w": 64,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Footwear",
+        "w": 76,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Accessories",
+        "w": 90,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Women’s fashion",
+        "w": 117,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Men’s fashion",
+        "w": 99,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Tech",
+        "w": 49,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Home & living",
+        "w": 97,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Beauty",
+        "w": 62,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter filter-choice",
+        "text": "Nook Choice",
+        "w": 93,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "text-button",
+        "text": "Clear",
+        "w": 31,
+        "h": 30,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "solid price-ok",
+        "text": "OK",
+        "w": 46,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "solid",
+        "text": "Apply filters",
+        "w": 195,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "result-action",
+        "text": "Check availability",
+        "w": 119,
+        "h": 29,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "result-action",
+        "text": "Check availability",
+        "w": 119,
+        "h": 29,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "result-action",
+        "text": "Check availability",
+        "w": 119,
+        "h": 29,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "result-action",
+        "text": "Check availability",
+        "w": 119,
+        "h": 29,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "result-action",
+        "text": "Check availability",
+        "w": 119,
+        "h": 29,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "solid more-load",
+        "text": "Load more",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "footer-link-button",
+        "text": "Take our feedback survey",
+        "w": 156,
+        "h": 26,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "text-button",
+        "text": "View more",
+        "w": 63,
+        "h": 30,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "(no-class)",
+        "text": "×",
+        "w": 18,
+        "h": 20,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button bf-close",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      }
+    ],
+    "pageErrors": []
+  },
+  "check-1280-search": {
+    "innerWidth": 1280,
+    "scrollWidth": 1280,
+    "overflowX": false,
+    "totalVisibleButtons": 144,
+    "smallGroups": {
+      "search-image :: ": {
+        "n": 1,
+        "w": 38,
+        "h": 40
+      },
+      "(no-class) :: ": {
+        "n": 1,
+        "w": 47,
+        "h": 40
+      },
+      "market-header-action market-app :: Download theNook app": {
+        "n": 1,
+        "w": 116,
+        "h": 41
+      },
+      "market-header-action market-language :: Ship to BD · BDTEN · BDT": {
+        "n": 1,
+        "w": 123,
+        "h": 41
+      },
+      "market-header-action market-account :: WelcomeSign in / Register": {
+        "n": 1,
+        "w": 148,
+        "h": 41
+      },
+      "all-categories-btn :: All Categories": {
+        "n": 1,
+        "w": 251,
+        "h": 38
+      },
+      "nav-more :: More ⌄": {
+        "n": 1,
+        "w": 61,
+        "h": 34
+      },
+      "text-button :: Clear": {
+        "n": 1,
+        "w": 31,
+        "h": 30
+      },
+      "solid price-ok :: OK": {
+        "n": 1,
+        "w": 152,
+        "h": 42
+      },
+      "solid :: Apply filters": {
+        "n": 1,
+        "w": 178,
+        "h": 42
+      },
+      "preview-btn :: See preview": {
+        "n": 33,
+        "w": 104,
+        "h": 33
+      },
+      "similar-btn :: Similar items": {
+        "n": 33,
+        "w": 106,
+        "h": 33
+      },
+      "quiet rich-fraud :: Report fraud item": {
+        "n": 14,
+        "w": 97,
+        "h": 42
+      }
+    },
+    "smallDetail": [
+      {
+        "cls": "search-image",
+        "text": "",
+        "w": 38,
+        "h": 40,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "(no-class)",
+        "text": "",
+        "w": 47,
+        "h": 40,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-app",
+        "text": "Download theNook app",
+        "w": 116,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-language",
+        "text": "Ship to BD · BDTEN · BDT",
+        "w": 123,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-account",
+        "text": "WelcomeSign in / Register",
+        "w": 148,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "all-categories-btn",
+        "text": "All Categories",
+        "w": 251,
+        "h": 38,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "nav-more",
+        "text": "More ⌄",
+        "w": 61,
+        "h": 34,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "text-button",
+        "text": "Clear",
+        "w": 31,
+        "h": 30,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "solid price-ok",
+        "text": "OK",
+        "w": 152,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "solid",
+        "text": "Apply filters",
+        "w": 178,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 43,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "preview-btn",
+        "text": "See preview",
+        "w": 104,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "similar-btn",
+        "text": "Similar items",
+        "w": 106,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet rich-fraud",
+        "text": "Report fraud item",
+        "w": 97,
+        "h": 42,
+        "tag": "BUTTON"
+      }
+    ],
+    "pageErrors": []
+  },
+  "check-1280-deals": {
+    "innerWidth": 1280,
+    "scrollWidth": 1280,
+    "overflowX": false,
+    "totalVisibleButtons": 145,
+    "smallGroups": {
+      "search-image :: ": {
+        "n": 1,
+        "w": 38,
+        "h": 40
+      },
+      "(no-class) :: ": {
+        "n": 1,
+        "w": 47,
+        "h": 40
+      },
+      "market-header-action market-app :: Download theNook app": {
+        "n": 1,
+        "w": 116,
+        "h": 41
+      },
+      "market-header-action market-language :: Ship to BD · BDTEN · BDT": {
+        "n": 1,
+        "w": 123,
+        "h": 41
+      },
+      "market-header-action market-account :: WelcomeSign in / Register": {
+        "n": 1,
+        "w": 148,
+        "h": 41
+      },
+      "all-categories-btn :: All Categories": {
+        "n": 1,
+        "w": 251,
+        "h": 38
+      },
+      "nav-more :: More ⌄": {
+        "n": 1,
+        "w": 61,
+        "h": 34
+      },
+      "filter :: All": {
+        "n": 1,
+        "w": 38,
+        "h": 33
+      },
+      "filter :: On sale": {
+        "n": 1,
+        "w": 64,
+        "h": 33
+      },
+      "filter :: Footwear": {
+        "n": 1,
+        "w": 76,
+        "h": 33
+      },
+      "filter :: Accessories": {
+        "n": 1,
+        "w": 90,
+        "h": 33
+      },
+      "filter :: Women’s fashion": {
+        "n": 1,
+        "w": 117,
+        "h": 33
+      },
+      "filter :: Men’s fashion": {
+        "n": 1,
+        "w": 99,
+        "h": 33
+      },
+      "filter :: Tech": {
+        "n": 1,
+        "w": 49,
+        "h": 33
+      },
+      "filter :: Home & living": {
+        "n": 1,
+        "w": 97,
+        "h": 33
+      },
+      "filter :: Beauty": {
+        "n": 1,
+        "w": 62,
+        "h": 33
+      },
+      "filter filter-choice :: Nook Choice": {
+        "n": 1,
+        "w": 93,
+        "h": 33
+      },
+      "text-button :: Clear": {
+        "n": 1,
+        "w": 31,
+        "h": 30
+      },
+      "solid price-ok :: OK": {
+        "n": 1,
+        "w": 46,
+        "h": 42
+      },
+      "solid :: Apply filters": {
+        "n": 1,
+        "w": 196,
+        "h": 42
+      },
+      "icon-button save :: ": {
+        "n": 18,
+        "w": 31,
+        "h": 31
+      },
+      "icon-button card-cart :: ": {
+        "n": 18,
+        "w": 35,
+        "h": 35
+      },
+      "(no-class) :: ×": {
+        "n": 1,
+        "w": 18,
+        "h": 20
+      },
+      "icon-button bf-close :: ": {
+        "n": 1,
+        "w": 35,
+        "h": 35
+      }
+    },
+    "smallDetail": [
+      {
+        "cls": "search-image",
+        "text": "",
+        "w": 38,
+        "h": 40,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "(no-class)",
+        "text": "",
+        "w": 47,
+        "h": 40,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-app",
+        "text": "Download theNook app",
+        "w": 116,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-language",
+        "text": "Ship to BD · BDTEN · BDT",
+        "w": 123,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-account",
+        "text": "WelcomeSign in / Register",
+        "w": 148,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "all-categories-btn",
+        "text": "All Categories",
+        "w": 251,
+        "h": 38,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "nav-more",
+        "text": "More ⌄",
+        "w": 61,
+        "h": 34,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "All",
+        "w": 38,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "On sale",
+        "w": 64,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Footwear",
+        "w": 76,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Accessories",
+        "w": 90,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Women’s fashion",
+        "w": 117,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Men’s fashion",
+        "w": 99,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Tech",
+        "w": 49,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Home & living",
+        "w": 97,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter",
+        "text": "Beauty",
+        "w": 62,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "filter filter-choice",
+        "text": "Nook Choice",
+        "w": 93,
+        "h": 33,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "text-button",
+        "text": "Clear",
+        "w": 31,
+        "h": 30,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "solid price-ok",
+        "text": "OK",
+        "w": 46,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "solid",
+        "text": "Apply filters",
+        "w": 196,
+        "h": 42,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button save",
+        "text": "",
+        "w": 31,
+        "h": 31,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button card-cart",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "(no-class)",
+        "text": "×",
+        "w": 18,
+        "h": 20,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "icon-button bf-close",
+        "text": "",
+        "w": 35,
+        "h": 35,
+        "tag": "BUTTON"
+      }
+    ],
+    "pageErrors": []
+  },
+  "check-1280-store": {
+    "innerWidth": 1280,
+    "scrollWidth": 1280,
+    "overflowX": false,
+    "totalVisibleButtons": 24,
+    "smallGroups": {
+      "search-image :: ": {
+        "n": 1,
+        "w": 38,
+        "h": 40
+      },
+      "(no-class) :: ": {
+        "n": 1,
+        "w": 47,
+        "h": 40
+      },
+      "market-header-action market-app :: Download theNook app": {
+        "n": 1,
+        "w": 116,
+        "h": 41
+      },
+      "market-header-action market-language :: Ship to BD · BDTEN · BDT": {
+        "n": 1,
+        "w": 123,
+        "h": 41
+      },
+      "market-header-action market-account :: WelcomeSign in / Register": {
+        "n": 1,
+        "w": 148,
+        "h": 41
+      },
+      "all-categories-btn :: All Categories": {
+        "n": 1,
+        "w": 251,
+        "h": 38
+      },
+      "nav-more :: More ⌄": {
+        "n": 1,
+        "w": 61,
+        "h": 34
+      },
+      "(no-class) :: 4.7★ store rating · 1 follow": {
+        "n": 1,
+        "w": 169,
+        "h": 20
+      },
+      "(no-class) :: Hot deals →": {
+        "n": 1,
+        "w": 93,
+        "h": 19
+      },
+      "quiet :: View more deals": {
+        "n": 1,
+        "w": 123,
+        "h": 42
+      }
+    },
+    "smallDetail": [
+      {
+        "cls": "search-image",
+        "text": "",
+        "w": 38,
+        "h": 40,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "(no-class)",
+        "text": "",
+        "w": 47,
+        "h": 40,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-app",
+        "text": "Download theNook app",
+        "w": 116,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-language",
+        "text": "Ship to BD · BDTEN · BDT",
+        "w": 123,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "market-header-action market-account",
+        "text": "WelcomeSign in / Register",
+        "w": 148,
+        "h": 41,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "all-categories-btn",
+        "text": "All Categories",
+        "w": 251,
+        "h": 38,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "nav-more",
+        "text": "More ⌄",
+        "w": 61,
+        "h": 34,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "(no-class)",
+        "text": "4.7★ store rating · 1 follower",
+        "w": 169,
+        "h": 20,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "(no-class)",
+        "text": "Hot deals →",
+        "w": 93,
+        "h": 19,
+        "tag": "BUTTON"
+      },
+      {
+        "cls": "quiet",
+        "text": "View more deals",
+        "w": 123,
+        "h": 42,
+        "tag": "BUTTON"
+      }
+    ],
+    "pageErrors": []
+  }
+}

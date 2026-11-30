@@ -1,0 +1,45 @@
+{
+  "bn_bottom_nav": [
+    "",
+    "হোম",
+    "",
+    "বিভাগ",
+    "",
+    "কার্ট",
+    "অ্যাকাউন্ট"
+  ],
+  "bn_bottom_nav_errors": [
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ],
+  "rating_chip": {
+    "before": {
+      "note": 1,
+      "chipBtns": [],
+      "url": "http://localhost:3000/commerce.html?view=search&q=shoes&rating=4"
+    },
+    "clicked": null,
+    "after": {
+      "note": 1,
+      "cards": 0,
+      "url": "http://localhost:3000/commerce.html?view=search&q=shoes&rating=4"
+    },
+    "errors": []
+  },
+  "step1_notice_cold": {
+    "hasNotice": true,
+    "snippet": [
+      "You’re signed in as l22a-409buyer@nook.test — a buyer account. Opening a store creates a new account, so use a different email below: an email that already has an account can’t open a store."
+    ]
+  },
+  "step1_notice_errors": [],
+  "p409_dialog": {
+    "hasHeading": false,
+    "hasSigninBtn": false,
+    "hasNewEmailBtn": false,
+    "dialogText": "\n      \n        \n        \n          ×\n        \n      \n      \n    ",
+    "url": "http://localhost:3000/commerce.html?view=seller-register&step=5",
+    "errors": []
+  }
+}

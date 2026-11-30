@@ -1,0 +1,54 @@
+{
+  "steps": [
+    {
+      "name": "logged-out lists NOOKBF500",
+      "ok": true,
+      "detail": "Coupon Center\n\nCoupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.\n\nCoupons in your wallet ›\n\nPlatform coupons\nPLATFORM\n৳500 OFF\non ord"
+    },
+    {
+      "name": "logged-out lists NOOKBF370",
+      "ok": true,
+      "detail": "Coupon Center\n\nCoupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.\n\nCoupons in your wallet ›\n\nPlatform coupons\nPLATFORM\n৳500 OFF\non ord"
+    },
+    {
+      "name": "logged-out shows Valid until 2026-12-04",
+      "ok": true,
+      "detail": "Coupon Center\n\nCoupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.\n\nCoupons in your wallet ›\n\nPlatform coupons\nPLATFORM\n৳500 OFF\non ord"
+    },
+    {
+      "name": "logged-out shows ৳500 OFF + ৳370 OFF",
+      "ok": true,
+      "detail": "Coupon Center\n\nCoupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.\n\nCoupons in your wallet ›\n\nPlatform coupons\nPLATFORM\n৳500 OFF\non orders ৳3,100+\nValid until 2026-12-04\nCode: NOOKBF500\nCopy\nPLATFORM\n৳370 OFF\non orders ৳1,850+\nValid until 2026-12-04\nCode: NOOKBF370\nCopy\nStore coupons\n\nNo store coupons right now."
+    },
+    {
+      "name": "logged-out does NOT say 'No coupons right now'",
+      "ok": true,
+      "detail": "Coupon Center\n\nCoupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses "
+    },
+    {
+      "name": "logged-out Coupon Center: 0 page errors",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "logged-out Deals view coupon carousel shows NOOKBF500/370",
+      "ok": true,
+      "detail": " SuperDeals — Up to 55% off\n\nLimited-time deals\n\nNOOKBF500\n৳500 OFF · over ৳3,100 · Valid until 2026-12-04\nCopy\nNOOKBF370\n৳370 OFF · over ৳1,850 · Valid until 2026-12-04\nCopy\n\nSee all coupons in the Coupon Center ›\n\nRecommended\nMen’s Fashion\nJewelry, Watches & Accessories\nBeauty & Personal Care\nHealth & Household\nHome & Kitchen\nFurniture\nPatio, Lawn & Garden\nAppliances\nLights & Lighting\nSports & O"
+    },
+    {
+      "name": "logged-in lists NOOKBF370/500 (wallet path)",
+      "ok": true,
+      "detail": "Coupon Center\n\nCoupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.\n\nCoupons in your wallet ›\n\nPlatform coupons\nPLATFORM\n৳500 OFF\non orders ৳3,100+\nValid until 2026-12-04\nCode: NOOKBF500\nCopy\nPLATFORM\n৳370 OFF\non orders ৳1,850+\nValid un"
+    },
+    {
+      "name": "logged-in shows Valid until 2026-12-04",
+      "ok": true,
+      "detail": "Coupon Center\n\nCoupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.\n\nCoupons in your wallet ›\n\nPlatform coupons\nPLATFORM\n৳500 OFF\non ord"
+    },
+    {
+      "name": "cc buyer deleted",
+      "ok": true,
+      "detail": "status 200"
+    }
+  ]
+}

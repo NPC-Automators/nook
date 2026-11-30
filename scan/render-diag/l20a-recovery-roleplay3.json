@@ -1,0 +1,93 @@
+{
+  "results": [
+    {
+      "name": "RP3-register",
+      "ok": true,
+      "status": 201,
+      "email": "l20a2-buyer-ubwaa@nook.test"
+    },
+    {
+      "name": "RP3-logged-in",
+      "ok": true
+    },
+    {
+      "name": "N1-account-loggedin",
+      "ok": true,
+      "txt": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & Motorcycle\nMotorcycles & Powersports\nTools & Home Improvement\nBaby & Maternity\nToys, Kids & Hobbies\nPet Supplies\nPatio, Lawn & Garden\nGrocery & Gourmet Food\nOffice & School Supplies\nArts, Crafts & Sew",
+      "hasSettings": true
+    },
+    {
+      "name": "N2-wishlist-add",
+      "ok": true,
+      "clicked": "Save to wishlist"
+    },
+    {
+      "name": "N3-cart-shows-item",
+      "ok": true,
+      "hasItem": true,
+      "qtyBtns": 2,
+      "snippet": "Skip to content\nnook.\nAll Categories\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitch"
+    },
+    {
+      "name": "N3-cart-qty-plus",
+      "ok": true,
+      "clicked": true,
+      "totals": [
+        "৳1,500",
+        "৳5,598",
+        "৳5,598",
+        "৳5,598",
+        "৳2,699",
+        "৳5,399"
+      ]
+    },
+    {
+      "name": "RP3-checkout-place-order",
+      "ok": true,
+      "url": "http://localhost:3000/commerce.html?view=confirmation&placed=NK-20261130-0128",
+      "orderNum": "NK-20261130-0128"
+    },
+    {
+      "name": "RP3-order-resolved",
+      "ok": false
+    },
+    {
+      "name": "N4-coupons-loggedin",
+      "ok": true,
+      "txt": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLi",
+      "collectBtns": []
+    },
+    {
+      "name": "N5-orders-list",
+      "ok": true,
+      "hasOrder": true,
+      "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComput"
+    },
+    {
+      "name": "N6-help-eva-present",
+      "ok": true,
+      "hasEva": true,
+      "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLi"
+    },
+    {
+      "name": "N6-eva-open",
+      "ok": false,
+      "evaBtn": null,
+      "input": false,
+      "txt": "n taka (BDT). Payments are demo only — no real money moves.\n\nNook Market\nHelp center\nBuyer protection\nReport IPR infringement\nTransparency Center\nAffiliate programme\nTerms of Use\nPrivacy Policy\nAccessibility\nSeller Center\nSitemap\nRobots\nPayments are demo only — no real money moves\nKeyboard shortcuts"
+    },
+    {
+      "name": "RP3-cleanup",
+      "ok": true,
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    },
+    {
+      "name": "RP3-cleanup-verified",
+      "ok": true,
+      "loginStatus": 401
+    }
+  ],
+  "email": "l20a2-buyer-ubwaa@nook.test",
+  "orderNum": "NK-20261130-0128"
+}

@@ -1,0 +1,215 @@
+{
+  "results": [
+    {
+      "name": "D1-search-shirt-3s",
+      "ok": false,
+      "cards": 0,
+      "bodyLen": 8832,
+      "h1": "Results for “shirt”",
+      "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLi",
+      "errs": []
+    },
+    {
+      "name": "D1-search-shirt-after-scroll",
+      "ok": false,
+      "cards": 0
+    },
+    {
+      "name": "D1-search-api",
+      "ok": true,
+      "status": 200,
+      "keys": [
+        "items",
+        "total",
+        "page",
+        "per_page",
+        "total_pages"
+      ],
+      "n": 5
+    },
+    {
+      "name": "D2-store-products-dom-before-hover",
+      "ok": true,
+      "tab": true,
+      "tabRect": {
+        "x": 116,
+        "y": 395,
+        "w": 63,
+        "h": 43
+      },
+      "parentCls": "",
+      "sibs": [
+        {
+          "tag": "BUTTON",
+          "cls": "",
+          "vis": true,
+          "txt": "পণ্য ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "",
+          "vis": false,
+          "txt": "পুরুষদের ফ্যাশন›\n      ADIDASBasicsBlack CoffeeFCUK UnderwearFIFAFabindiaJockey ELANCEJockey MCJohn MillerJust NaturalLe"
+        }
+      ],
+      "cands": [
+        {
+          "tag": "NAV",
+          "cls": "market-nav",
+          "vis": true,
+          "rect": {
+            "x": 0,
+            "y": 60,
+            "w": 1280,
+            "h": 46
+          },
+          "txt": "সব বিভাগ\n      সুপারডিলস\n      নুক বিজনেস\n      গাড়ি ও মোটরসাইকেলগৃহস্থালি যন্ত্রপাতিনারীদের ফ্যাশনপুরুষদের ফ্যাশনখেলনা ও শখসৌন্দর্য ও ব্যক্তিগত যত্ন"
+        },
+        {
+          "tag": "DIV",
+          "cls": "mega-menu",
+          "vis": false,
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": 0,
+            "h": 0
+          },
+          "txt": "গাড়ি ও মোটরসাইকেল›গৃহস্থালি যন্ত্রপাতি›নারীদের ফ্যাশন›পুরুষদের ফ্যাশন›খেলনা ও শখ›সৌন্দর্য ও ব্যক্তিগত যত্ন›বাড়ি ও রান্নাঘর›গয়না, ঘড়ি ও অনুষঙ্গ›ফোন"
+        },
+        {
+          "tag": "DIV",
+          "cls": "mega-list-wrap",
+          "vis": false,
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": 0,
+            "h": 0
+          },
+          "txt": "গাড়ি ও মোটরসাইকেল›গৃহস্থালি যন্ত্রপাতি›নারীদের ফ্যাশন›পুরুষদের ফ্যাশন›খেলনা ও শখ›সৌন্দর্য ও ব্যক্তিগত যত্ন›বাড়ি ও রান্নাঘর›গয়না, ঘড়ি ও অনুষঙ্গ›ফোন"
+        },
+        {
+          "tag": "UL",
+          "cls": "mega-list",
+          "vis": false,
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": 0,
+            "h": 0
+          },
+          "txt": "গাড়ি ও মোটরসাইকেল›গৃহস্থালি যন্ত্রপাতি›নারীদের ফ্যাশন›পুরুষদের ফ্যাশন›খেলনা ও শখ›সৌন্দর্য ও ব্যক্তিগত যত্ন›বাড়ি ও রান্নাঘর›গয়না, ঘড়ি ও অনুষঙ্গ›ফোন"
+        }
+      ]
+    },
+    {
+      "name": "D2-store-products-dom-after-hover",
+      "ok": true,
+      "cands": [
+        {
+          "cls": "market-nav",
+          "vis": true,
+          "opacity": "1",
+          "display": "flex",
+          "txt": "সব বিভাগ\n      সুপারডিলস\n      নুক বিজনেস\n      গাড়ি ও মোটরসাইকেলগৃহস্থালি যন্ত্রপাতিনারীদের ফ্যাশনপুরুষদের ফ্যাশনখেলনা"
+        },
+        {
+          "cls": "mega-menu",
+          "vis": false,
+          "opacity": "1",
+          "display": "none",
+          "txt": "গাড়ি ও মোটরসাইকেল›গৃহস্থালি যন্ত্রপাতি›নারীদের ফ্যাশন›পুরুষদের ফ্যাশন›খেলনা ও শখ›সৌন্দর্য ও ব্যক্তিগত যত্ন›বাড়ি ও রান্"
+        },
+        {
+          "cls": "mega-list-wrap",
+          "vis": false,
+          "opacity": "1",
+          "display": "flex",
+          "txt": "গাড়ি ও মোটরসাইকেল›গৃহস্থালি যন্ত্রপাতি›নারীদের ফ্যাশন›পুরুষদের ফ্যাশন›খেলনা ও শখ›সৌন্দর্য ও ব্যক্তিগত যত্ন›বাড়ি ও রান্"
+        },
+        {
+          "cls": "mega-list",
+          "vis": false,
+          "opacity": "1",
+          "display": "block",
+          "txt": "গাড়ি ও মোটরসাইকেল›গৃহস্থালি যন্ত্রপাতি›নারীদের ফ্যাশন›পুরুষদের ফ্যাশন›খেলনা ও শখ›সৌন্দর্য ও ব্যক্তিগত যত্ন›বাড়ি ও রান্"
+        }
+      ]
+    },
+    {
+      "name": "D2-store-products-dom-after-leave",
+      "ok": true,
+      "cands": [
+        {
+          "cls": "market-nav",
+          "vis": true
+        },
+        {
+          "cls": "mega-menu",
+          "vis": false
+        },
+        {
+          "cls": "mega-list-wrap",
+          "vis": true
+        }
+      ]
+    },
+    {
+      "name": "D3-pdp-protection-scoped-00a854be",
+      "ok": true,
+      "allLocs": [
+        {
+          "inFooter": false,
+          "txt": "Returns & buyer protection"
+        },
+        {
+          "inFooter": true,
+          "txt": "Buyer protection"
+        },
+        {
+          "inFooter": true,
+          "txt": "Buyer protection"
+        }
+      ],
+      "scoped": [
+        {
+          "tag": "STRONG",
+          "cls": "",
+          "txt": "Returns & buyer protection",
+          "section": "buy-service"
+        }
+      ],
+      "mainHasGuarantee": false,
+      "mainHasRefund": true
+    },
+    {
+      "name": "D3-pdp-protection-scoped-010f6e21",
+      "ok": true,
+      "allLocs": [
+        {
+          "inFooter": false,
+          "txt": "Returns & buyer protection"
+        },
+        {
+          "inFooter": true,
+          "txt": "Buyer protection"
+        },
+        {
+          "inFooter": true,
+          "txt": "Buyer protection"
+        }
+      ],
+      "scoped": [
+        {
+          "tag": "STRONG",
+          "cls": "",
+          "txt": "Returns & buyer protection",
+          "section": "buy-service"
+        }
+      ],
+      "mainHasGuarantee": false,
+      "mainHasRefund": true
+    }
+  ]
+}

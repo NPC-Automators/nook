@@ -1,0 +1,93 @@
+{
+  "results": {
+    "forms-on-inventory-tab": [
+      {
+        "cls": "market-search",
+        "action": "/",
+        "role": "search",
+        "inputs": [
+          "select[name=department]",
+          "input[name=q]"
+        ],
+        "submitBtns": [
+          ""
+        ]
+      },
+      {
+        "cls": "seller-filters seller-search",
+        "action": "/commerce.html",
+        "role": "search",
+        "inputs": [
+          "input[name=view]",
+          "input[name=adminq]:required"
+        ],
+        "submitBtns": [
+          "Search workspace"
+        ]
+      },
+      {
+        "cls": "seller-filters",
+        "action": "/commerce.html",
+        "role": "search",
+        "inputs": [
+          "input[name=view]",
+          "input[name=tab]",
+          "input[name=q]",
+          "select[name=filter]"
+        ],
+        "submitBtns": [
+          "Apply"
+        ]
+      },
+      {
+        "cls": "",
+        "action": null,
+        "role": null,
+        "inputs": [],
+        "submitBtns": []
+      },
+      {
+        "cls": "",
+        "action": null,
+        "role": null,
+        "inputs": [],
+        "submitBtns": [
+          "Close"
+        ]
+      }
+    ],
+    "loose-selector-submit-count": 2,
+    "precise-apply-click": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=inventory&q=Gold+Metal+Hair+Claw+Clip&filter=all",
+      "rowCount": 1,
+      "adjustCount": 1,
+      "hasClip": true,
+      "firstNames": [
+        "Gold Metal Hair Claw Clip"
+      ],
+      "qValue": "Gold Metal Hair Claw Clip"
+    },
+    "enter-key-submit": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=inventory&q=Gold+Metal+Hair+Claw+Clip&filter=all",
+      "rowCount": 1,
+      "adjustCount": 1,
+      "hasClip": true,
+      "firstNames": [
+        "Gold Metal Hair Claw Clip"
+      ],
+      "qValue": "Gold Metal Hair Claw Clip"
+    },
+    "direct-url-q": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=inventory&q=Gold%20Metal%20Hair%20Claw%20Clip",
+      "rowCount": 1,
+      "adjustCount": 1,
+      "hasClip": true,
+      "firstNames": [
+        "Gold Metal Hair Claw Clip"
+      ],
+      "qValue": "Gold Metal Hair Claw Clip"
+    },
+    "page-errors": "PASS (0)"
+  },
+  "errs": []
+}

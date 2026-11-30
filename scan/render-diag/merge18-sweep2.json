@@ -1,0 +1,168 @@
+{
+  "results": [
+    {
+      "name": "home",
+      "url": "http://localhost:3000/",
+      "width": 1280,
+      "bodyLen": 23179,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "superdeals",
+      "url": "http://localhost:3000/?view=superdeals",
+      "width": 1280,
+      "bodyLen": 23287,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "search",
+      "url": "http://localhost:3000/?view=search&q=shirt",
+      "width": 1280,
+      "bodyLen": 7778,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "pdp",
+      "url": "http://localhost:3000/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+      "width": 1280,
+      "bodyLen": 7780,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "department",
+      "url": "http://localhost:3000/commerce.html?view=department&id=electronics",
+      "width": 1280,
+      "bodyLen": 2430,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "store",
+      "url": "http://localhost:3000/commerce.html?view=store&id=demo-store",
+      "width": 1280,
+      "bodyLen": 4455,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "coupons",
+      "url": "http://localhost:3000/?view=coupons",
+      "width": 1280,
+      "bodyLen": 2755,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "help",
+      "url": "http://localhost:3000/commerce.html?view=help",
+      "width": 1280,
+      "bodyLen": 2905,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "seller-login",
+      "url": "http://localhost:3000/commerce.html?view=seller",
+      "width": 1280,
+      "bodyLen": 2837,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "seller-register",
+      "url": "http://localhost:3000/commerce.html?view=seller-register",
+      "width": 1280,
+      "bodyLen": 3971,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "account-loggedout",
+      "url": "http://localhost:3000/commerce.html?view=account",
+      "width": 1280,
+      "bodyLen": 2463,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "cart",
+      "url": "http://localhost:3000/commerce.html?view=cart",
+      "width": 1280,
+      "bodyLen": 2347,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "home-390",
+      "url": "http://localhost:3000/",
+      "width": 390,
+      "bodyLen": 21246,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "seller-register-390",
+      "url": "http://localhost:3000/commerce.html?view=seller-register",
+      "width": 390,
+      "bodyLen": 3886,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "pdp-390",
+      "url": "http://localhost:3000/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+      "width": 390,
+      "bodyLen": 7699,
+      "overflowX": false,
+      "markerFound": true,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "bn-loggedout-cart",
+      "ok": true
+    },
+    {
+      "name": "pdp-price-cta",
+      "ok": true,
+      "priceSize": "40px",
+      "priceColor": "rgb(240, 6, 51)",
+      "h1Size": "30.72px",
+      "buyBg": "rgb(240, 6, 51)",
+      "buyFound": true
+    }
+  ],
+  "pageErrors": []
+}

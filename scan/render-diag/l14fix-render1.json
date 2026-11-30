@@ -1,0 +1,124 @@
+{
+  "log": [
+    {
+      "n": "h-signed-in-as-buyer",
+      "dialog": true,
+      "form": true,
+      "role": "buyer",
+      "email": "l14fix-buyer-mx35lkpn@nook.test"
+    },
+    {
+      "n": "h-demo-logged-in",
+      "role": "seller",
+      "email": "demo-seller@nook.demo"
+    },
+    {
+      "n": "h-link-as-seller",
+      "link": "Seller Center"
+    },
+    {
+      "n": "h-signed-in-as-buyer-again",
+      "dialog": true,
+      "form": true,
+      "role": "buyer"
+    },
+    {
+      "n": "h-link-back-as-buyer",
+      "link": "Seller Log In",
+      "verdict": "FIXED"
+    },
+    {
+      "n": "h-link-after-reload",
+      "link": "Seller Log In",
+      "verdict": "FIXED"
+    },
+    {
+      "n": "aff-setup-buyer2",
+      "status": 201,
+      "ok": true,
+      "email": "l14fix-buyer2-mx35q8xy@nook.test"
+    },
+    {
+      "n": "aff-page",
+      "hasSignupForm": true,
+      "showsEnrolledSection": false,
+      "badResponses": [],
+      "consoleErrs": []
+    },
+    {
+      "n": "dept-select",
+      "count": 31,
+      "hasBooks": false,
+      "values": [
+        "all",
+        "deals",
+        "women",
+        "men",
+        "girls",
+        "boys",
+        "footwear",
+        "accessories",
+        "luggage",
+        "tech",
+        "phones",
+        "computers",
+        "home",
+        "furniture",
+        "lighting",
+        "appliances",
+        "beauty",
+        "health",
+        "sports",
+        "automotive",
+        "baby",
+        "toys",
+        "garden",
+        "grocery",
+        "office",
+        "crafts",
+        "security",
+        "weddings",
+        "business",
+        "food-service",
+        "wholesale-packaging"
+      ]
+    },
+    {
+      "n": "store-filter",
+      "present": true,
+      "count": 2,
+      "hasLoop2": false,
+      "options": [
+        "All sellers",
+        "Demo Store"
+      ]
+    },
+    {
+      "n": "account-tiles",
+      "hasBuyAgain": true,
+      "buyAgainHref": "/commerce.html?view=orders",
+      "tiles": [
+        "Wishlist · 0↗",
+        "My Coins · 0 coins↗",
+        "My Coupons · 2 available↗",
+        "Notifications↗",
+        "Placed · 0↗",
+        "To be shipped · 0↗",
+        "Shipped · 0↗",
+        "To be reviewed · 0↗",
+        "Buy again↗",
+        "In dispute↗",
+        "Followed stores · 0↗",
+        "Delivery profile↗",
+        "Sourcing requests↗"
+      ]
+    },
+    {
+      "n": "loggedout-seller",
+      "authMe401": [],
+      "allBad": [],
+      "console401": [],
+      "consoleErrs": []
+    }
+  ]
+}

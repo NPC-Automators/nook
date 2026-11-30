@@ -1,0 +1,51 @@
+{
+  "results": [
+    {
+      "name": "RP6-register",
+      "ok": true,
+      "status": 201,
+      "email": "l20a2-buyer-g0kz1@nook.test"
+    },
+    {
+      "name": "RP6-logged-in",
+      "ok": true
+    },
+    {
+      "name": "RP6-my-coupons",
+      "ok": true,
+      "txt": "Home | › | Account | Welcome, L20A2 Buyer6 | Manage your shopping and sourcing activity. | Overview | Wishlist | Profile | Addresses | Payment | Notifications | My Coupons | My Coins | Followed stores | Recently viewed | Settings | Coupons wallet | Coupons from your account. At checkout you can use up to three coupons together — one Platform coupon, one Store coupon and one Select coupon. Two coupons of the same kind can't be used on the same order. The checkout total is the authority. | NOOKBF370 PLATFORM | ৳370 off · min ৳1,850 · sitewide · Valid until 2026-12-04 | Apply at checkout | Copy code | NOOKBF500 PLATFORM | ৳500 off · min ৳3,100 · sitewide · Valid until 2026-12-04 | Apply at checkout | Copy code | Go to checkout",
+      "hasL14": false,
+      "copyBtns": 2
+    },
+    {
+      "name": "RP6-coupon-apply",
+      "ok": true,
+      "triedCode": "L20A2",
+      "code": "L20A2",
+      "status": "coupon not found",
+      "discount": "−৳370",
+      "applied": "NOOKBF370 — −৳370\nRemove\n\nStack up to 3 codes — at most one Platform coupon, one Store coupon and one Select coupon. Two coupons of the same kind can't be used on the same order. The checkout total is the authority."
+    },
+    {
+      "name": "RP6-coupon-remove",
+      "ok": true,
+      "clicked": "Remove",
+      "statusBefore": "coupon not found",
+      "statusAfter": "",
+      "discountAfter": "৳0",
+      "appliedAfter": "No coupons applied.\n\nStack up to 3 codes — at most one Platform coupon, one Store coupon and one Select coupon. Two coupons of the same kind can't be used on the same order. The checkout total is the authority."
+    },
+    {
+      "name": "RP6-cleanup",
+      "ok": true,
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":false}}"
+    },
+    {
+      "name": "RP6-cleanup-verified",
+      "ok": true,
+      "loginStatus": 401
+    }
+  ],
+  "email": "l20a2-buyer-g0kz1@nook.test"
+}

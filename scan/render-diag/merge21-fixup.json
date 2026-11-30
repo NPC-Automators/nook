@@ -1,0 +1,23 @@
+{
+  "at": "2026-11-30T17:22:38.437Z",
+  "results": [
+    {
+      "id": "F1",
+      "name": "cold-load buyer notice appears (step 1)",
+      "pass": true,
+      "detail": "notice=true email=true pageerrors=0"
+    },
+    {
+      "id": "F3",
+      "name": "typed step-1 input survives post-notice",
+      "pass": false,
+      "detail": "{\"name\":\"\",\"email\":\"\",\"notice\":true} pageerrors=0"
+    },
+    {
+      "id": "F2",
+      "name": "logged-out cold load: no notice, form stable",
+      "pass": true,
+      "detail": "notice=false formOk=true pageerrors=0"
+    }
+  ]
+}

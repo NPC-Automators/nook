@@ -1,0 +1,41 @@
+{
+ "steps": [
+  {
+   "step": "d1-listed-in-returns",
+   "status": "PASS",
+   "detail": "order NK-20261130-0138 listed=true"
+  },
+  {
+   "step": "d1-modal-opens",
+   "status": "PASS",
+   "detail": "clicked=true"
+  },
+  {
+   "step": "d1-modal-forms",
+   "status": "PASS",
+   "detail": "Dispute — NK-20261130-0138\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B refund loop: item not as described, want partial refund.\nType\nRefund\nStatus\nOpen\nOpened\n11/30/2026\nResponse due\n12/5/2026 — 5-day seller-response clock; no reply by then escalates the dispute to Nook mediation automatically\nOrder total\n৳3,120\nGoods total\n৳3,120 — refunds cover the goods total only, shipping excluded\nReply to buyer\nSend reply\nPropose a partial refund (BDT)\n\nThis is a counter-offer — it proposes a partial refund to the buyer, who can accept or reject it. It does not settle the dispute by itself. Maximum ৳3,120 — t"
+  },
+  {
+   "step": "d1-modal-5day-clock",
+   "status": "PASS",
+   "detail": "Dispute — NK-20261130-0138\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B refund loop: item not as described, want partial refund.\nType\nRefund\nStatus\nOpen\nOpened\n11/30/2026\nResponse due\n12/5/2026 — 5-day seller-response clock; no reply by then escalates the dispute to Nook mediation automatically\nOrder tota"
+  },
+  {
+   "step": "d1-reply-saved-shown",
+   "status": "PASS",
+   "detail": "reply text visible in modal=true"
+  },
+  {
+   "step": "d1-counter-offer-shown",
+   "status": "PASS",
+   "detail": "Dispute — NK-20261130-0138\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B refund loop: item not as described, want partial refund.\nType\nRefund\nStatus\nWaiting on buyer\nOpened\n11/30/2026\nResponse due\nYou replied — the 5-day clock has stopped. Waiting on the buyer's reply.\nCounter-offer\n৳100 · pending\nOrder total\n৳3,120\nGoods total\n৳3,120 — refunds cover the goods total only, shipping excluded\n\nL22B seller reply: sorry about this — offering a partial refund.\nYou · 11/30/2026\n\nReply to buyer\nSend reply\nProp"
+  },
+  {
+   "step": "page-errors-4a",
+   "status": "PASS",
+   "detail": "[]"
+  }
+ ],
+ "errors": [],
+ "d1": "a8448aff-2ea3-4ee8-b75b-98f8a69c7531"
+}

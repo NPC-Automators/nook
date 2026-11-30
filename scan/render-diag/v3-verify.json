@@ -1,0 +1,729 @@
+{
+  "tag": "after",
+  "pageerrors": [],
+  "storeBn": {
+    "home-1280": {
+      "header": {
+        "headerH": 106,
+        "overflowX": false,
+        "delivery": {
+          "w": 105,
+          "h": 48
+        },
+        "imageSearch": {
+          "w": 38,
+          "h": 40
+        },
+        "language": {
+          "w": 132.5,
+          "h": 40
+        },
+        "account": {
+          "w": 139.6,
+          "h": 40
+        },
+        "wishlist": {
+          "w": 42,
+          "h": 48
+        },
+        "cart": {
+          "w": 99.8,
+          "h": 48
+        }
+      },
+      "storeBar": "DSDemo Store ৪.৭★ store rating · ১ জন ফলোয়ার + FOLLOW এই দোকানে খুঁজুন",
+      "followBtn": "+ FOLLOW",
+      "sellerInfoH": "Seller info",
+      "sellerInfoDTs": [
+        "Country"
+      ],
+      "couponsH": "Discounts & coupons",
+      "couponsState": "This store has no coupons right now.",
+      "collectNote": "Collect saves a coupon to your wallet — or copy a code above and enter it at checkout.",
+      "hotDeals": "Hot deals →",
+      "storeCount": "৭২৫টি পণ্য",
+      "recentlyH": null,
+      "featuredH": null,
+      "viewMore": "View more deals",
+      "viewAll": "view all products›"
+    },
+    "home-390": {
+      "header": {
+        "headerH": 161,
+        "overflowX": false,
+        "delivery": {
+          "w": 44,
+          "h": 44
+        },
+        "imageSearch": {
+          "w": 44,
+          "h": 44
+        },
+        "language": {
+          "w": 44,
+          "h": 44
+        },
+        "account": {
+          "w": 44,
+          "h": 44
+        },
+        "wishlist": {
+          "w": 44,
+          "h": 44
+        },
+        "cart": {
+          "w": 50,
+          "h": 44
+        }
+      },
+      "storeBar": "DSDemo Store ৪.৭★ store rating · ১ জন ফলোয়ার + FOLLOW এই দোকানে খুঁজুন",
+      "followBtn": "+ FOLLOW",
+      "sellerInfoH": "Seller info",
+      "sellerInfoDTs": [
+        "Country"
+      ],
+      "couponsH": "Discounts & coupons",
+      "couponsState": "This store has no coupons right now.",
+      "collectNote": "Collect saves a coupon to your wallet — or copy a code above and enter it at checkout.",
+      "hotDeals": "Hot deals →",
+      "storeCount": "৭২৫টি পণ্য",
+      "recentlyH": null,
+      "featuredH": null,
+      "viewMore": "View more deals",
+      "viewAll": "view all products›"
+    },
+    "home-390-seeded": {
+      "storeBar": "DSDemo Store ৪.৭★ store rating · ১ জন ফলোয়ার + FOLLOW এই দোকানে খুঁজুন",
+      "followBtn": "+ FOLLOW",
+      "sellerInfoH": "Seller info",
+      "sellerInfoDTs": [
+        "Country"
+      ],
+      "couponsH": "Discounts & coupons",
+      "couponsState": "This store has no coupons right now.",
+      "collectNote": "Collect saves a coupon to your wallet — or copy a code above and enter it at checkout.",
+      "hotDeals": "Hot deals →",
+      "storeCount": "৭২৫টি পণ্য",
+      "recentlyH": null,
+      "featuredH": null,
+      "viewMore": "View more deals",
+      "viewAll": "view all products›"
+    },
+    "all-items-390": {
+      "header": {
+        "headerH": 161,
+        "overflowX": true,
+        "delivery": {
+          "w": 44,
+          "h": 44
+        },
+        "imageSearch": {
+          "w": 44,
+          "h": 44
+        },
+        "language": {
+          "w": 44,
+          "h": 44
+        },
+        "account": {
+          "w": 44,
+          "h": 44
+        },
+        "wishlist": {
+          "w": 44,
+          "h": 44
+        },
+        "cart": {
+          "w": 50,
+          "h": 44
+        }
+      },
+      "storeCount": "৭২৫টি পণ্য",
+      "leftH": "Store categories",
+      "chips": [
+        "১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলিভারি",
+        "নতুন পণ্য",
+        "Top Selling",
+        "ছাড়"
+      ],
+      "sortBtns": [
+        "সেরা মিল",
+        "অর্ডার",
+        "নতুন",
+        "মূল্য"
+      ],
+      "fbLeft": null,
+      "fbHead": null,
+      "fbCred": [],
+      "fbH2": [],
+      "fbCounts": null,
+      "fbChips": [],
+      "fbSortLabel": null
+    },
+    "feedback-390": {
+      "header": {
+        "headerH": 161,
+        "overflowX": false,
+        "delivery": {
+          "w": 44,
+          "h": 44
+        },
+        "imageSearch": {
+          "w": 44,
+          "h": 44
+        },
+        "language": {
+          "w": 44,
+          "h": 44
+        },
+        "account": {
+          "w": 44,
+          "h": 44
+        },
+        "wishlist": {
+          "w": 44,
+          "h": 44
+        },
+        "cart": {
+          "w": 50,
+          "h": 44
+        }
+      },
+      "storeCount": null,
+      "leftH": null,
+      "chips": [],
+      "sortBtns": [],
+      "fbLeft": "Demo Store Demo store for Nook — clearly demo data, no real products. Store Credibility Details ৪.৭ store rating Items as describedএখনো রেটিং নেই Communicationএখনো রেটিং নেই Shipping speedএখনো রেটিং নেই Store feedback is aggregated by GET /stores/:id/feedback-summary (average rating, total reviews, positive %), but that summary carries no per-dimension breakdown — Item as described / Communication / Shipping speed are not reported yet.",
+      "fbHead": "Demo Store",
+      "fbCred": [
+        "Demo store for Nook — clearly demo data, no real products.",
+        "Store Credibility Details",
+        "৪.৭ store rating",
+        "Items as described",
+        "এখনো রেটিং নেই",
+        "Communication",
+        "এখনো রেটিং নেই",
+        "Shipping speed",
+        "এখনো রেটিং নেই",
+        "Store feedback is aggregated by GET /stores/:id/feedback-summary (average rating, total reviews, positive %), but that summary carries no per-dimension breakdown — Item as described / Communication / Shipping speed are not reported yet."
+      ],
+      "fbH2": [
+        "গ্রাহকের রিভিউ (৬)"
+      ],
+      "fbCounts": "গ্রাহকের রিভিউ (৬) ১০০% ইতিবাচক রিভিউ · সেরা Positive ৬ Neutral ০ Negative ০ সব (৬) Photo (০) Country With text (৬) ৫★ (৪)৪★ (২)৩★ (০)২★ (০)১★ (০) সাজান ডিফল্টNewest to oldest Show original ★★★★★ Black Bow Pearl Drop Earrings Esc Test Buyer · 2026-11-30 J2 verified review Bought and received — J2 Loop 8 verified-purchase check. ★★★★★ Red Strawberry Stud Earrings – Cute Fruit Loop8 QA Tester · 2026-11-30 Verification purchase Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown. ★★★★★ Red Strawberry Stud Earrings – Cute Fruit L5A Buyer · 2026-11-29 L5A review L5A test review — arrived as described, good value. ★★★★★ Spykar Men Stripes Grey Sweaters F4 Buyer · 2026-11-29 F4 review F4 test review — edited wording, still good. ★★★★☆ Red Strawberry Stud Earrings – Cute Fruit F4 Buyer · 2026-11-29 F4 second F4 test review two — fine for the price. ★★★★☆ Red Strawberry Stud Earrings – Cute Fruit F4 Buyer · 2026-11-29 F4 second F4 test review two — fine for the price. 1 Go to Page Go",
+      "fbChips": [
+        "সব (৬)",
+        "Photo (০)",
+        "Country",
+        "With text (৬)",
+        "৫★ (৪)",
+        "৪★ (২)",
+        "৩★ (০)",
+        "২★ (০)",
+        "১★ (০)"
+      ],
+      "fbSortLabel": "সাজান ডিফল্টNewest to oldest"
+    },
+    "feedback-1280": {
+      "header": {
+        "headerH": 106,
+        "overflowX": false,
+        "delivery": {
+          "w": 105,
+          "h": 48
+        },
+        "imageSearch": {
+          "w": 38,
+          "h": 40
+        },
+        "language": {
+          "w": 132.5,
+          "h": 40
+        },
+        "account": {
+          "w": 139.6,
+          "h": 40
+        },
+        "wishlist": {
+          "w": 42,
+          "h": 48
+        },
+        "cart": {
+          "w": 99.8,
+          "h": 48
+        }
+      },
+      "storeCount": null,
+      "leftH": null,
+      "chips": [],
+      "sortBtns": [],
+      "fbLeft": "Demo Store Demo store for Nook — clearly demo data, no real products. Store Credibility Details ৪.৭ store rating Items as describedএখনো রেটিং নেই Communicationএখনো রেটিং নেই Shipping speedএখনো রেটিং নেই Store feedback is aggregated by GET /stores/:id/feedback-summary (average rating, total reviews, positive %), but that summary carries no per-dimension breakdown — Item as described / Communication / Shipping speed are not reported yet.",
+      "fbHead": "Demo Store",
+      "fbCred": [
+        "Demo store for Nook — clearly demo data, no real products.",
+        "Store Credibility Details",
+        "৪.৭ store rating",
+        "Items as described",
+        "এখনো রেটিং নেই",
+        "Communication",
+        "এখনো রেটিং নেই",
+        "Shipping speed",
+        "এখনো রেটিং নেই",
+        "Store feedback is aggregated by GET /stores/:id/feedback-summary (average rating, total reviews, positive %), but that summary carries no per-dimension breakdown — Item as described / Communication / Shipping speed are not reported yet."
+      ],
+      "fbH2": [
+        "গ্রাহকের রিভিউ (৬)"
+      ],
+      "fbCounts": "গ্রাহকের রিভিউ (৬) ১০০% ইতিবাচক রিভিউ · সেরা Positive ৬ Neutral ০ Negative ০ সব (৬) Photo (০) Country With text (৬) ৫★ (৪)৪★ (২)৩★ (০)২★ (০)১★ (০) সাজান ডিফল্টNewest to oldest Show original ★★★★★ Black Bow Pearl Drop Earrings Esc Test Buyer · 2026-11-30 J2 verified review Bought and received — J2 Loop 8 verified-purchase check. ★★★★★ Red Strawberry Stud Earrings – Cute Fruit Loop8 QA Tester · 2026-11-30 Verification purchase Test review from a Loop 8 verification order (demo checkout). The listing, checkout, delivery and review flow all worked as shown. ★★★★★ Red Strawberry Stud Earrings – Cute Fruit L5A Buyer · 2026-11-29 L5A review L5A test review — arrived as described, good value. ★★★★★ Spykar Men Stripes Grey Sweaters F4 Buyer · 2026-11-29 F4 review F4 test review — edited wording, still good. ★★★★☆ Red Strawberry Stud Earrings – Cute Fruit F4 Buyer · 2026-11-29 F4 second F4 test review two — fine for the price. ★★★★☆ Red Strawberry Stud Earrings – Cute Fruit F4 Buyer · 2026-11-29 F4 second F4 test review two — fine for the price. 1 Go to Page Go",
+      "fbChips": [
+        "সব (৬)",
+        "Photo (০)",
+        "Country",
+        "With text (৬)",
+        "৫★ (৪)",
+        "৪★ (২)",
+        "৩★ (০)",
+        "২★ (০)",
+        "১★ (০)"
+      ],
+      "fbSortLabel": "সাজান ডিফল্টNewest to oldest"
+    }
+  },
+  "storeEn": {
+    "storeBar": "DSDemo Store 4.7★ store rating · 1 follower + FOLLOW Search in this store",
+    "followBtn": "+ FOLLOW",
+    "sellerInfoH": "Seller info",
+    "couponsH": "Discounts & coupons",
+    "collectNote": "Collect saves a coupon to your wallet — or copy a code above and enter it at checkout.",
+    "hotDeals": "Hot deals →",
+    "storeCount": "725 items",
+    "viewMore": "View more deals"
+  },
+  "header": {},
+  "seller": {
+    "390": {
+      "count": 38,
+      "minH": 44,
+      "heights": [
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44
+      ]
+    }
+  },
+  "taps": [
+    {
+      "i": 0,
+      "name": "Overview",
+      "ok": true,
+      "from": "?view=seller",
+      "to": "?view=seller&tab=overview",
+      "h1": "Overview",
+      "current": [
+        "Overview"
+      ]
+    },
+    {
+      "i": 1,
+      "name": "Notifications (100)",
+      "ok": true,
+      "from": "?view=seller&tab=overview",
+      "to": "?view=seller&tab=notifications",
+      "h1": "Notifications",
+      "current": [
+        "Notifications (100)"
+      ]
+    },
+    {
+      "i": 2,
+      "name": "Products",
+      "ok": true,
+      "from": "?view=seller&tab=notifications",
+      "to": "?view=seller&tab=products",
+      "h1": "Products",
+      "current": [
+        "Products"
+      ]
+    },
+    {
+      "i": 3,
+      "name": "Inventory",
+      "ok": true,
+      "from": "?view=seller&tab=products",
+      "to": "?view=seller&tab=inventory",
+      "h1": "Inventory",
+      "current": [
+        "Inventory"
+      ]
+    },
+    {
+      "i": 4,
+      "name": "Orders",
+      "ok": false,
+      "why": "Error: elementHandle.click: Element is not attached to the DOM\nCall log:\n  - attempting click action\n    - waiting for element to be visible, enabled and stable"
+    },
+    {
+      "i": 5,
+      "name": "Returns & disputes",
+      "ok": true,
+      "from": "?view=seller&tab=inventory",
+      "to": "?view=seller&tab=returns",
+      "h1": "Returns & disputes",
+      "current": [
+        "Returns & disputes"
+      ]
+    },
+    {
+      "i": 6,
+      "name": "Draft orders",
+      "ok": true,
+      "from": "?view=seller&tab=returns",
+      "to": "?view=seller&tab=drafts",
+      "h1": "Draft orders",
+      "current": [
+        "Draft orders"
+      ]
+    },
+    {
+      "i": 7,
+      "name": "Abandoned checkouts",
+      "ok": false,
+      "why": "Error: elementHandle.click: Element is not attached to the DOM\nCall log:\n  - attempting click action\n    - waiting for element to be visible, enabled and stable"
+    },
+    {
+      "i": 8,
+      "name": "Messages",
+      "ok": true,
+      "from": "?view=seller&tab=drafts",
+      "to": "?view=seller&tab=messages",
+      "h1": "Messages",
+      "current": [
+        "Messages"
+      ]
+    },
+    {
+      "i": 9,
+      "name": "Customers",
+      "ok": true,
+      "from": "?view=seller&tab=messages",
+      "to": "?view=seller&tab=customers",
+      "h1": "Customers",
+      "current": [
+        "Customers"
+      ]
+    },
+    {
+      "i": 10,
+      "name": "Reviews",
+      "ok": true,
+      "from": "?view=seller&tab=customers",
+      "to": "?view=seller&tab=reviews",
+      "h1": "Reviews",
+      "current": [
+        "Reviews"
+      ]
+    },
+    {
+      "i": 11,
+      "name": "Q&A",
+      "ok": true,
+      "from": "?view=seller&tab=reviews",
+      "to": "?view=seller&tab=qa",
+      "h1": "Q&A",
+      "current": [
+        "Q&A"
+      ]
+    },
+    {
+      "i": 12,
+      "name": "Analytics",
+      "ok": true,
+      "from": "?view=seller&tab=qa",
+      "to": "?view=seller&tab=analytics",
+      "h1": "Analytics",
+      "current": [
+        "Analytics"
+      ]
+    },
+    {
+      "i": 13,
+      "name": "Promotions",
+      "ok": true,
+      "from": "?view=seller&tab=analytics",
+      "to": "?view=seller&tab=promotions",
+      "h1": "Promotions",
+      "current": [
+        "Promotions"
+      ]
+    },
+    {
+      "i": 14,
+      "name": "Marketing",
+      "ok": true,
+      "from": "?view=seller&tab=promotions",
+      "to": "?view=seller&tab=marketing",
+      "h1": "Marketing",
+      "current": [
+        "Marketing"
+      ]
+    },
+    {
+      "i": 15,
+      "name": "Coupons",
+      "ok": false,
+      "why": "Error: elementHandle.click: Element is not attached to the DOM\nCall log:\n  - attempting click action\n    - waiting for element to be visible, enabled and stable"
+    },
+    {
+      "i": 16,
+      "name": "Campaigns",
+      "ok": true,
+      "from": "?view=seller&tab=marketing",
+      "to": "?view=seller&tab=campaigns",
+      "h1": "Campaigns",
+      "current": [
+        "Campaigns"
+      ]
+    },
+    {
+      "i": 17,
+      "name": "Affiliate & partners",
+      "ok": true,
+      "from": "?view=seller&tab=campaigns",
+      "to": "?view=seller&tab=affiliate",
+      "h1": "Affiliate & partners",
+      "current": [
+        "Affiliate & partners"
+      ]
+    },
+    {
+      "i": 18,
+      "name": "Store profile",
+      "ok": true,
+      "from": "?view=seller&tab=affiliate",
+      "to": "?view=seller&tab=store-profile",
+      "h1": "Store profile",
+      "current": [
+        "Store profile"
+      ]
+    },
+    {
+      "i": 19,
+      "name": "Verification (KYC)",
+      "ok": true,
+      "from": "?view=seller&tab=store-profile",
+      "to": "?view=seller&tab=verification",
+      "h1": "Verification (KYC)",
+      "current": [
+        "Verification (KYC)"
+      ]
+    },
+    {
+      "i": 20,
+      "name": "Store categories",
+      "ok": true,
+      "from": "?view=seller&tab=verification",
+      "to": "?view=seller&tab=store-categories",
+      "h1": "Store categories",
+      "current": [
+        "Store categories"
+      ]
+    },
+    {
+      "i": 21,
+      "name": "Collections",
+      "ok": true,
+      "from": "?view=seller&tab=store-categories",
+      "to": "?view=seller&tab=collections",
+      "h1": "Collections",
+      "current": [
+        "Collections"
+      ]
+    },
+    {
+      "i": 22,
+      "name": "Content",
+      "ok": true,
+      "from": "?view=seller&tab=collections",
+      "to": "?view=seller&tab=content",
+      "h1": "Content",
+      "current": [
+        "Content"
+      ]
+    },
+    {
+      "i": 23,
+      "name": "Markets",
+      "ok": false,
+      "why": "Error: elementHandle.click: Element is not attached to the DOM\nCall log:\n  - attempting click action\n    - waiting for element to be visible, enabled and stable"
+    },
+    {
+      "i": 24,
+      "name": "Finances & payouts",
+      "ok": true,
+      "from": "?view=seller&tab=content",
+      "to": "?view=seller&tab=finances",
+      "h1": "Finances & payouts",
+      "current": [
+        "Finances & payouts"
+      ]
+    },
+    {
+      "i": 25,
+      "name": "Shipping & delivery",
+      "ok": false,
+      "why": "Error: elementHandle.click: Element is not attached to the DOM\nCall log:\n  - attempting click action\n    - waiting for element to be visible, enabled and stable"
+    },
+    {
+      "i": 26,
+      "name": "Payments",
+      "ok": true,
+      "from": "?view=seller&tab=finances",
+      "to": "?view=seller&tab=payments",
+      "h1": "Payments",
+      "current": [
+        "Payments"
+      ]
+    },
+    {
+      "i": 27,
+      "name": "Performance",
+      "ok": true,
+      "from": "?view=seller&tab=payments",
+      "to": "?view=seller&tab=performance",
+      "h1": "Performance",
+      "current": [
+        "Performance"
+      ]
+    },
+    {
+      "i": 28,
+      "name": "Users & permissions",
+      "ok": true,
+      "from": "?view=seller&tab=performance",
+      "to": "?view=seller&tab=staff",
+      "h1": "Users & permissions",
+      "current": [
+        "Users & permissions"
+      ]
+    },
+    {
+      "i": 29,
+      "name": "Domains",
+      "ok": true,
+      "from": "?view=seller&tab=staff",
+      "to": "?view=seller&tab=domains",
+      "h1": "Domains",
+      "current": [
+        "Domains"
+      ]
+    },
+    {
+      "i": 30,
+      "name": "Settings",
+      "ok": true,
+      "from": "?view=seller&tab=domains",
+      "to": "?view=seller&tab=settings",
+      "h1": "Settings",
+      "current": [
+        "Settings"
+      ]
+    },
+    {
+      "i": 31,
+      "name": "Online Store",
+      "ok": true,
+      "from": "?view=seller&tab=settings",
+      "to": "?view=seller&tab=online-store",
+      "h1": "Online Store",
+      "current": [
+        "Online Store"
+      ]
+    },
+    {
+      "i": 32,
+      "name": "Point of Sale",
+      "ok": true,
+      "from": "?view=seller&tab=online-store",
+      "to": "?view=seller&tab=pos",
+      "h1": "Point of Sale",
+      "current": [
+        "Point of Sale"
+      ]
+    },
+    {
+      "i": 33,
+      "name": "Wholesale & B2B",
+      "ok": true,
+      "from": "?view=seller&tab=pos",
+      "to": "?view=seller&tab=b2b",
+      "h1": "Wholesale & B2B",
+      "current": [
+        "Wholesale & B2B"
+      ]
+    },
+    {
+      "i": 34,
+      "name": "Apps",
+      "ok": true,
+      "from": "?view=seller&tab=b2b",
+      "to": "?view=seller&tab=b2b",
+      "h1": "Wholesale & B2B",
+      "current": [
+        "Wholesale & B2B"
+      ]
+    },
+    {
+      "i": 35,
+      "name": "Seller guides & policies",
+      "ok": false,
+      "why": "TimeoutError: elementHandle.click: Timeout 5000ms exceeded.\nCall log:\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n"
+    },
+    {
+      "i": 36,
+      "name": "DS Centre",
+      "ok": false,
+      "why": "TimeoutError: elementHandle.click: Timeout 5000ms exceeded.\nCall log:\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n"
+    },
+    {
+      "i": 37,
+      "name": "Developer & API",
+      "ok": false,
+      "why": "TimeoutError: elementHandle.click: Timeout 5000ms exceeded.\nCall log:\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n"
+    }
+  ]
+}

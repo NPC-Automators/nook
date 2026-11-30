@@ -1,0 +1,66 @@
+{
+  "log": [
+    {
+      "name": "register-throwaway-buyer",
+      "ok": true,
+      "detail": "http=201 email=w1-review-mx3h942s@example.com"
+    },
+    {
+      "name": "buyer-address",
+      "ok": true,
+      "detail": "http=201"
+    },
+    {
+      "name": "add-to-cart",
+      "ok": true,
+      "detail": "http=200"
+    },
+    {
+      "name": "checkout",
+      "ok": true,
+      "detail": "http=200 order=NK-20261130-0132"
+    },
+    {
+      "name": "seller-shipped",
+      "ok": true,
+      "detail": "http=200"
+    },
+    {
+      "name": "seller-delivered",
+      "ok": true,
+      "detail": "http=200"
+    },
+    {
+      "name": "write-review-enabled",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "review-button-type-submit",
+      "ok": true,
+      "detail": "{\"submitBtn\":true,\"text\":\"Post review\",\"anyType\":\"submit\"}"
+    },
+    {
+      "name": "review-submitted-shows-in-ui",
+      "ok": true,
+      "detail": "title=W1 loop20 review mx3h942s"
+    },
+    {
+      "name": "review-pageerrors-zero",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "delete-throwaway-account",
+      "ok": true,
+      "detail": "http=200 {\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    },
+    {
+      "name": "review-gone-after-cleanup",
+      "ok": true,
+      "detail": "reviewsEndpointHttp=200"
+    }
+  ],
+  "orderNumber": "NK-20261130-0132",
+  "buyerEmail": "w1-review-mx3h942s@example.com"
+}

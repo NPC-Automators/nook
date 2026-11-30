@@ -1,0 +1,35 @@
+{
+ "steps": [
+  {
+   "step": "o-confirm-control-on-orders-page",
+   "status": "PASS",
+   "detail": "[\"SELECT \\\"All statuses\\nPlaced\\nConfirmed\\nShipped\\nDelivered\\nCompleted\\nCa\\\"\"]"
+  },
+  {
+   "step": "o-manage-has-confirm-btn",
+   "status": "FAIL",
+   "detail": "confirm btn in modal=false | Manage NK-20261130-0146\n×\nBuyer\nL22B Buyer · 01712345678\nAddress\n1 Test Road\nStatus\nPlaced\nPayment\ncod\nMarketplace fee (5%)\nNo fee recorded for this order yet — the 5% fee applies to completed orders "
+  },
+  {
+   "step": "o-ship-modal-opens",
+   "status": "PASS",
+   "detail": "Mark shipped — 44e6d0db-b52a-4676-80b6-d176dfd67cee\n×\nCourier\nPathao\nSteadfast\nRedX\nTracking number\nMark shipped"
+  },
+  {
+   "step": "o-ship-from-placed-result",
+   "status": "PASS-shipped",
+   "detail": "{\"status\":\"shipped\",\"number\":\"NK-20261130-0146\"}"
+  },
+  {
+   "step": "o-ship-toast",
+   "status": "INFO",
+   "detail": "toast=\"marked shipped\""
+  },
+  {
+   "step": "page-errors-9",
+   "status": "PASS",
+   "detail": "[]"
+  }
+ ],
+ "errors": []
+}

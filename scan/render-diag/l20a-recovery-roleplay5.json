@@ -1,0 +1,59 @@
+{
+  "results": [
+    {
+      "name": "N9-coupon-center-codes",
+      "ok": false,
+      "tiles": [],
+      "codes": []
+    },
+    {
+      "name": "RP5-register",
+      "ok": true,
+      "status": 201,
+      "email": "l20a2-buyer-mnbyb@nook.test"
+    },
+    {
+      "name": "RP5-logged-in",
+      "ok": true
+    },
+    {
+      "name": "RP5-checkout-empty-validation",
+      "ok": true,
+      "clicked": true,
+      "url": "http://localhost:3000/commerce.html?view=checkout",
+      "stillCheckout": true,
+      "invalid": [
+        "recipient",
+        "phone",
+        "address",
+        "zip"
+      ],
+      "firstInvalid": "recipient",
+      "validationMsg": "Please fill out this field."
+    },
+    {
+      "name": "RP5-coupon-apply-remove",
+      "ok": false,
+      "note": "no code found on coupon center"
+    },
+    {
+      "name": "RP5-checkout-place-order",
+      "ok": true,
+      "url": "http://localhost:3000/commerce.html?view=confirmation&placed=NK-20261130-0130",
+      "orderNum": "NK-20261130-0130"
+    },
+    {
+      "name": "RP5-cleanup",
+      "ok": true,
+      "status": 200,
+      "body": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    },
+    {
+      "name": "RP5-cleanup-verified",
+      "ok": true,
+      "loginStatus": 401
+    }
+  ],
+  "email": "l20a2-buyer-mnbyb@nook.test",
+  "orderNum": "NK-20261130-0130"
+}

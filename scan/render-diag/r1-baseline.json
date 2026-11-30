@@ -1,0 +1,110 @@
+{
+  "tag": "baseline",
+  "productId": "00a854be-6820-46db-b84c-54d3145599dd",
+  "checks": {
+    "returns-policy 390 no-h-overflow": {
+      "pass": false,
+      "detail": "scrollWidth=729 innerWidth=390 tables=[549,701]"
+    },
+    "returns-policy 390 no-pageerrors": {
+      "pass": true,
+      "detail": "[]"
+    },
+    "help return-categories 390 no-h-overflow": {
+      "pass": false,
+      "detail": "scrollWidth=729 innerWidth=390 tables=[701] articleShown=true"
+    },
+    "transparency 390 no-h-overflow": {
+      "pass": false,
+      "detail": "scrollWidth=400 innerWidth=390 tables=[334]"
+    },
+    "header nav deals option Bangla": {
+      "pass": false,
+      "detail": "\"Today's deals\""
+    },
+    "home ship-note Bangla": {
+      "pass": false,
+      "detail": "[\"Free shipping on orders over ৳1,500\",\"Free shipping on orders over ৳1,500\",\"Free shipping on orders over ৳1,500\"]"
+    },
+    "home deals heading Bangla": {
+      "pass": false,
+      "detail": "[]"
+    },
+    "PDP 1280 more-tab Bangla": {
+      "pass": false,
+      "detail": "\"More to love\""
+    },
+    "PDP 1280 more-h2 Bangla": {
+      "pass": false,
+      "detail": "[\"More to love\"]"
+    },
+    "PDP 1280 stock line Bangla": {
+      "pass": false,
+      "detail": "[\"স্টকে আছে\",\"In stock (136 units).\"]"
+    },
+    "PDP 1280 free-ship bullet Bangla": {
+      "pass": false,
+      "detail": "[\"Free shipping on orders over ৳1,500.\"]"
+    },
+    "PDP 1280 no-pageerrors": {
+      "pass": true,
+      "detail": "[]"
+    },
+    "PDP 390 more-tab Bangla": {
+      "pass": false,
+      "detail": "\"More to love\""
+    },
+    "PDP 390 more-h2 Bangla": {
+      "pass": false,
+      "detail": "[\"More to love\"]"
+    },
+    "PDP 390 stock line Bangla": {
+      "pass": false,
+      "detail": "[\"স্টকে আছে\",\"In stock (136 units).\"]"
+    },
+    "PDP 390 free-ship bullet Bangla": {
+      "pass": false,
+      "detail": "[\"Free shipping on orders over ৳1,500.\"]"
+    },
+    "PDP 390 no-pageerrors": {
+      "pass": true,
+      "detail": "[]"
+    },
+    "cart logged-out prompt Bangla": {
+      "pass": false,
+      "detail": "{\"hasEnglishPrompt\":true,\"hasBanglaPrompt\":false,\"hasEnglishBtn\":true,\"hasBanglaBtn\":true}"
+    },
+    "cart logged-out button Bangla": {
+      "pass": false,
+      "detail": "{\"hasEnglishPrompt\":true,\"hasBanglaPrompt\":false,\"hasEnglishBtn\":true,\"hasBanglaBtn\":true}"
+    },
+    "checkout 1280 tax Bangla": {
+      "pass": false,
+      "detail": "{\"hasEnglishTax\":true,\"hasBanglaTax\":false,\"hasEnglishSafe\":true,\"hasBanglaSafe\":false,\"summaryShown\":true}"
+    },
+    "checkout 1280 safe-payments Bangla": {
+      "pass": false,
+      "detail": "{\"hasEnglishTax\":true,\"hasBanglaTax\":false,\"hasEnglishSafe\":true,\"hasBanglaSafe\":false,\"summaryShown\":true}"
+    },
+    "checkout 1280 summary renders": {
+      "pass": true,
+      "detail": "{\"hasEnglishTax\":true,\"hasBanglaTax\":false,\"hasEnglishSafe\":true,\"hasBanglaSafe\":false,\"summaryShown\":true}"
+    },
+    "checkout 390 tax Bangla": {
+      "pass": false,
+      "detail": "{\"hasEnglishTax\":true,\"hasBanglaTax\":false,\"hasEnglishSafe\":true,\"hasBanglaSafe\":false,\"summaryShown\":true}"
+    },
+    "checkout 390 safe-payments Bangla": {
+      "pass": false,
+      "detail": "{\"hasEnglishTax\":true,\"hasBanglaTax\":false,\"hasEnglishSafe\":true,\"hasBanglaSafe\":false,\"summaryShown\":true}"
+    },
+    "checkout 390 summary renders": {
+      "pass": true,
+      "detail": "{\"hasEnglishTax\":true,\"hasBanglaTax\":false,\"hasEnglishSafe\":true,\"hasBanglaSafe\":false,\"summaryShown\":true}"
+    },
+    "returns-policy 1280 no-h-overflow": {
+      "pass": true,
+      "detail": "scrollWidth=1280 innerWidth=1280"
+    }
+  }
+}

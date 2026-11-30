@@ -1,0 +1,363 @@
+{
+  "buyer-register": "u2-buyer-mx3d55rg@nook.test",
+  "seller-login": true,
+  "buyer-visit-failed-requests": [],
+  "buyer-visit-console-errors": [],
+  "buyer-visit-shows-buyer-landing": true,
+  "buyer-visit-390-failed-requests": [],
+  "buyer-visit-390-console-errors": [],
+  "sidebar-390-before": {
+    "sidebarBox": {
+      "x": 12,
+      "y": 220,
+      "w": 366,
+      "h": 125
+    },
+    "links": [
+      {
+        "text": "Overview",
+        "href": "/commerce.html?view=seller&tab=overview",
+        "x": 23,
+        "y": 326,
+        "w": 72,
+        "h": 30,
+        "hit": "self"
+      },
+      {
+        "text": "Notifications (100)",
+        "href": "/commerce.html?view=seller&tab=notifications",
+        "x": 95,
+        "y": 326,
+        "w": 121,
+        "h": 30,
+        "hit": "self"
+      },
+      {
+        "text": "Products",
+        "href": "/commerce.html?view=seller&tab=products",
+        "x": 23,
+        "y": 387,
+        "w": 67,
+        "h": 30,
+        "hit": "P. :: Demo Store · Manage your store."
+      },
+      {
+        "text": "Inventory",
+        "href": "/commerce.html?view=seller&tab=inventory",
+        "x": 90,
+        "y": 387,
+        "w": 67,
+        "h": 30,
+        "hit": "P. :: Demo Store · Manage your store."
+      },
+      {
+        "text": "Orders",
+        "href": "/commerce.html?view=seller&tab=orders",
+        "x": 157,
+        "y": 387,
+        "w": 54,
+        "h": 30,
+        "hit": "P. :: Demo Store · Manage your store."
+      },
+      {
+        "text": "Returns & disputes",
+        "href": "/commerce.html?view=seller&tab=returns",
+        "x": 211,
+        "y": 387,
+        "w": 121,
+        "h": 30,
+        "hit": "DIV.suite-heading :: OverviewDemo Store · Manage your store.\ud83d"
+      },
+      {
+        "text": "Draft orders",
+        "href": "/commerce.html?view=seller&tab=drafts",
+        "x": 23,
+        "y": 417,
+        "w": 83,
+        "h": 30,
+        "hit": "DIV.suite-heading :: OverviewDemo Store · Manage your store.\ud83d"
+      },
+      {
+        "text": "Abandoned checkouts",
+        "href": "/commerce.html?view=seller&tab=abandoned",
+        "x": 106,
+        "y": 417,
+        "w": 145,
+        "h": 30,
+        "hit": "DIV.suite-heading :: OverviewDemo Store · Manage your store.\ud83d"
+      },
+      {
+        "text": "Messages",
+        "href": "/commerce.html?view=seller&tab=messages",
+        "x": 23,
+        "y": 478,
+        "w": 71,
+        "h": 30,
+        "hit": "SECTION.seller-content :: OverviewDemo Store · Manage your store.\ud83d"
+      },
+      {
+        "text": "Customers",
+        "href": "/commerce.html?view=seller&tab=customers",
+        "x": 94,
+        "y": 478,
+        "w": 77,
+        "h": 30,
+        "hit": "SECTION.seller-content :: OverviewDemo Store · Manage your store.\ud83d"
+      },
+      {
+        "text": "Reviews",
+        "href": "/commerce.html?view=seller&tab=reviews",
+        "x": 171,
+        "y": 478,
+        "w": 61,
+        "h": 30,
+        "hit": "SECTION.seller-content :: OverviewDemo Store · Manage your store.\ud83d"
+      },
+      {
+        "text": "Q&A",
+        "href": "/commerce.html?view=seller&tab=qa",
+        "x": 232,
+        "y": 478,
+        "w": 42,
+        "h": 30,
+        "hit": "SECTION.seller-content :: OverviewDemo Store · Manage your store.\ud83d"
+      },
+      {
+        "text": "Analytics",
+        "href": "/commerce.html?view=seller&tab=analytics",
+        "x": 23,
+        "y": 539,
+        "w": 66,
+        "h": 30,
+        "hit": "P. :: Verification: Verified seller — Verifica"
+      },
+      {
+        "text": "Promotions",
+        "href": "/commerce.html?view=seller&tab=promotions",
+        "x": 89,
+        "y": 539,
+        "w": 82,
+        "h": 30,
+        "hit": "P. :: Verification: Verified seller — Verifica"
+      },
+      {
+        "text": "Marketing",
+        "href": "/commerce.html?view=seller&tab=marketing",
+        "x": 171,
+        "y": 539,
+        "w": 72,
+        "h": 30,
+        "hit": "P. :: Verification: Verified seller — Verifica"
+      },
+      {
+        "text": "Coupons",
+        "href": "/commerce.html?view=seller&tab=discounts",
+        "x": 243,
+        "y": 539,
+        "w": 67,
+        "h": 30,
+        "hit": "P. :: Verification: Verified seller — Verifica"
+      },
+      {
+        "text": "Campaigns",
+        "href": "/commerce.html?view=seller&tab=campaigns",
+        "x": 23,
+        "y": 569,
+        "w": 80,
+        "h": 30,
+        "hit": "A.quiet :: Verification (KYC) ›"
+      },
+      {
+        "text": "Affiliate & partners",
+        "href": "/commerce.html?view=seller&tab=affiliate",
+        "x": 103,
+        "y": 569,
+        "w": 120,
+        "h": 30,
+        "hit": "A.quiet :: Verification (KYC) ›"
+      },
+      {
+        "text": "Store profile",
+        "href": "/commerce.html?view=seller&tab=store-profile",
+        "x": 23,
+        "y": 630,
+        "w": 85,
+        "h": 30,
+        "hit": "FORM.seller-filters seller-search :: Search Seller CenterSearch workspace"
+      },
+      {
+        "text": "Verification (KYC)",
+        "href": "/commerce.html?view=seller&tab=verification",
+        "x": 108,
+        "y": 630,
+        "w": 113,
+        "h": 30,
+        "hit": "FORM.seller-filters seller-search :: Search Seller CenterSearch workspace"
+      },
+      {
+        "text": "Store categories",
+        "href": "/commerce.html?view=seller&tab=store-categories",
+        "x": 221,
+        "y": 630,
+        "w": 110,
+        "h": 30,
+        "hit": "FORM.seller-filters seller-search :: Search Seller CenterSearch workspace"
+      },
+      {
+        "text": "Collections",
+        "href": "/commerce.html?view=seller&tab=collections",
+        "x": 23,
+        "y": 660,
+        "w": 80,
+        "h": 30,
+        "hit": "LABEL. :: Search Seller Center"
+      },
+      {
+        "text": "Content",
+        "href": "/commerce.html?view=seller&tab=content",
+        "x": 103,
+        "y": 660,
+        "w": 62,
+        "h": 30,
+        "hit": "LABEL. :: Search Seller Center"
+      },
+      {
+        "text": "Markets",
+        "href": "/commerce.html?view=seller&tab=markets",
+        "x": 165,
+        "y": 660,
+        "w": 60,
+        "h": 30,
+        "hit": "LABEL. :: Search Seller Center"
+      },
+      {
+        "text": "Finances & payouts",
+        "href": "/commerce.html?view=seller&tab=finances",
+        "x": 23,
+        "y": 721,
+        "w": 125,
+        "h": 30,
+        "hit": "BUTTON.solid :: Search workspace"
+      },
+      {
+        "text": "Shipping & delivery",
+        "href": "/commerce.html?view=seller&tab=shipping",
+        "x": 148,
+        "y": 721,
+        "w": 123,
+        "h": 30,
+        "hit": "FORM.seller-filters seller-search :: Search Seller CenterSearch workspace"
+      },
+      {
+        "text": "Payments",
+        "href": "/commerce.html?view=seller&tab=payments",
+        "x": 271,
+        "y": 721,
+        "w": 71,
+        "h": 30,
+        "hit": "FORM.seller-filters seller-search :: Search Seller CenterSearch workspace"
+      },
+      {
+        "text": "Performance",
+        "href": "/commerce.html?view=seller&tab=performance",
+        "x": 23,
+        "y": 751,
+        "w": 89,
+        "h": 30,
+        "hit": "BUTTON.solid :: Search workspace"
+      },
+      {
+        "text": "Users & permissions",
+        "href": "/commerce.html?view=seller&tab=staff",
+        "x": 112,
+        "y": 751,
+        "w": 127,
+        "h": 30,
+        "hit": "FORM.seller-filters seller-search :: Search Seller CenterSearch workspace"
+      },
+      {
+        "text": "Domains",
+        "href": "/commerce.html?view=seller&tab=domains",
+        "x": 239,
+        "y": 751,
+        "w": 65,
+        "h": 30,
+        "hit": "FORM.seller-filters seller-search :: Search Seller CenterSearch workspace"
+      },
+      {
+        "text": "Settings",
+        "href": "/commerce.html?view=seller&tab=settings",
+        "x": 304,
+        "y": 751,
+        "w": 63,
+        "h": 30,
+        "hit": "FORM.seller-filters seller-search :: Search Seller CenterSearch workspace"
+      },
+      {
+        "text": "Online Store",
+        "href": "/commerce.html?view=seller&tab=online-store",
+        "x": 23,
+        "y": 812,
+        "w": 86,
+        "h": 30,
+        "hit": "A. :: Home"
+      },
+      {
+        "text": "Point of Sale",
+        "href": "/commerce.html?view=seller&tab=pos",
+        "x": 109,
+        "y": 812,
+        "w": 87,
+        "h": 30,
+        "hit": "SPAN. :: Categories"
+      },
+      {
+        "text": "Wholesale & B2B",
+        "href": "/commerce.html?view=seller&tab=b2b",
+        "x": 196,
+        "y": 812,
+        "w": 110,
+        "h": 30,
+        "hit": "SPAN. :: Cart"
+      },
+      {
+        "text": "Apps",
+        "href": "/commerce.html?view=seller&tab=apps",
+        "x": 306,
+        "y": 812,
+        "w": 44,
+        "h": 30,
+        "hit": "SPAN. :: Account"
+      },
+      {
+        "text": "Seller guides & policies",
+        "href": "/commerce.html?view=seller&tab=guides",
+        "x": 23,
+        "y": 873,
+        "w": 145,
+        "h": 30,
+        "hit": "undefined. :: "
+      },
+      {
+        "text": "DS Centre",
+        "href": "/commerce.html?view=seller&tab=ds-centre",
+        "x": 168,
+        "y": 873,
+        "w": 72,
+        "h": 30,
+        "hit": "undefined. :: "
+      },
+      {
+        "text": "Developer & API",
+        "href": "/commerce.html?view=seller&tab=developer",
+        "x": 240,
+        "y": 873,
+        "w": 105,
+        "h": 30,
+        "hit": "undefined. :: "
+      }
+    ]
+  },
+  "seller-page-errors": [],
+  "buyer-cleanup-delete": 400
+}

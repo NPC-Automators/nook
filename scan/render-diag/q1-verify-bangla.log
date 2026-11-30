@@ -1,0 +1,13 @@
+== Fix 2: Bangla search ==
+q=saree total:  1
+q=শাড়ি total: 1
+q=শার্ট total:  34
+q=sweater total: 3
+--- first result for q=শাড়ি ---
+Fabindia Off White Embroidered Traditional Cotton Saree
+--- suggestions q=শাড়ি ---
+Fabindia Off White Embroidered Traditional Cotton Saree
+Sarees & Kurtas
+--- assertions ---
+PASS: Bangla saree == Latin saree, non-zero
+PASS: শার্ট finds shirts

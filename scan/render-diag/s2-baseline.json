@@ -1,0 +1,62 @@
+{
+  "homeCards": 18,
+  "deptSelect": [
+    "সব",
+    "আজকের অফার",
+    "নারীদের ফ্যাশন",
+    "পুরুষদের ফ্যাশন",
+    "মেয়েদের ফ্যাশন",
+    "ছেলেদের ফ্যাশন",
+    "জুতা",
+    "গয়না, ঘড়ি ও অনুষঙ্গ",
+    "লাগেজ ও ভ্রমণ সামগ্রী",
+    "ইলেকট্রনিকস",
+    "ফোন ও টেলিযোগাযোগ",
+    "কম্পিউটার, অফিস ও নিরাপত্তা",
+    "বাড়ি ও রান্নাঘর",
+    "আসবাবপত্র",
+    "বাতি ও আলো",
+    "গৃহস্থালি যন্ত্রপাতি",
+    "সৌন্দর্য ও ব্যক্তিগত যত্ন",
+    "স্বাস্থ্য ও গৃহস্থালি",
+    "খেলাধুলা ও বাইরের কার্যক্রম",
+    "গাড়ি ও মোটরসাইকেল",
+    "শিশু ও মাতৃত্ব",
+    "খেলনা ও শখ",
+    "বাগান ও উঠান",
+    "মুদিপণ্য ও খাবার",
+    "অফিস ও স্কুল সামগ্রী",
+    "শিল্প, কারুশিল্প ও সেলাই",
+    "ভিডিও গেম",
+    "সফটওয়্যার",
+    "হাতে তৈরি ও সংগ্রহযোগ্য পণ্য",
+    "হেয়ার এক্সটেনশন ও উইগ",
+    "ডিজিটাল সেবা"
+  ],
+  "superDealsBadges": [
+    "SuperDeals",
+    "SuperDeals",
+    "SuperDeals",
+    "SuperDeals"
+  ],
+  "imgUnavailable": [
+    "Image unavailable",
+    "Image unavailable",
+    "Image unavailable",
+    "Image unavailable",
+    "Image unavailable"
+  ],
+  "storeText": {
+    "Free shipping on orders over": true,
+    "Sign in to see this store's coupons": true,
+    "Search in this store": true,
+    "Orders": true
+  },
+  "storeSearchPlaceholder": "NO INPUT",
+  "storeSorts": [
+    "Best Match",
+    "Orders",
+    "New",
+    "Price"
+  ]
+}

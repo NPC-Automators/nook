@@ -1,0 +1,25 @@
+{
+  "bare-product": {
+    "jsErrors": [],
+    "bodyHasNotFound": true,
+    "mainSnippet": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Lights & Lighting | Appliances | Beauty & Personal Care | Health & Household | Sports & Outdoors | Automotive & Motorcycle | Motorcycles & Powersports | Tools & Home Improvement | Baby & Maternity | Toys, Kids & Hobbies | Pet Supplies | Patio, Lawn & Garden | Groc"
+  },
+  "bad-view": {
+    "jsErrors": [],
+    "bodyHasNotFound": true,
+    "mainSnippet": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Furniture | Lights & Lighting | Appliances | Beauty & Personal Care | Health & Household | Sports & Outdoors | Automotive & Motorcycle | Motorcycles & Powersports | Tools & Home Improvement | Baby & Maternity | Toys, Kids & Hobbies | Pet Supplies | Patio, Lawn & Garden | Groc"
+  },
+  "homeFailedReqs": {
+    "total": 4,
+    "hosts": {
+      "huggingface.co": 4
+    },
+    "jsErrors": [],
+    "sample": [
+      "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1015044_114471_1.png :: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1005857_105777_1.png :: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1007810_108062_1.png :: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1007810_130108_1.png :: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "pages": [
+    {
+      "name": "home",
+      "http": 200,
+      "cards": 594,
+      "imgs": 279,
+      "textHead": "Skip to products | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Acces"
+    },
+    {
+      "name": "bangla-search",
+      "http": 200,
+      "cards": 2,
+      "imgs": 1,
+      "textHead": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Access"
+    }
+  ],
+  "pageErrors": [],
+  "failedRequests": []
+}

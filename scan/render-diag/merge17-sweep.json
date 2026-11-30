@@ -1,0 +1,160 @@
+{
+  "results": [
+    {
+      "name": "home",
+      "url": "http://localhost:3000/",
+      "width": 1280,
+      "ttfbMs": 2803,
+      "bodyLen": 23301,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "superdeals",
+      "url": "http://localhost:3000/?view=superdeals",
+      "width": 1280,
+      "ttfbMs": 2773,
+      "bodyLen": 23337,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "search",
+      "url": "http://localhost:3000/?view=search&q=shirt",
+      "width": 1280,
+      "ttfbMs": 2608,
+      "bodyLen": 7778,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "pdp",
+      "url": "http://localhost:3000/?view=product&id=p1001",
+      "width": 1280,
+      "ttfbMs": 2660,
+      "bodyLen": 23337,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "department",
+      "url": "http://localhost:3000/?view=department&id=electronics",
+      "width": 1280,
+      "ttfbMs": 2640,
+      "bodyLen": 23337,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "store",
+      "url": "http://localhost:3000/commerce.html?view=store&id=demo-store",
+      "width": 1280,
+      "ttfbMs": 2690,
+      "bodyLen": 4298,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "coupons",
+      "url": "http://localhost:3000/?view=coupons",
+      "width": 1280,
+      "ttfbMs": 2676,
+      "bodyLen": 2755,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "help",
+      "url": "http://localhost:3000/help.html",
+      "width": 1280,
+      "ttfbMs": 2543,
+      "bodyLen": 129,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": false
+    },
+    {
+      "name": "seller-login",
+      "url": "http://localhost:3000/commerce.html?view=seller",
+      "width": 1280,
+      "ttfbMs": 2732,
+      "bodyLen": 2837,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "seller-register",
+      "url": "http://localhost:3000/commerce.html?view=seller-register",
+      "width": 1280,
+      "ttfbMs": 2711,
+      "bodyLen": 3971,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "account-loggedout",
+      "url": "http://localhost:3000/?view=account",
+      "width": 1280,
+      "ttfbMs": 2678,
+      "bodyLen": 23337,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "cart",
+      "url": "http://localhost:3000/?view=cart",
+      "width": 1280,
+      "ttfbMs": 2716,
+      "bodyLen": 23209,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "home-390",
+      "url": "http://localhost:3000/",
+      "width": 390,
+      "ttfbMs": 2633,
+      "bodyLen": 21168,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "seller-register-390",
+      "url": "http://localhost:3000/commerce.html?view=seller-register",
+      "width": 390,
+      "ttfbMs": 2690,
+      "bodyLen": 3956,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "login-modal-390",
+      "url": "http://localhost:3000/",
+      "width": 390,
+      "ttfbMs": 2617,
+      "bodyLen": 21168,
+      "overflowX": false,
+      "pageErrors": [],
+      "ok": true
+    },
+    {
+      "name": "demo-login-e2e",
+      "ok": false,
+      "url": "http://localhost:3000/"
+    }
+  ],
+  "pageErrors": []
+}

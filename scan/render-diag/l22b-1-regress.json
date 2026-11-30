@@ -1,0 +1,106 @@
+{
+ "steps": [
+  {
+   "step": "a1-signedin-buyer-notice-cold-load",
+   "status": "PASS",
+   "detail": "You\u2019re signed in as l22b-collide-a@nook.test \u2014 a buyer account. Opening a store creates a new account, so use a different email below: an email that already has an account can\u2019t open a store."
+  },
+  {
+   "step": "b-signin-step2",
+   "status": "PASS",
+   "detail": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=2"
+  },
+  {
+   "step": "b-signin-step3",
+   "status": "PASS",
+   "detail": "step=3"
+  },
+  {
+   "step": "b-signin-step4",
+   "status": "PASS",
+   "detail": "step=4"
+  },
+  {
+   "step": "b-signin-step5",
+   "status": "PASS",
+   "detail": "step=5"
+  },
+  {
+   "step": "b-signin-banner-absent-step5",
+   "status": "PASS",
+   "detail": "bannerAt5=false"
+  },
+  {
+   "step": "b-signin-409-dialog",
+   "status": "PASS",
+   "detail": "An account with this email already exists"
+  },
+  {
+   "step": "b-signin-prefill-focus",
+   "status": "PASS",
+   "detail": "{\"emailVal\":\"l22b-collide-a@nook.test\",\"pwFocused\":true,\"activeName\":\"password\"}"
+  },
+  {
+   "step": "b-newemail-step2",
+   "status": "PASS",
+   "detail": "step=2"
+  },
+  {
+   "step": "b-newemail-step3",
+   "status": "PASS",
+   "detail": "step=3"
+  },
+  {
+   "step": "b-newemail-step4",
+   "status": "PASS",
+   "detail": "step=4"
+  },
+  {
+   "step": "b-newemail-step5",
+   "status": "PASS",
+   "detail": "step=5"
+  },
+  {
+   "step": "b-newemail-banner-absent-step5",
+   "status": "PASS",
+   "detail": "bannerAt5=false"
+  },
+  {
+   "step": "b-newemail-409-dialog",
+   "status": "PASS",
+   "detail": "An account with this email already exists"
+  },
+  {
+   "step": "b-newemail-step1-cleared-focused",
+   "status": "FAIL",
+   "detail": "{\"url\":\"...step=1\",\"emailVal\":\"\",\"focused\":false} \u2014 TIMING ARTIFACT: single check 1.5s after nav; re-probed with 4s polling in l22b-1b-fixups.json f1-newemail-focus-polled=PASS (focused=true, val='')"
+  },
+  {
+   "step": "c-sidebar-44px-390",
+   "status": "PASS",
+   "detail": "{\"innerWidth\":390,\"brand\":[{\"text\":\"View storefront \u2197\",\"h\":44}],\"foot\":[{\"text\":\"+ Open a store\",\"h\":44}],\"nav\":[all 44]}"
+  },
+  {
+   "step": "d-analytics-gross-tile",
+   "status": "PASS",
+   "detail": "{\"grossTile\":true}"
+  },
+  {
+   "step": "d-overview-net-tile",
+   "status": "PASS",
+   "detail": "net tile present=true"
+  },
+  {
+   "step": "e-inventory-scoped-form",
+   "status": "PASS",
+   "detail": "form.seller-filters:has(input[name=\"tab\"][value=\"inventory\"]) present"
+  },
+  {
+   "step": "e-inventory-search-filters",
+   "status": "INFO",
+   "detail": "run crashed on navigation race (evaluate during form GET navigation); re-probed in l22b-1b-fixups.json f2-inventory-search-filters=PASS (found, url tab=inventory&q=Gold+Metal+Hair+Claw+Clip&filter=all)"
+  }
+ ],
+ "errors": [],
+ "note": "Reconstructed from console output; l22b-1b-fixups.json holds the two re-probes."
+}

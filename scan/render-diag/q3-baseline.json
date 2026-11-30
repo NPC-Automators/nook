@@ -1,0 +1,69 @@
+{
+  "steps": [
+    {
+      "step": "demo-login",
+      "status": "OK",
+      "detail": ""
+    },
+    {
+      "step": "baseline-disputes-table",
+      "status": "FAIL",
+      "detail": "{\"table\":true,\"headers\":[\"Dispute\",\"Order\",\"Buyer\",\"Reason\",\"Status\",\"Action\"],\"rows\":11,\"wrapScrollW\":1631,\"wrapClientW\":949,\"needsHScroll\":true,\"actionColRight\":1911,\"wrapRight\":1228,\"viewportW\":1280}"
+    },
+    {
+      "step": "baseline-ds-checkbox",
+      "status": "FAIL",
+      "detail": "{\"found\":true,\"labelDisplay\":\"grid\",\"labelH\":68,\"cb\":{\"x\":846,\"y\":713,\"w\":142,\"h\":40},\"text\":{\"x\":842,\"y\":761,\"w\":149,\"h\":15},\"sameRow\":false,\"gapPx\":-146}"
+    },
+    {
+      "step": "baseline-inventory-search",
+      "status": "FAIL",
+      "detail": "{\"form\":true,\"hasQ\":false,\"inputs\":[\"view\",\"adminq\"]}"
+    }
+  ],
+  "disputes": {
+    "table": true,
+    "headers": [
+      "Dispute",
+      "Order",
+      "Buyer",
+      "Reason",
+      "Status",
+      "Action"
+    ],
+    "rows": 11,
+    "wrapScrollW": 1631,
+    "wrapClientW": 949,
+    "needsHScroll": true,
+    "actionColRight": 1911,
+    "wrapRight": 1228,
+    "viewportW": 1280
+  },
+  "dsCentre": {
+    "found": true,
+    "labelDisplay": "grid",
+    "labelH": 68,
+    "cb": {
+      "x": 846,
+      "y": 713,
+      "w": 142,
+      "h": 40
+    },
+    "text": {
+      "x": 842,
+      "y": 761,
+      "w": 149,
+      "h": 15
+    },
+    "sameRow": false,
+    "gapPx": -146
+  },
+  "inventory": {
+    "form": true,
+    "hasQ": false,
+    "inputs": [
+      "view",
+      "adminq"
+    ]
+  }
+}

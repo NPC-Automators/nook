@@ -1,0 +1,19 @@
+{
+  "results": [
+    {
+      "name": "S3c-store-drop-brand-click",
+      "ok": false,
+      "buttons": 230,
+      "err": "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('[data-store-tab=\"products\"] + span button').filter({ hasText:"
+    },
+    {
+      "name": "S3c-store-drop-cat-click",
+      "ok": true,
+      "clicked": "men cat row",
+      "urlAfter": "http://localhost:3000/commerce.html?view=store&id=demo-store&tab=all-items&category=men",
+      "changed": true,
+      "beforeTxt": "পুরুষদের ফ্যাশন\n›\nগয়না, ঘড়ি ও অনুষঙ্গ\n›\nখেলনা ও শখ\n›\nস্বাস্থ্য ও গৃহস্থালি\n›\nসৌন্দর্য ও ব্যক্তিগত যত্ন\n›\nবাড়ি ও রান্নাঘর\n›\nবাগান ও উঠান\n›\nআসবাবপত্র\n›\nগৃহস্থালি যন্ত্রপাতি\n›\nবাতি ও আলো\n›\nখেলাধুলা ও ",
+      "afterTxt": "\n    \n      পুরুষদের ফ্যাশন›\n      ADIDASBasicsBlack CoffeeFCUK UnderwearFIFAFabindiaJockey ELANCEJockey MCJohn MillerJust NaturalLeeLevisMyntraNikeNook ChoiceParxProbaseReid & TaylorSDL by Sweet Drea"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "chip_dom": [
+    {
+      "tag": "A",
+      "cls": "filter-chip",
+      "text": "★★★★ & up ×",
+      "href": "/commerce.html?view=search&q=shoes"
+    }
+  ],
+  "chip_click": {
+    "clicked": {
+      "tag": "A",
+      "text": "★★★★ & up ×"
+    },
+    "after": {
+      "note": 0,
+      "cards": 36,
+      "url": "http://localhost:3000/commerce.html?view=search&q=shoes"
+    }
+  },
+  "newemail_focus_trail": {
+    "end": {
+      "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+      "emailVal": "",
+      "active": "BODY"
+    }
+  },
+  "seller_390": {
+    "clickedDemo": "Try the demo seller — one click, no sign-up",
+    "url": "http://localhost:3000/commerce.html?view=seller",
+    "sidebarLinks": 38,
+    "under44": [],
+    "extraLinks": [
+      {
+        "t": "View storefront ↗",
+        "h": 44
+      },
+      {
+        "t": "+ Open a store",
+        "h": 44
+      }
+    ],
+    "analyticsTile": [
+      "Total sales (net, completed orders)"
+    ],
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "errors": []
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "at": "2026-11-30T18:00:02.643Z",
+  "results": [
+    {
+      "id": "M2-320",
+      "name": "search overlay buttons @320px touch",
+      "pass": false,
+      "detail": "cards=18 btns=36 overViewport=0 outsideCard=0 textOverflow=0 cartOverlap=36 centreHitBtn=0 centreHitOther=36 () pageerrors=0"
+    },
+    {
+      "id": "M2-390",
+      "name": "search overlay buttons @390px touch",
+      "pass": false,
+      "detail": "cards=18 btns=36 overViewport=0 outsideCard=0 textOverflow=0 cartOverlap=36 centreHitBtn=0 centreHitOther=36 () pageerrors=0"
+    },
+    {
+      "id": "M2-1280",
+      "name": "search overlay buttons @1280px",
+      "pass": false,
+      "detail": "cards=18 btns=36 overViewport=0 outsideCard=0 textOverflow=0 cartOverlap=18 centreHitBtn=2 centreHitOther=34 (IMG.) pageerrors=0"
+    },
+    {
+      "id": "M2-click",
+      "name": "Similar items click opens dialog",
+      "pass": true,
+      "detail": "dialogOpen=true text=\"×\\n×\\nSame items\\nSimilar items\\nBest matches\\nPopular\\nPrice\\n\\nNo other sellers offer this exact item on Nook yet.\" pageerrors=0"
+    },
+    {
+      "id": "M8",
+      "name": "touch targets ≥44px @390 (corrected selectors)",
+      "pass": false,
+      "detail": "richCart=44 (n=18) productTitle=44 (n=18) dealPill=-1 (n=0 @/commerce.html?view=deals) sortPills=45.5 follow=44 tabs=[{\"txt\":\"4.7★ store rating \",\"h\":20,\"visible\":true},{\"txt\":\"Store Home\",\"h\":45,\"visible\":true},{\"txt\":\"Products ⌄\",\"h\":45,\"visible\":true},{\"txt\":\"Sale\",\"h\":45,\"visible\":true},{\"txt\":\"Feedback\",\"h\":45,\"visible\":true}] arrows=[{\"cls\":\"\",\"txt\":\"‹\",\"h\":44},{\"cls\":\"\",\"txt\":\"›\",\"h\":44}] pageerrors=0"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "orders_list": {
+    "hasOrder": true,
+    "hasDelivered": true,
+    "hasConfirmBtn": true
+  },
+  "order_detail": {
+    "trackingShown": true,
+    "timeline": [
+      "Delivered",
+      "Shipped",
+      "Delivered"
+    ],
+    "hasConfirmBtn": true,
+    "hasReturnBtn": true,
+    "hasDisputeBtn": true,
+    "hasInvoice": true,
+    "hasTrack": true,
+    "totals": [
+      "Total"
+    ]
+  },
+  "confirm": {
+    "clicked": true,
+    "after": {
+      "url": "http://localhost:3000/commerce.html?view=order&id=fc277631-030f-4f1b-9bb6-c9a44aca3afc",
+      "hasCompleted": true,
+      "stillHasConfirm": false,
+      "hasReviewLink": true
+    }
+  },
+  "review_form_probe": {
+    "hasReviewForm": false,
+    "formHtml": null,
+    "hasWriteReview": false,
+    "starButtons": 0,
+    "reviewSection": [
+      "Reviews",
+      "Reviews (2)"
+    ]
+  },
+  "errors": [
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ]
+}

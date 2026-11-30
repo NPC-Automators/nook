@@ -1,0 +1,17 @@
+{
+  "at": "2026-11-30T17:19:54.118Z",
+  "results": [
+    {
+      "id": "E1",
+      "name": "cold load: app sees buyer + notice renders",
+      "pass": false,
+      "detail": "{\"meRole\":\"buyer\",\"meEmail\":\"merge21-buyer@nook.test\",\"headerHasBuyer\":false,\"notice\":false,\"noticeText\":\"\"} pageerrors=0"
+    },
+    {
+      "id": "E2",
+      "name": "\"Use a different email\" focuses email (polled 4s)",
+      "pass": true,
+      "detail": "everEmailFocused=true focusTrail=[\"BODY\",\"email\"] final={\"step\":\"1\",\"email\":\"\"} pageerrors=0"
+    }
+  ]
+}

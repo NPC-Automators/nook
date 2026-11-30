@@ -1,0 +1,83 @@
+{
+  "log": [
+    {
+      "n": "admin-login",
+      "status": 200,
+      "ok": true
+    },
+    {
+      "n": "seller-register",
+      "status": 200,
+      "ok": true
+    },
+    {
+      "n": "seller-store",
+      "status": 200,
+      "storeId": "l14fix-store2-mx35nae6"
+    },
+    {
+      "n": "kyc-upload-nid_front",
+      "status": 201
+    },
+    {
+      "n": "kyc-upload-nid_back",
+      "status": 201
+    },
+    {
+      "n": "kyc-upload-owner_photo",
+      "status": 201
+    },
+    {
+      "n": "kyc-upload-trade_license",
+      "status": 201
+    },
+    {
+      "n": "kyc-upload-verification_video",
+      "status": 201
+    },
+    {
+      "n": "kyc-approve",
+      "status": 200,
+      "kycStatus": "approved"
+    },
+    {
+      "n": "product-create",
+      "status": 201,
+      "id": "1e15dbf1-f7bc-44e7-ab85-432506e48acf"
+    },
+    {
+      "n": "product-image-upload",
+      "status": 201,
+      "url": "/uploads/4ddccf60-38f6-44dc-a84e-0fef7ae12502.png"
+    },
+    {
+      "n": "product-image-on-disk",
+      "exists": true
+    },
+    {
+      "n": "kyc-dir-before-delete",
+      "exists": true
+    },
+    {
+      "n": "seller-account-delete",
+      "status": 200,
+      "deleted": true
+    },
+    {
+      "n": "kyc-dir-after-delete",
+      "exists": false
+    },
+    {
+      "n": "product-image-after-delete",
+      "exists": false
+    },
+    {
+      "n": "product-image-http-after-delete",
+      "status": 404
+    },
+    {
+      "n": "seller-login-after-delete",
+      "status": 401
+    }
+  ]
+}

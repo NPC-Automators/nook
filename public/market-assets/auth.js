@@ -35,8 +35,12 @@ const DEMO_DIRECT_EMAIL = "demo-direct-seller@nook.demo";
 const DEMO_BUSINESS_EMAIL = "demo-business-seller@nook.demo";
 const DEMO_ACCOUNTS = [
   { email: DEMO_SELLER_EMAIL, label: "Demo seller login — Demo Store (verified)", store: "Demo Store" },
-  { email: DEMO_DIRECT_EMAIL, label: "Demo direct seller login — Demo Direct Store (pending verification) (demo store — no products yet)", store: "Demo Direct Store" },
-  { email: DEMO_BUSINESS_EMAIL, label: "Demo business seller login — Demo Business Store (verification rejected) (demo store — no products yet)", store: "Demo Business Store" },
+  // L15LOGIN: labels shortened — the old "(demo store — no products
+  // yet)" parenthetical made buttons 2–3 wrap to 3 lines while button 1
+  // wrapped to 2, so the three buttons had uneven heights (50/68/68px).
+  // The note below already says the stores/listings are demo data.
+  { email: DEMO_DIRECT_EMAIL, label: "Demo direct seller login — Demo Direct Store (pending verification)", store: "Demo Direct Store" },
+  { email: DEMO_BUSINESS_EMAIL, label: "Demo business seller login — Demo Business Store (verification rejected)", store: "Demo Business Store" },
 ];
 
 /** One-click demo seller login, also used by the Seller Center landing
@@ -89,7 +93,7 @@ function render(mode) {
     (isLogin && !isLoggedIn()
       ? `<div data-demo-login><hr><p class="panel-note"><strong>Demo seller login</strong> — demo accounts, no real data. One click signs in as a demo seller and opens the Seller Center.</p>` +
         `<p class="panel-note">Password (all demo sellers): <code>${DEMO_SELLER_PASSWORD}</code></p>` +
-        DEMO_ACCOUNTS.map((a) => `<button class="solid" type="button" data-demo-login-btn="${a.email}">${a.label} — demo account, no real data</button>`).join("") +
+        `<div class="demo-login-btns">` + DEMO_ACCOUNTS.map((a) => `<button class="solid" type="button" data-demo-login-btn="${a.email}">${a.label}</button>`).join("") + `</div>` +
         `<p class="panel-note">Demo accounts are ready on this site — one click signs in. Their stores and listings are demo data.</p></div>`
       : "") +
     `<p class="panel-note">${isLogin ? "New to Nook? " : "Already have an account? "}<button class="text-button" type="button" data-auth-switch>${isLogin ? "Create an account" : "Sign in"}</button></p>` +
@@ -98,7 +102,11 @@ function render(mode) {
   const form = body.querySelector("[data-auth-form]");
   const errorEl = body.querySelector("[data-auth-error]");
   const showError = (message) => {
-    errorEl.textContent = message;
+    /* T1 (Loop 17 P3): the backend prefixes auth failures with its
+       status ("unauthorized: invalid email or password") — strip that
+       prefix so the user-facing error reads like a sentence. */
+    const clean = String(message || "").replace(/^[a-z_]+: /, "");
+    errorEl.textContent = clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : message;
     errorEl.hidden = false;
   };
 

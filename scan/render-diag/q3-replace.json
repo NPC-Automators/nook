@@ -1,0 +1,73 @@
+{
+  "steps": [
+    {
+      "step": "buyer-register-or-login",
+      "status": "OK",
+      "detail": "register=409 login=200"
+    },
+    {
+      "step": "reuse-existing-dispute",
+      "status": "OK",
+      "detail": "dispute=7ad53378-d324-463c-bdfb-1546a7e1f891 order=3356df5d-d0d1-4026-bdbf-3862d2fa8b5d status=open — skipping new order"
+    },
+    {
+      "step": "buyer-dispute-exists-api",
+      "status": "OK",
+      "detail": "id=7ad53378-d324-463c-bdfb-1546a7e1f891 status=open"
+    },
+    {
+      "step": "seller-open-dispute-button",
+      "status": "OK",
+      "detail": "found row for our dispute"
+    },
+    {
+      "step": "seller-modal-has-replace-option",
+      "status": "OK",
+      "detail": "{\"open\":true,\"hasReplace\":true,\"hasRefund\":true,\"hasReject\":true,\"replaceBtnText\":\"Resolve with replacement\"}"
+    },
+    {
+      "step": "seller-resolve-replace-api",
+      "status": "OK",
+      "detail": "status=resolved resolution=replace refund_amount=null note=Q3 test: replacement ships within 3 working days."
+    },
+    {
+      "step": "seller-disputes-list-resolved",
+      "status": "OK",
+      "detail": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications |  | Selling |  | Products | Inventory | Orders | Returns & disputes | Draft orders | Abandoned checkouts |  | Customers"
+    },
+    {
+      "step": "cleanup-delete-buyer",
+      "status": "FAIL",
+      "detail": "415 {\"error\":{\"code\":\"unsupported_media_type\",\"message\":\"Expected request with `Content-Type: application/json`\"}}"
+    },
+    {
+      "step": "cleanup-login-dead",
+      "status": "FAIL",
+      "detail": "me=200"
+    }
+  ],
+  "order": {
+    "id": "3356df5d-d0d1-4026-bdbf-3862d2fa8b5d",
+    "reused": true
+  },
+  "dispute": {
+    "id": "7ad53378-d324-463c-bdfb-1546a7e1f891",
+    "status": "open"
+  },
+  "sellerModal": {
+    "open": true,
+    "hasReplace": true,
+    "hasRefund": true,
+    "hasReject": true,
+    "replaceBtnText": "Resolve with replacement"
+  },
+  "resolve": {
+    "status": "resolved",
+    "resolution": "replace",
+    "refund_amount": null
+  },
+  "cleanup": {
+    "deleteBuyer": 415,
+    "body": "{\"error\":{\"code\":\"unsupported_media_type\",\"message\":\"Expected request with `Content-Type: application/json`\"}}"
+  }
+}

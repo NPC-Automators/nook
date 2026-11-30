@@ -1,0 +1,26 @@
+{
+  "results": [
+    {
+      "name": "H0-demo-login-e2e",
+      "ok": true
+    },
+    {
+      "name": "H1-request-payout-button",
+      "ok": true,
+      "hasRequestPayout": true,
+      "hasWithdrawBtn": false,
+      "payoutBtns": [
+        "Request payout"
+      ]
+    },
+    {
+      "name": "H2-inventory-search-390",
+      "ok": true,
+      "rowCount": 1,
+      "hasClip": true,
+      "adjust": 1,
+      "url": "http://localhost:3000/commerce.html?view=seller&tab=inventory&q=Gold+Metal+Hair+Claw+Clip&filter=all"
+    }
+  ],
+  "pageErrors": []
+}

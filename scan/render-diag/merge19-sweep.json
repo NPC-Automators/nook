@@ -1,0 +1,260 @@
+{
+  "results": [
+    {
+      "name": "home",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 23107,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "superdeals",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 23287,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "search",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 7778,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "pdp",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 7566,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "department",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2430,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "store",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 4455,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "coupons",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2755,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "help",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2905,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "seller-login",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2837,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "seller-register",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 3971,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "account-loggedout",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2463,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "cart",
+      "ok": true,
+      "width": 1280,
+      "bodyLen": 2347,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "home-390",
+      "ok": true,
+      "width": 390,
+      "bodyLen": 21246,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "seller-register-390",
+      "ok": true,
+      "width": 390,
+      "bodyLen": 3886,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "pdp-390",
+      "ok": true,
+      "width": 390,
+      "bodyLen": 7489,
+      "overflowX": false,
+      "markerFound": true,
+      "errs": 0
+    },
+    {
+      "name": "T1-bn-store-page",
+      "ok": false,
+      "itemsBn": true,
+      "itemsEn": false,
+      "ratingBn": true,
+      "ratingEnInHeader": false,
+      "followBn": true,
+      "followEn": false,
+      "sellerInfoBn": true,
+      "sellerInfoEn": false,
+      "discountsBn": true,
+      "discountsEn": false,
+      "hotDealsBn": true,
+      "hotDealsEn": false,
+      "viewAllBn": false,
+      "viewAllEn": false,
+      "storeCatsBn": false,
+      "storeCatsEn": false,
+      "credibilityBn": false,
+      "credibilityEn": false,
+      "reviewsBn": false,
+      "reviewsEn": false,
+      "recentBn": false,
+      "recentEn": false,
+      "featuredBn": false,
+      "featuredEn": false
+    },
+    {
+      "name": "T1b-all-items-390-overflow",
+      "ok": true,
+      "info": {
+        "scrollW": 390,
+        "innerW": 390,
+        "overflowX": false
+      }
+    },
+    {
+      "name": "T2-pdp-no-provenance",
+      "ok": true,
+      "hf": false,
+      "myntra": false,
+      "hasDetails": true
+    },
+    {
+      "name": "T3-header-44px-390",
+      "ok": false,
+      "buttons": [
+        {
+          "cls": "market-header-action market-delivery",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "cls": "market-header-action market-app",
+          "w": 0,
+          "h": 0
+        },
+        {
+          "cls": "market-header-action market-language",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "cls": "market-header-action market-account",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "cls": "market-header-action market-wishlist",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "cls": "market-header-action market-orders",
+          "w": 0,
+          "h": 0
+        },
+        {
+          "cls": "market-header-action market-cart",
+          "w": 51,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "T4-demo-login-e2e",
+      "ok": false,
+      "error": "no demo login button on seller view"
+    },
+    {
+      "name": "T8-search-200char-1280",
+      "ok": true,
+      "scrollW": 1280,
+      "innerW": 1280,
+      "overflowX": false
+    },
+    {
+      "name": "T8-search-200char-390",
+      "ok": true,
+      "scrollW": 390,
+      "innerW": 390,
+      "overflowX": false
+    },
+    {
+      "name": "T9-rail-arrows-1280",
+      "ok": true,
+      "arrows": [
+        {
+          "label": "Previous items",
+          "hidden": true,
+          "disabled": true
+        },
+        {
+          "label": "Next items",
+          "hidden": true,
+          "disabled": true
+        }
+      ]
+    }
+  ],
+  "pageErrors": []
+}

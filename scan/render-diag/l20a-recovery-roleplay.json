@@ -1,0 +1,155 @@
+{
+  "results": [
+    {
+      "name": "RP-cleanup-orphan-u0tdx",
+      "ok": false,
+      "status": 415
+    },
+    {
+      "name": "RP-register",
+      "ok": true,
+      "status": 201,
+      "email": "l20a2-buyer-zwey5@nook.test"
+    },
+    {
+      "name": "RP-signin-dialog",
+      "ok": true,
+      "open": true,
+      "inputs": [
+        {
+          "t": "email",
+          "n": "email",
+          "ph": "you@example.com"
+        },
+        {
+          "t": "password",
+          "n": "password",
+          "ph": "At least 8 characters"
+        }
+      ],
+      "btns": [
+        "×",
+        "Sign in",
+        "Demo seller login — Demo Store",
+        "Demo direct seller login — Dem",
+        "Demo business seller login — D",
+        "Create an account"
+      ]
+    },
+    {
+      "name": "RP-ui-logged-in",
+      "ok": true,
+      "url": "http://localhost:3000/commerce.html?view=account",
+      "hasBuyer": true,
+      "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessorie"
+    },
+    {
+      "name": "RP-add-to-cart-ui",
+      "ok": true,
+      "found": true,
+      "label": "Add to cart"
+    },
+    {
+      "name": "RP-cart-api",
+      "ok": true,
+      "snippet": "{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"00a854be-6820-46db-b84c-54d3145599dd\",\"product_name\":\"Spykar Men Stripes Grey Sweaters\",\"image_path\":\"/uploads/f18f610f-c456-444b-bab7-a6dc953f59fa.webp\",\"variant_id\":\"fe5d0427-ebdd-45d0-82e2-1be417ae93df\","
+    },
+    {
+      "name": "RP-checkout-renders",
+      "ok": true,
+      "hasForm": true,
+      "placeBtn": {
+        "txt": "Place order",
+        "disabled": false
+      }
+    },
+    {
+      "name": "RP-checkout-fill",
+      "ok": true,
+      "recipient": true,
+      "phone": true,
+      "address": true,
+      "zip": true
+    },
+    {
+      "name": "RP-checkout-place-order",
+      "ok": true,
+      "urlBefore": "http://localhost:3000/commerce.html?view=checkout",
+      "url": "http://localhost:3000/commerce.html?view=confirmation&placed=NK-20261130-0127",
+      "h1": "Order confirmed",
+      "orderNum": "NK-20261130-0127",
+      "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & ",
+      "errs": []
+    },
+    {
+      "name": "RP-order-resolved",
+      "ok": true,
+      "orderNum": "NK-20261130-0127",
+      "orderId": "102ff6a6-72fa-4bd7-aee8-0b2d2248a32b",
+      "count": 1
+    },
+    {
+      "name": "RP-seller-advance",
+      "ok": false,
+      "steps": [
+        {
+          "st": "confirmed",
+          "status": 404
+        },
+        {
+          "st": "confirmed",
+          "fallback": 404
+        },
+        {
+          "st": "shipped",
+          "status": 404
+        },
+        {
+          "st": "shipped",
+          "fallback": 404
+        },
+        {
+          "st": "delivered",
+          "status": 404
+        },
+        {
+          "st": "delivered",
+          "fallback": 404
+        }
+      ]
+    },
+    {
+      "name": "RP-order-detail",
+      "ok": true,
+      "hasConfirm": false,
+      "hasReview": false,
+      "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLi"
+    },
+    {
+      "name": "RP-confirm-receipt",
+      "ok": false,
+      "clicked": false
+    },
+    {
+      "name": "RP-review-modal",
+      "ok": false,
+      "revBtn": null,
+      "form": false,
+      "dialogs": []
+    },
+    {
+      "name": "RP-cleanup-delete-account",
+      "ok": false,
+      "status": 415
+    },
+    {
+      "name": "RP-cleanup-verified-gone",
+      "ok": false,
+      "loginStatus": 200,
+      "email": "l20a2-buyer-zwey5@nook.test"
+    }
+  ],
+  "email": "l20a2-buyer-zwey5@nook.test",
+  "orderNum": "NK-20261130-0127",
+  "orderId": "102ff6a6-72fa-4bd7-aee8-0b2d2248a32b"
+}

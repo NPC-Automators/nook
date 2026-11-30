@@ -1,0 +1,654 @@
+{
+  "fill_500": {
+    "tag": "fill500",
+    "typeAtMs": 500,
+    "typedAt": 655,
+    "filledAt": 761,
+    "finalVal": "",
+    "wiped": true,
+    "samples": [
+      {
+        "t": 751,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 863,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 952,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 1051,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 1151,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 1251,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 1351,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 1451,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 1551,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 1651,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 1751,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 1851,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 1951,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 2051,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 2151,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 2251,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 2351,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 2451,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 2551,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 2651,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 2751,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 2851,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 2951,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 3051,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 3151,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 3251,
+        "val": "",
+        "sameEl": false
+      },
+      {
+        "t": 3351,
+        "val": "",
+        "sameEl": false
+      }
+    ],
+    "net": [
+      {
+        "t": 533,
+        "url": "/api/v1/products?page=1&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 533,
+        "url": "/api/v1/departments",
+        "status": 200
+      },
+      {
+        "t": 645,
+        "url": "/api/v1/products?page=2&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 810,
+        "url": "/api/v1/products?page=3&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 832,
+        "url": "/api/v1/products?page=4&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 852,
+        "url": "/api/v1/products?page=5&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 872,
+        "url": "/api/v1/products?page=6&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 893,
+        "url": "/api/v1/products?page=7&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 909,
+        "url": "/api/v1/products?page=8&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 926,
+        "url": "/api/v1/stores?page=1&per_page=100",
+        "status": 200
+      }
+    ],
+    "errors": []
+  },
+  "fill_1050": {
+    "tag": "fill1050",
+    "typeAtMs": 1050,
+    "typedAt": 1050,
+    "filledAt": 1080,
+    "finalVal": "race-probe@nook.test",
+    "wiped": false,
+    "samples": [
+      {
+        "t": 1149,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1249,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1348,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1449,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1548,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1649,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1748,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1848,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1948,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2048,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2148,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2250,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2348,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2448,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2548,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2648,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2748,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2848,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2948,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3048,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3148,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3248,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3348,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3448,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      }
+    ],
+    "net": [
+      {
+        "t": 486,
+        "url": "/api/v1/products?page=1&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 487,
+        "url": "/api/v1/departments",
+        "status": 200
+      },
+      {
+        "t": 657,
+        "url": "/api/v1/products?page=2&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 680,
+        "url": "/api/v1/products?page=3&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 777,
+        "url": "/api/v1/products?page=4&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 819,
+        "url": "/api/v1/products?page=5&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 844,
+        "url": "/api/v1/products?page=6&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 865,
+        "url": "/api/v1/products?page=7&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 883,
+        "url": "/api/v1/products?page=8&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 893,
+        "url": "/api/v1/stores?page=1&per_page=100",
+        "status": 200
+      }
+    ],
+    "errors": []
+  },
+  "fill_1500": {
+    "tag": "fill1500",
+    "typeAtMs": 1500,
+    "typedAt": 1501,
+    "filledAt": 1515,
+    "finalVal": "race-probe@nook.test",
+    "wiped": false,
+    "samples": [
+      {
+        "t": 1600,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1700,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1800,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 1900,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2000,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2100,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2200,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2300,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2400,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2500,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2600,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2700,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2800,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2900,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3000,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3100,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3200,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3300,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3400,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3500,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      }
+    ],
+    "net": [
+      {
+        "t": 448,
+        "url": "/api/v1/products?page=1&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 459,
+        "url": "/api/v1/departments",
+        "status": 200
+      },
+      {
+        "t": 569,
+        "url": "/api/v1/products?page=2&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 670,
+        "url": "/api/v1/products?page=3&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 749,
+        "url": "/api/v1/products?page=4&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 771,
+        "url": "/api/v1/products?page=5&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 791,
+        "url": "/api/v1/products?page=6&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 811,
+        "url": "/api/v1/products?page=7&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 845,
+        "url": "/api/v1/products?page=8&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 855,
+        "url": "/api/v1/stores?page=1&per_page=100",
+        "status": 200
+      }
+    ],
+    "errors": []
+  },
+  "fill_2500": {
+    "tag": "fill2500",
+    "typeAtMs": 2500,
+    "typedAt": 2501,
+    "filledAt": 2519,
+    "finalVal": "race-probe@nook.test",
+    "wiped": false,
+    "samples": [
+      {
+        "t": 2600,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2700,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2800,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 2900,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3000,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3100,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3200,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3300,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      },
+      {
+        "t": 3400,
+        "val": "race-probe@nook.test",
+        "sameEl": true
+      }
+    ],
+    "net": [
+      {
+        "t": 475,
+        "url": "/api/v1/products?page=1&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 475,
+        "url": "/api/v1/departments",
+        "status": 200
+      },
+      {
+        "t": 582,
+        "url": "/api/v1/products?page=2&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 638,
+        "url": "/api/v1/products?page=3&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 699,
+        "url": "/api/v1/products?page=4&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 721,
+        "url": "/api/v1/products?page=5&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 774,
+        "url": "/api/v1/products?page=6&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 796,
+        "url": "/api/v1/products?page=7&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 810,
+        "url": "/api/v1/products?page=8&per_page=100",
+        "status": 200
+      },
+      {
+        "t": 821,
+        "url": "/api/v1/stores?page=1&per_page=100",
+        "status": 200
+      }
+    ],
+    "errors": []
+  }
+}

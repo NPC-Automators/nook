@@ -1,0 +1,65 @@
+{
+  "buyer": "l14fix-buyer3-mx35v9uo@nook.test",
+  "orderNumber": "NK-20261130-0064",
+  "disputeId": "e11160ba-c832-45df-8a67-276f11a0531d",
+  "log": [
+    {
+      "n": "setup-buyer",
+      "status": 201,
+      "ok": true,
+      "email": "l14fix-buyer3-mx35v9uo@nook.test"
+    },
+    {
+      "n": "setup-address",
+      "status": 201,
+      "ok": true
+    },
+    {
+      "n": "setup-order",
+      "status": 200,
+      "number": "NK-20261130-0064"
+    },
+    {
+      "n": "setup-dispute",
+      "status": 201,
+      "id": "e11160ba-c832-45df-8a67-276f11a0531d"
+    },
+    {
+      "n": "disputes-tab",
+      "count": 1
+    },
+    {
+      "n": "dispute-row",
+      "count": 1
+    },
+    {
+      "n": "dispute-modal-open",
+      "open": true,
+      "title": "Dispute — NK-20261130-0064"
+    },
+    {
+      "n": "dispute-reply-form",
+      "count": 1
+    },
+    {
+      "n": "dispute-modal-after-reply",
+      "stillOpen": true,
+      "replyVisible": true,
+      "statusWaiting": true,
+      "verdict": "FIXED"
+    },
+    {
+      "n": "cleanup-cancel-order",
+      "status": 200
+    },
+    {
+      "n": "cleanup-delete-buyer",
+      "status": 200,
+      "deleted": true
+    },
+    {
+      "n": "cleanup-buyer-gone",
+      "loginStatus": 401
+    }
+  ]
+}

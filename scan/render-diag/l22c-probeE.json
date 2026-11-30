@@ -1,0 +1,44 @@
+{
+  "step1Cold": {
+    "notice": true,
+    "noticeText": "You’re signed in as l22c-buyer@nook.demo — a buyer account. Opening a store creates a new account, so use a different email below: an email that already has an account can’t open a store.",
+    "bannerPresent": false,
+    "url": "http://localhost:3000/commerce.html?view=seller-register"
+  },
+  "step2": {
+    "url": "http://localhost:3000/commerce.html?view=seller-register&step=2",
+    "h": "Sell on Nook"
+  },
+  "step3": {
+    "url": "http://localhost:3000/commerce.html?view=seller-register&step=3"
+  },
+  "step4": {
+    "url": "http://localhost:3000/commerce.html?view=seller-register&step=4"
+  },
+  "step5": {
+    "url": "http://localhost:3000/commerce.html?view=seller-register&step=5",
+    "bannerPresent": false
+  },
+  "dialog409": {
+    "url": "http://localhost:3000/commerce.html?view=seller-register&step=5",
+    "heading": "An account with this email already exists",
+    "hasSignInBtn": true,
+    "hasNewEmailBtn": true,
+    "dialogText": "An account with this email already exists\n×\n\nl22c-buyer@nook.demo is already registered on Nook. Opening a store creates a new account, so it needs an email that isn’t registered yet — an existing buyer account can’t be turned into a seller account.\n\nSign in to use the existing account, or go back and register with a different email.\n\nSign"
+  },
+  "newEmailPath": {
+    "url": "http://localhost:3000/commerce.html?view=seller-register&step=1",
+    "emailValue": null,
+    "activeName": null,
+    "focusTrail": [
+      "BODY"
+    ]
+  },
+  "pageErrors": [],
+  "analytics1280": {
+    "tile": "Total sales (gross, placed, last 14 days)",
+    "note": "Gross placed orders · goods + shipping, before fees and refunds; all non-cancelled orders",
+    "sw": 1280,
+    "iw": 1280
+  }
+}

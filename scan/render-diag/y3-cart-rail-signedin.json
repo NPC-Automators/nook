@@ -1,0 +1,72 @@
+{
+  "cart-filled-390": {
+    "totalRichCart": 12,
+    "richCart": [
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      },
+      {
+        "w": 44,
+        "h": 44,
+        "visible": true
+      }
+    ],
+    "hasRailHeading": false,
+    "cartHasItem": true,
+    "overflowX": false,
+    "innerWidth": 390,
+    "pageErrors": []
+  }
+}

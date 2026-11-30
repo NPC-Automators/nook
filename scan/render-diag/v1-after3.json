@@ -1,0 +1,68 @@
+{
+  "f1-tab-buttons": [
+    "specs",
+    "overview",
+    "specs",
+    "reviews",
+    "qa",
+    "supplier",
+    "more",
+    "shipping",
+    "wholesale"
+  ],
+  "f1-spykar-desc-tab": "About this item\n\nSpykar Men Stripes Grey Sweaters — Sweaters for men in grey. Casual wear, Fall 2011 season.\n\nAvailability\nRetail and wholesale\nPurchase options\nSingle item, bulk quote, or sample request\nCurrent offer\n50% below the sample list price\nListing overview\n\nSummary put together from this listing’s details (price, rating, sales and options). It is not a buyer review.\n\nSpykar · Spykar Men Stripes Grey Sweaters in Men’s Fashion, sold by Demo Store ().\nPriced at ৳2,699, 50% below the ৳5,399 list price — ",
+  "f1-spykar-desc-tab-has-provenance": false,
+  "f1-desc-tab-pageerrors": [],
+  "f5-rail-390-after-next-click": {
+    "scrollLeft": 292,
+    "arrows": [
+      {
+        "dir": "-1",
+        "disabled": false,
+        "hidden": false
+      },
+      {
+        "dir": "1",
+        "disabled": false,
+        "hidden": false
+      }
+    ]
+  },
+  "f5-rail-resized-1280": {
+    "scrollW": 1229,
+    "clientW": 1229,
+    "arrows": [
+      {
+        "dir": "-1",
+        "disabled": true,
+        "hidden": true
+      },
+      {
+        "dir": "1",
+        "disabled": true,
+        "hidden": true
+      }
+    ]
+  },
+  "f5-rail-back-390": [
+    {
+      "dir": "-1",
+      "disabled": true,
+      "hidden": false
+    },
+    {
+      "dir": "1",
+      "disabled": false,
+      "hidden": false
+    }
+  ],
+  "f5-rail-pageerrors": [],
+  "f6-p1001-failed-responses": [],
+  "f6-p1001-has-notfound-text": true,
+  "f6-p1001-notfound-snippet": "পণ্য পাওয়া যায়নি",
+  "f6-p1001-pageerrors": [],
+  "f6-wishlist-me-failed-responses": [],
+  "f6-wishlist-me-has-notfound-text": false,
+  "f6-wishlist-me-notfound-snippet": null,
+  "f6-wishlist-me-pageerrors": []
+}

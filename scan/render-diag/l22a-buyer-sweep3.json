@@ -1,0 +1,204 @@
+{
+  "qa_submit": {
+    "showsMyQ": true,
+    "awaiting": 2
+  },
+  "sort_low": {
+    "first12": [
+      1500,
+      500,
+      500,
+      1000,
+      1000,
+      2500,
+      2500,
+      5000,
+      5000,
+      950,
+      1899,
+      949
+    ],
+    "ascending": false
+  },
+  "eva_open": {
+    "hasEva": true,
+    "hasInput": false,
+    "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLi",
+    "inputSel": null
+  },
+  "return_form": {
+    "hasForm": true,
+    "dlgText": "Request a return\n×\n\nOne open dispute per order — a second one is refused by the server.\n\nWhat do you want?\nRefund Only — keep the item, get your money back\nReturn & Refund — send the item back, then get refunded\nWhat went wrong?\nItem not received\nDamaged item\nItem not as described / refund\nWhich items? (return only)\nSpykar Men Stripes Grey Sweaters · M × 1\nReturn method\nReturn the item\nNo return required\nRefund amount (৳)\nEvidence links (up to 10 — photo or video URLs)\n+ Add another link\nReason\n"
+  },
+  "wallet_coupons": {
+    "codes": [
+      "NOOKBF370",
+      "NOOKBF500"
+    ],
+    "bodyLen": 3128,
+    "snippet": "Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nCoupons wallet\n\nCoupons from your account. At checkout you can use up to three coupons together — one Platform coupon, one Store coupon and one Select coupon. Two coupons of the same kind can't be used on the same order. The checkout total is"
+  },
+  "dead_links": {
+    "checked": 37,
+    "bad": [],
+    "all": [
+      {
+        "href": "/",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=orders",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=account&tab=coins",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=account",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=account&tab=payment",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=account&tab=saved",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=account&tab=followed",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=account&tab=coupons",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=account&tab=settings",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=wholesale",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=seller&tab=ds-centre",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=seller",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=protection",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=help",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=orders&tab=disputes",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=ipr",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=seller&tab=guides",
+        "status": 200
+      },
+      {
+        "href": "/?department=deals&disableNav=YES#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/?department=automotive#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/?department=appliances#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/?department=women#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/?department=men#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/?department=toys#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/?department=beauty#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/?department=phones#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=affiliate",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=disputes-reports",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=returns-policy",
+        "status": 200
+      },
+      {
+        "href": "/commerce.html?view=transparency",
+        "status": 200
+      },
+      {
+        "href": "/?feed=best#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/?department=deals#catalogue",
+        "status": 200
+      },
+      {
+        "href": "/privacy.html",
+        "status": 200
+      },
+      {
+        "href": "/sitemap.xml",
+        "status": 200
+      },
+      {
+        "href": "/terms.html",
+        "status": 200
+      },
+      {
+        "href": "/accessibility.html",
+        "status": 200
+      },
+      {
+        "href": "/robots.txt",
+        "status": 200
+      }
+    ]
+  },
+  "bn_home": {
+    "hasEnglishLeftovers": [],
+    "bnStrings": [
+      "কার্ট",
+      "অ্যাকাউন্ট",
+      "সুপারডিলস"
+    ],
+    "bodyLen": 23267
+  }
+}

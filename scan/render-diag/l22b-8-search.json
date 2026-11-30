@@ -1,0 +1,60 @@
+{
+ "steps": [
+  {
+   "step": "s-adminq-product-hit",
+   "status": "PASS",
+   "detail": "Search Seller Center\n\nDemo Store · Manage your store.\n\n🔔 Notifications (219)\nView marketplace ↗\n\nVerification: Verified seller — Verification approved — you can publish products. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nResults for “Gold Metal Hair Claw Clip”\n1 result\n\n1 product "
+  },
+  {
+   "step": "s-adminq-order-hit",
+   "status": "PASS",
+   "detail": "Search Seller Center\n\nDemo Store · Manage your store.\n\n🔔 Notifications (219)\nView marketplace ↗\n\nVerification: Verified seller — Verification approved — you can publish products. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nResults for “NK-20261130-0138”\n0 results\n\n0 products in the "
+  },
+  {
+   "step": "s-adminq-empty",
+   "status": "PASS",
+   "detail": "Search Seller Center\n\nDemo Store · Manage your store.\n\n🔔 Notifications (219)\nView marketplace ↗\n\nVerification: Verified seller — Verification approved — you can publish products. Verification (KYC) ›\n\nSearch Seller Center\nSearch workspace\nResults for “zzzqqqxxyy”\n0 results\n\n0 products in the whole store match “zzzqqqxxyy”.\n\nNo matches. Try a product name, order ID, or seller section."
+  },
+  {
+   "step": "s-order-manage-opens",
+   "status": "PASS",
+   "detail": "Manage NK-20261130-0138\n×\nBuyer\nL22B Buyer · 01712345678\nAddress\n1 Test Road\nStatus\nPlaced\nPayment\ncod\nMarketplace fee (5%)\nNo fee recorded for this order yet — the 5% fee applies to completed orders only\nTracking\nNot shipped yet\nGold Metal Hair Claw Clip × 4 — ৳3,120\n\nShipping ৳0 · Total ৳3,120\n\nPlaced\nConfirmed\nShipped\nDelivered\nMark shipped\nMark delivered\nMessage buyer\nPrint packing slip\nCancel"
+  },
+  {
+   "step": "s-order-manage-status-controls",
+   "status": "PASS",
+   "detail": "Manage NK-20261130-0138\n×\nBuyer\nL22B Buyer · 01712345678\nAddress\n1 Test Road\nStatus\nPlaced\nPayment\ncod\nMarketplace fee (5%)\nNo fee recorded for this order yet — the 5% fee applies to completed orders only\nTracking\nNot shipped yet\nGold Metal Hair Claw Clip × 4 — ৳3,120\n\nShipping ৳0 · Total ৳3,120\n\nPl"
+  },
+  {
+   "step": "s-promotions-subtabs",
+   "status": "PASS",
+   "detail": "{\"coupons\":true,\"sale\":true,\"bundles\":true,\"campaigns\":true,\"follow\":true,\"coins\":true}"
+  },
+  {
+   "step": "s-promo-collapse",
+   "status": "INFO",
+   "detail": "no details.promo-collapse on promotions tab (check coupons tab)"
+  },
+  {
+   "step": "s-promo-collapse-coupons",
+   "status": "INFO",
+   "detail": "details present on coupons subtab=false"
+  },
+  {
+   "step": "s-390-storefront-tap",
+   "status": "PASS",
+   "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=store&id=demo-store\",\"h1\":\"Demo Store\"}"
+  },
+  {
+   "step": "s-390-finances-overflow",
+   "status": "PASS",
+   "detail": "{\"overflowX\":false,\"scrollW\":390}"
+  },
+  {
+   "step": "page-errors-8",
+   "status": "PASS",
+   "detail": "[]"
+  }
+ ],
+ "errors": []
+}

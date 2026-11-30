@@ -1,0 +1,55 @@
+{
+ "steps": [
+  {
+   "step": "d5-modal-opens",
+   "status": "PASS",
+   "detail": "opened=true"
+  },
+  {
+   "step": "d5-resolve-closes-dialog",
+   "status": "PASS",
+   "detail": "closed=true"
+  },
+  {
+   "step": "d5-resolve-toast",
+   "status": "PASS",
+   "detail": "toast refund issued=true"
+  },
+  {
+   "step": "d5-reopen-resolved",
+   "status": "PASS",
+   "detail": "Dispute — NK-20261130-0144\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B close-check D7: refund resolve should close modal.\nType\nRefund\nStatus\nResolved\nOpened\n11/30/2026\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\nResolution\nrefund · ৳780\n\nThis dispute is resol"
+  },
+  {
+   "step": "d6-modal-opens",
+   "status": "PASS",
+   "detail": "opened=true"
+  },
+  {
+   "step": "d6-escalate-closes-dialog",
+   "status": "PASS",
+   "detail": "closed=true"
+  },
+  {
+   "step": "d6-escalate-toast",
+   "status": "PASS",
+   "detail": "toast=true"
+  },
+  {
+   "step": "d6-reopen-escalated",
+   "status": "PASS",
+   "detail": "Dispute — NK-20261130-0145\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B close-check D8: escalate should close modal.\nType\nRefund\nStatus\nEscalated\nOpened\n11/30/2026\nEscalated\n11/30/2026 — in Nook mediation\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\nReply to bu"
+  },
+  {
+   "step": "d6-mediation-note-still-actionable",
+   "status": "PASS",
+   "detail": "Dispute — NK-20261130-0145\n×\nBuyer\nL22B Dispute Buyer\nReason\nL22B close-check D8: escalate should close modal.\nType\nRefund\nStatus\nEscalated\nOpened\n11/30/2026\nEscalated\n11/30/2026 — in Nook mediation\nOrder total\n৳840\nGoods total\n৳780 — refunds cover the goods total only, shipping excluded\nReply to buyer\nSend reply\nPropose a partial refund (BDT)\n\nThis is a counter-offer — it proposes a partial refun"
+  },
+  {
+   "step": "page-errors-4c",
+   "status": "PASS",
+   "detail": "[]"
+  }
+ ],
+ "errors": []
+}

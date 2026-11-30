@@ -1,0 +1,272 @@
+{
+ "notice": {
+  "hasNotice": true,
+  "text": "Sell on Nook\n\nOpen your store in six quick steps.\n\nBack to marketplace ↗\nStart selling in 6 steps\n01 Register\nCreate your seller account\n02 Verify (KYC)\nUpload your NID card, owner photo, verification video and store cer"
+ },
+ "dialog1": {
+  "shown": true,
+  "text": "An account with this email already exists\n×\n\ny2-buyer@nook.test is already registered on Nook. Opening a store creates a new account, so it needs an email that isn’t registered yet — an existing buyer"
+ },
+ "newEmailBtn": true,
+ "focusPoll": {
+  "n": 40,
+  "emailCleared": true,
+  "focusedAtEnd": true,
+  "heldLast1s": true,
+  "emailFocusHits": 38,
+  "firstFocusAt": 479,
+  "samples": [
+   {
+    "t": 259,
+    "email": false,
+    "val": null,
+    "active": "BODY"
+   },
+   {
+    "t": 372,
+    "email": true,
+    "val": "",
+    "active": "BODY"
+   },
+   {
+    "t": 479,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 582,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 685,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 790,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 894,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 997,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 1100,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 1202,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 1305,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 1409,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 1512,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 1615,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 1718,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 1821,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 1923,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 2026,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 2129,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 2235,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 2338,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 2442,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 2545,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 2648,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 2751,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 2856,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 2959,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 3062,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 3165,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 3268,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 3371,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 3476,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 3579,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 3682,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 3785,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 3889,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 3993,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 4097,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 4200,
+    "email": true,
+    "val": "",
+    "active": "email"
+   },
+   {
+    "t": 4303,
+    "email": true,
+    "val": "",
+    "active": "email"
+   }
+  ]
+ },
+ "dialog2": {
+  "shown": true
+ },
+ "signinBtn": true,
+ "signin": {
+  "emailVal": "y2-buyer@nook.test",
+  "pwFocused": true,
+  "dialogOpen": true
+ },
+ "errors": [],
+ "pass": true
+}

@@ -1,0 +1,9 @@
+{
+  "dlg": {
+    "hasHeading": true,
+    "hasSigninBtn": true,
+    "hasNewEmailBtn": true,
+    "dlgText": "An account with this email already exists\n×\n\nl22a-409buyer@nook.test is already registered on Nook. Opening a store creates a new account, so it needs an email that isn’t registered yet — an existing buyer account can’t be turned into a seller account.\n\nSign in to use the existing account, or go back and register with a different email.\n\nSign in instead\nUse a different email",
+    "url": "http://localhost:3000/commerce.html?view=seller-register&step=5"
+  }
+}

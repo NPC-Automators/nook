@@ -1,0 +1,487 @@
+{
+  "dialog": true,
+  "samples": [
+    {
+      "t": 234,
+      "email": false,
+      "val": null,
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 435,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 546,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 627,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 725,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 825,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 925,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1040,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1125,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1186,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1240,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1299,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1360,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1417,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1471,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1525,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1579,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1632,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1684,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1737,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1789,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1842,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1895,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 1948,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2001,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2053,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2124,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2177,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2230,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2283,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2336,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2389,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2442,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2495,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2548,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2601,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2654,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2727,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2783,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2875,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2928,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 2981,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3035,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3089,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3141,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3194,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3246,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3299,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3351,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3404,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3456,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3509,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3561,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3615,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3667,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3720,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3773,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3826,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3878,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    },
+    {
+      "t": 3931,
+      "email": true,
+      "val": "",
+      "active": "BODY.",
+      "modal": false,
+      "modalText": null
+    }
+  ],
+  "emailFocusHits": 0,
+  "modalStillThere": false
+}

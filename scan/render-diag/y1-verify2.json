@@ -1,0 +1,128 @@
+{
+  "320-en": {
+    "vw": 320,
+    "cards": 18,
+    "cols": 2,
+    "overViewport": 0,
+    "outsideCard": 0,
+    "textOverflow": 0,
+    "cartOverlap": 0,
+    "overlayUnderCart": 0,
+    "samples": [],
+    "overlayOpacity": "1",
+    "labels": [
+      "See preview",
+      "See preview"
+    ],
+    "simLabels": [
+      "Similar items",
+      "Similar items"
+    ],
+    "jsErrors": []
+  },
+  "390-en": {
+    "vw": 390,
+    "cards": 18,
+    "cols": 2,
+    "overViewport": 0,
+    "outsideCard": 0,
+    "textOverflow": 0,
+    "cartOverlap": 0,
+    "overlayUnderCart": 0,
+    "samples": [],
+    "overlayOpacity": "1",
+    "labels": [
+      "See preview",
+      "See preview"
+    ],
+    "simLabels": [
+      "Similar items",
+      "Similar items"
+    ],
+    "jsErrors": []
+  },
+  "390-touch-en": {
+    "vw": 390,
+    "cards": 18,
+    "cols": 2,
+    "overViewport": 0,
+    "outsideCard": 0,
+    "textOverflow": 0,
+    "cartOverlap": 0,
+    "overlayUnderCart": 0,
+    "samples": [],
+    "overlayOpacity": "1",
+    "labels": [
+      "See preview",
+      "See preview"
+    ],
+    "simLabels": [
+      "Similar items",
+      "Similar items"
+    ],
+    "jsErrors": []
+  },
+  "320-bn": {
+    "vw": 320,
+    "cards": 18,
+    "cols": 2,
+    "overViewport": 0,
+    "outsideCard": 0,
+    "textOverflow": 0,
+    "cartOverlap": 0,
+    "overlayUnderCart": 0,
+    "samples": [],
+    "overlayOpacity": "1",
+    "labels": [
+      "প্রিভিউ দেখুন",
+      "প্রিভিউ দেখুন"
+    ],
+    "simLabels": [
+      "একই ধরনের পণ্য",
+      "একই ধরনের পণ্য"
+    ],
+    "jsErrors": []
+  },
+  "390-touch-bn": {
+    "vw": 390,
+    "cards": 18,
+    "cols": 2,
+    "overViewport": 0,
+    "outsideCard": 0,
+    "textOverflow": 0,
+    "cartOverlap": 0,
+    "overlayUnderCart": 0,
+    "samples": [],
+    "overlayOpacity": "1",
+    "labels": [
+      "প্রিভিউ দেখুন",
+      "প্রিভিউ দেখুন"
+    ],
+    "simLabels": [
+      "একই ধরনের পণ্য",
+      "একই ধরনের পণ্য"
+    ],
+    "jsErrors": []
+  },
+  "1280-en": {
+    "vw": 1280,
+    "cards": 18,
+    "cols": 4,
+    "overViewport": 0,
+    "outsideCard": 0,
+    "textOverflow": 0,
+    "cartOverlap": 0,
+    "overlayUnderCart": 0,
+    "samples": [],
+    "overlayOpacity": "1",
+    "labels": [
+      "See preview",
+      "See preview"
+    ],
+    "simLabels": [
+      "Similar items",
+      "Similar items"
+    ],
+    "jsErrors": []
+  }
+}

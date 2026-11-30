@@ -1,0 +1,573 @@
+{
+ "pageErrors": [],
+ "measures": {
+  "1280x900": {
+   "step1": {
+    "radios": [
+     {
+      "box": {
+       "x": 71.1,
+       "y": 1291.5,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Individual",
+      "labelBox": {
+       "x": 66.1,
+       "y": 1286.8,
+       "w": 89,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 160.1,
+       "y": 1291.5,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Business",
+      "labelBox": {
+       "x": 155.1,
+       "y": 1286.8,
+       "w": 84,
+       "h": 19.5
+      }
+     }
+    ],
+    "cards": [],
+    "fieldsets": [
+     {
+      "box": {
+       "x": 53.6,
+       "y": 1260.9,
+       "w": 1172.8,
+       "h": 59.4
+      },
+      "legend": "Seller type"
+     },
+     {
+      "box": {
+       "x": 0,
+       "y": 0,
+       "w": 0,
+       "h": 0
+      },
+      "legend": "Business details (business sellers only)"
+     }
+    ],
+    "overflowX": false,
+    "docW": 1280
+   },
+   "step2": {
+    "radios": [
+     {
+      "box": {
+       "x": 69.6,
+       "y": 728.9,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Nook Direct StoreOwn warehouse + fast de",
+      "labelBox": {
+       "x": 51.6,
+       "y": 712.9,
+       "w": 1176.8,
+       "h": 93
+      }
+     },
+     {
+      "box": {
+       "x": 69.6,
+       "y": 840.9,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Marketplace StoreStandard — zero listing",
+      "labelBox": {
+       "x": 51.6,
+       "y": 824.9,
+       "w": 1176.8,
+       "h": 93
+      }
+     },
+     {
+      "box": {
+       "x": 71.1,
+       "y": 999.6,
+       "w": 13,
+       "h": 13
+      },
+      "label": "My own brand",
+      "labelBox": {
+       "x": 66.1,
+       "y": 994.8,
+       "w": 118,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 189.1,
+       "y": 999.6,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Other brands (brand authorisation needed",
+      "labelBox": {
+       "x": 184.1,
+       "y": 994.8,
+       "w": 301,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 490.1,
+       "y": 999.6,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Both",
+      "labelBox": {
+       "x": 485.1,
+       "y": 994.8,
+       "w": 57,
+       "h": 19.5
+      }
+     }
+    ],
+    "cards": [
+     {
+      "box": {
+       "x": 51.6,
+       "y": 712.9,
+       "w": 1176.8,
+       "h": 93
+      },
+      "radio": {
+       "x": 69.6,
+       "y": 728.9,
+       "w": 13,
+       "h": 13
+      },
+      "strong": {
+       "x": 64.6,
+       "y": 747.9,
+       "w": 1150.8,
+       "h": 19.5
+      },
+      "span": {
+       "x": 64.6,
+       "y": 773.4,
+       "w": 1150.8,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 51.6,
+       "y": 824.9,
+       "w": 1176.8,
+       "h": 93
+      },
+      "radio": {
+       "x": 69.6,
+       "y": 840.9,
+       "w": 13,
+       "h": 13
+      },
+      "strong": {
+       "x": 64.6,
+       "y": 859.9,
+       "w": 1150.8,
+       "h": 19.5
+      },
+      "span": {
+       "x": 64.6,
+       "y": 885.4,
+       "w": 1150.8,
+       "h": 19.5
+      }
+     }
+    ],
+    "fieldsets": [
+     {
+      "box": {
+       "x": 53.6,
+       "y": 968.9,
+       "w": 1172.8,
+       "h": 59.4
+      },
+      "legend": "What will you sell?"
+     },
+     {
+      "box": {
+       "x": 53.6,
+       "y": 1039.3,
+       "w": 1172.8,
+       "h": 206.4
+      },
+      "legend": "Category enrollment — departments you plan to sell in"
+     }
+    ],
+    "overflowX": false,
+    "docW": 1280
+   },
+   "step5": {
+    "radios": [
+     {
+      "box": {
+       "x": 71.1,
+       "y": 743.6,
+       "w": 13,
+       "h": 13
+      },
+      "label": "bKash",
+      "labelBox": {
+       "x": 66.1,
+       "y": 738.8,
+       "w": 68,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 141.1,
+       "y": 743.6,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Nagad",
+      "labelBox": {
+       "x": 136.1,
+       "y": 738.8,
+       "w": 70,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 213.1,
+       "y": 743.6,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Bank transfer",
+      "labelBox": {
+       "x": 208.1,
+       "y": 738.8,
+       "w": 113,
+       "h": 19.5
+      }
+     }
+    ],
+    "cards": [],
+    "fieldsets": [
+     {
+      "box": {
+       "x": 53.6,
+       "y": 712.9,
+       "w": 1172.8,
+       "h": 59.4
+      },
+      "legend": "Payout method"
+     }
+    ],
+    "overflowX": false,
+    "docW": 1280
+   },
+   "step6": {
+    "radios": [],
+    "cards": [],
+    "fieldsets": [],
+    "overflowX": false,
+    "docW": 1280
+   }
+  },
+  "390x844": {
+   "step1": {
+    "radios": [
+     {
+      "box": {
+       "x": 47.5,
+       "y": 1846.3,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Individual",
+      "labelBox": {
+       "x": 42.5,
+       "y": 1841.6,
+       "w": 89,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 136.5,
+       "y": 1846.3,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Business",
+      "labelBox": {
+       "x": 131.5,
+       "y": 1841.6,
+       "w": 84,
+       "h": 19.5
+      }
+     }
+    ],
+    "cards": [],
+    "fieldsets": [
+     {
+      "box": {
+       "x": 30,
+       "y": 1815.7,
+       "w": 330,
+       "h": 59.4
+      },
+      "legend": "Seller type"
+     },
+     {
+      "box": {
+       "x": 0,
+       "y": 0,
+       "w": 0,
+       "h": 0
+      },
+      "legend": "Business details (business sellers only)"
+     }
+    ],
+    "overflowX": false,
+    "docW": 390
+   },
+   "step2": {
+    "radios": [
+     {
+      "box": {
+       "x": 46,
+       "y": 1211,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Nook Direct StoreOwn warehouse + fast de",
+      "labelBox": {
+       "x": 28,
+       "y": 1195,
+       "w": 334,
+       "h": 93
+      }
+     },
+     {
+      "box": {
+       "x": 46,
+       "y": 1323,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Marketplace StoreStandard — zero listing",
+      "labelBox": {
+       "x": 28,
+       "y": 1307,
+       "w": 334,
+       "h": 93
+      }
+     },
+     {
+      "box": {
+       "x": 47.5,
+       "y": 1502.7,
+       "w": 13,
+       "h": 13
+      },
+      "label": "My own brand",
+      "labelBox": {
+       "x": 42.5,
+       "y": 1497.9,
+       "w": 118,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 47.5,
+       "y": 1525.4,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Other brands (brand authorisation needed",
+      "labelBox": {
+       "x": 42.5,
+       "y": 1520.7,
+       "w": 301,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 47.5,
+       "y": 1548.2,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Both",
+      "labelBox": {
+       "x": 42.5,
+       "y": 1543.4,
+       "w": 57,
+       "h": 19.5
+      }
+     }
+    ],
+    "cards": [
+     {
+      "box": {
+       "x": 28,
+       "y": 1195,
+       "w": 334,
+       "h": 93
+      },
+      "radio": {
+       "x": 46,
+       "y": 1211,
+       "w": 13,
+       "h": 13
+      },
+      "strong": {
+       "x": 41,
+       "y": 1230,
+       "w": 308,
+       "h": 19.5
+      },
+      "span": {
+       "x": 41,
+       "y": 1255.5,
+       "w": 308,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 28,
+       "y": 1307,
+       "w": 334,
+       "h": 93
+      },
+      "radio": {
+       "x": 46,
+       "y": 1323,
+       "w": 13,
+       "h": 13
+      },
+      "strong": {
+       "x": 41,
+       "y": 1342,
+       "w": 308,
+       "h": 19.5
+      },
+      "span": {
+       "x": 41,
+       "y": 1367.5,
+       "w": 308,
+       "h": 19.5
+      }
+     }
+    ],
+    "fieldsets": [
+     {
+      "box": {
+       "x": 30,
+       "y": 1472,
+       "w": 330,
+       "h": 104.9
+      },
+      "legend": "What will you sell?"
+     },
+     {
+      "box": {
+       "x": 30,
+       "y": 1587.9,
+       "w": 330,
+       "h": 800.9
+      },
+      "legend": "Category enrollment — departments you plan to sell in"
+     }
+    ],
+    "overflowX": false,
+    "docW": 390
+   },
+   "step5": {
+    "radios": [
+     {
+      "box": {
+       "x": 47.5,
+       "y": 1225.7,
+       "w": 13,
+       "h": 13
+      },
+      "label": "bKash",
+      "labelBox": {
+       "x": 42.5,
+       "y": 1220.9,
+       "w": 68,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 117.5,
+       "y": 1225.7,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Nagad",
+      "labelBox": {
+       "x": 112.5,
+       "y": 1220.9,
+       "w": 70,
+       "h": 19.5
+      }
+     },
+     {
+      "box": {
+       "x": 189.5,
+       "y": 1225.7,
+       "w": 13,
+       "h": 13
+      },
+      "label": "Bank transfer",
+      "labelBox": {
+       "x": 184.5,
+       "y": 1220.9,
+       "w": 113,
+       "h": 19.5
+      }
+     }
+    ],
+    "cards": [],
+    "fieldsets": [
+     {
+      "box": {
+       "x": 30,
+       "y": 1195,
+       "w": 330,
+       "h": 59.4
+      },
+      "legend": "Payout method"
+     }
+    ],
+    "overflowX": false,
+    "docW": 390
+   },
+   "step6": {
+    "radios": [],
+    "cards": [],
+    "fieldsets": [],
+    "overflowX": false,
+    "docW": 390
+   }
+  }
+ }
+}

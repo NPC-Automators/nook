@@ -1,0 +1,37 @@
+{
+  "steps": [
+    {
+      "name": "mock buyer registered",
+      "ok": true,
+      "detail": "token ok"
+    },
+    {
+      "name": "real order placed for mock render",
+      "ok": true,
+      "detail": "NK-20261130-0072 total=294"
+    },
+    {
+      "name": "MOCKED render: Refund row present in Order summary",
+      "ok": true,
+      "detail": " | Subtotal | ৳234 | Delivery | ৳60 | Discount | ৳0 | Tax (VAT) | ৳0 | Coins | ৳0 | Refund | −৳234 | Total after refund | ৳60 | Total | ৳294 | Paid with cod. No real payment was taken. | Buyer Protection | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. | You can: dispute. General issues: 15 days after deli"
+    },
+    {
+      "name": "MOCKED render: Refund −৳234 shown",
+      "ok": true,
+      "detail": " | Subtotal | ৳234 | Delivery | ৳60 | Discount | ৳0 | Tax (VAT) | ৳0 | Coins | ৳0 | Refund | −৳234 | Total after refund | ৳60 | Total | ৳294 | Paid with cod. No real payment was taken. | Buyer Protection | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. | You can: dispute. General issues: 15 days after deli"
+    },
+    {
+      "name": "MOCKED render: Total after refund ৳60 shown (294-234)",
+      "ok": true,
+      "detail": " | Subtotal | ৳234 | Delivery | ৳60 | Discount | ৳0 | Tax (VAT) | ৳0 | Coins | ৳0 | Refund | −৳234 | Total after refund | ৳60 | Total | ৳294 | Paid with cod. No real payment was taken. | Buyer Protection | Protection starts once the order is delivered: 15 days for general issues and 90 days for non-receipt. If it never arrives, open a dispute. | You can: dispute. General issues: 15 days after deli"
+    },
+    {
+      "name": "mock buyer deleted via API",
+      "ok": true,
+      "detail": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    }
+  ],
+  "orderId": "e981adcf-7eb9-43c2-91e2-ea34e334a56d",
+  "orderNumber": "NK-20261130-0072",
+  "mocked": true
+}

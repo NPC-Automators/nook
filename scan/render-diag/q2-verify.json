@@ -1,0 +1,173 @@
+{
+  "steps": [
+    {
+      "name": "logged-out Coupon Center lists NOOKBF500",
+      "ok": false,
+      "detail": "Coupon Center | Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket. | Coupons in your wallet › | No coupons right now — check back when"
+    },
+    {
+      "name": "logged-out Coupon Center lists NOOKBF370",
+      "ok": false,
+      "detail": "Coupon Center | Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket. | Coupons in your wallet › | No coupons right now — check back when"
+    },
+    {
+      "name": "logged-out Coupon Center shows Valid until 2026-12-04",
+      "ok": false,
+      "detail": "Coupon Center | Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket. | Coupons in your wallet › | No coupons right now — check back when"
+    },
+    {
+      "name": "logged-out Coupon Center does NOT say 'No coupons right now'",
+      "ok": false,
+      "detail": "Coupon Center | Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses"
+    },
+    {
+      "name": "home EN renders product cards",
+      "ok": true,
+      "detail": "{\"cards\":18,\"nav\":[\"All Categories\",\"SuperDeals\",\"Nook Business\",\"Automotive\",\"Appliances\",\"Women's Clothing\",\"Men's Clothing\",\"Toys & Games\",\"Beauty & Health\",\"More\\n⌄\",\"Sell on Nook\",\"Men's Clothing\"]}"
+    },
+    {
+      "name": "bn nav strip translated (no Automotive/Appliances/Women's Clothing/Men's Clothing/Toys & Games/Beauty & Health)",
+      "ok": true,
+      "detail": "সব বিভাগ / সুপারডিলস / নুক বিজনেস / গাড়ি ও মোটরসাইকেল / গৃহস্থালি যন্ত্রপাতি / নারীদের ফ্যাশন / পুরুষদের ফ্যাশন / খেলনা ও শখ / সৌন্দর্য ও ব্যক্তিগত যত্ন / আরও\n⌄ / নুকে বিক্রি করুন / পুরুষদের পোশাক / খেলনা ও গেম / সৌন্দর্য ও স্বাস্থ্য / সেল ফোন ও অনুষঙ্গ"
+    },
+    {
+      "name": "bn nav has সুপারডিলস + আরও",
+      "ok": true,
+      "detail": "সব বিভাগ / সুপারডিলস / নুক বিজনেস / গাড়ি ও মোটরসাইকেল / গৃহস্থালি যন্ত্রপাতি / নারীদের ফ্যাশন / পুরুষদের ফ্যাশন / খেলনা ও শখ / সৌন্দর্য ও ব্যক্তিগত যত্ন / আরও\n⌄ / নুকে বিক্রি করুন / পুরুষদের পোশাক / খেলনা ও গেম / সৌন্দর্য ও স্বাস্থ্য / সেল ফোন ও অনুষঙ্গ"
+    },
+    {
+      "name": "bn hero headline translated (no UP TO % OFF / Price cut)",
+      "ok": true,
+      "detail": "৫৫% পর্যন্ত ছাড় >"
+    },
+    {
+      "name": "bn hero coupons translated (কপি + কুপন সেন্টার)",
+      "ok": true,
+      "detail": "৳৫০০ ছাড়\n৳৩,১০০+ অর্ডারে\nCode:NOOKBF500\nকপি\n৳৩৭০ ছাড়\n৳১,৮৫০+ অর্ডারে\nCode:NOOKBF370\nকপি\nকুপন সেন্টার ›"
+    },
+    {
+      "name": "bn free-shipping line translated",
+      "ok": true,
+      "detail": "বিনামূল্যে ডেলিভারি — ১,৫০০ টাকার বেশি অর্ডারে\nআমাদের প্রতিশ্রুতি ›"
+    },
+    {
+      "name": "bn section headings translated (View all -> সব দেখুন)",
+      "ok": true,
+      "detail": "সুপারডিলস ৫৫% পর্যন্ত ছাড় | সব দেখুন // ৳৫০০-এর নিচে ৳৫০০-এর নিচে সাশ্রয়ী পণ্য | সব দেখুন"
+    },
+    {
+      "name": "bn right rail translated (কার্ট/অ্যাকাউন্ট/কুপন/মতামত/বন্ধ করুন)",
+      "ok": true,
+      "detail": "কার্ট / অ্যাকাউন্ট / কুপন / Facebook / X / Pinterest / মতামত / Top / বন্ধ করুন"
+    },
+    {
+      "name": "bn right rail has NO visible English Cart/Coupons labels",
+      "ok": true,
+      "detail": "কার্ট / অ্যাকাউন্ট / কুপন / Facebook / X / Pinterest / মতামত / Top / বন্ধ করুন"
+    },
+    {
+      "name": "bn SuperBuyer translated",
+      "ok": true,
+      "detail": "সুপারবায়ার | সুপারবায়ার\nকর ছাড়\nদ্রুত পেমেন্ট\nআর্থিক সহায়তা\nএখনই কিনুন\n725\nতালিকাভুক্ত পণ্য\n29\nবিভাগ\n12\nদোকান"
+    },
+    {
+      "name": "bn catalogue title translated (আরও পছন্দের পণ্য)",
+      "ok": true,
+      "detail": "আরও পছন্দের পণ্য"
+    },
+    {
+      "name": "bn Today's deals heading is আজকের অফার",
+      "ok": true,
+      "detail": "আজকের অফার"
+    },
+    {
+      "name": "bn Bundle deals heading wrapped in local() (no bundles exist to render)",
+      "ok": true,
+      "detail": "0 bundle products in catalogue; wrap present in served market.js"
+    },
+    {
+      "name": "buyer registered via UI",
+      "ok": true,
+      "detail": "200 role=buyer"
+    },
+    {
+      "name": "empty checkout shows empty state",
+      "ok": true,
+      "detail": "Home | › | Checkout | No items to check out | Add an item to your cart first. | Browse products"
+    },
+    {
+      "name": "empty checkout fires 0 failed preview/validate calls",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "empty checkout fires 0 failed api calls at all",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "sweater added to cart",
+      "ok": true,
+      "detail": "clicked"
+    },
+    {
+      "name": "auto-apply note says 'applied automatically'",
+      "ok": true,
+      "detail": "Best coupon NOOKBF370 applied automatically — remove it below to use a different code."
+    },
+    {
+      "name": "auto-applied NOOKBF370 (2699 cart)",
+      "ok": true,
+      "detail": "Best coupon NOOKBF370 applied automatically — remove it below to use a different code."
+    },
+    {
+      "name": "after Remove, #coupon-status is cleared",
+      "ok": true,
+      "detail": "\"\""
+    },
+    {
+      "name": "after Remove, auto-apply note is hidden/cleared",
+      "ok": true,
+      "detail": "{\"note\":\"\",\"noteHidden\":true,\"status\":\"\",\"applied\":\"No coupons applied.\\n\\nStack up to 3 codes — at most one Platform coupon, one Store coupon and one Select coupon. Two coupons of the same kind can't be used on the same order. The checkout total is the authority.\"}"
+    },
+    {
+      "name": "after Remove, coupon no longer in applied list",
+      "ok": true,
+      "detail": "No coupons applied.\n\nStack up to 3 codes — at most one Platform coupon, one Store coupon and one Select coupon. Two coupons of the same kind can't be used on the same order. The checkout total is the authority."
+    },
+    {
+      "name": "manual apply shows applied status",
+      "ok": true,
+      "detail": "NOOKBF370 applied — ৳370 off."
+    },
+    {
+      "name": "manual apply does NOT claim 'applied automatically'",
+      "ok": true,
+      "detail": "{\"status\":\"NOOKBF370 applied — ৳370 off.\",\"note\":\"\",\"noteHidden\":true}"
+    },
+    {
+      "name": "fresh-load re-entry re-auto-applies honestly (note matches applied coupon)",
+      "ok": true,
+      "detail": "Best coupon NOOKBF370 applied automatically — remove it below to use a different code."
+    },
+    {
+      "name": "logged-in Coupon Center lists NOOKBF370/500",
+      "ok": true,
+      "detail": "Coupon Center | Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket. | Coupons in your wallet › | Platform coupons | PLATFORM | ৳500 OFF | on orders ৳3,100+ | Valid until 2026-12-04 | Code: NOOKBF500 | Copy | PLATFORM | ৳370 OFF | on orders ৳1,850+ | Valid until 2026-12-04 | Code: NOOKBF370 | Copy | Store coupons | No store coupons ri"
+    },
+    {
+      "name": "buyer 1 deleted via API",
+      "ok": true,
+      "detail": "200 {\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":false}}"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "bn: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "bn: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "pageErrors": [],
+  "failed": []
+}

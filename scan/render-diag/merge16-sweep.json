@@ -1,0 +1,77 @@
+{
+ "steps": [
+  {
+   "name": "1 home",
+   "ok": true,
+   "detail": "contains: Nook"
+  },
+  {
+   "name": "2 search shoes",
+   "ok": true,
+   "detail": "contains: results"
+  },
+  {
+   "name": "3 PDP",
+   "ok": true,
+   "detail": "contains: Add to cart"
+  },
+  {
+   "name": "4 superdeals",
+   "ok": true,
+   "detail": "contains: Deal"
+  },
+  {
+   "name": "5 coupons logged-out",
+   "ok": true,
+   "detail": "contains: NOOKBF500 | NOOKBF370"
+  },
+  {
+   "name": "6 help",
+   "ok": true,
+   "detail": "contains: Help"
+  },
+  {
+   "name": "7 cart empty",
+   "ok": true,
+   "detail": "contains: cart"
+  },
+  {
+   "name": "8 checkout empty",
+   "ok": true,
+   "detail": "contains: check out"
+  },
+  {
+   "name": "9 bangla search saree",
+   "ok": true,
+   "detail": "contains: 1 result"
+  },
+  {
+   "name": "10 returns-policy 390px no overflow",
+   "ok": true,
+   "detail": "scrollWidth=390 innerWidth=390"
+  },
+  {
+   "name": "11 demo login E2E",
+   "ok": true,
+   "detail": "Seller Center loaded as Demo Store"
+  },
+  {
+   "name": "12 seller returns tab",
+   "ok": true,
+   "detail": "contains: Return"
+  },
+  {
+   "name": "13 seller products no KYC hint",
+   "ok": true,
+   "detail": "contains: Product"
+  },
+  {
+   "name": "13b KYC hint gone for verified seller",
+   "ok": true,
+   "detail": "hint absent"
+  }
+ ],
+ "pageErrors": [],
+ "consoleErrors": [],
+ "failedRequests": []
+}

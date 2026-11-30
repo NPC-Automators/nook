@@ -1,0 +1,157 @@
+{
+  "geo-320": {
+    "vw": 320,
+    "totalSimilar": 18,
+    "overCount": 6,
+    "sample": [
+      {
+        "btn": {
+          "l": 291,
+          "r": 345,
+          "w": 54,
+          "h": 54
+        },
+        "hoverSpan": {
+          "l": 225,
+          "r": 297,
+          "w": 72,
+          "h": 54
+        },
+        "hoverOpacity": "0",
+        "hoverPointerEvents": "none",
+        "card": {
+          "l": 214,
+          "r": 308,
+          "w": 94,
+          "h": 442
+        },
+        "cardPos": "relative",
+        "offsetParent": "SPAN.card-hover",
+        "chain": [
+          "SPAN.card-hover pos=absolute ov=visible",
+          "DIV.rich-image pos=relative ov=visible",
+          "ARTICLE.rich-card pos=relative ov=hidden",
+          "DIV.suite-grid search-grid pos=static ov=visible",
+          "DIV. pos=static ov=visible",
+          "DIV.search-layout pos=static ov=visible"
+        ]
+      },
+      {
+        "btn": {
+          "l": 291,
+          "r": 345,
+          "w": 54,
+          "h": 54
+        },
+        "hoverSpan": {
+          "l": 225,
+          "r": 297,
+          "w": 72,
+          "h": 54
+        },
+        "hoverOpacity": "0",
+        "hoverPointerEvents": "none",
+        "card": {
+          "l": 214,
+          "r": 308,
+          "w": 94,
+          "h": 429
+        },
+        "cardPos": "relative",
+        "offsetParent": "SPAN.card-hover",
+        "chain": [
+          "SPAN.card-hover pos=absolute ov=visible",
+          "DIV.rich-image pos=relative ov=visible",
+          "ARTICLE.rich-card pos=relative ov=hidden",
+          "DIV.suite-grid search-grid pos=static ov=visible",
+          "DIV. pos=static ov=visible",
+          "DIV.search-layout pos=static ov=visible"
+        ]
+      }
+    ]
+  },
+  "hover-320": {
+    "hoverOpacity": "0",
+    "btnRight": 105
+  },
+  "geo-390": {
+    "vw": 390,
+    "totalSimilar": 18,
+    "overCount": 6,
+    "sample": [
+      {
+        "btn": {
+          "l": 338,
+          "r": 392,
+          "w": 54,
+          "h": 54
+        },
+        "hoverSpan": {
+          "l": 272,
+          "r": 367,
+          "w": 95,
+          "h": 54
+        },
+        "hoverOpacity": "0",
+        "hoverPointerEvents": "none",
+        "card": {
+          "l": 261,
+          "r": 378,
+          "w": 117,
+          "h": 415
+        },
+        "cardPos": "relative",
+        "offsetParent": "SPAN.card-hover",
+        "chain": [
+          "SPAN.card-hover pos=absolute ov=visible",
+          "DIV.rich-image pos=relative ov=visible",
+          "ARTICLE.rich-card pos=relative ov=hidden",
+          "DIV.suite-grid search-grid pos=static ov=visible",
+          "DIV. pos=static ov=visible",
+          "DIV.search-layout pos=static ov=visible"
+        ]
+      },
+      {
+        "btn": {
+          "l": 338,
+          "r": 392,
+          "w": 54,
+          "h": 54
+        },
+        "hoverSpan": {
+          "l": 272,
+          "r": 367,
+          "w": 95,
+          "h": 54
+        },
+        "hoverOpacity": "0",
+        "hoverPointerEvents": "none",
+        "card": {
+          "l": 261,
+          "r": 378,
+          "w": 117,
+          "h": 415
+        },
+        "cardPos": "relative",
+        "offsetParent": "SPAN.card-hover",
+        "chain": [
+          "SPAN.card-hover pos=absolute ov=visible",
+          "DIV.rich-image pos=relative ov=visible",
+          "ARTICLE.rich-card pos=relative ov=hidden",
+          "DIV.suite-grid search-grid pos=static ov=visible",
+          "DIV. pos=static ov=visible",
+          "DIV.search-layout pos=static ov=visible"
+        ]
+      }
+    ]
+  },
+  "hover-390": {
+    "hoverOpacity": "0",
+    "btnRight": 128
+  },
+  "touch-390": {
+    "hoverNone": true,
+    "hoverOpacity": "1",
+    "hoverPE": "auto"
+  }
+}

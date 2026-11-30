@@ -1,0 +1,102 @@
+{
+  "tabs": [
+    {
+      "v": "overview",
+      "t": "Description"
+    },
+    {
+      "v": "specs",
+      "t": "Specifications"
+    },
+    {
+      "v": "reviews",
+      "t": "Customer Reviews (2)"
+    },
+    {
+      "v": "qa",
+      "t": "Questions & Answers"
+    },
+    {
+      "v": "supplier",
+      "t": "Store"
+    },
+    {
+      "v": "more",
+      "t": "More to love"
+    },
+    {
+      "v": "shipping",
+      "t": "Shipping & returns"
+    },
+    {
+      "v": "wholesale",
+      "t": "Wholesale pricing"
+    }
+  ],
+  "reviews_tab": {
+    "btns": [
+      {
+        "t": "Write a review",
+        "disabled": false
+      }
+    ],
+    "snippet": "Customer reviews\n\nReviews from buyers. The rating above is the live review mean when the catalogue has no rating of its own.\n\nWrite a review\n5.0 / 5\n★★★★★\n2 ratings · mean 5.0 from 1 review\n5★\n1\n4★\n0\n3★\n0\n2★\n0\n1★\n0\n\nNo photo reviews yet — photos can't be attached to reviews yet.\n\nAll (1)\nWith photos (0)\nWith text (1)\ntest (1)\nreview (1)\nedited (1)\nwording (1)\nstill (1)\nSort\nSort by default\nNewest\nMost helpful\nRating\nAll ratings\n5 stars\n4 stars\n3 stars\n2 stars\n1 star\n★★★★★\nF4 review\n\nF4 test revi",
+    "qaTab": [
+      "overview",
+      "specs",
+      "reviews",
+      "qa",
+      "supplier",
+      "more",
+      "shipping",
+      "wholesale"
+    ]
+  },
+  "review_dialog": {
+    "hasForm": true,
+    "fields": "stars,title,copy"
+  },
+  "review_submit": {
+    "showsMyReview": true,
+    "dlgOpen": false,
+    "dlgText": "\n      \n        Write a review\n        \n          ×\n        \n      \n      Rating5 stars4 stars3 stars2 stars1 starTitleReviewPhotos can't be attached yet — the review API accepts text only.Post review"
+  },
+  "coins_after_review": {
+    "balance": 10,
+    "expired_coins": 0,
+    "ledger": [
+      {
+        "id": "7103f83a-528e-4c94-9383-5e8064ce04ee",
+        "delta": 5,
+        "reason": "review",
+        "order_id": null,
+        "balance_after": 10,
+        "at": "2026-11-30 17:35:34",
+        "expires_at": "2027-11-30 17:35:34"
+      },
+      {
+        "id": "37cf9fdc-e12a-49f0-9847-e7ce74caecf7",
+        "delta": 5,
+        "reason": "delivery",
+        "order_id": "fc277631-030f-4f1b-9bb6-c9a44aca3afc",
+        "balance_after": 5,
+        "at": "2026-11-30 17:34:12",
+        "expires_at": "2027-11-30 17:34:12"
+      }
+    ]
+  },
+  "review_list": {
+    "reviewsCount": [
+      "Reviews (2)"
+    ],
+    "hasMyTitle": true
+  },
+  "qa_tab": {
+    "snippet": "NO Q&A",
+    "hasAsk": true
+  },
+  "errors": [
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+    "CONSOLE: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+  ]
+}

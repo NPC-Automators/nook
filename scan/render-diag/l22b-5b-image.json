@@ -1,0 +1,46 @@
+{
+ "steps": [
+  {
+   "step": "img-toast",
+   "status": "PASS",
+   "detail": "toast=\"Product saved as active. Image uploaded.\""
+  },
+  {
+   "step": "img-list-image_url",
+   "status": "PASS",
+   "detail": "{\"id\":\"08d7de4f-a6f3-40db-9100-21a210dd01ed\",\"image_url\":\"/uploads/1bace41f-9112-4e57-ab3b-e0f7e89df2ea.png\",\"detailImages\":[\"/uploads/1bace41f-9112-4e57-ab3b-e0f7e89df2ea.png\"]}"
+  },
+  {
+   "step": "img-url-loads",
+   "status": "PASS",
+   "detail": "/uploads/1bace41f-9112-4e57-ab3b-e0f7e89df2ea.png -> {\"status\":200,\"type\":\"image/png\"}"
+  },
+  {
+   "step": "img-pdp-renders",
+   "status": "PASS",
+   "detail": "[{\"src\":\"http://127.0.0.1:3000/uploads/1bace41f-9112-4e57-ab3b-e0f7e89df2ea.png\",\"w\":400,\"h\":300},{\"src\":\"http://127.0.0.1:3000/uploads/1bace41f-9112-4e57-ab3b-e0f7e89df2ea.png\",\"w\":400,\"h\":300},{\"src\":\"http://127.0.0.1:3000/uploads/1bace41f-9112-4e57-ab3b-e0f7e89df2ea.png\",\"w\":400,\"h\":300},{\"src\":\"http://127.0.0.1:3000/uploads/1bace41f-9112-4e57-ab3b-e0f7e89df2ea.png\",\"w\":400,\"h\":300}]"
+  },
+  {
+   "step": "img-cleanup-delete",
+   "status": "PASS",
+   "detail": "DELETE status=200"
+  },
+  {
+   "step": "page-errors-5b",
+   "status": "PASS",
+   "detail": "[]"
+  }
+ ],
+ "errors": [],
+ "created": {
+  "product": {
+   "id": "08d7de4f-a6f3-40db-9100-21a210dd01ed",
+   "image_url": "/uploads/1bace41f-9112-4e57-ab3b-e0f7e89df2ea.png",
+   "detailImages": [
+    "/uploads/1bace41f-9112-4e57-ab3b-e0f7e89df2ea.png"
+   ]
+  },
+  "imageUrl": "/uploads/1bace41f-9112-4e57-ab3b-e0f7e89df2ea.png",
+  "deleted": true
+ }
+}

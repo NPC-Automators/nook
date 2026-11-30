@@ -1,0 +1,10 @@
+import { chromium } from "playwright-core";
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
+const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+page.on("pageerror", (e) => console.log("PAGEERROR:", String(e).slice(0, 200)));
+await page.goto("http://127.0.0.1:3000/?view=coupons", { waitUntil: "domcontentloaded" });
+await new Promise((r) => setTimeout(r, 4000));
+const t = await page.evaluate(() => document.querySelector("#coupon-center-view")?.innerText ?? "NO EL");
+console.log("CC-TEXT:", t.replace(/\n+/g, " | ").slice(0, 2000));
+await page.screenshot({ path: "/home/hatch/workspace/nook/scan/render-diag/q2-coupon-loggedout.png" });
+await browser.close();

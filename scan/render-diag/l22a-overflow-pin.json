@@ -1,0 +1,107 @@
+{
+  "checkout_chain": {
+    "scrollWidth": 438,
+    "chain": [
+      {
+        "tag": "SELECT",
+        "cls": "",
+        "w": 410,
+        "left": 28,
+        "display": "block",
+        "minWidth": "auto",
+        "gridCols": "none",
+        "padding": "8px 10px"
+      },
+      {
+        "tag": "LABEL",
+        "cls": "",
+        "w": 410,
+        "left": 28,
+        "display": "grid",
+        "minWidth": "auto",
+        "gridCols": "410px",
+        "padding": "0px"
+      },
+      {
+        "tag": "FORM",
+        "cls": "suite-form",
+        "w": 334,
+        "left": 28,
+        "display": "grid",
+        "minWidth": "0px",
+        "gridCols": "410px",
+        "padding": "0px"
+      },
+      {
+        "tag": "SECTION",
+        "cls": "surface pad",
+        "w": 366,
+        "left": 12,
+        "display": "block",
+        "minWidth": "0px",
+        "gridCols": "none",
+        "padding": "15px"
+      },
+      {
+        "tag": "DIV",
+        "cls": "split summary-split",
+        "w": 366,
+        "left": 12,
+        "display": "grid",
+        "minWidth": "0px",
+        "gridCols": "366px",
+        "padding": "0px"
+      },
+      {
+        "tag": "MAIN",
+        "cls": "suite-main",
+        "w": 390,
+        "left": 0,
+        "display": "block",
+        "minWidth": "0px",
+        "gridCols": "none",
+        "padding": "13px 12px 42px"
+      }
+    ]
+  },
+  "checkout_css": [
+    {
+      "sel": ".split",
+      "css": ".split { display: grid; grid-template-columns: repeat(2, minmax(0px, 1fr)); gap: 14px; align-items: start; }",
+      "media": ""
+    },
+    {
+      "sel": ".summary-split",
+      "css": ".summary-split { grid-template-columns: minmax(0px, 1.55fr) minmax(250px, 0.65fr); }",
+      "media": ""
+    }
+  ],
+  "sort_diag": {
+    "bodyLen": 8852,
+    "productLinks": 36,
+    "richCards": 18,
+    "moneySpans": 18,
+    "miniCards": 0,
+    "url": "http://localhost:3000/commerce.html?view=search&q=shoes&sort=low",
+    "heading": [
+      "Results for “shoes”",
+      "Results for shoes"
+    ]
+  },
+  "sort_low_fixed": {
+    "n": 18,
+    "first10": [
+      950,
+      1100,
+      1279,
+      1450,
+      1529,
+      1550,
+      1699,
+      1859,
+      1954,
+      2250
+    ],
+    "isAsc": true
+  }
+}

@@ -1,0 +1,180 @@
+{
+  "results": [
+    {
+      "name": "S2c-filter-chip-deals=1",
+      "ok": true,
+      "param": "deals=1",
+      "clicked": "Sale ×",
+      "richBefore": 6,
+      "richAfter": 18,
+      "urlBefore": "http://localhost:3000/commerce.html?view=search&q=shirt&deals=1",
+      "urlAfter": "http://localhost:3000/commerce.html?view=search&q=shirt",
+      "chipLinks": [
+        {
+          "txt": "Sale ×",
+          "href": "/commerce.html?view=search&q=shirt"
+        },
+        {
+          "txt": "Clear all (1)",
+          "href": "/commerce.html?view=search&q=shirt"
+        }
+      ]
+    },
+    {
+      "name": "S2c-filter-chip-choice=1",
+      "ok": true,
+      "param": "choice=1",
+      "clicked": "Nook Choice ×",
+      "richBefore": 7,
+      "richAfter": 18,
+      "urlBefore": "http://localhost:3000/commerce.html?view=search&q=shirt&choice=1",
+      "urlAfter": "http://localhost:3000/commerce.html?view=search&q=shirt",
+      "chipLinks": [
+        {
+          "txt": "Nook Choice ×",
+          "href": "/commerce.html?view=search&q=shirt"
+        },
+        {
+          "txt": "Clear all (1)",
+          "href": "/commerce.html?view=search&q=shirt"
+        }
+      ]
+    },
+    {
+      "name": "S2c-filter-chip-freeship=1",
+      "ok": true,
+      "param": "freeship=1",
+      "clicked": "Free shipping over ৳1,500 ×",
+      "richBefore": 15,
+      "richAfter": 18,
+      "urlBefore": "http://localhost:3000/commerce.html?view=search&q=shirt&freeship=1",
+      "urlAfter": "http://localhost:3000/commerce.html?view=search&q=shirt",
+      "chipLinks": [
+        {
+          "txt": "Free shipping over ৳1,500 ×",
+          "href": "/commerce.html?view=search&q=shirt"
+        },
+        {
+          "txt": "Clear all (1)",
+          "href": "/commerce.html?view=search&q=shirt"
+        }
+      ]
+    },
+    {
+      "name": "S2c-filter-chip-rating=4",
+      "ok": true,
+      "param": "rating=4",
+      "clicked": "★★★★ & up ×",
+      "richBefore": 0,
+      "richAfter": 18,
+      "urlBefore": "http://localhost:3000/commerce.html?view=search&q=shirt&rating=4",
+      "urlAfter": "http://localhost:3000/commerce.html?view=search&q=shirt",
+      "chipLinks": [
+        {
+          "txt": "★★★★ & up ×",
+          "href": "/commerce.html?view=search&q=shirt"
+        },
+        {
+          "txt": "Clear all (1)",
+          "href": "/commerce.html?view=search&q=shirt"
+        }
+      ]
+    },
+    {
+      "name": "S2c-facet-apply-deals",
+      "ok": true,
+      "rich": 6,
+      "url": "http://localhost:3000/commerce.html?view=search&q=shirt&deals=1"
+    },
+    {
+      "name": "S2c-sort-discount",
+      "ok": true,
+      "firstBefore": "Beige Button-Up Casual Shirt",
+      "url": "http://localhost:3000/commerce.html?view=search&q=shirt&sort=discount",
+      "first": "UCB Men's Polo Neck With Big Ben Logo Blue T-shirt",
+      "rich": 18
+    },
+    {
+      "name": "S3b-store-drop-inner",
+      "ok": false,
+      "childCount": 319,
+      "links": 0,
+      "buttons": 230,
+      "kids": [
+        {
+          "tag": "SPAN",
+          "cls": "",
+          "txt": "পুরুষদের ফ্যাশন›\n      ADIDASB",
+          "href": null
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "",
+          "txt": "পুরুষদের ফ্যাশন›",
+          "href": null
+        },
+        {
+          "tag": "SPAN",
+          "cls": "",
+          "txt": "›",
+          "href": null
+        },
+        {
+          "tag": "SPAN",
+          "cls": "",
+          "txt": "ADIDASBasicsBlack CoffeeFCUK U",
+          "href": null
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "",
+          "txt": "ADIDAS",
+          "href": null
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "",
+          "txt": "Basics",
+          "href": null
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "",
+          "txt": "Black Coffee",
+          "href": null
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "",
+          "txt": "FCUK Underwear",
+          "href": null
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "",
+          "txt": "FIFA",
+          "href": null
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "",
+          "txt": "Fabindia",
+          "href": null
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "",
+          "txt": "Jockey ELANCE",
+          "href": null
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "",
+          "txt": "Jockey MC",
+          "href": null
+        }
+      ],
+      "htmlStart": "\n    <span data-store-cat-row=\"men\" style=\"position:relative;display:block;border-top:1px solid #f0f0f0;\">\n      <button type=\"button\" data-store-cat=\"men\" style=\"display:flex;width:100%;align-items:center;gap:6px;border:0;background:none;padding:9px 12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;\">পুরুষদের ফ্যাশন<span style=\"margin-left:auto;color:#9094a0;\">›</span></button>\n    "
+    }
+  ]
+}
