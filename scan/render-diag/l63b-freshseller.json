@@ -1,0 +1,1207 @@
+{
+  "loop": 63,
+  "lane": "l63b-freshseller",
+  "errors": [],
+  "steps": [
+    {
+      "step": "register-step-dump-iter0",
+      "status": "INFO",
+      "detail": "{\"form\":true,\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register\",\"step\":\"1\",\"heading\":\"Sell on Nook\",\"fields\":[{\"tag\":\"INPUT\",\"type\":\"hidden\",\"name\":\"step\",\"req\":false,\"val\":\"1\",\"checked\":false,\"disabled\":false,\"label\":\"\"},{\"tag\":\"SELECT\",\"type\":\"select-one\",\"name\":\"country\",\"req\":false,\"val\":\"Bangladesh\",\"disabled\":false,\"label\":\"CountryBangladeshIndiaPakistanNepalSri LankaUnited KingdomUnited State\",\"opts\":[\"Bangladesh\",\"India\",\"Pakistan\",\"Nepal\",\"Sri Lanka\",\"United Kingdom\",\"United States\",\"United Arab Emirates\",\"Other\"]},{\"tag\":\"INPUT\",\"type\":\"text\",\"name\":\"name\",\"req\":true,\"val\":\"\",\"checked\":false,\"disabled\":false,\"label\":\"Full name\"},{\"tag\":\"INPUT\",\"type\":\"email\",\"name\":\"email\",\"req\":true,\"val\":\"\",\"checked\":false,\"disabled\":false,\"label\":\"EmailNo verification email is sent yet — email service coming. Your em\"},{\"tag\":\"INPUT\",\"type\":\"text\",\"name\":\"phone\",\"req\":true,\"val"
+    },
+    {
+      "step": "register-submit-step1",
+      "status": "INFO",
+      "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=2\",\"alert\":\"\",\"main\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — pub\"}"
+    },
+    {
+      "step": "register-step-dump-iter1",
+      "status": "INFO",
+      "detail": "{\"form\":true,\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=2\",\"step\":\"2\",\"heading\":\"Sell on Nook\",\"fields\":[{\"tag\":\"INPUT\",\"type\":\"hidden\",\"name\":\"step\",\"req\":false,\"val\":\"2\",\"checked\":false,\"disabled\":false,\"label\":\"\"},{\"tag\":\"INPUT\",\"type\":\"radio\",\"name\":\"storeType\",\"req\":false,\"val\":\"Nook Direct Store\",\"checked\":true,\"disabled\":false,\"label\":\"Nook Direct StoreOwn warehouse + fast delivery.\"},{\"tag\":\"INPUT\",\"type\":\"radio\",\"name\":\"storeType\",\"req\":false,\"val\":\"Marketplace Store\",\"checked\":false,\"disabled\":false,\"label\":\"Marketplace StoreStandard — zero listing fee, low commission.\"},{\"tag\":\"INPUT\",\"type\":\"radio\",\"name\":\"brandType\",\"req\":false,\"val\":\"Own brand\",\"checked\":true,\"disabled\":false,\"label\":\"My own brand\"},{\"tag\":\"INPUT\",\"type\":\"radio\",\"name\":\"brandType\",\"req\":false,\"val\":\"Other brands\",\"checked\":false,\"disabled\":false,\"label\":\"Other brands (brand authori"
+    },
+    {
+      "step": "register-submit-step2",
+      "status": "INFO",
+      "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=3\",\"alert\":\"\",\"main\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — pub\"}"
+    },
+    {
+      "step": "register-step-dump-iter2",
+      "status": "INFO",
+      "detail": "{\"form\":true,\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=3\",\"step\":\"3\",\"heading\":\"Sell on Nook\",\"fields\":[{\"tag\":\"INPUT\",\"type\":\"hidden\",\"name\":\"step\",\"req\":false,\"val\":\"3\",\"checked\":false,\"disabled\":false,\"label\":\"\"},{\"tag\":\"INPUT\",\"type\":\"checkbox\",\"name\":\"agreed\",\"req\":false,\"val\":\"on\",\"checked\":false,\"disabled\":false,\"label\":\"I have read and agree to Nook's Seller Terms\"}],\"submitLabel\":\"Continue →\"}"
+    },
+    {
+      "step": "register-submit-step3",
+      "status": "INFO",
+      "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=4\",\"alert\":\"\",\"main\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — pub\"}"
+    },
+    {
+      "step": "register-step-dump-iter3",
+      "status": "INFO",
+      "detail": "{\"form\":true,\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=4\",\"step\":\"4\",\"heading\":\"Sell on Nook\",\"fields\":[{\"tag\":\"INPUT\",\"type\":\"hidden\",\"name\":\"step\",\"req\":false,\"val\":\"4\",\"checked\":false,\"disabled\":false,\"label\":\"\"},{\"tag\":\"INPUT\",\"type\":\"text\",\"name\":\"storeName\",\"req\":true,\"val\":\"\",\"checked\":false,\"disabled\":false,\"label\":\"Store name\"},{\"tag\":\"INPUT\",\"type\":\"text\",\"name\":\"slug\",\"req\":false,\"val\":\"\",\"checked\":false,\"disabled\":false,\"label\":\"Store URL slugLowercase letters, numbers and hyphens only.\"},{\"tag\":\"SELECT\",\"type\":\"select-one\",\"name\":\"department\",\"req\":false,\"val\":\"women\",\"disabled\":false,\"label\":\"Main departmentWomen’s FashionMen’s FashionGirls’ FashionBoys’ Fashion\",\"opts\":[\"women\",\"men\",\"girls\",\"boys\",\"footwear\",\"accessories\",\"luggage\",\"tech\",\"phones\",\"computers\",\"home\",\"furniture\",\"lighting\",\"appliances\",\"beauty\",\"health\",\"sports\",\"automotive\",\"mot"
+    },
+    {
+      "step": "register-submit-step4",
+      "status": "INFO",
+      "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=5\",\"alert\":\"\",\"main\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — pub\"}"
+    },
+    {
+      "step": "register-step-dump-iter4",
+      "status": "INFO",
+      "detail": "{\"form\":true,\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=5\",\"step\":\"5\",\"heading\":\"Sell on Nook\",\"fields\":[{\"tag\":\"INPUT\",\"type\":\"hidden\",\"name\":\"step\",\"req\":false,\"val\":\"5\",\"checked\":false,\"disabled\":false,\"label\":\"\"},{\"tag\":\"INPUT\",\"type\":\"radio\",\"name\":\"payoutMethod\",\"req\":false,\"val\":\"bKash\",\"checked\":true,\"disabled\":false,\"label\":\"bKash\"},{\"tag\":\"INPUT\",\"type\":\"radio\",\"name\":\"payoutMethod\",\"req\":false,\"val\":\"Nagad\",\"checked\":false,\"disabled\":false,\"label\":\"Nagad\"},{\"tag\":\"INPUT\",\"type\":\"radio\",\"name\":\"payoutMethod\",\"req\":false,\"val\":\"Bank transfer\",\"checked\":false,\"disabled\":false,\"label\":\"Bank transfer\"},{\"tag\":\"INPUT\",\"type\":\"text\",\"name\":\"payoutMobile\",\"req\":false,\"val\":\"\",\"checked\":false,\"disabled\":false,\"label\":\"Mobile number (bKash / Nagad)Required when the payout method is bKash \"},{\"tag\":\"INPUT\",\"type\":\"text\",\"name\":\"bankName\",\"req\":false,\"val\":\"\",\"ch"
+    },
+    {
+      "step": "register-submit-step5",
+      "status": "INFO",
+      "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=6\",\"alert\":\"\",\"main\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — pub\"}"
+    },
+    {
+      "step": "register-step-dump-iter5",
+      "status": "INFO",
+      "detail": "{\"form\":true,\"url\":\"http://127.0.0.1:3000/commerce.html?view=seller-register&step=6\",\"step\":\"6\",\"heading\":\"Sell on Nook\",\"fields\":[{\"tag\":\"INPUT\",\"type\":\"hidden\",\"name\":\"step\",\"req\":false,\"val\":\"6\",\"checked\":false,\"disabled\":false,\"label\":\"\"},{\"tag\":\"INPUT\",\"type\":\"file\",\"name\":\"\",\"req\":false,\"val\":\"\",\"checked\":false,\"disabled\":false,\"label\":\"NID card — frontJPG, PNG or WebP, max 5 MB.\"},{\"tag\":\"INPUT\",\"type\":\"file\",\"name\":\"\",\"req\":false,\"val\":\"\",\"checked\":false,\"disabled\":false,\"label\":\"NID card — backJPG, PNG or WebP, max 5 MB.\"},{\"tag\":\"INPUT\",\"type\":\"file\",\"name\":\"\",\"req\":false,\"val\":\"\",\"checked\":false,\"disabled\":false,\"label\":\"Owner photoJPG, PNG or WebP, max 5 MB.\"},{\"tag\":\"INPUT\",\"type\":\"file\",\"name\":\"\",\"req\":false,\"val\":\"\",\"checked\":false,\"disabled\":false,\"label\":\"Verification videoMP4 or WebM, max 50 MB, advised ≤ 60 s.\"},{\"tag\":\"INPUT\",\"type\":\"file\",\"name\":\"\",\"req\":false,\"val\":"
+    },
+    {
+      "step": "register-reached-step6",
+      "status": "OK",
+      "detail": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=6"
+    },
+    {
+      "step": "fresh-store-created",
+      "status": "OK",
+      "detail": "{\"status\":200,\"id\":\"l63b-store-mx4bm6a3\",\"slug\":\"l63b-store-mx4bm6a3\",\"name\":\"L63B Test Store\",\"body\":\"{\\\"data\\\":{\\\"id\\\":\\\"l63b-store-mx4bm6a3\\\",\\\"owner_user_id\\\":\\\"66c834c8-b1d4-4ec4-baf0-a758c570e43b\\\",\\\"name\\\":\\\"L63B Test Store\\\",\\\"slug\\\":\\\"l63b-store-mx4bm6a3\\\",\\\"type\\\":\\\"marketplace\\\",\\\"descrip"
+    },
+    {
+      "step": "fresh-kyc-before",
+      "status": "INFO",
+      "detail": "{\"status\":200,\"kycStatus\":\"pending\",\"docs\":0,\"missing\":[\"nid_front\",\"nid_back\",\"owner_photo\",\"verification_video\",\"trade_license\"]}"
+    },
+    {
+      "step": "kyc-upload-nid_front",
+      "status": "OK",
+      "detail": "Uploaded — 796c08e6….png"
+    },
+    {
+      "step": "kyc-upload-nid_back",
+      "status": "OK",
+      "detail": "Uploaded — 4cfe9463….png"
+    },
+    {
+      "step": "kyc-upload-owner_photo",
+      "status": "OK",
+      "detail": "Uploaded — a043162b….png"
+    },
+    {
+      "step": "kyc-upload-verification_video",
+      "status": "OK",
+      "detail": "Uploaded — 3aacd009….mp4"
+    },
+    {
+      "step": "kyc-upload-trade_license",
+      "status": "OK",
+      "detail": "Uploaded — 1a43b2c6….png"
+    },
+    {
+      "step": "fresh-kyc-after",
+      "status": "OK",
+      "detail": "{\"status\":200,\"kycStatus\":\"under_review\",\"docs\":[\"nid_front\",\"nid_back\",\"owner_photo\",\"verification_video\",\"trade_license\"],\"missing\":[]}"
+    },
+    {
+      "step": "verification-tab-under-review",
+      "status": "OK",
+      "detail": "{\"hasUnderReview\":true,\"docsRows\":6,\"snippet\":\"Verification: Under review — We are reviewing your documents. Verification (KYC) ›\"}"
+    },
+    {
+      "step": "product-wizard-open",
+      "status": "OK",
+      "detail": "Add product"
+    },
+    {
+      "step": "product-filled",
+      "status": "OK",
+      "detail": "{\"open\":true,\"name\":true,\"price\":true,\"units\":true,\"deptOptions\":48,\"deptSet\":\"women\"}"
+    },
+    {
+      "step": "product-saved",
+      "status": "OK",
+      "detail": "Save product"
+    },
+    {
+      "step": "product-api-check",
+      "status": "FAIL",
+      "detail": "{\"status\":200,\"found\":true,\"id\":\"9178df7f-c0fc-454c-8f34-974ab27d4438\",\"price\":499,\"statusField\":\"draft\",\"images\":null,\"body\":\"{\\\"id\\\":\\\"9178df7f-c0fc-454c-8f34-974ab27d4438\\\",\\\"store_id\\\":\\\"l63b-store-mx4bm6a3\\\",\\\"category\\\":\\\"women\\\",\\\"sub\\\":\\\"women-casual-and-day-dresses\\\",\\\"name\\\":\\\"L63B Test Product\\\",\\\"price\\\":499,\\\"original\\\":499,\\\"discount\\\":0,\\\"stock\\\":10,\\\"brand\\\":null,\\\"choice\\\":false,\\"
+    },
+    {
+      "step": "product-edit-price",
+      "status": "OK",
+      "detail": "{\"status\":200,\"price\":599}"
+    },
+    {
+      "step": "product-ui-delete",
+      "status": "OK",
+      "detail": "{\"found\":true,\"btn\":true,\"modal\":true,\"clicked\":\"Delete listing\"}"
+    },
+    {
+      "step": "product-gone",
+      "status": "OK",
+      "detail": "{\"getStatus\":404,\"stillInSearch\":false}"
+    }
+  ],
+  "email": "l63b-seller-1796106802251@nook.test",
+  "password": "L63b-Seller-2026!",
+  "slug": "l63b-store-mx4bm6a3",
+  "storeName": "L63B Test Store",
+  "step1Fields": [
+    {
+      "tag": "INPUT",
+      "type": "hidden",
+      "name": "step",
+      "req": false,
+      "val": "1",
+      "checked": false,
+      "disabled": false,
+      "label": ""
+    },
+    {
+      "tag": "SELECT",
+      "type": "select-one",
+      "name": "country",
+      "req": false,
+      "val": "Bangladesh",
+      "disabled": false,
+      "label": "CountryBangladeshIndiaPakistanNepalSri LankaUnited KingdomUnited State",
+      "opts": [
+        "Bangladesh",
+        "India",
+        "Pakistan",
+        "Nepal",
+        "Sri Lanka",
+        "United Kingdom",
+        "United States",
+        "United Arab Emirates",
+        "Other"
+      ]
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "name",
+      "req": true,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Full name"
+    },
+    {
+      "tag": "INPUT",
+      "type": "email",
+      "name": "email",
+      "req": true,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "EmailNo verification email is sent yet — email service coming. Your em"
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "phone",
+      "req": true,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Phone (BD mobile)"
+    },
+    {
+      "tag": "INPUT",
+      "type": "password",
+      "name": "password",
+      "req": true,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "PasswordAt least 8 characters. Your password is only sent when you fin"
+    },
+    {
+      "tag": "INPUT",
+      "type": "password",
+      "name": "passwordConfirm",
+      "req": true,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Confirm passwordMust match the password above."
+    },
+    {
+      "tag": "INPUT",
+      "type": "radio",
+      "name": "sellerType",
+      "req": false,
+      "val": "Individual",
+      "checked": true,
+      "disabled": false,
+      "label": "Individual"
+    },
+    {
+      "tag": "INPUT",
+      "type": "radio",
+      "name": "sellerType",
+      "req": false,
+      "val": "Business",
+      "checked": false,
+      "disabled": false,
+      "label": "Business"
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "companyName",
+      "req": false,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Company name"
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "companyAddress",
+      "req": false,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Registration address"
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "taxNumber",
+      "req": false,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Tax number"
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "repName",
+      "req": false,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Legal representative — full name"
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "repId",
+      "req": false,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Legal representative — ID / passport number"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "brandAuth",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "I sell other brands and have brand authorisation for them"
+    }
+  ],
+  "step2Fields": [
+    {
+      "tag": "INPUT",
+      "type": "hidden",
+      "name": "step",
+      "req": false,
+      "val": "2",
+      "checked": false,
+      "disabled": false,
+      "label": ""
+    },
+    {
+      "tag": "INPUT",
+      "type": "radio",
+      "name": "storeType",
+      "req": false,
+      "val": "Nook Direct Store",
+      "checked": true,
+      "disabled": false,
+      "label": "Nook Direct StoreOwn warehouse + fast delivery."
+    },
+    {
+      "tag": "INPUT",
+      "type": "radio",
+      "name": "storeType",
+      "req": false,
+      "val": "Marketplace Store",
+      "checked": false,
+      "disabled": false,
+      "label": "Marketplace StoreStandard — zero listing fee, low commission."
+    },
+    {
+      "tag": "INPUT",
+      "type": "radio",
+      "name": "brandType",
+      "req": false,
+      "val": "Own brand",
+      "checked": true,
+      "disabled": false,
+      "label": "My own brand"
+    },
+    {
+      "tag": "INPUT",
+      "type": "radio",
+      "name": "brandType",
+      "req": false,
+      "val": "Other brands",
+      "checked": false,
+      "disabled": false,
+      "label": "Other brands (brand authorisation needed)"
+    },
+    {
+      "tag": "INPUT",
+      "type": "radio",
+      "name": "brandType",
+      "req": false,
+      "val": "Both",
+      "checked": false,
+      "disabled": false,
+      "label": "Both"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_women",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Women’s Fashion"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_men",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Men’s Fashion"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_girls",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Girls’ Fashion"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_boys",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Boys’ Fashion"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_footwear",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Shoes & Footwear"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_accessories",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Jewelry, Watches & Accessories"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_luggage",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Luggage & Travel Gear"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_tech",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Electronics"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_phones",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Phones & Telecommunications"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_computers",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Computers, Office & Security"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_home",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Home & Kitchen"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_furniture",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Furniture"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_lighting",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Lights & Lighting"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_appliances",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Appliances"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_beauty",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Beauty & Personal Care"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_health",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Health & Household"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_sports",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Sports & Outdoors"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_automotive",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Automotive & Motorcycle"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_motorcycles",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Motorcycles & Powersports"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_tools",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Tools & Home Improvement"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_baby",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Baby & Maternity"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_toys",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Toys, Kids & Hobbies"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_pets",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Pet Supplies"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_garden",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Patio, Lawn & Garden"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_grocery",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Grocery & Gourmet Food"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_office",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Office & School Supplies"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_crafts",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Arts, Crafts & Sewing"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_books",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Books"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_gaming",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Video Games"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_software",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Software"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_gift",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Gift Cards & Gifts"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_collectibles",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Handmade & Collectibles"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_security",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Security & Protection"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_weddings",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Weddings & Events"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_hair",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Hair Extensions & Wigs"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_business",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Business, Office & Industrial Supplies"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_fabric",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Textiles & Fabric"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_digital",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Digital Services"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_food-service",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Food Service & Hospitality"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_equipment",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Commercial Equipment & Machinery"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_renewable",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Renewable Energy"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_wholesale-packaging",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Packaging & Printing"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_industrial",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Industrial & Scientific"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_kindle",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Kindle & eBooks"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_movies",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Movies & TV"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_music",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Music, CDs & Vinyl"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "catplan_prime",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Streaming & Video"
+    }
+  ],
+  "step3Fields": [
+    {
+      "tag": "INPUT",
+      "type": "hidden",
+      "name": "step",
+      "req": false,
+      "val": "3",
+      "checked": false,
+      "disabled": false,
+      "label": ""
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "agreed",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "I have read and agree to Nook's Seller Terms"
+    }
+  ],
+  "step4Fields": [
+    {
+      "tag": "INPUT",
+      "type": "hidden",
+      "name": "step",
+      "req": false,
+      "val": "4",
+      "checked": false,
+      "disabled": false,
+      "label": ""
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "storeName",
+      "req": true,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Store name"
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "slug",
+      "req": false,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Store URL slugLowercase letters, numbers and hyphens only."
+    },
+    {
+      "tag": "SELECT",
+      "type": "select-one",
+      "name": "department",
+      "req": false,
+      "val": "women",
+      "disabled": false,
+      "label": "Main departmentWomen’s FashionMen’s FashionGirls’ FashionBoys’ Fashion",
+      "opts": [
+        "women",
+        "men",
+        "girls",
+        "boys",
+        "footwear",
+        "accessories",
+        "luggage",
+        "tech",
+        "phones",
+        "computers",
+        "home",
+        "furniture",
+        "lighting",
+        "appliances",
+        "beauty",
+        "health",
+        "sports",
+        "automotive",
+        "motorcycles",
+        "tools",
+        "baby",
+        "toys",
+        "pets",
+        "garden",
+        "grocery",
+        "office",
+        "crafts",
+        "books",
+        "gaming",
+        "software",
+        "gift",
+        "collectibles",
+        "security",
+        "weddings",
+        "hair",
+        "business",
+        "fabric",
+        "digital",
+        "food-service",
+        "equipment",
+        "renewable",
+        "wholesale-packaging",
+        "industrial",
+        "kindle",
+        "movies",
+        "music",
+        "prime"
+      ]
+    },
+    {
+      "tag": "SELECT",
+      "type": "select-one",
+      "name": "city",
+      "req": false,
+      "val": "Dhaka",
+      "disabled": false,
+      "label": "CityDhakaChattogramSylhetRajshahiKhulnaBarishalRangpurMymensinghOther ",
+      "opts": [
+        "Dhaka",
+        "Chattogram",
+        "Sylhet",
+        "Rajshahi",
+        "Khulna",
+        "Barishal",
+        "Rangpur",
+        "Mymensingh",
+        "Other district"
+      ]
+    },
+    {
+      "tag": "TEXTAREA",
+      "type": "textarea",
+      "name": "description",
+      "req": false,
+      "val": "",
+      "disabled": false,
+      "label": "Short description"
+    }
+  ],
+  "step5Fields": [
+    {
+      "tag": "INPUT",
+      "type": "hidden",
+      "name": "step",
+      "req": false,
+      "val": "5",
+      "checked": false,
+      "disabled": false,
+      "label": ""
+    },
+    {
+      "tag": "INPUT",
+      "type": "radio",
+      "name": "payoutMethod",
+      "req": false,
+      "val": "bKash",
+      "checked": true,
+      "disabled": false,
+      "label": "bKash"
+    },
+    {
+      "tag": "INPUT",
+      "type": "radio",
+      "name": "payoutMethod",
+      "req": false,
+      "val": "Nagad",
+      "checked": false,
+      "disabled": false,
+      "label": "Nagad"
+    },
+    {
+      "tag": "INPUT",
+      "type": "radio",
+      "name": "payoutMethod",
+      "req": false,
+      "val": "Bank transfer",
+      "checked": false,
+      "disabled": false,
+      "label": "Bank transfer"
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "payoutMobile",
+      "req": false,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Mobile number (bKash / Nagad)Required when the payout method is bKash "
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "bankName",
+      "req": false,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Bank name"
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "accountName",
+      "req": false,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Account name"
+    },
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "name": "accountNumber",
+      "req": false,
+      "val": "",
+      "checked": false,
+      "disabled": false,
+      "label": "Account numberRequired for bank transfer payout — 10–17 digits."
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "firstCoupon",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)"
+    },
+    {
+      "tag": "INPUT",
+      "type": "checkbox",
+      "name": "choiceOn",
+      "req": false,
+      "val": "on",
+      "checked": false,
+      "disabled": false,
+      "label": "Turn on Nook Choice for eligible products"
+    },
+    {
+      "tag": "SELECT",
+      "type": "select-one",
+      "name": "shippingTemplate",
+      "req": false,
+      "val": "",
+      "disabled": false,
+      "label": "Shipping template",
+      "opts": []
+    }
+  ],
+  "reachedStep6": true,
+  "tokenAcquired": true,
+  "store": {
+    "status": 200,
+    "id": "l63b-store-mx4bm6a3",
+    "slug": "l63b-store-mx4bm6a3",
+    "name": "L63B Test Store",
+    "body": "{\"data\":{\"id\":\"l63b-store-mx4bm6a3\",\"owner_user_id\":\"66c834c8-b1d4-4ec4-baf0-a758c570e43b\",\"name\":\"L63B Test Store\",\"slug\":\"l63b-store-mx4bm6a3\",\"type\":\"marketplace\",\"description\":\"L63B audit test store - delete me.\",\"phone\":\"01777777777\",\"address\":\"Dhaka\",\"payout_method\":\"bKash\",\"payout_account\":\"0"
+  },
+  "kycBefore": {
+    "status": 200,
+    "kycStatus": "pending",
+    "docs": 0,
+    "missing": [
+      "nid_front",
+      "nid_back",
+      "owner_photo",
+      "verification_video",
+      "trade_license"
+    ]
+  },
+  "kycUploads": {
+    "nid_front": {
+      "input": true,
+      "statusText": "Uploaded — 796c08e6….png"
+    },
+    "nid_back": {
+      "input": true,
+      "statusText": "Uploaded — 4cfe9463….png"
+    },
+    "owner_photo": {
+      "input": true,
+      "statusText": "Uploaded — a043162b….png"
+    },
+    "verification_video": {
+      "input": true,
+      "statusText": "Uploaded — 3aacd009….mp4"
+    },
+    "trade_license": {
+      "input": true,
+      "statusText": "Uploaded — 1a43b2c6….png"
+    }
+  },
+  "kycAfter": {
+    "status": 200,
+    "kycStatus": "under_review",
+    "docs": [
+      "nid_front",
+      "nid_back",
+      "owner_photo",
+      "verification_video",
+      "trade_license"
+    ],
+    "missing": []
+  },
+  "step6Text": {
+    "hasUnderReview": true,
+    "snippet": "Verification status: Under review — document set complete."
+  },
+  "verificationTab": {
+    "hasUnderReview": true,
+    "docsRows": 6,
+    "snippet": "Verification: Under review — We are reviewing your documents. Verification (KYC) ›"
+  },
+  "productWizardOpened": "Add product",
+  "productFilled": {
+    "open": true,
+    "name": true,
+    "price": true,
+    "units": true,
+    "deptOptions": 48,
+    "deptSet": "women"
+  },
+  "productImageAttached": true,
+  "productSaved": "Save product",
+  "productApi": {
+    "status": 200,
+    "found": true,
+    "id": "9178df7f-c0fc-454c-8f34-974ab27d4438",
+    "price": 499,
+    "statusField": "draft",
+    "images": null,
+    "body": "{\"id\":\"9178df7f-c0fc-454c-8f34-974ab27d4438\",\"store_id\":\"l63b-store-mx4bm6a3\",\"category\":\"women\",\"sub\":\"women-casual-and-day-dresses\",\"name\":\"L63B Test Product\",\"price\":499,\"original\":499,\"discount\":0,\"stock\":10,\"brand\":null,\"choice\":false,\"free_shipping\":false,\"status\":\"draft\",\"sold\":0,\"rating\":0,\"created_at\":\"2026-12-01 06:34:24\",\"image_url\":\"/uploads/6b64e8d5-0a3a-44b7-b5f0-a49325b2e2f1.png\"}"
+  },
+  "productId": "9178df7f-c0fc-454c-8f34-974ab27d4438",
+  "editOpened": {
+    "found": true,
+    "btn": true
+  },
+  "editPriceSet": {
+    "open": true,
+    "priceInput": true,
+    "value": "599"
+  },
+  "editSaved": true,
+  "productAfterEdit": {
+    "status": 200,
+    "price": 599
+  },
+  "deleteUi": {
+    "found": true,
+    "btn": true,
+    "modal": true,
+    "clicked": "Delete listing"
+  },
+  "productGone": {
+    "getStatus": 404,
+    "stillInSearch": false
+  }
+}

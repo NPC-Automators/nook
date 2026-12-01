@@ -1,0 +1,30 @@
+{
+  "loop": 61,
+  "lane": "l61a-coldhome",
+  "runs": [
+    {
+      "run": 1,
+      "dclMs": 290,
+      "loadMs": 305,
+      "firstCardMs": 721,
+      "cardsAtFirstCardCheck": 18,
+      "pageErrors": []
+    },
+    {
+      "run": 2,
+      "dclMs": 216,
+      "loadMs": 260,
+      "firstCardMs": 561,
+      "cardsAtFirstCardCheck": 18,
+      "pageErrors": []
+    },
+    {
+      "run": 3,
+      "dclMs": 223,
+      "loadMs": 251,
+      "firstCardMs": 537,
+      "cardsAtFirstCardCheck": 18,
+      "pageErrors": []
+    }
+  ]
+}

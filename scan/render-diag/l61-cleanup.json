@@ -1,0 +1,23 @@
+{
+  "loop": 61,
+  "lane": "l61-cleanup",
+  "users": [
+    {
+      "email": "l61a-buyer-1796103963842@nook.test",
+      "loginStatus": 200,
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    },
+    {
+      "email": "l61b-order-1796104279103@nook.test",
+      "loginStatus": 200,
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  ],
+  "demoCoupons": {
+    "status": 200,
+    "count": 14,
+    "hasL61FX": false
+  }
+}

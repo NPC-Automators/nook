@@ -1,0 +1,150 @@
+{
+  "loop": 66,
+  "lane": "l66b-follow",
+  "errors": [],
+  "headline": {
+    "formFound": true,
+    "inputFound": true,
+    "saveBtnText": "Save store profile",
+    "saveBtnClass": "solid",
+    "typed": {
+      "found": true,
+      "btn": "Save store profile"
+    },
+    "immediate": "L66FIX Headline Test",
+    "after3s": {
+      "value": "L66FIX Headline Test",
+      "toast": "Saved.",
+      "lsHeadline": "L66FIX Headline Test"
+    },
+    "afterReload": {
+      "value": "L66FIX Headline Test",
+      "lsHeadline": "L66FIX Headline Test"
+    },
+    "afterClear": ""
+  },
+  "replyBn": {
+    "allSelects": [
+      {
+        "name": "city",
+        "options": [
+          "ঢাকা",
+          "চট্টগ্রাম",
+          "সিলেট",
+          "রাজশাহী",
+          "খুলনা",
+          "বরিশাল",
+          "রংপুর",
+          "ময়মনসিংহ",
+          "অন্যান্য জেলা"
+        ]
+      },
+      {
+        "name": "reply",
+        "options": [
+          "১ ঘণ্টার মধ্যে",
+          "৬ ঘণ্টার মধ্যে",
+          "১২ ঘণ্টার মধ্যে",
+          "২৪ ঘণ্টার মধ্যে"
+        ]
+      },
+      {
+        "name": "logoColor",
+        "options": [
+          "#181818",
+          "#F00633",
+          "#018942"
+        ]
+      },
+      {
+        "name": "banner",
+        "options": [
+          "কালো",
+          "Nook লাল",
+          "গাঢ় ধূসর"
+        ]
+      }
+    ],
+    "replyOptions": [
+      "১ ঘণ্টার মধ্যে",
+      "৬ ঘণ্টার মধ্যে",
+      "১২ ঘণ্টার মধ্যে",
+      "২৪ ঘণ্টার মধ্যে"
+    ]
+  },
+  "couponDelete": {
+    "create": {
+      "clicked": true,
+      "save": true,
+      "code": "L66FX673",
+      "inApi": true
+    },
+    "verify": {
+      "del": {
+        "found": true,
+        "btn": true
+      },
+      "nativeDialogs": [],
+      "modal": {
+        "title": "Delete coupon — L66FX673",
+        "text": "Delete coupon — L66FX673\n×\n\nDelete coupon L66FX673? This cannot be undone. A never-used coupon is deleted and its code can be reused; a coupon that was already used is deactivated instead and its code stays reserved.\n\nDelete coupon",
+        "buttons": [
+          "×",
+          "Delete coupon"
+        ]
+      },
+      "stillBeforeConfirm": true,
+      "closedVia": "icon-button-x",
+      "modalAfterClose": null,
+      "stillAfterCancel": true,
+      "del2": {
+        "found": true,
+        "btn": true
+      },
+      "modal2": {
+        "title": "Delete coupon — L66FX673",
+        "text": "Delete coupon — L66FX673\n×\n\nDelete coupon L66FX673? This cannot be undone. A never-used coupon is deleted and its code can be reused; a coupon that was already used is deactivated instead and its code stays reserved.\n\nDelete coupon",
+        "buttons": [
+          "×",
+          "Delete coupon"
+        ]
+      },
+      "confirmed": {
+        "modal": true,
+        "clicked": "Delete coupon"
+      },
+      "goneAfterConfirm": true
+    }
+  },
+  "dealsEn": {
+    "w1280": {
+      "t1500": 18,
+      "t3500": 18,
+      "t6000": 18
+    },
+    "w390": {
+      "t1500": 18,
+      "t3500": 18,
+      "t6000": 18
+    }
+  },
+  "singularEn": {
+    "pid": "00a854be-6820-46db-b84c-54d3145599dd",
+    "has1Reviews": false,
+    "has1Review": true,
+    "reviewCount": "1 Review"
+  },
+  "demoLogin": 200,
+  "closeX": {
+    "dialogOpen": true,
+    "title": "Add product",
+    "closeButtons": [
+      {
+        "cls": "icon-button",
+        "label": "Close",
+        "w": 44,
+        "h": 44
+      }
+    ]
+  }
+}

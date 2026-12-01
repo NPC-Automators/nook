@@ -1,0 +1,30 @@
+{
+  "loop": 64,
+  "lane": "l64-cleanup",
+  "results": [
+    {
+      "email": "l64a-buyer-1796106251351@nook.test",
+      "login": 200,
+      "delete": 200,
+      "relogin": 401
+    },
+    {
+      "email": "l64b-order-1796106770073@nook.test",
+      "login": 200,
+      "delete": 200,
+      "relogin": 401
+    },
+    {
+      "email": "l63b-order-1796106266332@nook.test",
+      "login": 200,
+      "delete": 200,
+      "relogin": 401
+    },
+    {
+      "email": "l63b-seller-1796106802251@nook.test",
+      "login": 200,
+      "delete": 200,
+      "relogin": 401
+    }
+  ]
+}

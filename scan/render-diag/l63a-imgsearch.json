@@ -1,0 +1,35 @@
+{
+  "loop": 63,
+  "lane": "l63a-imgsearch",
+  "hasImageSearchText": false,
+  "hasAiSearchText": false,
+  "hasCameraBtn": true,
+  "searchImageClass": true,
+  "searchImageInfo": {
+    "tag": "BUTTON",
+    "aria": "Search by image",
+    "title": null,
+    "visible": true
+  },
+  "imgBtns": [
+    {
+      "tag": "BUTTON",
+      "txt": "Search by image"
+    }
+  ],
+  "aiBtns": [],
+  "searchInputs": [
+    "Sneakers",
+    "",
+    "",
+    "",
+    "",
+    ""
+  ],
+  "open": {
+    "dialogOpen": false,
+    "dialogText": "",
+    "bodyHasSearchByImage": true
+  },
+  "pageErrors": []
+}

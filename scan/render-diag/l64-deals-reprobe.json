@@ -1,0 +1,27 @@
+{
+  "loop": 64,
+  "lane": "l64-deals-reprobe",
+  "runs": [
+    {
+      "run": 1,
+      "dclMs": 478,
+      "c15": 18,
+      "c35": 18,
+      "pageErrors": []
+    },
+    {
+      "run": 2,
+      "dclMs": 226,
+      "c15": 18,
+      "c35": 18,
+      "pageErrors": []
+    },
+    {
+      "run": 3,
+      "dclMs": 329,
+      "c15": 18,
+      "c35": 18,
+      "pageErrors": []
+    }
+  ]
+}

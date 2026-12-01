@@ -1,0 +1,24 @@
+{
+  "loop": 51,
+  "lane": "l51c-cold-isolated",
+  "runs": [
+    {
+      "run": 1,
+      "c15": 18,
+      "c35": 18,
+      "pageErrors": []
+    },
+    {
+      "run": 2,
+      "c15": 18,
+      "c35": 18,
+      "pageErrors": []
+    },
+    {
+      "run": 3,
+      "c15": 18,
+      "c35": 18,
+      "pageErrors": []
+    }
+  ]
+}

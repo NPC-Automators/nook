@@ -1,0 +1,27 @@
+{
+  "loop": 60,
+  "lane": "l60b-placeorder",
+  "orderFlow": {
+    "register": {
+      "status": 201,
+      "hasToken": true,
+      "email": "l60b-order-1796102916742@nook.test"
+    },
+    "cartAdd": {
+      "status": 200
+    },
+    "address": {
+      "status": 201,
+      "addrId": "2ea33d56-1d16-41d6-801c-935b77710b66"
+    },
+    "checkout": {
+      "status": 200,
+      "orderNo": "NK-20261201-0069",
+      "orderId": "a2472f7b-6624-414c-aa1b-dcdce069b335",
+      "storeId": "demo-store",
+      "body": "{\"data\":{\"orders\":[{\"id\":\"a2472f7b-6624-414c-aa1b-dcdce069b335\",\"user_id\":\"9c0ae7bb-5b98-4d64-b327-4e9ef5588364\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261201-0069\",\"status\":\"placed\",\"subtotal\":2699,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2699,\"refund_tota"
+    },
+    "keptAlive": true,
+    "password": "L60b-Order-2026!"
+  }
+}

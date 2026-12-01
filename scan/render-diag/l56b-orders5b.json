@@ -1,0 +1,33 @@
+{
+  "loop": 56,
+  "lane": "l56b-orders5",
+  "errors": [],
+  "demoLogin": 200,
+  "apiCheck": {
+    "status": 200,
+    "orderStatus": "shipped",
+    "carrier": "Pathao",
+    "tracking": "TRK-L56B-001"
+  },
+  "manage": {
+    "found": true,
+    "btn": true
+  },
+  "detailShipped": {
+    "open": true,
+    "title": "Manage NK-20261129-0002",
+    "statusOptions": [
+      "shipped",
+      "delivered"
+    ],
+    "actionButtons": [
+      "seller-deliver",
+      "seller-refund-order",
+      "seller-message-buyer",
+      "seller-print-slip"
+    ],
+    "hasCancelText": false,
+    "shippedNote": true,
+    "trackingShown": true
+  }
+}

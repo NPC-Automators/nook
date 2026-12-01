@@ -1,0 +1,547 @@
+{
+  "loop": 63,
+  "lane": "A-buyer",
+  "errors": [],
+  "preview": {
+    "homeBtns": {
+      "count": 18,
+      "sample": [
+        {
+          "txt": "See preview",
+          "dataDo": null,
+          "visible": true,
+          "rect": {
+            "w": 51,
+            "h": 48,
+            "x": 280,
+            "y": 1586
+          }
+        },
+        {
+          "txt": "See preview",
+          "dataDo": null,
+          "visible": true,
+          "rect": {
+            "w": 51,
+            "h": 48,
+            "x": 464,
+            "y": 1586
+          }
+        }
+      ]
+    },
+    "beforeUrl": "http://127.0.0.1:3000/",
+    "realClick": {
+      "error": "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('.product-card .preview-btn').first()\n    - locator resolved to <button type=\"button\" class=\"preview-btn\" data-p"
+    },
+    "dispatched": {
+      "found": true,
+      "before": "http://127.0.0.1:3000/",
+      "afterSync": "http://127.0.0.1:3000/",
+      "afterWait": {
+        "url": "http://127.0.0.1:3000/",
+        "dialogOpen": true
+      }
+    },
+    "suite": {
+      "count": 18,
+      "found": true,
+      "click": {
+        "url": "http://127.0.0.1:3000/commerce.html?view=search&q=sneakers",
+        "dialogOpen": true,
+        "dialogTitle": "",
+        "bodyHasQuick": "×\n×\nBlack and White Slip-On Sneakers\n\n☆☆☆☆☆ Not rated | 0 sold\n\nSale\n\n৳1,329 ৳1,399Save ৳70\n\nTax excluded, add at checko"
+      }
+    }
+  },
+  "f1reverify": {
+    "affiliate": {
+      "leftoverEnglish": [],
+      "bengaliMissing": [],
+      "bengaliFound": [
+        "অ্যাফিলিয়েট",
+        "আমন্ত্রণ"
+      ]
+    },
+    "ipr": {
+      "leftoverEnglish": [],
+      "bengaliMissing": [
+        "রিপোর্ট"
+      ],
+      "bengaliFound": [
+        "আইপিআর"
+      ]
+    },
+    "transparency": {
+      "leftoverEnglish": [],
+      "bengaliMissing": [],
+      "bengaliFound": [
+        "স্বচ্ছতা"
+      ]
+    },
+    "wholesale": {
+      "leftoverEnglish": [],
+      "bengaliMissing": [],
+      "bengaliFound": [
+        "সেবা",
+        "সোর্সিং"
+      ]
+    },
+    "categories": {
+      "leftoverEnglish": [],
+      "bengaliMissing": [],
+      "bengaliFound": [
+        "বিভাগ"
+      ]
+    },
+    "pdp": {
+      "leftoverEnglish": [],
+      "bengaliMissing": [],
+      "bengaliFound": [
+        "সেবার অঙ্গীকার",
+        "ফেরত"
+      ]
+    },
+    "quickView": {
+      "leftoverEnglish": [],
+      "bengaliFound": [
+        "সেবার অঙ্গীকার",
+        "কার্টে যোগ করুন",
+        "বিক্রেতা",
+        "পরিমাণ"
+      ]
+    },
+    "singularEn": {
+      "has1Reviews": false,
+      "has1Review": false
+    },
+    "singularBn": {
+      "has1Reviews": false,
+      "hasSingular": true
+    },
+    "controls1280": {
+      "variantBtn": {
+        "h": 44,
+        "w": 31
+      },
+      "qtyBtn": {
+        "h": 44,
+        "w": 44
+      },
+      "qtyInput": {
+        "h": 44,
+        "w": 44
+      },
+      "couponStrip": {
+        "h": 44,
+        "w": 374
+      },
+      "toggle": {
+        "h": 44,
+        "w": 117
+      },
+      "sizeGuide": {
+        "h": 44,
+        "w": 72
+      }
+    },
+    "controlsHome1280": {
+      "heroDot": {
+        "h": 44,
+        "w": 44
+      },
+      "dirSearch": null
+    }
+  },
+  "flow": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "cart": {
+      "added": true,
+      "cartText": "Home\n›\nCart\nCart\n\n1 item\n\nBig Sale\n›\n\nYou've unlocked free shipping on this order\n\nFree shipping on orders over ৳1,500\n Select all (1/1)\nClear cart\n Demo Store\n৳2,799 · 1 item\nBuy from this Seller\n\nL2",
+      "checkoutBtn": "Checkout (1)",
+      "checkoutText": "Home\n›\nCart\n›\nCheckout\nCheckout\n\nPreview delivery and review your order.\n\nShipping details\n\nNo real payment is taken — payment methods are demo only.\n\nNo saved address yet — fill in the delivery details below and we'll save the address when you place your order.\n\nCountry/region\nBangladesh\nContact na"
+    },
+    "placeOrder": {
+      "addrStatus": 422,
+      "body": "{\"error\":{\"code\":\"unprocessable_entity\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `recipient` at line 1 column 137\"}}"
+    },
+    "cleanup": {
+      "deleteStatus": 422,
+      "reloginStatus": 200
+    }
+  },
+  "sweep": [
+    {
+      "name": "home",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "home",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "home",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "home",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "deals",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "deals",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "deals",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "deals",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "search",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "search",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "search",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "search",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "account",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 101,
+      "pageErrors": []
+    },
+    {
+      "name": "account",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 101,
+      "pageErrors": []
+    },
+    {
+      "name": "account",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 114,
+      "pageErrors": []
+    },
+    {
+      "name": "account",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 114,
+      "pageErrors": []
+    },
+    {
+      "name": "cart",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 124,
+      "pageErrors": []
+    },
+    {
+      "name": "cart",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 124,
+      "pageErrors": []
+    },
+    {
+      "name": "cart",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 126,
+      "pageErrors": []
+    },
+    {
+      "name": "cart",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 126,
+      "pageErrors": []
+    },
+    {
+      "name": "help",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 553,
+      "pageErrors": []
+    },
+    {
+      "name": "help",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 553,
+      "pageErrors": []
+    },
+    {
+      "name": "help",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 579,
+      "pageErrors": []
+    },
+    {
+      "name": "help",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 579,
+      "pageErrors": []
+    },
+    {
+      "name": "store",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 10,
+      "mainLen": 1784,
+      "pageErrors": []
+    },
+    {
+      "name": "store",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 10,
+      "mainLen": 1784,
+      "pageErrors": []
+    },
+    {
+      "name": "store",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 10,
+      "mainLen": 1863,
+      "pageErrors": []
+    },
+    {
+      "name": "store",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 10,
+      "mainLen": 1863,
+      "pageErrors": []
+    },
+    {
+      "name": "wholesale",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 55484,
+      "pageErrors": []
+    },
+    {
+      "name": "wholesale",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 55484,
+      "pageErrors": []
+    },
+    {
+      "name": "wholesale",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 54398,
+      "pageErrors": []
+    },
+    {
+      "name": "wholesale",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 54398,
+      "pageErrors": []
+    }
+  ],
+  "touch": {
+    "found": true,
+    "hoverNone": true,
+    "btnOpacity": "1",
+    "btnPointerEvents": "auto",
+    "hoverOpacity": "1",
+    "hoverPointerEvents": "auto",
+    "tap": {
+      "url": "http://127.0.0.1:3000/",
+      "panelOpen": true,
+      "bodyHasQuick": true
+    }
+  },
+  "coldLoad": {
+    "dealsEn1280cardsAt15s": 18,
+    "dealsEn1280cardsAt35s": 18
+  }
+}

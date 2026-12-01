@@ -1,0 +1,25 @@
+{
+  "loop": 66,
+  "lane": "l66-cleanup",
+  "steps": [
+    {
+      "step": "login",
+      "email": "l66b-order-1796109259080@nook.test",
+      "status": 200
+    },
+    {
+      "step": "deleteAccount",
+      "status": 200
+    },
+    {
+      "step": "reloginExpect401",
+      "status": 401
+    },
+    {
+      "step": "demoCoupons",
+      "status": 200,
+      "count": 14,
+      "l66codes": []
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "loop": 65,
+  "lane": "l65a-coupondel",
+  "errors": [],
+  "flow": {
+    "demoLogin": 200,
+    "create": {
+      "status": 200,
+      "body": "{\"data\":{\"id\":\"c5abdcd2-5536-4018-b24d-fed2c4f10796\",\"product_id\":null,\"store_id\":\"demo-store\",\"code\":\"L65A560\",\"kind\":\"percent\",\"percent\":10,\"off\":0,\"min_spend"
+    },
+    "deleteModal": {
+      "code": "L65A560",
+      "found": true,
+      "btn": true,
+      "nativeDialogs": [],
+      "modal": {
+        "title": "Delete coupon — L65A560",
+        "text": "Delete coupon — L65A560\n×\n\nDelete coupon L65A560? This cannot be undone. A never-used coupon is deleted and its code can be reused; a coupon that was already used is deactivated instead and its code stays reserved.\n\nDelete coupon",
+        "closeX": {
+          "w": 44,
+          "h": 44
+        },
+        "buttons": [
+          "×",
+          "Delete coupon"
+        ]
+      },
+      "stillBeforeConfirm": true,
+      "dismissed": "×",
+      "modalClosedAfterDismiss": true,
+      "stillAfterDismiss": true,
+      "del2": {
+        "found": true,
+        "btn": true
+      },
+      "confirmed": {
+        "modal": true,
+        "clicked": "Delete coupon"
+      },
+      "goneAfterConfirm": true
+    }
+  }
+}

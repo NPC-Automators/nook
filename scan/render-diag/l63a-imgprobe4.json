@@ -1,0 +1,16 @@
+{
+  "loop": 63,
+  "lane": "l63a-imgprobe4",
+  "fileChooser": {
+    "fired": true
+  },
+  "after": {
+    "fileInputs": [
+      {
+        "visible": false,
+        "accept": "image/*"
+      }
+    ]
+  },
+  "pageErrors": []
+}

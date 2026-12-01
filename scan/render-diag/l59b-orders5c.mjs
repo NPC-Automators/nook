@@ -1,0 +1,55 @@
+// L59-B shipped-detail verify: after l59b-orders4 shipped NK-20261129-0004,
+// reopen its Manage dialog (status=shipped filter + Apply filters first, since
+// the reload drops the filter) and confirm shipped detail state. Read-only except
+// opening the dialog; closes it after.
+import { chromium } from "playwright-core";
+import fs from "fs";
+const B = "http://127.0.0.1:3000";
+const API = "http://127.0.0.1:3001/api/v1";
+const EXE = "/home/hatch/.cache/ms-playwright/chromium_headless_shell-1148/chrome-linux/headless_shell";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const out = { loop: 59, lane: "l59b-orders5c", errors: [] };
+async function api(method, p, token, body) {
+  const r = await fetch(API + p, { method, headers: { ...(token ? { Authorization: "Bearer " + token } : {}), ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const j = await r.json().catch(() => ({}));
+  return { status: r.status, j };
+}
+const demo = await api("POST", "/auth/login", null, { email: "demo-seller@nook.demo", password: "Demo-Seller-2026!" });
+const STOK = demo.j.data?.token;
+out.demoLogin = demo.status;
+const chk = await api("GET", "/seller/orders/db7ad540-514d-47ef-8b16-1d17b75c41e8", STOK);
+out.apiCheck = { status: chk.status, orderStatus: chk.j.data?.status, carrier: chk.j.data?.carrier, tracking: chk.j.data?.tracking_number };
+const browser = await chromium.launch({ executablePath: EXE, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+await ctx.addInitScript(({ t }) => { try { localStorage.setItem("nook-token", t); localStorage.setItem("nook-market-store-language", "en"); localStorage.setItem("nook-bf-modal", "1"); } catch (e) {} }, { t: STOK });
+const page = await ctx.newPage();
+page.on("pageerror", (e) => out.errors.push(String(e).slice(0, 160)));
+await page.goto(B + "/commerce.html?view=seller&tab=orders", { waitUntil: "domcontentloaded" });
+await sleep(3500);
+out.selBefore = await page.evaluate(() => { const s = document.querySelector("#suite-main select[name='status']"); return s ? { value: s.value, opts: [...s.options].map(o=>o.value) } : null; });
+await page.selectOption("#suite-main select[name='status']", "shipped").catch((e) => { out.selErr = String(e).slice(0,120); });
+out.selAfter = await page.evaluate(() => { const s = document.querySelector("#suite-main select[name='status']"); return s ? s.value : null; });
+out.applyBtn = await page.evaluate(() => { const b = [...document.querySelectorAll("#suite-main button")].find((x) => /apply filters/i.test(x.innerText || "")); if (b) { b.click(); return b.innerText.trim(); } return null; });
+await sleep(3000);
+out.rowsAfterFilter = await page.evaluate(() => { const rows = [...document.querySelectorAll("#suite-main table tr")]; return { rows: rows.length, nums: rows.slice(0,25).map(r => (r.innerText.match(/NK-\d+-\d+/)||[])[0] || "").filter(Boolean) }; });
+const clicked = await page.evaluate(() => {
+  const rows = [...document.querySelectorAll("#suite-main table tr")];
+  const row = rows.find((r) => r.innerText.includes("NK-20261129-0004"));
+  if (!row) return { found: false, rows: rows.length };
+  const b = [...row.querySelectorAll("button")].find((x) => /manage/i.test(x.innerText || ""));
+  if (!b) return { found: true, btn: false };
+  b.click(); return { found: true, btn: true };
+});
+await sleep(2000);
+out.manage = clicked;
+out.detailShipped = await page.evaluate(() => {
+  const d = document.querySelector("dialog[open]");
+  if (!d) return { open: false };
+  const statusSel = d.querySelector("form[data-form='seller-order'] select[name='status']");
+  return { open: true, title: d.querySelector("h2")?.innerText ?? null, statusOptions: statusSel ? [...statusSel.options].map((o) => o.value) : null, actionButtons: [...d.querySelectorAll("button[data-do]")].map((b) => b.getAttribute("data-do")), hasCancelText: /cancel order/i.test(d.innerText), shippedNote: /can't be cancelled/i.test(d.innerText), trackingShown: d.innerText.includes("TRK-L59B-001") };
+});
+await page.keyboard.press("Escape");
+await ctx.close();
+await browser.close();
+fs.writeFileSync("/home/hatch/workspace/nook/scan/render-diag/l59b-orders5c.json", JSON.stringify(out, null, 2));
+console.log(JSON.stringify(out, null, 2));

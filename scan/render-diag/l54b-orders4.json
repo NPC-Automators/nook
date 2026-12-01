@@ -1,0 +1,57 @@
+{
+  "loop": 54,
+  "lane": "B-seller-orders4",
+  "errors": [],
+  "demoLogin": 200,
+  "placed": {
+    "id": "809aa995-3dca-4ec1-9467-5da3ac2eb3a8",
+    "number": "NK-20261129-0005",
+    "status": "placed",
+    "buyer": "Sweep Tester"
+  },
+  "filterApplied": {
+    "rows": 6,
+    "hasTarget": true
+  },
+  "manage": {
+    "found": true,
+    "btn": true
+  },
+  "detailPlaced": {
+    "open": true,
+    "title": "Manage NK-20261129-0005",
+    "statusOptions": [
+      "placed",
+      "confirmed",
+      "shipped",
+      "cancelled"
+    ],
+    "actionButtons": [
+      "seller-confirm-order",
+      "seller-ship",
+      "seller-cancel-order",
+      "seller-message-buyer",
+      "seller-print-slip"
+    ],
+    "timeline": true
+  },
+  "shipModal": {
+    "clicked": true,
+    "form": true,
+    "couriers": [
+      "Pathao",
+      "Steadfast",
+      "RedX"
+    ],
+    "hasTracking": true
+  },
+  "afterShip": {
+    "apiStatus": 200,
+    "status": "shipped",
+    "carrier": "Pathao",
+    "tracking": "TRK-L54B-001"
+  },
+  "detailShipped": {
+    "open": false
+  }
+}

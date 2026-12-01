@@ -1,0 +1,29 @@
+{
+  "loop": 59,
+  "lane": "l59-cleanup",
+  "users": [
+    {
+      "email": "l59a-buyer-1796101602476@nook.test",
+      "loginStatus": 200,
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    },
+    {
+      "email": "l59a-buyer-1796101931855@nook.test",
+      "loginStatus": 200,
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    },
+    {
+      "email": "l59b-order-1796102256374@nook.test",
+      "loginStatus": 200,
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  ],
+  "demoCoupons": {
+    "status": 200,
+    "count": 14,
+    "hasL59FX": false
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "loop": 65,
+  "lane": "l65b-cleanup",
+  "results": [
+    {
+      "email": "l65b-order-1796107467454@nook.test",
+      "login": 200,
+      "delete": 200,
+      "deleteBody": "{\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}",
+      "relogin": 401
+    },
+    {
+      "email": "l65b-seller-1796108012607@nook.test",
+      "login": 200,
+      "delete": 200,
+      "deleteBody": "{\"data\":{\"deleted\":true,\"orders_deleted\":0,\"store_deleted\":true}}",
+      "relogin": 401
+    }
+  ]
+}

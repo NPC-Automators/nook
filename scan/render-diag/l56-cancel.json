@@ -1,0 +1,34 @@
+{
+  "loop": 56,
+  "lane": "l56-cancel",
+  "flow": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "cartAdd": {
+      "status": 200
+    },
+    "address": {
+      "status": 201,
+      "addrId": "4ac14a77-b1e1-4c30-9728-2ca8cae54f65"
+    },
+    "checkout": {
+      "status": 200,
+      "orderNo": "NK-20261201-0058",
+      "orderId": "bf38ab63-0b1a-4ba7-b959-ad40f17dfff0"
+    },
+    "cancelByUuid": {
+      "status": 200,
+      "body": "{\"data\":{\"id\":\"bf38ab63-0b1a-4ba7-b959-ad40f17dfff0\",\"user_id\":\"0f58fa87-20cb-4e85-af6d-a49ea103756c\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261201-0058\",\"status\":\"cancelled\",\"subtotal\":2699,\"di"
+    },
+    "verifyGet": {
+      "status": 200,
+      "orderStatus": "cancelled"
+    },
+    "cleanup": {
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  }
+}

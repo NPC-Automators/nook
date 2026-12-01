@@ -1,0 +1,13 @@
+L55 cancel: {"register":{"status":201,"hasToken":true},"cartAdd":{"status":200},"address":{"status":201,"addrId":"33151f41-2c0d-4218-a089-5e8f85563009"},"checkout":{"status":200,"orderNo":"NK-20261201-0055","orderId":"7acde15d-2f17-4548-9dd1-02017defc509"},"cancelByUuid":{"status":200,"body":"{\"data\":{\"id\":\"7acde15d-2f17-4548-9dd1-02017defc509\",\"user_id\":\"c90503e6-379c-4b28-9845-4d073117e571\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261201-0055\",\"status\":\"cancelled\",\"subtotal\":2699,\"di"},"verifyGet":{"status":200,"orderStatus":"cancelled"},"cleanup":{"deleteStatus":200,"reloginStatus":401}}
+61201-0055\",\"status\":\"cancelled\",\"subtotal\":2699,\"di"
+    },
+    "verifyGet": {
+      "status": 200,
+      "orderStatus": "cancelled"
+    },
+    "cleanup": {
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "loop": 52,
+  "lane": "l52-cleanup",
+  "cleaned": [
+    {
+      "email": "l52a-buyer-1796095075512@nook.test",
+      "login": 200,
+      "delete": {
+        "status": 200,
+        "reloginStatus": 401
+      }
+    }
+  ],
+  "demoSellerCoupons": {
+    "status": 200,
+    "total": 14,
+    "l52Codes": [],
+    "codes": [
+      "L10BC01",
+      "L11B20",
+      "L12ATEST",
+      "L12B20",
+      "L21BAPI10",
+      "L6ATEST50",
+      "L8ASTK01",
+      "L8BCPN20",
+      "L8BSEL99",
+      "L9BC01",
+      "M1L11T2",
+      "M1L11TEST",
+      "N3TEST20",
+      "N3TEST202"
+    ]
+  }
+}

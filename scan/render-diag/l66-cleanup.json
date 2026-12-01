@@ -1,0 +1,24 @@
+{
+  "loop": 66,
+  "lane": "l66-cleanup",
+  "targets": [
+    {
+      "email": "l66b-order-1796108857959@nook.test",
+      "login": 200,
+      "delete": 200,
+      "relogin": 401
+    },
+    {
+      "email": "l66b-seller-1796109092234@nook.test",
+      "login": 200,
+      "delete": 200,
+      "relogin": 401
+    },
+    {
+      "email": "l66b-seller-1796109199608@nook.test",
+      "login": 200,
+      "delete": 200,
+      "relogin": 401
+    }
+  ]
+}

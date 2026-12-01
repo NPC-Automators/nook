@@ -1,0 +1,32 @@
+{
+  "loop": 63,
+  "lane": "l63a-imgprobe3",
+  "uploadEls": [
+    {
+      "tag": "BUTTON",
+      "text": "Upload a photo",
+      "visible": true,
+      "rect": {
+        "x": 337,
+        "y": 156,
+        "w": 132,
+        "h": 38
+      },
+      "chain": [
+        "BUTTON.search-image-upload",
+        "DIV.search-image-drop",
+        "DIV.search-image-panel",
+        "FORM.market-search"
+      ]
+    }
+  ],
+  "panel": {
+    "hostTag": "DIV",
+    "hostCls": "search-image-drop",
+    "text": "Drag an image here\n\nUpload a photo",
+    "buttons": [
+      "Upload a photo"
+    ],
+    "hasFileInput": false
+  }
+}

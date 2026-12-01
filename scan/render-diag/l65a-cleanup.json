@@ -1,0 +1,12 @@
+{
+  "loop": 65,
+  "lane": "l65a-cleanup",
+  "results": [
+    {
+      "email": "l65a-buyer-1796107647079@nook.test",
+      "login": 200,
+      "delete": 200,
+      "relogin": 401
+    }
+  ]
+}

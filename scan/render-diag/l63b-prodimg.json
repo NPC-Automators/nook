@@ -1,0 +1,35 @@
+{
+  "loop": 63,
+  "lane": "l63b-prodimg",
+  "errors": [],
+  "email": "l63b-seller-1796106802251@nook.test",
+  "login": 200,
+  "wizardOpened": true,
+  "filled": {
+    "open": true,
+    "name": true,
+    "price": true,
+    "units": true
+  },
+  "imageAttached": true,
+  "saved": true,
+  "toast": "Product saved as draft. Image uploaded.",
+  "listCheck": {
+    "status": 200,
+    "found": true,
+    "listImages": null
+  },
+  "detailCheck": {
+    "status": 200,
+    "price": 799,
+    "statusField": "draft",
+    "images": [
+      "/uploads/2e03da76-95f7-474f-ac75-f8b5a2e013c8.png"
+    ],
+    "imageCount": 1
+  },
+  "productId": "e2e65c2e-ca2e-48f7-b09d-702b2d2197d8",
+  "deletedGone": {
+    "getStatus": 404
+  }
+}

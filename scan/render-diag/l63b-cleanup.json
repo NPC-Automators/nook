@@ -1,0 +1,22 @@
+{
+  "loop": 63,
+  "lane": "l63b-cleanup",
+  "users": [
+    {
+      "email": "l63b-order-1796106266332@nook.test",
+      "loginStatus": 401,
+      "deletedConfirmed": true
+    },
+    {
+      "email": "l63b-seller-1796106802251@nook.test",
+      "loginStatus": 401,
+      "deletedConfirmed": true
+    }
+  ],
+  "note": "L63 accounts already deleted by parallel L64 cleanup (l64-cleanup.mjs 06:37 UTC); verifying via API.",
+  "demoCoupons": {
+    "status": 200,
+    "count": 14,
+    "hasL63": false
+  }
+}

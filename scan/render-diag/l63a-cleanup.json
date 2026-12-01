@@ -1,0 +1,33 @@
+{
+  "loop": 63,
+  "lane": "l63a-cleanup",
+  "users": [
+    {
+      "email": "l63a-buyer-1796106166300@nook.test",
+      "loginStatus": 200,
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  ],
+  "demoCoupons": {
+    "status": 200,
+    "count": 14,
+    "codes": [
+      "L10BC01",
+      "L11B20",
+      "L12ATEST",
+      "L12B20",
+      "L21BAPI10",
+      "L6ATEST50",
+      "L8ASTK01",
+      "L8BCPN20",
+      "L8BSEL99",
+      "L9BC01",
+      "M1L11T2",
+      "M1L11TEST",
+      "N3TEST20",
+      "N3TEST202"
+    ],
+    "hasL63FX": false
+  }
+}

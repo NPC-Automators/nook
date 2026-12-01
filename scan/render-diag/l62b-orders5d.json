@@ -1,0 +1,101 @@
+{
+  "loop": 62,
+  "lane": "l62b-orders5d",
+  "errors": [],
+  "demoLogin": 200,
+  "apiCheck": {
+    "status": 200,
+    "orderStatus": "shipped",
+    "carrier": "Pathao",
+    "tracking": "TRK-L62B-001"
+  },
+  "selBefore": {
+    "value": "",
+    "opts": [
+      "",
+      "placed",
+      "confirmed",
+      "shipped",
+      "delivered",
+      "completed",
+      "cancelled"
+    ]
+  },
+  "selAfter": "shipped",
+  "applyBtn": "Apply filters",
+  "rowsAfterFilter": {
+    "rows": 21,
+    "nums": [
+      "NK-20261201-0077",
+      "NK-20261130-0063",
+      "NK-20261130-0034",
+      "NK-20261130-0022",
+      "NK-20261130-0007",
+      "NK-20261129-0034",
+      "NK-20261129-0032",
+      "NK-20261129-0031",
+      "NK-20261129-0030",
+      "NK-20261129-0028",
+      "NK-20261129-0027",
+      "NK-20261129-0024",
+      "NK-20261129-0023",
+      "NK-20261129-0022",
+      "NK-20261129-0021",
+      "NK-20261129-0019",
+      "NK-20261129-0008",
+      "NK-20261129-0007",
+      "NK-20261129-0005",
+      "NK-20261129-0001"
+    ]
+  },
+  "page2": {
+    "found": false,
+    "labels": [
+      "Search workspace",
+      "Apply filters",
+      "Mark shipped",
+      "Export CSV",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage",
+      "Manage"
+    ]
+  },
+  "rowsPage2": {
+    "rows": 21,
+    "hasTarget": true
+  },
+  "manage": {
+    "found": true,
+    "btn": true
+  },
+  "detailShipped": {
+    "open": true,
+    "title": "Manage NK-20261201-0077",
+    "statusOptions": [
+      "shipped",
+      "delivered"
+    ],
+    "actionButtons": [
+      "seller-deliver",
+      "seller-refund-order",
+      "seller-message-buyer",
+      "seller-print-slip"
+    ],
+    "hasCancelText": false,
+    "shippedNote": true,
+    "trackingShown": true
+  }
+}

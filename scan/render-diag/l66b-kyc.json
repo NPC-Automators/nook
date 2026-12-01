@@ -1,0 +1,60 @@
+{
+  "loop": 66,
+  "lane": "l66b-kyc",
+  "sellers": [
+    {
+      "email": "demo-seller@nook.demo",
+      "store": "demo-store",
+      "expect": "approved",
+      "login": 200,
+      "kyc": {
+        "status": 200,
+        "kycStatus": "approved",
+        "docs": 5,
+        "rejectionReason": null
+      },
+      "me": {
+        "status": 200,
+        "storeId": "demo-store",
+        "name": "Demo Store"
+      },
+      "match": true
+    },
+    {
+      "email": "demo-direct-seller@nook.demo",
+      "store": "demo-direct-store",
+      "expect": "pending",
+      "login": 200,
+      "kyc": {
+        "status": 200,
+        "kycStatus": "pending",
+        "docs": 2,
+        "rejectionReason": null
+      },
+      "me": {
+        "status": 200,
+        "storeId": "demo-direct-store",
+        "name": "Demo Direct Store"
+      },
+      "match": true
+    },
+    {
+      "email": "demo-business-seller@nook.demo",
+      "store": "demo-business-store",
+      "expect": "rejected",
+      "login": 200,
+      "kyc": {
+        "status": 200,
+        "kycStatus": "rejected",
+        "docs": 5,
+        "rejectionReason": "Demo rejection — the trade license photo was unreadable. Please re-upload a clearer photo."
+      },
+      "me": {
+        "status": 200,
+        "storeId": "demo-business-store",
+        "name": "Demo Business Store"
+      },
+      "match": true
+    }
+  ]
+}

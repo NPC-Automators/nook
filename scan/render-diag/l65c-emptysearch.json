@@ -1,0 +1,30 @@
+{
+  "loop": 65,
+  "lane": "l65c-emptysearch",
+  "runs": [
+    {
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "hasNoResults": false,
+      "hasTryAnother": true,
+      "mainSelector": false,
+      "bodySnippet": "Skip to products\nnook\n.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive ",
+      "pageErrors": []
+    },
+    {
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "hasNoResults": false,
+      "hasTryAnother": true,
+      "mainSelector": false,
+      "bodySnippet": "Skip to products\nnook\n.\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & Motorcycle\nBaby",
+      "pageErrors": []
+    }
+  ]
+}

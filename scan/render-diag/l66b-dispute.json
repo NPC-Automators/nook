@@ -1,0 +1,42 @@
+{
+  "loop": 66,
+  "lane": "l66b-dispute",
+  "errors": [],
+  "disputeId": "0cae3bce-46bd-4e39-bcfe-b26f965a7d0d",
+  "demoLogin": 200,
+  "apiDispute": {
+    "status": 200,
+    "id": "0cae3bce-46bd-4e39-bcfe-b26f965a7d0d",
+    "statusField": "waiting_seller",
+    "orderId": "7b97960e-2545-4f24-bc54-721af55b7d5f",
+    "body": "{\"data\":{\"id\":\"0cae3bce-46bd-4e39-bcfe-b26f965a7d0d\",\"order_id\":\"7b97960e-2545-4f24-bc54-721af55b7d5f\",\"user_id\":\"970fcef2-adbd-49a6-b404-92bd0806577d\",\"store_id\":\"demo-store\",\"type\":\"not_received\",\"status\":\"waiting_seller\",\"reason\":\"L14 fix verification dispute 2 — order has not arrived.\",\"seller_r"
+  },
+  "apiMessages": {
+    "status": 200,
+    "count": 3,
+    "roles": [
+      "seller",
+      "seller",
+      "seller"
+    ],
+    "lastBody": "L46B audit test reply — seller checking the dispute reply flow. Please ignore."
+  },
+  "rowFound": {
+    "rows": 12,
+    "found": true,
+    "rowText": "0cae3bce\tNK-20261130-0063\tL14 Fix Buyer3\tL14 fix verification dispute 2 — order has not arrived.\tWaiting on buyer\tOpen dispute"
+  },
+  "opened": {
+    "btn": true
+  },
+  "detail": {
+    "dialogOpen": true,
+    "title": "Dispute — NK-20261130-0063",
+    "hasWaitingSeller": false,
+    "hasWaitingSellerRaw": false,
+    "hasSellerReply": true,
+    "replySnippet": "L45B audit test reply — seller checking the dispute reply flow. Please ignore.",
+    "hasReplyBox": true,
+    "textLen": 1318
+  }
+}

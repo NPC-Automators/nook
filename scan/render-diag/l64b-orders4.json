@@ -1,0 +1,71 @@
+{
+  "loop": 64,
+  "lane": "B-seller-orders4",
+  "errors": [],
+  "demoLogin": 200,
+  "placed": {
+    "id": "281c4796-74c1-4270-bf83-6451471d0918",
+    "number": "NK-20261201-0089",
+    "status": "placed",
+    "buyer": "L64B Order"
+  },
+  "filterApplied": {
+    "rows": 3,
+    "hasTarget": true
+  },
+  "manage": {
+    "found": true,
+    "btn": true
+  },
+  "detailPlaced": {
+    "open": true,
+    "title": "Manage NK-20261201-0089",
+    "statusOptions": [
+      "placed",
+      "confirmed",
+      "shipped",
+      "cancelled"
+    ],
+    "actionButtons": [
+      "seller-confirm-order",
+      "seller-ship",
+      "seller-cancel-order",
+      "seller-message-buyer",
+      "seller-print-slip"
+    ],
+    "timeline": true
+  },
+  "shipModal": {
+    "clicked": true,
+    "form": true,
+    "couriers": [
+      "Pathao",
+      "Steadfast",
+      "RedX"
+    ],
+    "hasTracking": true
+  },
+  "afterShip": {
+    "apiStatus": 200,
+    "status": "shipped",
+    "carrier": "Pathao",
+    "tracking": "TRK-L64B-001"
+  },
+  "detailShipped": {
+    "open": true,
+    "title": "Manage NK-20261201-0089",
+    "statusOptions": [
+      "shipped",
+      "delivered"
+    ],
+    "actionButtons": [
+      "seller-deliver",
+      "seller-refund-order",
+      "seller-message-buyer",
+      "seller-print-slip"
+    ],
+    "hasCancelText": false,
+    "shippedNote": true,
+    "trackingShown": true
+  }
+}

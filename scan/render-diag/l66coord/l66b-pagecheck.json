@@ -1,0 +1,19 @@
+{
+  "loop": 66,
+  "lane": "l66b-pagecheck",
+  "errors": [],
+  "probe": {
+    "showing": null,
+    "ofTotal": null,
+    "pagBtns": [],
+    "allBtnLabels": [
+      "Search workspace",
+      "Apply filters",
+      "Mark shipped",
+      "Export CSV"
+    ],
+    "rowCount": 21,
+    "hasTarget": true,
+    "tailText": "K-20261129-0024\tW3 Buyer · Dhaka\t1 item\t৳710\tbkash\tShipped\tManage\n\tNK-20261129-0023\tW3 Buyer · Dhaka\t1 item\t৳710\tbkash\tShipped\tManage\n\tNK-20261129-0022\tW3 Buyer · Dhaka\t1 item\t৳710\tbkash\tShipped\tManage\n\tNK-20261129-0021\tW3 Buyer · Dhaka\t1 item\t৳710\tbkash\tShipped\tManage\n\tNK-20261129-0019\tEsc Test Buyer · Dhaka\t1 item\t৳710\tcod\tShipped\tManage\n\tNK-20261129-0008\tFixLoop Tester · Dhaka\t2 items\t৳2,979\tcod\tShipped\tManage\n\tNK-20261129-0007\tFixLoop Tester · Dhaka\t2 items\t৳6,048\tcod\tShipped\tManage\n\tNK-20261129-0005\tSweep Tester · Dhaka\t1 item\t৳2,429\tVisa demo\tShipped\tManage\nPage 1 of 2 · 24 orders\nNext →"
+  }
+}

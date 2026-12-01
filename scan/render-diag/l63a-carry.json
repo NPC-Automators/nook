@@ -1,0 +1,59 @@
+{
+  "loop": 63,
+  "lane": "l63a-carry",
+  "errors": [],
+  "carry": {
+    "couponCreateApi": {
+      "status": 422,
+      "body": "{\"error\":{\"code\":\"unprocessable_entity\",\"message\":\"Failed to deserialize the JSON body into the target type: missing fie"
+    },
+    "couponDelete": {
+      "code": "L63A153",
+      "found": false,
+      "nativeDialogs": [],
+      "modal": null,
+      "stillBeforeConfirm": false,
+      "dismissed": false,
+      "stillAfterDismiss": false,
+      "del2": {
+        "found": false
+      },
+      "confirmed": {
+        "modal": false
+      },
+      "goneAfterConfirm": true
+    },
+    "headline": {
+      "found": true,
+      "saved": false,
+      "afterSave": {
+        "value": "L63A Headline Test",
+        "note": ", announcement bar, featured products, store categories and headline are saved in this browser only — the seller API has no field for them (Phase 3)"
+      },
+      "afterReload": ""
+    },
+    "replyTimeBn": [
+      "Within 1 hour",
+      "Within 6 hours",
+      "Within 12 hours",
+      "Within 24 hours"
+    ],
+    "closeXSeller": null,
+    "closeXQuickView": {
+      "dialog": true,
+      "closeBtn": true,
+      "w": 44,
+      "h": 44,
+      "label": "Close"
+    },
+    "dealsEn": {
+      "cards": 18,
+      "hasDeals": true,
+      "hasBigSale": false,
+      "heading": " SuperDeals — Up to 55% off",
+      "overflow": false,
+      "pageErrors": []
+    }
+  },
+  "demoLogin": 200
+}
