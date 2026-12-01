@@ -1,0 +1,55 @@
+{
+ "checks": [
+  {
+   "name": "p0-bn-pair-equal",
+   "pass": true,
+   "detail": "[{\"t\":\"সাইন ইন\",\"w\":162,\"h\":44,\"y\":321,\"x\":28},{\"t\":\"নিবন্ধন করুন — দোকান খুল\",\"w\":162,\"h\":44,\"y\":321,\"x\":200}]"
+  },
+  {
+   "name": "eva-en-1280-no-cover",
+   "pass": true,
+   "detail": "{\"pill\":\"hidden-by-design\",\"display\":\"block\",\"visibility\":\"hidden\"}"
+  },
+  {
+   "name": "eva-bn-1280-no-cover",
+   "pass": true,
+   "detail": "{\"pill\":\"hidden-by-design\",\"display\":\"block\",\"visibility\":\"hidden\"}"
+  },
+  {
+   "name": "eva-en-390-no-cover",
+   "pass": true,
+   "detail": "{\"pill\":\"hidden-by-design\",\"display\":\"block\",\"visibility\":\"hidden\"}"
+  },
+  {
+   "name": "eva-bn-390-no-cover",
+   "pass": true,
+   "detail": "{\"pill\":\"hidden-by-design\",\"display\":\"block\",\"visibility\":\"hidden\"}"
+  },
+  {
+   "name": "order-detail-bn-date",
+   "pass": true,
+   "detail": "{\"dateLine\":\"Demo Store · নভে ৩০, ২০২৬, ১১:৪১\",\"hasBnMonth\":true,\"hasEnMonth\":false}"
+  },
+  {
+   "name": "order-detail-en",
+   "pass": true,
+   "detail": "{\"hasOrderNo\":true,\"hasTrackingSection\":true,\"timelineItems\":3,\"docOverX\":false}"
+  },
+  {
+   "name": "help-search-bn-order",
+   "pass": false,
+   "detail": "{\"visible\":true,\"count\":1,\"text\":\"“অর্ডার” এর সাথে কোনো সাহায্য নিবন্ধ মেলেনি। অন্য শব্দ চেষ্টা করুন, অথবা সব বিভাগ দেখুন.\"}"
+  },
+  {
+   "name": "help-search-bn-coupon",
+   "pass": false,
+   "detail": "{\"visible\":true,\"count\":1,\"text\":\"“কুপন” এর সাথে কোনো সাহায্য নিবন্ধ মেলেনি। অন্য শব্দ চেষ্টা করুন, অথবা সব বিভাগ দেখুন.\"}"
+  },
+  {
+   "name": "help-search-bn-delivery",
+   "pass": false,
+   "detail": "{\"visible\":true,\"count\":1,\"text\":\"“ডেলিভারি” এর সাথে কোনো সাহায্য নিবন্ধ মেলেনি। অন্য শব্দ চেষ্টা করুন, অথবা সব বিভাগ দেখুন.\"}"
+  }
+ ],
+ "pageErrors": []
+}

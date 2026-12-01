@@ -1,0 +1,255 @@
+{
+  "live": "https://nizwm-2606-54c1-1-15c--182-f9.run.pinggy-free.link",
+  "local": {
+    "home": {
+      "samples": [
+        {
+          "code": 200,
+          "ttfb": 5,
+          "total": 5
+        },
+        {
+          "code": 200,
+          "ttfb": 1,
+          "total": 1
+        },
+        {
+          "code": 200,
+          "ttfb": 4,
+          "total": 4
+        },
+        {
+          "code": 200,
+          "ttfb": 7,
+          "total": 7
+        },
+        {
+          "code": 200,
+          "ttfb": 1,
+          "total": 1
+        }
+      ],
+      "medianTtfbMs": 4,
+      "medianTotalMs": 4
+    },
+    "pdp": {
+      "samples": [
+        {
+          "code": 200,
+          "ttfb": 2,
+          "total": 2
+        },
+        {
+          "code": 200,
+          "ttfb": 8,
+          "total": 8
+        },
+        {
+          "code": 200,
+          "ttfb": 3,
+          "total": 3
+        },
+        {
+          "code": 200,
+          "ttfb": 12,
+          "total": 12
+        },
+        {
+          "code": 200,
+          "ttfb": 2,
+          "total": 2
+        }
+      ],
+      "medianTtfbMs": 3,
+      "medianTotalMs": 3
+    },
+    "search": {
+      "samples": [
+        {
+          "code": 200,
+          "ttfb": 3,
+          "total": 3
+        },
+        {
+          "code": 200,
+          "ttfb": 2,
+          "total": 2
+        },
+        {
+          "code": 200,
+          "ttfb": 2,
+          "total": 2
+        },
+        {
+          "code": 200,
+          "ttfb": 6,
+          "total": 6
+        },
+        {
+          "code": 200,
+          "ttfb": 42,
+          "total": 42
+        }
+      ],
+      "medianTtfbMs": 3,
+      "medianTotalMs": 3
+    },
+    "store": {
+      "samples": [
+        {
+          "code": 200,
+          "ttfb": 1,
+          "total": 1
+        },
+        {
+          "code": 200,
+          "ttfb": 1,
+          "total": 1
+        },
+        {
+          "code": 200,
+          "ttfb": 1,
+          "total": 1
+        },
+        {
+          "code": 200,
+          "ttfb": 1,
+          "total": 1
+        },
+        {
+          "code": 200,
+          "ttfb": 1,
+          "total": 1
+        }
+      ],
+      "medianTtfbMs": 1,
+      "medianTotalMs": 1
+    }
+  },
+  "liveRes": {
+    "home": {
+      "samples": [
+        {
+          "code": 200,
+          "ttfb": 1004,
+          "total": 1051
+        },
+        {
+          "code": 200,
+          "ttfb": 874,
+          "total": 927
+        },
+        {
+          "code": 200,
+          "ttfb": 1059,
+          "total": 1151
+        },
+        {
+          "code": 200,
+          "ttfb": 1506,
+          "total": 1507
+        },
+        {
+          "code": 200,
+          "ttfb": 1107,
+          "total": 1168
+        }
+      ],
+      "medianTtfbMs": 1059,
+      "medianTotalMs": 1151
+    },
+    "pdp": {
+      "samples": [
+        {
+          "code": 200,
+          "ttfb": 1601,
+          "total": 1601
+        },
+        {
+          "code": 200,
+          "ttfb": 1621,
+          "total": 1628
+        },
+        {
+          "code": 200,
+          "ttfb": 1108,
+          "total": 1205
+        },
+        {
+          "code": 200,
+          "ttfb": 1216,
+          "total": 1255
+        },
+        {
+          "code": 200,
+          "ttfb": 1132,
+          "total": 1232
+        }
+      ],
+      "medianTtfbMs": 1216,
+      "medianTotalMs": 1255
+    },
+    "search": {
+      "samples": [
+        {
+          "code": 200,
+          "ttfb": 873,
+          "total": 911
+        },
+        {
+          "code": 200,
+          "ttfb": 689,
+          "total": 715
+        },
+        {
+          "code": 200,
+          "ttfb": 858,
+          "total": 897
+        },
+        {
+          "code": 200,
+          "ttfb": 898,
+          "total": 936
+        },
+        {
+          "code": 200,
+          "ttfb": 679,
+          "total": 697
+        }
+      ],
+      "medianTtfbMs": 858,
+      "medianTotalMs": 897
+    },
+    "store": {
+      "samples": [
+        {
+          "code": 200,
+          "ttfb": 1284,
+          "total": 1363
+        },
+        {
+          "code": 200,
+          "ttfb": 839,
+          "total": 885
+        },
+        {
+          "code": 200,
+          "ttfb": 839,
+          "total": 880
+        },
+        {
+          "code": 200,
+          "ttfb": 1029,
+          "total": 1103
+        },
+        {
+          "code": 200,
+          "ttfb": 812,
+          "total": 830
+        }
+      ],
+      "medianTtfbMs": 839,
+      "medianTotalMs": 885
+    }
+  }
+}

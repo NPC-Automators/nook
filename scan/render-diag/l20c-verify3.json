@@ -1,0 +1,56 @@
+{
+  "ks": {
+    "dialogExists": true,
+    "dialogOpenBefore": false,
+    "hintExists": true,
+    "after": {
+      "open": true,
+      "visible": false,
+      "text": "Keyboard shortcuts\n/\tFocus the search box\nAlt + /\tFocus the search box\nShift + Alt + C\tOpen the cart\n?\tOpen this list\nEs"
+    },
+    "afterEsc": false
+  },
+  "hero": {
+    "headline": "",
+    "headlineSel": false,
+    "dots": 2,
+    "activeDot": -1,
+    "heroSection": false,
+    "afterNext": {
+      "headline": ""
+    },
+    "nextChanged": false,
+    "afterPrev": {
+      "headline": ""
+    },
+    "prevReturns": true
+  },
+  "rail": {
+    "railExists": true,
+    "sw": 1200,
+    "cw": 366,
+    "sl0": 0,
+    "nextDisabled": false,
+    "prevDisabled": true,
+    "nextSize": [
+      32,
+      32
+    ],
+    "afterNext": {
+      "sl": 292,
+      "prevDisabled": false
+    }
+  },
+  "follow": {
+    "found": true,
+    "label": "+ FOLLOW",
+    "after": {
+      "url": "http://localhost:3000/commerce.html?view=store&id=demo-store",
+      "followText": "4.7★ store rating · 1 follower",
+      "dialog": [
+        "Sign in to Nook\n×\nEmail\nPassword\nSign in\n\nDemo seller login — demo accounts, no real data. One click signs in as a demo "
+      ],
+      "toast": []
+    }
+  }
+}

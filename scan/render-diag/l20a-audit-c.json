@@ -1,0 +1,410 @@
+{
+  "results": [
+    {
+      "name": "C1-sale-badge-en",
+      "ok": true,
+      "search": {
+        "cards": 3,
+        "tags": [
+          "Sale"
+        ]
+      },
+      "home": {
+        "tags": [],
+        "total": 0
+      },
+      "expect": "Sale"
+    },
+    {
+      "name": "C1-sale-badge-bn",
+      "ok": true,
+      "search": {
+        "cards": 3,
+        "tags": [
+          "ছাড়"
+        ]
+      },
+      "home": {
+        "tags": [],
+        "total": 0
+      },
+      "expect": "ছাড়"
+    },
+    {
+      "name": "C2-header-icon-buttons-44px-390",
+      "ok": true,
+      "count": 7,
+      "small": [],
+      "all": [
+        {
+          "label": "",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "label": "Search by image",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "label": "Search",
+          "w": 47,
+          "h": 44
+        },
+        {
+          "label": "Change language and currency",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "label": "",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "label": "Wish List",
+          "w": 44,
+          "h": 44
+        },
+        {
+          "label": "Cart, 0 items",
+          "w": 51,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "C4-store-tab-labels-bn",
+      "ok": true,
+      "tabs": [
+        {
+          "key": "feedback",
+          "label": "৪.৭★ স্টোর রেটিং · ১ জন ফলোয়ার"
+        },
+        {
+          "key": "home",
+          "label": "স্টোর হোম"
+        },
+        {
+          "key": "products",
+          "label": "পণ্য ⌄"
+        },
+        {
+          "key": "blackfriday",
+          "label": "ছাড়"
+        },
+        {
+          "key": "feedback",
+          "label": "মতামত"
+        }
+      ]
+    },
+    {
+      "name": "C3-feedback-dsr-dts-bn",
+      "ok": true,
+      "dts": [
+        "দেশ",
+        "বিবরণ অনুযায়ী পণ্য",
+        "যোগাযোগ",
+        "ডেলিভারির গতি"
+      ],
+      "hasDSR": true,
+      "hasEnDSR": false
+    },
+    {
+      "name": "C4-products-hover-drop",
+      "ok": false,
+      "exists": true,
+      "hidden": false,
+      "text": "পুরুষদের ফ্যাশন\n›\nগয়না, ঘড়ি ও অনুষঙ্গ\n›\nখেলনা ও শখ\n›\nস্বাস্থ্য ও গৃহস্থালি\n›\nসৌন্দর্য ও ব্যক্তিগত যত্ন\n›\nবাড়ি ও রান্নাঘর\n›\nবাগান ও উঠান\n›\nআসবাবপত্র\n›\nগৃহস্থালি যন্ত্রপাতি\n›\nবাতি ও আলো\n›\nখেলাধুলা ও "
+    },
+    {
+      "name": "C5-l20c-root-cause-en",
+      "ok": true,
+      "scrollW": 472,
+      "innerW": 390,
+      "flexRow": {
+        "w": 366,
+        "right": 378,
+        "display": "flex",
+        "flexWrap": "nowrap"
+      },
+      "aside": {
+        "w": 200,
+        "flexBasis": "200px",
+        "flexShrink": "0"
+      },
+      "grid": {
+        "w": 146,
+        "right": 378,
+        "cols": "240px"
+      },
+      "mainPad": {
+        "pl": "12px",
+        "pr": "12px"
+      },
+      "bodyScrollW": 472
+    },
+    {
+      "name": "C5-store-home-feedback-no-overflow-en-390",
+      "ok": true,
+      "home": {
+        "scrollW": 390,
+        "innerW": 390,
+        "overflowX": false
+      },
+      "feedback": {
+        "scrollW": 390,
+        "innerW": 390,
+        "overflowX": false
+      }
+    },
+    {
+      "name": "C5-l20c-root-cause-bn",
+      "ok": true,
+      "scrollW": 472,
+      "innerW": 390,
+      "flexRow": {
+        "w": 366,
+        "right": 378,
+        "display": "flex",
+        "flexWrap": "nowrap"
+      },
+      "aside": {
+        "w": 200,
+        "flexBasis": "200px",
+        "flexShrink": "0"
+      },
+      "grid": {
+        "w": 146,
+        "right": 378,
+        "cols": "240px"
+      },
+      "mainPad": {
+        "pl": "12px",
+        "pr": "12px"
+      },
+      "bodyScrollW": 472
+    },
+    {
+      "name": "C5-store-home-feedback-no-overflow-bn-390",
+      "ok": true,
+      "home": {
+        "scrollW": 390,
+        "innerW": 390,
+        "overflowX": false
+      },
+      "feedback": {
+        "scrollW": 390,
+        "innerW": 390,
+        "overflowX": false
+      }
+    },
+    {
+      "name": "C6-superdeals",
+      "ok": true,
+      "len": 23269,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-help-eva",
+      "ok": true,
+      "len": 2905,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-coupons",
+      "ok": true,
+      "len": 2755,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-dept",
+      "ok": true,
+      "len": 2430,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-store-en",
+      "ok": true,
+      "len": 4298,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-account-loggedout",
+      "ok": true,
+      "len": 2463,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-cart-loggedout",
+      "ok": true,
+      "len": 2347,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-orders-loggedout",
+      "ok": true,
+      "len": 2440,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-checkout-loggedout",
+      "ok": true,
+      "len": 2439,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-terms",
+      "ok": true,
+      "len": 4047,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-privacy",
+      "ok": true,
+      "len": 2941,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-home-bn",
+      "ok": true,
+      "len": 23627,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 1280,
+      "errs": []
+    },
+    {
+      "name": "C6-cart-390",
+      "ok": true,
+      "len": 2247,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 390,
+      "errs": []
+    },
+    {
+      "name": "C6-search-390",
+      "ok": true,
+      "len": 8747,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 390,
+      "errs": []
+    },
+    {
+      "name": "C6-coupons-390",
+      "ok": true,
+      "len": 2590,
+      "marker": true,
+      "overflowX": false,
+      "scrollW": 390,
+      "errs": []
+    },
+    {
+      "name": "C6-coupon-center-copy-not-collect",
+      "ok": true,
+      "tiles": 2,
+      "copyBtns": [
+        "Copy",
+        "Copy",
+        "Copy",
+        "Copy"
+      ],
+      "collectBtns": 0
+    },
+    {
+      "name": "C6-coupon-copy-feedback",
+      "ok": true,
+      "copied": true,
+      "toast": null
+    },
+    {
+      "name": "C6-search-filter-chip",
+      "ok": false,
+      "before": 18,
+      "after": {
+        "cards": 18,
+        "url": "http://localhost:3000/commerce.html?view=search&q=shirt"
+      }
+    },
+    {
+      "name": "C6-pdp-share-fbt",
+      "ok": true,
+      "share": true,
+      "copyLink": true,
+      "fbt": true,
+      "protection": false,
+      "reportFraud": true
+    },
+    {
+      "name": "C6-pdp-protection-present",
+      "ok": false,
+      "share": true,
+      "copyLink": true,
+      "fbt": true,
+      "protection": false,
+      "reportFraud": true
+    },
+    {
+      "name": "C6-pdp-shipping-tab",
+      "ok": true,
+      "snippet": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Secu"
+    },
+    {
+      "name": "C6-footer-not-obscured",
+      "ok": true,
+      "footerLinks": 32,
+      "obscured": []
+    },
+    {
+      "name": "C6-pdp-rail-390",
+      "ok": true,
+      "arrows": [
+        {
+          "dis": true,
+          "vis": true
+        },
+        {
+          "dis": false,
+          "vis": true
+        }
+      ],
+      "railScrollable": false
+    }
+  ]
+}

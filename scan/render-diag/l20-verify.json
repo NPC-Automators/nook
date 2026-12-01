@@ -1,0 +1,170 @@
+{
+ "checks": [
+  {
+   "name": "cart-header-1280-one-row",
+   "pass": true,
+   "detail": "cart y=6 logo y=8 h=60 pill=161 search=198"
+  },
+  {
+   "name": "cart-header-1440-one-row",
+   "pass": true,
+   "detail": "cart y=6 logo y=8 h=60 pill=161 search=355"
+  },
+  {
+   "name": "cart-header-1024-no-overflow",
+   "pass": true,
+   "detail": "pill=106 (flex) search=720 h=110"
+  },
+  {
+   "name": "cart-header-390-no-overflow",
+   "pass": true,
+   "detail": "pill=0 (none) search=372 h=106"
+  },
+  {
+   "name": "sort-toolbar-bn-labels",
+   "pass": true,
+   "detail": "সেরা মিল | অর্ডার | মূল্য | ছাড় | সবচেয়ে নতুন | রেটিং"
+  },
+  {
+   "name": "sort-toolbar-bn-click-discount",
+   "pass": true,
+   "detail": "{\"url\":\"http://127.0.0.1:3000/commerce.html?view=search&q=sneakers&sort=discount\",\"firstPct\":\"-49%\",\"cards\":18}"
+  },
+  {
+   "name": "p0-en-pair-equal",
+   "pass": true,
+   "detail": "[{\"w\":162,\"h\":44,\"y\":319,\"x\":28},{\"w\":162,\"h\":44,\"y\":319,\"x\":200}]"
+  },
+  {
+   "name": "p0-en-no-overflow",
+   "pass": true,
+   "detail": "scrollW=390"
+  },
+  {
+   "name": "p0-bn-pair-equal",
+   "pass": false,
+   "detail": "[{\"w\":162,\"h\":44,\"y\":321,\"x\":28}]"
+  },
+  {
+   "name": "p0-bn-no-overflow",
+   "pass": true,
+   "detail": "scrollW=390"
+  },
+  {
+   "name": "eva-en-1280-no-cover",
+   "pass": false,
+   "detail": "{\"fab\":null}"
+  },
+  {
+   "name": "eva-bn-1280-no-cover",
+   "pass": false,
+   "detail": "{\"fab\":null}"
+  },
+  {
+   "name": "eva-en-390-no-cover",
+   "pass": false,
+   "detail": "{\"fab\":null}"
+  },
+  {
+   "name": "eva-bn-390-no-cover",
+   "pass": false,
+   "detail": "{\"fab\":null}"
+  },
+  {
+   "name": "order-detail-bn-bn-1280",
+   "pass": false,
+   "detail": "{\"hasOrderNo\":true,\"hasBnDate\":false,\"hasEnDate\":false,\"hasStdBn\":true,\"hasStandardRaw\":false,\"hasCodBn\":true,\"hasCodRaw\":false,\"hasTrackingRaw\":false,\"hasTrackingSection\":true,\"timelineItems\":3,\"docOverX\":false}"
+  },
+  {
+   "name": "order-detail-bn-1280-no-overflow",
+   "pass": true,
+   "detail": "overX=false"
+  },
+  {
+   "name": "order-detail-bn-bn-390",
+   "pass": false,
+   "detail": "{\"hasOrderNo\":true,\"hasBnDate\":false,\"hasEnDate\":false,\"hasStdBn\":true,\"hasStandardRaw\":false,\"hasCodBn\":true,\"hasCodRaw\":false,\"hasTrackingRaw\":false,\"hasTrackingSection\":true,\"timelineItems\":3,\"docOverX\":false}"
+  },
+  {
+   "name": "order-detail-bn-390-no-overflow",
+   "pass": true,
+   "detail": "overX=false"
+  },
+  {
+   "name": "order-detail-en-en-1280",
+   "pass": false,
+   "detail": "{\"hasOrderNo\":true,\"hasBnDate\":false,\"hasEnDate\":true,\"hasStdBn\":false,\"hasStandardRaw\":true,\"hasCodBn\":false,\"hasCodRaw\":false,\"hasTrackingRaw\":true,\"hasTrackingSection\":true,\"timelineItems\":3,\"docOverX\":false}"
+  },
+  {
+   "name": "order-detail-en-1280-no-overflow",
+   "pass": true,
+   "detail": "overX=false"
+  },
+  {
+   "name": "order-detail-en-en-390",
+   "pass": false,
+   "detail": "{\"hasOrderNo\":true,\"hasBnDate\":false,\"hasEnDate\":true,\"hasStdBn\":false,\"hasStandardRaw\":true,\"hasCodBn\":false,\"hasCodRaw\":false,\"hasTrackingRaw\":true,\"hasTrackingSection\":true,\"timelineItems\":3,\"docOverX\":false}"
+  },
+  {
+   "name": "order-detail-en-390-no-overflow",
+   "pass": true,
+   "detail": "overX=false"
+  },
+  {
+   "name": "store-bn-bn-1280-no-overflow",
+   "pass": true,
+   "detail": "scrollW=1280 innerW=1280"
+  },
+  {
+   "name": "store-bn-bn-390-no-overflow",
+   "pass": true,
+   "detail": "scrollW=390 innerW=390"
+  },
+  {
+   "name": "help-search-bn-bn-1280-results",
+   "pass": true,
+   "detail": "{\"resultsVisible\":true,\"resultCount\":1,\"resultText\":\"“ফেরত” এর সাথে কোনো সাহায্য নিবন্ধ মেলেনি। অন্য শব্দ চেষ্টা করুন, অথবা সব বিভাগ দেখুন.\",\"docOverX\":false}"
+  },
+  {
+   "name": "help-search-bn-bn-1280-no-overflow",
+   "pass": true,
+   "detail": "overX=false"
+  },
+  {
+   "name": "help-search-bn-bn-390-results",
+   "pass": true,
+   "detail": "{\"resultsVisible\":true,\"resultCount\":1,\"resultText\":\"“ফেরত” এর সাথে কোনো সাহায্য নিবন্ধ মেলেনি। অন্য শব্দ চেষ্টা করুন, অথবা সব বিভাগ দেখুন.\",\"docOverX\":false}"
+  },
+  {
+   "name": "help-search-bn-bn-390-no-overflow",
+   "pass": true,
+   "detail": "overX=false"
+  },
+  {
+   "name": "ds-centre-en-1280-no-overflow",
+   "pass": true,
+   "detail": "overX=false"
+  },
+  {
+   "name": "ds-centre-bn-1280-no-overflow",
+   "pass": true,
+   "detail": "overX=false"
+  },
+  {
+   "name": "ds-centre-en-390-no-overflow",
+   "pass": true,
+   "detail": "overX=false"
+  },
+  {
+   "name": "ds-centre-bn-390-no-overflow",
+   "pass": true,
+   "detail": "overX=false"
+  },
+  {
+   "name": "watch-search-paint",
+   "pass": true,
+   "detail": "median=989ms times=981,985,989,997,1050"
+  }
+ ],
+ "pageErrors": []
+}

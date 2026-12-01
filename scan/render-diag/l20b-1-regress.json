@@ -1,0 +1,601 @@
+{
+  "steps": [
+    {
+      "step": "setup-seller-login",
+      "status": "OK",
+      "detail": "status=200"
+    },
+    {
+      "step": "setup-buyer-register",
+      "status": "OK",
+      "detail": "l20b-vbuyer-mx3fui40@nook.test"
+    },
+    {
+      "step": "setup-product",
+      "status": "OK",
+      "detail": "010f6e21-845a-4fa6-90a1-cd610ec4bca3 Red Strawberry Stud Earrings – Cute Fruit stock=74"
+    },
+    {
+      "step": "setup-order",
+      "status": "OK",
+      "detail": "NK-20261130-0122 total ৳710"
+    },
+    {
+      "step": "setup-dispute",
+      "status": "OK",
+      "detail": "7be5ccc7-b00d-4bd5-9694-2956247c385e"
+    },
+    {
+      "step": "setup-counter-offer-pending",
+      "status": "OK",
+      "detail": "status=200"
+    },
+    {
+      "step": "r0-seller-loggedout-demo-btn",
+      "status": "PASS",
+      "detail": "demoBtn=true"
+    },
+    {
+      "step": "r0-ui-demo-login",
+      "status": "PASS",
+      "detail": "{\"store\":true,\"h1\":\"Overview\"}"
+    },
+    {
+      "step": "r1-viewport-390-confirmed",
+      "status": "PASS",
+      "detail": "innerWidth=390"
+    },
+    {
+      "step": "r1-sidebar-390-link-count",
+      "status": "OK",
+      "detail": "count=38"
+    },
+    {
+      "step": "r1-sidebar-links-44px",
+      "status": "PASS",
+      "detail": "all 38 >= 44px (min 44px)"
+    },
+    {
+      "step": "r1-sidebar-390-real-clicks",
+      "status": "PASS",
+      "detail": "38/38 real-clicked, all landed"
+    },
+    {
+      "step": "r2-inv-search-exact-1280",
+      "status": "PASS",
+      "detail": "q=\"Red Strawberry Stud Earrings – Cute Fruit\" rows=1 names=[\"Red Strawberry Stud Earrings – Cute Fruit  Standard (20) · G\"]"
+    },
+    {
+      "step": "r2-inv-search-partial-1280",
+      "status": "PASS",
+      "detail": "q=\"Red Strawberry\" rows=1 names=[\"Red Strawberry Stud Earrings – Cute Fruit  Standard (20) · G\"]"
+    },
+    {
+      "step": "r2-inv-search-exact-390",
+      "status": "PASS",
+      "detail": "q=\"Red Strawberry Stud Earrings – Cute Fruit\" rows=1 names=[\"Red Strawberry Stud Earrings – Cute Fruit  Standard (20) · G\"]"
+    },
+    {
+      "step": "r2-inv-search-partial-390",
+      "status": "PASS",
+      "detail": "q=\"Red Strawberry\" rows=1 names=[\"Red Strawberry Stud Earrings – Cute Fruit  Standard (20) · G\"]"
+    },
+    {
+      "step": "r3-finances-view-request-payout-btn",
+      "status": "PASS",
+      "detail": "{\"h1\":\"Finances & payouts\",\"hasBtn\":true,\"btnBg\":\"rgb(255, 255, 255)\",\"btns\":[\"Search workspace\",\"Request payout\",\"Cancel\",\"Cancel\",\"Export CSV\"]}"
+    },
+    {
+      "step": "r3-payout-modal-opens",
+      "status": "PASS",
+      "detail": "{\"text\":\"Request payout\\n×\\nAmount (BDT) — available ৳941\\nPayout method\\nbKash\\nNagad\\nBank transfer\\n\\nDemo only — this records a pending withdrawal; no real money moves.\\n\\nRequest payout\",\"btns\":[{\"t\":\"×\",\"bg\":\"rgb(255, 255, 255)\"},{\"t\":\"Request payout\",\"bg\":\"rgb(240, 6, 51)\"}]}"
+    },
+    {
+      "step": "r3-withdrawal-created",
+      "status": "PASS",
+      "detail": "modalAction=clicked-submit matches=3 {\"id\":\"7a88fd34-08fe-4aa6-8fa6-ba1a1762c45f\",\"reference\":\"PY-2026-2EC276EE\",\"store_id\":\"demo-store\",\"amount\":100,\"method\":\"bKash\",\"status\":\"pending\",\"created_at\":\"2026-11-30 15:46:30\"}"
+    },
+    {
+      "step": "r3-withdrawal-verified-by-reference",
+      "status": "PASS",
+      "detail": "ref=PY-2026-2EC276EE created_at=2026-11-30 15:46:30"
+    },
+    {
+      "step": "r3-withdrawal-cancelled",
+      "status": "PASS",
+      "detail": "status=200 {\"data\":{\"id\":\"7a88fd34-08fe-4aa6-8fa6-ba1a1762c45f\",\"reference\":\"PY-2026-2EC276EE\",\"store_id\":\"demo-store\",\"amount\":100,\"method\":\"bKash\",\"status\":\"ca"
+    },
+    {
+      "step": "r4-dispute-modal-open",
+      "status": "PASS",
+      "detail": "clicked"
+    },
+    {
+      "step": "r4-replace-gated-pending",
+      "status": "PASS",
+      "detail": "{\"replaceDisabled\":true,\"pendingNote\":true}"
+    },
+    {
+      "step": "r4-buyer-rejects-counter",
+      "status": "OK",
+      "detail": "status=200 {\"data\":{\"id\":\"7be5ccc7-b00d-4bd5-9694-2956247c385e\",\"order_id\":\"a46f64b8-c6b7-4d43-a3bd-ca56bbc8d1c7\",\"store_id\":\"demo-store\",\"type\":\"return\",\"status"
+    },
+    {
+      "step": "r4-replace-enabled-after-reject",
+      "status": "PASS",
+      "detail": "{\"replaceDisabled\":false}"
+    },
+    {
+      "step": "r4-replace-resolves-dispute",
+      "status": "PASS",
+      "detail": "{\"id\":\"7be5ccc7-b00d-4bd5-9694-2956247c385e\",\"order_id\":\"a46f64b8-c6b7-4d43-a3bd-ca56bbc8d1c7\",\"user_id\":\"790e3b6f-b8e5-40eb-9f21-259ff1f55526\",\"store_id\":\"demo-store\",\"type\":\"return\",\"status\":\"resolved\",\"reason\":\"L20B verify: item arrived damaged.\",\"seller_reply\":null,\"resolution\":\"replace\",\"resolu"
+    },
+    {
+      "step": "r5-adjust-btn-present",
+      "status": "PASS",
+      "detail": "{\"id\":\"4644ee7c-5b1b-49fe-b7ea-d24d4186b7f1\"}"
+    },
+    {
+      "step": "r5-adjust-modal-opens",
+      "status": "PASS",
+      "detail": "Adjust inventory\n×\nAvailable units\nSave inventory"
+    },
+    {
+      "step": "r5-adjust-minus1",
+      "status": "FAIL",
+      "detail": "action=saved -1 stock 278 -> 278"
+    },
+    {
+      "step": "r5-adjust-restored",
+      "status": "FAIL",
+      "detail": "stock back to 1 (expect 278)"
+    },
+    {
+      "step": "cleanup-buyer-delete",
+      "status": "PASS",
+      "detail": "status=200 {\"data\":{\"deleted\":true,\"orders_deleted\":1,\"store_deleted\":false}}"
+    },
+    {
+      "step": "cleanup-buyer-relogin-401",
+      "status": "PASS",
+      "detail": "status=401"
+    }
+  ],
+  "created": {
+    "productName": "Red Strawberry Stud Earrings – Cute Fruit",
+    "productId": "010f6e21-845a-4fa6-90a1-cd610ec4bca3",
+    "orderNumber": "NK-20261130-0122",
+    "orderId": "a46f64b8-c6b7-4d43-a3bd-ca56bbc8d1c7",
+    "disputeId": "7be5ccc7-b00d-4bd5-9694-2956247c385e",
+    "withdrawal": {
+      "reference": "PY-2026-2EC276EE",
+      "created_at": "2026-11-30 15:46:30",
+      "id": "7a88fd34-08fe-4aa6-8fa6-ba1a1762c45f",
+      "amount": 100,
+      "status": "pending"
+    },
+    "withdrawalCancelled": true
+  },
+  "sidebarHeights": [
+    {
+      "text": "Overview",
+      "href": "/commerce.html?view=seller&tab=overview",
+      "h": 44
+    },
+    {
+      "text": "Notifications (100)",
+      "href": "/commerce.html?view=seller&tab=notifications",
+      "h": 44
+    },
+    {
+      "text": "Products",
+      "href": "/commerce.html?view=seller&tab=products",
+      "h": 44
+    },
+    {
+      "text": "Inventory",
+      "href": "/commerce.html?view=seller&tab=inventory",
+      "h": 44
+    },
+    {
+      "text": "Orders",
+      "href": "/commerce.html?view=seller&tab=orders",
+      "h": 44
+    },
+    {
+      "text": "Returns & disputes",
+      "href": "/commerce.html?view=seller&tab=returns",
+      "h": 44
+    },
+    {
+      "text": "Draft orders",
+      "href": "/commerce.html?view=seller&tab=drafts",
+      "h": 44
+    },
+    {
+      "text": "Abandoned checkouts",
+      "href": "/commerce.html?view=seller&tab=abandoned",
+      "h": 44
+    },
+    {
+      "text": "Messages",
+      "href": "/commerce.html?view=seller&tab=messages",
+      "h": 44
+    },
+    {
+      "text": "Customers",
+      "href": "/commerce.html?view=seller&tab=customers",
+      "h": 44
+    },
+    {
+      "text": "Reviews",
+      "href": "/commerce.html?view=seller&tab=reviews",
+      "h": 44
+    },
+    {
+      "text": "Q&A",
+      "href": "/commerce.html?view=seller&tab=qa",
+      "h": 44
+    },
+    {
+      "text": "Analytics",
+      "href": "/commerce.html?view=seller&tab=analytics",
+      "h": 44
+    },
+    {
+      "text": "Promotions",
+      "href": "/commerce.html?view=seller&tab=promotions",
+      "h": 44
+    },
+    {
+      "text": "Marketing",
+      "href": "/commerce.html?view=seller&tab=marketing",
+      "h": 44
+    },
+    {
+      "text": "Coupons",
+      "href": "/commerce.html?view=seller&tab=discounts",
+      "h": 44
+    },
+    {
+      "text": "Campaigns",
+      "href": "/commerce.html?view=seller&tab=campaigns",
+      "h": 44
+    },
+    {
+      "text": "Affiliate & partners",
+      "href": "/commerce.html?view=seller&tab=affiliate",
+      "h": 44
+    },
+    {
+      "text": "Store profile",
+      "href": "/commerce.html?view=seller&tab=store-profile",
+      "h": 44
+    },
+    {
+      "text": "Verification (KYC)",
+      "href": "/commerce.html?view=seller&tab=verification",
+      "h": 44
+    },
+    {
+      "text": "Store categories",
+      "href": "/commerce.html?view=seller&tab=store-categories",
+      "h": 44
+    },
+    {
+      "text": "Collections",
+      "href": "/commerce.html?view=seller&tab=collections",
+      "h": 44
+    },
+    {
+      "text": "Content",
+      "href": "/commerce.html?view=seller&tab=content",
+      "h": 44
+    },
+    {
+      "text": "Markets",
+      "href": "/commerce.html?view=seller&tab=markets",
+      "h": 44
+    },
+    {
+      "text": "Finances & payouts",
+      "href": "/commerce.html?view=seller&tab=finances",
+      "h": 44
+    },
+    {
+      "text": "Shipping & delivery",
+      "href": "/commerce.html?view=seller&tab=shipping",
+      "h": 44
+    },
+    {
+      "text": "Payments",
+      "href": "/commerce.html?view=seller&tab=payments",
+      "h": 44
+    },
+    {
+      "text": "Performance",
+      "href": "/commerce.html?view=seller&tab=performance",
+      "h": 44
+    },
+    {
+      "text": "Users & permissions",
+      "href": "/commerce.html?view=seller&tab=staff",
+      "h": 44
+    },
+    {
+      "text": "Domains",
+      "href": "/commerce.html?view=seller&tab=domains",
+      "h": 44
+    },
+    {
+      "text": "Settings",
+      "href": "/commerce.html?view=seller&tab=settings",
+      "h": 44
+    },
+    {
+      "text": "Online Store",
+      "href": "/commerce.html?view=seller&tab=online-store",
+      "h": 44
+    },
+    {
+      "text": "Point of Sale",
+      "href": "/commerce.html?view=seller&tab=pos",
+      "h": 44
+    },
+    {
+      "text": "Wholesale & B2B",
+      "href": "/commerce.html?view=seller&tab=b2b",
+      "h": 44
+    },
+    {
+      "text": "Apps",
+      "href": "/commerce.html?view=seller&tab=apps",
+      "h": 44
+    },
+    {
+      "text": "Seller guides & policies",
+      "href": "/commerce.html?view=seller&tab=guides",
+      "h": 44
+    },
+    {
+      "text": "DS Centre",
+      "href": "/commerce.html?view=seller&tab=ds-centre",
+      "h": 44
+    },
+    {
+      "text": "Developer & API",
+      "href": "/commerce.html?view=seller&tab=developer",
+      "h": 44
+    }
+  ],
+  "sidebarTaps": [
+    {
+      "tab": "Overview",
+      "hit": "self",
+      "landed": true,
+      "h1": "Overview"
+    },
+    {
+      "tab": "Notifications (100)",
+      "hit": "self",
+      "landed": true,
+      "h1": "Notifications"
+    },
+    {
+      "tab": "Products",
+      "hit": "self",
+      "landed": true,
+      "h1": "Products"
+    },
+    {
+      "tab": "Inventory",
+      "hit": "self",
+      "landed": true,
+      "h1": "Inventory"
+    },
+    {
+      "tab": "Orders",
+      "hit": "self",
+      "landed": true,
+      "h1": "Orders"
+    },
+    {
+      "tab": "Returns & disputes",
+      "hit": "self",
+      "landed": true,
+      "h1": "Returns & disputes"
+    },
+    {
+      "tab": "Draft orders",
+      "hit": "self",
+      "landed": true,
+      "h1": "Draft orders"
+    },
+    {
+      "tab": "Abandoned checkouts",
+      "hit": "self",
+      "landed": true,
+      "h1": "Abandoned checkouts"
+    },
+    {
+      "tab": "Messages",
+      "hit": "self",
+      "landed": true,
+      "h1": "Messages"
+    },
+    {
+      "tab": "Customers",
+      "hit": "self",
+      "landed": true,
+      "h1": "Customers"
+    },
+    {
+      "tab": "Reviews",
+      "hit": "self",
+      "landed": true,
+      "h1": "Reviews"
+    },
+    {
+      "tab": "Q&A",
+      "hit": "self",
+      "landed": true,
+      "h1": "Q&A"
+    },
+    {
+      "tab": "Analytics",
+      "hit": "self",
+      "landed": true,
+      "h1": "Analytics"
+    },
+    {
+      "tab": "Promotions",
+      "hit": "self",
+      "landed": true,
+      "h1": "Promotions"
+    },
+    {
+      "tab": "Marketing",
+      "hit": "self",
+      "landed": true,
+      "h1": "Marketing"
+    },
+    {
+      "tab": "Coupons",
+      "hit": "self",
+      "landed": true,
+      "h1": "Coupons"
+    },
+    {
+      "tab": "Campaigns",
+      "hit": "self",
+      "landed": true,
+      "h1": "Campaigns"
+    },
+    {
+      "tab": "Affiliate & partners",
+      "hit": "self",
+      "landed": true,
+      "h1": "Affiliate & partners"
+    },
+    {
+      "tab": "Store profile",
+      "hit": "self",
+      "landed": true,
+      "h1": "Store profile"
+    },
+    {
+      "tab": "Verification (KYC)",
+      "hit": "self",
+      "landed": true,
+      "h1": "Verification (KYC)"
+    },
+    {
+      "tab": "Store categories",
+      "hit": "self",
+      "landed": true,
+      "h1": "Store categories"
+    },
+    {
+      "tab": "Collections",
+      "hit": "self",
+      "landed": true,
+      "h1": "Collections"
+    },
+    {
+      "tab": "Content",
+      "hit": "self",
+      "landed": true,
+      "h1": "Content"
+    },
+    {
+      "tab": "Markets",
+      "hit": "self",
+      "landed": true,
+      "h1": "Markets"
+    },
+    {
+      "tab": "Finances & payouts",
+      "hit": "self",
+      "landed": true,
+      "h1": "Finances & payouts"
+    },
+    {
+      "tab": "Shipping & delivery",
+      "hit": "self",
+      "landed": true,
+      "h1": "Shipping & delivery"
+    },
+    {
+      "tab": "Payments",
+      "hit": "self",
+      "landed": true,
+      "h1": "Payments"
+    },
+    {
+      "tab": "Performance",
+      "hit": "self",
+      "landed": true,
+      "h1": "Performance"
+    },
+    {
+      "tab": "Users & permissions",
+      "hit": "self",
+      "landed": true,
+      "h1": "Users & permissions"
+    },
+    {
+      "tab": "Domains",
+      "hit": "self",
+      "landed": true,
+      "h1": "Domains"
+    },
+    {
+      "tab": "Settings",
+      "hit": "self",
+      "landed": true,
+      "h1": "Settings"
+    },
+    {
+      "tab": "Online Store",
+      "hit": "self",
+      "landed": true,
+      "h1": "Online Store"
+    },
+    {
+      "tab": "Point of Sale",
+      "hit": "self",
+      "landed": true,
+      "h1": "Point of Sale"
+    },
+    {
+      "tab": "Wholesale & B2B",
+      "hit": "self",
+      "landed": true,
+      "h1": "Wholesale & B2B"
+    },
+    {
+      "tab": "Apps",
+      "hit": "self",
+      "landed": true,
+      "h1": "Apps"
+    },
+    {
+      "tab": "Seller guides & policies",
+      "hit": "self",
+      "landed": true,
+      "h1": "Seller guides & policies"
+    },
+    {
+      "tab": "DS Centre",
+      "hit": "self",
+      "landed": true,
+      "h1": "DS Centre"
+    },
+    {
+      "tab": "Developer & API",
+      "hit": "self",
+      "landed": true,
+      "h1": "Developer & API"
+    }
+  ]
+}

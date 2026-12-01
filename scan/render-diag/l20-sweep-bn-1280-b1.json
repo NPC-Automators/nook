@@ -1,0 +1,1617 @@
+{
+ "lang": "bn",
+ "width": 1280,
+ "batch": "1",
+ "pages": {
+  "home": {
+   "url": "/",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "৫৫% পর্যন্ত ছাড় >",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "search": {
+   "url": "/commerce.html?view=search&q=sneakers",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "“sneakers” এর ফলাফল",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "DIV.rich-image@81",
+     "members": [
+      {
+       "t": "",
+       "h": 374,
+       "y": 324,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 280,
+       "y": 324,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 324,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 283,
+       "y": 324,
+       "w": 210
+      }
+     ],
+     "hSpread": 164,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@141",
+     "members": [
+      {
+       "t": "",
+       "h": 44,
+       "y": 563,
+       "w": 44
+      },
+      {
+       "t": "",
+       "h": 44,
+       "y": 566,
+       "w": 44
+      }
+     ],
+     "hSpread": 0,
+     "ySpread": 3
+    },
+    {
+     "parent": "SPAN.card-hover@140",
+     "members": [
+      {
+       "t": "প্রিভিউ দেখুন",
+       "h": 48,
+       "y": 559,
+       "w": 82
+      },
+      {
+       "t": "একই ধরনের পণ্য",
+       "h": 48,
+       "y": 559,
+       "w": 84
+      },
+      {
+       "t": "প্রিভিউ দেখুন",
+       "h": 48,
+       "y": 562,
+       "w": 82
+      },
+      {
+       "t": "একই ধরনের পণ্য",
+       "h": 48,
+       "y": 562,
+       "w": 84
+      }
+     ],
+     "hSpread": 0,
+     "ySpread": 3
+    },
+    {
+     "parent": "DIV.rich-image@238",
+     "members": [
+      {
+       "t": "",
+       "h": 210,
+       "y": 954,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 281,
+       "y": 954,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 954,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 375,
+       "y": 954,
+       "w": 210
+      }
+     ],
+     "hSpread": 165,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@296",
+     "members": [
+      {
+       "t": "Black Mesh Casual Shoes",
+       "h": 45,
+       "y": 1184,
+       "w": 216
+      },
+      {
+       "t": "Black and Pink High-Top Bask",
+       "h": 58,
+       "y": 1184,
+       "w": 216
+      }
+     ],
+     "hSpread": 13,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@399",
+     "members": [
+      {
+       "t": "",
+       "h": 280,
+       "y": 1597,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 1597,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 280,
+       "y": 1597,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 280,
+       "y": 1597,
+       "w": 210
+      }
+     ],
+     "hSpread": 70,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@531",
+     "members": [
+      {
+       "t": "",
+       "h": 280,
+       "y": 2126,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 2126,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 2126,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 284,
+       "y": 2126,
+       "w": 210
+      }
+     ],
+     "hSpread": 74,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@607",
+     "members": [
+      {
+       "t": "White Sneakers with Green Ac",
+       "h": 17,
+       "y": 2426,
+       "w": 216
+      },
+      {
+       "t": "Black and White Canvas Sneak",
+       "h": 19,
+       "y": 2430,
+       "w": 216
+      }
+     ],
+     "hSpread": 2,
+     "ySpread": 4
+    },
+    {
+     "parent": "DIV.rich-copy@589",
+     "members": [
+      {
+       "t": "Light Blue Mesh Sneakers",
+       "h": 26,
+       "y": 2356,
+       "w": 216
+      },
+      {
+       "t": "Grey and Orange Hiking Shoes",
+       "h": 30,
+       "y": 2356,
+       "w": 216
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@669",
+     "members": [
+      {
+       "t": "",
+       "h": 280,
+       "y": 2675,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 2675,
+       "w": 210
+      }
+     ],
+     "hSpread": 70,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "pdp": {
+   "url": "/commerce.html?view=product&id=010f6e21-845a-4fa6-90a1-cd610ec4bca3",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Red Strawberry Stud Earrings – Cute Fruit",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "ARTICLE.mini-card@726",
+     "members": [
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গGold Me",
+       "h": 232,
+       "y": 2903,
+       "w": 188
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack B",
+       "h": 251,
+       "y": 2903,
+       "w": 188
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack V",
+       "h": 232,
+       "y": 2903,
+       "w": 188
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গPearl N",
+       "h": 251,
+       "y": 2903,
+       "w": 188
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গRed Bow",
+       "h": 251,
+       "y": 2903,
+       "w": 188
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@972",
+     "members": [
+      {
+       "t": "পুরুষদের ফ্যাশনSpykar Men St",
+       "h": 256,
+       "y": 3888,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গGold Me",
+       "h": 237,
+       "y": 3888,
+       "w": 194
+      },
+      {
+       "t": "পুরুষদের ফ্যাশনNavy Thermal ",
+       "h": 256,
+       "y": 3888,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack B",
+       "h": 256,
+       "y": 3888,
+       "w": 194
+      },
+      {
+       "t": "মুদিপণ্য ও খাবারBlack Canned",
+       "h": 256,
+       "y": 3888,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@1040",
+     "members": [
+      {
+       "t": "সৌন্দর্য ও ব্যক্তিগত যত্নBlu",
+       "h": 256,
+       "y": 4161,
+       "w": 194
+      },
+      {
+       "t": "গৃহস্থালি যন্ত্রপাতিWhite Sp",
+       "h": 237,
+       "y": 4161,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গPearl N",
+       "h": 256,
+       "y": 4161,
+       "w": 194
+      },
+      {
+       "t": "লাগেজ ও ভ্রমণ সামগ্রীGold an",
+       "h": 256,
+       "y": 4161,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গRed Bow",
+       "h": 256,
+       "y": 4161,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "cart": {
+   "url": "/commerce.html?view=cart",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "কার্ট",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "সব বিভাগ",
+       "h": 44,
+       "y": 8,
+       "w": 123
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "DIV.rich-copy@209",
+     "members": [
+      {
+       "t": "Spykar Men Stripes Grey Swea",
+       "h": 34,
+       "y": 836,
+       "w": 174
+      },
+      {
+       "t": "Red Strawberry Stud Earrings",
+       "h": 40,
+       "y": 836,
+       "w": 174
+      },
+      {
+       "t": "Gold Metal Hair Claw Clip",
+       "h": 21,
+       "y": 836,
+       "w": 174
+      },
+      {
+       "t": "Navy Thermal Underwear Set",
+       "h": 35,
+       "y": 836,
+       "w": 174
+      },
+      {
+       "t": "Black Bow Pearl Drop Earring",
+       "h": 34,
+       "y": 836,
+       "w": 174
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@307",
+     "members": [
+      {
+       "t": "Black Velvet Bow Hair Clip",
+       "h": 24,
+       "y": 1230,
+       "w": 174
+      },
+      {
+       "t": "Blush Compact Set – Rosy Che",
+       "h": 34,
+       "y": 1230,
+       "w": 174
+      },
+      {
+       "t": "White Split Air Conditioner",
+       "h": 30,
+       "y": 1230,
+       "w": 174
+      },
+      {
+       "t": "Pearl Necklace and Crystal E",
+       "h": 38,
+       "y": 1230,
+       "w": 174
+      },
+      {
+       "t": "Gold and Black Zip-Around Wa",
+       "h": 34,
+       "y": 1230,
+       "w": 174
+      }
+     ],
+     "hSpread": 20,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@356",
+     "members": [
+      {
+       "t": "জালিয়াতি পণ্য রিপোর্ট করুন",
+       "h": 52,
+       "y": 1425,
+       "w": 139
+      },
+      {
+       "t": "জালিয়াতি পণ্য রিপোর্ট করুন",
+       "h": 54,
+       "y": 1422,
+       "w": 139
+      }
+     ],
+     "hSpread": 2,
+     "ySpread": 3
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "account": {
+   "url": "/commerce.html?view=account",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "স্বাগতম, Esc Test Buyer",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "orders": {
+   "url": "/commerce.html?view=account&tab=orders",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "অর্ডার ও ফেরত",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 98
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "ARTICLE.mini-card@941",
+     "members": [
+      {
+       "t": "পুরুষদের ফ্যাশনSpykar Men St",
+       "h": 256,
+       "y": 3763,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গRed Str",
+       "h": 256,
+       "y": 3763,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গGold Me",
+       "h": 237,
+       "y": 3763,
+       "w": 194
+      },
+      {
+       "t": "পুরুষদের ফ্যাশনNavy Thermal ",
+       "h": 256,
+       "y": 3763,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack B",
+       "h": 256,
+       "y": 3763,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "wishlist": {
+   "url": "/commerce.html?view=account&tab=wishlist",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "স্বাগতম, Esc Test Buyer",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "coupons": {
+   "url": "/commerce.html?view=account&tab=coupons",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "স্বাগতম, Esc Test Buyer",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "coins": {
+   "url": "/commerce.html?view=account&tab=coins",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "স্বাগতম, Esc Test Buyer",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "settings": {
+   "url": "/commerce.html?view=account&tab=settings",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "স্বাগতম, Esc Test Buyer",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "order-detail": {
+   "url": "/commerce.html?view=order&id=1ffc6eed-a559-44f5-887e-7f3ef0869d22",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "NK-20261130-0022",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "help": {
+   "url": "/commerce.html?view=help",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "হ্যালো, আজ আমরা কীভাবে সাহায্য করতে পারি?",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store": {
+   "url": "/commerce.html?view=store&id=demo-store",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Demo Store",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store-allitems": {
+   "url": "/commerce.html?view=store&id=demo-store&tab=all-items",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Demo Store",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store-feedback": {
+   "url": "/commerce.html?view=store&id=demo-store&tab=feedback",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Demo Store",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "dept-women": {
+   "url": "/commerce.html?view=department&id=women",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "নারীদের ফ্যাশন",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "DIV.rich-copy@293",
+     "members": [
+      {
+       "t": "Black Striped Cropped Pants",
+       "h": 39,
+       "y": 1170,
+       "w": 174
+      },
+      {
+       "t": "Pink Loungewear Set in Gift ",
+       "h": 34,
+       "y": 1170,
+       "w": 174
+      },
+      {
+       "t": "Womens Black Yoga Leggings S",
+       "h": 44,
+       "y": 1170,
+       "w": 174
+      },
+      {
+       "t": "Pink Patterned Pajama Set",
+       "h": 26,
+       "y": 1170,
+       "w": 174
+      },
+      {
+       "t": "White Lace Nightdress",
+       "h": 32,
+       "y": 1170,
+       "w": 174
+      }
+     ],
+     "hSpread": 20,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@341",
+     "members": [
+      {
+       "t": "জালিয়াতি পণ্য রিপোর্ট করুন",
+       "h": 54,
+       "y": 1363,
+       "w": 139
+      },
+      {
+       "t": "জালিয়াতি পণ্য রিপোর্ট করুন",
+       "h": 53,
+       "y": 1364,
+       "w": 139
+      },
+      {
+       "t": "জালিয়াতি পণ্য রিপোর্ট করুন",
+       "h": 52,
+       "y": 1366,
+       "w": 139
+      }
+     ],
+     "hSpread": 2,
+     "ySpread": 3
+    },
+    {
+     "parent": "DIV.rich-copy@410",
+     "members": [
+      {
+       "t": "W Women Teal Jacket",
+       "h": 18,
+       "y": 1641,
+       "w": 174
+      },
+      {
+       "t": "Red Rose Blue & Black Nightd",
+       "h": 38,
+       "y": 1641,
+       "w": 174
+      },
+      {
+       "t": "W Women Maroon Tunic",
+       "h": 19,
+       "y": 1641,
+       "w": 174
+      },
+      {
+       "t": "Fila Women Navy Blue Savari ",
+       "h": 34,
+       "y": 1641,
+       "w": 174
+      },
+      {
+       "t": "Avirate Black & Purple Dress",
+       "h": 22,
+       "y": 1641,
+       "w": 174
+      }
+     ],
+     "hSpread": 20,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@448",
+     "members": [
+      {
+       "t": "জালিয়াতি পণ্য রিপোর্ট করুন",
+       "h": 48,
+       "y": 1791,
+       "w": 139
+      },
+      {
+       "t": "জালিয়াতি পণ্য রিপোর্ট করুন",
+       "h": 46,
+       "y": 1793,
+       "w": 139
+      },
+      {
+       "t": "জালিয়াতি পণ্য রিপোর্ট করুন",
+       "h": 49,
+       "y": 1790,
+       "w": 139
+      }
+     ],
+     "hSpread": 3,
+     "ySpread": 3
+    },
+    {
+     "parent": "DIV.rich-copy@516",
+     "members": [
+      {
+       "t": "Scullers For Her Charcoal Bl",
+       "h": 38,
+       "y": 2063,
+       "w": 174
+      },
+      {
+       "t": "Jockey Pink Solid Non-Wired ",
+       "h": 34,
+       "y": 2063,
+       "w": 174
+      },
+      {
+       "t": "Puma Women's Powergirls T-sh",
+       "h": 34,
+       "y": 2063,
+       "w": 174
+      },
+      {
+       "t": "Avirate Black Fitted Camisol",
+       "h": 35,
+       "y": 2063,
+       "w": 174
+      },
+      {
+       "t": "ADIDAS Women's Essential Cin",
+       "h": 40,
+       "y": 2063,
+       "w": 174
+      }
+     ],
+     "hSpread": 6,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "wholesale": {
+   "url": "/commerce.html?view=wholesale",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "পাইকারি মার্কেটপ্লেস",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "ARTICLE.mini-card@373",
+     "members": [
+      {
+       "t": "পুরুষদের ফ্যাশনSpykar Men St",
+       "h": 256,
+       "y": 1492,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গRed Str",
+       "h": 256,
+       "y": 1492,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গGold Me",
+       "h": 237,
+       "y": 1492,
+       "w": 194
+      },
+      {
+       "t": "পুরুষদের ফ্যাশনNavy Thermal ",
+       "h": 256,
+       "y": 1492,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack B",
+       "h": 256,
+       "y": 1492,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@441",
+     "members": [
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack V",
+       "h": 237,
+       "y": 1765,
+       "w": 194
+      },
+      {
+       "t": "সৌন্দর্য ও ব্যক্তিগত যত্নBlu",
+       "h": 256,
+       "y": 1765,
+       "w": 194
+      },
+      {
+       "t": "গৃহস্থালি যন্ত্রপাতিWhite Sp",
+       "h": 237,
+       "y": 1765,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গPearl N",
+       "h": 256,
+       "y": 1765,
+       "w": 194
+      },
+      {
+       "t": "লাগেজ ও ভ্রমণ সামগ্রীGold an",
+       "h": 256,
+       "y": 1765,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@806",
+     "members": [
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack V",
+       "h": 237,
+       "y": 3222,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গGold Me",
+       "h": 237,
+       "y": 3222,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গColourf",
+       "h": 256,
+       "y": 3222,
+       "w": 194
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গLong Go",
+       "h": 256,
+       "y": 3222,
+       "w": 194
+      },
+      {
+       "t": "খেলনা ও শখBlue Robot Plush T",
+       "h": 256,
+       "y": 3222,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "deals": {
+   "url": "/commerce.html?view=deals",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "ডেলিভারি হবেঢাকা",
+       "h": 48,
+       "y": 6,
+       "w": 105
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "ফেরতও অর্ডার",
+       "h": 48,
+       "y": 6,
+       "w": 62
+      },
+      {
+       "t": "কার্ট০",
+       "h": 48,
+       "y": 6,
+       "w": 101
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  }
+ },
+ "pageErrors": []
+}

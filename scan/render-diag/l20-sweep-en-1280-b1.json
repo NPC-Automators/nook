@@ -1,0 +1,1487 @@
+{
+ "lang": "en",
+ "width": 1280,
+ "batch": "1",
+ "pages": {
+  "home": {
+   "url": "/",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "UP TO 55% OFF >",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "search": {
+   "url": "/commerce.html?view=search&q=sneakers",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Results for “sneakers”",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "DIV.rich-image@80",
+     "members": [
+      {
+       "t": "",
+       "h": 374,
+       "y": 322,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 280,
+       "y": 322,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 322,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 283,
+       "y": 322,
+       "w": 210
+      }
+     ],
+     "hSpread": 164,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@156",
+     "members": [
+      {
+       "t": "Black and Yellow Chunky Snea",
+       "h": 44,
+       "y": 622,
+       "w": 216
+      },
+      {
+       "t": "Black and White Skate Sneake",
+       "h": 33,
+       "y": 625,
+       "w": 216
+      }
+     ],
+     "hSpread": 11,
+     "ySpread": 3
+    },
+    {
+     "parent": "DIV.rich-image@238",
+     "members": [
+      {
+       "t": "",
+       "h": 210,
+       "y": 952,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 281,
+       "y": 952,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 952,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 375,
+       "y": 952,
+       "w": 210
+      }
+     ],
+     "hSpread": 165,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@296",
+     "members": [
+      {
+       "t": "Black Mesh Casual Shoes",
+       "h": 43,
+       "y": 1182,
+       "w": 216
+      },
+      {
+       "t": "Black and Pink High-Top Bask",
+       "h": 58,
+       "y": 1182,
+       "w": 216
+      }
+     ],
+     "hSpread": 15,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@395",
+     "members": [
+      {
+       "t": "",
+       "h": 280,
+       "y": 1579,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 1579,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 280,
+       "y": 1579,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 280,
+       "y": 1579,
+       "w": 210
+      }
+     ],
+     "hSpread": 70,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@470",
+     "members": [
+      {
+       "t": "White Casual Sneakers",
+       "h": 19,
+       "y": 1879,
+       "w": 216
+      },
+      {
+       "t": "Black and White Low-Top Snea",
+       "h": 34,
+       "y": 1879,
+       "w": 216
+      },
+      {
+       "t": "White and Black Lace-Up Snea",
+       "h": 34,
+       "y": 1879,
+       "w": 216
+      }
+     ],
+     "hSpread": 15,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@527",
+     "members": [
+      {
+       "t": "",
+       "h": 280,
+       "y": 2108,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 2108,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 2108,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 284,
+       "y": 2108,
+       "w": 210
+      }
+     ],
+     "hSpread": 74,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@585",
+     "members": [
+      {
+       "t": "Light Blue Mesh Sneakers",
+       "h": 28,
+       "y": 2338,
+       "w": 216
+      },
+      {
+       "t": "Grey and Orange Hiking Shoes",
+       "h": 32,
+       "y": 2338,
+       "w": 216
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@664",
+     "members": [
+      {
+       "t": "",
+       "h": 280,
+       "y": 2657,
+       "w": 210
+      },
+      {
+       "t": "",
+       "h": 210,
+       "y": 2657,
+       "w": 210
+      }
+     ],
+     "hSpread": 70,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "pdp": {
+   "url": "/commerce.html?view=product&id=010f6e21-845a-4fa6-90a1-cd610ec4bca3",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Red Strawberry Stud Earrings – Cute Fruit",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "ARTICLE.mini-card@982",
+     "members": [
+      {
+       "t": "Men’s FashionSpykar Men Stri",
+       "h": 256,
+       "y": 3930,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 237,
+       "y": 3930,
+       "w": 194
+      },
+      {
+       "t": "Men’s FashionNavy Thermal Un",
+       "h": 256,
+       "y": 3930,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 256,
+       "y": 3930,
+       "w": 194
+      },
+      {
+       "t": "Grocery & Gourmet FoodBlack ",
+       "h": 256,
+       "y": 3930,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "cart": {
+   "url": "/commerce.html?view=cart",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Cart",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "All Categories",
+       "h": 44,
+       "y": 8,
+       "w": 161
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "DIV.rich-copy@209",
+     "members": [
+      {
+       "t": "Spykar Men Stripes Grey Swea",
+       "h": 34,
+       "y": 834,
+       "w": 174
+      },
+      {
+       "t": "Red Strawberry Stud Earrings",
+       "h": 40,
+       "y": 834,
+       "w": 174
+      },
+      {
+       "t": "Gold Metal Hair Claw Clip",
+       "h": 21,
+       "y": 834,
+       "w": 174
+      },
+      {
+       "t": "Navy Thermal Underwear Set",
+       "h": 35,
+       "y": 834,
+       "w": 174
+      },
+      {
+       "t": "Black Bow Pearl Drop Earring",
+       "h": 34,
+       "y": 834,
+       "w": 174
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@307",
+     "members": [
+      {
+       "t": "Black Velvet Bow Hair Clip",
+       "h": 22,
+       "y": 1228,
+       "w": 174
+      },
+      {
+       "t": "Blush Compact Set – Rosy Che",
+       "h": 34,
+       "y": 1228,
+       "w": 174
+      },
+      {
+       "t": "White Split Air Conditioner",
+       "h": 27,
+       "y": 1228,
+       "w": 174
+      },
+      {
+       "t": "Pearl Necklace and Crystal E",
+       "h": 38,
+       "y": 1228,
+       "w": 174
+      },
+      {
+       "t": "Gold and Black Zip-Around Wa",
+       "h": 34,
+       "y": 1228,
+       "w": 174
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@352",
+     "members": [
+      {
+       "t": "Report fraud item",
+       "h": 49,
+       "y": 1409,
+       "w": 102
+      },
+      {
+       "t": "Report fraud item",
+       "h": 52,
+       "y": 1407,
+       "w": 102
+      }
+     ],
+     "hSpread": 3,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "account": {
+   "url": "/commerce.html?view=account",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Welcome, Esc Test Buyer",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "orders": {
+   "url": "/commerce.html?view=account&tab=orders",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Orders & returns",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 98
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 94
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "ARTICLE.mini-card@945",
+     "members": [
+      {
+       "t": "Men’s FashionSpykar Men Stri",
+       "h": 256,
+       "y": 3782,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 256,
+       "y": 3782,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 237,
+       "y": 3782,
+       "w": 194
+      },
+      {
+       "t": "Men’s FashionNavy Thermal Un",
+       "h": 256,
+       "y": 3782,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 256,
+       "y": 3782,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@1014",
+     "members": [
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 237,
+       "y": 4055,
+       "w": 194
+      },
+      {
+       "t": "Beauty & Personal CareBlush ",
+       "h": 256,
+       "y": 4055,
+       "w": 194
+      },
+      {
+       "t": "AppliancesWhite Split Air Co",
+       "h": 237,
+       "y": 4055,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 256,
+       "y": 4055,
+       "w": 194
+      },
+      {
+       "t": "Luggage & Travel GearGold an",
+       "h": 256,
+       "y": 4055,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "wishlist": {
+   "url": "/commerce.html?view=account&tab=wishlist",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Welcome, Esc Test Buyer",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "coupons": {
+   "url": "/commerce.html?view=account&tab=coupons",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Welcome, Esc Test Buyer",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "coins": {
+   "url": "/commerce.html?view=account&tab=coins",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Welcome, Esc Test Buyer",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "settings": {
+   "url": "/commerce.html?view=account&tab=settings",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Welcome, Esc Test Buyer",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "order-detail": {
+   "url": "/commerce.html?view=order&id=1ffc6eed-a559-44f5-887e-7f3ef0869d22",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "NK-20261130-0022",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "help": {
+   "url": "/commerce.html?view=help",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Hi, how can we help you today?",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store": {
+   "url": "/commerce.html?view=store&id=demo-store",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Demo Store",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store-allitems": {
+   "url": "/commerce.html?view=store&id=demo-store&tab=all-items",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Demo Store",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store-feedback": {
+   "url": "/commerce.html?view=store&id=demo-store&tab=feedback",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Demo Store",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "dept-women": {
+   "url": "/commerce.html?view=department&id=women",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Women's Clothing",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "DIV.rich-copy@297",
+     "members": [
+      {
+       "t": "Black Striped Cropped Pants",
+       "h": 37,
+       "y": 1187,
+       "w": 174
+      },
+      {
+       "t": "Pink Loungewear Set in Gift ",
+       "h": 34,
+       "y": 1187,
+       "w": 174
+      },
+      {
+       "t": "Womens Black Yoga Leggings S",
+       "h": 41,
+       "y": 1187,
+       "w": 174
+      },
+      {
+       "t": "Pink Patterned Pajama Set",
+       "h": 24,
+       "y": 1187,
+       "w": 174
+      },
+      {
+       "t": "White Lace Nightdress",
+       "h": 29,
+       "y": 1187,
+       "w": 174
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@343",
+     "members": [
+      {
+       "t": "Report fraud item",
+       "h": 47,
+       "y": 1371,
+       "w": 102
+      },
+      {
+       "t": "Report fraud item",
+       "h": 44,
+       "y": 1374,
+       "w": 102
+      }
+     ],
+     "hSpread": 3,
+     "ySpread": 3
+    },
+    {
+     "parent": "DIV.rich-copy@410",
+     "members": [
+      {
+       "t": "W Women Teal Jacket",
+       "h": 18,
+       "y": 1641,
+       "w": 174
+      },
+      {
+       "t": "Red Rose Blue & Black Nightd",
+       "h": 38,
+       "y": 1641,
+       "w": 174
+      },
+      {
+       "t": "W Women Maroon Tunic",
+       "h": 19,
+       "y": 1641,
+       "w": 174
+      },
+      {
+       "t": "Fila Women Navy Blue Savari ",
+       "h": 34,
+       "y": 1641,
+       "w": 174
+      },
+      {
+       "t": "Avirate Black & Purple Dress",
+       "h": 36,
+       "y": 1641,
+       "w": 174
+      }
+     ],
+     "hSpread": 20,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@516",
+     "members": [
+      {
+       "t": "Scullers For Her Charcoal Bl",
+       "h": 38,
+       "y": 2063,
+       "w": 174
+      },
+      {
+       "t": "Jockey Pink Solid Non-Wired ",
+       "h": 34,
+       "y": 2063,
+       "w": 174
+      },
+      {
+       "t": "Puma Women's Powergirls T-sh",
+       "h": 34,
+       "y": 2063,
+       "w": 174
+      },
+      {
+       "t": "Avirate Black Fitted Camisol",
+       "h": 35,
+       "y": 2063,
+       "w": 174
+      },
+      {
+       "t": "ADIDAS Women's Essential Cin",
+       "h": 40,
+       "y": 2063,
+       "w": 174
+      }
+     ],
+     "hSpread": 6,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "wholesale": {
+   "url": "/commerce.html?view=wholesale",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Wholesale marketplace",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "ARTICLE.mini-card@373",
+     "members": [
+      {
+       "t": "Men’s FashionSpykar Men Stri",
+       "h": 256,
+       "y": 1494,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 256,
+       "y": 1494,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 237,
+       "y": 1494,
+       "w": 194
+      },
+      {
+       "t": "Men’s FashionNavy Thermal Un",
+       "h": 256,
+       "y": 1494,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 256,
+       "y": 1494,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@806",
+     "members": [
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 256,
+       "y": 3225,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 237,
+       "y": 3225,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 256,
+       "y": 3225,
+       "w": 194
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 256,
+       "y": 3225,
+       "w": 194
+      },
+      {
+       "t": "Toys, Kids & HobbiesBlue Rob",
+       "h": 256,
+       "y": 3225,
+       "w": 194
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "deals": {
+   "url": "/commerce.html?view=deals",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart0",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  }
+ },
+ "pageErrors": []
+}

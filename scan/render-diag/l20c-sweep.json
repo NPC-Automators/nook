@@ -1,0 +1,3116 @@
+{
+  "views": [
+    {
+      "name": "home-1280",
+      "url": "/",
+      "width": 1280,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 16,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": true,
+      "bodyLen": 22999,
+      "title": "Nook Market — Daily deals and everyday finds",
+      "h1": "UP TO 55% OFF >",
+      "over": [
+        {
+          "tag": "ARTICLE",
+          "cls": "rail-card superdeal-card",
+          "id": "",
+          "right": 1362,
+          "left": 1180,
+          "w": 182,
+          "text": "Image unavailable\n    Large Powder Brush – Single, Soft Touc"
+        },
+        {
+          "tag": "A",
+          "cls": "rail-photo",
+          "id": "",
+          "right": 1353,
+          "left": 1189,
+          "w": 164,
+          "text": "Image unavailable"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "product-no-image",
+          "id": "",
+          "right": 1347,
+          "left": 1195,
+          "w": 152,
+          "text": "Image unavailable"
+        },
+        {
+          "tag": "H3",
+          "cls": "",
+          "id": "",
+          "right": 1353,
+          "left": 1189,
+          "w": 164,
+          "text": "Large Powder Brush – Single, Soft Touch"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1314,
+          "left": 1189,
+          "w": 125,
+          "text": "Large Powder Brush – Single, Soft Touch"
+        },
+        {
+          "tag": "P",
+          "cls": "rail-price",
+          "id": "",
+          "right": 1353,
+          "left": 1189,
+          "w": 164,
+          "text": "৳500৳833−40%"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "offer rail-offer",
+          "id": "",
+          "right": 1300,
+          "left": 1262,
+          "w": 38,
+          "text": "−40%"
+        },
+        {
+          "tag": "ARTICLE",
+          "cls": "rail-card superdeal-card",
+          "id": "",
+          "right": 1552,
+          "left": 1370,
+          "w": 182,
+          "text": "Amber Glass Skincare Dropper Bottles – Set\n    ৳1,200৳1,714−"
+        },
+        {
+          "tag": "A",
+          "cls": "rail-photo",
+          "id": "",
+          "right": 1543,
+          "left": 1379,
+          "w": 164,
+          "text": ""
+        },
+        {
+          "tag": "IMG",
+          "cls": "",
+          "id": "",
+          "right": 1537,
+          "left": 1385,
+          "w": 152,
+          "text": ""
+        },
+        {
+          "tag": "H3",
+          "cls": "",
+          "id": "",
+          "right": 1543,
+          "left": 1379,
+          "w": 164,
+          "text": "Amber Glass Skincare Dropper Bottles – Set"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1505,
+          "left": 1379,
+          "w": 126,
+          "text": "Amber Glass Skincare Dropper Bottles – Set"
+        }
+      ],
+      "overCount": 2498,
+      "extra": null
+    },
+    {
+      "name": "home-390",
+      "url": "/",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 13,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": true,
+      "bodyLen": 20922,
+      "title": "Nook Market — Daily deals and everyday finds",
+      "h1": "UP TO 55% OFF >",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "ARTICLE",
+          "cls": "rail-card superdeal-card",
+          "id": "",
+          "right": 506,
+          "left": 388,
+          "w": 118,
+          "text": "Gold Heart Ring Set – Minimalist\n    ৳4,810৳6,413−25%"
+        },
+        {
+          "tag": "A",
+          "cls": "rail-photo",
+          "id": "",
+          "right": 497,
+          "left": 397,
+          "w": 100,
+          "text": ""
+        }
+      ],
+      "overCount": 2545,
+      "extra": null
+    },
+    {
+      "name": "home-390-bn",
+      "url": "/",
+      "width": 390,
+      "lang": "bn",
+      "pageErrors": [],
+      "consoleErrors": [
+        "REQFAIL http://localhost:3000/api/v1/products?max_price=499&per_page=12&sort=orders&page=1",
+        "REQFAIL http://localhost:3000/api/v1/products?page=2&per_page=100",
+        "REQFAIL http://localhost:3000/uploads/f18f610f-c456-444b-bab7-a6dc953f59fa.webp",
+        "REQFAIL http://localhost:3000/api/v1/search/suggestions?q=headphones",
+        "REQFAIL http://localhost:3000/api/v1/search/suggestions?q=sneakers",
+        "REQFAIL http://localhost:3000/api/v1/search/suggestions?q=watches",
+        "REQFAIL http://localhost:3000/api/v1/search/suggestions?q=handbags",
+        "REQFAIL http://localhost:3000/api/v1/search/suggestions?q=perfume",
+        "REQFAIL http://localhost:3000/api/v1/search/suggestions?q=laptop%20sleeve",
+        "REQFAIL http://localhost:3000/api/v1/search/suggestions?q=lipstick",
+        "REQFAIL http://localhost:3000/api/v1/search/suggestions?q=home%20d%C3%A9cor",
+        "REQFAIL http://localhost:3000/api/v1/coupons/public"
+      ],
+      "tunnelNoise": 4,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": true,
+      "bodyLen": 21202,
+      "title": "Nook Market — Daily deals and everyday finds",
+      "h1": "৫৫% পর্যন্ত ছাড় >",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 450,
+          "left": 357,
+          "w": 93,
+          "text": "নুক বিজনেস"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 601,
+          "left": 454,
+          "w": 147,
+          "text": "গাড়ি ও মোটরসাইকেল"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 721,
+          "left": 605,
+          "w": 116,
+          "text": "গৃহস্থালি যন্ত্রপাতি"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 725,
+          "w": 108,
+          "text": "নারীদের ফ্যাশন"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 952,
+          "left": 837,
+          "w": 114,
+          "text": "পুরুষদের ফ্যাশন"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1051,
+          "left": 956,
+          "w": 95,
+          "text": "খেলনা ও শখ"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1204,
+          "left": 1055,
+          "w": 149,
+          "text": "সৌন্দর্য ও ব্যক্তিগত যত্ন"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1208,
+          "w": 71,
+          "text": "আরও ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1400,
+          "left": 1282,
+          "w": 117,
+          "text": "নুকে বিক্রি করুন"
+        },
+        {
+          "tag": "ARTICLE",
+          "cls": "rail-card superdeal-card",
+          "id": "",
+          "right": 506,
+          "left": 388,
+          "w": 118,
+          "text": "Gold Heart Ring Set – Minimalist\n    ৳৪,৮১০৳৬,৪১৩−25%"
+        },
+        {
+          "tag": "A",
+          "cls": "rail-photo",
+          "id": "",
+          "right": 497,
+          "left": 397,
+          "w": 100,
+          "text": ""
+        }
+      ],
+      "overCount": 2545,
+      "extra": null
+    },
+    {
+      "name": "search-1280",
+      "url": "/commerce.html?view=search&q=shoes",
+      "width": 1280,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 2,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 8889,
+      "title": "Results for “shoes” · Nook Market",
+      "h1": "Results for “shoes”",
+      "over": [],
+      "overCount": 0,
+      "extra": null
+    },
+    {
+      "name": "search-390",
+      "url": "/commerce.html?view=search&q=shoes",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 1,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 8786,
+      "title": "Results for “shoes” · Nook Market",
+      "h1": "Results for “shoes”",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "similar-btn",
+          "id": "",
+          "right": 392,
+          "left": 338,
+          "w": 54,
+          "text": "Similar items"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "similar-btn",
+          "id": "",
+          "right": 392,
+          "left": 338,
+          "w": 54,
+          "text": "Similar items"
+        }
+      ],
+      "overCount": 16,
+      "extra": null
+    },
+    {
+      "name": "search200-1280",
+      "url": "/commerce.html?view=search&q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "width": 1280,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 4557,
+      "title": "Results for “aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa” · Nook Market",
+      "h1": "Results for “aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "over": [],
+      "overCount": 0,
+      "extra": null
+    },
+    {
+      "name": "search200-390",
+      "url": "/commerce.html?view=search&q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 4472,
+      "title": "Results for “aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa” · Nook Market",
+      "h1": "Results for “aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    },
+    {
+      "name": "pdp-1280",
+      "url": "/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+      "width": 1280,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 2,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 7566,
+      "title": "Spykar Men Stripes Grey Sweaters · Nook Market",
+      "h1": "Spykar Men Stripes Grey Sweaters",
+      "over": [],
+      "overCount": 0,
+      "extra": {
+        "arrows": [
+          {
+            "label": "Previous items",
+            "hidden": true,
+            "disabled": true,
+            "cls": "rail-arrow"
+          },
+          {
+            "label": "Next items",
+            "hidden": true,
+            "disabled": true,
+            "cls": "rail-arrow"
+          }
+        ],
+        "hf": false,
+        "myntra": false
+      }
+    },
+    {
+      "name": "pdp-390",
+      "url": "/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 7381,
+      "title": "Spykar Men Stripes Grey Sweaters · Nook Market",
+      "h1": "Spykar Men Stripes Grey Sweaters",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "ARTICLE",
+          "cls": "mini-card",
+          "id": "",
+          "right": 404,
+          "left": 214,
+          "w": 190,
+          "text": "Men’s FashionDark Green Crew Neck Sweatshirt৳1,150 ৳2,299"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 403,
+          "left": 215,
+          "w": 188,
+          "text": "Men’s FashionDark Green Crew Neck Sweatshirt৳1,150 ৳2,299"
+        }
+      ],
+      "overCount": 50,
+      "extra": {
+        "visibleButtons": 49,
+        "rail": [
+          {
+            "label": "Previous items",
+            "hidden": false,
+            "disabled": true,
+            "rect": [
+              32,
+              32
+            ]
+          },
+          {
+            "label": "Next items",
+            "hidden": false,
+            "disabled": false,
+            "rect": [
+              32,
+              32
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "store-1280",
+      "url": "/commerce.html?view=store&id=demo-store",
+      "width": 1280,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 10,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": true,
+      "bodyLen": 4154,
+      "title": "Demo Store · Nook Market",
+      "h1": "Demo Store",
+      "over": [],
+      "overCount": 0,
+      "extra": null
+    },
+    {
+      "name": "store-390",
+      "url": "/commerce.html?view=store&id=demo-store",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 15,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": true,
+      "bodyLen": 4213,
+      "title": "Demo Store · Nook Market",
+      "h1": "Demo Store",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    },
+    {
+      "name": "store-390-bn",
+      "url": "/commerce.html?view=store&id=demo-store",
+      "width": 390,
+      "lang": "bn",
+      "pageErrors": [],
+      "consoleErrors": [
+        "REQFAIL http://localhost:3000/api/v1/stores/demo-store?page=1&per_page=100",
+        "REQFAIL http://localhost:3000/api/v1/departments"
+      ],
+      "tunnelNoise": 11,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": true,
+      "bodyLen": 4238,
+      "title": "Demo Store · Nook Market",
+      "h1": "Demo Store",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 450,
+          "left": 357,
+          "w": 93,
+          "text": "নুক বিজনেস"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 601,
+          "left": 454,
+          "w": 147,
+          "text": "গাড়ি ও মোটরসাইকেল"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 721,
+          "left": 605,
+          "w": 116,
+          "text": "গৃহস্থালি যন্ত্রপাতি"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 725,
+          "w": 108,
+          "text": "নারীদের ফ্যাশন"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 952,
+          "left": 837,
+          "w": 114,
+          "text": "পুরুষদের ফ্যাশন"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1051,
+          "left": 956,
+          "w": 95,
+          "text": "খেলনা ও শখ"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1204,
+          "left": 1055,
+          "w": 149,
+          "text": "সৌন্দর্য ও ব্যক্তিগত যত্ন"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1208,
+          "w": 71,
+          "text": "আরও ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1400,
+          "left": 1282,
+          "w": 117,
+          "text": "নুকে বিক্রি করুন"
+        }
+      ],
+      "overCount": 10,
+      "extra": {
+        "englishLeft": [],
+        "hasBangla": true
+      }
+    },
+    {
+      "name": "store-1280-bn",
+      "url": "/commerce.html?view=store&id=demo-store",
+      "width": 1280,
+      "lang": "bn",
+      "pageErrors": [],
+      "consoleErrors": [
+        "REQFAIL http://localhost:3000/api/v1/products?page=2&per_page=100",
+        "REQFAIL http://localhost:3000/api/v1/stores/demo-store?page=1&per_page=100",
+        "REQFAIL http://localhost:3000/api/v1/departments",
+        "REQFAIL http://localhost:3000/market-assets/bricolage-grotesque.woff2"
+      ],
+      "tunnelNoise": 9,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 4325,
+      "title": "Demo Store · Nook Market",
+      "h1": "Demo Store",
+      "over": [],
+      "overCount": 0,
+      "extra": {
+        "englishLeft": []
+      }
+    },
+    {
+      "name": "store-allitems-390-en",
+      "url": "/commerce.html?view=store&id=demo-store",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 29,
+      "innerWidth": 390,
+      "scrollWidth": 472,
+      "bodyScrollWidth": 472,
+      "overflowX": true,
+      "markerFound": null,
+      "bodyLen": 8355,
+      "title": "Demo Store · Nook Market",
+      "h1": "Demo Store",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "ARTICLE",
+          "cls": "product-card",
+          "id": "",
+          "right": 472,
+          "left": 232,
+          "w": 240,
+          "text": "Spykar\n      −50%\n      \n    \n    \n      Sale\n      Spykar M"
+        },
+        {
+          "tag": "DIV",
+          "cls": "product-visual",
+          "id": "",
+          "right": 467,
+          "left": 237,
+          "w": 230,
+          "text": "Spykar\n      −50%"
+        }
+      ],
+      "overCount": 384,
+      "extra": {
+        "over": [
+          {
+            "tag": "A",
+            "cls": "",
+            "id": "",
+            "right": 484,
+            "left": 366,
+            "w": 118,
+            "text": "Nook Business"
+          },
+          {
+            "tag": "A",
+            "cls": "",
+            "id": "",
+            "right": 586,
+            "left": 488,
+            "w": 98,
+            "text": "Automotive"
+          },
+          {
+            "tag": "A",
+            "cls": "",
+            "id": "",
+            "right": 686,
+            "left": 590,
+            "w": 95,
+            "text": "Appliances"
+          },
+          {
+            "tag": "A",
+            "cls": "",
+            "id": "",
+            "right": 833,
+            "left": 690,
+            "w": 143,
+            "text": "Women's Clothing"
+          },
+          {
+            "tag": "A",
+            "cls": "",
+            "id": "",
+            "right": 956,
+            "left": 837,
+            "w": 120,
+            "text": "Men's Clothing"
+          },
+          {
+            "tag": "A",
+            "cls": "",
+            "id": "",
+            "right": 1074,
+            "left": 960,
+            "w": 114,
+            "text": "Toys & Games"
+          },
+          {
+            "tag": "A",
+            "cls": "",
+            "id": "",
+            "right": 1205,
+            "left": 1078,
+            "w": 127,
+            "text": "Beauty & Health"
+          },
+          {
+            "tag": "BUTTON",
+            "cls": "nav-more",
+            "id": "",
+            "right": 1278,
+            "left": 1209,
+            "w": 70,
+            "text": "More ⌄"
+          },
+          {
+            "tag": "SPAN",
+            "cls": "nav-caret",
+            "id": "",
+            "right": 1268,
+            "left": 1257,
+            "w": 11,
+            "text": "⌄"
+          },
+          {
+            "tag": "A",
+            "cls": "market-sell",
+            "id": "",
+            "right": 1386,
+            "left": 1282,
+            "w": 104,
+            "text": "Sell on Nook"
+          },
+          {
+            "tag": "ARTICLE",
+            "cls": "product-card",
+            "id": "",
+            "right": 472,
+            "left": 232,
+            "w": 240,
+            "text": "Spykar\n      −50%\n      \n    \n    \n      Sale\n    "
+          },
+          {
+            "tag": "DIV",
+            "cls": "product-visual",
+            "id": "",
+            "right": 467,
+            "left": 237,
+            "w": 230,
+            "text": "Spykar\n      −50%"
+          },
+          {
+            "tag": "A",
+            "cls": "product-photo",
+            "id": "",
+            "right": 467,
+            "left": 237,
+            "w": 230,
+            "text": ""
+          },
+          {
+            "tag": "IMG",
+            "cls": "",
+            "id": "",
+            "right": 457,
+            "left": 247,
+            "w": 210,
+            "text": ""
+          },
+          {
+            "tag": "SPAN",
+            "cls": "",
+            "id": "",
+            "right": 460,
+            "left": 408,
+            "w": 52,
+            "text": "Spykar"
+          }
+        ],
+        "overCount": 384,
+        "aside": {
+          "w": 200,
+          "cls": "",
+          "style": "flex:0 0 200px;"
+        },
+        "tabActive": null,
+        "url": "http://localhost:3000/commerce.html?view=store&id=demo-store&tab=all-items"
+      }
+    },
+    {
+      "name": "store-allitems-390-bn",
+      "url": "/commerce.html?view=store&id=demo-store",
+      "width": 390,
+      "lang": "bn",
+      "pageErrors": [],
+      "consoleErrors": [
+        "REQFAIL http://localhost:3000/api/v1/products?page=3&per_page=100",
+        "REQFAIL http://localhost:3000/api/v1/stores/demo-store?page=2&per_page=100"
+      ],
+      "tunnelNoise": 21,
+      "innerWidth": 390,
+      "scrollWidth": 472,
+      "bodyScrollWidth": 472,
+      "overflowX": true,
+      "markerFound": null,
+      "bodyLen": 8256,
+      "title": "Demo Store · Nook Market",
+      "h1": "Demo Store",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 450,
+          "left": 357,
+          "w": 93,
+          "text": "নুক বিজনেস"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 601,
+          "left": 454,
+          "w": 147,
+          "text": "গাড়ি ও মোটরসাইকেল"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 721,
+          "left": 605,
+          "w": 116,
+          "text": "গৃহস্থালি যন্ত্রপাতি"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 725,
+          "w": 108,
+          "text": "নারীদের ফ্যাশন"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 952,
+          "left": 837,
+          "w": 114,
+          "text": "পুরুষদের ফ্যাশন"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1051,
+          "left": 956,
+          "w": 95,
+          "text": "খেলনা ও শখ"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1204,
+          "left": 1055,
+          "w": 149,
+          "text": "সৌন্দর্য ও ব্যক্তিগত যত্ন"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1208,
+          "w": 71,
+          "text": "আরও ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1400,
+          "left": 1282,
+          "w": 117,
+          "text": "নুকে বিক্রি করুন"
+        },
+        {
+          "tag": "ARTICLE",
+          "cls": "product-card",
+          "id": "",
+          "right": 472,
+          "left": 232,
+          "w": 240,
+          "text": "Spykar\n      −50%\n      \n    \n    \n      ছাড়\n      Spykar M"
+        },
+        {
+          "tag": "DIV",
+          "cls": "product-visual",
+          "id": "",
+          "right": 467,
+          "left": 237,
+          "w": 230,
+          "text": "Spykar\n      −50%"
+        }
+      ],
+      "overCount": 384,
+      "extra": null
+    },
+    {
+      "name": "store-feedback-390",
+      "url": "/commerce.html?view=store&id=demo-store",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 15,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 3998,
+      "title": "Demo Store · Nook Market",
+      "h1": "Demo Store",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    },
+    {
+      "name": "store-allitems-1280",
+      "url": "/commerce.html?view=store&id=demo-store",
+      "width": 1280,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 15,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 8224,
+      "title": "Demo Store · Nook Market",
+      "h1": "Demo Store",
+      "over": [],
+      "overCount": 0,
+      "extra": null
+    },
+    {
+      "name": "dept-men-390",
+      "url": "/?department=men#catalogue",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 5763,
+      "title": "Nook Market — Daily deals and everyday finds",
+      "h1": "UP TO 55% OFF >",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "filter",
+          "id": "",
+          "right": 452,
+          "left": 329,
+          "w": 123,
+          "text": "Women’s fashion"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "filter",
+          "id": "",
+          "right": 563,
+          "left": 458,
+          "w": 105,
+          "text": "Men’s fashion"
+        }
+      ],
+      "overCount": 16,
+      "extra": null
+    },
+    {
+      "name": "dept-men-1280",
+      "url": "/?department=men#catalogue",
+      "width": 1280,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 7840,
+      "title": "Nook Market — Daily deals and everyday finds",
+      "h1": "UP TO 55% OFF >",
+      "over": [],
+      "overCount": 0,
+      "extra": null
+    },
+    {
+      "name": "cart-390",
+      "url": "/commerce.html?view=cart",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": true,
+      "bodyLen": 2247,
+      "title": "Nook Market · Nook Market",
+      "h1": "",
+      "over": [],
+      "overCount": 0,
+      "extra": null
+    },
+    {
+      "name": "cart-1280",
+      "url": "/commerce.html?view=cart",
+      "width": 1280,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 2347,
+      "title": "Nook Market · Nook Market",
+      "h1": "",
+      "over": [],
+      "overCount": 0,
+      "extra": null
+    },
+    {
+      "name": "account-390",
+      "url": "/commerce.html?view=account",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 2378,
+      "title": "Nook Market · Nook Market",
+      "h1": "",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    },
+    {
+      "name": "orders-390",
+      "url": "/commerce.html?view=orders",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 2355,
+      "title": "Nook Market · Nook Market",
+      "h1": "",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    },
+    {
+      "name": "checkout-390",
+      "url": "/commerce.html?view=checkout",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 2354,
+      "title": "Nook Market · Nook Market",
+      "h1": "",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    },
+    {
+      "name": "coupons-1280",
+      "url": "/commerce.html?view=coupons",
+      "width": 1280,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 2403,
+      "title": "Nook Market · Nook Market",
+      "h1": "",
+      "over": [],
+      "overCount": 0,
+      "extra": null
+    },
+    {
+      "name": "help-1280",
+      "url": "/commerce.html?view=help",
+      "width": 1280,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 2905,
+      "title": "Hi, how can we help you today? · Nook Market",
+      "h1": "Hi, how can we help you today?",
+      "over": [],
+      "overCount": 0,
+      "extra": null
+    },
+    {
+      "name": "categories-390",
+      "url": "/commerce.html?view=categories",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 5146,
+      "title": "All categories · Nook Market",
+      "h1": "All categories",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    },
+    {
+      "name": "wishlist-390",
+      "url": "/commerce.html?view=wishlist",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 2492,
+      "title": "Shared wishlist · Nook Market",
+      "h1": "Shared wishlist",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    },
+    {
+      "name": "seller-390",
+      "url": "/commerce.html?view=seller",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 2752,
+      "title": "Welcome to Nook Seller Center · Nook Market",
+      "h1": "Welcome to Nook Seller Center",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    },
+    {
+      "name": "seller-register-390",
+      "url": "/commerce.html?view=seller-register",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 3886,
+      "title": "Sell on Nook · Nook Market",
+      "h1": "Sell on Nook",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    },
+    {
+      "name": "superdeals-390",
+      "url": "/commerce.html?view=superdeals",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 0,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 9391,
+      "title": "SuperDeals · Nook Market",
+      "h1": "SuperDeals",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "similar-btn",
+          "id": "",
+          "right": 392,
+          "left": 338,
+          "w": 54,
+          "text": "Similar items"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "similar-btn",
+          "id": "",
+          "right": 392,
+          "left": 338,
+          "w": 54,
+          "text": "Similar items"
+        }
+      ],
+      "overCount": 16,
+      "extra": null
+    },
+    {
+      "name": "wholesale-390",
+      "url": "/commerce.html?view=wholesale",
+      "width": 390,
+      "lang": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "tunnelNoise": 3,
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflowX": false,
+      "markerFound": null,
+      "bodyLen": 57885,
+      "title": "Nook Market · Nook Market",
+      "h1": "",
+      "over": [
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 484,
+          "left": 366,
+          "w": 118,
+          "text": "Nook Business"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 586,
+          "left": 488,
+          "w": 98,
+          "text": "Automotive"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 686,
+          "left": 590,
+          "w": 95,
+          "text": "Appliances"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 833,
+          "left": 690,
+          "w": 143,
+          "text": "Women's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 956,
+          "left": 837,
+          "w": 120,
+          "text": "Men's Clothing"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1074,
+          "left": 960,
+          "w": 114,
+          "text": "Toys & Games"
+        },
+        {
+          "tag": "A",
+          "cls": "",
+          "id": "",
+          "right": 1205,
+          "left": 1078,
+          "w": 127,
+          "text": "Beauty & Health"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "nav-more",
+          "id": "",
+          "right": 1278,
+          "left": 1209,
+          "w": 70,
+          "text": "More ⌄"
+        },
+        {
+          "tag": "SPAN",
+          "cls": "nav-caret",
+          "id": "",
+          "right": 1268,
+          "left": 1257,
+          "w": 11,
+          "text": "⌄"
+        },
+        {
+          "tag": "A",
+          "cls": "market-sell",
+          "id": "",
+          "right": 1386,
+          "left": 1282,
+          "w": 104,
+          "text": "Sell on Nook"
+        }
+      ],
+      "overCount": 10,
+      "extra": null
+    }
+  ],
+  "footer": {
+    "found": true,
+    "linkCount": 18,
+    "dead": [],
+    "links": [
+      {
+        "text": "Help Center",
+        "href": "/commerce.html?view=help"
+      },
+      {
+        "text": "Buyer Protection",
+        "href": "/commerce.html?view=protection"
+      },
+      {
+        "text": "Affiliate program",
+        "href": "/commerce.html?view=affiliate"
+      },
+      {
+        "text": "DS Center",
+        "href": "/commerce.html?view=seller"
+      },
+      {
+        "text": "Seller Log In",
+        "href": "/commerce.html?view=seller"
+      },
+      {
+        "text": "Disputes & Reports",
+        "href": "/commerce.html?view=disputes-reports"
+      },
+      {
+        "text": "Return & refund policy",
+        "href": "/commerce.html?view=returns-policy"
+      },
+      {
+        "text": "Report IPR infringement",
+        "href": "/commerce.html?view=ipr"
+      },
+      {
+        "text": "Transparency Center",
+        "href": "/commerce.html?view=transparency"
+      },
+      {
+        "text": "All Popular",
+        "href": "/?feed=best#catalogue"
+      },
+      {
+        "text": "Product",
+        "href": "/#catalogue"
+      },
+      {
+        "text": "Promotion",
+        "href": "/?department=deals#catalogue"
+      },
+      {
+        "text": "IP Protection",
+        "href": "/commerce.html?view=ipr"
+      },
+      {
+        "text": "Privacy Policy",
+        "href": "/privacy.html"
+      },
+      {
+        "text": "Sitemap",
+        "href": "/sitemap.xml"
+      },
+      {
+        "text": "Terms of Use",
+        "href": "/terms.html"
+      },
+      {
+        "text": "Accessibility",
+        "href": "/accessibility.html"
+      },
+      {
+        "text": "Robots",
+        "href": "/robots.txt"
+      }
+    ]
+  },
+  "sitemap": null,
+  "deadButtons": [],
+  "bnLeaks": [],
+  "header390": {
+    "headerH": 161,
+    "btns": [
+      {
+        "label": "Nook Market home",
+        "w": 82,
+        "h": 29
+      },
+      {
+        "label": "Deliver toDhaka",
+        "w": 44,
+        "h": 44
+      },
+      {
+        "label": "Search by image",
+        "w": 44,
+        "h": 44
+      },
+      {
+        "label": "Search",
+        "w": 47,
+        "h": 44
+      },
+      {
+        "label": "Change language and currency",
+        "w": 44,
+        "h": 44
+      },
+      {
+        "label": "WelcomeSign in / Register",
+        "w": 44,
+        "h": 44
+      },
+      {
+        "label": "Wish List",
+        "w": 44,
+        "h": 44
+      },
+      {
+        "label": "Cart, 0 items",
+        "w": 51,
+        "h": 44
+      },
+      {
+        "label": "All Categories",
+        "w": 251,
+        "h": 44
+      },
+      {
+        "label": "SuperDeals",
+        "w": 99,
+        "h": 47
+      },
+      {
+        "label": "Nook Business",
+        "w": 118,
+        "h": 47
+      },
+      {
+        "label": "Automotive",
+        "w": 98,
+        "h": 47
+      },
+      {
+        "label": "Appliances",
+        "w": 95,
+        "h": 47
+      },
+      {
+        "label": "Women's Clothing",
+        "w": 143,
+        "h": 47
+      },
+      {
+        "label": "Men's Clothing",
+        "w": 120,
+        "h": 47
+      },
+      {
+        "label": "Toys & Games",
+        "w": 114,
+        "h": 47
+      },
+      {
+        "label": "Beauty & Health",
+        "w": 127,
+        "h": 47
+      },
+      {
+        "label": "More ⌄",
+        "w": 70,
+        "h": 47
+      },
+      {
+        "label": "Sell on Nook",
+        "w": 104,
+        "h": 47
+      }
+    ],
+    "hero": true,
+    "heroText": "",
+    "pageErrors": []
+  }
+}

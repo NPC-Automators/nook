@@ -1,0 +1,212 @@
+{
+ "lang": "bn",
+ "width": 390,
+ "batch": "2",
+ "pages": {
+  "seller-landing-out": {
+   "url": "/commerce.html?view=seller",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "সংক্ষিপ্ত বিবরণ",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-overview": {
+   "url": "/commerce.html?view=seller&tab=overview",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "সংক্ষিপ্ত বিবরণ",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-products": {
+   "url": "/commerce.html?view=seller&tab=products",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "পণ্য",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-orders": {
+   "url": "/commerce.html?view=seller&tab=orders",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "অর্ডার",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-finances": {
+   "url": "/commerce.html?view=seller&tab=finances",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "অর্থ ও পেআউট",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-notifications": {
+   "url": "/commerce.html?view=seller&tab=notifications",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "বিজ্ঞপ্তি",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-ds": {
+   "url": "/commerce.html?view=seller&tab=ds-centre",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "ডিএস সেন্টার",
+   "rows": [
+    {
+     "parent": "ARTICLE.mini-card@869",
+     "members": [
+      {
+       "t": "পুরুষদের ফ্যাশনSpykar Men St",
+       "h": 273,
+       "y": 3476,
+       "w": 162
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack B",
+       "h": 252,
+       "y": 3476,
+       "w": 162
+      }
+     ],
+     "hSpread": 21,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@1029",
+     "members": [
+      {
+       "t": "সৌন্দর্য ও ব্যক্তিগত যত্নBlu",
+       "h": 252,
+       "y": 4116,
+       "w": 162
+      },
+      {
+       "t": "গৃহস্থালি যন্ত্রপাতিWhite Sp",
+       "h": 273,
+       "y": 4116,
+       "w": 162
+      }
+     ],
+     "hSpread": 21,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@1219",
+     "members": [
+      {
+       "t": "পুরুষদের ফ্যাশনSpykar Men St",
+       "h": 273,
+       "y": 4877,
+       "w": 162
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack B",
+       "h": 252,
+       "y": 4877,
+       "w": 162
+      }
+     ],
+     "hSpread": 21,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@1302",
+     "members": [
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গRed Str",
+       "h": 231,
+       "y": 5207,
+       "w": 162
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গRed Bow",
+       "h": 252,
+       "y": 5207,
+       "w": 162
+      }
+     ],
+     "hSpread": 21,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@1379",
+     "members": [
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গRed Bow",
+       "h": 252,
+       "y": 5517,
+       "w": 162
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গPearl B",
+       "h": 231,
+       "y": 5517,
+       "w": 162
+      }
+     ],
+     "hSpread": 21,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-campaigns": {
+   "url": "/commerce.html?view=seller&tab=campaigns",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "ক্যাম্পেইন",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-guides": {
+   "url": "/commerce.html?view=seller&tab=guides",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "বিক্রেতা নির্দেশিকা ও নীতি",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-settings": {
+   "url": "/commerce.html?view=seller&tab=settings",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "সেটিংস",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-register": {
+   "url": "/commerce.html?view=seller-register",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "নুকে বিক্রি করুন",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-landing-in": {
+   "url": "/commerce.html?view=seller",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "সংক্ষিপ্ত বিবরণ",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  }
+ },
+ "pageErrors": []
+}

@@ -1,0 +1,8 @@
+{
+ "url": "https://eqdoi-2a04-4e41-4-5d03--ec02-5d03.run.pinggy-free.link",
+ "playwright": {
+  "ok": false,
+  "error": "page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://eqdoi-2a04-4e41-4-5d03--ec02-5d03.run.pinggy-free.link/\nCall log:\n  - navigating to \"https://eqdoi-2a04-4e41-4-5d03--ec02-5d03.run.pinggy-free.l",
+  "ms": 310
+ }
+}

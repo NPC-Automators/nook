@@ -1,0 +1,46 @@
+{
+  "A": {
+    "tag": "phaseA",
+    "verdict": "OLD",
+    "titleH": 42,
+    "quoteH": 52,
+    "quoteText": "Request a quote",
+    "caches": [
+      "nook-shell-nook-v23"
+    ],
+    "controlled": true
+  },
+  "B": {
+    "tag": "phaseB",
+    "verdict": "OLD",
+    "titleH": 42,
+    "quoteH": 52,
+    "quoteText": "Request a quote",
+    "caches": [
+      "nook-shell-nook-v23"
+    ],
+    "controlled": true
+  },
+  "C1": {
+    "tag": "phaseC1",
+    "verdict": "NEW",
+    "titleH": 21,
+    "quoteH": 44,
+    "quoteText": "Request a quote",
+    "caches": [
+      "nook-shell-nook-v24"
+    ],
+    "controlled": true
+  },
+  "C2": {
+    "tag": "phaseC2",
+    "verdict": "NEW",
+    "titleH": 21,
+    "quoteH": 44,
+    "quoteText": "Request a quote",
+    "caches": [
+      "nook-shell-nook-v24"
+    ],
+    "controlled": true
+  }
+}

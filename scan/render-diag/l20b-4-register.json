@@ -1,0 +1,99 @@
+{
+  "steps": [
+    {
+      "step": "vis-setup-dispute-refund",
+      "status": "OK",
+      "detail": "8b6da32a-e3fc-43f2-9abe-e4c9cf1935b2"
+    },
+    {
+      "step": "vis-refund-dispute-on-returns-tab",
+      "status": "FAIL",
+      "detail": "{\"present\":false,\"snippet\":\"DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (100) |  | Selling |  | Products | Inventory | Orders | Returns & disputes | Draft orders | Abandoned checkouts |  | Customers |  | Messages | Customers | Reviews | Q&A |  | Growth |  | Analytics | Promotions | Marketing | Coupons | Campaigns | Affiliate & partners |  | Store |  | Store profile | Verification (KYC) | Store categories | Collections | Co"
+    },
+    {
+      "step": "vis-refund-dispute-on-disputes-subtab",
+      "status": "PASS",
+      "detail": "present=true"
+    },
+    {
+      "step": "vis-cleanup-buyer-delete",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "step": "reg-setup-buyer",
+      "status": "OK",
+      "detail": "l20b-regseller-mx3g3g3e@nook.test"
+    },
+    {
+      "step": "reg-step1",
+      "status": "PASS",
+      "detail": "{\"h1\":\"Sell on Nook\",\"len\":1730,\"head\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\",\"inputs\":[\"INPUT[name=step]\",\"SELECT[name=country]\",\"INPUT[name=name]\",\"INPUT[name=email]\",\"INPUT[name=phone]\",\"INPUT[name=password]\",\"INPUT[name=passwordConf"
+    },
+    {
+      "step": "reg-step1-advance",
+      "status": "INFO",
+      "detail": "clicked-next -> http://127.0.0.1:3000/commerce.html?view=seller-register&step=1"
+    },
+    {
+      "step": "reg-step2",
+      "status": "PASS",
+      "detail": "{\"h1\":\"Sell on Nook\",\"len\":2694,\"head\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\",\"inputs\":[\"INPUT[name=step]\",\"INPUT[name=storeType]\",\"INPUT[name=storeType]\",\"INPUT[name=brandType]\",\"INPUT[name=brandType]\",\"INPUT[name=brandType]\",\"INPUT[na"
+    },
+    {
+      "step": "reg-step2-advance",
+      "status": "INFO",
+      "detail": "clicked-next -> http://127.0.0.1:3000/commerce.html?view=seller-register&step=3"
+    },
+    {
+      "step": "reg-step3",
+      "status": "PASS",
+      "detail": "{\"h1\":\"Sell on Nook\",\"len\":1862,\"head\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\",\"inputs\":[\"INPUT[name=step]\",\"INPUT[name=agreed]\"],\"buttons\":[\"Back to marketplace ↗\",\"Dismiss\",\"Read the full Seller Terms ↗\",\"Continue →\",\"← Back\"],\"overflo"
+    },
+    {
+      "step": "reg-step3-advance",
+      "status": "INFO",
+      "detail": "clicked-next -> http://127.0.0.1:3000/commerce.html?view=seller-register&step=3"
+    },
+    {
+      "step": "reg-step4",
+      "status": "PASS",
+      "detail": "{\"h1\":\"Sell on Nook\",\"len\":2517,\"head\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\",\"inputs\":[\"INPUT[name=step]\",\"INPUT[name=storeName]\",\"INPUT[name=slug]\",\"SELECT[name=department]\",\"SELECT[name=city]\",\"TEXTAREA[name=description]\"],\"buttons\":"
+    },
+    {
+      "step": "reg-step4-advance",
+      "status": "INFO",
+      "detail": "clicked-next -> http://127.0.0.1:3000/commerce.html?view=seller-register&step=4"
+    },
+    {
+      "step": "reg-step5",
+      "status": "PASS",
+      "detail": "{\"h1\":\"Sell on Nook\",\"len\":1829,\"head\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\",\"inputs\":[\"INPUT[name=step]\",\"INPUT[name=payoutMethod]\",\"INPUT[name=payoutMethod]\",\"INPUT[name=payoutMethod]\",\"INPUT[name=payoutMobile]\",\"INPUT[name=bankName]"
+    },
+    {
+      "step": "reg-step5-advance",
+      "status": "INFO",
+      "detail": "no-next-btn -> http://127.0.0.1:3000/commerce.html?view=seller-register&step=5"
+    },
+    {
+      "step": "reg-step6",
+      "status": "PASS",
+      "detail": "{\"h1\":\"Sell on Nook\",\"len\":2065,\"head\":\"Sell on Nook |  | Open your store in six quick steps. |  | Back to marketplace ↗ | Start selling in 6 steps | 01 Register | Create your seller account | 02 Verify (KYC) | Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval\",\"inputs\":[\"INPUT[name=step]\",\"INPUT[name=file]\",\"INPUT[name=file]\",\"INPUT[name=file]\",\"INPUT[name=file]\",\"INPUT[name=file]\"],\"buttons\":[\"Back to marketplace ↗"
+    },
+    {
+      "step": "reg-page-errors",
+      "status": "PASS",
+      "detail": "[]"
+    },
+    {
+      "step": "reg-cleanup-buyer-delete",
+      "status": "PASS",
+      "detail": "status=200"
+    }
+  ],
+  "created": {
+    "disputeId": "8b6da32a-e3fc-43f2-9abe-e4c9cf1935b2",
+    "orderNumber": "NK-20261130-0126",
+    "regEmail": "l20b-regseller-mx3g3g3e@nook.test"
+  }
+}

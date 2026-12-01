@@ -1,0 +1,688 @@
+{
+ "qa": {
+  "api": {
+   "status": 200,
+   "count": 3,
+   "questions": [
+    {
+     "id": "87379228-2ae1-4993-a6a2-0bd8a10e8333",
+     "len": 98,
+     "head": "L11 audit test question — please ignore: does this ship to C",
+     "allX": false,
+     "answer": null,
+     "created_at": "2026-11-30 06:18:26"
+    },
+    {
+     "id": "dea2b58c-5eb1-4cb9-bb13-b07d54e30825",
+     "len": 1000,
+     "head": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "allX": true,
+     "answer": null,
+     "created_at": "2026-12-01 11:45:15"
+    },
+    {
+     "id": "d317be87-a846-4347-b038-4773db7528e8",
+     "len": 1000,
+     "head": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "allX": true,
+     "answer": null,
+     "created_at": "2026-12-01 11:45:23"
+    }
+   ]
+  },
+  "en": {
+   "tabClicked": "Questions & Answers",
+   "textarea": {
+    "maxlength": "1000",
+    "placeholder": "Ask the seller about this item…",
+    "required": true
+   },
+   "button": "Ask a question",
+   "note": "Your questionAsk a questionQuestions are public. No seller-answer flow exists yet — until the seller can reply, your question shows as awaiting an answer.",
+   "awaiting": [
+    "Awaiting an answer from the seller."
+   ],
+   "qHeads": [
+    "Q:",
+    "Q:",
+    "Q:"
+   ],
+   "bodyHasXRun": true,
+   "qaOverflow": {
+    "xRuns": 0,
+    "maxScrollVsClient": [],
+    "docOverflowsX": false
+   },
+   "pageErrors": []
+  },
+  "bn": {
+   "tabClicked": "প্রশ্ন ও উত্তর",
+   "textarea": {
+    "maxlength": "1000",
+    "placeholder": "এই পণ্য সম্পর্কে বিক্রেতাকে জিজ্ঞেস করুন…",
+    "required": true
+   },
+   "button": "প্রশ্ন করুন",
+   "note": "আপনার প্রশ্নপ্রশ্ন করুনপ্রশ্নগুলো সবার জন্য দৃশ্যমান। বিক্রেতার উত্তর দেওয়ার ব্যবস্থা এখনো চালু হয়নি — উত্তর না আসা পর্যন্ত আপনার প্রশ্ন উত্তরের অপেক্ষায় দেখাবে।",
+   "awaiting": [
+    "প্রশ্নগুলো সবার জন্য দৃশ্যমান। বিক্রেতার উত্তর দেওয়ার ব্যবস্থা এখনো চালু হয়নি — উত্তর না আসা পর্যন্ত আপনার প্রশ্ন উত্তরের অপেক্ষায় দেখাবে।",
+    "বিক্রেতার উত্তরের অপেক্ষায় আছে।"
+   ],
+   "qHeads": [
+    "Q:",
+    "Q:",
+    "Q:"
+   ],
+   "bodyHasXRun": true,
+   "qaOverflow": {
+    "xRuns": 0,
+    "maxScrollVsClient": [],
+    "docOverflowsX": false
+   },
+   "pageErrors": []
+  }
+ },
+ "x3": {
+  "overview_en-1280": {
+   "grids": [
+    {
+     "cards": 4,
+     "rowsByY": [
+      4
+     ],
+     "cardsDetail": [
+      {
+       "label": "Total sales (net, completed orders)",
+       "value": "৳2,338"
+      },
+      {
+       "label": "Orders",
+       "value": "65"
+      },
+      {
+       "label": "Products",
+       "value": "725"
+      },
+      {
+       "label": "Pending orders",
+       "value": "1"
+      }
+     ]
+    },
+    {
+     "cards": 3,
+     "rowsByY": [
+      3
+     ],
+     "cardsDetail": [
+      {
+       "label": "Today's sales (gross, placed today)",
+       "value": "৳6,138"
+      },
+      {
+       "label": "Today's orders",
+       "value": "1"
+      },
+      {
+       "label": "Available balance (net, completed orders)",
+       "value": "৳2,338"
+      }
+     ]
+    }
+   ],
+   "pageErrors": []
+  },
+  "finances_en-1280": {
+   "grids": [
+    {
+     "cards": 7,
+     "rowsByY": [
+      4,
+      3
+     ],
+     "cardsDetail": [
+      {
+       "label": "Available balance (net, completed orders)",
+       "value": "৳2,338"
+      },
+      {
+       "label": "Pending balance (all placed orders awaiting completion)",
+       "value": "৳308,217"
+      },
+      {
+       "label": "Gross revenue (completed orders, before fee)",
+       "value": "৳2,560"
+      },
+      {
+       "label": "Nook fee (5% of completed orders)",
+       "value": "Nook fee (5% of completed orders)"
+      },
+      {
+       "label": "Net revenue (completed orders, after fee & refunds)",
+       "value": "৳2,338"
+      },
+      {
+       "label": "Refunded (completed orders)",
+       "value": "৳100"
+      },
+      {
+       "label": "Withdrawn (pending + completed)",
+       "value": "৳0"
+      }
+     ]
+    }
+   ],
+   "pageErrors": []
+  },
+  "overview_bn-390": {
+   "grids": [
+    {
+     "cards": 4,
+     "rowsByY": [
+      2,
+      2
+     ],
+     "cardsDetail": [
+      {
+       "label": "মোট বিক্রি (নিট, সম্পন্ন অর্ডার)",
+       "value": "৳২,৩৩৮"
+      },
+      {
+       "label": "অর্ডার",
+       "value": "65"
+      },
+      {
+       "label": "পণ্য",
+       "value": "725"
+      },
+      {
+       "label": "অপেক্ষমাণ অর্ডার",
+       "value": "1"
+      }
+     ]
+    },
+    {
+     "cards": 3,
+     "rowsByY": [
+      2,
+      1
+     ],
+     "cardsDetail": [
+      {
+       "label": "আজকের বিক্রি (মোট, আজকের অর্ডার)",
+       "value": "৳৬,১৩৮"
+      },
+      {
+       "label": "আজকের অর্ডার",
+       "value": "1"
+      },
+      {
+       "label": "উপলব্ধ ব্যালেন্স (নিট, সম্পন্ন অর্ডার)",
+       "value": "৳২,৩৩৮"
+      }
+     ]
+    }
+   ],
+   "pageErrors": []
+  },
+  "finances_bn-390": {
+   "grids": [
+    {
+     "cards": 7,
+     "rowsByY": [
+      2,
+      2,
+      2,
+      1
+     ],
+     "cardsDetail": [
+      {
+       "label": "উপলব্ধ ব্যালেন্স (নিট, সম্পন্ন অর্ডার)",
+       "value": "৳২,৩৩৮"
+      },
+      {
+       "label": "অপেক্ষমাণ ব্যালেন্স (সম্পন্ন হওয়ার অপেক্ষায় সব অর্ডার)",
+       "value": "৳৩,০৮,২১৭"
+      },
+      {
+       "label": "মোট আয় (সম্পন্ন অর্ডার, ফি বাদে)",
+       "value": "৳২,৫৬০"
+      },
+      {
+       "label": "Nook ফি (সম্পন্ন অর্ডারের ৫%)",
+       "value": "৳১২২"
+      },
+      {
+       "label": "নিট আয় (সম্পন্ন অর্ডার, ফি ও ফেরত বাদে)",
+       "value": "৳২,৩৩৮"
+      },
+      {
+       "label": "ফেরত (সম্পন্ন অর্ডার)",
+       "value": "৳১০০"
+      },
+      {
+       "label": "উত্তোলন (অপেক্ষমাণ + সম্পন্ন)",
+       "value": "৳০"
+      }
+     ]
+    }
+   ],
+   "pageErrors": []
+  }
+ },
+ "x5": {
+  "orders": {
+   "phase3": [
+    "Search, status and dates are filtered on the server. Just-in-time (JIT) orders: no JIT handling exists yet (Phase 3). Packing slips print from the order detail — use “Manage” on an order, then “Print packing slip”."
+   ],
+   "pageErrors": []
+  },
+  "campaigns": {
+   "phase3": [
+    "Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event."
+   ],
+   "pageErrors": []
+  },
+  "store-profile": {
+   "phase3": [
+    "Name, description and city below save to the server. Banner, logo, announcement bar, featured products, store categories and headline are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser when present and labels them browser-only; another browser or device won’t see them."
+   ],
+   "pageErrors": []
+  },
+  "analytics": {
+   "phase3": [
+    "No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export).",
+    "Traffic sources and top search terms aren’t reported by the seller API yet. Per-product views, click-through rate and conversion are not reported either — the Top products table shows units and revenue only (Phase 3: analytics fields)."
+   ],
+   "pageErrors": []
+  },
+  "messages": {
+   "phase3": [
+    "Buyer–seller messaging isn’t available yet — there is no server inbox, so no messages can be sent or received here. Buyers cannot message this store yet, and there are no auto-reply rules, read receipts, photo attachments or measured response rate (Phase 3: messaging API)."
+   ],
+   "pageErrors": []
+  }
+ },
+ "x6": {
+  "campaignsTab": {
+   "h1": "Campaigns",
+   "h2s": [],
+   "navItems": [
+    {
+     "text": "View storefront ↗",
+     "href": "/commerce.html?view=store&id=demo-store"
+    },
+    {
+     "text": "☰ Menu ⌄",
+     "href": ""
+    },
+    {
+     "text": "Overview",
+     "href": "/commerce.html?view=seller&tab=overview"
+    },
+    {
+     "text": "Notifications",
+     "href": "/commerce.html?view=seller&tab=notifications"
+    },
+    {
+     "text": "Products",
+     "href": "/commerce.html?view=seller&tab=products"
+    },
+    {
+     "text": "Inventory",
+     "href": "/commerce.html?view=seller&tab=inventory"
+    },
+    {
+     "text": "Orders",
+     "href": "/commerce.html?view=seller&tab=orders"
+    },
+    {
+     "text": "Returns & disputes",
+     "href": "/commerce.html?view=seller&tab=returns"
+    },
+    {
+     "text": "Draft orders",
+     "href": "/commerce.html?view=seller&tab=drafts"
+    },
+    {
+     "text": "Abandoned checkouts",
+     "href": "/commerce.html?view=seller&tab=abandoned"
+    },
+    {
+     "text": "Messages",
+     "href": "/commerce.html?view=seller&tab=messages"
+    },
+    {
+     "text": "Customer list",
+     "href": "/commerce.html?view=seller&tab=customers"
+    },
+    {
+     "text": "Reviews",
+     "href": "/commerce.html?view=seller&tab=reviews"
+    },
+    {
+     "text": "Q&A",
+     "href": "/commerce.html?view=seller&tab=qa"
+    },
+    {
+     "text": "Analytics",
+     "href": "/commerce.html?view=seller&tab=analytics"
+    },
+    {
+     "text": "Promotions",
+     "href": "/commerce.html?view=seller&tab=promotions"
+    },
+    {
+     "text": "Marketing",
+     "href": "/commerce.html?view=seller&tab=marketing"
+    },
+    {
+     "text": "Coupons",
+     "href": "/commerce.html?view=seller&tab=discounts"
+    },
+    {
+     "text": "Campaigns",
+     "href": "/commerce.html?view=seller&tab=campaigns"
+    },
+    {
+     "text": "Affiliate & partners",
+     "href": "/commerce.html?view=seller&tab=affiliate"
+    },
+    {
+     "text": "Store profile",
+     "href": "/commerce.html?view=seller&tab=store-profile"
+    },
+    {
+     "text": "Verification (KYC)",
+     "href": "/commerce.html?view=seller&tab=verification"
+    },
+    {
+     "text": "Store categories",
+     "href": "/commerce.html?view=seller&tab=store-categories"
+    },
+    {
+     "text": "Collections",
+     "href": "/commerce.html?view=seller&tab=collections"
+    },
+    {
+     "text": "Content",
+     "href": "/commerce.html?view=seller&tab=content"
+    },
+    {
+     "text": "Markets",
+     "href": "/commerce.html?view=seller&tab=markets"
+    },
+    {
+     "text": "Finances & payouts",
+     "href": "/commerce.html?view=seller&tab=finances"
+    },
+    {
+     "text": "Shipping & delivery",
+     "href": "/commerce.html?view=seller&tab=shipping"
+    },
+    {
+     "text": "Payments",
+     "href": "/commerce.html?view=seller&tab=payments"
+    },
+    {
+     "text": "Performance",
+     "href": "/commerce.html?view=seller&tab=performance"
+    },
+    {
+     "text": "Users & permissions",
+     "href": "/commerce.html?view=seller&tab=staff"
+    },
+    {
+     "text": "Domains",
+     "href": "/commerce.html?view=seller&tab=domains"
+    },
+    {
+     "text": "Settings",
+     "href": "/commerce.html?view=seller&tab=settings"
+    },
+    {
+     "text": "Online Store",
+     "href": "/commerce.html?view=seller&tab=online-store"
+    },
+    {
+     "text": "Point of Sale",
+     "href": "/commerce.html?view=seller&tab=pos"
+    },
+    {
+     "text": "Wholesale & B2B",
+     "href": "/commerce.html?view=seller&tab=b2b"
+    },
+    {
+     "text": "Apps",
+     "href": "/commerce.html?view=seller&tab=apps"
+    },
+    {
+     "text": "Seller guides & policies",
+     "href": "/commerce.html?view=seller&tab=guides"
+    },
+    {
+     "text": "DS Centre",
+     "href": "/commerce.html?view=seller&tab=ds-centre"
+    },
+    {
+     "text": "Developer & API",
+     "href": "/commerce.html?view=seller&tab=developer"
+    },
+    {
+     "text": "+ Open a store",
+     "href": "/commerce.html?view=seller-register"
+    }
+   ],
+   "navCampaignsPromotions": [
+    {
+     "text": "Promotions",
+     "href": "/commerce.html?view=seller&tab=promotions"
+    },
+    {
+     "text": "Marketing",
+     "href": "/commerce.html?view=seller&tab=marketing"
+    },
+    {
+     "text": "Campaigns",
+     "href": "/commerce.html?view=seller&tab=campaigns"
+    }
+   ],
+   "events": [
+    {
+     "name": "Nook Big Sale",
+     "present": true
+    },
+    {
+     "name": "Winter Fest",
+     "present": true
+    },
+    {
+     "name": "SuperDeals Week",
+     "present": true
+    }
+   ],
+   "hasAnyDate": false,
+   "noDatesNote": true,
+   "joinButtons": 3,
+   "pageErrors": []
+  },
+  "promotionsSubCampaigns": {
+   "h1": "Promotions",
+   "h2s": [],
+   "events": [
+    {
+     "name": "Nook Big Sale",
+     "present": true
+    },
+    {
+     "name": "Winter Fest",
+     "present": true
+    },
+    {
+     "name": "SuperDeals Week",
+     "present": true
+    }
+   ],
+   "hasAnyDate": false,
+   "noDatesNote": true,
+   "pageErrors": []
+  }
+ },
+ "x9": {
+  "womenTotal": 42,
+  "en": {
+   "banner": {
+    "children": 1,
+    "childTags": [
+     "H1"
+    ],
+    "h1": "Women's Clothing",
+    "text": "Women's Clothing",
+    "w": 1229,
+    "h": 84
+   },
+   "subTiles": 34,
+   "brandCircles": 11,
+   "hasCountLine": false,
+   "pageErrors": []
+  },
+  "bn": {
+   "banner": {
+    "children": 1,
+    "childTags": [
+     "H1"
+    ],
+    "h1": "নারীদের ফ্যাশন",
+    "text": "নারীদের ফ্যাশন",
+    "w": 1229,
+    "h": 85
+   },
+   "subTiles": 34,
+   "brandCircles": 11,
+   "hasCountLine": false,
+   "pageErrors": []
+  }
+ },
+ "stores": {
+  "api": {
+   "status": 200,
+   "count": 12,
+   "stores": [
+    {
+     "id": "demo-business-store",
+     "name": "Demo Business Store",
+     "products": 0
+    },
+    {
+     "id": "demo-direct-store",
+     "name": "Demo Direct Store",
+     "products": 0
+    },
+    {
+     "id": "demo-store",
+     "name": "Demo Store",
+     "products": 725
+    },
+    {
+     "id": "loop2-test-44",
+     "name": "L2X",
+     "products": 0
+    },
+    {
+     "id": "loop2-test-44r2",
+     "name": "L2X",
+     "products": 0
+    },
+    {
+     "id": "l4b-audit-store",
+     "name": "L4B Audit Store",
+     "products": 0
+    },
+    {
+     "id": "loop2-demo-store",
+     "name": "Loop2 Demo Store",
+     "products": 0
+    },
+    {
+     "id": "loop2-gate-store",
+     "name": "Loop2 Gate Store",
+     "products": 0
+    },
+    {
+     "id": "loop2-test-21",
+     "name": "Loop2 Test 21",
+     "products": 0
+    },
+    {
+     "id": "loop2-test-21r2",
+     "name": "Loop2 Test 21r2",
+     "products": 0
+    },
+    {
+     "id": "sec-audit-store-1-1795975863",
+     "name": "Sec Audit Store 1",
+     "products": 0
+    },
+    {
+     "id": "sec-audit-store-2-1795975863",
+     "name": "Sec Audit Store 2",
+     "products": 0
+    }
+   ]
+  },
+  "publicStats": {
+   "products": 725,
+   "stores": 12,
+   "orders": 76,
+   "reviews": 6
+  },
+  "emptyStorefront": {
+   "title": "L2X",
+   "bodySnippet": "Home › Suppliers › L2X L L2X Not rated yet · 0 followers + FOLLOW Search in this store Seller info Country Bangladesh Store Home Products ⌄ Sale Feedback Discounts & coupons ‹ › Sign in to see this st",
+   "pageErrors": []
+  }
+ },
+ "home": {
+  "storesStat": "12\nStores",
+  "pageErrors": []
+ },
+ "newItems": {
+  "storeSectionAbout": {
+   "definedAt": "suite.js:2524",
+   "dataDoStoreTabElements": 0,
+   "storeContentIdElements": 0,
+   "rawStoreSince": true,
+   "soleCallerStill4382": true
+  },
+  "reviewsCount": {
+   "spykar": {
+    "name": "Spykar",
+    "reviews_count": 2,
+    "rating": 5,
+    "liveReviewsTotal": 1
+   },
+   "blackBow": {
+    "name": "Black Bow",
+    "reviews_count": 2,
+    "rating": 5,
+    "liveReviewsTotal": 1
+   }
+  },
+  "itemS": {
+   "sourceLine1212": "&format!(\"৳{} · {} item(s)\", o.order.total, o.items.len()),",
+   "sourceHasItemS": true,
+   "notifications": {
+    "status": 200,
+    "total": 20,
+    "itemSCount": 9,
+    "samples": [
+     "৳2699 · 1 item(s)",
+     "৳6138 · 2 item(s)",
+     "৳4309 · 3 item(s)",
+     "৳4309 · 3 item(s)",
+     "৳2699 · 1 item(s)"
+    ]
+   }
+  }
+ }
+}

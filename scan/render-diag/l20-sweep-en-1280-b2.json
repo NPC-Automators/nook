@@ -1,0 +1,740 @@
+{
+ "lang": "en",
+ "width": 1280,
+ "batch": "2",
+ "pages": {
+  "seller-landing-out": {
+   "url": "/commerce.html?view=seller",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Overview",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-overview": {
+   "url": "/commerce.html?view=seller&tab=overview",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Overview",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-products": {
+   "url": "/commerce.html?view=seller&tab=products",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Products",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-orders": {
+   "url": "/commerce.html?view=seller&tab=orders",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Orders",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-finances": {
+   "url": "/commerce.html?view=seller&tab=finances",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Finances & payouts",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-notifications": {
+   "url": "/commerce.html?view=seller&tab=notifications",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Notifications",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-ds": {
+   "url": "/commerce.html?view=seller&tab=ds-centre",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "DS Centre",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    },
+    {
+     "parent": "ARTICLE.mini-card@306",
+     "members": [
+      {
+       "t": "Men’s FashionSpykar Men Stri",
+       "h": 220,
+       "y": 1224,
+       "w": 148
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 260,
+       "y": 1224,
+       "w": 148
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 241,
+       "y": 1224,
+       "w": 148
+      },
+      {
+       "t": "Men’s FashionNavy Thermal Un",
+       "h": 220,
+       "y": 1224,
+       "w": 148
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 241,
+       "y": 1224,
+       "w": 148
+      }
+     ],
+     "hSpread": 40,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@386",
+     "members": [
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 241,
+       "y": 1545,
+       "w": 148
+      },
+      {
+       "t": "Beauty & Personal CareBlush ",
+       "h": 220,
+       "y": 1545,
+       "w": 148
+      }
+     ],
+     "hSpread": 21,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@487",
+     "members": [
+      {
+       "t": "Men’s FashionSpykar Men Stri",
+       "h": 241,
+       "y": 1950,
+       "w": 148
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 262,
+       "y": 1950,
+       "w": 148
+      },
+      {
+       "t": "Grocery & Gourmet FoodBlack ",
+       "h": 241,
+       "y": 1950,
+       "w": 148
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 262,
+       "y": 1950,
+       "w": 148
+      },
+      {
+       "t": "Beauty & Personal CareBlush ",
+       "h": 241,
+       "y": 1950,
+       "w": 148
+      }
+     ],
+     "hSpread": 21,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@568",
+     "members": [
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 281,
+       "y": 2272,
+       "w": 148
+      },
+      {
+       "t": "Luggage & Travel GearGold an",
+       "h": 241,
+       "y": 2272,
+       "w": 148
+      }
+     ],
+     "hSpread": 40,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@685",
+     "members": [
+      {
+       "t": "Men’s FashionSpykar Men Stri",
+       "h": 241,
+       "y": 2738,
+       "w": 148
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 262,
+       "y": 2738,
+       "w": 148
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 260,
+       "y": 2738,
+       "w": 148
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 262,
+       "y": 2738,
+       "w": 148
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 281,
+       "y": 2738,
+       "w": 148
+      }
+     ],
+     "hSpread": 40,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@770",
+     "members": [
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 262,
+       "y": 3081,
+       "w": 148
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 281,
+       "y": 3081,
+       "w": 148
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-campaigns": {
+   "url": "/commerce.html?view=seller&tab=campaigns",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Campaigns",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-guides": {
+   "url": "/commerce.html?view=seller&tab=guides",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Seller guides & policies",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-settings": {
+   "url": "/commerce.html?view=seller&tab=settings",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Settings",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-register": {
+   "url": "/commerce.html?view=seller-register",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Sell on Nook",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-landing-in": {
+   "url": "/commerce.html?view=seller",
+   "docOverX": false,
+   "scrollW": 1280,
+   "h1": "Overview",
+   "rows": [
+    {
+     "parent": "DIV.market-header-main@2",
+     "members": [
+      {
+       "t": "nook.",
+       "h": 44,
+       "y": 8,
+       "w": 96
+      },
+      {
+       "t": "Deliver toDhaka",
+       "h": 48,
+       "y": 6,
+       "w": 93
+      },
+      {
+       "t": "",
+       "h": 48,
+       "y": 6,
+       "w": 42
+      },
+      {
+       "t": "Returns& Orders",
+       "h": 48,
+       "y": 6,
+       "w": 71
+      },
+      {
+       "t": "Cart3",
+       "h": 48,
+       "y": 6,
+       "w": 106
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 2
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  }
+ },
+ "pageErrors": []
+}

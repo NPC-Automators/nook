@@ -1,0 +1,59 @@
+{
+  "hero": {
+    "slideCount": 0,
+    "slides": [],
+    "heroText": "",
+    "hasPrev": true,
+    "hasNext": true,
+    "nextChangedText": false,
+    "before": "",
+    "after": "",
+    "prevChangedText": false,
+    "pageErrors": []
+  },
+  "keyboardShortcuts": {
+    "found": true,
+    "label": "Keyboard shortcuts",
+    "dialogBefore": null,
+    "dialogAfterVisible": []
+  },
+  "followLoggedOut": {
+    "button": "4.7★ store rating · 1 follower",
+    "after": {
+      "url": "http://localhost:3000/commerce.html?view=store&id=demo-store&tab=feedback",
+      "dialog": [],
+      "bodyHasLogin": true
+    }
+  },
+  "rail390": {
+    "nextRect": [
+      32,
+      32
+    ],
+    "prevDisabled": true,
+    "nextDisabled": false,
+    "scroller": null,
+    "scrollBefore": -1,
+    "scrollAfter": -1
+  },
+  "sitemapView_global": {
+    "h1": "Global shopping",
+    "len": 24410,
+    "homeFeed": false
+  },
+  "sitemapView_suppliers": {
+    "h1": "Supplier directory",
+    "len": 3705,
+    "homeFeed": false
+  },
+  "sitemapView_samples": {
+    "h1": "Sample center",
+    "len": 3708,
+    "homeFeed": false
+  },
+  "sitemapView_trade": {
+    "h1": "Trade services",
+    "len": 2753,
+    "homeFeed": false
+  }
+}

@@ -1,0 +1,769 @@
+{
+  "tabs": [
+    {
+      "tab": "overview",
+      "h1": "Overview",
+      "len": 1488,
+      "body": "Overview | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Total sales | ৳1,141 | Net revenue · completed orders, after the 5% fee | Orders | 56 | All time | Products | 725 | Active listings | Pending orders | 15 | Placed + confirmed | Today's sales | ৳320,105 | Today · Asia/Dhaka | Today's orders | 30 | Today · Asia/Dhaka | Available balance | ৳941 | Completed orders, after the 5% fee | ⚠ 15 orders awaiting shipment › | ⚠ 58 products low on stock › | Sales — last 14 days | 7d | 14d | 30d | 11-17 | 11-18 | 11-19 | 1",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "7d",
+        "14d",
+        "30d",
+        "Manage",
+        "Manage",
+        "Manage"
+      ]
+    },
+    {
+      "tab": "notifications",
+      "h1": "Notifications",
+      "len": 11337,
+      "body": "Notifications | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Notifications | Mark all read | Today | ● | New dispute on order 90d891e2-3d97-42e8-ba48-b013ec7b2779 — L20B visibility probe: refund-only dispute. | 11/30/2026 | ● | New order NK-20261130-0126 on Demo Store — ৳710 · 1 item(s) | 11/30/2026 | ● | Buyer accepted your counter-offer (৳100) on order 31331886-8d8a-456f-9b6e-d5e09f39b3ba | 11/30/2026 | ● | New dispute on order 31331886-8d8a-456f-9b6e-d5e09f39b3ba — L20B E2E: item not as described, want partial",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Mark all read"
+      ]
+    },
+    {
+      "tab": "products",
+      "h1": "Products",
+      "len": 6874,
+      "body": "Products | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Products | Add product | Bulk upload | Bulk price change | Material Center | Export CSV | Active: 706 Draft: 0 Low stock: 58 Out of stock: 19 | Product diagnosis — needs-work list › | Search | Department | All departments | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Computers, Office & Security | Home & Kitchen | Fur",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Add product",
+        "Bulk upload",
+        "Bulk price change",
+        "Material Center",
+        "Export CSV",
+        "Product diagnosis — needs-work list ›"
+      ]
+    },
+    {
+      "tab": "inventory",
+      "h1": "Inventory",
+      "len": 2935,
+      "body": "Inventory | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Inventory | 725 results | Search products | Filter | All stock | Low stock | Out of stock | Apply | Product\tSKU\tAvailable\tLow-stock at\tStatus\tActions | 7UP Lemon Lime Soda Cans 6-Pack | Single (53) · Pack of 3 (78) · Pack of 2 (39)\t4644EE7C\t278\t5\tIn stock\tAdjust Threshold History | 9mm Label Tape Cartridge | Standard (42)\t94DBDF57\t297\t5\tIn stock\tAdjust Threshold History | A4 Copy Paper Box | Standard (18)\t19CEC92C\t43\t5\tIn stock\tAdjust Threshold History | A4",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Apply",
+        "Adjust",
+        "Threshold",
+        "History",
+        "Adjust",
+        "Threshold"
+      ]
+    },
+    {
+      "tab": "orders",
+      "h1": "Orders",
+      "len": 2444,
+      "body": "Orders | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Orders | 20 results | On this page: Placed (2) · Confirmed (0) · Shipped (2) · Delivered (3) · Completed (1) · Cancelled (12) | Search, status and dates are filtered on the server. Just-in-time (JIT) orders: no JIT handling exists yet (Phase 3). Packing slips print from the order detail — use “Manage” on an order, then “Print packing slip”. | Order search | Status | All statuses | Placed | Confirmed | Shipped | Delivered | Completed | Cancelled | From | To | P",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Apply filters",
+        "Clear",
+        "Mark shipped",
+        "Export CSV",
+        "Manage",
+        "Manage"
+      ]
+    },
+    {
+      "tab": "returns",
+      "h1": "Returns & disputes",
+      "len": 922,
+      "body": "Returns & disputes | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Returns & disputes | Returns | Disputes (5 open) | Return policy: 15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days. Edit policy | Buyer return requests arrive as disputes — open one below to reply, refund, replace or reject. Resolved returns stay listed here. | Order\tBuyer\tReason\tRefund\tStatus\tAction | NK-20261130-0001\tL6A Buyer",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Returns",
+        "Disputes (5 open)",
+        "Edit policy",
+        "Open dispute"
+      ]
+    },
+    {
+      "tab": "returns-disputes",
+      "h1": "Returns & disputes",
+      "len": 1731,
+      "body": "Returns & disputes | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Returns & disputes | Returns | Disputes (5 open) | Dispute\tOrder\tBuyer\tReason\tStatus\tAction | 0cae3bce\tNK-20261130-0063\tL14 Fix Buyer3\tL14 fix verification dispute 2 — order has not arrived.\tOpen\tOpen dispute | 186bc6a2\tNK-20261130-0001\tL6A Buyer\tL6 audit probe: item arrived damaged, requesting return and refund. | Claim: Return & Refund | Refund requested: ৳6,756 | Items: Pearl Necklace and Crystal Earrings Set | Return method: Return the item\tOpe",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Returns",
+        "Disputes (5 open)",
+        "Open dispute",
+        "Open dispute",
+        "Open dispute",
+        "Open dispute"
+      ]
+    },
+    {
+      "tab": "drafts",
+      "h1": "Draft orders",
+      "len": 394,
+      "body": "Draft orders | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Draft orders | Draft orders isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace"
+      ]
+    },
+    {
+      "tab": "abandoned",
+      "h1": "Abandoned checkouts",
+      "len": 385,
+      "body": "Abandoned checkouts | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Incomplete checkouts | The latest checkout started in this browser appears here until an order is placed. | No incomplete checkouts yet.",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace"
+      ]
+    },
+    {
+      "tab": "messages",
+      "h1": "Messages",
+      "len": 522,
+      "body": "Messages | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Messages | Buyer–seller messaging isn’t available yet — there is no server inbox, so no messages can be sent or received here. Buyers cannot message this store yet, and there are no auto-reply rules, read receipts, photo attachments or measured response rate (Phase 3: messaging API).",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace"
+      ]
+    },
+    {
+      "tab": "customers",
+      "h1": "Customers",
+      "len": 2480,
+      "body": "Customers | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Customers | 29 results | Buyers from your orders. Segments are by order count: New (1 order), Regular (2–4), VIP (5+). | Segment | All segments | New | Regular | VIP | Apply | Customer\tCity\tOrders\tTotal spent\tLast order\tSegment\tNotes\tAction | R2 Buyer\tDhaka\t1\t৳440\t11/30/2026\tNew\t—\tEdit notes View orders | L14 Fix Buyer3\tDhaka\t1\t৳294\t11/30/2026\tNew\t—\tEdit notes View orders | L12A Buyer\tDhaka\t2\t৳722\t11/30/2026\tRegular\t—\tEdit notes View orders | L12A Buyer2\tDh",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Apply",
+        "Edit notes",
+        "View orders",
+        "Edit notes",
+        "View orders",
+        "Edit notes"
+      ]
+    },
+    {
+      "tab": "reviews",
+      "h1": "Reviews",
+      "len": 2207,
+      "body": "Reviews | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Store reviews | Latest buyer reviews of this store. | Store rating: 4.7 ★ (6 reviews) | Item as described | — | Communication | — | Shipping speed | — | Positive feedback | — | The 3-dimension breakdown (Item as described / Communication / Shipping speed) and positive-feedback % aren’t reported by the seller API yet — reviews are never aggregated to store level (Phase 3: review aggregation). | ★★★★★ J2 verified review Verified purchase | Bought and received —",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Black Bow Pearl Drop Earrings ↗",
+        "Save reply",
+        "Red Strawberry Stud Earrings – Cute Fruit ↗",
+        "Save reply",
+        "Red Strawberry Stud Earrings – Cute Fruit ↗",
+        "Save reply"
+      ]
+    },
+    {
+      "tab": "qa",
+      "h1": "Q&A",
+      "len": 1281,
+      "body": "Q&A | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Questions & Answers | 5 results | Questions buyers asked about your products. Seller replies aren’t available yet — you can view the question on the product page. | L14C audit test question — does this come in blue? | Spykar Men Stripes Grey Sweaters ↗ — L14C Buyer2 · 11/30/2026 | Awaiting an answer from the seller | L11 audit test question — please ignore: does this ship to Chittagong? (Loop 11 audit, 2026-11-30) | Red Strawberry Stud Earrings – Cute Fruit ↗ — D",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Spykar Men Stripes Grey Sweaters ↗",
+        "Red Strawberry Stud Earrings – Cute Fruit ↗",
+        "Red Bow Pearl Drop Earrings ↗",
+        "Black Bow Pearl Drop Earrings ↗",
+        "Black Bow Pearl Drop Earrings ↗"
+      ]
+    },
+    {
+      "tab": "analytics",
+      "h1": "Analytics",
+      "len": 1710,
+      "body": "Analytics | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Sales overview | 7d | 30d | 90d | The seller API reports the last 14 days only, so the 30d/90d views show those 14 days — they are not a full month or quarter. | No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages (Phase 3: analytics export). | Total sales | ৳320,105 | Last 14 days | Orders | 30 | Last 14 days | Average order value | ৳10,670 | Last 14 days | Conversion rate | ",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "7d",
+        "30d",
+        "90d"
+      ]
+    },
+    {
+      "tab": "promotions",
+      "h1": "Promotions",
+      "len": 1528,
+      "body": "Promotions | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Promotions | Coupons | Store sale | Bundle deals | Flash deals & campaigns | Follow & rewards | Nook Coins | Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. | Create coupon | Code\tOff\tMin subtotal\tUsed\tValid\tLimit\tStatus\tActions | L10BC01\t৳30\t৳0\t1\tNo exp",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Coupons",
+        "Store sale",
+        "Bundle deals",
+        "Flash deals & campaigns",
+        "Follow & rewards",
+        "Nook Coins"
+      ]
+    },
+    {
+      "tab": "promotions-coupons",
+      "h1": "Promotions",
+      "len": 1528,
+      "body": "Promotions | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Promotions | Coupons | Store sale | Bundle deals | Flash deals & campaigns | Follow & rewards | Nook Coins | Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. | Create coupon | Code\tOff\tMin subtotal\tUsed\tValid\tLimit\tStatus\tActions | L10BC01\t৳30\t৳0\t1\tNo exp",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Coupons",
+        "Store sale",
+        "Bundle deals",
+        "Flash deals & campaigns",
+        "Follow & rewards",
+        "Nook Coins"
+      ]
+    },
+    {
+      "tab": "promotions-sale",
+      "h1": "Promotions",
+      "len": 542,
+      "body": "Promotions | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Promotions | Coupons | Store sale | Bundle deals | Flash deals & campaigns | Follow & rewards | Nook Coins | Store sales are saved in this browser only — the seller API has no store-sale endpoint yet, so no sale banner appears on the live storefront (Phase 3). | Create store sale | No store sales yet.",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Coupons",
+        "Store sale",
+        "Bundle deals",
+        "Flash deals & campaigns",
+        "Follow & rewards",
+        "Nook Coins"
+      ]
+    },
+    {
+      "tab": "promotions-bundles",
+      "h1": "Promotions",
+      "len": 556,
+      "body": "Promotions | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Promotions | Coupons | Store sale | Bundle deals | Flash deals & campaigns | Follow & rewards | Nook Coins | Bundle deals are saved in this browser only — the seller API has no bundle endpoint yet, so no “Bundle deal” tag appears on product pages or in the cart (Phase 3). | Create bundle deal | No bundle deals yet.",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Coupons",
+        "Store sale",
+        "Bundle deals",
+        "Flash deals & campaigns",
+        "Follow & rewards",
+        "Nook Coins"
+      ]
+    },
+    {
+      "tab": "promotions-campaigns",
+      "h1": "Promotions",
+      "len": 884,
+      "body": "Promotions | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Promotions | Coupons | Store sale | Bundle deals | Flash deals & campaigns | Follow & rewards | Nook Coins | Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has no",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Coupons",
+        "Store sale",
+        "Bundle deals",
+        "Flash deals & campaigns",
+        "Follow & rewards",
+        "Nook Coins"
+      ]
+    },
+    {
+      "tab": "promotions-follow",
+      "h1": "Promotions",
+      "len": 908,
+      "body": "Promotions | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Promotions | Coupons | Store sale | Bundle deals | Flash deals & campaigns | Follow & rewards | Nook Coins | Set up a follow reward (auto-issue coming in Phase 3). The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons in the seller API (Phase 3: follow-reward auto-issue + targeted coupons). | Activity name (max 32 characters, internal only) | Reward coupon | L10BC01 | L11B20 | L12",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Coupons",
+        "Store sale",
+        "Bundle deals",
+        "Flash deals & campaigns",
+        "Follow & rewards",
+        "Nook Coins"
+      ]
+    },
+    {
+      "tab": "promotions-coins",
+      "h1": "Promotions",
+      "len": 587,
+      "body": "Promotions | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Promotions | Coupons | Store sale | Bundle deals | Flash deals & campaigns | Follow & rewards | Nook Coins | Nook Coins at this store — platform rule, not a seller setting: 100 coins = ৳10 off at checkout. Buyers earn coins from the daily check-in (+20 coins) and confirmed delivery (+5 coins). | Coin totals aren’t reported by the seller API yet.",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Coupons",
+        "Store sale",
+        "Bundle deals",
+        "Flash deals & campaigns",
+        "Follow & rewards",
+        "Nook Coins"
+      ]
+    },
+    {
+      "tab": "marketing",
+      "h1": "Marketing",
+      "len": 379,
+      "body": "Marketing | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Marketing | Create campaign | A live (Active) campaign adds an “Ad” label to this store's listings in this browser only. | No campaigns yet.",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Create campaign"
+      ]
+    },
+    {
+      "tab": "discounts",
+      "h1": "Coupons",
+      "len": 1525,
+      "body": "Coupons | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Promotions | Coupons | Store sale | Bundle deals | Flash deals & campaigns | Follow & rewards | Nook Coins | Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved. | Create coupon | Code\tOff\tMin subtotal\tUsed\tValid\tLimit\tStatus\tActions | L10BC01\t৳30\t৳0\t1\tNo expiry",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Coupons",
+        "Store sale",
+        "Bundle deals",
+        "Flash deals & campaigns",
+        "Follow & rewards",
+        "Nook Coins"
+      ]
+    },
+    {
+      "tab": "campaigns",
+      "h1": "Campaigns",
+      "len": 883,
+      "body": "Campaigns | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Promotions | Coupons | Store sale | Bundle deals | Flash deals & campaigns | Follow & rewards | Nook Coins | Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet (Phase 3: server-side campaign participation). No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals) — Phase 3. Nook has not",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Coupons",
+        "Store sale",
+        "Bundle deals",
+        "Flash deals & campaigns",
+        "Follow & rewards",
+        "Nook Coins"
+      ]
+    },
+    {
+      "tab": "affiliate",
+      "h1": "Affiliate & partners",
+      "len": 877,
+      "body": "Affiliate & partners | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Nook Affiliate | Nook's product-affiliate programme is an invite-only pilot for buyers who promote products — sign up and see your real stats (clicks, orders, commissions) on the Affiliate programme page ↗. Commission rates are set per campaign; no rate is promised. | There is no seller-referral programme yet: Nook pays nothing for referring sellers, and no referral link or seller earnings exist — that programme is a product decision, not a page ",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Affiliate programme page ↗",
+        "Sell on Nook Business (B2B) ↗",
+        "Submit application"
+      ]
+    },
+    {
+      "tab": "store-profile",
+      "h1": "Store profile",
+      "len": 2039,
+      "body": "Store profile | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Store profile | Preview storefront ↗ | Name, description and city below save to the server. Banner, logo, announcement bar, featured products and store categories are saved in this browser only — the seller API has no field for them (Phase 3). The live storefront reads them from this browser when present and labels them browser-only; another browser or device won’t see them. | Verification: Verified seller — Verification approved — you can publish produ",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Preview storefront ↗",
+        "Verification (KYC) ›",
+        "Save store profile"
+      ]
+    },
+    {
+      "tab": "verification",
+      "h1": "Verification (KYC)",
+      "len": 1758,
+      "body": "Verification (KYC) | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Verification (KYC) | Verified seller | Verification approved — you can publish products. Your store opens immediately and drafts can be prepared at once — publishing goes live after verification is approved. | Status | Verified seller | Submitted | 11/29/2026 | Reviewed | 11/29/2026 | Missing documents | None — document set complete. | Documents | Document\tFile\tSize\tUploaded\tView | NID card — front\td7b4e578-9caa-40bd-a249-353e7e7c0ddf.png Demo\t28 K",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "View",
+        "View",
+        "View",
+        "View",
+        "View",
+        "Resubmit for review"
+      ]
+    },
+    {
+      "tab": "store-categories",
+      "h1": "Store categories",
+      "len": 532,
+      "body": "Store categories | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Store categories | New category | Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there). | No store categories yet.",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "New category"
+      ]
+    },
+    {
+      "tab": "collections",
+      "h1": "Collections",
+      "len": 391,
+      "body": "Collections | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Collections | Collections isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace"
+      ]
+    },
+    {
+      "tab": "content",
+      "h1": "Content",
+      "len": 379,
+      "body": "Content | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Content | Content isn’t available yet — there is no server support for it, so nothing is listed here and nothing can be created yet (Phase 3).",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace"
+      ]
+    },
+    {
+      "tab": "finances",
+      "h1": "Finances & payouts",
+      "len": 2695,
+      "body": "Finances & payouts | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Available balance | ৳941 | Completed orders, net of fee and refunds, minus withdrawals | Pending balance | ৳301,492 | Net value of orders placed, confirmed, shipped or delivered — not yet completed · fee is 5% of the goods total, excluding shipping · moves to Available balance when the order completes | Gross revenue | ৳1,300 | Goods total of completed orders, before fee and refunds | Nook fee (5%) | ৳59 | 5% of the goods total on completed orders,",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Request payout",
+        "Cancel",
+        "Cancel",
+        "Export CSV"
+      ]
+    },
+    {
+      "tab": "shipping",
+      "h1": "Shipping & delivery",
+      "len": 700,
+      "body": "Shipping & delivery | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Shipping templates | Add template | No shipping templates yet. | Courier partners | No live courier connection exists — a courier is chosen per order and the tracking number is recorded on the order (§ Orders → Manage). | Delivery settings | Handling time | Same day | 1 day | 2 days | Ship from (city) | Dhaka | Chattogram | Sylhet | Rajshahi | Khulna | Barishal | Rangpur | Mymensingh | Other district | Note shown to buyers | Save delivery settings",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Add template",
+        "Save delivery settings"
+      ]
+    },
+    {
+      "tab": "payments",
+      "h1": "Payments",
+      "len": 410,
+      "body": "Payments | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Payments | Edit payout method | Add payment method | Payout method: bKash · 01711111111 | Nook fee: 5% of completed orders. No listing fee. | No payment configurations yet.",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Edit payout method",
+        "Add payment method"
+      ]
+    },
+    {
+      "tab": "performance",
+      "h1": "Performance",
+      "len": 1863,
+      "body": "Performance | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Seller score | Seller score, response and shipping rates, dispute and cancellation rates, and badges aren’t reported by the seller API yet — nothing is shown here until they are. | Detailed seller ratings (DSR) | Item as described / Communication / Shipping speed — no 3-dimension breakdown is reported by the seller API yet, and there is no positive-feedback % or feedback-history table (Phase 3: review aggregation). | Nook Choice eligibility | Nook has no ",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "See all reviews & reply ↗"
+      ]
+    },
+    {
+      "tab": "settings",
+      "h1": "Settings",
+      "len": 624,
+      "body": "Settings | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Settings | Store name | Contact email | Currency | Language | English | বাংলা | Notification preferences | Saved to your account — these choices travel with your account. | New order | New message | Return request | Payout completed | Weekly summary | Vacation mode (storefront shows “This store is on a short break” and listings are hidden from search) | Back on (date) | Save settings",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Save settings"
+      ]
+    },
+    {
+      "tab": "staff",
+      "h1": "Users & permissions",
+      "len": 332,
+      "body": "Users & permissions | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Users & permissions | Add team role | No invitations are sent. | No team roles yet.",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Add team role"
+      ]
+    },
+    {
+      "tab": "domains",
+      "h1": "Domains",
+      "len": 372,
+      "body": "Domains | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Domains | Add domain | DNS is not changed here. | No domains yet. | Or use a Nook subdomain: demo-store.nook.example Use this subdomain",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Add domain",
+        "Use this subdomain"
+      ]
+    },
+    {
+      "tab": "guides",
+      "h1": "Seller guides & policies",
+      "len": 1125,
+      "body": "Seller guides & policies | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Seller guides & policies | Search guides | Search | Basic Rules | How to list your first product | Seller performance rules | Shop Management | Packing & shipping checklist | Store announcement | Product Management | Listing quality | Variants & stock | Transaction Management | How payouts work | Return & refund rules | Logistics Management | Choosing a courier | Delivery windows | Violation Penalty Rules | What counts as a violation | Mercha",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Search",
+        "Send to support"
+      ]
+    },
+    {
+      "tab": "ds-centre",
+      "h1": "DS Centre",
+      "len": 5197,
+      "body": "DS Centre | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | DS Centre | Make dropshipping easy with Winning Products on Nook. | Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). | Find products to sell | Product analysis | Dropshipping API | Financial services | Find products to sell | Search products | Min price (BDT) | Max price (BDT) | Free shi",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Find products to sell",
+        "Product analysis",
+        "Dropshipping API",
+        "Financial services",
+        "Search",
+        "Search by image"
+      ]
+    },
+    {
+      "tab": "ds-centre-find",
+      "h1": "DS Centre",
+      "len": 5197,
+      "body": "DS Centre | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | DS Centre | Make dropshipping easy with Winning Products on Nook. | Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). | Find products to sell | Product analysis | Dropshipping API | Financial services | Find products to sell | Search products | Min price (BDT) | Max price (BDT) | Free shi",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Find products to sell",
+        "Product analysis",
+        "Dropshipping API",
+        "Financial services",
+        "Search",
+        "Search by image"
+      ]
+    },
+    {
+      "tab": "ds-centre-analysis",
+      "h1": "DS Centre",
+      "len": 3227,
+      "body": "DS Centre | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | DS Centre | Make dropshipping easy with Winning Products on Nook. | Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s). | Find products to sell | Product analysis | Dropshipping API | Financial services | Product analysis | Paste a product link | Analyze | Or pick a product | Spykar Men Str",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace",
+        "Find products to sell",
+        "Product analysis",
+        "Dropshipping API",
+        "Financial services",
+        "Analyze",
+        "Analyze"
+      ]
+    },
+    {
+      "tab": "developer",
+      "h1": "Developer & API",
+      "len": 3089,
+      "body": "Developer & API | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Developer & API | Reference for Nook’s seller APIs. No calls are made from this page. | Seller API | Seller Center talks to the Nook backend at /api/v1/seller with a Bearer JWT (from seller registration). | Products | List, create, and update products. GET /api/v1/seller/products · POST /api/v1/seller/products · PATCH /api/v1/seller/products/{id} | Inventory | Stock levels and variant stock. GET /api/v1/seller/inventory · PATCH /api/v1/seller/inventor",
+      "flags": [
+        "placeholder-or-not-yet"
+      ],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace"
+      ]
+    },
+    {
+      "tab": "b2b",
+      "h1": "Wholesale & B2B",
+      "len": 454,
+      "body": "Wholesale & B2B | Demo Store · Manage your store. | 🔔 Notifications (100) | View marketplace ↗ | Verification: Verified seller — Verification approved — you can publish products. Verification (KYC) › | Search Seller Center | Search workspace | Quote inbox | Wholesale & B2B quotes aren’t available yet — there is no quote inbox and no request-for-quote endpoint, so no buyer quote requests arrive here and no offers can be sent (Phase 3: B2B quote API).",
+      "flags": [],
+      "buttons": [
+        "🔔 Notifications (100)",
+        "View marketplace ↗",
+        "Verification (KYC) ›",
+        "Search workspace"
+      ]
+    }
+  ]
+}

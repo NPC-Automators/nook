@@ -1,0 +1,554 @@
+{
+ "lang": "bn",
+ "width": 390,
+ "batch": "1",
+ "pages": {
+  "home": {
+   "url": "/",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "৫৫% পর্যন্ত ছাড় >",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "search": {
+   "url": "/commerce.html?view=search&q=sneakers",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "“sneakers” এর ফলাফল",
+   "rows": [
+    {
+     "parent": "DIV.rich-copy@768",
+     "members": [
+      {
+       "t": "Black Mesh Casual Shoes",
+       "h": 17,
+       "y": 3071,
+       "w": 158
+      },
+      {
+       "t": "White Canvas Sneakers",
+       "h": 23,
+       "y": 3071,
+       "w": 158
+      }
+     ],
+     "hSpread": 6,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@869",
+     "members": [
+      {
+       "t": "Black and Pink High-Top Bask",
+       "h": 37,
+       "y": 3478,
+       "w": 158
+      },
+      {
+       "t": "White Lace-Up Sneakers",
+       "h": 17,
+       "y": 3478,
+       "w": 158
+      }
+     ],
+     "hSpread": 20,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@978",
+     "members": [
+      {
+       "t": "White Casual Sneakers",
+       "h": 19,
+       "y": 3911,
+       "w": 158
+      },
+      {
+       "t": "White Low-Top Casual Sneaker",
+       "h": 34,
+       "y": 3911,
+       "w": 158
+      }
+     ],
+     "hSpread": 15,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "pdp": {
+   "url": "/commerce.html?view=product&id=010f6e21-845a-4fa6-90a1-cd610ec4bca3",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Red Strawberry Stud Earrings – Cute Fruit",
+   "rows": [
+    {
+     "parent": "ARTICLE.mini-card@1165",
+     "members": [
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গGold Me",
+       "h": 232,
+       "y": 4662,
+       "w": 188
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack B",
+       "h": 251,
+       "y": 4662,
+       "w": 188
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গBlack V",
+       "h": 232,
+       "y": 4662,
+       "w": 188
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গPearl N",
+       "h": 251,
+       "y": 4662,
+       "w": 188
+      },
+      {
+       "t": "গয়না, ঘড়ি ও অনুষঙ্গRed Bow",
+       "h": 251,
+       "y": 4662,
+       "w": 188
+      }
+     ],
+     "hSpread": 19,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "cart": {
+   "url": "/commerce.html?view=cart",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "কার্ট",
+   "rows": [
+    {
+     "parent": "DIV.rich-copy@280",
+     "members": [
+      {
+       "t": "Spykar Men Stripes Grey Swea",
+       "h": 34,
+       "y": 1119,
+       "w": 158
+      },
+      {
+       "t": "Red Strawberry Stud Earrings",
+       "h": 37,
+       "y": 1119,
+       "w": 158
+      }
+     ],
+     "hSpread": 3,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@374",
+     "members": [
+      {
+       "t": "Gold Metal Hair Claw Clip",
+       "h": 19,
+       "y": 1497,
+       "w": 158
+      },
+      {
+       "t": "Navy Thermal Underwear Set",
+       "h": 34,
+       "y": 1497,
+       "w": 158
+      }
+     ],
+     "hSpread": 15,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@565",
+     "members": [
+      {
+       "t": "Black Velvet Bow Hair Clip",
+       "h": 39,
+       "y": 2262,
+       "w": 158
+      },
+      {
+       "t": "Blush Compact Set – Rosy Che",
+       "h": 34,
+       "y": 2262,
+       "w": 158
+      }
+     ],
+     "hSpread": 5,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@669",
+     "members": [
+      {
+       "t": "White Split Air Conditioner",
+       "h": 40,
+       "y": 2675,
+       "w": 158
+      },
+      {
+       "t": "Pearl Necklace and Crystal E",
+       "h": 34,
+       "y": 2675,
+       "w": 158
+      }
+     ],
+     "hSpread": 6,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@766",
+     "members": [
+      {
+       "t": "Gold and Black Zip-Around Wa",
+       "h": 34,
+       "y": 3063,
+       "w": 158
+      },
+      {
+       "t": "Red Bow White Pom-Pom Drop E",
+       "h": 44,
+       "y": 3063,
+       "w": 158
+      }
+     ],
+     "hSpread": 10,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "account": {
+   "url": "/commerce.html?view=account",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "স্বাগতম, Esc Test Buyer",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "orders": {
+   "url": "/commerce.html?view=account&tab=orders",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "অর্ডার ও ফেরত",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "wishlist": {
+   "url": "/commerce.html?view=account&tab=wishlist",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "স্বাগতম, Esc Test Buyer",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "coupons": {
+   "url": "/commerce.html?view=account&tab=coupons",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "স্বাগতম, Esc Test Buyer",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "coins": {
+   "url": "/commerce.html?view=account&tab=coins",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "স্বাগতম, Esc Test Buyer",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "settings": {
+   "url": "/commerce.html?view=account&tab=settings",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "স্বাগতম, Esc Test Buyer",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "order-detail": {
+   "url": "/commerce.html?view=order&id=1ffc6eed-a559-44f5-887e-7f3ef0869d22",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "NK-20261130-0022",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "help": {
+   "url": "/commerce.html?view=help",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "হ্যালো, আজ আমরা কীভাবে সাহায্য করতে পারি?",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store": {
+   "url": "/commerce.html?view=store&id=demo-store",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Demo Store",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store-allitems": {
+   "url": "/commerce.html?view=store&id=demo-store&tab=all-items",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Demo Store",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store-feedback": {
+   "url": "/commerce.html?view=store&id=demo-store&tab=feedback",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Demo Store",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "dept-women": {
+   "url": "/commerce.html?view=department&id=women",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "নারীদের ফ্যাশন",
+   "rows": [
+    {
+     "parent": "DIV.rich-image@395",
+     "members": [
+      {
+       "t": "",
+       "h": 204,
+       "y": 1581,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 152,
+       "y": 1581,
+       "w": 152
+      }
+     ],
+     "hSpread": 52,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@584",
+     "members": [
+      {
+       "t": "Womens Black Yoga Leggings S",
+       "h": 40,
+       "y": 2338,
+       "w": 158
+      },
+      {
+       "t": "Pink Patterned Pajama Set",
+       "h": 34,
+       "y": 2338,
+       "w": 158
+      }
+     ],
+     "hSpread": 6,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@647",
+     "members": [
+      {
+       "t": "",
+       "h": 202,
+       "y": 2590,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 269,
+       "y": 2590,
+       "w": 152
+      }
+     ],
+     "hSpread": 67,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@832",
+     "members": [
+      {
+       "t": "W Women Teal Jacket",
+       "h": 17,
+       "y": 3327,
+       "w": 158
+      },
+      {
+       "t": "Red Rose Blue & Black Nightd",
+       "h": 34,
+       "y": 3327,
+       "w": 158
+      }
+     ],
+     "hSpread": 17,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@944",
+     "members": [
+      {
+       "t": "W Women Maroon Tunic",
+       "h": 19,
+       "y": 3775,
+       "w": 158
+      },
+      {
+       "t": "Fila Women Navy Blue Savari ",
+       "h": 34,
+       "y": 3775,
+       "w": 158
+      }
+     ],
+     "hSpread": 15,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@1062",
+     "members": [
+      {
+       "t": "Avirate Black & Purple Dress",
+       "h": 40,
+       "y": 4249,
+       "w": 158
+      },
+      {
+       "t": "Amante Women Pink Briefs PFC",
+       "h": 34,
+       "y": 4249,
+       "w": 158
+      }
+     ],
+     "hSpread": 6,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@1168",
+     "members": [
+      {
+       "t": "Scullers For Her Charcoal Bl",
+       "h": 38,
+       "y": 4672,
+       "w": 158
+      },
+      {
+       "t": "Jockey Pink Solid Non-Wired ",
+       "h": 34,
+       "y": 4672,
+       "w": 158
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@1377",
+     "members": [
+      {
+       "t": "ADIDAS Women's Essential Cin",
+       "h": 37,
+       "y": 5510,
+       "w": 158
+      },
+      {
+       "t": "Red Rose Women Off White Nig",
+       "h": 34,
+       "y": 5510,
+       "w": 158
+      }
+     ],
+     "hSpread": 3,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "wholesale": {
+   "url": "/commerce.html?view=wholesale",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "পাইকারি মার্কেটপ্লেস",
+   "rows": [
+    {
+     "parent": "H2.@393",
+     "members": [
+      {
+       "t": "Demo Store",
+       "h": 25,
+       "y": 1571,
+       "w": 98
+      },
+      {
+       "t": "Demo Business Store",
+       "h": 47,
+       "y": 1571,
+       "w": 132
+      }
+     ],
+     "hSpread": 22,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@2006",
+     "members": [
+      {
+       "t": "সৌন্দর্য ও ব্যক্তিগত যত্নPre",
+       "h": 263,
+       "y": 8025,
+       "w": 178
+      },
+      {
+       "t": "সৌন্দর্য ও ব্যক্তিগত যত্নBlu",
+       "h": 243,
+       "y": 8025,
+       "w": 178
+      }
+     ],
+     "hSpread": 20,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "deals": {
+   "url": "/commerce.html?view=deals",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  }
+ },
+ "pageErrors": []
+}

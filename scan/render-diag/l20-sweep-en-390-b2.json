@@ -1,0 +1,155 @@
+{
+ "lang": "en",
+ "width": 390,
+ "batch": "2",
+ "pages": {
+  "seller-landing-out": {
+   "url": "/commerce.html?view=seller",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Overview",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-overview": {
+   "url": "/commerce.html?view=seller&tab=overview",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Overview",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-products": {
+   "url": "/commerce.html?view=seller&tab=products",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Products",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-orders": {
+   "url": "/commerce.html?view=seller&tab=orders",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Orders",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-finances": {
+   "url": "/commerce.html?view=seller&tab=finances",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Finances & payouts",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-notifications": {
+   "url": "/commerce.html?view=seller&tab=notifications",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Notifications",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-ds": {
+   "url": "/commerce.html?view=seller&tab=ds-centre",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "DS Centre",
+   "rows": [
+    {
+     "parent": "ARTICLE.mini-card@1327",
+     "members": [
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 231,
+       "y": 5309,
+       "w": 162
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 252,
+       "y": 5309,
+       "w": 162
+      }
+     ],
+     "hSpread": 21,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@1405",
+     "members": [
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 252,
+       "y": 5619,
+       "w": 162
+      },
+      {
+       "t": "Jewelry, Watches & Accessori",
+       "h": 231,
+       "y": 5619,
+       "w": 162
+      }
+     ],
+     "hSpread": 21,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-campaigns": {
+   "url": "/commerce.html?view=seller&tab=campaigns",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Campaigns",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-guides": {
+   "url": "/commerce.html?view=seller&tab=guides",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Seller guides & policies",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-settings": {
+   "url": "/commerce.html?view=seller&tab=settings",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Settings",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-register": {
+   "url": "/commerce.html?view=seller-register",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Sell on Nook",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "seller-landing-in": {
+   "url": "/commerce.html?view=seller",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Overview",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  }
+ },
+ "pageErrors": []
+}

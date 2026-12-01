@@ -1,0 +1,14 @@
+{
+ "checks": [
+  {
+   "name": "allitems2-en-390-no-overflow",
+   "pass": true,
+   "detail": "scrollW=390 innerW=390 asideW=366 cards=0"
+  },
+  {
+   "name": "allitems2-bn-390-no-overflow",
+   "pass": true,
+   "detail": "scrollW=390 innerW=390 asideW=366 cards=0"
+  }
+ ]
+}

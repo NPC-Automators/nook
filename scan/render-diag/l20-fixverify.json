@@ -1,0 +1,49 @@
+{
+ "checks": [
+  {
+   "name": "fix-marker-served",
+   "pass": true,
+   "detail": "L20-NEW-1 marker in served help.js"
+  },
+  {
+   "name": "help-search-bn-return",
+   "pass": true,
+   "detail": "{\"visible\":true,\"count\":7,\"links\":[\"প্যাকেজ জমা দিয়েছি কিন্তু পৃষ্ঠায় এখনো ফেরত হয়নি দেখাচ্ছে?\",\"ফেরতের অনুরোধ কীভাবে বাতিল করব?\",\"কিছু ফেরতের পণ্য কীভাবে যোগ বা বাতিল করব?\",\"ফ্রি ফেরতের লেবেল/QR কোড কীভাবে ব্যবহার করব?\"],\"text\":\"প্যাকেজ জমা দিয়েছি কিন্তু পৃষ্ঠায় এখনো ফেরত হয়নি দেখাচ্ছে? · ফেরত ফেরতের অনুরোধ কীভাবে বাতিল করব? · ফেরত কিছু ফেরতের \"}"
+  },
+  {
+   "name": "help-search-bn-order",
+   "pass": true,
+   "detail": "{\"visible\":true,\"count\":11,\"links\":[\"বোনাস সম্পর্কিত প্রশ্ন\",\"অর্ডার বাতিল করুন\",\"অর্ডারের তথ্য, যেমন ডেলিভারির ঠিকানা, রং, সাইজ ইত্যাদি কীভাবে বদলাব?\",\"পেমেন্টের আগে ডেলিভারির ঠিকানা কীভাবে সংরক্ষণ ও পরিচালনা করব?\"],\"text\":\"বোনাস সম্পর্কিত প্রশ্ন · অর্ডার ও পেমেন্ট অর্ডার বাতিল করুন · অর্ডার ও পেমেন্ট অর্ডারের তথ্য, যেমন ডেলিভারির ঠিকানা, রং,\"}"
+  },
+  {
+   "name": "help-search-bn-coupon",
+   "pass": true,
+   "detail": "{\"visible\":true,\"count\":8,\"links\":[\"কয়েন কি অন্য ছাড়ের সাথে ব্যবহার করা যায়?\",\"কুপন পাইনি\",\"কুপনের শর্তাবলি\",\"আপনাদের কি অ্যাফিলিয়েট প্রোগ্রাম আছে?\"],\"text\":\"কয়েন কি অন্য ছাড়ের সাথে ব্যবহার করা যায়? · কুপন ও প্রচারণা কুপন পাইনি · রিফান্ড কুপনের শর্তাবলি · নিয়ম ও নীতি আপনাদে\"}"
+  },
+  {
+   "name": "help-search-bn-delivery",
+   "pass": true,
+   "detail": "{\"visible\":true,\"count\":11,\"links\":[\"দ্রুত ডেলিভারি নীতি\",\"অর্ডারের তথ্য, যেমন ডেলিভারির ঠিকানা, রং, সাইজ ইত্যাদি কীভাবে বদলাব?\",\"পেমেন্টের আগে ডেলিভারির ঠিকানা কীভাবে সংরক্ষণ ও পরিচালনা করব?\",\"নুকে অর্ডার কীভাবে ট্র্যাক করব?\"],\"text\":\"দ্রুত ডেলিভারি নীতি · ডেলিভারি ও শিপিং অর্ডারের তথ্য, যেমন ডেলিভারির ঠিকানা, রং, সাইজ ইত্যাদি কীভাবে বদলাব? · অর্ডার ও প\"}"
+  },
+  {
+   "name": "help-search-en-return",
+   "pass": true,
+   "detail": "{\"visible\":true,\"count\":7,\"links\":[\"Already dropped off the package but the page still shows it as not returned?\",\"How can I cancel my return request?\",\"How to add or cancel some return items?\",\"How to use this Free returns label/QR code?\"],\"text\":\"Already dropped off the package but the page still shows it as not returned? · Returns How can I cancel my return reques\"}"
+  },
+  {
+   "name": "help-search-en-order",
+   "pass": true,
+   "detail": "{\"visible\":true,\"count\":12,\"links\":[\"Bonus related questions\",\"Cancel Order\",\"How can I change my order details, such as shipping address, color, size, etc.?\",\"How do I save and manage my shipping address before payment?\"],\"text\":\"Bonus related questions · Ordering & payment Cancel Order · Ordering & payment How can I change my order details, such a\"}"
+  },
+  {
+   "name": "help-search-en-coupon",
+   "pass": true,
+   "detail": "{\"visible\":true,\"count\":8,\"links\":[\"Can coins be combined with other discounts?\",\"Coupon not received\",\"Coupons Terms & Conditions\",\"Do you have an Affiliate Program?\"],\"text\":\"Can coins be combined with other discounts? · Coupons & promotions Coupon not received · Refunds Coupons Terms & Conditi\"}"
+  },
+  {
+   "name": "help-search-en-delivery",
+   "pass": true,
+   "detail": "{\"visible\":true,\"count\":10,\"links\":[\"Fast Delivery Policy\",\"How do I save and manage my shipping address before payment?\",\"How do I track an order on Nook?\",\"How to make my packages arrive faster?\"],\"text\":\"Fast Delivery Policy · Shipping & delivery How do I save and manage my shipping address before payment? · Ordering & pay\"}"
+  }
+ ]
+}

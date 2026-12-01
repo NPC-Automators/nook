@@ -1,0 +1,669 @@
+{
+ "lang": "en",
+ "width": 390,
+ "batch": "1",
+ "pages": {
+  "home": {
+   "url": "/",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "UP TO 55% OFF >",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "search": {
+   "url": "/commerce.html?view=search&q=sneakers",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Results for “sneakers”",
+   "rows": [
+    {
+     "parent": "DIV.rich-image@506",
+     "members": [
+      {
+       "t": "",
+       "h": 269,
+       "y": 2025,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 202,
+       "y": 2025,
+       "w": 152
+      }
+     ],
+     "hSpread": 67,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@651",
+     "members": [
+      {
+       "t": "",
+       "h": 152,
+       "y": 2602,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 204,
+       "y": 2602,
+       "w": 152
+      }
+     ],
+     "hSpread": 52,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@771",
+     "members": [
+      {
+       "t": "",
+       "h": 152,
+       "y": 3086,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 203,
+       "y": 3086,
+       "w": 152
+      }
+     ],
+     "hSpread": 51,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@881",
+     "members": [
+      {
+       "t": "",
+       "h": 152,
+       "y": 3526,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 270,
+       "y": 3526,
+       "w": 152
+      }
+     ],
+     "hSpread": 118,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@1019",
+     "members": [
+      {
+       "t": "",
+       "h": 202,
+       "y": 4077,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 152,
+       "y": 4077,
+       "w": 152
+      }
+     ],
+     "hSpread": 50,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "pdp": {
+   "url": "/commerce.html?view=product&id=010f6e21-845a-4fa6-90a1-cd610ec4bca3",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Red Strawberry Stud Earrings – Cute Fruit",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "cart": {
+   "url": "/commerce.html?view=cart",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Cart",
+   "rows": [
+    {
+     "parent": "DIV.rich-image@246",
+     "members": [
+      {
+       "t": "",
+       "h": 202,
+       "y": 983,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 115,
+       "y": 983,
+       "w": 152
+      }
+     ],
+     "hSpread": 87,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@362",
+     "members": [
+      {
+       "t": "",
+       "h": 115,
+       "y": 1448,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 152,
+       "y": 1448,
+       "w": 152
+      }
+     ],
+     "hSpread": 37,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@468",
+     "members": [
+      {
+       "t": "",
+       "h": 115,
+       "y": 1872,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 202,
+       "y": 1872,
+       "w": 152
+      }
+     ],
+     "hSpread": 87,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@618",
+     "members": [
+      {
+       "t": "Black Velvet Bow Hair Clip",
+       "h": 37,
+       "y": 2471,
+       "w": 158
+      },
+      {
+       "t": "Blush Compact Set – Rosy Che",
+       "h": 34,
+       "y": 2471,
+       "w": 158
+      }
+     ],
+     "hSpread": 3,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@664",
+     "members": [
+      {
+       "t": "Report fraud item",
+       "h": 47,
+       "y": 2655,
+       "w": 102
+      },
+      {
+       "t": "Report fraud item",
+       "h": 44,
+       "y": 2658,
+       "w": 102
+      }
+     ],
+     "hSpread": 3,
+     "ySpread": 3
+    },
+    {
+     "parent": "DIV.rich-copy@717",
+     "members": [
+      {
+       "t": "White Split Air Conditioner",
+       "h": 37,
+       "y": 2869,
+       "w": 158
+      },
+      {
+       "t": "Pearl Necklace and Crystal E",
+       "h": 34,
+       "y": 2869,
+       "w": 158
+      }
+     ],
+     "hSpread": 3,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@776",
+     "members": [
+      {
+       "t": "",
+       "h": 202,
+       "y": 3104,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 115,
+       "y": 3104,
+       "w": 152
+      }
+     ],
+     "hSpread": 87,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "account": {
+   "url": "/commerce.html?view=account",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Welcome, Esc Test Buyer",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "orders": {
+   "url": "/commerce.html?view=account&tab=orders",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Orders & returns",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "wishlist": {
+   "url": "/commerce.html?view=account&tab=wishlist",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Welcome, Esc Test Buyer",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "coupons": {
+   "url": "/commerce.html?view=account&tab=coupons",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Welcome, Esc Test Buyer",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "coins": {
+   "url": "/commerce.html?view=account&tab=coins",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Welcome, Esc Test Buyer",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "settings": {
+   "url": "/commerce.html?view=account&tab=settings",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Welcome, Esc Test Buyer",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "order-detail": {
+   "url": "/commerce.html?view=order&id=1ffc6eed-a559-44f5-887e-7f3ef0869d22",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "NK-20261130-0022",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "help": {
+   "url": "/commerce.html?view=help",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Hi, how can we help you today?",
+   "rows": [
+    {
+     "parent": "P.help-quick@101",
+     "members": [
+      {
+       "t": "Refund issues",
+       "h": 19,
+       "y": 405,
+       "w": 91
+      },
+      {
+       "t": "Not satisfied with the produ",
+       "h": 40,
+       "y": 405,
+       "w": 147
+      }
+     ],
+     "hSpread": 21,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store": {
+   "url": "/commerce.html?view=store&id=demo-store",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Demo Store",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store-allitems": {
+   "url": "/commerce.html?view=store&id=demo-store&tab=all-items",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Demo Store",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "store-feedback": {
+   "url": "/commerce.html?view=store&id=demo-store&tab=feedback",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Demo Store",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "dept-women": {
+   "url": "/commerce.html?view=department&id=women",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Women's Clothing",
+   "rows": [
+    {
+     "parent": "DIV.rich-image@400",
+     "members": [
+      {
+       "t": "",
+       "h": 204,
+       "y": 1598,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 152,
+       "y": 1598,
+       "w": 152
+      }
+     ],
+     "hSpread": 52,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@593",
+     "members": [
+      {
+       "t": "Womens Black Yoga Leggings S",
+       "h": 40,
+       "y": 2371,
+       "w": 158
+      },
+      {
+       "t": "Pink Patterned Pajama Set",
+       "h": 34,
+       "y": 2371,
+       "w": 158
+      }
+     ],
+     "hSpread": 6,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-image@660",
+     "members": [
+      {
+       "t": "",
+       "h": 202,
+       "y": 2640,
+       "w": 152
+      },
+      {
+       "t": "",
+       "h": 269,
+       "y": 2640,
+       "w": 152
+      }
+     ],
+     "hSpread": 67,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@853",
+     "members": [
+      {
+       "t": "W Women Teal Jacket",
+       "h": 17,
+       "y": 3410,
+       "w": 158
+      },
+      {
+       "t": "Red Rose Blue & Black Nightd",
+       "h": 34,
+       "y": 3410,
+       "w": 158
+      }
+     ],
+     "hSpread": 17,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@969",
+     "members": [
+      {
+       "t": "W Women Maroon Tunic",
+       "h": 19,
+       "y": 3875,
+       "w": 158
+      },
+      {
+       "t": "Fila Women Navy Blue Savari ",
+       "h": 34,
+       "y": 3875,
+       "w": 158
+      }
+     ],
+     "hSpread": 15,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@1091",
+     "members": [
+      {
+       "t": "Avirate Black & Purple Dress",
+       "h": 40,
+       "y": 4365,
+       "w": 158
+      },
+      {
+       "t": "Amante Women Pink Briefs PFC",
+       "h": 34,
+       "y": 4365,
+       "w": 158
+      }
+     ],
+     "hSpread": 6,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@1201",
+     "members": [
+      {
+       "t": "Scullers For Her Charcoal Bl",
+       "h": 38,
+       "y": 4805,
+       "w": 158
+      },
+      {
+       "t": "Jockey Pink Solid Non-Wired ",
+       "h": 34,
+       "y": 4805,
+       "w": 158
+      }
+     ],
+     "hSpread": 4,
+     "ySpread": 0
+    },
+    {
+     "parent": "DIV.rich-copy@1419",
+     "members": [
+      {
+       "t": "ADIDAS Women's Essential Cin",
+       "h": 37,
+       "y": 5676,
+       "w": 158
+      },
+      {
+       "t": "Red Rose Women Off White Nig",
+       "h": 34,
+       "y": 5676,
+       "w": 158
+      }
+     ],
+     "hSpread": 3,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "wholesale": {
+   "url": "/commerce.html?view=wholesale",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "Wholesale marketplace",
+   "rows": [
+    {
+     "parent": "H2.@424",
+     "members": [
+      {
+       "t": "Demo Store",
+       "h": 26,
+       "y": 1695,
+       "w": 104
+      },
+      {
+       "t": "Demo Business Store",
+       "h": 48,
+       "y": 1695,
+       "w": 135
+      }
+     ],
+     "hSpread": 22,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@1844",
+     "members": [
+      {
+       "t": "Toys, Kids & HobbiesBlue Rob",
+       "h": 243,
+       "y": 7377,
+       "w": 178
+      },
+      {
+       "t": "Toys, Kids & HobbiesPlush Bu",
+       "h": 263,
+       "y": 7377,
+       "w": 178
+      }
+     ],
+     "hSpread": 20,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@2042",
+     "members": [
+      {
+       "t": "Beauty & Personal CarePresse",
+       "h": 263,
+       "y": 8168,
+       "w": 178
+      },
+      {
+       "t": "Beauty & Personal CareBlush ",
+       "h": 243,
+       "y": 8168,
+       "w": 178
+      }
+     ],
+     "hSpread": 20,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@2111",
+     "members": [
+      {
+       "t": "Beauty & Personal CareProfes",
+       "h": 263,
+       "y": 8445,
+       "w": 178
+      },
+      {
+       "t": "Health & HouseholdWhitening ",
+       "h": 243,
+       "y": 8445,
+       "w": 178
+      }
+     ],
+     "hSpread": 20,
+     "ySpread": 0
+    },
+    {
+     "parent": "ARTICLE.mini-card@2373",
+     "members": [
+      {
+       "t": "Health & HouseholdBamboo Too",
+       "h": 263,
+       "y": 9492,
+       "w": 178
+      },
+      {
+       "t": "Health & HouseholdNatural Ba",
+       "h": 243,
+       "y": 9492,
+       "w": 178
+      }
+     ],
+     "hSpread": 20,
+     "ySpread": 0
+    }
+   ],
+   "clipped": [],
+   "pageErrors": []
+  },
+  "deals": {
+   "url": "/commerce.html?view=deals",
+   "docOverX": false,
+   "scrollW": 390,
+   "h1": "",
+   "rows": [],
+   "clipped": [],
+   "pageErrors": []
+  }
+ },
+ "pageErrors": []
+}

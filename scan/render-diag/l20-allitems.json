@@ -1,0 +1,19 @@
+{
+ "checks": [
+  {
+   "name": "allitems-en-390-no-overflow",
+   "pass": true,
+   "detail": "scrollW=390 innerW=390 wide=[{\"tag\":\"A\",\"cls\":\"\",\"right\":397,\"w\":118},{\"tag\":\"A\",\"cls\":\"\",\"right\":499,\"w\":98},{\"tag\":\"A\",\"cls\":\"\",\"right\":596,\"w\":93},{\"tag\":\"A\",\"cls\":\"\",\"right\":741,\"w\":141},{\"tag\":\"A\",\"cls\":\"\",\"right\":865,\"w\":120},{\"tag\":\"A\",\"cls\":\"\",\"right\":982,\"w\":113}]"
+  },
+  {
+   "name": "allitems-bn-390-no-overflow",
+   "pass": true,
+   "detail": "scrollW=390 innerW=390 wide=[{\"tag\":\"A\",\"cls\":\"\",\"right\":475,\"w\":147},{\"tag\":\"A\",\"cls\":\"\",\"right\":595,\"w\":116},{\"tag\":\"A\",\"cls\":\"\",\"right\":707,\"w\":108},{\"tag\":\"A\",\"cls\":\"\",\"right\":826,\"w\":114},{\"tag\":\"A\",\"cls\":\"\",\"right\":925,\"w\":95},{\"tag\":\"A\",\"cls\":\"\",\"right\":1078,\"w\":149}]"
+  },
+  {
+   "name": "allitems-en-1280-no-overflow",
+   "pass": true,
+   "detail": "scrollW=1280 innerW=1280 wide=[]"
+  }
+ ]
+}

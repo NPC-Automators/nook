@@ -1,0 +1,203 @@
+{
+  "pathA": {
+    "hasDirectButton": true,
+    "afterClick": {
+      "url": "http://localhost:3000/commerce.html?view=seller",
+      "bodyHas": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & ",
+      "sellerCenter": true
+    },
+    "me": {
+      "status": 401,
+      "body": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"unauthorized: missing or malformed Authorization header\"}}"
+    },
+    "pageErrors": [],
+    "me390": {
+      "status": 401,
+      "body": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"unauthorized: missing or malformed Authorization header\"}}"
+    }
+  },
+  "pathB": {
+    "hasSignIn": true,
+    "hasModalBtn": true,
+    "afterClick": {
+      "url": "http://localhost:3000/commerce.html?view=seller",
+      "sellerCenter": true,
+      "snippet": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel G"
+    },
+    "me": {
+      "status": 401,
+      "body": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"unauthorized: missing or malformed Authorization header\"}}"
+    },
+    "pageErrors": []
+  },
+  "sidebar": {
+    "links1280": {
+      "count": 38,
+      "minH": 30,
+      "under44": [
+        {
+          "t": "Overview",
+          "h": 30
+        },
+        {
+          "t": "Notifications (100)",
+          "h": 30
+        },
+        {
+          "t": "Products",
+          "h": 30
+        },
+        {
+          "t": "Inventory",
+          "h": 30
+        },
+        {
+          "t": "Orders",
+          "h": 30
+        },
+        {
+          "t": "Returns & disputes",
+          "h": 30
+        },
+        {
+          "t": "Draft orders",
+          "h": 30
+        },
+        {
+          "t": "Abandoned checkouts",
+          "h": 30
+        },
+        {
+          "t": "Messages",
+          "h": 30
+        },
+        {
+          "t": "Customers",
+          "h": 30
+        },
+        {
+          "t": "Reviews",
+          "h": 30
+        },
+        {
+          "t": "Q&A",
+          "h": 30
+        },
+        {
+          "t": "Analytics",
+          "h": 30
+        },
+        {
+          "t": "Promotions",
+          "h": 30
+        },
+        {
+          "t": "Marketing",
+          "h": 30
+        },
+        {
+          "t": "Coupons",
+          "h": 30
+        },
+        {
+          "t": "Campaigns",
+          "h": 30
+        },
+        {
+          "t": "Affiliate & partners",
+          "h": 30
+        },
+        {
+          "t": "Store profile",
+          "h": 30
+        },
+        {
+          "t": "Verification (KYC)",
+          "h": 30
+        },
+        {
+          "t": "Store categories",
+          "h": 30
+        },
+        {
+          "t": "Collections",
+          "h": 30
+        },
+        {
+          "t": "Content",
+          "h": 30
+        },
+        {
+          "t": "Markets",
+          "h": 30
+        },
+        {
+          "t": "Finances & payouts",
+          "h": 30
+        },
+        {
+          "t": "Shipping & delivery",
+          "h": 30
+        },
+        {
+          "t": "Payments",
+          "h": 30
+        },
+        {
+          "t": "Performance",
+          "h": 30
+        },
+        {
+          "t": "Users & permissions",
+          "h": 30
+        },
+        {
+          "t": "Domains",
+          "h": 30
+        },
+        {
+          "t": "Settings",
+          "h": 30
+        },
+        {
+          "t": "Online Store",
+          "h": 30
+        },
+        {
+          "t": "Point of Sale",
+          "h": 30
+        },
+        {
+          "t": "Wholesale & B2B",
+          "h": 30
+        },
+        {
+          "t": "Apps",
+          "h": 30
+        },
+        {
+          "t": "Seller guides & policies",
+          "h": 30
+        },
+        {
+          "t": "DS Centre",
+          "h": 30
+        },
+        {
+          "t": "Developer & API",
+          "h": 30
+        }
+      ]
+    },
+    "links390": {
+      "count": 38,
+      "minH": 44,
+      "under44": []
+    },
+    "overflow390": {
+      "iw": 390,
+      "sw": 390
+    },
+    "pageErrors390": []
+  }
+}

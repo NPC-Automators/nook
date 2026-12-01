@@ -1,0 +1,324 @@
+{
+  "loginToken": {
+    "localStorageKeys": [
+      "nook-market-seller-api-cache",
+      "nook-token"
+    ],
+    "me": {
+      "found": true,
+      "status": 200,
+      "body": "{\"data\":{\"id\":\"b274d79e-7651-4517-b818-4fdaae23223f\",\"email\":\"demo-seller@nook.demo\",\"name\":\"Demo Seller\",\"phone\":\"01711111111\",\"role\":\"seller\",\"created_at\":\"2026-11-29 16:08:10\"}}"
+    }
+  },
+  "bnNoReload": {
+    "home": {
+      "fails": [
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1015044_114471_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1005857_105777_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1007810_108062_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1007810_130108_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1015697_1151374_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1015650_115126_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1012752_112796_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Cosmetics/resolve/main/2023-02-22_vMzmFsq1KUs.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/AlejandroLanaspa/Jewelry/resolve/main/image%20%281%29.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Makeup/resolve/main/2023-02-27_udtJ17JeocY.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Skincare/resolve/main/2023-03-29_a-m8TRoXKUg.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1015044_114471_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1005857_105777_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        }
+      ],
+      "cerrs": [],
+      "perrs": [],
+      "bodyLen": 21418
+    },
+    "store": {
+      "fails": [
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1005857_105777_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1007810_108062_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1007810_130108_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1009885_110184_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1015136_114567_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1015697_1151374_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1010998_111317_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1015697_120028_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        },
+        {
+          "url": "https://huggingface.co/datasets/NexaAIalex/Accessories/resolve/main/1014177_114012_1.png",
+          "reason": "net::ERR_TUNNEL_CONNECTION_FAILED"
+        }
+      ]
+    }
+  },
+  "footerViews": [
+    {
+      "view": "protection",
+      "label": "Buyer Protection",
+      "h1": "Buyer protection",
+      "len": 2494,
+      "marker": true,
+      "homeFallback": false,
+      "pageErrors": []
+    },
+    {
+      "view": "affiliate",
+      "label": "Affiliate",
+      "h1": "Nook Affiliate Programme",
+      "len": 4907,
+      "marker": true,
+      "homeFallback": false,
+      "pageErrors": []
+    },
+    {
+      "view": "disputes-reports",
+      "label": "Disputes",
+      "h1": "",
+      "len": 2451,
+      "marker": true,
+      "homeFallback": false,
+      "pageErrors": []
+    },
+    {
+      "view": "returns-policy",
+      "label": "Returns",
+      "h1": "Return&Refund policy",
+      "len": 4256,
+      "marker": true,
+      "homeFallback": false,
+      "pageErrors": []
+    },
+    {
+      "view": "ipr",
+      "label": "IPR",
+      "h1": "Report IPR infringement",
+      "len": 4701,
+      "marker": true,
+      "homeFallback": false,
+      "pageErrors": []
+    },
+    {
+      "view": "transparency",
+      "label": "Transparency",
+      "h1": "Nook Transparency Center",
+      "len": 5284,
+      "marker": true,
+      "homeFallback": false,
+      "pageErrors": []
+    },
+    {
+      "view": "help",
+      "label": "Help",
+      "h1": "Hi, how can we help you today?",
+      "len": 2905,
+      "marker": true,
+      "homeFallback": false,
+      "pageErrors": []
+    },
+    {
+      "view": "/privacy.html",
+      "h1": "Privacy Policy",
+      "len": 2941
+    },
+    {
+      "view": "/terms.html",
+      "h1": "Terms of Use",
+      "len": 4047
+    },
+    {
+      "view": "/accessibility.html",
+      "h1": "Accessibility statement",
+      "len": 2153
+    }
+  ],
+  "deadButtons": [
+    {
+      "name": "home-1280",
+      "suspects": 10,
+      "clicked": [
+        {
+          "i": 0,
+          "label": "Deliver toDhaka",
+          "cls": "market-header-action market-delivery",
+          "before": "http://localhost:3000/|23143",
+          "after": "http://localhost:3000/|23372|true",
+          "changed": true
+        },
+        {
+          "i": 17,
+          "label": "Copy",
+          "cls": "coupon-copy",
+          "before": "http://localhost:3000/|23372",
+          "after": "http://localhost:3000/|23426|true",
+          "changed": true
+        },
+        {
+          "i": 18,
+          "label": "Copy",
+          "cls": "coupon-copy",
+          "before": "http://localhost:3000/|23426",
+          "after": "http://localhost:3000/|23435|true",
+          "changed": true
+        },
+        {
+          "i": 19,
+          "label": "Previous sale banner",
+          "cls": "hero-prev",
+          "before": "http://localhost:3000/|23435",
+          "after": "http://localhost:3000/|23435|true",
+          "changed": true
+        }
+      ],
+      "pageErrors": []
+    },
+    {
+      "name": "pdp-1280",
+      "suspects": 2,
+      "clicked": [
+        {
+          "i": 0,
+          "label": "Deliver toDhaka",
+          "cls": "market-header-action market-delivery",
+          "before": "http://localhost:3000/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd|7566",
+          "after": "http://localhost:3000/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd|7651|true",
+          "changed": true
+        },
+        {
+          "i": 59,
+          "label": "Keyboard shortcuts",
+          "cls": "",
+          "before": "http://localhost:3000/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd|7651",
+          "after": "http://localhost:3000/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd|7651|true",
+          "changed": true
+        }
+      ],
+      "pageErrors": []
+    },
+    {
+      "name": "search-1280",
+      "suspects": 2,
+      "clicked": [
+        {
+          "i": 0,
+          "label": "Deliver toDhaka",
+          "cls": "market-header-action market-delivery",
+          "before": "http://localhost:3000/commerce.html?view=search&q=shoes|8889",
+          "after": "http://localhost:3000/commerce.html?view=search&q=shoes|8974|true",
+          "changed": true
+        },
+        {
+          "i": 91,
+          "label": "Keyboard shortcuts",
+          "cls": "",
+          "before": "http://localhost:3000/commerce.html?view=search&q=shoes|8974",
+          "after": "http://localhost:3000/commerce.html?view=search&q=shoes|8974|true",
+          "changed": true
+        }
+      ],
+      "pageErrors": []
+    },
+    {
+      "name": "store-1280",
+      "suspects": 10,
+      "clicked": [
+        {
+          "i": 0,
+          "label": "Deliver toDhaka",
+          "cls": "market-header-action market-delivery",
+          "before": "http://localhost:3000/commerce.html?view=store&id=demo-store|4298",
+          "after": "http://localhost:3000/commerce.html?view=store&id=demo-store|4383|true",
+          "changed": true
+        },
+        {
+          "i": 17,
+          "label": "+ FOLLOW",
+          "cls": "",
+          "before": "http://localhost:3000/commerce.html?view=store&id=demo-store|4383",
+          "after": "http://localhost:3000/commerce.html?view=store&id=demo-store&tab=all-items&sort=orders|7689|true",
+          "changed": true
+        },
+        {
+          "i": 18,
+          "label": "Search in this store",
+          "cls": "",
+          "before": "http://localhost:3000/commerce.html?view=store&id=demo-store&tab=all-items&sort=orders|7689",
+          "after": "http://localhost:3000/commerce.html?view=store&id=demo-store&tab=all-items&sort=orders&category=toys|6340|true",
+          "changed": true
+        },
+        {
+          "i": 253,
+          "label": "Previous coupons",
+          "cls": "",
+          "before": "http://localhost:3000/commerce.html?view=store&id=demo-store&tab=all-items&sort=orders&category=toys|6340",
+          "after": "http://localhost:3000/commerce.html?view=store&id=demo-store&tab=all-items&sort=orders&category=toys|6340|true",
+          "changed": true
+        }
+      ],
+      "pageErrors": []
+    }
+  ],
+  "bnHome": {
+    "foundEnglish": [],
+    "sample": "পণ্যে যান\nnook.\nঅনুসন্ধানের বিভাগ\nসব\nআজকের অফার\nনারীদের ফ্যাশন\nপুরুষদের ফ্যাশন\nমেয়েদের ফ্যাশন\nছেলেদের ফ্যাশন\nজুতা\nগয়না, ঘড়ি ও অনুষঙ্গ\nলাগেজ ও ভ্রমণ সামগ্রী\nইলেকট্রনিকস\nফোন ও টেলিযোগাযোগ\nকম্পিউটার, অফিস ও নিরাপত্তা\nবাড়ি ও রান্নাঘর\nআসবাবপত্র\nবাতি ও আলো\nগৃহস্থালি যন্ত্রপাতি\nসৌন্দর্য ও ব্যক্তিগত যত্ন\nস্বাস্থ্য ও গৃহস্থালি\nখেলাধুলা ও বাইরের কার্যক্রম\nগাড়ি ও মোটরসাইকেল\nশিশু ও মাতৃত্ব\nখেলনা ও শখ\nবাগান ও উঠান\nমুদিপণ্য ও খাবার\nঅফিস ও স্কুল সামগ্রী\nশিল্প, কারুশিল্প ও সেলাই\nনিরাপত্তা ও সুরক্ষা\nবিয়ে ও অনুষ্ঠান\nব্যবসা ও শিল্প সামগ্রী\nখাদ্যসেবা ও আতিথেয়তা\nপ্যাকেজিং ও মুদ্রণ\nপণ্য খুঁজুন\n০\nসব বিভাগ\nসুপ"
+  }
+}

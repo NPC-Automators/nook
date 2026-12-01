@@ -1,0 +1,172 @@
+{
+  "results": [
+    {
+      "name": "B1-register",
+      "ok": true,
+      "status": 201
+    },
+    {
+      "name": "B1-logged-in-verified",
+      "ok": true,
+      "status": 200,
+      "email": "l20a-buyer-0horij@nook.test",
+      "bodyHasName": true,
+      "snippet": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear"
+    },
+    {
+      "name": "B2-search",
+      "ok": true,
+      "cards": 3,
+      "spykar": true
+    },
+    {
+      "name": "B3-pdp-overview",
+      "ok": true,
+      "variants": [
+        "L",
+        "M",
+        "S",
+        "XL"
+      ],
+      "hasShip": true,
+      "hasProtection": false,
+      "hasFBT": true,
+      "price": "৳2,799",
+      "tabs": [
+        "1 Reviews",
+        "See specifications",
+        "Description",
+        "Specifications",
+        "Customer Reviews (1)",
+        "Questions & Answers",
+        "Store",
+        "More to love"
+      ]
+    },
+    {
+      "name": "B3-variant-M-per-variant-price",
+      "ok": true,
+      "price": "৳2,699",
+      "selected": [
+        "M"
+      ]
+    },
+    {
+      "name": "B3-reviews-tab",
+      "ok": true,
+      "hasReviews": true,
+      "hasSort": true,
+      "hasHistogram": true,
+      "writeDisabled": true,
+      "reviewCount": "1"
+    },
+    {
+      "name": "B3-qa-tab-form",
+      "ok": true,
+      "hasForm": true,
+      "hasAsk": true
+    },
+    {
+      "name": "B3-qa-ask-posts",
+      "ok": true,
+      "visible": true
+    },
+    {
+      "name": "B3-wishlist-save",
+      "ok": true,
+      "txt": true,
+      "btn": "Saved to wishlist"
+    },
+    {
+      "name": "B4-add-to-cart-server",
+      "ok": true,
+      "status": 200,
+      "hasSpykar": true
+    },
+    {
+      "name": "B4-cart-page-shows-item",
+      "ok": true,
+      "spykar": true,
+      "qty": false,
+      "checkoutBtn": true
+    },
+    {
+      "name": "B5-checkout-renders",
+      "ok": true,
+      "hasTotals": true,
+      "hasCOD": true,
+      "hasPlace": true,
+      "hasForm": true
+    },
+    {
+      "name": "B5-checkout-places-order",
+      "ok": false,
+      "txt": "Skip to content\nnook.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive & Motorcycle\nMotorcycles & Powersports\nTools & Home Improvement\nBaby & Maternity\nToys, Kids & Hobbies\n",
+      "num": "NK-20261130-0123"
+    },
+    {
+      "name": "B6-order-id-resolved",
+      "ok": true,
+      "num": "NK-20261130-0123",
+      "id": "10e45855-3875-48ef-bf67-1b5ddbb68277"
+    },
+    {
+      "name": "B6-demo-seller-login",
+      "ok": true,
+      "status": 200
+    },
+    {
+      "name": "B6-seller-to-delivered",
+      "ok": true,
+      "c": 200,
+      "s": 200,
+      "d": 200
+    },
+    {
+      "name": "B7-order-detail",
+      "ok": true,
+      "hasNum": true,
+      "hasTimeline": true,
+      "hasConfirm": true,
+      "hasInvoice": true
+    },
+    {
+      "name": "B7-confirm-receipt",
+      "ok": true,
+      "snippet": "Skip to content | nook. | Deliver to | Dhaka | Search department | All | Today's deals | Women’s Fashion | Men’s Fashion | Girls’ Fashion | Boys’ Fashion | Shoes & Footwear | Jewelry, Watches & Accessories | Luggage & Travel Gear | Electronics | Phones & Telecommunications | Comput"
+    },
+    {
+      "name": "B8-review-button-enabled",
+      "ok": true,
+      "count": 1
+    },
+    {
+      "name": "B8-review-modal-form",
+      "ok": true,
+      "hasForm": true
+    },
+    {
+      "name": "B-roleplay-crashed",
+      "ok": false,
+      "error": "TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('form[data-form=\"review\"] button[type=\"submit\"]')\n"
+    },
+    {
+      "name": "B-cleanup-delete-account",
+      "ok": true,
+      "detail": {
+        "data": {
+          "deleted": true,
+          "orders_deleted": 1,
+          "store_deleted": false
+        }
+      }
+    },
+    {
+      "name": "B-cleanup-verified-gone",
+      "ok": true
+    }
+  ],
+  "email": "l20a-buyer-0horij@nook.test",
+  "orderNum": "NK-20261130-0123",
+  "orderId": "10e45855-3875-48ef-bf67-1b5ddbb68277"
+}

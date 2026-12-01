@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "step": "adjust-current-stock",
+      "status": "INFO",
+      "detail": "id=4644ee7c-5b1b-49fe-b7ea-d24d4186b7f1 stock=1 (L19B baseline was 278; L20B #1 wrongly set 1)"
+    },
+    {
+      "step": "adjust-modal-opens",
+      "status": "PASS",
+      "detail": "Adjust inventory | × | Available units | Save inventory"
+    },
+    {
+      "step": "adjust-restore-278",
+      "status": "PASS",
+      "detail": "stock 1 -> 278 (expect 278)"
+    },
+    {
+      "step": "adjust-e2e-277",
+      "status": "PASS",
+      "detail": "stock 278 -> 277 (expect 277)"
+    },
+    {
+      "step": "adjust-e2e-restored-278",
+      "status": "PASS",
+      "detail": "stock back to 278 (expect 278)"
+    }
+  ],
+  "finalStock": 278
+}

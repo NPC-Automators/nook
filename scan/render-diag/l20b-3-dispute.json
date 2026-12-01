@@ -1,0 +1,85 @@
+{
+  "steps": [
+    {
+      "step": "setup-buyer",
+      "status": "OK",
+      "detail": "l20b-dispbuyer-mx3g2393@nook.test"
+    },
+    {
+      "step": "setup-order",
+      "status": "OK",
+      "detail": "NK-20261130-0125"
+    },
+    {
+      "step": "setup-dispute",
+      "status": "OK",
+      "detail": "b6d26569-e7d1-4a9d-8956-4b90f81a26e6"
+    },
+    {
+      "step": "seller-dispute-modal-open",
+      "status": "PASS",
+      "detail": "clicked"
+    },
+    {
+      "step": "seller-reply-form-present",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "step": "seller-reply-saved",
+      "status": "PASS",
+      "detail": "{\"id\":\"b6d26569-e7d1-4a9d-8956-4b90f81a26e6\",\"order_id\":\"31331886-8d8a-456f-9b6e-d5e09f39b3ba\",\"user_id\":\"1e1d038c-9105-44b7-9c30-d2bbe15ee65a\",\"store_id\":\"demo-store\",\"type\":\"refund\",\"status\":\"waiting_seller\",\"reason\":\"L20B E2E: item not as described, want partial refund.\",\"seller_reply\":\"L20B sell"
+    },
+    {
+      "step": "seller-counter-form-present",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "step": "seller-counter-offer-saved",
+      "status": "PASS",
+      "detail": "{\"id\":\"b6d26569-e7d1-4a9d-8956-4b90f81a26e6\",\"order_id\":\"31331886-8d8a-456f-9b6e-d5e09f39b3ba\",\"user_id\":\"1e1d038c-9105-44b7-9c30-d2bbe15ee65a\",\"store_id\":\"demo-store\",\"type\":\"refund\",\"status\":\"waiting_seller\",\"reason\":\"L20B E2E: item not as described, want partial refund.\",\"seller_reply\":\"L20B sell"
+    },
+    {
+      "step": "seller-page-errors",
+      "status": "PASS",
+      "detail": "[]"
+    },
+    {
+      "step": "buyer-accept-btn",
+      "status": "PASS",
+      "detail": "clicked"
+    },
+    {
+      "step": "buyer-accept-confirm",
+      "status": "PASS",
+      "detail": "clicked-confirm"
+    },
+    {
+      "step": "dispute-resolved-after-accept",
+      "status": "PASS",
+      "detail": "{\"id\":\"b6d26569-e7d1-4a9d-8956-4b90f81a26e6\",\"order_id\":\"31331886-8d8a-456f-9b6e-d5e09f39b3ba\",\"user_id\":\"1e1d038c-9105-44b7-9c30-d2bbe15ee65a\",\"store_id\":\"demo-store\",\"type\":\"refund\",\"status\":\"resolved\",\"reason\":\"L20B E2E: item not as described, want partial refund.\",\"seller_reply\":\"L20B seller reply: sorry about this — happy to offer a partial refund.\",\"resolution\":\"refund\",\"resolution_note\":\"Co"
+    },
+    {
+      "step": "cleanup-buyer-delete",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "step": "cleanup-buyer-relogin-401",
+      "status": "PASS",
+      "detail": "status=401"
+    }
+  ],
+  "created": {
+    "orderNumber": "NK-20261130-0125",
+    "orderId": "31331886-8d8a-456f-9b6e-d5e09f39b3ba",
+    "disputeId": "b6d26569-e7d1-4a9d-8956-4b90f81a26e6",
+    "finalDispute": {
+      "status": "resolved",
+      "resolution": "refund",
+      "refund_amount": 100,
+      "counter_offer_status": "accepted"
+    }
+  }
+}
