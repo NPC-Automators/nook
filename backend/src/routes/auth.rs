@@ -51,6 +51,8 @@ use crate::models::user::{
     UpdateMeRequest, User,
 };
 use crate::models::ApiResponse;
+use crate::ratelimit::{check_rate_window, limits::REGISTER_PER_HOUR};
+use crate::routes::products::recompute_product_rating;
 use crate::state::AppState;
 use crate::uploads::{remove_kyc_store_dir, remove_local_upload};
 
@@ -325,6 +327,23 @@ pub async fn register(
     let ip_str = ip.as_ref().map(|c| c.0.to_string());
     let email = normalize_email(&req.email);
     check_auth_lockout(ip_str.as_deref(), &email)?;
+    // Backend phase, F-04: cap account creation per IP (10/hour).
+    // The lockout tracker above only counts failures, so a bot could
+    // otherwise mass-create accounts unchecked. Only enforced when
+    // the peer IP is known (production via ConnectInfo); direct
+    // handler calls in tests pass None and skip it. Attempts count,
+    // not just successes — the shared limiter has no peek. Keyed by
+    // the IP address WITHOUT the ephemeral port: `SocketAddr`'s
+    // `to_string()` includes the port, so every connection would get
+    // a fresh key and the cap would never trigger.
+    if let Some(addr) = ip.as_ref() {
+        check_rate_window(
+            "register",
+            &addr.0.ip().to_string(),
+            REGISTER_PER_HOUR,
+            Duration::from_secs(3600),
+        )?;
+    }
     match register_inner(&state, req, &email).await {
         Ok(ok) => {
             clear_auth_failures(&email);
@@ -1033,10 +1052,23 @@ pub async fn delete_account(
     .bind(&auth.user_id)
     .execute(&mut *tx)
     .await?;
+    // Backend phase, audit P1-1: the denormalized `rating` /
+    // `reviews_count` on products are otherwise only recomputed on
+    // review create/edit. Deleting the reviewer's rows here would
+    // leave them stale, so collect the affected products first and
+    // recompute each inside this same transaction, after the delete.
+    let reviewed_product_ids: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT product_id FROM reviews WHERE user_id = ?")
+            .bind(&auth.user_id)
+            .fetch_all(&mut *tx)
+            .await?;
     sqlx::query("DELETE FROM reviews WHERE user_id = ?")
         .bind(&auth.user_id)
         .execute(&mut *tx)
         .await?;
+    for product_id in &reviewed_product_ids {
+        recompute_product_rating(&mut tx, product_id).await?;
+    }
     // Loop 12 P1: the asker's own Q&A questions. `product_qa.user_id`
     // (migration 020) is the `users(id)` reference with no ON DELETE
     // action (see the `delete_account` doc comment for the full

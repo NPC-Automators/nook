@@ -16,12 +16,14 @@
 //! `crate::models::seller::net_for` — decided policy, user may overrule).
 //!
 //! Known limitations (honest, by design):
-//! * Registration drafts are keyed by e-mail with no auth (pre-registration
-//!   flow); anyone who knows the e-mail could read a draft. Mitigations
-//!   in place: password-like keys are stripped server-side, payloads are
-//!   capped at 64 KB, drafts older than 30 days are purged on read/write.
-//!   There is still no out-of-band channel (no email service), so a
-//!   magic-link flow is out of scope — residual risk, see BACKEND.md.
+//! * Registration drafts are keyed by e-mail AND a backend-minted
+//!   secret token (backend phase, F-01): the token is returned on
+//!   first save and required on every later read/write; a wrong or
+//!   missing token reads as 404. Password-like keys are stripped
+//!   server-side, payloads are capped at 64 KB, drafts older than 30
+//!   days are purged on read/write. There is still no out-of-band
+//!   channel (no email service), so a magic-link flow is out of
+//!   scope — the token lives in the registering browser's storage.
 //! * New stores are created `active`, but publishing is gated on KYC:
 //!   a store whose verification is not `approved` can only create
 //!   `draft` products (see `KYC_GATE_MESSAGE`); the gate is at publish
@@ -37,7 +39,7 @@
 //!   analytics honestly return zeros until orders exist.
 
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, patch, post};
@@ -46,6 +48,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{FromRow, Row, SqlitePool};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use uuid::Uuid;
 
@@ -53,6 +56,7 @@ use crate::auth::{encode_token, hash_password, require_role, AuthUser, ROLE_SELL
 use crate::error::{ApiError, Result};
 use crate::models::seller::*;
 use crate::models::{ApiResponse, ListCounts, Paginated, Pagination};
+use crate::ratelimit::{check_rate_window, limits::REGISTER_PER_HOUR};
 use crate::state::AppState;
 use crate::uploads::{
     image_extension, image_extension_from_bytes, kyc_upload_path, mime_for_extension,
@@ -171,7 +175,11 @@ async fn list_scope(pool: &SqlitePool, user: &AuthUser) -> Result<Option<String>
     }
 }
 
-/// 403 unless the record's store is the seller's own (admins bypass).
+/// 404 unless the record's store is the seller's own (admins bypass).
+/// Backend phase, F-03: a 403 confirmed to a rival seller that the
+/// record exists and belongs to another store; the buyer side already
+/// returns 404 for the same case, and so do KYC documents and IPR
+/// reports — cross-store reads now match them.
 fn check_store_ownership(
     user: &AuthUser,
     own: &Option<String>,
@@ -182,9 +190,7 @@ fn check_store_ownership(
     }
     match (own.as_deref(), record_store.as_deref()) {
         (Some(o), Some(s)) if o == s => Ok(()),
-        _ => Err(ApiError::Forbidden(
-            "this record belongs to another store".into(),
-        )),
+        _ => Err(ApiError::NotFound("record not found".into())),
     }
 }
 
@@ -232,6 +238,10 @@ fn store_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoreView> {
             rejection_reason: row.try_get("kyc_rejection_reason").unwrap_or(None),
             submitted_at: row.try_get("kyc_submitted_at").unwrap_or(None),
             reviewed_at: row.try_get("kyc_reviewed_at").unwrap_or(None),
+            // Documents are filled in by `fetch_store` (one
+            // `current_kyc_documents` call); this row mapper stays
+            // sync and never invents them.
+            documents: Vec::new(),
         },
     })
 }
@@ -246,7 +256,14 @@ async fn fetch_store(pool: &SqlitePool, store_id: &str) -> Result<StoreView> {
     .fetch_optional(pool)
     .await?;
     match row {
-        Some(r) => store_view_from_row(&r),
+        Some(r) => {
+            let mut view = store_view_from_row(&r)?;
+            // Backend phase, audit P2-2: the KYC embed carries the
+            // same documents `GET /seller/kyc` returns, so the seller
+            // dashboard needs only this one call.
+            view.kyc.documents = current_kyc_documents(pool, store_id).await?;
+            Ok(view)
+        }
         None => Err(ApiError::NotFound("store not found".into())),
     }
 }
@@ -300,6 +317,10 @@ fn default_per_page() -> u32 {
 struct DraftQuery {
     #[serde(default)]
     email: Option<String>,
+    /// Per-draft secret (backend phase, F-01). Required; a missing or
+    /// wrong token reads as 404.
+    #[serde(default)]
+    token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -326,9 +347,25 @@ struct InventoryFilter {
 
 async fn register(
     State(state): State<AppState>,
+    ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<RegisterRequest>,
 ) -> Result<Json<ApiResponse<RegisterResponse>>> {
     let slug = validate_register(&req)?;
+    // Backend phase, F-04: cap seller-store creation per IP (10/hour),
+    // same rule as buyer registration — the auth lockout tracker only
+    // counts failures. Only enforced when the peer IP is known
+    // (production via ConnectInfo); direct handler calls in tests pass
+    // None and skip it. Keyed by the IP address WITHOUT the ephemeral
+    // port (`SocketAddr::to_string()` includes it, so every connection
+    // would get a fresh key and the cap would never trigger).
+    if let Some(ip) = ip.as_ref() {
+        check_rate_window(
+            "seller-register",
+            &ip.0.ip().to_string(),
+            REGISTER_PER_HOUR,
+            std::time::Duration::from_secs(3600),
+        )?;
+    }
     // B4-14: normalise the e-mail (trim + lowercase) before every use,
     // so `Seller@x` and `seller@x` are one account. The LOWER(email)
     // unique index in migration 005 is the backstop.
@@ -484,6 +521,29 @@ async fn save_draft(
     ))
     .execute(&state.pool)
     .await?;
+    // Backend phase, F-01: a draft is keyed by e-mail AND a secret
+    // token minted by the backend on first save. A caller who only
+    // knows the e-mail can neither read nor overwrite the draft:
+    // wrong/missing token → 404 (never 403, so the response does not
+    // confirm a draft exists). No rows yet → mint a fresh token here
+    // and return it, so the browser can keep presenting it. A row
+    // with a NULL token (only possible pre-migration 026, which
+    // backfills every row) is treated as locked, not adoptable.
+    let stored_token: Option<Option<String>> =
+        sqlx::query_scalar("SELECT token FROM seller_drafts WHERE email = ? LIMIT 1")
+            .bind(&email)
+            .fetch_optional(&state.pool)
+            .await?;
+    let token = match stored_token {
+        Some(Some(t)) => {
+            if req.token.as_deref() != Some(t.as_str()) {
+                return Err(ApiError::NotFound("draft not found".into()));
+            }
+            t
+        }
+        Some(None) => return Err(ApiError::NotFound("draft not found".into())),
+        None => Uuid::new_v4().to_string(),
+    };
     let scrubbed = scrub_draft_data(&req.data);
     let data = serde_json::to_string(&scrubbed)
         .map_err(|e| ApiError::BadRequest(format!("invalid draft data: {e}")))?;
@@ -493,17 +553,18 @@ async fn save_draft(
         ));
     }
     sqlx::query(
-        "INSERT INTO seller_drafts (id, email, step, data, updated_at)
-         VALUES (?, ?, ?, ?, datetime('now'))
-         ON CONFLICT(email, step) DO UPDATE SET data = excluded.data, updated_at = datetime('now')",
+        "INSERT INTO seller_drafts (id, email, step, data, token, updated_at)
+         VALUES (?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(email, step) DO UPDATE SET data = excluded.data, token = excluded.token, updated_at = datetime('now')",
     )
     .bind(Uuid::new_v4().to_string())
     .bind(&email)
     .bind(req.step as i64)
     .bind(&data)
+    .bind(&token)
     .execute(&state.pool)
     .await?;
-    get_draft_inner(&state.pool, &email).await
+    get_draft_inner(&state.pool, &email, Some(token)).await
 }
 
 async fn get_draft(
@@ -514,13 +575,29 @@ async fn get_draft(
         .email
         .filter(|e| !e.trim().is_empty())
         .ok_or_else(|| ApiError::BadRequest("?email= is required".into()))?;
-    get_draft_inner(&state.pool, &normalize_email(&email)).await
+    let email = normalize_email(&email);
+    // Backend phase, F-01: the draft token is required on read, same
+    // as on write. No token, wrong token, or no draft at all all read
+    // as 404, so the response never confirms a draft exists.
+    let stored_token: Option<Option<String>> =
+        sqlx::query_scalar("SELECT token FROM seller_drafts WHERE email = ? LIMIT 1")
+            .bind(&email)
+            .fetch_optional(&state.pool)
+            .await?;
+    let token = match stored_token {
+        Some(Some(t)) if q.token.as_deref() == Some(t.as_str()) => t,
+        _ => return Err(ApiError::NotFound("draft not found".into())),
+    };
+    get_draft_inner(&state.pool, &email, Some(token)).await
 }
 
 /// Merge all saved steps for an e-mail into one draft object.
+/// `token` is the already-verified draft token, echoed back so the
+/// client can keep presenting it; callers must verify it first.
 async fn get_draft_inner(
     pool: &SqlitePool,
     email: &str,
+    token: Option<String>,
 ) -> Result<Json<ApiResponse<DraftResponse>>> {
     // Purge stale drafts on read (B4-16 TTL).
     sqlx::query(&format!(
@@ -553,6 +630,7 @@ async fn get_draft_inner(
         step: max_step,
         data: serde_json::Value::Object(merged),
         updated_at,
+        token,
     })))
 }
 
@@ -4881,9 +4959,10 @@ async fn own_coupon(pool: &SqlitePool, user: &AuthUser, coupon_id: &str) -> Resu
         (None, None) => false,
     };
     if !owned {
-        return Err(ApiError::Forbidden(
-            "this coupon belongs to another store".into(),
-        ));
+        // Backend phase, F-03: same 404 masking as
+        // `check_store_ownership` — a 403 would confirm the coupon
+        // exists under another store.
+        return Err(ApiError::NotFound("coupon not found".into()));
     }
     Ok(view)
 }
@@ -5083,7 +5162,7 @@ mod tests {
         let state = test_state(pool);
         let mut req = register_req("agree@nook.test", "Agree Store");
         req.agreement_accepted = false;
-        let err = register(State(state), Json(req)).await.unwrap_err();
+        let err = register(State(state), None, Json(req)).await.unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)));
     }
 
@@ -5093,6 +5172,7 @@ mod tests {
         let state = test_state(pool.clone());
         let ok = register(
             State(state.clone()),
+            None,
             Json(register_req("dup@nook.test", "Dup Store")),
         )
         .await
@@ -5102,6 +5182,7 @@ mod tests {
         // Same e-mail, different store name → 409.
         let err = register(
             State(state.clone()),
+            None,
             Json(register_req("dup@nook.test", "Other Store")),
         )
         .await
@@ -5110,6 +5191,7 @@ mod tests {
         // Different e-mail, same store name/slug → 409.
         let err = register(
             State(state.clone()),
+            None,
             Json(register_req("other@nook.test", "Dup Store")),
         )
         .await
@@ -5159,7 +5241,8 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(got.data.row.name, "Kurta");
-        // Seller B gets 403.
+        // Seller B gets 404 (backend phase, F-03): cross-store reads
+        // must not confirm the record exists under another store.
         let err = get_product(
             State(state.clone()),
             auth(&b_id, "b@nook.test", "seller"),
@@ -5167,7 +5250,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::Forbidden(_)));
+        assert!(matches!(err, ApiError::NotFound(_)));
         // Unknown id is 404, not 403.
         let err = get_product(
             State(state.clone()),
@@ -6337,20 +6420,58 @@ mod tests {
         // B4-01/B4-16: password-like keys never persist; >64 KB is 400.
         let pool = test_pool().await;
         let state = test_state(pool);
-        let _ = save_draft(
+        let saved = save_draft(
             State(state.clone()),
             Json(DraftRequest {
                 step: 1,
                 email: "Draft@nook.test".into(),
+                token: None,
                 data: json!({"name": "Draft Seller", "password": "secret123", "account_password": "x"}),
             }),
         )
         .await
         .unwrap();
+        // Backend phase, F-01: first save mints the draft token.
+        let token = saved.data.token.clone().expect("first save mints a token");
+        assert!(!token.is_empty());
+        // No token / wrong token → 404, never the draft contents.
+        let err = get_draft(
+            State(state.clone()),
+            Query(DraftQuery {
+                email: Some("draft@nook.test".into()),
+                token: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        let err = get_draft(
+            State(state.clone()),
+            Query(DraftQuery {
+                email: Some("draft@nook.test".into()),
+                token: Some("wrong-token".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        let err = save_draft(
+            State(state.clone()),
+            Json(DraftRequest {
+                step: 1,
+                email: "draft@nook.test".into(),
+                token: Some("wrong-token".into()),
+                data: json!({"name": "Attacker"}),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
         let got = get_draft(
             State(state.clone()),
             Query(DraftQuery {
                 email: Some("draft@nook.test".into()),
+                token: Some(token.clone()),
             }),
         )
         .await
@@ -6364,6 +6485,7 @@ mod tests {
             Json(DraftRequest {
                 step: 2,
                 email: "draft@nook.test".into(),
+                token: Some(token),
                 data: json!({"blob": big}),
             }),
         )
@@ -6380,6 +6502,7 @@ mod tests {
         let state = test_state(pool.clone());
         let ok = register(
             State(state.clone()),
+            None,
             Json(register_req("Dup@nook.test", "Case Store")),
         )
         .await
@@ -6388,6 +6511,7 @@ mod tests {
         assert_eq!(ok.data.store.status, "active");
         let err = register(
             State(state.clone()),
+            None,
             Json(register_req("DUP@nook.test", "Other Store")),
         )
         .await
@@ -6400,21 +6524,25 @@ mod tests {
     async fn draft_roundtrip_merges_steps() {
         let pool = test_pool().await;
         let state = test_state(pool);
-        let _ = save_draft(
+        let saved = save_draft(
             State(state.clone()),
             Json(DraftRequest {
                 step: 1,
                 email: "draft@nook.test".into(),
+                token: None,
                 data: json!({"name": "Draft Seller"}),
             }),
         )
         .await
         .unwrap();
+        // Backend phase, F-01: later steps must present the minted token.
+        let token = saved.data.token.clone().expect("first save mints a token");
         let _ = save_draft(
             State(state.clone()),
             Json(DraftRequest {
                 step: 4,
                 email: "draft@nook.test".into(),
+                token: Some(token.clone()),
                 data: json!({"storeName": "Draft Store"}),
             }),
         )
@@ -6424,6 +6552,7 @@ mod tests {
             State(state.clone()),
             Query(DraftQuery {
                 email: Some("draft@nook.test".into()),
+                token: Some(token),
             }),
         )
         .await
@@ -6745,7 +6874,7 @@ mod tests {
             "https://example.com/2.jpg".into(),
             "https://example.com/3.jpg".into(),
         ]);
-        create_product(State(state.clone()), seller.clone(), Json(mid))
+        let _ = create_product(State(state.clone()), seller.clone(), Json(mid))
             .await
             .unwrap();
         // Another seller's product must not leak in.
@@ -6753,7 +6882,7 @@ mod tests {
         let other = auth(&other_id, "diag2@nook.test", "seller");
         let mut alien = product_req(None);
         alien.name = "Diag Alien Product".into();
-        create_product(State(state.clone()), other, Json(alien))
+        let _ = create_product(State(state.clone()), other, Json(alien))
             .await
             .unwrap();
 
@@ -6806,6 +6935,7 @@ mod tests {
         let state = test_state(pool.clone());
         let ok = register(
             State(state.clone()),
+            None,
             Json(register_req("me@nook.test", "Me Store")),
         )
         .await
@@ -6830,6 +6960,7 @@ mod tests {
         let state = test_state(pool.clone());
         let ok = register(
             State(state.clone()),
+            None,
             Json(register_req("kyc-new@nook.test", "Kyc New Store")),
         )
         .await
@@ -7698,7 +7829,8 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::Forbidden(_)));
+        // Backend phase, F-03: cross-store PATCH reads as 404, not 403.
+        assert!(matches!(err, ApiError::NotFound(_)));
     }
 
     #[tokio::test]
@@ -7885,7 +8017,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upload_image_forbidden_for_other_store() {
+    async fn upload_image_not_found_for_other_store() {
         let pool = test_pool().await;
         let state = test_state(pool.clone());
         let (a_id, _) = make_seller(&pool, "up-a@nook.test", "up-a-store").await;
@@ -7908,7 +8040,8 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        // Backend phase, F-03: cross-store upload reads as 404, not 403.
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
 
     async fn make_buyer(pool: &SqlitePool, email: &str) -> String {
@@ -8114,7 +8247,7 @@ mod tests {
             Some("pending")
         );
         assert!(offered.data.response_due_at.is_some());
-        // Another store's seller → 403.
+        // Another store's seller → 404 (backend phase, F-03).
         let (other_id, _) = make_seller(&pool, "co2@nook.test", "co2-store").await;
         assert!(matches!(
             counter_offer_dispute(
@@ -8125,7 +8258,7 @@ mod tests {
             )
             .await
             .unwrap_err(),
-            ApiError::Forbidden(_)
+            ApiError::NotFound(_)
         ));
         // Thread readable from the seller side.
         sqlx::query(
@@ -8157,7 +8290,9 @@ mod tests {
         let mut req = register_req("common@nook.test", "Common Store");
         req.account.password = "password123".into();
         assert!(matches!(
-            register(State(state.clone()), Json(req)).await.unwrap_err(),
+            register(State(state.clone()), None, Json(req))
+                .await
+                .unwrap_err(),
             ApiError::BadRequest(_)
         ));
         // S1 (profile): steps 1–2 fields round-trip onto the store.
@@ -8172,7 +8307,9 @@ mod tests {
         req.brand_auth = Some(true);
         req.brand_type = Some("Both".into());
         req.categories = Some(vec!["women".into(), "home".into()]);
-        let ok = register(State(state.clone()), Json(req)).await.unwrap();
+        let ok = register(State(state.clone()), None, Json(req))
+            .await
+            .unwrap();
         assert_eq!(ok.data.store.country.as_deref(), Some("Bangladesh"));
         assert_eq!(ok.data.store.seller_type.as_deref(), Some("Business"));
         assert_eq!(ok.data.store.company_name.as_deref(), Some("Acme Ltd"));
@@ -8212,7 +8349,7 @@ mod tests {
             .unwrap_err(),
             ApiError::Conflict(_)
         ));
-        // Another store's seller → 403.
+        // Another store's seller → 404 (backend phase, F-03).
         let (other_id, _) = make_seller(&pool, "esc2@nook.test", "esc2-store").await;
         assert!(matches!(
             escalate_dispute(
@@ -8222,7 +8359,7 @@ mod tests {
             )
             .await
             .unwrap_err(),
-            ApiError::Forbidden(_)
+            ApiError::NotFound(_)
         ));
         // Resolved disputes cannot escalate.
         let order2 = make_order(&pool, &buyer_id, &store_id, "delivered").await;
@@ -8864,6 +9001,9 @@ mod tests {
     /// Insert a review row directly (test DB only). `user_id = None`
     /// mimics a seeded catalogue review (reviewer_name shown, never
     /// verified); `Some(buyer)` ties it to a real user.
+    /// Test-only seeding helper: one flat parameter list reads clearer
+    /// at the three call sites than a one-off struct.
+    #[allow(clippy::too_many_arguments)]
     async fn insert_review(
         pool: &SqlitePool,
         id: &str,

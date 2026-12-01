@@ -17,7 +17,10 @@
 //! `scripts/create-demo-sellers.sh`.
 //! `--create-demo-admin` (KYC review, 2026-11-29) creates the demo admin
 //! account `admin@nook.demo` once, so the KYC review endpoints have an
-//! admin to call them; idempotent, never on server start.
+//! admin to call them; idempotent, never on server start. The password
+//! comes ONLY from the `NOOK_DEMO_ADMIN_PASSWORD` environment variable
+//! (backend phase, audit P2-3 — no literal password lives in the repo
+//! any more); the flag fails loudly when it is unset.
 //! `--taxonomy-only` is accepted as a no-op for backward compatibility;
 //! any other `--flag` fails with usage. The server never runs this binary
 //! on start.

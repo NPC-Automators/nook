@@ -501,17 +501,34 @@ async function saveRegisterDraft(step, email, data) {
   const clean = scrubDraft(data);
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) return;
   try {
-    const saved = await api(`${SELLER_API}/register/draft`, { method: "POST", body: { step, email: email.trim().toLowerCase(), data: clean } });
+    const saved = await api(`${SELLER_API}/register/draft`, { method: "POST", body: { step, email: email.trim().toLowerCase(), token: readDraftToken(email), data: clean } });
+    if (saved?.token) saveDraftToken(email, saved.token);
     if (saved?.data) saveApiCache({ registerDraft: { email: saved.email ?? email.trim().toLowerCase(), step: saved.step ?? step, data: saved.data } });
   } catch { /* draft sync is best-effort; the local draft below is the fallback */ }
 }
 async function loadRegisterDraft(email) {
   if (!email) return;
   try {
-    const draft = await api(`${SELLER_API}/register/draft?email=${encodeURIComponent(email.trim().toLowerCase())}`, {});
+    const token = readDraftToken(email);
+    // Backend phase, F-01: without a stored token there is no draft
+    // this browser can prove ownership of — skip the fetch instead
+    // of 404ing on every first visit / after registration.
+    if (!token) return;
+    const qs = `&token=${encodeURIComponent(token)}`;
+    const draft = await api(`${SELLER_API}/register/draft?email=${encodeURIComponent(email.trim().toLowerCase())}${qs}`, {});
+    if (draft?.token) saveDraftToken(email, draft.token);
     if (draft?.data) saveApiCache({ registerDraft: { email: draft.email, step: draft.step ?? 0, data: draft.data } });
   } catch { /* no server draft yet — local draft stands */ }
 }
+/* Backend phase, F-01: the server draft is keyed by email AND a secret
+   token minted by the backend on first save. The token lives in
+   localStorage (one per email) and is sent on every draft read/write;
+   without it the server answers 404. Registration spends the draft,
+   so the token is cleared on success (see sellerSubmit). */
+const draftTokenKey = (email) => `seller-register-draft-token:${email.trim().toLowerCase()}`;
+const readDraftToken = (email) => { try { return localStorage.getItem(draftTokenKey(email)); } catch { return null; } };
+const saveDraftToken = (email, token) => { try { if (token) localStorage.setItem(draftTokenKey(email), token); } catch {} };
+const clearDraftToken = (email) => { try { if (email) localStorage.removeItem(draftTokenKey(email)); } catch {} };
 /* Upload a product image file. The endpoint contract is final and live
    (W8, landed 2026-11-28, verified): POST
    /api/v1/seller/products/:id/images, multipart field "image", jpg/png/webp
@@ -1157,7 +1174,8 @@ export function sellerRegisterPage(params) {
       else liveSnapshot[el.name] = el.value;
     }
   }
-  /* Draft: the server copy (GET /seller/register/draft, keyed by email) is
+  /* Draft: the server copy (GET /seller/register/draft, keyed by email
+     + the secret draft token — backend phase, F-01) is
      the base, the local draft is the working copy on top of it, and the
      live-form snapshot above is the newest of all (see P1 note). */
   const serverDraft = apiCache().registerDraft?.data ?? {};
@@ -2571,8 +2589,10 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
        only the local copy would repopulate the field), then return
        to step 1 with the email field focused. */
     const d = read("seller-register-draft", {});
+    const droppedEmail = d.email;
     delete d.email;
     write("seller-register-draft", d);
+    clearDraftToken(droppedEmail);
     const cached = apiCache().registerDraft;
     if (cached?.data) saveApiCache({ registerDraft: { ...cached, email: "", data: { ...cached.data, email: "" } } });
     write("seller-register-focus-email", true);
@@ -3350,6 +3370,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
         write("seller-registered-stores", [...registeredStores(), store]);
         write("seller-active-store", store.id);
         write("seller-register-draft", {});
+        clearDraftToken(draft.email);
         write("seller-welcome", true);
         if (draft.firstCoupon) {
           const expiry = new Date(Date.now() + 30 * 86400_000).toISOString();
@@ -3391,8 +3412,15 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
       return true;
     }
     write("seller-register-draft", draft);
-    void saveRegisterDraft(step, draft.email, draft);
-    if (step < 6) location.href = url("seller-register", { step: step + 1 });
+    // Backend phase, F-01: await the draft save BEFORE navigating.
+    // The response carries the draft token the browser must keep
+    // presenting, and a fire-and-forget save is cut off by the page
+    // unload — the server mints a token the browser never learns, and
+    // every later save then 404s. The save itself never rejects
+    // (best-effort inside), so navigation always still happens.
+    saveRegisterDraft(step, draft.email, draft).finally(() => {
+      if (step < 6) location.href = url("seller-register", { step: step + 1 });
+    });
     return true;
   } else if (type === "seller-quote") {
     /* No quote-offer endpoint exists in the seller API — don't pretend the

@@ -66,9 +66,33 @@ pub struct SeedCounts {
 /// creates it once with `cargo run --bin seed -- --create-demo-admin`.
 /// Never on server start, never in the taxonomy/catalog seed path, and
 /// never use these in production.
+///
+/// Backend phase, audit P2-3: the password used to be a literal in
+/// this file (and therefore in the repo). It now comes ONLY from the
+/// `NOOK_DEMO_ADMIN_PASSWORD` environment variable at creation time;
+/// if it is unset (or too short / on the common-password denylist),
+/// creation fails loudly instead of falling back to any default.
+/// The existing live `admin@nook.demo` account is NOT rotated by this
+/// change — its password was set from the old literal, so rotate it
+/// out-of-band (delete the user row, then re-run the seed with the env
+/// var set) before relying on this.
 pub const DEMO_ADMIN_EMAIL: &str = "admin@nook.demo";
-pub const DEMO_ADMIN_PASSWORD: &str = "Demo-Admin-2026!";
 pub const DEMO_ADMIN_NAME: &str = "Demo Admin";
+
+/// Read the demo-admin password from the environment, validating it
+/// like any user password. Fails loudly when unset.
+pub fn demo_admin_password() -> Result<String> {
+    let password = std::env::var("NOOK_DEMO_ADMIN_PASSWORD").map_err(|_| {
+        crate::error::ApiError::Internal(
+            "NOOK_DEMO_ADMIN_PASSWORD is not set — refusing to create the demo admin \
+             without an explicit password (no default exists any more); set it in the \
+             environment and re-run"
+                .into(),
+        )
+    })?;
+    crate::auth::validate_password(&password)?;
+    Ok(password)
+}
 
 /// Create the demo admin account, idempotently: if the email already
 /// exists, nothing is changed (in particular the password is NOT reset
@@ -83,7 +107,7 @@ pub async fn create_demo_admin(pool: &SqlitePool) -> Result<u64> {
     if existing.is_some() {
         return Ok(0);
     }
-    let hash = hash_password(DEMO_ADMIN_PASSWORD)?;
+    let hash = hash_password(&demo_admin_password()?)?;
     sqlx::query(
         "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, 'admin')",
     )
@@ -340,6 +364,33 @@ mod tests {
             .fetch_one(pool)
             .await
             .unwrap()
+    }
+
+    /// Backend phase, audit P2-3: the demo-admin password comes only
+    /// from `NOOK_DEMO_ADMIN_PASSWORD`; unset (or too short) fails
+    /// loudly, and a set value creates the account.
+    #[tokio::test]
+    async fn demo_admin_password_comes_from_env_only() {
+        let pool = test_pool().await;
+        let prev = std::env::var("NOOK_DEMO_ADMIN_PASSWORD").ok();
+        // Unset → creation refuses, no account appears.
+        std::env::remove_var("NOOK_DEMO_ADMIN_PASSWORD");
+        assert!(demo_admin_password().is_err());
+        assert!(create_demo_admin(&pool).await.is_err());
+        assert_eq!(count(&pool, "users").await, 0);
+        // Too short → still refuses.
+        std::env::set_var("NOOK_DEMO_ADMIN_PASSWORD", "short");
+        assert!(demo_admin_password().is_err());
+        assert_eq!(count(&pool, "users").await, 0);
+        // Valid value → account created once, idempotent after.
+        std::env::set_var("NOOK_DEMO_ADMIN_PASSWORD", "Str0ng-Demo-Admin!");
+        assert_eq!(create_demo_admin(&pool).await.unwrap(), 1);
+        assert_eq!(create_demo_admin(&pool).await.unwrap(), 0);
+        assert_eq!(count(&pool, "users").await, 1);
+        match prev {
+            Some(v) => std::env::set_var("NOOK_DEMO_ADMIN_PASSWORD", v),
+            None => std::env::remove_var("NOOK_DEMO_ADMIN_PASSWORD"),
+        }
     }
 
     #[tokio::test]

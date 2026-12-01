@@ -782,7 +782,9 @@ async fn product_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<Product
 /// there is nothing left to protect and the columns are purely
 /// derived now. If catalogue ratings are ever imported from an
 /// external source again, this helper must be revisited first.
-async fn recompute_product_rating(
+/// `pub(crate)` so `delete_account` can recompute the products whose
+/// reviews it deletes (backend phase, audit P1-1).
+pub(crate) async fn recompute_product_rating(
     executor: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     product_id: &str,
 ) -> Result<()> {

@@ -62,10 +62,15 @@ pub struct CartLineRow {
 }
 
 impl CartLineRow {
-    /// Stock that limits this line: the variant's stock when a variant is
-    /// chosen, else the product's stock.
+    /// Stock that limits this line: when a variant is chosen, the
+    /// SMALLER of the variant's stock and the shared product stock
+    /// (backend phase, audit P2-1) — variants draw from the same pool
+    /// as the product, so the cart must never promise more than the
+    /// product itself has; else the product's stock.
     pub fn available_stock(&self) -> i64 {
-        self.variant_stock.unwrap_or(self.stock)
+        self.variant_stock
+            .map(|v| v.min(self.stock))
+            .unwrap_or(self.stock)
     }
 
     /// Unit price actually charged: bundle-aware base price, plus the
@@ -569,7 +574,12 @@ async fn add_to_cart(
                         "variant {variant_id} does not belong to this product"
                     ))
                 })?;
-        avail_stock = variant.try_get("stock")?;
+        // Backend phase, audit P2-1: a variant line is limited by the
+        // SMALLER of the variant stock and the shared product stock —
+        // the variant used to override the product stock entirely, so
+        // the cart promised units checkout could never fulfil.
+        let variant_stock: i64 = variant.try_get("stock")?;
+        avail_stock = variant_stock.min(stock);
     }
     // Merge with the existing line, then clamp (scan bug #7).
     // NOTE: `variant_id` is nullable, and SQLite treats NULLs as distinct
@@ -686,18 +696,23 @@ async fn find_cart_line(
     let Some(r) = row else {
         return Err(ApiError::NotFound("cart line not found".into()));
     };
-    // Variant stock overrides product stock for the clamp.
+    // Variant stock caps — but never above the shared product stock
+    // (backend phase, audit P2-1): the clamp is min(variant, product).
+    let product_stock: i64 = r.try_get("stock")?;
     let stock: i64 = if let Some(v) = variant_id {
         let vrow = sqlx::query("SELECT stock FROM product_variants WHERE id = ?")
             .bind(v)
             .fetch_optional(&mut **tx)
             .await?;
         match vrow {
-            Some(vr) => vr.try_get("stock")?,
-            None => r.try_get("stock")?,
+            Some(vr) => {
+                let variant_stock: i64 = vr.try_get("stock")?;
+                variant_stock.min(product_stock)
+            }
+            None => product_stock,
         }
     } else {
-        r.try_get("stock")?
+        product_stock
     };
     Ok((r.try_get("qty")?, stock, r.try_get("max_per_shopper")?))
 }
@@ -958,6 +973,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn add_variant_line_clamped_to_shared_product_stock() {
+        // Backend phase, audit P2-1: a variant with stock 10 on a
+        // product with stock 5 used to store qty 8 (variant stock
+        // only) and then 409 at checkout. The cart clamps to
+        // min(variant, product) = 5.
+        let pool = test_pool().await;
+        seed_shop(&pool).await;
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, max_per_shopper)
+             VALUES ('p-shared', 'urban', 'home', 'Shared Stock Widget', 100, 100, 5, NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO product_variants (id, product_id, name, price_delta, stock)
+             VALUES ('v-big', 'p-shared', 'XL', 0, 10)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let state = test_state(pool);
+        let resp = add_to_cart(
+            State(state),
+            buyer(),
+            Json(AddToCartBody {
+                product_id: "p-shared".into(),
+                variant_id: Some("v-big".into()),
+                qty: Some(8),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.data.clamped_from, Some(8));
+        assert_eq!(resp.data.stores[0].lines[0].qty, 5);
+    }
+
+    #[tokio::test]
     async fn add_unclamped_has_no_clamp_fields() {
         let pool = test_pool().await;
         seed_shop(&pool).await;
@@ -1059,7 +1112,7 @@ mod tests {
         let state = test_state(pool);
         let no_query = axum::extract::Query(DeleteCartQuery { variant_id: None });
         // 1. Bare DELETE removes the single variant line.
-        add_to_cart(
+        let _ = add_to_cart(
             State(state.clone()),
             buyer(),
             Json(AddToCartBody {
@@ -1085,7 +1138,7 @@ mod tests {
         );
         // 2. JSON-body variant_id removes only that variant line.
         for vid in ["v-m", "v-l"] {
-            add_to_cart(
+            let _ = add_to_cart(
                 State(state.clone()),
                 buyer(),
                 Json(AddToCartBody {

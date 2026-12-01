@@ -42,7 +42,8 @@ pub const LOW_STOCK_THRESHOLD: i64 = 5;
 
 /// Order statuses a seller may move an order through.
 /// `placed → confirmed → shipped → delivered → completed`;
-/// `cancelled` any time before `delivered`.
+/// `cancelled` from `placed` or `confirmed` only — never once shipped
+/// (AliExpress rule: a shipped order can only be refunded/disputed).
 pub fn allowed_transition(from: &str, to: &str) -> bool {
     matches!(
         (from, to),
@@ -52,7 +53,6 @@ pub fn allowed_transition(from: &str, to: &str) -> bool {
             | ("confirmed", "shipped")
             | ("confirmed", "cancelled")
             | ("shipped", "delivered")
-            | ("shipped", "cancelled")
             | ("delivered", "completed")
     )
 }
@@ -428,6 +428,11 @@ pub struct RegisterResponse {
 pub struct DraftRequest {
     pub step: u8,
     pub email: String,
+    /// Per-draft secret (backend phase, F-01): minted by the backend on
+    /// first save, required on every later read/write of this e-mail's
+    /// draft. Absent on first save; wrong/missing afterwards → 404.
+    #[serde(default)]
+    pub token: Option<String>,
     #[serde(default)]
     pub data: serde_json::Value,
 }
@@ -438,6 +443,12 @@ pub struct DraftResponse {
     pub step: u8,
     pub data: serde_json::Value,
     pub updated_at: Option<String>,
+    /// The draft's secret token, echoed back on a successful
+    /// authenticated read/write so the (pre-registration) client can
+    /// keep presenting it. Never returned to a caller who did not
+    /// already present the right token (or mint the draft).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -526,6 +537,11 @@ pub struct KycSummary {
     pub rejection_reason: Option<String>,
     pub submitted_at: Option<String>,
     pub reviewed_at: Option<String>,
+    /// Documents uploaded for this store (backend phase, audit P2-2):
+    /// the same rows `GET /seller/kyc` returns, so one store read is
+    /// enough for the seller dashboard. Empty when none uploaded yet.
+    #[serde(default)]
+    pub documents: Vec<KycDocumentView>,
 }
 
 impl Default for KycSummary {
@@ -535,14 +551,16 @@ impl Default for KycSummary {
             rejection_reason: None,
             submitted_at: None,
             reviewed_at: None,
+            documents: Vec::new(),
         }
     }
 }
 
 /// One KYC document row as returned to the owner/admin. Never includes
 /// `file_path` or a URL: the file is retrievable only via the private
-/// file endpoint.
-#[derive(Debug, Clone, Serialize)]
+/// file endpoint. (Deserialize is derived because `KycSummary` embeds
+/// a `Vec` of these and derives Deserialize.)
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KycDocumentView {
     pub id: String,
     pub kind: String,
@@ -693,7 +711,16 @@ pub fn valid_product_image_url(url: &str) -> bool {
         || lower.starts_with("http://")
         || lower.starts_with("/uploads/")
         || lower.starts_with("/market-assets/")
-        || lower.starts_with("data:image/")
+        // Backend phase, F-02: only raster `data:` images, with the
+        // `;`/`,` separator required so `data:image/pngfoo` cannot
+        // slip through. `svg+xml` is excluded — a base64 SVG passes
+        // the character rules above and is inert inside `<img>`, but
+        // becomes a stored-XSS vector the moment any consumer renders
+        // it as a document.
+        || ["png", "jpeg", "webp", "gif"].iter().any(|kind| {
+            lower.starts_with(&format!("data:image/{kind};"))
+                || lower.starts_with(&format!("data:image/{kind},"))
+        })
 }
 
 pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
@@ -1542,7 +1569,7 @@ mod tests {
         assert!(allowed_transition("placed", "cancelled"));
         assert!(allowed_transition("confirmed", "shipped"));
         assert!(allowed_transition("shipped", "delivered"));
-        assert!(allowed_transition("shipped", "cancelled"));
+        assert!(!allowed_transition("shipped", "cancelled"));
         assert!(allowed_transition("delivered", "completed"));
         assert!(!allowed_transition("placed", "delivered"));
         assert!(!allowed_transition("confirmed", "placed"));

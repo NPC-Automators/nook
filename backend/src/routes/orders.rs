@@ -27,7 +27,7 @@ use sqlx::{Row, SqlitePool};
 use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
-use crate::auth::AuthUser;
+use crate::auth::{require_role, AuthUser, ROLE_ADMIN};
 use crate::error::{ApiError, Result};
 use crate::models::order::{
     InvoiceBuyer, InvoiceData, InvoiceDiscount, InvoiceStore, Order, OrderDetail, OrderItem,
@@ -101,6 +101,12 @@ struct CheckoutPreviewBody {
     city: Option<String>,
     shipping_method: Option<String>,
     coupon_codes: Option<Vec<String>>,
+    /// Singular alias for `coupon_codes` (backend phase, audit P1-2):
+    /// clients sending `{"coupon_code": "X"}` used to lose the discount
+    /// silently (serde dropped the unknown field). Merged into the
+    /// list before cleaning; see `merge_coupon_code`.
+    #[serde(default)]
+    coupon_code: Option<String>,
     use_coins: Option<bool>,
 }
 
@@ -141,6 +147,10 @@ struct CheckoutBody {
     city: Option<String>,
     shipping_method: Option<String>,
     coupon_codes: Option<Vec<String>>,
+    /// Singular alias for `coupon_codes` (backend phase, audit P1-2):
+    /// see `CheckoutPreviewBody::coupon_code`.
+    #[serde(default)]
+    coupon_code: Option<String>,
     use_coins: Option<bool>,
     payment_method: Option<String>,
 }
@@ -154,6 +164,23 @@ struct CheckoutResponse {
     /// Omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unavailable_lines: Vec<UnavailableLine>,
+}
+
+/// Merge the singular `coupon_code` alias into the `coupon_codes`
+/// list (backend phase, audit P1-2). Backward-compatible: a client
+/// sending only the singular form gets the discount instead of
+/// silently losing it. The singular code goes first and
+/// `clean_coupon_codes` dedupes, so sending both forms with the same
+/// code still redeems it once. No `deny_unknown_fields` — that would
+/// 400 every other unknown field on checkout.
+fn merge_coupon_code(codes: Option<Vec<String>>, singular: Option<String>) -> Option<Vec<String>> {
+    let mut out = codes.unwrap_or_default();
+    if let Some(code) = singular {
+        if !code.trim().is_empty() {
+            out.insert(0, code);
+        }
+    }
+    Some(out)
 }
 
 /// Normalise + dedupe requested coupon codes (max 3 stacked, frontend rule).
@@ -440,7 +467,7 @@ async fn checkout_preview(
     auth: AuthUser,
     Json(body): Json<CheckoutPreviewBody>,
 ) -> Result<Json<ApiResponse<CheckoutBreakdown>>> {
-    let codes = clean_coupon_codes(body.coupon_codes)?;
+    let codes = clean_coupon_codes(merge_coupon_code(body.coupon_codes, body.coupon_code))?;
     let shipping_method = clean_shipping_method(body.shipping_method)?;
     let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
     if lines.is_empty() {
@@ -562,7 +589,7 @@ async fn checkout(
 ) -> Result<Json<ApiResponse<CheckoutResponse>>> {
     // Abuse cap (2026-11-29 audit): checkout had no rate limit.
     check_rate("checkout", &auth.user_id, CHECKOUT_PER_MIN)?;
-    let codes = clean_coupon_codes(body.coupon_codes)?;
+    let codes = clean_coupon_codes(merge_coupon_code(body.coupon_codes, body.coupon_code))?;
     let shipping_method = clean_shipping_method(body.shipping_method)?;
     let use_coins = body.use_coins.unwrap_or(false);
 
@@ -1639,14 +1666,16 @@ struct SweepResult {
 
 /// POST /api/v1/orders/maintenance/sweep — run the ship-by
 /// auto-cancel sweep (and the dispute auto-escalation sweep) on demand.
-/// Any authenticated user may trigger it; both sweeps are idempotent
-/// and only ever touch orders/disputes that meet the documented rules.
-/// There is no background worker; check-on-read covers the same sweeps
-/// on the order/dispute reads.
+/// Admin-only (backend phase, F-06): any authenticated user used to be
+/// able to trigger it. Both sweeps are idempotent and only ever touch
+/// orders/disputes that meet the documented rules. There is no
+/// background worker; check-on-read covers the same sweeps on the
+/// order/dispute reads.
 async fn maintenance_sweep(
     State(state): State<AppState>,
-    _auth: AuthUser,
+    auth: AuthUser,
 ) -> Result<Json<ApiResponse<SweepResult>>> {
+    require_role(&auth, &[ROLE_ADMIN])?;
     let auto_cancelled = sweep_overdue_orders(&state.pool).await?;
     let escalated = crate::routes::disputes::escalate_overdue_disputes(&state.pool).await?;
     Ok(Json(ApiResponse::new(SweepResult {
@@ -2264,6 +2293,7 @@ mod tests {
                 city: None,
                 shipping_method: Some("standard".into()),
                 coupon_codes: Some(vec!["nook10".into()]),
+                coupon_code: None,
                 use_coins: Some(true),
             }),
         )
@@ -2287,6 +2317,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: Some(vec!["NOOK10".into()]),
+                coupon_code: None,
                 use_coins: Some(true),
                 payment_method: Some("cod".into()),
             }),
@@ -2418,6 +2449,7 @@ mod tests {
                 city: Some("Chattogram".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
             }),
         )
@@ -2436,6 +2468,7 @@ mod tests {
                 phone: Some("01800000000".into()),
                 shipping_method: Some("express".into()),
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("bkash".into()),
             }),
@@ -2476,6 +2509,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -2505,6 +2539,7 @@ mod tests {
                 city: None,
                 shipping_method: None,
                 coupon_codes: Some(vec!["NOPE123".into()]),
+                coupon_code: None,
                 use_coins: None,
             }),
         )
@@ -2525,6 +2560,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: Some(vec!["NOPE123".into()]),
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -2548,6 +2584,7 @@ mod tests {
             phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
             coupon_codes: Some(vec!["NOOK10".into()]),
+            coupon_code: None,
             use_coins: None,
             payment_method: Some("cod".into()),
         };
@@ -2591,6 +2628,7 @@ mod tests {
                 city: None,
                 shipping_method: Some("standard".into()),
                 coupon_codes: Some(vec!["NOOK10".into()]),
+                coupon_code: None,
                 use_coins: None,
             }),
         )
@@ -2632,6 +2670,7 @@ mod tests {
             phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
             coupon_codes: Some(vec!["NOOKBF500".into()]),
+            coupon_code: None,
             use_coins: None,
             payment_method: Some("cod".into()),
         };
@@ -2644,6 +2683,7 @@ mod tests {
                 city: None,
                 shipping_method: Some("standard".into()),
                 coupon_codes: Some(vec!["NOOKBF500".into()]),
+                coupon_code: None,
                 use_coins: None,
             }),
         )
@@ -2741,6 +2781,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn checkout_singular_coupon_code_alias_matches_array_form() {
+        // Backend phase, audit P1-2: `{"coupon_code": "NOOK10"}` must
+        // give the same discount as `{"coupon_codes": ["NOOK10"]}` —
+        // the singular used to be dropped silently (discount 0).
+        // NOOK10 is seeded by `seed_shop`: 10% off, min spend 0.
+        let (pool, state) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let preview_body = |codes: Option<Vec<String>>, code: Option<String>| CheckoutPreviewBody {
+            address_id: Some("a1".into()),
+            city: None,
+            shipping_method: Some("standard".into()),
+            coupon_codes: codes,
+            coupon_code: code,
+            use_coins: None,
+        };
+        let singular = checkout_preview(
+            State(state.clone()),
+            test_user(),
+            Json(preview_body(None, Some("NOOK10".into()))),
+        )
+        .await
+        .unwrap();
+        assert!(singular.data.placeable);
+        assert_eq!(singular.data.discount_total, 100);
+        let array = checkout_preview(
+            State(state.clone()),
+            test_user(),
+            Json(preview_body(Some(vec!["NOOK10".into()]), None)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(array.data.discount_total, 100);
+        // Both forms at once dedupe to a single redemption, not two.
+        let both = checkout_preview(
+            State(state.clone()),
+            test_user(),
+            Json(preview_body(
+                Some(vec!["NOOK10".into()]),
+                Some("NOOK10".into()),
+            )),
+        )
+        .await
+        .unwrap();
+        assert_eq!(both.data.discount_total, 100);
+        assert_eq!(both.data.discounts.len(), 1);
+    }
+
+    #[tokio::test]
     async fn concurrent_double_cancel_restores_stock_once() {
         // B3-02: two parallel cancels of one order: exactly one wins,
         // the other 409s, and stock is restored exactly once.
@@ -2757,6 +2846,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -2802,6 +2892,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: Some(true),
                 payment_method: Some("cod".into()),
             }),
@@ -2839,6 +2930,7 @@ mod tests {
             phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
             coupon_codes: None,
+            coupon_code: None,
             use_coins: None,
             payment_method: Some("cod".into()),
         };
@@ -2852,6 +2944,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: body.shipping_method.clone(),
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: body.payment_method.clone(),
             }),
@@ -2870,6 +2963,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -2925,6 +3019,7 @@ mod tests {
             phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
             coupon_codes: None,
+            coupon_code: None,
             use_coins: None,
             payment_method: Some("cod".into()),
         };
@@ -2971,6 +3066,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: Some("economy".into()),
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3170,6 +3266,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3230,6 +3327,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3299,6 +3397,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3374,6 +3473,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3488,6 +3588,7 @@ mod tests {
                 phone: None,
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3506,6 +3607,7 @@ mod tests {
                 phone: None,
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3529,6 +3631,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: None,
             }),
@@ -3547,6 +3650,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3600,6 +3704,7 @@ mod tests {
                 city: None,
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
             }),
         )
@@ -3641,6 +3746,7 @@ mod tests {
                 phone: Some("01800000000".into()),
                 shipping_method: Some("standard".into()),
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("bkash".into()),
             }),
@@ -3690,6 +3796,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3745,6 +3852,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3787,6 +3895,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),
@@ -3826,6 +3935,7 @@ mod tests {
                 phone: Some("01700000000".into()),
                 shipping_method: None,
                 coupon_codes: None,
+                coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
             }),

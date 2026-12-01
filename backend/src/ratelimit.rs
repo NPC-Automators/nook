@@ -85,7 +85,18 @@ fn lock_limiter() -> std::sync::MutexGuard<'static, RateLimiter> {
 /// caller (user id). Limits are deliberately generous — normal use never
 /// hits them; only automated abuse does.
 pub fn check_rate(scope: &str, id: &str, limit: u32) -> Result<(), ApiError> {
-    lock_limiter().check(&format!("{scope}:{id}"), limit, Duration::from_secs(60))
+    check_rate_window(scope, id, limit, Duration::from_secs(60))
+}
+
+/// Same check with an explicit window (registration caps are per hour,
+/// not per minute).
+pub fn check_rate_window(
+    scope: &str,
+    id: &str,
+    limit: u32,
+    window: Duration,
+) -> Result<(), ApiError> {
+    lock_limiter().check(&format!("{scope}:{id}"), limit, window)
 }
 
 /// Per-minute caps for the write endpoints that previously had none.
@@ -102,6 +113,9 @@ pub mod limits {
     pub const AFFILIATE_PER_MIN: u32 = 10;
     /// Product-question posts per user per minute.
     pub const QA_PER_MIN: u32 = 10;
+    /// Account / seller-store creations per IP per hour (backend
+    /// phase, F-04). Normal use is one; only mass creation hits it.
+    pub const REGISTER_PER_HOUR: u32 = 10;
 }
 
 #[cfg(test)]
