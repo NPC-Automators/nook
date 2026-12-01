@@ -592,6 +592,11 @@ export function normalizeApiProduct(p) {
 let catalogPromise = null;
 let catalogLoaded = false;
 
+/* Loop 11 coordinator: whether ensureCatalog() has finished (successfully,
+   even with zero products). renderHomeStrips() needs it to tell "no recent
+   items" apart from "catalogue not hydrated yet". */
+export const isCatalogLoaded = () => catalogLoaded;
+
 /** Hydrate `products` (and `stores`) from the API — GET /products paged
  *  until all are loaded, plus GET /stores. Returns the (mutated-in-place)
  *  `products` array. An empty API is a valid result: `products` stays
@@ -605,38 +610,53 @@ export async function ensureCatalog() {
   if (catalogPromise) return catalogPromise;
   catalogPromise = (async () => {
     try {
+      // Stores hydrate alongside the catalogue (fired now, awaited
+      // below); a stores failure must not fail the catalogue.
+      const storesPromise = (async () => {
+        try {
+          const storePage = await api(`${API}/stores${qs({ page: 1, per_page: 100 })}`, {
+            auth: false,
+          });
+          const apiStores = (Array.isArray(storePage) ? storePage : (storePage.items ?? [])).map(
+            normalizeApiStore,
+          );
+          for (const s of apiStores)
+            if (!stores.some((x) => x.id === s.id)) stores.push(s);
+        } catch {
+          // Stores stay as they are; products are unaffected.
+        }
+      })();
       const all = [];
-      let page = 1;
-      for (;;) {
-        const res = await api(`${API}/products${qs({ page, per_page: 100 })}`, {
-          auth: false,
-        });
-        const items = Array.isArray(res) ? res : (res.items ?? []);
-        all.push(...items);
-        const total = Array.isArray(res) ? items.length : (res.total ?? items.length);
-        if (all.length >= total || items.length === 0) break;
-        page += 1;
+      const perPage = 100;
+      const first = await api(`${API}/products${qs({ page: 1, per_page: perPage })}`, {
+        auth: false,
+      });
+      const firstItems = Array.isArray(first) ? first : (first.items ?? []);
+      all.push(...firstItems);
+      const total = Array.isArray(first) ? firstItems.length : (first.total ?? firstItems.length);
+      /* W2-X4: pages 2..N fire concurrently once page 1 reveals the
+         total — the old sequential loop took ~9s for 725 products
+         (8 pages × ~1.1s) before brands/tiles re-painted. Pages are
+         merged back in page order. */
+      if (all.length < total && firstItems.length > 0) {
+        const totalPages = Math.ceil(total / perPage);
+        const rest = await Promise.all(
+          Array.from({ length: totalPages - 1 }, (_, i) =>
+            api(`${API}/products${qs({ page: i + 2, per_page: perPage })}`, { auth: false }),
+          ),
+        );
+        for (const res of rest) {
+          const items = Array.isArray(res) ? res : (res.items ?? []);
+          all.push(...items);
+          if (all.length >= total) break;
+        }
       }
+      await storesPromise;
       const hydrated = all.map(normalizeApiProduct);
       products.length = 0;
       products.push(...hydrated);
       byId.clear();
       for (const item of hydrated) byId.set(item.id, item);
-      // Stores hydrate alongside the catalogue; a stores failure must
-      // not fail the catalogue. Empty API -> `stores` keeps only
-      // user-registered Seller Center stores (usually none).
-      try {
-        const storePage = await api(`${API}/stores${qs({ page: 1, per_page: 100 })}`, {
-          auth: false,
-        });
-        const apiStores = (Array.isArray(storePage) ? storePage : (storePage.items ?? [])).map(
-          normalizeApiStore,
-        );
-        for (const s of apiStores)
-          if (!stores.some((x) => x.id === s.id)) stores.push(s);
-      } catch {
-        // Stores stay as they are; products are unaffected.
-      }
       catalogLoaded = true;
       return products;
     } catch {

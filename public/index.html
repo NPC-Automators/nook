@@ -47,7 +47,7 @@
       </div>
     </section>
     <button type="button" class="hero-shipping-strip" id="hero-shipping-strip">
-      <span><strong>Free shipping</strong> — On orders over ৳1,500</span>
+      <span><strong>Free shipping</strong><span class="hero-shipping-threshold"> — On orders over ৳1,500</span></span>
       <span class="hero-shipping-more">Our promise ›</span>
     </button>
     <div class="workspace" id="workspace">
@@ -92,6 +92,37 @@
             <div class="hub-row" id="buy-again-row"></div>
           </section>
         </div>
+        <script>
+          /* Loop 12 W2: hold the Buy-again strip from the FIRST paint
+             for signed-in users who have ordered before (flag
+             nook-market-buyagain, set by market.js loadBuyAgain()
+             only once it has SEEN non-empty order items, cleared when
+             it resolves empty or 401s). Without this, #catalogue
+             jumped ~530px when renderHomeStrips() unhid the strip
+             late (after GET /orders + per-order details). No token or
+             no flag: stays hidden — users with no orders never see
+             skeletons and never collapse. market.js re-seeds the same
+             skeletons at boot and renderHomeStrips() replaces them
+             with real cards. */
+          try {
+            if (localStorage.getItem("nook-token") && localStorage.getItem("nook-market-buyagain") === "true") {
+              document.getElementById("buy-again").hidden = false;
+              /* Loop 12 coordinator: skeleton height = last measured
+                 tallest real card for this viewport bucket (stored by
+                 market.js renderHomeStrips in nook-market-buyagainCardH),
+                 else the CSS 490/510 — the fixed height left a 32px
+                 @1280 / 68px @390 residual when the strip's tallest
+                 card was shorter than 490px. */
+              var bah = null;
+              try { bah = JSON.parse(localStorage.getItem("nook-market-buyagainCardH") || "null"); } catch (e) {}
+              var bahH = bah && typeof bah[window.innerWidth <= 650 ? "s" : "l"] === "number" ? bah[window.innerWidth <= 650 ? "s" : "l"] : null;
+              var bahStyle = bahH && bahH >= 300 && bahH <= 700 ? ' style="height:' + bahH + 'px"' : "";
+              document.getElementById("buy-again-row").innerHTML = [0, 1, 2].map(function () {
+                return '<article class="strip-card strip-skeleton-card" aria-hidden="true"' + bahStyle + '><span class="skeleton skeleton-media"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-btn"></span></article>';
+              }).join("");
+            }
+          } catch (e) {}
+        </script>
         <section id="department-tiles" class="department-tiles" aria-label="Shop featured departments"></section>
         <section id="recently-viewed" class="home-strip" aria-labelledby="recently-viewed-title" hidden>
           <div class="section-head">
@@ -100,6 +131,37 @@
           </div>
           <div class="strip-row" id="recently-viewed-row"></div>
         </section>
+        <script>
+          /* Loop 11 coordinator: hold the Recently-viewed strip from the
+             FIRST paint for returning users. The module bundle (market.js)
+             only unhides it ~600ms in, after first paint — returning users
+             saw #catalogue jump ~460px. This classic script runs during
+             parsing, before first paint; the head stylesheets are
+             render-blocking so the skeleton height applies. Fresh users
+             (no recent ids) keep the section hidden: no void. market.js
+             re-seeds the same skeletons at boot and renderHomeStrips()
+             replaces them with real cards. */
+          try {
+            var __rv = JSON.parse(localStorage.getItem("nook-market-recent") || "[]");
+            if (Array.isArray(__rv) && __rv.length) {
+              /* Loop 13 W2: stored-height skeletons, mirroring
+                 buy-again — the fixed 393/373px skeleton is 25px
+                 shorter than long-title real cards @390, so the swap
+                 jumped. A stored tallest-card height (per viewport
+                 bucket, written by renderHomeStrips) makes the
+                 skeletons exactly that tall; no stored value keeps
+                 the natural height. */
+              var __rvh = {};
+              try { __rvh = JSON.parse(localStorage.getItem("nook-market-recentCardH") || "{}"); } catch (e) {}
+              var __rvHeight = __rvh[window.innerWidth <= 650 ? "s" : "l"];
+              var __rvStyle = (typeof __rvHeight === "number" && __rvHeight >= 300 && __rvHeight <= 700) ? ' style="height:' + __rvHeight + 'px"' : "";
+              document.getElementById("recently-viewed").hidden = false;
+              document.getElementById("recently-viewed-row").innerHTML = __rv.slice(0, 10).map(function () {
+                return '<article class="strip-card strip-skeleton-card" aria-hidden="true"' + __rvStyle + '><span class="skeleton skeleton-media"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-btn"></span></article>';
+              }).join("");
+            }
+          } catch (e) {}
+        </script>
         <section id="deals-view" class="deals-view" hidden></section>
         <section
           class="catalogue"

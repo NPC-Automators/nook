@@ -14,16 +14,24 @@
 /* P0-RENDER 2026-11-30: v2 drops the v1 cache, which holds the pre-fix
    (blank-render) JS — the old service worker served it stale-while-
    revalidate, so a version bump is the only way to evict it. */
-/* P0-SLOW 2026-11-30 (W5): v3 precaches the JS modules at install.
-   The fetch handler below already serves same-origin JS
-   stale-while-revalidate, but only AFTER one full slow load has
-   warmed the cache — every file cost ~1 s TTFB through the tunnel
-   on the first visit (~1 MB of JS in 15 files). Precaching warms
-   the cache at install, so the first SW-controlled load serves the
-   JS at once. RULE: bump CACHE_VERSION on any shell/JS change, or
-   a stale worker strands the site on old code — same discipline
-   as v2. */
-const CACHE_VERSION = "nook-v3";
+/* F-SW-STALE 2026-12-01 (Loop 2): v4 — Loop 1 changed 12 shell files
+   without bumping the version, so every browser that had installed
+   the v3 worker kept serving the OLD cached CSS/JS and the user saw
+   100% unchanged. The version bump is the ONLY deterministic eviction:
+   stale-while-revalidate refreshes in the background, but a long-open
+   tab, a closed tab, or a dead tunnel origin can leave the old cache
+   in place indefinitely. RULE: bump CACHE_VERSION on ANY shell/JS
+   change, before the fix is claimed — never after. */
+/* F-SW-STALE follow-up (Loop 4 W2): v7 — suite.css (X2 mask, cart
+   thumb), seller-landing.css (X7 fieldset, X8 file pickers) edited;
+   market.css untouched this loop. Same rule, applied again. */
+/* F100-L11 W1: v14 — suite.js (supplier "—" fallbacks, PDP 404 stops
+   the retry ladder, addCart toast from the fresh response) +
+   catalog.js (fetchProductDetail surfaces the HTTP status) edited. */
+/* F100-L15 W1: v19 — suite.js (review modals + returns policy BN,
+   seller-sidebar fade toggle), store-language.js (review + policy
+   keys), suite.css (seller-sidebar fade) edited. */
+const CACHE_VERSION = "nook-v24";
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
@@ -46,6 +54,7 @@ const SHELL_FILES = [
   "/market-assets/catalog.js",
   "/market-assets/suite.js",
   "/market-assets/seller.js",
+  "/market-assets/seller-landing.css",
   "/market-assets/help.js",
   "/market-assets/pwa.js",
   "/market-assets/shortcuts.js",

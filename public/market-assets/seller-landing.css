@@ -1,0 +1,246 @@
+/* ---- F100 Loop 1 W1 (seller flow) — seller-landing.css ----
+   Seller-only styles. Loaded on commerce.html AFTER suite.css /
+   storefront.css, so these rules win ties. Every selector below is
+   scoped to seller views (.seller-*, #suite-dialog on the seller
+   pages, .seller-register) — no buyer/checkout rule is touched.
+   NOTE: suite.css / storefront.css are owned by other workers; fixes
+   that would live there are implemented here instead. */
+
+/* ============ Loop 13 W1 (P3): "Seller success stories" heading ============
+   The heading read as one word — the space measures 1.9px in the
+   14px bold H3 (Jakarta) and 4.0px in the 25px H2, vs ~3.5px in the
+   body copy directly below. word-spacing restores a readable gap on
+   both (BN already reads fine at 3.5/5.5px; the em bump is harmless
+   there). Scoped to the seller pages: the landing's other h2s are
+   short headings that take a wider word gap fine, and the register
+   page's only h3 is this heading. */
+.seller-landing h2,
+.seller-register h3 { word-spacing: 0.12em; }
+
+/* ============ F-NEW-3: store-brand loading skeleton ============
+   While the Seller Center shell paints before GET /seller/store
+   lands, the sidebar used to flash the invented name "Your store"
+   (avatar "YS") and then swap to the real store. When the store is
+   still pending, seller.js renders .seller-brand-pending instead:
+   neutral shimmer bars, no invented identity, no layout shift
+   (same footprint as the real brand). */
+.seller-brand-pending .seller-avatar {
+  background: var(--tile, #f5f5f5);
+  color: transparent;
+}
+.seller-brand-pending .seller-brand-bar {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eee 25%, #f7f7f7 50%, #eee 75%);
+  background-size: 200% 100%;
+  animation: seller-shimmer 1.4s infinite linear;
+}
+.seller-brand-pending .seller-brand-bar + .seller-brand-bar { margin-top: 6px; }
+.seller-brand-pending .seller-brand-name { width: 130px; }
+.seller-brand-pending .seller-brand-sub { width: 170px; height: 10px; }
+@keyframes seller-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+/* ============ F-NEW-4: short-tab cards ============
+   Same treatment Loop 68 FIX-2 gave .phase3-placeholder (suite.css,
+   not owned here): short honest-empty-state cards fill most of the
+   viewport instead of leaving a ~425–460px blank page below them.
+   Applied (seller.js) to messages, marketing, store-categories,
+   staff, abandoned, payments, b2b, domains and campaigns. */
+.seller-short-tab { min-height: clamp(320px, 55vh, 560px); }
+/* Pure empty-state cards (no action row): centre the copy inside
+   the tall card, like a deliberate empty state — otherwise two lines
+   sit at the top of a 495px box with a void beneath them. */
+.seller-short-tab.seller-empty-center,
+.phase3-placeholder.seller-empty-center {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* ============ Animation: sign-in dialog ============
+   #suite-dialog is a native <dialog> with no entry motion at all —
+   it popped in instantly (transition 0s, animation none). Slide in
+   from the right with a fading backdrop. There is no exit animation:
+   native dialogs close synchronously; an exit would need JS. */
+@keyframes seller-dialog-in {
+  from { transform: translateX(32px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes seller-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+#suite-dialog[open] { animation: seller-dialog-in 0.18s ease-out; }
+#suite-dialog[open]::backdrop { animation: seller-backdrop-in 0.18s ease-out; }
+
+/* ============ Animation: hover states (seller UI) ============
+   Every seller hover rule (.quiet:hover, .solid:hover, sidebar nav
+   links, the mobile nav toggle) snapped instantly — computed
+   transition-duration 0s everywhere in suite.css. 150ms eases the
+   state change without slowing clicks. */
+.seller-sidebar nav a,
+.seller-content .quiet,
+.seller-content .solid,
+.seller-landing .solid,
+.seller-nav-toggle,
+.seller-landing-types .seller-type-card {
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+/* Landing store-type cards are informational (cursor: default in
+   suite.css) — a faint hover lift signals they are the two choices
+   without pretending to be links. */
+.seller-landing-types .seller-type-card:hover {
+  border-color: var(--ink);
+  box-shadow: 0 4px 14px rgb(25 25 25 / 0.08);
+}
+
+/* ============ Animation: register step change ============
+   The register wizard re-renders its form on each step submit with
+   no motion at all. A short fade-up marks the step change. Typing
+   never re-triggers it: the form only re-mounts on step submit. */
+@keyframes seller-step-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.seller-register form[data-form="seller-register"] {
+  animation: seller-step-in 0.18s ease-out;
+}
+
+/* ============ F100 L2 W1: tab-content loading skeletons ============
+   While a tab's API response resolves, the tab used to show one bare
+   "Loading …" line (products/inventory/orders/…) — or, on Overview, a
+   wrong ৳0 / "No sales yet" before the data landed. These mirror the
+   real layout (table rows / metric cards / note rows / chart block)
+   with the same 1.4s shimmer as the Loop 1 brand skeleton, and the
+   muted "Loading …" line stays visible beneath — never a wrong
+   number, never a false empty state. */
+.seller-skel-bar {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eee 25%, #f7f7f7 50%, #eee 75%);
+  background-size: 200% 100%;
+  animation: seller-shimmer 1.4s infinite linear;
+}
+.seller-skel-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 8px;
+  border-top: 1px solid var(--line, #eee);
+}
+.seller-skel-row:first-child { border-top: 0; }
+.seller-skel-thumb { width: 35px; height: 35px; flex: none; border-radius: 5px; }
+.seller-skel-dot { width: 12px; height: 12px; flex: none; border-radius: 50%; }
+.seller-skel-value { height: 20px; width: 50%; margin: 4px 0; }
+.seller-skel-chart {
+  height: 110px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #eee 25%, #f7f7f7 50%, #eee 75%);
+  background-size: 200% 100%;
+  animation: seller-shimmer 1.4s infinite linear;
+}
+
+/* ============ F100 L5 W1 (X7, 2nd attempt): register fieldset legends ============
+   Loop 4's fix (border: none + border-top: 1px solid) FAILED verification:
+   the legend is vertically CENTERED on the fieldset's top edge, so the
+   1px top rule still struck through the 2-line "Category enrollment"
+   legend at 390px. Root cause is the legend's special placement, not
+   the border style — any top border on the fieldset will cross it.
+   Fix: float the legend. A floated legend leaves its special
+   border-straddling placement and renders as a normal block inside
+   the fieldset's content box, i.e. fully BELOW the top border.
+   width: 100% keeps the following labels below it (a 100%-wide float
+   leaves no room beside it). The border-top stays as the section
+   divider, now sitting 12px above the legend text instead of through
+   it. Scoped to the register wizard only — the Settings "Notification
+   preferences" fieldset is untouched. */
+.seller-register fieldset {
+  border: none;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.seller-register fieldset legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+}
+
+/* ============ F100 L4 W2 (X8): native file pickers ============
+   The KYC / register / store-logo / product-image pickers rendered
+   as default UA chrome (grey outset button, Arial, "No file chosen"
+   in Arial). Style the button as a site pill, matching .quiet
+   (suite.css: white, --ink text, 1px --line border, 999px radius,
+   7px 12px, 12px/800). Unscoped on purpose: this sheet loads only
+   on commerce.html, and every file input there is a seller feature
+   (verification, register, store logo, product images in the edit
+   modal) — there is no buyer file input to catch. No behaviour
+   change — same native input. */
+input[type="file"] { font: inherit; }
+input[type="file"]::file-selector-button {
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* ============ F100 L18 W1 P0: welcome-card button rows ============
+   User screenshot (390px, Brave): the Sign in / Register pair was two
+   inline pills separated by a 2px literal space (the single space in
+   the markup) — 62px vs 161px, nearly touching, reading as one
+   malformed blob — and the demo button wrapped to row 2 at 270px,
+   64px short of the card's right edge, with 0px between the rows.
+   Baselines/heights already matched (both 44px, baseline 345.1);
+   the defect was spacing + widths + the ragged wrap. Fix: the pair
+   is a real flex row (10px gap, equal widths, centred text) and the
+   demo button is full-width on its own row with 12px between rows.
+   Equal widths need 161px each at 390px (content 334px); the
+   Register label is 137px, so the pair's side padding is 10px
+   (157px needed, 162px available — 5px slack). Below 380px the pair
+   stacks full-width instead — at 360px each would be 147px and the
+   Register label would wrap. Scoped to .seller-landing only.
+   H1: "Welcome to Nook Seller Center" wrapped with "Center" alone
+   on line 2 at 28px — text-wrap: balance makes the two lines even
+   ("Welcome to Nook" / "Seller Center"), no orphan. */
+.seller-landing h1 { text-wrap: balance; }
+.seller-landing-actions {
+  display: flex;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.seller-landing-actions .solid {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+.seller-landing-demo { margin: 0; }
+.seller-landing-demo .solid { width: 100%; }
+@media (max-width: 380px) {
+  .seller-landing-actions { flex-direction: column; }
+}
+
+/* ============ Reduced motion: all of the above off ============ */
+@media (prefers-reduced-motion: reduce) {
+  .seller-brand-pending .seller-brand-bar { animation: none; }
+  .seller-skel-bar, .seller-skel-chart { animation: none; }
+  #suite-dialog[open],
+  #suite-dialog[open]::backdrop,
+  .seller-register form[data-form="seller-register"] { animation: none; }
+  .seller-sidebar nav a,
+  .seller-content .quiet,
+  .seller-content .solid,
+  .seller-landing .solid,
+  .seller-nav-toggle,
+  .seller-landing-types .seller-type-card { transition: none; }
+}

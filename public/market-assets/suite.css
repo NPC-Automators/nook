@@ -99,7 +99,14 @@
 }
 .suite-main {
   padding: 21px var(--gutter) 42px;
-  min-height: 70vh;
+  /* Loop 2 W2 (F-C2): 70vh left 215–258px white voids on short account
+     pages (saved / followed / recent / protection / disputes-reports,
+     measured Loop 2 baseline, 1280 EN). The shortest measured page
+     content is ~414px tall, so a 400px floor keeps the footer from
+     jumping while the void on every measured short page drops to the
+     standard 42px padding. Taller pages are unaffected (their content
+     already exceeds the floor). */
+  min-height: 400px;
 }
 .suite-main h1,
 .suite-main h2,
@@ -107,6 +114,15 @@
   letter-spacing: -0.042em;
   line-height: 1.18;
   color: var(--ink);
+}
+/* Loop 2 W2 (F-C1): the -0.042em tracking above shrinks 14px h3 word
+   gaps to 1.4px, so multi-word h3s read as one word ("Myorders",
+   "Disputes&appeals", "Howtoearn", "Addanaddress", "Exchangecoinsfor-
+   coupons", "Recentactivity"). h3s are 14px body-size headings — they
+   keep almost no tracking so their word gaps stay readable. h1/h2 keep
+   the tight tracking (measured fine: 3.9–4px gaps at 25px). */
+.suite-main h3 {
+  letter-spacing: -0.01em;
 }
 .suite-main h1 {
   font-size: clamp(28px, 3.3vw, 49px);
@@ -892,13 +908,35 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+/* F100-L3 W1 (P1 cart lines): the line emits FIVE grid children
+   (suite.js:2408 — select checkbox, thumb, title block, qty label,
+   line-total .money) but this grid had FOUR tracks, so auto-placement
+   put the checkbox in the 64px thumb track, the thumb in the 1fr
+   track (a failed-image tile is width:100% there → a 509px box), the
+   title in the 75px track, and the price wrapped to row 2. Five
+   tracks + explicit placement per child: the 2-child saved /
+   unavailable lines share this grid, so placement cannot rely on
+   child order alone. */
 .cart-line {
   display: grid;
-  grid-template-columns: 64px minmax(85px, 1fr) minmax(56px, 75px) auto;
+  grid-template-columns: auto 64px minmax(0, 1fr) auto auto;
   gap: 8px;
   align-items: center;
   border-bottom: 1px solid var(--line);
   padding: 9px 0;
+}
+.cart-line > .cart-check { grid-column: 1; }
+.cart-line > img,
+.cart-line > .product-no-image { grid-column: 2; }
+.cart-line > div { grid-column: 3; min-width: 0; }
+.cart-line > label:not(.cart-check) { grid-column: 4; white-space: nowrap; }
+.cart-line > .money { grid-column: 5; justify-self: end; white-space: nowrap; text-align: right; }
+/* A failed image falls back to .product-no-image (storefront.css:
+   width/height 100% of its grid area) — inside a cart line that was
+   the 509px box. Pin it to the same 64x60 thumb footprint as the img. */
+.cart-line .product-no-image {
+  width: 64px;
+  height: 60px;
 }
 .cart-line img {
   width: 64px;
@@ -965,6 +1003,38 @@
   color: var(--ink);
   border-color: var(--ink);
 }
+
+/* ---- Loop 2 W2 (F-C4): account-area motion ----
+   These all measured transition: 0s, so every hover / active-tab /
+   tile state change snapped instantly. Same language as the Loop 1 W4
+   motion system (storefront.css:1925-1983): 150ms ease on the properties
+   each element actually changes. Tab switches are full-page loads, so
+   the tab transition only shows if JS ever toggles aria-current without
+   a reload — the computed duration is the verifiable part there (same
+   limitation Loop 1 W1 recorded for seller tabs). */
+@media (prefers-reduced-motion: no-preference) {
+  .section-tabs a,
+  .account-tabs a,
+  .orders-tabs a,
+  .account-tile,
+  .surface,
+  .quiet,
+  .wallet-list li {
+    transition: color 0.15s ease, background-color 0.15s ease,
+      border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .section-tabs a,
+  .account-tabs a,
+  .orders-tabs a,
+  .account-tile,
+  .surface,
+  .quiet,
+  .wallet-list li {
+    transition: none;
+  }
+}
 .faq details,
 .tab-content details {
   border-bottom: 1px solid var(--line);
@@ -993,12 +1063,46 @@
 .seller-content {
   min-width: 0;
 }
+/* Loop 1 W4 — sidebar-floor gap (W1 filing, F-NEW-4 remainder).
+   Root cause, measured 2026-12-01 on the Messages tab: the sidebar's
+   box was `max-height: calc(100dvh - 35px)` (765px at an 800px
+   viewport, 965px at 1000px) while the short-tab content is only
+   ~204px of heading + search chrome + the card's
+   `min-height: clamp(320px, 55vh, 560px)` (seller-landing.css:42,
+   W1's F-NEW-4). The grid row takes the taller column, so the page
+   floor sat 121px (800px viewport) / 211px (1000px) below the
+   content — a void that GROWS with viewport height (at 1200px it
+   would be ~400px). The fix caps the sidebar's box at the same
+   clamp term as the card plus 170px of the measured 204px chrome
+   (34px of tolerance if that chrome drifts) — the sidebar can no
+   longer set a floor below the content, so the gap collapses to the
+   normal 42px layout-to-footer spacing at every viewport height.
+   The sidebar still scrolls internally (overflow:auto) for its 38
+   links; on long tabs it is unchanged in behaviour. `top: 124px`
+   (was 10px): the sticky sidebar used to slide UNDER the 114px
+   sticky header on scroll and vanish (verified by elementFromPoint
+   on the products tab) — it now sticks just below the header,
+   visible. The ≤650px stacked layout below overrides all of this. */
+/* L15 W1: the 38-link sidebar overflows its max-height, and at rest the
+   last visible link ("Customer list") was a 2px sliver with nothing
+   signalling more below (1280 EN+BN, scrollHeight 2102 vs client 608).
+   A bottom mask fade + a thin visible scrollbar are the cue; JS
+   (syncSellerSidebarEnd, suite.js) removes the fade exactly at max
+   scroll, same pattern as .table-wrap/.scrolled-end. */
 .seller-sidebar {
   padding: 10px;
   position: sticky;
-  top: 10px;
-  max-height: calc(100dvh - 35px);
+  top: 124px;
+  max-height: calc(clamp(320px, 55vh, 560px) + 170px);
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #606472 transparent;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 28px), transparent 100%);
+}
+.seller-sidebar.scrolled-end {
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 .seller-brand {
   display: flex;
@@ -1081,6 +1185,24 @@
   color: var(--muted);
   font-size: 10px;
 }
+@media (max-width: 560px) {
+  /* Loop 13 W1 (P3): 14 date labels at phone widths — each 1fr column
+     is ~14px at 390px but a label needs ~24px ("12-01") / 29px
+     ("Today"), and a 1fr track cannot shrink below its min-content,
+     so the grid ran 356px wide in a 334px box and the last label
+     crossed the card edge by 6px (EN) / 1.2px (BN). The columns only
+     fit a one-line label above ~535px, so up to 560px show every
+     other label (the last one — Today — always stays) and tighten the
+     gap so each visible label has a full 22px column to itself on one
+     line; all 14 bars and their title tooltips stay. */
+  .seller-trend { gap: 2px; }
+  .seller-trend > div:nth-child(even):not(:last-child) small { display: none; }
+  /* One line per label: at 10px "11-19" needs ~24px but the cell is
+     22px, so without this the dates wrap ("11-" / "19"). Nowrap is
+     safe here because the neighbouring columns carry no label — the
+     1px overshoot lands in empty space, never on another label. */
+  .seller-trend small { white-space: nowrap; }
+}
 .seller-overview {
   margin: 12px 0;
 }
@@ -1125,6 +1247,24 @@
   background-color: #fff;
   background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%;
   background-attachment: local, local, scroll, scroll;
+}
+/* F100-L4 W2 (X2): the Loop 18 scroll-shadow above is invisible in
+   practice — the table cells' own white background covers the
+   wrapper background, so at scrollLeft 0 the Quality hint reads cut
+   at the table edge with nothing signalling the table scrolls
+   (scrollWidth 1450 vs client 949 @1280). A mask fade always shows
+   at the right edge instead. F100-L5 W2: the JS .scrolled-end toggle
+   in seller.js now removes the fade exactly at max scroll. */
+.table-wrap {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+}
+/* F100-L5 W2 (X2 precise): at max scroll the fade must go — seller.js
+   toggles .scrolled-end exactly at the end (and removes it on
+   scroll-back); without the class the fade shows mid-scroll. */
+.table-wrap.scrolled-end {
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 /* Loop 18 (L18-B design-parity): primary money actions stand out in
    AliExpress red (#F00633, --red) instead of the neutral black pill.
@@ -1310,6 +1450,9 @@ button.solid[data-do="confirm-receipt"]:hover {
     position: static;
     max-height: none;
     overflow: visible;
+    /* L15 W1: the desktop bottom fade must not wash the stacked nav. */
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   .seller-sidebar nav {
     display: flex;
@@ -1332,10 +1475,31 @@ button.solid[data-do="confirm-receipt"]:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .cart-line {
-    grid-template-columns: 46px minmax(80px, 1fr) 53px auto;
+    /* F100-L3 W1: five children do not fit one 390px row — the title
+       got 53px. Two rows instead: thumb + title + price on row 1, the
+       qty stepper under the title on row 2 (AliExpress mobile cart
+       does the same). Named areas so the 2-child saved / unavailable
+       lines (thumb + title only) still land correctly. */
+    grid-template-columns: auto 46px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "check thumb main price"
+      "check thumb qty qty";
+    row-gap: 4px;
   }
-  .cart-line img {
+  .cart-line > .cart-check { grid-area: check; }
+  /* F100-L4 W2: the 46px thumb spans both rows of the 390px
+     two-row line and align-items:center (base rule) centred it
+     across the whole line, so it sat beside the buttons row
+     instead of the title. Pin it to the top of its area. */
+  .cart-line > img,
+  .cart-line > .product-no-image { grid-area: thumb; align-self: start; }
+  .cart-line > div { grid-area: main; }
+  .cart-line > label:not(.cart-check) { grid-area: qty; justify-self: end; }
+  .cart-line > .money { grid-area: price; }
+  .cart-line img,
+  .cart-line .product-no-image {
     width: 46px;
+    height: 46px;
   }
   .suite-footer small {
     margin: 0;
@@ -1634,6 +1798,8 @@ button.solid[data-do="confirm-receipt"]:hover {
 .ship-options-field { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 10px 0; display: grid; gap: 8px; }
 .ship-options-field legend { font-size: 12px; font-weight: 800; padding: 0 4px; }
 .ship-option-row { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; font-weight: 400; }
+/* F100-L1 F-C6: .suite-form label grid (0,1,1) beat this flex rule (0,1,0) — checkout + settings + dispute radios rendered detached. This (0,2,0) override restores flex everywhere. */
+.suite-form .ship-option-row { display: flex; }
 .pdp-thumb-video { display: flex; align-items: center; justify-content: center; background: var(--ink); color: #fff; font-size: 11px; font-weight: 800; min-height: 64px; }
 .pdp-video { width: 100%; border-radius: 10px; background: #000; }
 .store-card { margin-top: 20px; padding: 16px 18px; display: grid; gap: 12px; }
@@ -1656,11 +1822,18 @@ button.solid[data-do="confirm-receipt"]:hover {
 .hist-bar span { display: block; height: 100%; background: var(--ink); }
 .helpful-btn { margin-top: 6px; font-size: 11px; }
 .qa-list { display: grid; gap: 8px; margin-top: 10px; }
+/* F100-L5 W2 (W4-N1b): unbroken 1,000-char strings (e.g. the junk "xxx…"
+   questions on the Red Strawberry PDP) overflowed the Q&A list
+   horizontally — a grid item's default min-width:auto lets the longest
+   unbroken word set its width. min-width:0 + anywhere-wrapping on the
+   item and its paragraphs forces the break inside the list. */
+.qa-list li { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.qa-list p { overflow-wrap: anywhere; word-break: break-word; }
 .qa-item { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .qa-item summary { font-weight: 750; font-size: 13px; cursor: pointer; }
 .qa-item p { margin-top: 6px; color: var(--muted); font-size: 13px; }
 /* rich cards (search / department / more to love) */
-.rich-card { background: #fff; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.rich-card { background: #fff; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; min-width: 0; display: flex; flex-direction: column; position: relative; /* Loop 1 W4 (W2 filing X5): same containment W2 gave home cards — a z-indexed child (.rich-cart z 2, .card-hover z 1) must not escape the card and paint above a non-modal dialog the way home .card-cart buttons did over the BIG SALE modal. */ isolation: isolate; }
 .rich-image { aspect-ratio: 1.28; background: var(--tile); margin: 5px; border-radius: 6px; padding: 8px; position: relative; }
 .rich-image img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
 .rich-copy { padding: 7px 10px 10px; display: grid; gap: 3px; flex: 1; }
@@ -1741,6 +1914,22 @@ button.solid[data-do="confirm-receipt"]:hover {
 /* G15 header (search-by-image, EN/BDT, account menu) lives in storefront.js/css (3B) — not duplicated here. */
 /* rich footer (commerce.html) */
 .suite-footer { display: block; padding: 28px var(--gutter); border-top: 1px solid var(--line); background: #fff; color: var(--muted); font-size: 12px; }
+/* Loop 2 W2 (F-C3): the Eva pill is fixed over the bottom 63px of the
+   viewport (16px + 47px tall), so at max scroll it covered the footer
+   "Keyboard shortcuts" button — 61% of it at 1280 EN. On the four views
+   where the widget mounts (account / orders / order / confirmation),
+   give the footer enough bottom padding that its last row scrolls clear
+   of the pill. At ≤760px the pill is lifted to 76px above the bottom
+   nav (market.css), so it sits 123px up and needs the deeper padding.
+   Footer background is white on a white page, so the extra padding is
+   invisible — the page is just taller. The desktop pill itself stays
+   at bottom: 16px: raising it was measured and only trades one covered
+   control for another (bottom: 76px covers the dispute reply textarea;
+   bottom: 120px covers "Mark read" worse, 78% vs 44%). */
+body:has(#eva-widget) .suite-footer { padding-bottom: 80px; }
+@media (max-width: 760px) {
+  body:has(#eva-widget) .suite-footer { padding-bottom: 136px; }
+}
 .footer-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; max-width: 1100px; margin: 0 auto 20px; text-align: left; }
 .footer-grid h3 { font-size: 13px; margin-bottom: 8px; }
 .footer-grid a, .footer-grid span { display: block; font-size: 12px; color: var(--muted); padding: 3px 0; }
@@ -1757,6 +1946,16 @@ button.solid[data-do="confirm-receipt"]:hover {
   .brand-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .review-histogram { flex-direction: column; }
+  /* F100-L6 W4: column direction + the base rule's align-items:flex-start
+     left .hist-bars at its fit-content width (66px @390, .hist-bar 0px —
+     the rating bars were invisible on mobile; the 1fr track collapsed
+     because the empty track contributes 0 to fit-content sizing).
+     Stretch the column children so the bars get the full width. */
+  .review-histogram { align-items: stretch; }
+  /* F100-L6 W4: the reviews .small-heading row (heading + "Write a review"
+     + note) did not wrap, squeezing the button to 66px wide / 3 lines @390.
+     Scoped to PDP tab content so other .small-heading rows are untouched. */
+  #product-tab-content .small-heading { flex-wrap: wrap; }
 }
 
 /* --- Phase 3E: Seller Center additions (appended; existing rules untouched) --- */
@@ -1784,6 +1983,33 @@ button.solid[data-do="confirm-receipt"]:hover {
 .seller-side-foot { padding: 10px 5px 0; font-size: 12px; }
 .seller-alerts { display: grid; gap: 6px; margin-bottom: 12px; }
 .seller-alert { display: flex; align-items: center; min-height: 44px; background: var(--red-soft); color: var(--red-dark); border-radius: 999px; padding: 8px 12px; font-size: 12px; font-weight: 700; }
+/* Loop 68 FIX-1 (K2): the sticky .market-header is 114px @1280 /
+   115px @768–1024 and 161px @390–600 (storefront.css:20-25, L68-A
+   measurements). With no scroll offset, any programmatic scroll
+   (focus restore, anchor, step navigation) and any restored scroll
+   lands content under it. scroll-padding-top covers scrollIntoView /
+   focus / anchor scrolling site-wide; scroll-margin-top covers the
+   seller-register heading/sections and the new landing sections. */
+html { scroll-padding-top: 130px; }
+.seller-register .suite-heading,
+.seller-register > section,
+.seller-register .seller-step,
+.seller-landing > section { scroll-margin-top: 130px; }
+@media (max-width: 767px) {
+  html { scroll-padding-top: 175px; }
+  .seller-register .suite-heading,
+  .seller-register > section,
+  .seller-register .seller-step,
+  .seller-landing > section { scroll-margin-top: 175px; }
+}
+/* Loop 68 FIX-1 (K1): logged-out seller landing layout. */
+.seller-landing { display: grid; gap: 16px; }
+.seller-landing-types { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.seller-landing-types .seller-type-card { margin-bottom: 0; cursor: default; }
+.seller-benefits { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.seller-benefits article h3 { margin: 0 0 4px; font-size: 15px; }
+.seller-benefits article p { margin: 0; }
+.seller-cta-band { background: var(--ax-cream); }
 .seller-bar { height: 8px; background: var(--tile); border-radius: 999px; overflow: hidden; margin: 4px 0 10px; }
 .seller-bar i { display: block; height: 100%; background: var(--ax-green); border-radius: 999px; }
 .seller-trend i.today { background: var(--red); }
@@ -1803,6 +2029,14 @@ button.solid[data-do="confirm-receipt"]:hover {
 .seller-order-chip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--ax-cream); border-radius: 10px; padding: 10px 12px; font-size: 12px; }
 .seller-note { display: flex; gap: 8px; padding: 10px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .seller-note.unread { font-weight: 700; }
+/* F100 L5 W1 (L4-W1-N1): a notification carrying one long unbroken
+   token (e.g. a 1,000-char "xxx…" question title) forced the content
+   span — a flex item with min-width: auto — to ~7,200px wide, blowing
+   the whole Notifications tab to ~6,019px horizontal overflow.
+   min-width: 0 lets the flex item shrink; overflow-wrap: anywhere
+   breaks the token mid-word. Same pattern as .dispute-reason /
+   .facts dd / .department-card elsewhere in this sheet. */
+.seller-note > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .seller-note small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
 .seller-score strong { font-size: 44px; letter-spacing: -0.05em; }
 .seller-banner { width: 100%; height: 110px; border-radius: 12px; object-fit: cover; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; margin-bottom: 12px; background: var(--ink); }
@@ -2147,15 +2381,31 @@ button.solid[data-do="confirm-receipt"]:hover {
 .disputes-nav article h2 { margin-bottom: 8px; }
 
 /* Business buyer surface. */
-.biz-bar { display: flex; gap: 18px; align-items: center; background: #191919; color: #fff; border-radius: 10px; padding: 10px 14px; margin: 12px 0; }
+.biz-bar { display: flex; gap: 18px; align-items: center; background: #191919; color: #fff; border-radius: 10px; padding: 10px 14px; margin: 12px 0; flex-wrap: wrap; row-gap: 10px; }
 .biz-bar-title { font-weight: 800; }
+/* L20-S1: at 390px the bar's items broke MID-LABEL ("Nook / Business",
+   "Request / a quote") with mismatched heights in one row. Items never
+   break now — the bar wraps only BETWEEN whole items (a 3+1 wrap at
+   390 EN; BN still fits one row). The Services dropdown is absolutely
+   positioned, so no overflow-x here — it would clip the menu. */
+.biz-bar-title, .biz-bar .biz-services summary, .biz-bar a { white-space: nowrap; }
 .biz-bar a { color: #fff; }
+/* Loop 1 W4 (W2 filing X7): `.biz-bar a { color:#fff }` beat `.quiet`'s
+   ink text, so the quiet pills rendered white-on-white (empty-looking).
+   The pills keep their quiet styling; only their text colour is fixed. */
+.biz-bar a.quiet { color: var(--ink); }
 .biz-services { position: relative; }
 .biz-services summary { cursor: pointer; font-weight: 700; list-style: none; }
 .biz-services summary::-webkit-details-marker { display: none; }
 .biz-services ul { position: absolute; z-index: 20; top: 28px; left: 0; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); padding: 6px; list-style: none; min-width: 260px; }
 .biz-services ul .quiet { width: 100%; justify-content: flex-start; border: 0; }
 .biz-hero { background: #191919; color: #fff; border-radius: 12px; padding: 28px 20px; margin: 12px 0; }
+/* Loop 13 W2: the wholesale (Business) page had no h1 at all — its
+   sections start at h2. The page title sits here as a small eyebrow
+   above the WHOLESALE FEST headline: visible, quiet, and it does not
+   fight the fest branding. Specificity note: `.suite-main h1` sets
+   28–49px + --ink, so this needs the .biz-hero ancestor to win. */
+.biz-hero h1.biz-hero-title { font-size: 13px; font-weight: 700; letter-spacing: 2px; line-height: 1.4; text-transform: uppercase; color: var(--on-dark-dim, #b8b8b8); margin: 0 0 8px; }
 .biz-hero-kicker { font-size: 26px; font-weight: 800; letter-spacing: 1px; }
 .biz-hero-off { font-size: 20px; font-weight: 800; color: var(--ax-yellow); margin-top: 6px; }
 .biz-hero .muted { color: var(--on-dark-dim, #b8b8b8); }
@@ -2336,3 +2586,45 @@ button.solid[data-do="confirm-receipt"]:hover {
     padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* ---- Loop 68 FIX-2 (F-NEW-2): collapsible Seller Center nav ----
+   At <=768px the 36-link sidebar stacked above the tab content, so
+   the first viewport was all nav and the tab H1 sat ~1273px down
+   (@390). The nav is now collapsed by default on narrow screens:
+   only the store brand + a 44px "Menu" toggle show, so tab content
+   reaches the first viewport; tapping the toggle reveals the nav
+   (and the "Open a store" foot link). Desktop (>768px) is untouched
+   — the toggle is display:none there and the nav always shows. */
+.seller-nav-toggle { display: none; }
+@media (max-width: 768px) {
+  .seller-nav-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 800;
+    text-align: left;
+    cursor: pointer;
+  }
+  .seller-nav-toggle:hover { border-color: var(--ink); }
+  .seller-nav-toggle .seller-nav-chev { margin-left: auto; font-size: 13px; line-height: 1; }
+  .seller-layout.seller-nav-open .seller-nav-toggle .seller-nav-chev { transform: rotate(180deg); }
+  .seller-layout .seller-sidebar .seller-nav-groups,
+  .seller-layout .seller-sidebar .seller-side-foot { display: none; }
+  .seller-layout.seller-nav-open .seller-sidebar .seller-nav-groups,
+  .seller-layout.seller-nav-open .seller-sidebar .seller-side-foot { display: block; }
+}
+
+/* ---- Loop 68 FIX-2 (F-NEW-4): short Phase-3 placeholder tabs ----
+   The honest "isn't available yet" card was ~150px tall with a large
+   empty viewport below it. The card now fills most of the viewport
+   (no fake content, no invented features — the copy is unchanged). */
+.phase3-placeholder { min-height: clamp(320px, 55vh, 560px); }

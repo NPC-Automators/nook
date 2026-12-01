@@ -514,6 +514,112 @@ export function filterChips(state, hrefFor) {
      passes opts.chipsHref (a (state) => href builder).
    Facets are collapsible <details> (S-09: the mobile bottom-sheet
    presentation is PK-H's; the open/close logic is here). */
+/* Loop 1 W2 — Brand filter, redesigned (user-reported P0, 2026-12-01):
+   the old list dumped EVERY brand as one endless radio column
+   (ADIDAS Kids, ADIDAS Originals, … — 150+ rows, no order, no way to
+   narrow down). Psychology first: a buyer narrows down fastest from
+   (1) the brands most other buyers actually buy, then (2) a search
+   box when they know the name, then (3) the full A–Z list on demand.
+   So: Popular first (top 8 by live product count, with counts — the
+   count is the social proof that the brand is worth tapping), a
+   search-within-filter input, and the rest collapsed behind
+   "Show all N brands". Radio semantics + form submit are unchanged
+   (same name="brand", same values), so Apply/Clear keep working.
+   The facet form is re-rendered on every re-paint on BOTH the home
+   catalogue and the commerce search page, so the behaviour lives here
+   as delegated document listeners (this module is imported by
+   market.js, suite.js and storefront.js — evaluated once per page),
+   not in a per-render bind call no caller would remember. */
+const BRAND_POPULAR_COUNT = 8;
+function brandFilterHTML(state) {
+  if (!brands.length) return "";
+  const counts = new Map();
+  for (const item of products) {
+    if (!item?.brand) continue;
+    counts.set(item.brand, (counts.get(item.brand) ?? 0) + 1);
+  }
+  const ranked = brands
+    .map((brand) => ({ brand, count: counts.get(brand) ?? 0 }))
+    .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand));
+  const popular = ranked.slice(0, BRAND_POPULAR_COUNT);
+  const rest = ranked.slice(BRAND_POPULAR_COUNT);
+  const isChecked = (brand) => state.brand?.toLowerCase() === brand.toLowerCase();
+  const radio = ({ brand, count }) =>
+    `<label class="facet-radio" data-brand-option="${esc(brand.toLowerCase())}"><input type="radio" name="brand" value="${esc(brand)}" ${isChecked(brand) ? "checked" : ""}> ${esc(brand)}${count ? ` (${displayNumber(count)})` : ""}</label>`;
+  /* A chosen brand must stay visible: if it lives in the collapsed
+     rest, the rest starts expanded so the selection is never hidden. */
+  const selectedInRest = rest.some(({ brand }) => isChecked(brand));
+  const showAll = t(
+    `Show all ${displayNumber(ranked.length)} brands`,
+    `সব ${displayNumber(ranked.length)} ব্র্যান্ড দেখুন`,
+  );
+  const showLess = t("Show less", "কম দেখুন");
+  return `<details class="facet-group facet-brand" open><summary>${label("Brand")}</summary><div class="facet-options brand-filter">
+<label class="facet-radio"><input type="radio" name="brand" value="" ${!state.brand ? "checked" : ""}> ${label("All")}</label>
+<div class="brand-search"><input type="search" data-brand-search placeholder="${esc(t("Search brands", "ব্র্যান্ড খুঁজুন"))}" aria-label="${esc(t("Search brands", "ব্র্যান্ড খুঁজুন"))}"></div>
+<p class="brand-group-label" data-brand-popular-label>${t("Popular brands", "জনপ্রিয় ব্র্যান্ড")}</p>
+${popular.map(radio).join("")}
+<div class="brand-rest" data-brand-rest${selectedInRest ? ' data-expanded="1"' : " hidden"}>${rest.map(radio).join("")}</div>
+<button type="button" class="text-button brand-more" data-brand-more data-show-all="${esc(showAll)}" data-show-less="${esc(showLess)}" aria-expanded="${selectedInRest ? "true" : "false"}">${selectedInRest ? showLess : showAll}</button>
+<p class="brand-none" data-brand-none hidden></p>
+</div></details>`;
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("input", (event) => {
+    const input = event.target?.closest?.("[data-brand-search]");
+    if (!input) return;
+    const box = input.closest(".brand-filter");
+    if (!box) return;
+    const q = input.value.trim().toLowerCase();
+    const rest = box.querySelector("[data-brand-rest]");
+    const more = box.querySelector("[data-brand-more]");
+    const popularLabel = box.querySelector("[data-brand-popular-label]");
+    const none = box.querySelector("[data-brand-none]");
+    let visible = 0;
+    box.querySelectorAll("[data-brand-option]").forEach((opt) => {
+      const hit = !q || opt.dataset.brandOption.includes(q);
+      opt.hidden = !hit;
+      if (hit) visible++;
+    });
+    if (q) {
+      /* Searching searches ALL brands: the collapsed rest opens and
+         the Popular/show-more chrome steps aside until cleared. */
+      if (rest) rest.hidden = false;
+      if (more) more.hidden = true;
+      if (popularLabel) popularLabel.hidden = true;
+    } else {
+      const expanded = rest?.dataset.expanded === "1";
+      if (rest) rest.hidden = !expanded;
+      if (more) {
+        more.hidden = false;
+        more.textContent = expanded ? more.dataset.showLess : more.dataset.showAll;
+        more.setAttribute("aria-expanded", String(expanded));
+      }
+      if (popularLabel) popularLabel.hidden = false;
+    }
+    if (none) {
+      none.hidden = visible > 0;
+      if (!visible)
+        none.textContent = t(
+          `No brands match “${input.value.trim()}”`,
+          `“${input.value.trim()}” এর সাথে কোনো ব্র্যান্ড মেলেনি`,
+        );
+    }
+  });
+  document.addEventListener("click", (event) => {
+    const btn = event.target?.closest?.("[data-brand-more]");
+    if (!btn) return;
+    const box = btn.closest(".brand-filter");
+    const rest = box?.querySelector("[data-brand-rest]");
+    if (!rest) return;
+    const expanding = rest.hidden;
+    rest.hidden = !expanding;
+    rest.dataset.expanded = expanding ? "1" : "";
+    btn.textContent = expanding ? btn.dataset.showLess : btn.dataset.showAll;
+    btn.setAttribute("aria-expanded", String(expanding));
+  });
+}
+
 export function searchFilters(state, opts = {}) {
   const groups = attrOptions(state.category, state.attrs ?? {}, state.sub);
   const attrHtml = groups
@@ -528,14 +634,7 @@ export function searchFilters(state, opts = {}) {
         ].join("")}</div></details>`,
     )
     .join("");
-  const brandHtml = brands.length
-    ? `<details class="facet-group" open><summary>${label("Brand")}</summary><div class="facet-options"><label class="facet-radio"><input type="radio" name="brand" value="" ${!state.brand ? "checked" : ""}> ${label("All")}</label>${brands
-        .map(
-          (brand) =>
-            `<label class="facet-radio"><input type="radio" name="brand" value="${esc(brand)}" ${state.brand?.toLowerCase() === brand.toLowerCase() ? "checked" : ""}> ${esc(brand)}</label>`,
-        )
-        .join("")}</div></details>`
-    : "";
+  const brandHtml = brandFilterHTML(state);
   const preset = pricePresetFor(state.min, state.max);
   const chips = opts.chipsHref ? filterChips(state, opts.chipsHref) : "";
   /* Loop 14 (L14-A P3): the Seller filter listed every store, including

@@ -14,7 +14,9 @@
 import { api, isLoggedIn } from "./api.js";
 import {
   ensureCatalog,
+  isCatalogLoaded,
   products,
+  byId,
   stores,
   getCart,
   addToCart,
@@ -59,9 +61,10 @@ import {
   salesFor,
   stockFor,
   available,
+  resolveSubName,
 } from "./discovery.js";
 import { departments, departmentMap } from "./taxonomy.js";
-import { fetchCatalogPage } from "./catalog.js";
+import { fetchCatalogPage, apiBackoffRemainingMs, clearApiBackoff } from "./catalog.js";
 import { icons } from "./icons.js";
 import { label as local, t, displayNumber, departmentLabel, pctOffLabel, soldLabel, bnDigits, applyStaticLabels } from "./store-language.js";
 import { storefrontHeader, bindStorefrontHeader, skeletonGridHTML, updateBottomNavCart, noImageTile } from "./storefront.js";
@@ -115,11 +118,15 @@ function buildHeroHeadlines() {
 }
 let heroTileOffset = 0;
 let heroRotationTimer = null;
+/* Loop 1 W2: curated department-tile titles + categories only — the
+   old third element held hardcoded legacy product IDs (s75, f39524, …)
+   that do not exist in the live catalogue; renderDepartmentTiles now
+   picks each tile's products from live data, so the dead IDs are gone. */
 const departmentGroups = [
-  ["Plug in with electronics", "tech", [["Headphones", "s75"], ["Card readers", "s60"], ["Laptop sleeves", "f39524"], ["Shop all tech", "s75"]]],
-  ["Refresh your home", "home", [["Furniture", "s68"], ["Kitchen", "s52"], ["Tableware", "s46"], ["Home décor", "s18"]]],
-  ["Shop shoes and apparel", "footwear", [["Sneakers", "f9204"], ["Women", "f20099"], ["Men", "f53759"], ["Sports shoes", "f33822"]]],
-  ["Accessories & beauty", "accessories", [["Handbags", "f47359"], ["Watches", "f17429"], ["Fragrance", "f43967"], ["Makeup", "f56019"]]],
+  ["Plug in with electronics", "tech"],
+  ["Refresh your home", "home"],
+  ["Shop shoes and apparel", "footwear"],
+  ["Accessories & beauty", "accessories"],
 ];
 /* Trending terms are only shown once the live API confirms them: each
    term is checked against GET /search/suggestions, and unverified terms
@@ -140,7 +147,30 @@ const TRENDING_TERMS = [
    it in place), so it stays live. */
 let catalog = [];
 let apiCatalogEmpty = true;
-let byId = new Map();
+/* Loop 1 W2: hydration ATTEMPT finished (success or failure) — the
+   hero tiles use this to tell "catalogue still loading" (show
+   skeleton tiles) from "catalogue confirmed empty" (show nothing). */
+let catalogHydrated = false;
+/* Loop 13 W2: NO local byId snapshot any more. market.js used to build
+   its own `byId` Map once at boot (buildCatalogDerived) — after a LATE
+   hydration (API down at boot, healed on retry) suite-data's catalogue
+   was filled but this map stayed empty, so every byIdOf reader outside
+   the home strips (coupons, save buttons, cart lines, quick view, the
+   cart +/- handler) resolved nothing until a renderHomeStrips /
+   loadBuyAgain refresh happened to run. suite-data.js already exports
+   the LIVE map (imported above; ensureCatalog() mutates it in place),
+   and suite.js already reads it directly — this file now does the
+   same, so every byIdOf call sees late hydration with no refresh. */
+const byIdOf = (id) => byId.get(id);
+/* Loop 13 W2: staleness marker for the derived sets below — the
+   catalogue length buildCatalogDerived() last ran against. The old
+   refreshCatalogDerived() used `byId.size` as its "derived data is
+   stale" signal; with the live map that size is always current, so
+   the derived sets (top sellers, best prices, catalogue coupons)
+   would never rebuild after a late hydration. A length change is a
+   sufficient signal here: ensureCatalog() only ever replaces the
+   whole catalogue (empty -> N), never edits it in place. */
+let derivedForCount = -1;
 let topSellingIds = new Set();
 let bestPriceIds = new Set();
 /* Catalogue-derived coupons — built ONLY when the API
@@ -172,7 +202,6 @@ const pendingCartAdds = new Set();
 let saved = new Set();
 /* Buy Again items from real order history (null = not loaded yet). */
 let buyAgainItems = null;
-const byIdOf = (id) => byId.get(id);
 const get = (id) => document.getElementById(id);
 const price = (amount) => "৳" + displayNumber(amount);
 /* Card labels (live AliExpress): "Top selling" = the 10 best-selling
@@ -180,7 +209,11 @@ const price = (amount) => "৳" + displayNumber(amount);
    product in its own department. Both are computed from catalogue
    data, not hardcoded. Rebuilt after the API catalogue loads. */
 function buildCatalogDerived() {
-  byId = new Map(catalog.map((product) => [product.id, product]));
+  /* Loop 13 W2: byId is NOT built here any more — see the note above:
+     suite-data's live map is the single source. This function still
+     builds the sets that derive from `catalog` (top sellers, best
+     prices, catalogue coupons). */
+  derivedForCount = catalog.length;
   topSellingIds = new Set(
     [...catalog]
       .sort((a, b) => salesFor(b) - salesFor(a))
@@ -301,12 +334,22 @@ function couponTileHTML(coupon) {
   const deal = coupon.percent ? pctOffLabel(coupon.percent) : coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : "";
   const storeId = couponStoreOf(coupon);
   const storeName = storeId ? (stores.find((store) => store.id === storeId)?.name ?? storeId) : null;
+  /* Loop 13 W2: resolve the product name LIVE. normalisePublicCoupons()
+     and the wallet mapping bake productName at load, when the catalogue
+     may still be unhydrated (late hydration) — a baked raw id would
+     stick on the tile forever. byIdOf reads suite-data's live map, so
+     any render after hydration shows the real name. The baked value
+     stays only as a fallback for products since deleted. (No live
+     coupon is product-scoped today — 0 catalogue coupons, wallet +
+     public are store/sitewide — so this is verified by code + the
+     store-scope tile below, not by a live product-scope tile.) */
+  const productName = coupon.product ? (byIdOf(coupon.product)?.name ?? coupon.productName ?? coupon.product) : null;
   return `<article class="coupon-tile">
     <div class="coupon-tile-main">
       <span class="coupon-type-badge coupon-type--${type}">${local(type === "store" ? "Store" : type === "select" ? "Select" : "Platform")}</span>
       ${deal ? `<strong>${esc(deal)}</strong>` : ""}
       ${coupon.min ? `<small>${t(`on orders ${price(coupon.min)}+`, `${price(coupon.min)}+ অর্ডারে`)}</small>` : ""}
-      ${coupon.product ? `<small>${t(`on ${esc(coupon.productName ?? coupon.product)}`, `${esc(coupon.productName ?? coupon.product)} পণ্যে`)}</small>` : storeName ? `<small>${t(`at ${esc(storeName)}`, `${esc(storeName)} স্টোরে`)}</small>` : ""}
+      ${coupon.product ? `<small>${t(`on ${esc(productName)}`, `${esc(productName)} পণ্যে`)}</small>` : storeName ? `<small>${t(`at ${esc(storeName)}`, `${esc(storeName)} স্টোরে`)}</small>` : ""}
       ${coupon.cap ? `<small>${t(`max ${price(coupon.cap)} off`, `সর্বোচ্চ ${price(coupon.cap)} ছাড়`)}</small>` : ""}
       ${coupon.expires_at ? `<small>${t(`Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, `${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`)}</small>` : ""}
       <code>${t("Code: ", "কোড: ")}${esc(coupon.code)}</code>
@@ -454,6 +497,85 @@ bindStorefrontHeader(header);
    honest empty state) in render(). */
 get("product-grid").innerHTML = skeletonGridHTML(6);
 get("product-grid").setAttribute("aria-busy", "true");
+/* Loop 1 W2: hold the hero's product-tile slots with skeletons from
+   the first paint — the first render() runs before the catalogue
+   hydrates, so without this the hero's right side is a black void
+   until the second render. renderHeroProducts replaces them. */
+get("hero-product-tiles").innerHTML = heroSkeletonTilesHTML();
+/* Loop 11 coordinator: hold the Recently-viewed strip from the first
+   paint for returning users — renderHomeStrips() unhides it late (after
+   the deals fetch), which pushed #catalogue down ~460px for returning
+   users (fresh profiles measured 0-2px). Skeletons are replaced by real
+   cards in renderHomeStrips(); fresh users (no recent ids) keep the
+   section hidden, so no void. Edge case: if every recent id is stale
+   (resolves to nothing), renderHomeStrips() hides the section again —
+   a one-time collapse, only when all recent products are gone. */
+/* Loop 13 W2: recently-viewed skeletons use the stored-height
+   treatment from buy-again (see buyAgainSkeletonHtml below). The
+   strip's skeletons are a FIXED 393px @1280 / 373px @390 (their span
+   content — the .hub-row 490/510px rule does not apply here, this
+   row is not a hub-row), but real cards grow with their content:
+   measured this loop, a long-title discounted mix lands at 398px
+   @390, so the skeleton -> card swap pushed #catalogue down 25px.
+   Remember the tallest real card per viewport bucket so the next
+   visit's skeletons are exactly that tall; the fixed 393/373 stays
+   the fallback for a first-ever strip. */
+function recentSkeletonHtml(count) {
+  const stored = read("recentCardH", {});
+  const h = stored[window.innerWidth <= 650 ? "s" : "l"];
+  const style = typeof h === "number" && h >= 300 && h <= 700 ? ` style="height:${h}px"` : "";
+  return Array.from({ length: count }, () => `<article class="strip-card strip-skeleton-card" aria-hidden="true"${style}><span class="skeleton skeleton-media"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-btn"></span></article>`).join("");
+}
+const earlyRecent = read("recent", []).filter(Boolean).slice(0, 10);
+if (earlyRecent.length) {
+  get("recently-viewed").hidden = false;
+  get("recently-viewed-row").innerHTML = recentSkeletonHtml(earlyRecent.length);
+}
+/* Loop 12 W2 (reworked Loop 13 W2): the derived sets above are built
+   once by buildCatalogDerived() at boot from the then-current
+   catalogue. After a LATE hydration (API down at boot, healed on
+   retry) they are stale — top sellers / best prices / catalogue
+   coupons all derive from the empty boot catalogue — until this
+   rebuilds them. Rebuild when the catalogue length moved since the
+   last build; a no-op on the normal path. (byId itself no longer
+   needs this: it is suite-data's live map now.) */
+function refreshCatalogDerived() {
+  if (!isCatalogLoaded()) return;
+  if (derivedForCount === products.length) return;
+  catalog = products;
+  /* Same staleness: apiCatalogEmpty was set at boot (empty catalogue)
+     and buildCatalogDerived() keys couponCodes off it — sync it so
+     the rebuild derives coupons from the real catalogue. */
+  apiCatalogEmpty = products.length === 0;
+  buildCatalogDerived();
+}
+/* Loop 12 W2: hold the Buy-again strip from the first paint for
+   signed-in users who have ordered before — renderHomeStrips()
+   unhides it late (after GET /orders + per-order details), which
+   pushed #catalogue down ~530px for buyers with orders (measured
+   Loop 12: 530–537px, EN+BN @1280+390; the strip is 566px @1280 /
+   597px @390 with 490/510px cards). The flag is set by loadBuyAgain()
+   only once it has SEEN non-empty order items, and cleared when it
+   resolves empty or 401s — so users with no orders never get
+   skeletons and never collapse. The very first visit after a first
+   order still jumps once (no flag yet); every later visit is held.
+   Loop 12 coordinator: skeleton height = last measured tallest real
+   card for this viewport bucket (stored by renderHomeStrips in
+   "buyagainCardH"), else the CSS 490/510 — the fixed height left a
+   32px @1280 / 68px @390 residual when the strip's tallest card was
+   shorter than 490px. */
+function buyAgainSkeletonHtml() {
+  const stored = read("buyagainCardH", {});
+  const h = stored[window.innerWidth <= 650 ? "s" : "l"];
+  const style = typeof h === "number" && h >= 300 && h <= 700 ? ` style="height:${h}px"` : "";
+  return [0, 1, 2]
+    .map(() => `<article class="strip-card strip-skeleton-card" aria-hidden="true"${style}><span class="skeleton skeleton-media"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-btn"></span></article>`)
+    .join("");
+}
+if (loggedIn && read("buyagain", false)) {
+  get("buy-again").hidden = false;
+  get("buy-again-row").innerHTML = buyAgainSkeletonHtml();
+}
 const facets = get("search-facets");
 const facetShell = get("facet-shell");
 get("search").value = state.query;
@@ -470,7 +592,7 @@ function translateHomeStatic() {
   const shipStrip = get("hero-shipping-strip");
   if (shipStrip) {
     const first = shipStrip.querySelector("span:first-child");
-    if (first) first.innerHTML = `<strong>${local("Free shipping")}</strong> — ${local("On orders over ৳1,500")}`;
+    if (first) first.innerHTML = `<strong>${local("Free shipping")}</strong><span class="hero-shipping-threshold"> — ${local("On orders over ৳1,500")}</span>`;
     setText(".hero-shipping-more", `${local("Our promise")} ›`);
   }
   const choiceStrip = get("choice-strip");
@@ -573,11 +695,21 @@ function heroTileHTML(item, label) {
     <span class="hero-product-copy"><strong>${esc(label)}</strong><span>${price(item.price)}</span></span>
   </a>`;
 }
+/* Loop 1 W2: neutral skeleton tiles for the hero's product slots
+   (market.css .hero-tile-skeleton) — seeded at boot and used by
+   renderHeroProducts while the catalogue hydrates. */
+function heroSkeletonTilesHTML() {
+  return `<span class="hero-tile-skeleton" aria-hidden="true"></span><span class="hero-tile-skeleton" aria-hidden="true"></span>`;
+}
 function renderHeroProducts() {
   const { top, gear, pool } = heroProductPool();
   const tiles = get("hero-product-tiles");
   if (!top && !gear) {
-    tiles.innerHTML = "";
+    /* Loop 1 W2: while the catalogue is still hydrating, hold the two
+       tile slots with neutral skeletons instead of leaving the hero's
+       right side an empty black void; once hydration is confirmed
+       (even an empty catalogue) the slots clear honestly. */
+    tiles.innerHTML = catalogHydrated ? "" : heroSkeletonTilesHTML();
     return;
   }
   /* Rotate through the pool two at a time; with fewer than 3 products
@@ -586,7 +718,14 @@ function renderHeroProducts() {
   const pick = (offset) => pool.length > 2 ? pool[((offset % pool.length) + pool.length) % pool.length] : null;
   const first = pick(heroTileOffset) ?? top;
   const second = pick(heroTileOffset + 1) ?? gear;
-  tiles.innerHTML = heroTileHTML(first, local("Top deals")) + heroTileHTML(second, local("Drive gear"));
+  /* Loop 1 W2: the second tile used to be hardcoded "Drive gear" no
+     matter what product it showed — the #2-discount pick is any
+     category, so a shoe wore a car-accessories label. Label it with
+     the product's real department ("Footwear", "Electronics", …). */
+  const secondLabel = second
+    ? local(departmentMap[second.category]?.name ?? "More deals")
+    : "";
+  tiles.innerHTML = heroTileHTML(first, local("Top deals")) + heroTileHTML(second, secondLabel);
 }
 /* L18 F-9 + P3-6: the hero headline renders with its trailing ">"
    chevron wrapped together with the last word in a nowrap span, so
@@ -695,19 +834,32 @@ function startHeroRotation() {
 /* Department tiles resolve against the live API catalogue; pairs and
    whole tiles with no resolvable product are skipped, and with no
    tiles at all the section hides. */
+/* Loop 1 W2: the old code resolved HARDCODED legacy product IDs
+   (s75, f39524, …) that do not exist in the live UUID catalogue, so
+   every pair resolved to nothing and the whole "Shop featured
+   departments" section silently never rendered (measured h=0 on all
+   4 home combos). Resolve from LIVE data instead: per curated
+   department, the best-selling in-stock product of each of its first
+   4 distinct subcategories, labelled with the sub's real display
+   name. Titles stay curated; every product + label shown is real. */
 function renderDepartmentTiles() {
   const tiles = departmentGroups
-    .map(([tileTitle, category, pairs]) => {
-      const links = pairs
-        .map(([label, key]) => {
-          const item = byIdOf(key);
-          if (!item) return "";
-          const href = label === "Shop all tech"
-            ? categoryUrl(category)
-            : "/commerce.html?view=product&id=" + key;
-          return `<a href="${href}"><span class="department-image">${photo(item)}</span><span>${local(label)}</span></a>`;
+    .map(([tileTitle, category]) => {
+      const seenSubs = new Set();
+      const links = [...catalog]
+        .filter((item) => item.category === category && stockFor(item) > 0)
+        .sort((a, b) => salesFor(b) - salesFor(a))
+        .filter((item) => {
+          const sub = item.sub || "";
+          if (seenSubs.has(sub)) return false;
+          seenSubs.add(sub);
+          return true;
         })
-        .filter(Boolean)
+        .slice(0, 4)
+        .map((item) => {
+          const subName = resolveSubName(category, item.sub) || item.sub || "";
+          return `<a href="/commerce.html?view=product&id=${item.id}"><span class="department-image">${photo(item)}</span><span>${esc(local(subName))}</span></a>`;
+        })
         .join("");
       if (!links) return "";
       return `
@@ -902,13 +1054,46 @@ async function loadBuyAgain() {
   if (buyAgainItems !== null) return buyAgainItems;
   if (buyAgainLoading) return buyAgainLoading;
   buyAgainLoading = (async () => {
-    buyAgainItems = [];
-    if (!loggedIn) return buyAgainItems;
+    if (!loggedIn) {
+      buyAgainItems = [];
+      return buyAgainItems;
+    }
+    /* Loop 12 W2: order-item ids only resolve against the hydrated
+       catalogue — the first call used to race ensureCatalog() and
+       cache a PARTIAL list (measured Loop 12: 1 of 3 orders' items
+       on one run, 2 of 3 on the next; the strip showed 1–2 cards at
+       random). Await the shared hydration first. If the catalogue
+       still isn't loaded (API down), do NOT cache the empty result —
+       leave buyAgainItems null so a later render retries instead of
+       deciding "no orders" on a failed fetch. NOTE: buyAgainItems is
+       assigned ONLY at the end — the old code set [] up front, so a
+       render landing mid-load saw a decisive-looking [] and hid the
+       section, collapsing the held skeletons (~566px dip measured
+       Loop 12 verify) until the load's .then re-rendered. */
+    await ensureCatalog();
+    if (!isCatalogLoaded()) {
+      return buyAgainItems;
+    }
+    /* Loop 13 W2: the catalogue just proved the API is up — clear
+       any stale catalog.js back-off from the earlier failure, so the
+       renders this load triggers fetch for real instead of erroring
+       once more behind a dead back-off. */
+    clearApiBackoff();
+    /* Loop 13 W2: refresh the derived sets — after a late hydration
+       they still describe the boot-time (empty) catalogue. byId
+       itself is live now (suite-data's map), but top sellers / best
+       prices / catalogue coupons are not. */
+    refreshCatalogDerived();
+    let items = [];
     let page;
     try {
       page = await getOrders({ per_page: 20 });
     } catch (err) {
-      if (err?.status === 401) loggedIn = false;
+      if (err?.status === 401) {
+        loggedIn = false;
+        write("buyagain", false);
+      }
+      buyAgainItems = [];
       return buyAgainItems;
     }
     const orders = Array.isArray(page) ? page : (page?.items ?? []);
@@ -922,11 +1107,19 @@ async function loadBuyAgain() {
       }
       for (const line of detail?.items ?? []) {
         const item = byIdOf(line.product_id);
-        if (item && available(item) && !buyAgainItems.some((x) => x.id === item.id))
-          buyAgainItems.push(item);
+        if (item && available(item) && !items.some((x) => x.id === item.id))
+          items.push(item);
       }
-      if (buyAgainItems.length >= 10) break;
+      if (items.length >= 10) break;
     }
+    /* Loop 12 W2: remember that this user HAS order items, so the
+       next visit can hold the strip from the first paint (parse-time
+       script + boot seeding above). Written false when a later load
+       resolves empty (orders cancelled/deleted or items gone) — a
+       user with no orders never carries the flag, so the strip never
+       reserves space for them and never collapses. */
+    buyAgainItems = items;
+    write("buyagain", buyAgainItems.length > 0);
     return buyAgainItems;
   })();
   try {
@@ -936,28 +1129,119 @@ async function loadBuyAgain() {
   }
 }
 function renderHomeStrips() {
-  const recent = read("recent", [])
-    .map((id) => byIdOf(id))
-    .filter(Boolean)
-    .slice(0, 10);
+  const storedIds = read("recent", []).filter(Boolean);
   const recentSection = get("recently-viewed");
-  recentSection.hidden = !recent.length;
-  if (recent.length)
-    get("recently-viewed-row").innerHTML = recent
-      .map((item) => stripCard(item))
-      .join("");
+  /* Loop 11 coordinator: while the catalogue has not hydrated yet, `recent`
+     resolves to [] even for users WITH recent items — hiding here would
+     collapse the strip the parse-time script in index.html (and the boot
+     seeding) just held open, re-introducing the ~460px jump. Hold the
+     skeletons until ensureCatalog() finishes; a later render() then decides
+     honestly (all-stale ids still hide it). If the API is down, the
+     catalogue retry in ensureCatalog() is what unblocks this. */
+  if (!isCatalogLoaded() && get("recently-viewed-row").querySelector(".strip-skeleton-card")) {
+    /* Loop 12 W2: kick the hydration retry — nothing else retries it.
+       Verified Loop 12: after a boot-time outage, "Try again" healed
+       the grid (default view's findResultsRemote never awaits
+       ensureCatalog) but the skeletons stuck for 30s+ with no
+       interaction, and stayed stuck 20s after the click. Re-render
+       ONLY if the retry actually hydrates, so a still-down API
+       cannot loop renders; each user render kicks at most one fresh
+       attempt (ensureCatalog shares one in-flight request). */
+    void ensureCatalog().then(() => {
+      /* Loop 13 W2: the catalogue just proved the API is up — clear
+         any stale catalog.js back-off, so this render fetches for
+         real instead of erroring once more behind a dead back-off. */
+      if (isCatalogLoaded()) clearApiBackoff();
+      if (isCatalogLoaded()) render();
+    });
+    /* hold skeletons; fall through to buy-again below */
+  } else {
+    /* Loop 12 W2 (reworked Loop 13 W2): refresh the derived sets
+       BEFORE resolving — after a late hydration they still describe
+       the boot-time (empty) catalogue. byId itself is live now, but
+       the prune below must not run against stale derived state. */
+    refreshCatalogDerived();
+    const recent = storedIds
+      .map((id) => byIdOf(id))
+      .filter(Boolean)
+      .slice(0, 10);
+    /* Loop 12 W2: prune ids the live catalogue no longer resolves, so
+       the NEXT visit seeds only resolvable ids instead of collapsing
+       again (measured: all-stale ids collapse ~454–465px on EVERY
+       visit until pruned). Only when the catalogue HAS loaded: an
+       unhydrated byId resolves nothing and would wipe the list. The
+       collapse itself still happens once — the visit where the
+       products are discovered gone — no signal exists before
+       hydration. Writes at most once per stale set. */
+    if (isCatalogLoaded()) {
+      const resolvedIds = storedIds
+        .map((id) => byIdOf(id))
+        .filter(Boolean)
+        .map((item) => item.id);
+      if (resolvedIds.length !== storedIds.length) write("recent", resolvedIds);
+    }
+    recentSection.hidden = !recent.length;
+    if (recent.length) {
+      get("recently-viewed-row").innerHTML = recent
+        .map((item) => stripCard(item))
+        .join("");
+      /* Loop 13 W2: remember the tallest real card per viewport
+         bucket so the next visit's skeletons are exactly that tall
+         (same treatment as buy-again). A changed recent set
+         re-measures once, then holds again. */
+      const recentRow = get("recently-viewed-row");
+      const tallestRecentCard = Math.max(0, ...[...recentRow.querySelectorAll(".strip-card")].map((c) => c.offsetHeight));
+      if (tallestRecentCard >= 300 && tallestRecentCard <= 700) {
+        const bucket = window.innerWidth <= 650 ? "s" : "l";
+        const storedCardH = read("recentCardH", {});
+        if (storedCardH[bucket] !== tallestRecentCard) write("recentCardH", { ...storedCardH, [bucket]: tallestRecentCard });
+      }
+    }
+  }
   const buySection = get("buy-again");
   if (buyAgainItems === null) {
-    buySection.hidden = true;
-    loadBuyAgain().then(() => render());
+    /* Loop 12 W2: the load re-renders only on a DECISIVE result
+       (non-null: loaded, logged-out, or 401/empty). A still-down
+       catalogue leaves buyAgainItems null and does NOT re-render —
+       otherwise search-up/catalog-down would loop a failed
+       /products fetch + render forever. The skeletons (flagged
+       buyers only) simply hold until the next render retries. */
+    if (get("buy-again-row").querySelector(".strip-skeleton-card")) {
+      /* hold skeletons; the load awaits the shared hydration */
+      loadBuyAgain().then(() => {
+        if (buyAgainItems !== null) render();
+      });
+    } else {
+      buySection.hidden = true;
+      loadBuyAgain().then(() => {
+        if (buyAgainItems !== null) render();
+      });
+    }
     return;
   }
   buySection.hidden = !buyAgainItems.length;
-  if (buyAgainItems.length)
+  if (buyAgainItems.length) {
     get("buy-again-row").innerHTML = buyAgainItems
       .slice(0, 3)
       .map((item, index) => stripCard(item, "buy-again", index === 0 ? "Similar items" : "Popular picks"))
       .join("");
+    /* Loop 12 coordinator: skeleton cards are a fixed 490/510px, but real
+       buy-again cards span 460–490px by product mix — a Spykar-tallest
+       strip lands 32px shorter @1280 (68px @390), so the held visit
+       still jumped (measured by the coordinator's own verify: 31.9px
+       EN 1280, 67.9px BN 390, 3-card strip). Remember the tallest real
+       card per viewport bucket so the next visit's skeletons are
+       exactly that tall; the CSS 490/510 stays the fallback for a
+       first-ever strip. A changed order set re-measures once, then
+       holds again. */
+    const buyRow = get("buy-again-row");
+    const tallestBuyCard = Math.max(0, ...[...buyRow.querySelectorAll(".strip-card")].map((c) => c.offsetHeight));
+    if (tallestBuyCard >= 300 && tallestBuyCard <= 700) {
+      const bucket = window.innerWidth <= 650 ? "s" : "l";
+      const storedCardH = read("buyagainCardH", {});
+      if (storedCardH[bucket] !== tallestBuyCard) write("buyagainCardH", { ...storedCardH, [bucket]: tallestBuyCard });
+    }
+  }
   /* Bulk Saver Hub: white card, 3 products, price + old price only. */
   const bulkItems = catalog.filter((item) => (item.bundle || bundleFor(item)) && stockFor(item) > 0).slice(0, 3);
   const bulkSection = get("bulk-saver");
@@ -1197,6 +1481,9 @@ let renderSeq = 0;
 function showCatalogError(grid, restoreRetryFocus = false) {
   grid.innerHTML = `<div class="empty" role="alert"><p>${t("Couldn't load products. Check your connection and try again.", "পণ্য লোড করা যায়নি। আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।")}</p><button type="button" class="text-button" data-retry-products>${t("Try again", "আবার চেষ্টা করুন")}</button></div>`;
   grid.removeAttribute("aria-busy");
+  /* Loop 13 W2: arm the auto-heal poller — a grid error with no
+     retry running is exactly the stuck state the poller exists for. */
+  scheduleCatalogHeal();
   if (restoreRetryFocus)
     grid.querySelector("[data-retry-products]")?.focus({ preventScroll: true });
 }
@@ -1230,6 +1517,15 @@ async function render() {
     pages,
   } = fetched;
   if (seq !== renderSeq) return;
+  /* Loop 2 W4: apiCatalogEmpty is the LOCAL hydration flag — it stays
+     true until ensureCatalog() finishes, even though the server-side
+     search above already returned real results. Hiding the facet on it
+     collapsed the sidebar mid-load and the results grid jumped into
+     the 215px sidebar column for 2–3 painted frames (rAF-proven).
+     The server total is the live truth: results exist ⇒ catalogue
+     exists. Hide the facet / show "No products yet." only when BOTH
+     agree the catalogue is empty. */
+  const catalogEmpty = apiCatalogEmpty && total === 0;
   const { query, category, sub } = state;
   get("search").value = query;
   get("sort").value = state.order;
@@ -1269,8 +1565,10 @@ async function render() {
   }
   document.querySelector(".trending-searches").hidden = isBrowse || isCouponsView || !hasTrending;
   /* No catalogue, no filters: the facet form lists demo-only values
-     from discovery.js, so it hides with the empty state. */
-  facetShell.hidden = apiCatalogEmpty;
+     from discovery.js, so it hides with the empty state. Loop 2 W4:
+     use catalogEmpty (live server total), not the stale hydration
+     flag — see above. */
+  facetShell.hidden = catalogEmpty;
   const choiceFilter = get("choice-filter");
   if (choiceFilter) choiceFilter.setAttribute("aria-pressed", String(state.choice));
   get("search-department").value = searchOptions.has(category) ? category : "all";
@@ -1316,7 +1614,7 @@ async function render() {
   choiceStrip.hidden = !hasChoice;
   get("product-grid").innerHTML = matches.length
     ? matches.map(productCardHTML).join("")
-    : apiCatalogEmpty
+    : catalogEmpty
       ? `<p class="empty">No products yet.</p>`
       : `<p class="empty">${local("No products match. Try another search or choose a different category.")} <button type="button" class="text-button" data-clear-filters>${local("Clear filters")}</button></p>`;
   get("product-grid").removeAttribute("aria-busy");
@@ -1707,6 +2005,28 @@ facets.addEventListener("submit", async (event) => {
 document.addEventListener("click", async (event) => {
   if (event.target.closest("[data-retry-products]")) {
     event.preventDefault();
+    const button = event.target.closest("[data-retry-products]");
+    /* Loop 13 W2: inside the 30 s catalog.js back-off a plain
+       render() is a silent no-op — getApi() is null, so no fetch
+       happens at all (verified Loop 12 + this loop's route-abort
+       baseline: zero /products requests, grid unchanged, and the
+       user gets no feedback). Say so on the button and run the real
+       retry when the back-off expires, instead of pretending the
+       click did something. aria-disabled (not disabled) keeps the
+       button focusable so render()'s focus restore still works;
+       data-retrying guards double clicks while one is pending. The
+       scheduled render replaces this button, so no state leaks. */
+    if (button.dataset.retrying) return;
+    const remaining = apiBackoffRemainingMs();
+    if (remaining > 0) {
+      button.dataset.retrying = "1";
+      button.setAttribute("aria-disabled", "true");
+      button.textContent = t("Retrying…", "আবার চেষ্টা করা হচ্ছে…");
+      setTimeout(() => {
+        void render();
+      }, remaining + 300);
+      return;
+    }
     await render();
     return;
   }
@@ -1994,6 +2314,68 @@ function refreshServerState() {
   return serverRefresh;
 }
 
+/* Loop 13 W2 — auto-heal while the API is down. Before this loop
+   there was NO retry at all: a boot-time outage left the grid error
+   and the strip skeletons stuck until a user-triggered render, and
+   nothing re-ran ensureCatalog() (verified in this loop's baselines:
+   12 s after the API recovered, zero /products fetches, grid still
+   error; 40 s after a back-off expiry, still error). This poller
+   closes that gap:
+   - It runs only while the catalogue is unloaded OR the grid shows
+     the Try-again error; it stops itself the moment both are healed.
+   - It respects the catalog.js back-off honestly: while the back-off
+     holds, the backend just failed with a network error, so an
+     ensureCatalog() attempt now would only fail again — the tick
+     waits it out and re-checks.
+   - Attempts back off exponentially (5 s -> 10 s -> 20 s -> 30 s
+     cap) so a long outage is not hammered; each attempt is a
+     handful of fetches, shared in-flight by ensureCatalog().
+   - It does nothing while the tab is hidden.
+   - On a proven-up hydration it clears the stale back-off and runs
+     the FULL server resync (refreshServerState), not just a grid
+     render: the boot failure also left `saved` (wishlist) and the
+     wallet coupons empty, so a grid-only heal would still show
+     "Save" on saved products and raw store ids on coupon tiles.
+   - If the heal does not take (still unloaded, or the grid still
+     errors), the ladder keeps trying. */
+let catalogHealTimer = null;
+let catalogHealDelay = 5000;
+function scheduleCatalogHeal() {
+  if (catalogHealTimer !== null) return;
+  if (isCatalogLoaded() && !document.querySelector("#product-grid [data-retry-products]")) return;
+  catalogHealTimer = setTimeout(async () => {
+    catalogHealTimer = null;
+    if (isCatalogLoaded() && !document.querySelector("#product-grid [data-retry-products]")) return;
+    if (document.visibilityState !== "visible") {
+      scheduleCatalogHeal();
+      return;
+    }
+    if (apiBackoffRemainingMs() > 0) {
+      scheduleCatalogHeal();
+      return;
+    }
+    if (!isCatalogLoaded()) {
+      try {
+        await ensureCatalog();
+      } catch {
+        /* Next tick retries on the ladder below. */
+      }
+      if (!isCatalogLoaded()) {
+        catalogHealDelay = Math.min(catalogHealDelay * 2, 30000);
+        scheduleCatalogHeal();
+        return;
+      }
+      /* The catalogue just proved the API is up — the 30 s back-off
+         from the earlier failure is stale; clear it so the heal
+         render below fetches for real instead of erroring again. */
+      clearApiBackoff();
+    }
+    catalogHealDelay = 5000;
+    await refreshServerState();
+    scheduleCatalogHeal();
+  }, catalogHealDelay);
+}
+
 /* ---- Catalogue init (API-only) ----
    ensureCatalog() (W3) is API-only by contract: `products` starts
    empty and is filled solely from GET /products — an empty API means
@@ -2065,6 +2447,7 @@ async function initCatalog() {
   } catch {
     /* Empty catalogue: honest empty states, never demo data. */
   }
+  catalogHydrated = true;
   catalog = products;
   apiCatalogEmpty = catalog.length === 0;
   /* M5 follow-through: `state` was built at module load, before the API
@@ -2089,6 +2472,11 @@ async function initCatalog() {
   renderTrendingChips();
   await render();
   refreshServerState();
+  /* Loop 13 W2: arm the auto-heal poller for the boot-down case — the
+     grid may look healthy (server search can answer while the
+     catalogue hydration failed) while the strips still hold
+     skeletons. If everything healed, the call is a no-op. */
+  scheduleCatalogHeal();
 }
 
 countCart();
@@ -2097,6 +2485,13 @@ initCatalog();
    server state instead of polling. */
 window.addEventListener("nook:auth-changed", () => {
   buyAgainItems = null;
+  /* Loop 12 W2: logout clears the buy-again flag — otherwise a
+     second user signing in on the same browser would inherit the
+     first user's strip reservation and collapse (no orders). The
+     flag alone never reserves without a token (the parse-time script
+     and boot seeding both require one), and a 401 clears it in
+     loadBuyAgain(); this covers the normal logout path. */
+  if (!isLoggedIn()) write("buyagain", false);
   refreshServerState();
 });
 window.addEventListener("focus", () => {

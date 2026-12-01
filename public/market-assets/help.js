@@ -726,7 +726,13 @@ function searchIndex() {
     id,
     title: a.title,
     group: a.group,
-    hay: `${a.title} ${a.group} ${a.keywords}`.toLowerCase(),
+    /* L20-NEW-1: index the LOCALIZED title/group, not the raw English.
+       The old haystack was English-only, so every Bengali query
+       ("ফেরত", "অর্ডার", "কুপন", "ডেলিভারি") returned zero results.
+       In EN local() returns the originals, so EN behaviour is
+       byte-identical. Keywords stay English (untranslated strings),
+       so English queries still match in BN too. */
+    hay: `${local(a.title)} ${local(a.group)} ${local(a.keywords)}`.toLowerCase(),
   }));
 }
 
@@ -1115,6 +1121,130 @@ function evaFullHTML() {
 
 /* ---- Eva floating widget (account pages) ---- */
 const EVA_WIDGET_VIEWS = new Set(["account", "orders", "order", "confirmation"]);
+/* Loop 3 W3 (F-C3 residual): the fixed "Need help?" pill sits at the
+   viewport's bottom-right on every widget page, so at any scroll
+   position it covers whatever control happens to be there — scroll-0
+   "Mark read" (44% EN / 32% BN @1280), "Send reply" (7%), "Open My
+   Coins" (14–22%), and mid-scroll footer links ("Buyer protection"
+   100% @390 BN). Loop 2 W2 proved no fixed bottom offset fixes this:
+   raising the pill only trades one covered control for another.
+   A scroll-direction hide does not fix it either — it re-shows the
+   pill at rest, exactly where it covers the control.
+   Decision: overlap-gated hide. The pill hides itself whenever an
+   interactive element is underneath any sampled point of its rect,
+   and shows again as soon as the spot is clear. It is therefore
+   never (at rest, at any scroll position) on top of a control, while
+   staying visible and reachable whenever it harms nothing. The panel
+   is exempt while open — the pill is then the close toggle and the
+   panel's own × also closes it. Detection is exact rectangle
+   intersection against every interactive element on the page (any
+   overlap > 0 hides the pill): point-sampling was tried first and
+   missed thin edge slivers — a control sliding under the pill's top
+   or side edge between sample points stayed covered. Rect
+   intersection cannot miss. (Elements above the pill, e.g. the
+   mobile bottom nav at z-index 90, can only make it hide when it is
+   already unclickable there — harmless.) Visibility:hidden does not
+   move the pill's rect, so the same test keeps it hidden while a
+   control is still underneath and shows it again once clear.
+   Wired to scroll (rAF-throttled), resize, #suite-main mutations
+   (SPA tab switches repaint without scrolling), load, and delayed
+   re-checks for late layout shifts (images). Styles are injected
+   from here because the pill's CSS lives in market.css (not this
+   worker's file) and the hide state is JS-owned.
+   Loop 18 W1: the control-only rule still left the pill on top of
+   plain text on the account settings tab (Privacy paragraph tail,
+   Delete-account copy at some scroll positions — text is not
+   interactive, so nothing hid the pill). A text rule everywhere
+   would hide the pill on almost every content page (text fills the
+   viewport's bottom-right at most scroll positions), so it is
+   scoped to the settings tab: there the pill also hides over any
+   settings text and shows again once the spot is clear. */
+const EVA_PILL_INTERACTIVE = "a,button,input,select,textarea,[role='button'],summary";
+/* Settings-tab text the pill must also get out of the way of.
+   `label` included: a notification/language label's text sits under
+   the pill at scroll 0 while its tiny checkbox/radio sits far left,
+   so neither the control rule (input rect) nor the text rule (p/h3)
+   fires for it — the label itself is the clickable surface. */
+const EVA_PILL_SETTINGS_TEXT = "p,h2,h3,small,legend,label";
+const evaOnSettingsTab = () => view === "account" && p.get("tab") === "settings";
+let evaPillWatchersBound = false;
+function evaPillOverlapsControl() {
+  const wrap = $("eva-widget");
+  const pill = wrap?.querySelector(".eva-pill");
+  if (!wrap || !pill) return false;
+  /* Panel open: the pill is the close toggle — never hide it. */
+  const panel = $("eva-panel");
+  if (panel && !panel.hidden) return false;
+  const r = pill.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  /* Exact rect intersection: any overlap > 0 hides the pill.
+     Point-sampling missed thin edge slivers (a control sliding under
+     the pill's top/side edge between sample points stayed covered).
+     The pill's own widget subtree is excluded; zero-size (display:
+     none) elements have empty rects and are skipped by the test. */
+  for (const el of document.querySelectorAll(EVA_PILL_INTERACTIVE)) {
+    if (wrap.contains(el)) continue;
+    const b = el.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    if (b.right <= r.left || b.left >= r.right || b.bottom <= r.top || b.top >= r.bottom) continue;
+    return true;
+  }
+  /* Loop 18 W1 (settings only): hide over settings text too. */
+  if (evaOnSettingsTab()) {
+    const main = $("suite-main");
+    if (main) {
+      for (const el of main.querySelectorAll(EVA_PILL_SETTINGS_TEXT)) {
+        const b = el.getBoundingClientRect();
+        if (!b.width || !b.height) continue;
+        if (b.right <= r.left || b.left >= r.right || b.bottom <= r.top || b.top >= r.bottom) continue;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+function evaSyncPillVisibility() {
+  const wrap = $("eva-widget");
+  if (!wrap) return;
+  wrap.classList.toggle("eva-pill-hidden", evaPillOverlapsControl());
+}
+function evaBindPillWatchers() {
+  if (evaPillWatchersBound || !$("eva-widget")) return;
+  evaPillWatchersBound = true;
+  if (!$("eva-pill-hide-style")) {
+    const style = document.createElement("style");
+    style.id = "eva-pill-hide-style";
+    style.textContent = [
+      ".eva-pill { transition: opacity .18s ease, visibility .18s ease; }",
+      "#eva-widget.eva-pill-hidden .eva-pill { opacity: 0; visibility: hidden; pointer-events: none; }",
+      "@media (prefers-reduced-motion: reduce) { .eva-pill { transition: none; } }",
+    ].join("\n");
+    document.head.append(style);
+  }
+  let rafId = 0;
+  const schedule = () => {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => { rafId = 0; evaSyncPillVisibility(); });
+  };
+  window.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("resize", schedule);
+  /* SPA tab switches repaint #suite-main without scrolling — the pill
+     can gain (or lose) a control underneath it with scrollY unchanged. */
+  const main = $("suite-main");
+  if (main && typeof MutationObserver === "function") {
+    let debounce = 0;
+    const obs = new MutationObserver(() => {
+      clearTimeout(debounce);
+      debounce = setTimeout(evaSyncPillVisibility, 150);
+    });
+    obs.observe(main, { childList: true, subtree: true });
+  }
+  window.addEventListener("load", evaSyncPillVisibility);
+  /* Late layout shifts (images) can move a control under the pill. */
+  setTimeout(evaSyncPillVisibility, 400);
+  setTimeout(evaSyncPillVisibility, 1200);
+  schedule();
+}
 function mountEvaWidget() {
   if (!EVA_WIDGET_VIEWS.has(view) || $("eva-widget")) return;
   const wrap = document.createElement("div");
@@ -1128,6 +1258,7 @@ function mountEvaWidget() {
       ${evaPanelHTML("widget")}
     </section>`;
   document.body.append(wrap);
+  evaBindPillWatchers();
 }
 
 /* ---- Take over the help view after suite.js paints ---- */

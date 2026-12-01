@@ -10,6 +10,38 @@
   --store-nav: #ffffff;
   --store-link: #191919;
   --store-secondary: #fbea9c;
+  /* ---- Nook layer system (Loop 1 W4) ----
+     ONE scale for every fixed / sticky / overlay element, so a modal
+     can never again sit under a card button or a rail. Order, low →
+     high: page content (0) < in-page sticky bars (5) < card quick
+     actions (1–2, contained inside their card by `isolation`) <
+     floating rail + left promo tab (70) < site header (75) <
+     header dropdowns (80) < mobile bottom nav + PWA banner (90) <
+     dialogs (100, topmost). Dropdowns sit ABOVE the rail on purpose:
+     the More menu opens at the screen's right edge exactly where the
+     rail lives, and a transient user-invoked menu must never hide
+     under persistent chrome (the rail at 80 covered the menu's
+     right side — caught in verification). The header sits ABOVE the
+     rail for the same reason: the header is a stacking context
+     (position:sticky + z-index), so a dropdown inside it can never
+     paint above anything the header itself sits below — raising the
+     menu's own z-index alone does nothing. The header and the rail
+     never geometrically overlap (header: top 114px; rail: centred /
+     bottom-docked), so the header's higher number is invisible
+     except as the ceiling that lets its dropdowns win. A new
+     fixed/overlay layer MUST take a value from this scale — never a
+     bare number. The BIG SALE modal (dialog.choice-dialog, opened
+     with show() so it has no top layer and no backdrop by design,
+     Loop 8 J2) used to be z-index:auto and only won over cards by
+     DOM order + W2's card isolation; it now sits at --z-dialog above
+     everything. */
+  --z-page: 0;
+  --z-sticky: 5;
+  --z-header: 75;
+  --z-rail: 70;
+  --z-header-pop: 80;
+  --z-bottom-nav: 90;
+  --z-dialog: 100;
 }
 
 .market-header {
@@ -19,7 +51,7 @@
      but a sticky header is the deliberate Nook behaviour. */
   position: sticky;
   top: 0;
-  z-index: 60;
+  z-index: var(--z-header);
 }
 .market-header-main {
   display: grid;
@@ -87,6 +119,16 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 47px;
   min-width: 0;
+  /* Loop 1 W4 (W2 filing X1, user item #4 — search bar slightly
+     smaller): measured 994px at a 1920px viewport, where the bar
+     sprawled across most of the header. It now caps at 720px
+     (~28% narrower at 1920) and centres in its grid track, so the
+     header breathes on very wide screens. Below ~1500px the track
+     is already narrower than 720px (369px at 1280, 372px at 390),
+     so nothing changes there. */
+  width: 100%;
+  max-width: 720px;
+  justify-self: center;
   /* L23-F1 (P3-2): 46px outer = 44px buttons inside the 1px border
      (same as the ≤650px rule below); the camera + submit buttons
      measured 42px when the form was 44px. */
@@ -160,12 +202,18 @@
   font-weight: 800;
 }
 .market-nav .all-categories-btn:hover { background: var(--line); color: #191919; }
-/* Same pill when it lives in the main row (simplified cart header, H-26). */
+/* Same pill when it lives in the main row (simplified cart header, H-26).
+   F100 L19: was fixed 251px wide — on the desktop simple header the pill
+   is the 10th item in a 9-track grid, so it squeezed the search to ~153px
+   AND wrapped the Cart button onto a row of its own (measured @1280+1440).
+   Content-width here (the ≤650px rule already hides it on phones; the
+   tablet band already makes it icon-only); the 10-track grid below puts
+   the cart back in row 1. */
 .market-header-main .all-categories-btn {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 251px;
+  width: auto;
   height: 44px;
   padding: 0 16px;
   border: 0;
@@ -187,7 +235,7 @@
 .market-nav .market-sell { margin-left: auto; font-weight: 700; }
 .nav-more-menu {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-header-pop);
   /* "More" panel geometry (X-13): ~170px, right-aligned under the button. */
   width: 170px;
   min-width: 170px;
@@ -253,7 +301,7 @@ dialog.market-drawer[open] {
    right area shows the active department's subcategories. */
 .mega-menu {
   position: fixed;
-  z-index: 55;
+  z-index: var(--z-header-pop);
   display: flex;
   width: min(960px, calc(100vw - 16px));
   background: #fff;
@@ -854,6 +902,19 @@ dialog.market-drawer[open] {
      orders, cart (plus the All Categories pill in the simple header). */
   grid-template-columns: auto auto minmax(160px, 1fr) auto auto auto auto auto auto;
 }
+
+/* ---- F100 L19: simple (cart/checkout) header needs a 10th track ----
+   The simple header inserts the All Categories pill as a 10th grid item
+   (storefront.js:289) into this 9-track grid, so grid auto-placement
+   wrapped the 10th item — the Cart button — onto a row of its own
+   (measured: cart y=62 vs row-1 y=7 @1280 and @1440) and squeezed the
+   search to its 160px minimum (~153px @1280). 10 tracks above 1024px
+   (the tablet band already places the pill explicitly; phones hide it). */
+@media (min-width: 1025px) {
+  .market-header-main:has(> .all-categories-btn) {
+    grid-template-columns: auto auto auto minmax(160px, 1fr) auto auto auto auto auto auto;
+  }
+}
 .market-language { justify-content: center; }
 html[lang="bn"] body { font-family: "Noto Sans Bengali", Jakarta, sans-serif; }
 html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main h1,.section-head h2) {
@@ -907,7 +968,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   top: calc(100% + 6px);
   left: 0;
   right: 0;
-  z-index: 70;
+  z-index: var(--z-header-pop);
   background: #fff;
   border: 1px solid #e5e5e5;
   border-radius: 10px;
@@ -967,7 +1028,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  z-index: 70;
+  z-index: var(--z-header-pop);
   width: 290px;
   min-width: 290px;
   /* L15LOGIN: the old min(78vh, 700px) cap clipped ~46px of the menu on
@@ -1085,7 +1146,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  z-index: 70;
+  z-index: var(--z-header-pop);
   width: 290px;
   background: #fff;
   border: 1px solid #e5e5e5;
@@ -1126,7 +1187,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 70;
+  z-index: var(--z-header-pop);
   width: 290px;
   background: #fff;
   border: 1px solid #e5e5e5;
@@ -1206,7 +1267,12 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   padding: 16px 20px;
   margin-bottom: 14px;
 }
-.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02em; margin: 0; }
+/* Loop 13 W1 (P1): the banner is #191919 and .suite-main h1 paints
+   every h1 var(--ink) #191919, so the store name was invisible
+   (dark-on-dark, H1 color exactly equal to the banner background).
+   The section-qualified selector outranks the suite-main rule in any
+   load order; white on the black bar. */
+section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02em; margin: 0; color: #fff; }
 .store-contact {
   flex: none;
   border: 0;
@@ -1410,7 +1476,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 90;
+    z-index: var(--z-bottom-nav);
     background: #fff;
     border-top: 1px solid var(--line);
     padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -1460,6 +1526,21 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   /* Room for the fixed nav so it never covers footer content. */
   body {
     padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+  /* F100 L17 W1 (L17W2-NEW-1): the fixed nav covers first-paint fold
+     content at short heights (390x800: PDP big price 56px, home hero
+     strip 43px behind it) — body padding above only clears the page
+     END, not scroll 0. While the page is at the very top the nav
+     slides away (the sticky header already carries the same
+     Home/Categories/Cart/Account destinations there); it returns the
+     moment the user scrolls. JS toggles body.nav-at-top in
+     storefront.js renderBottomNav(). */
+  .mobile-bottom-nav {
+    transition: transform 0.2s ease, visibility 0.2s;
+  }
+  body.nav-at-top .mobile-bottom-nav {
+    transform: translateY(110%);
+    visibility: hidden;
   }
   /* The floating rail competes with the bottom nav — hide it here. */
   .floating-rail,
@@ -1665,8 +1746,18 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
    of the hero: side-mounted arrows would sit under the fixed
    floating quick-actions rail (right:12px, vertically centered) and
    be unclickable, so the cluster is centered [‹] [dots] [›] instead.
-   It works at every width, including phones. */
-.sale-hero { position: relative; }
+   It works at every width, including phones.
+   Loop 3 W3: the controls' `flex: 1 1 100%` only makes a bottom row
+   when the hero wraps — but market.css keeps `.sale-hero` nowrap
+   above 1010px, so at 1280 the controls sat on the same line as the
+   headline/side columns and stole the line's space: the headline
+   column measured 249px (EN) / 230px (BN) with the 64px headline
+   wrapping to 3 lines, and the controls themselves stretched to a
+   505x464 vertical strip. storefront.css loads last, so wrap the
+   hero here at every width: inner + side share row 1, the controls
+   take their documented full-width bottom row. At <=1010px
+   market.css already wraps, so nothing changes there. */
+.sale-hero { position: relative; flex-wrap: wrap; }
 .hero-controls {
   display: flex;
   align-items: center;
@@ -1778,4 +1869,641 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   .market-header-main .market-wishlist { display: none; }
   .market-header-main .market-logo { font-size: 24px; }
   .market-header-main .market-search select { width: 60px; }
+}
+
+/* ---- Loop 68 FIX-2 (F-NEW-1): tablet header overflow ----
+   Root cause: the desktop header grid is 9 fixed tracks (logo,
+   delivery, search min 160px, app, language, account, wishlist,
+   orders, cart) whose labelled actions total ~976-1000px, so at
+   651-1024px the grid is wider than the viewport and the whole page
+   scrolls sideways (measured +232px @768 logged-out, +208 logged-in,
+   +180 @820, +24 @1024; BN worse, +254 @768). The <=650px two-row
+   header already solves this on phones and the desktop grid fits
+   >=1025px, so only the tablet band gets the two-row treatment:
+   row 1 is logo + icon-only actions (delivery/language/account lose
+   their text labels, app hides — footer keeps the app block), row 2
+   is the full-width search (+ icon-only All Categories pill on the
+   simple/cart header, so Categories stays reachable). Cart /
+   Returns & Orders / wishlist stay in row 1, fully in view. */
+@media (min-width: 651px) and (max-width: 1024px) {
+  .market-header-main {
+    grid-template-columns: auto 1fr auto auto auto auto auto;
+    gap: 6px;
+    padding: 6px 12px 8px;
+  }
+  .market-header-main .market-logo { grid-column: 1; grid-row: 1; }
+  .market-header-main .market-delivery { grid-column: 2; grid-row: 1; justify-self: start; }
+  .market-header-main .market-search { grid-column: 1 / 7; grid-row: 2; height: 46px; }
+  .market-header-main .market-language-wrap { grid-column: 3; grid-row: 1; }
+  .market-header-main .market-account-wrap { grid-column: 4; grid-row: 1; }
+  .market-header-main .market-wishlist { grid-column: 5; grid-row: 1; }
+  .market-header-main .market-orders { grid-column: 6; grid-row: 1; }
+  .market-header-main .market-cart { grid-column: 7; grid-row: 1; }
+  .market-app-wrap { display: none; }
+  .market-header-main .market-delivery > span:last-child,
+  .market-header-main .market-language > span:last-child,
+  .market-header-main .market-account > span:last-child { display: none; }
+  .market-header-main .market-account > svg { display: block; width: 24px; height: 24px; }
+  .market-header-main .market-header-action { min-height: 44px; min-width: 44px; justify-content: center; }
+  /* Simple (cart) header: the 251px All Categories pill cannot share
+     row 1 at tablet widths — icon-only in row 2 beside the search. */
+  .market-header-main .all-categories-btn { grid-column: 7; grid-row: 2; width: auto; min-width: 44px; padding: 0 10px; }
+  .market-header-main .all-categories-btn span { display: none; }
+}
+
+/* ---- Loop 1 W4: "More" dropdown geometry ----
+   Root cause of the user's 15:31 screenshot: the menu was a fixed
+   170px box, its links inherited `white-space: nowrap` from
+   `.market-nav :is(a,button)` (line ~134), and `overflow-y: auto`
+   computes overflow-x to auto — so "Cell Phones & Accessories"
+   (166px in a 154px content box) was truncated AND drew an inner
+   horizontal scrollbar. The menu now sizes to its longest label,
+   wraps as a last resort, and can never scroll sideways. */
+.nav-more-menu {
+  width: max-content;
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 16px));
+  overflow-x: hidden;
+}
+.nav-more-menu a {
+  white-space: normal;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+
+/* ---- Loop 1 W4: dialog + edge layers (enforce the layer system) ----
+   `dialog` covers every dialog on both pages; the BIG SALE modal is
+   the only one opened with show() (no top layer, no backdrop), so it
+   is the one this rule actually rescues — the showModal() dialogs
+   (sign-in, feedback, delivery drawer) already live in the top
+   layer and are unaffected. The rail + left promo tab rise from 40
+   (market.css) to the rail layer, above the header, below dialogs.
+   The PWA banner's injected stylesheet sets z-index 1200 — above
+   even dialogs; this caps it at the bottom-nav layer (the same
+   override pattern already used for its `bottom` below, line ~1471).
+   Toast stays at z-index 4 (market.css) by design: a transient
+   confirmation waits behind an open dialog rather than floating
+   over it. */
+dialog {
+  z-index: var(--z-dialog);
+}
+.floating-rail,
+.rail-reopen {
+  z-index: var(--z-rail);
+}
+.left-ad {
+  z-index: var(--z-rail);
+}
+html body .nook-pwa-banner {
+  z-index: var(--z-bottom-nav);
+}
+
+/* ---- Loop 1 W4: nav row at tablet widths — keep "Sell on Nook" visible ----
+   At 651–1024px the nav row is 1396px of links in a 768–1024px box:
+   it scrolls internally by design, but the scroll hid the two
+   right-most controls — "More" and, worse, the "Sell on Nook" CTA
+   (measured off-screen at 768/820/1024, logged out and in). The CTA
+   now sticks to the visible right edge while the categories scroll
+   underneath it (white backing + soft left shadow so sliding text
+   never shows through). "More" still scrolls — All Categories, always
+   visible, already holds every department, so no function is hidden. */
+@media (min-width: 651px) and (max-width: 1024px) {
+  .market-nav .market-sell {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: #fff;
+    box-shadow: -14px 0 16px 6px #fff;
+    border-left: 1px solid var(--line);
+  }
+}
+
+/* ---- Loop 1 W4: header/footer motion system ----
+   Audit finding: every header dropdown (More, mega-menu, account,
+   app/language panels, search suggest, image panel) popped open in
+   16–112ms with NO transition, every hover flipped colour instantly,
+   and the search focus ring snapped on. Nothing was broken — it was
+   all just instant, which reads as cheap next to AliExpress's soft
+   fades. All motion here is 150–180ms, ease-out, opacity + a 4px
+   rise — fast enough to never feel slow, slow enough to feel
+   intentional. Dropdowns use `transition-behavior: allow-discrete`
+   + `@starting-style` so the open AND the close animate through the
+   `hidden` attribute toggle (Chromium 117+; older browsers snap,
+   which is the previous behaviour, not a break). The sticky header
+   itself needs no motion: measured top:0, height constant 114px at
+   scrollY 0/800/1600 — no jump, no shrink, leave it alone. */
+@media (prefers-reduced-motion: no-preference) {
+  .nav-more-menu,
+  .mega-menu,
+  .account-menu,
+  .header-panel,
+  .search-suggest,
+  .search-image-panel {
+    transition: opacity 0.16s ease, transform 0.16s ease, display 0.16s allow-discrete;
+  }
+  .nav-more-menu[hidden],
+  .mega-menu[hidden],
+  .account-menu[hidden],
+  .header-panel[hidden],
+  .search-suggest[hidden],
+  .search-image-panel[hidden] {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  @starting-style {
+    .nav-more-menu,
+    .mega-menu,
+    .account-menu,
+    .header-panel,
+    .search-suggest,
+    .search-image-panel {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+  /* Centered dialogs (BIG SALE, feedback, commitment) ease in with a
+     soft pop. Side drawers (sign-in panel, delivery drawer) are NOT
+     covered — a scale pop on a slide-over would look broken. */
+  dialog.choice-dialog {
+    transition: opacity 0.18s ease, transform 0.18s ease, display 0.18s allow-discrete;
+  }
+  @starting-style {
+    dialog.choice-dialog {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+}
+/* Hover + focus feel: colour and ring changes ease instead of snapping.
+   (Outside the reduced-motion guard on purpose: these are 150ms
+   state transitions, and `prefers-reduced-motion` users still need
+   the hover/focus STATE — only the animation is removed below.) */
+.market-nav :is(a, button) {
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.market-header-action {
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.market-search {
+  transition: box-shadow 0.15s ease;
+}
+.market-search:focus-within {
+  box-shadow: 0 0 0 3px rgb(25 25 25 / 0.16);
+}
+.site-footer :is(a, button),
+.suite-footer :is(a, button),
+.footer-trending a,
+.search-chips a {
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-more-menu,
+  .mega-menu,
+  .account-menu,
+  .header-panel,
+  .search-suggest,
+  .search-image-panel,
+  dialog.choice-dialog,
+  .floating-rail,
+  .rail-reopen {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* ---- Loop 1 W4: floating quick-actions rail, rebuilt ----
+   The user asked for better than AliExpress, designed with
+   psychology — not a copy. What was wrong with the old rail:
+   nine equal-weight items (Hick's law: equal options slow the
+   choice), Cart with no count (the money action gave no feedback),
+   share links sitting mid-rail at full weight (sharing is a rare,
+   post-purchase act, not a shopping act), no grouping, no motion,
+   and the "Top" button's appear/disappear JUMPED the whole rail
+   (it un-hid and the centred rail re-centred instantly).
+   The rebuild, by what a buyer actually reaches for:
+   1. CART first, dominant — Nook red icon + label, live count badge
+      (loss aversion + feedback: you can see at a glance that
+      something waits in the cart). Red is used ONLY here, so it
+      keeps its urgency.
+   2. ACCOUNT + COUPONS — "my stuff": identity, then savings.
+   3. SHARE (Facebook / X / Pinterest) — de-emphasised: muted grey,
+      smaller icons, under a "Share" caption, behind a hairline.
+      Brand colours appear only on hover (recognition + delight,
+      without the brands shouting over the shopping actions).
+   4. FEEDBACK / TOP / CLOSE — quiet utility, muted, smaller.
+   Footprint is UNCHANGED (76px at right:12px) so the content
+   clearance in the rail-clearance block above still holds.
+   ≤760px the rail stays hidden — the bottom nav owns mobile.
+   Every function is kept: Cart, Account, Coupons, the three share
+   links, Feedback dialog, Top scroll, Close + reopen. */
+/* (Loop 1 W4 fix) — the `display: flex` below MUST stay inside the
+   min-width:761px query: an earlier version declared it unscoped and
+   overrode the ≤760px `display: none` hide (same specificity, later
+   in the file), so the rail appeared on mobile where the bottom nav
+   owns the screen. Verified by the 390px probe. */
+@media (min-width: 761px) {
+  .floating-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+.floating-rail {
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgb(25 25 25 / 0.18);
+}
+.floating-rail :is(button, a) {
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.floating-rail :is(button, a):hover {
+  background: #faf6f3;
+  transform: translateX(-2px);
+}
+/* Visual order = reach order (DOM order already matches; the
+   explicit orders document the hierarchy and survive reordering). */
+.floating-rail [data-panel="cart"] { order: 1; }
+/* (Loop 1 W4 fix) — these two used `a[aria-label="Account"]` /
+   `a[aria-label="Coupons"]`, but market.js translates the aria-labels,
+   so in Bengali the selectors matched nothing and the items fell back
+   to order 0. Hrefs never translate: select on those instead. */
+.floating-rail a[href="/commerce.html?view=account"] { order: 2; }
+.floating-rail a[href*="tab=coupons"] { order: 3; }
+.floating-rail #rail-share-fb { order: 5; }
+.floating-rail #rail-share-x { order: 6; }
+.floating-rail #rail-share-pin { order: 7; }
+.floating-rail #rail-feedback { order: 8; }
+.floating-rail #rail-top { order: 9; }
+.floating-rail #rail-close { order: 10; }
+/* "Share" caption: the share group is a different kind of action,
+   so it gets a name and a hairline above it. */
+.floating-rail::before {
+  content: "Share";
+  order: 4;
+  align-self: stretch;
+  text-align: center;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #9aa0a6;
+  border-top: 1px solid #f0f0f0;
+  margin-top: 4px;
+  padding: 7px 0 1px;
+}
+html[lang="bn"] .floating-rail::before {
+  content: "শেয়ার";
+  letter-spacing: 0;
+}
+/* 1 — Cart, the primary action: red, always. */
+.floating-rail [data-panel="cart"] {
+  position: relative;
+  color: var(--ax-red);
+}
+.floating-rail [data-panel="cart"]:hover {
+  color: #c9052b;
+  background: #feebeb;
+}
+/* Live count badge (JS mirror of #cart-count, storefront.js). */
+.rail-cart-count {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: #f00633;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  z-index: 1;
+}
+.rail-cart-count[hidden] {
+  display: none;
+}
+@keyframes rail-badge-pop {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+.rail-cart-count.rail-badge-pop {
+  animation: rail-badge-pop 0.3s ease;
+}
+/* 3 — Share: muted at rest, brand colour on hover. */
+.floating-rail #rail-share-fb,
+.floating-rail #rail-share-x,
+.floating-rail #rail-share-pin {
+  color: #8a919c;
+}
+.floating-rail #rail-share-fb .rail-svg,
+.floating-rail #rail-share-x .rail-svg,
+.floating-rail #rail-share-pin .rail-svg {
+  width: 18px;
+  height: 18px;
+}
+.floating-rail #rail-share-fb:hover { color: #1877f2; }
+.floating-rail #rail-share-x:hover { color: #000; }
+.floating-rail #rail-share-pin:hover { color: #e60023; }
+/* 4 — Utility: quieter, smaller, behind a hairline. */
+.floating-rail #rail-feedback {
+  border-top: 1px solid #f0f0f0;
+  margin-top: 4px;
+  padding-top: 10px;
+}
+.floating-rail #rail-feedback,
+.floating-rail #rail-top,
+.floating-rail #rail-close {
+  color: #606472;
+  font-size: 9px;
+}
+.floating-rail #rail-feedback:hover,
+.floating-rail #rail-top:hover,
+.floating-rail #rail-close:hover {
+  color: #191919;
+}
+/* "Top" used to jump the whole rail: it un-hid (display:none →
+   grid) and the vertically-centred rail re-centred in one frame.
+   It now collapses to height 0 and grows to 48px over 200ms, so
+   the rail glides instead of jumping. [hidden] is overridden to
+   display:grid (author beats UA) so the height can animate;
+   visibility:hidden keeps it out of the tab order while collapsed. */
+.floating-rail #rail-top {
+  overflow: hidden;
+  height: 48px;
+  transition: height 0.2s ease, opacity 0.2s ease, padding 0.2s ease, visibility 0.2s;
+}
+.floating-rail #rail-top[hidden] {
+  /* `display: grid !important` — the global `[hidden] { display: none
+     !important; }` (market.css:78) would otherwise make the button
+     display:none while hidden, and a transition can never run from a
+     non-rendered state (verified: the collapse jumped 468→518px in
+     one frame). Keeping it rendered at height 0 is still hidden in
+     every way that matters: height 0 + opacity 0 + visibility hidden
+     (out of the tab order and hit-testing, invisible to AT). */
+  display: grid !important;
+  height: 0;
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+/* Entrance: the rail slides in from the right edge once on load.
+   Scoped to tall viewports so it never fights the short-viewport
+   docked position (bottom:84px, transform:none). */
+@media (min-height: 641px) and (prefers-reduced-motion: no-preference) {
+  .floating-rail {
+    animation: rail-in 0.3s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  }
+  @keyframes rail-in {
+    from { opacity: 0; transform: translate(12px, -50%); }
+    to { opacity: 1; transform: translate(0, -50%); }
+  }
+  .rail-reopen {
+    animation: rail-in-reopen 0.3s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  }
+  @keyframes rail-in-reopen {
+    from { opacity: 0; transform: translate(12px, -50%); }
+    to { opacity: 1; transform: translate(0, -50%); }
+  }
+}
+/* Reopen tab: it reopens the rail AND scrolls to top, but its label
+   said only "Top" — a buyer who closed the rail and wants it back
+   has no reason to tap "Top". The visible label is now "Tools"
+   (the ↑ still signals the scroll); aria-label "Show quick
+   actions" already said this. */
+.rail-reopen span {
+  display: none;
+}
+.rail-reopen::after {
+  content: "Tools";
+  font-size: 10px;
+  font-weight: 700;
+}
+html[lang="bn"] .rail-reopen::after {
+  content: "টুলস";
+}
+
+/* Loop 2 W4: the hero "Coupon Center ›" link lives inside the flex
+   .hero-coupon-tiles row (market.css:1246). At narrow widths the
+   210px coupon tiles leave a gap and the link wrapped into it,
+   floating mid-hero beside the second tile instead of below the
+   tiles (f100-l2-w4-coupon390.json: link x=234 beside tile 2 at
+   390px, EN+BN). Own row, always — at desktop widths it already
+   wrapped there, so nothing changes there. */
+.hero-coupon-tiles .hero-coupon-more {
+  flex-basis: 100%;
+}
+
+/* F100-L10 W4: buyer notifications tab blowout (same culprit Loop 5
+   fixed on the SELLER side, suite.css .seller-note rule — this is the
+   BUYER account tab, .wallet-list .notif-link, which L5 did not cover).
+   One live notification — "New question on Red Strawberry Stud
+   Earrings – Cute Fruit" + a ~1,009-char unbroken "xxx…" token (Loop 4
+   junk Q&A, still in the feed) — forced .notif-link to ~4,973px and the
+   whole tab to 5,144px wide (3,864px horizontal overflow @1280).
+   .wallet-list li is display:flex and .notif-link already has
+   min-width:0, but the unbroken token cannot wrap, so the row's
+   min-content stays ~5,000px and the grid track follows it. Break the
+   token anywhere and let the row shrink to its track. */
+.wallet-list li { min-width: 0; }
+.wallet-list .notif-link,
+.wallet-list .notif-link strong,
+.wallet-list .notif-link small { overflow-wrap: anywhere; }
+
+/* F100-L11 W2 — (1) home load jump: reserve height for the sections
+   above #catalogue while they hydrate, so the catalogue does not jump
+   down as they fill. Baseline (real Chromium, fresh profile):
+   #catalogue doc-top 724→1,566px EN 1280 (jump 842), 611→1,503 BN 1280
+   (892), 724→2,389 EN 390 (1,665), 935→2,373 BN 390 (1,438).
+   Growth by section, EN 1280 first-paint → settled: header 0/114→114,
+   hero 232→447 (232→374 once the headline is 1 line, item 2 below),
+   Today's deals 61→347, department tiles 0→341. All reservations use
+   :empty, so they apply ONLY while the section is still unfilled and
+   self-remove the moment JS fills it — no permanent void if the live
+   data later renders shorter. Values are the measured settled heights
+   at the verification widths (1280 + 390, EN + BN); mid-widths are
+   approximate and may leave a small residual jump there. */
+body:has(#sale-hero) #market-header:empty { min-height: 114px; }
+.hero-coupon-tiles:empty { min-height: 133px; }
+/* F100-L11 W2 (verify round 1): the bundle rail takes a grid cell while
+   it is still empty, so the 2-column .todays-deals grid wraps the
+   bargain rail onto a second row (first-paint #deals 665px vs settled
+   347px @1280) — the reservation then over-shoots. Hide the rail while
+   it is empty; JS fills it (not :empty any more) or sets hidden=true
+   when there are no bundles, so this never hides real content. */
+#bundle-rail:empty { display: none; }
+#superdeals-rail:empty,
+#bargain-rail:empty { min-height: 302px; }
+/* F100-L11 W2 (verify round 2): the same sections also flash `hidden`
+   for one ~200ms sample mid-hydration — renderTodayDeals sets
+   rail.hidden = !length while the catalogue is still empty, and the
+   home render sets department-tiles.hidden the same way, before the
+   API re-render fills them (caught live @390: cat 2,348 → 1,414 →
+   2,348 with dept 0 + super rail 0 for one sample). A hidden-but-empty
+   section is "not loaded yet", not "genuinely empty", so keep it at
+   its reserved height instead of collapsing: override [hidden] only
+   while :empty. (`display: block !important` because the global
+   `[hidden] { display: none !important; }` in market.css:78 beats a
+   plain display rule — same pattern as .floating-rail #rail-top[hidden]
+   in this file.) The dept-tiles override is further guarded to the home
+   view (hero visible) so browse/coupons views, where JS hides these
+   sections by design, are untouched; the rails need no guard because
+   their parent #deals is hidden in those views anyway. Trade-off, on
+   the record: on a genuinely empty catalogue these sections would show
+   as blank reserved blocks instead of collapsing — with live data
+   (728 products, always discounted + under-৳500 stock, 4 tiles) that
+   state never occurs, while the flash happens on every load. */
+#superdeals-rail[hidden]:empty,
+#bargain-rail[hidden]:empty { display: block !important; }
+body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: block !important; }
+#department-tiles:empty { min-height: 343px; }
+@media (max-width: 1010px) {
+  /* Today's-deals rails stack to one column here (market.css). */
+  #superdeals-rail:empty,
+  #bargain-rail:empty { min-height: 262px; }
+}
+@media (max-width: 850px) {
+  /* Header wraps taller and department tiles go 2-column here. */
+  body:has(#sale-hero) #market-header:empty { min-height: 161px; }
+  #department-tiles:empty { min-height: 621px; }
+  html[lang="bn"] #department-tiles:empty { min-height: 645px; }
+}
+@media (max-width: 480px) {
+  /* Coupon tiles wrap to two rows once the hero inner drops below
+     ~430px (two 210px tiles + gap). */
+  .hero-coupon-tiles:empty { min-height: 222px; }
+}
+/* F100-L11 W2 (verify round 1): the dots/arrows row (.hero-controls,
+   58px + 24px row gap) is built by JS (ensureHeroControls, market.js —
+   unconditional, no reduced-motion gate), so the hero grows by ~82px
+   when it appears (first-paint hero 292px vs settled 374px @1280).
+   Reserve its space as bottom padding until the row exists; the rule
+   self-removes the moment .hero-controls is appended, so there is no
+   permanent void in any mode. (The @390 first-paint gap measured 98px,
+   not 82 — the extra 16px was the skeleton→real product-tile growth,
+   now held by the #hero-product-tiles min-height below, so one 110px
+   value serves all widths.) */
+.sale-hero:not(:has(> .hero-controls)) { padding-bottom: 110px; }
+/* F100-L11 W2 (verify round 3): the hero product tiles render as
+   56px skeletons first, then 72px real tiles — the side grows 16px and
+   the (wrapped) hero with it, the last residual jump @390 (15–16px).
+   Hold the row at its settled 72px (measured @1280 + @390, EN + BN). */
+#hero-product-tiles { min-height: 72px; }
+
+/* F100-L11 W2 — (2) hero long-rotation 2-line wrap, FIXED by CSS.
+   Natural single-line widths at 64px: "Price cut with coupons >" 711px,
+   "Big Sale — daily deals >" 665px, BN "বড় ছাড় — প্রতিদিনের অফার >"
+   816px — all wider than the old 640px .sale-hero-inner, so the long
+   rotations wrapped to 2 lines (EN 1280 + 390; BN was already 1 line —
+   its live rotations are short). Fix: headline 64→56px max
+   (clamp(28px, 5vw, 56px), market.css) + inner 640→720px. Verified in
+   the browser before committing: all 3 EN + all 3 BN rotations 1 line
+   at 1280 + 390, hero height stable 374px @1280 / 596px @390, inner→side
+   clearance 246px EN / 108px BN @1280. As a side effect the hero no
+   longer changes height when the headline rotates (was 382↔447px). */
+
+/* F100-L11 W2 — (3) seller overview "Recent orders" header clip, FIXED.
+   Correction to the Loop 10 filing: at 1280 the clipped header was
+   never "অবস্থা" — glyphs end 631px vs the card edge 721px (EN
+   "Status" 644px), fully visible; the cut column was Action/অ্যাকশন
+   (glyphs to 754px, in the Loop 18 fade). At 390 BOTH Status and Action
+   were genuinely cut (glyphs 379/392px vs edge 362px). Root cause: the
+   5-column table's natural width (538px BN / 479px EN) exceeds the
+   overview card's 441px wrap (334px @390), and .commerce-table forces
+   nowrap, so it scrolled instead of fitting. Fix, scoped to the
+   overview table only: fixed layout + wrapping cells (precedent:
+   .policy-table, suite.css Loop 16 R1) + wrapping Manage button/badge
+   + mask fade off (a fitting table needs no scroll cue; the JS
+   .scrolled-end toggle never fires for a non-overflowing wrap, so the
+   fade would otherwise dim the Action column permanently). Verified:
+   wrap 441/441 @1280 and 334/334 @390, all 5 headers visible, 0 cell
+   overflow, in all 4 combos. Rows grow taller (61→75px @1280 BN,
+   →93px @390 BN) because order numbers wrap — readable, no overlap.
+   At ≤760px the Action column is 92px and the Manage button padding is
+   10px 4px so the BN button breaks at the word boundary
+   ("পরিচালনা / করুন") instead of mid-word. Other seller tables are
+   untouched — they keep scrolling + fade by design. */
+
+/* F100-L11 W2 — (4) review chips + BN digit pager: NO CSS CHANGE NEEDED.
+   Verified on real PDPs (Spykar 1 review, strawberry 4 reviews):
+   kind chips render with BN digits (সব (১) / ছবিসহ (০) / লেখাসহ (১)),
+   keyword chip "fine (২)" renders with BN digits, chips wrap at 390
+   (row 66–138px, 0 page overflow). The pager never renders live — no
+   product has >20 reviews (max is 4) — but its code already uses
+   bnDigits (suite.js reviewPagerHTML) and its CSS already wraps
+   (suite.css .review-pager flex-wrap). The one gap is JS, filed in the
+   Loop 11 W2 report, not fixed here: "fine" is missing from the
+   reviewStopwords set (suite.js:1844), so the generic word "fine"
+   surfaces as a keyword chip. */
+.seller-overview .commerce-table { table-layout: fixed; width: 100%; }
+.seller-overview .commerce-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+.seller-overview .commerce-table .quiet { white-space: normal; }
+.seller-overview .commerce-table .suite-badge { white-space: normal; text-align: center; }
+.seller-overview .table-wrap { -webkit-mask-image: none; mask-image: none; }
+@media (max-width: 760px) {
+  .seller-overview .commerce-table :is(th, td):nth-child(5) { width: 92px; }
+  .seller-overview .commerce-table .quiet { padding: 10px 4px; }
+}
+
+/* Loop 12 W2: Buy-again skeleton cards hold the strip's height from
+   the first paint (490px = measured real buy-again card — butterfly +
+   strawberry identical @1280 EN+BN; 510px @390 EN+BN). Without this,
+   the skeleton row sizes by content and #catalogue still jumps when
+   the real cards land. Same 650px breakpoint as the recently-viewed
+   skeleton rule (market.css). */
+.hub-row .strip-skeleton-card { height: 490px; }
+@media (max-width: 650px) {
+  .hub-row .strip-skeleton-card { height: 510px; }
+}
+
+/* ---- F100 L18 W1 P0 (user screenshot, 390px Brave): seller landing
+   header + nav strip alignment ----
+   (1) Nav strip: the fixed 251px "All Categories" pill ate 64% of a
+   390px viewport, so the next item clipped mid-word with a visible
+   scrollbar track under the strip — it read as broken, not as a
+   scroller. The pill is content-width on phones (the 251px width
+   only fits the desktop mega-menu trigger) and the strip's scrollbar
+   is hidden — a half-visible next item is the scroll cue, as on
+   every mobile chip row. No mask/fade: mask-image would make the
+   nav the containing block for the fixed .nav-more-menu and move it.
+   (3) Header row 1: the 1fr delivery track forced the grid to a
+   390px minimum (logo 82 + 44x4 + cart 51 + gaps + padding), so any
+   viewport 361-389px overflowed sideways, and it left one 39px hole
+   between delivery and language while the other gaps were 6px, so
+   the icons looked scattered. repeat(6, auto) + space-between makes
+   the gaps even (~13px at 390) and the grid fit from 327px up. Same
+   treatment at <=360px (5 tracks, wishlist hidden). The tablet band
+   (651-1024px) has the same 1fr pattern — left alone, no complaint
+   there and it was just rebuilt in Loop 68. */
+@media (max-width: 650px) {
+  .market-nav { scrollbar-width: none; }
+  .market-nav::-webkit-scrollbar { display: none; }
+  .market-nav .all-categories-btn { width: auto; }
+  .market-header-main {
+    grid-template-columns: repeat(6, auto);
+    justify-content: space-between;
+  }
+  /* The Loop 18 rule pins the delivery button justify-self: start in
+     its track, but the other row-1 items are wraps that stretch to
+     their (wider) tracks — so the delivery button sat 44px in a
+     ~48-61px track and left a 12px hole after it at 390 (21px at
+     360) while the other gaps were 4-8px. Stretch it like the rest:
+     the icon stays centred (Loop 19 centers row-1 action content)
+     and every gap in the row is the same. */
+  .market-header-main .market-delivery { justify-self: stretch; }
+}
+@media (max-width: 360px) {
+  .market-header-main {
+    grid-template-columns: repeat(5, auto);
+    justify-content: space-between;
+  }
+  /* The <=650px block puts the cart in column 6, but this grid only
+     has 5 tracks (wishlist hidden) — the cart fell into an implicit
+     6th track and space-between parked ~83px of free space in front
+     of it. Reassign it to the freed 5th track. */
+  .market-header-main .market-cart { grid-column: 5; grid-row: 1; }
 }

@@ -67,6 +67,60 @@ if (typeof document !== "undefined" && typeof window !== "undefined" && !window.
   swapNoImageText(document);
 }
 
+/* Loop 1 W4 — floating-rail Cart count badge. The header cart already
+   shows a red count badge (#cart-count); the rail's Cart item had
+   none, so a buyer could not tell at a glance whether the cart held
+   anything — the single most-reached-for action gave no feedback.
+   This mirrors the header count into a badge on the rail Cart button
+   (same number, same red). The header renders after this module
+   loads, so a MutationObserver watches for #cart-count to appear and
+   for its text to change; the badge pops (CSS animation) on increase.
+   Rail only exists on the homepage (index.html) — no rail, no badge.
+   Read-only mirror: it never writes cart state, and the button's own
+   click behaviour (market.js) is untouched. */
+const syncRailCartBadge = (() => {
+  let badge = null;
+  let last = "";
+  const sync = () => {
+    const railCart = document.querySelector('.floating-rail [data-panel="cart"]');
+    if (!railCart) return;
+    if (!badge) {
+      badge = document.createElement("b");
+      badge.className = "rail-cart-count";
+      badge.setAttribute("aria-hidden", "true");
+      railCart.append(badge);
+    }
+    const countEl = document.getElementById("cart-count");
+    const text = (countEl?.textContent ?? "").trim();
+    /* displayNumber() renders Bengali digits in BN mode — normalise
+       them before parsing, or the badge would read 0 in Bengali. */
+    const ascii = (s) => s.replace(/[০-৯]/g, (d) => "০১২৩৪৫৬৭৮৯".indexOf(d));
+    const n = Number(ascii(text).replace(/[^\d]/g, "")) || 0;
+    badge.hidden = n === 0;
+    if (text !== last) {
+      badge.textContent = text;
+      if (n > 0 && Number(ascii(last).replace(/[^\d]/g, "")) < n) {
+        badge.classList.remove("rail-badge-pop");
+        void badge.offsetWidth;
+        badge.classList.add("rail-badge-pop");
+      }
+      last = text;
+    }
+  };
+  return () => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    if (!document.querySelector(".floating-rail")) return;
+    if (window.__nookRailBadgeInstalled) return;
+    window.__nookRailBadgeInstalled = true;
+    sync();
+    new MutationObserver(sync).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  };
+})();
+if (typeof document !== "undefined" && typeof window !== "undefined") {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", syncRailCartBadge, { once: true });
+  else syncRailCartBadge();
+}
+
 /* Rotating search placeholder terms (H-03) + the trending tier in
    suggestions (H-06). Every term is a real Nook subcategory, so a
    placeholder term always runs a real search. */
@@ -119,13 +173,20 @@ export const wholesaleUrl = (deptId, aeLabel) => {
   return `/w/wholesale-${slug}.html`;
 };
 
-/* "More" dropdown (X-14): exactly FOUR plain category links, live AE. */
-const moreLinks = [
-  ["Men's Clothing", "men"],
-  ["Toys & Games", "toys"],
-  ["Beauty & Health", "beauty"],
-  ["Cell Phones & Accessories", "phones"],
-];
+/* "More" dropdown (X-14, Loop 1 W4): the departments the top bar does
+   NOT show, in AliExpress order. The bar shows AE positions 1–6
+   (automotive, appliances, women, men, toys, beauty); More shows the
+   next 8 non-empty departments in that order (home, accessories,
+   phones, furniture, footwear, tech, sports, office). Skipped: tools,
+   pets, hair, gift, books — 0 products each as of 2026-12-01, so a
+   link there would land on an empty category page; the full 46 live
+   in All Categories. NEVER list a bar-visible department here again:
+   the old four-link list duplicated men/toys/beauty (already in the
+   bar) and truncated "Cell Phones & Accessories" — the user's 15:31
+   screenshot. Rendered through departmentLabel() like the bar links,
+   so EN/BN stay in sync. */
+const moreDeptIds = ["home", "accessories", "phones", "furniture", "footwear", "tech", "sports", "office"];
+const moreLinks = moreDeptIds.map((id) => [aeMenuLabel(id), id]);
 
 /* Flyout grouped sections (H-16). Only Automotive and Women's Clothing
    have live-verified AE group names (slice 02); subs not listed fall
@@ -199,8 +260,9 @@ const deptIcon = (id) => deptIcons[id] ?? "squares-four";
 let megaOpen = false;
 let headerContainer = null;
 
-/* The "More" dropdown holds exactly the four category links in
-   `moreLinks` above (X-14) — the old 10-link section list is gone. */
+/* The "More" dropdown holds the eight non-bar departments in
+   `moreLinks` above (X-14, Loop 1 W4) — no duplicates of the bar, and
+   every link goes through departmentLabel() like the bar links. */
 
 export function storefrontHeader(container, { count = 0, home = false, department = "all" } = {}) {
   container.classList.add("market-header");
@@ -215,6 +277,12 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
      caches GET /auth/me in "seller-api-cache"): only a signed-in
      seller/admin sees "Seller Center" instead of "Seller Log In". */
   const isSeller = (() => { try { return ["seller", "admin"].includes(read("seller-api-cache", {})?.me?.role); } catch { return false; } })();
+  /* F100-L7 W1: compare count for the account-menu entry — read from
+     storage (the source of truth, same key syncCompared() derives
+     from); shown only when > 0 so an empty set reads as plain
+     "Compare". The header re-paints on every paint, so the count
+     stays fresh without any new plumbing. */
+  const compareCount = (() => { try { return read("compare", []).filter((id) => typeof id === "string").length; } catch { return 0; } })();
   container.innerHTML = `
     <div class="market-header-main">
       <a href="/" class="market-logo" aria-label="Nook Market home">nook<span>.</span></a>
@@ -276,6 +344,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
             <a href="${url("account")}">${icon("list")}<span>${label("My Account")}</span></a>
             <a href="${url("account", { tab: "payment" })}">${cardIcon}<span>${label("Payment")}</span></a>
             <a href="${url("account", { tab: "saved" })}">${icon("heart")}<span>${label("Wish List")}</span></a>
+            <a href="${url("compare")}">${icon("squares-four")}<span>${label("Compare")}${compareCount ? ` (${displayNumber(compareCount)})` : ""}</span></a>
             <a class="account-authed-only" href="${url("account", { tab: "followed" })}">${icon("storefront")}<span>${label("My Favorite Stores")}</span></a>
             <a href="${url("account", { tab: "coupons" })}">${icon("plus")}<span>${label("My Coupons")}</span></a>
           </div>
@@ -301,7 +370,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       <a class="market-header-action market-orders" href="${url("orders")}"><span><small>${label("Returns")}</small><strong>${label("& Orders")}</strong></span></a>
       ${home
         ? `<button type="button" class="market-header-action market-cart" id="cart-button" data-panel="cart" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></button>`
-        : `<a class="market-header-action market-cart" href="${url("cart")}" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b aria-hidden="true">${displayNumber(count)}</b></a>`}
+        : `<a class="market-header-action market-cart" href="${url("cart")}" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></a>`}
     </div>
     ${simpleHeader ? "" : `
     <nav class="market-nav" aria-label="${label("Marketplace sections")}">
@@ -311,7 +380,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${homeUrl(id)}">${esc(departmentLabel(aeMenuLabel(id), departments.findIndex(([key]) => key === id)))}</a>`).join("")}
       <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">${label("More")} <span class="nav-caret">⌄</span></button>
       <a href="${url("seller")}" class="market-sell">${label("Sell on Nook")}</a>
-      <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${label(text)}</a>`).join("")}</div>
+      <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
     </nav>`}`;
   renderBottomNav(count);
 }
@@ -337,9 +406,32 @@ function bottomNavActive() {
   }
   return "home";
 }
+/* F100 L17 W1 (L17W2-NEW-1): hide the fixed bottom nav while the page
+   is at the very top — at short heights (390x800) it covers the PDP
+   big price (56px) and the home hero strip (43px) at first paint, and
+   body padding-bottom only clears the page END. The sticky header
+   already carries the same destinations at the top. The nav returns
+   as soon as the user scrolls (threshold 8px); pages too short to
+   scroll keep the nav, since nothing can hide under it by scrolling.
+   Synced from renderBottomNav (every repaint), scroll, resize, and a
+   ResizeObserver (image loads change scrollHeight after paint). */
+let bottomNavAtTopBound = false;
+function syncBottomNavAtTop() {
+  const scrollable = document.documentElement.scrollHeight > window.innerHeight + 4;
+  document.body.classList.toggle("nav-at-top", scrollable && window.scrollY <= 8);
+}
 export function renderBottomNav(count = 0) {
   const active = bottomNavActive();
   const state = `${active}:${count}`;
+  syncBottomNavAtTop();
+  if (!bottomNavAtTopBound) {
+    bottomNavAtTopBound = true;
+    addEventListener("scroll", syncBottomNavAtTop, { passive: true });
+    addEventListener("resize", syncBottomNavAtTop);
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(syncBottomNavAtTop).observe(document.documentElement);
+    }
+  }
   let nav = document.getElementById("mobile-bottom-nav");
   if (nav && nav.dataset.state === state) return;
   const items = [
@@ -973,9 +1065,9 @@ export function bindStorefrontHeader(container, onDelivery) {
       }
     });
   }
-  /* The More menu holds exactly the four category links (X-14) — no
-     overflowed nav links are moved into it. At narrow widths the nav
-     row scrolls horizontally; the ≤760px layout is PK-H's (H-25). */
+  /* The More menu holds the eight non-bar departments (X-14, Loop 1
+     W4) — no overflowed nav links are moved into it. At narrow widths
+     the nav row scrolls horizontally; the ≤760px layout is PK-H's (H-25). */
   document.addEventListener("click", (event) => {
     if (!event.target.closest(".market-account-wrap")) closeAccountMenu(container);
     /* The More menu previously stayed open on any outside click (only
@@ -2265,9 +2357,15 @@ function openMoreMenu(container, trigger) {
   const dropdown = container.querySelector(".nav-more-menu");
   if (!dropdown || !dropdown.hidden) return;
   const rect = trigger.getBoundingClientRect();
-  dropdown.style.top = `${Math.round(rect.bottom) + 4}px`;
-  dropdown.style.left = `${Math.max(8, Math.min(Math.round(rect.left), innerWidth - 190))}px`;
+  /* Unhide first: a [hidden] menu measures offsetWidth 0, so the
+     left clamp below needs the laid-out width. All of this runs in
+     one task, so no frame ever paints the menu at the wrong spot. */
   dropdown.hidden = false;
+  dropdown.style.top = `${Math.round(rect.bottom) + 4}px`;
+  /* Loop 1 W4: clamp by the menu's REAL width (it sizes to its longest
+     label now), not the old fixed 170px — the old `innerWidth - 190`
+     let a 220px menu run 30px past the right edge at 1280. */
+  dropdown.style.left = `${Math.max(8, Math.min(Math.round(rect.left), innerWidth - dropdown.offsetWidth - 8))}px`;
   trigger.setAttribute("aria-expanded", "true");
   syncMoreCaret(trigger, true);
 }

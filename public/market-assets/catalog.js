@@ -32,6 +32,28 @@ export function noteApiError(error) {
     apiDownUntil = Date.now() + 30000;
 }
 
+/* Loop 13 W2: make the back-off honest instead of silent.
+   apiBackoffRemainingMs() lets the home page's Try-again button tell
+   "retrying, not now" from "retry now" — the old handler called
+   render() unconditionally, and inside the back-off getApi() is null
+   so no fetch happens at all (verified Loop 12 + this loop's
+   route-abort baseline: zero /products requests, grid unchanged).
+   clearApiBackoff() is for the opposite proof: a successful
+   ensureCatalog() hydration means the API just answered 8 product
+   pages + stores with 200s, so a back-off tripped by an earlier
+   network failure is stale — clearing it lets the heal render fetch
+   for real instead of erroring once more. Callers must only clear
+   after a PROVEN-UP hydration (isCatalogLoaded()), never on a
+   failure. A 502 from the frontend proxy does NOT trip the back-off
+   (status 502 means the frontend answered; only status-0 network
+   errors do) — that behaviour is unchanged. */
+export function apiBackoffRemainingMs() {
+  return Math.max(0, apiDownUntil - Date.now());
+}
+export function clearApiBackoff() {
+  apiDownUntil = 0;
+}
+
 const qs = (params = {}) => {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params ?? {}))
@@ -205,19 +227,24 @@ export async function fetchCatalogPage(params = {}) {
 const pageCache = new Map();
 
 /* GET /api/v1/products/:id — detail (flattened summary + variants,
-   attributes, images, coupons, store, sample_review_summary). */
+   attributes, images, coupons, store, sample_review_summary).
+   F100-L11 W1: the status rides along — a 404 (genuinely missing
+   product) must NOT ride the PDP retry ladder in suite.js (up to 5
+   wasted fetches over ~62 s for a product that will never appear).
+   Callers treat status 404 as final; anything else (0 = back-off /
+   network, 5xx = transient) stays retryable. */
 export async function fetchProductDetail(id) {
   const apiFn = getApi();
-  if (!apiFn) return { source: "api", ok: false, item: null };
+  if (!apiFn) return { source: "api", ok: false, item: null, status: 0 };
   try {
     const detail = await apiFn(
       `/api/v1/products/${encodeURIComponent(id)}`,
       { auth: false },
     );
-    return { source: "api", ok: true, item: normalizeApiDetail(detail) };
+    return { source: "api", ok: true, item: normalizeApiDetail(detail), status: 200 };
   } catch (error) {
     noteApiError(error);
-    return { source: "api", ok: false, item: null };
+    return { source: "api", ok: false, item: null, status: error?.status ?? 0 };
   }
 }
 

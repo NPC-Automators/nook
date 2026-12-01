@@ -63,9 +63,17 @@ h3,
 p {
   margin: 0;
 }
+/* W1 filing (Loop 1): focus rings are ink, not red. The sign-in drawer
+   autofocuses the email field, and a red ring on a valid field reads as
+   an error state. Red is reserved for fields actually marked invalid
+   (aria-invalid="true") — no such markup exists yet, so this second rule
+   is forward-looking only. */
 :focus-visible {
-  outline: 2px solid var(--red);
+  outline: 2px solid var(--ink);
   outline-offset: 3px;
+}
+[aria-invalid="true"]:focus-visible {
+  outline-color: var(--red);
 }
 [hidden] {
   display: none !important;
@@ -105,41 +113,6 @@ p {
   z-index: 3;
   border-block-end: 1px solid var(--line);
   background: var(--paper);
-}
-.top-inner {
-  width: calc(100% - 48px);
-  margin: auto;
-  display: grid;
-  grid-template-columns: 158px minmax(240px, 565px) 1fr;
-  gap: 20px;
-  align-items: center;
-  min-height: 66px;
-}
-.wordmark {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 32px;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -0.095em;
-  width: max-content;
-}
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  background: var(--ink);
-  color: white;
-  border-radius: 8px;
-}
-.brand-mark .glyph {
-  width: 23px;
-  height: 23px;
-}
-.brand-dot {
-  color: var(--red);
 }
 .search {
   display: flex;
@@ -189,28 +162,6 @@ p {
 .solid:hover {
   background: #000;
 }
-.top-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 14px;
-  align-items: center;
-}
-.top-actions > button {
-  border: 0;
-  background: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 3px;
-  white-space: nowrap;
-  font-weight: 700;
-  font-size: 12px;
-  border-radius: 5px;
-  min-height: 42px;
-}
-.top-actions > button:hover {
-  color: var(--red);
-}
 #cart-count {
   min-width: 20px;
   height: 20px;
@@ -230,65 +181,12 @@ p {
   margin: 20px auto 55px;
   align-items: start;
 }
-.workspace.menu-closed {
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 16px;
-}
 .sidebar {
   position: sticky;
   top: 89px;
   padding-right: 11px;
   border-right: 1px solid var(--line);
   min-width: 0;
-}
-.menu-closed .sidebar {
-  padding-right: 0;
-  border: 0;
-}
-.menu-closed .menu-toggle > span:last-child {
-  display: none;
-}
-.menu-toggle,
-.category-link {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  width: 100%;
-  min-height: 41px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  text-align: left;
-  padding: 8px 9px;
-}
-.menu-toggle {
-  font-weight: 800;
-  font-size: 13px;
-  margin-bottom: 11px;
-}
-.menu-toggle:hover,
-.category-link:hover {
-  background: var(--tile);
-}
-.category-link {
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--muted);
-  margin: 2px 0;
-}
-.category-link .glyph {
-  width: 17px;
-  height: 17px;
-}
-.category-link[aria-current="true"] {
-  background: var(--red-soft);
-  color: var(--red-deep);
-  font-weight: 800;
-}
-.category-divider {
-  height: 1px;
-  background: var(--line);
-  margin: 11px 0;
 }
 .section-head {
   display: flex;
@@ -649,15 +547,6 @@ dialog::backdrop {
 .panel-body > p + p {
   margin-top: 10px;
 }
-.detail-photo {
-  width: 100%;
-  height: 220px;
-  object-fit: contain;
-  background: var(--tile);
-  border-radius: 12px;
-  mix-blend-mode: multiply;
-  margin-bottom: 12px;
-}
 .detail-actions {
   display: flex;
   gap: 8px;
@@ -743,16 +632,8 @@ dialog::backdrop {
   }
 }
 @media (max-width: 1010px) {
-  .top-inner,
   .workspace {
     width: calc(100% - 36px);
-  }
-  .top-inner {
-    grid-template-columns: 125px minmax(180px, 1fr) auto;
-    gap: 13px;
-  }
-  .top-actions {
-    gap: 7px;
   }
   .workspace {
     grid-template-columns: 130px minmax(0, 1fr);
@@ -763,52 +644,22 @@ dialog::backdrop {
   }
 }
 @media (max-width: 760px) {
-  .top-inner,
   .workspace {
     width: calc(100% - 24px);
-  }
-  .top-inner {
-    grid-template-columns: 1fr auto;
-    gap: 0;
-    min-height: auto;
-    padding: 8px 0;
-  }
-  .wordmark {
-    font-size: 28px;
-  }
-  .brand-mark {
-    width: 30px;
-    height: 30px;
-  }
-  .top-actions > button {
-    padding-inline: 5px;
-  }
-  .top-actions > button > span:nth-child(2) {
-    display: none;
   }
   .search {
     grid-column: 1/-1;
     grid-row: 2;
     margin-top: 5px;
   }
-  .workspace,
-  .workspace.menu-closed {
+  .workspace {
     display: block;
     margin-top: 8px;
   }
-  .sidebar,
-  .menu-closed .sidebar {
+  .sidebar {
     position: static;
     border: 0;
     padding: 0;
-  }
-  .menu-toggle {
-    width: auto;
-    min-height: 36px;
-    margin-bottom: 8px;
-  }
-  .menu-closed .menu-toggle > span:last-child {
-    display: inline;
   }
   .sidebar nav {
     display: grid;
@@ -818,12 +669,6 @@ dialog::backdrop {
     border-radius: 8px;
     padding: 5px;
     margin-bottom: 12px;
-  }
-  .category-divider {
-    display: none;
-  }
-  .category-link {
-    min-height: 34px;
   }
   .section-head h1,
   .section-head h2 {
@@ -850,9 +695,6 @@ dialog::backdrop {
     flex-wrap: nowrap;
     overflow: auto;
     padding: 4px;
-  }
-  .top-actions {
-    gap: 2px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -982,6 +824,17 @@ dialog::backdrop {
 .strip-photo { display: block; aspect-ratio: 1; padding: 6px; }
 .strip-photo img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
 .strip-card h3 { font-size: 12px; line-height: 1.3; font-weight: 650; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Loop 11 coordinator: Recently-viewed skeleton cards hold the strip's
+   height from the first paint (393px = measured real strip card — 3
+   products identical @1280; cards are the same fixed 168px width @390).
+   Without this, returning users saw #catalogue jump ~460px when
+   renderHomeStrips() unhid the section late. */
+.strip-row .strip-skeleton-card { height: 393px; }
+@media (max-width: 650px) {
+  /* Real strip cards measure 373px at narrow widths (393px above the
+     650px breakpoint) — same step, measured at 390/480/600 vs 660+. */
+  .strip-row .strip-skeleton-card { height: 373px; }
+}
 .strip-card h3 a:hover { color: var(--red); }
 .strip-price { display: flex; gap: 6px; align-items: baseline; }
 .strip-price s { color: var(--muted); font-size: 11px; }
@@ -1106,7 +959,6 @@ dialog::backdrop {
 }
 .footer-link-button:hover { color: var(--red); }
 .footer-social p { color: var(--muted); }
-.footer-pay { margin-top: 10px; font-size: 12px; line-height: 1.5; }
 .footer-seo { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .footer-seo h3 { font-size: 14px; margin-bottom: 6px; }
 .footer-seo p { color: var(--muted); font-size: 12px; line-height: 1.6; max-width: 900px; }
@@ -1223,10 +1075,9 @@ dialog.choice-dialog::backdrop { background: #00000069; }
   color: #fff;
   padding: 28px clamp(16px, 3vw, 48px);
 }
-.sale-hero-inner { display: grid; gap: 10px; align-content: center; max-width: 640px; }
+.sale-hero-inner { display: grid; gap: 10px; align-content: center; max-width: 720px; }
 .sale-hero-kicker { font-size: 13px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--on-dark); }
-.sale-hero-count { color: var(--on-dark-dim); letter-spacing: 0; margin-left: 8px; }
-.sale-hero-headline { font-size: clamp(34px, 5vw, 64px); line-height: 1.02; letter-spacing: -0.04em; font-weight: 800; }
+.sale-hero-headline { font-size: clamp(28px, 5vw, 56px); line-height: 1.02; letter-spacing: -0.04em; font-weight: 800; }
 .sale-hero-headline a {
   background: linear-gradient(90deg, #ff5a7a, #ffb03a);
   -webkit-background-clip: text;
@@ -1234,7 +1085,6 @@ dialog.choice-dialog::backdrop { background: #00000069; }
   color: transparent;
 }
 .sale-hero-headline a:hover { text-decoration: underline; text-decoration-color: #ff5a7a; }
-.sale-hero-end { color: var(--on-dark); font-size: 14px; font-weight: 650; }
 .hero-coupon-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .hero-coupon {
   display: flex;
@@ -1263,7 +1113,13 @@ dialog.choice-dialog::backdrop { background: #00000069; }
   font-weight: 800;
 }
 .coupon-copy:hover { background: var(--red); }
-.sale-hero-side { display: grid; gap: 12px; align-content: center; justify-items: end; }
+/* Loop 2 W2 (L2-W4-X2, root cause): the hero controls' flex-basis: 100%
+   (storefront.css:1717) steals the flex line's space at 1280 — the hero
+   is nowrap there, so the controls sit on the same line and squeeze this
+   column below its content width. The tiles row then overflowed the
+   column and the first tile's label/price spilled 3px past its edge.
+   The column must not shrink below content. */
+.sale-hero-side { display: grid; gap: 12px; align-content: center; justify-items: end; flex-shrink: 0; }
 .hero-gift {
   display: flex;
   align-items: center;
@@ -1287,6 +1143,15 @@ dialog.choice-dialog::backdrop { background: #00000069; }
   border-radius: 10px;
   padding: 8px 10px;
   min-width: 0;
+  /* Loop 2 W2 (L2-W4-X2): the tiles row is narrower than the tiles'
+     natural width, and with min-width: 0 + shrink 1 the first tile
+     squeezed 11px below content — its label and price spilled 3px past
+     the tile's right edge onto the black hero ("Top deals ৳1,199"
+     rotation). Never shrink a tile below its content: the row grows
+     11px into the empty black gap on the left instead. Deliberately NO
+     ellipsis here (W4's alternative): truncating the price would hide
+     a digit of real money, and labels already wrap gracefully. */
+  flex-shrink: 0;
 }
 .hero-product-tile:hover { outline: 2px solid var(--ax-pinkhot); }
 .hero-product-photo { width: 56px; height: 56px; flex: none; display: grid; place-items: center; }
@@ -1312,6 +1177,17 @@ dialog.choice-dialog::backdrop { background: #00000069; }
 }
 .hero-shipping-strip:hover { background: var(--tile); }
 .hero-shipping-more { font-weight: 800; color: var(--red); }
+/* Loop 16 W1 (F-NEW-2): in Bengali the strip wraps to 2 lines at
+   ≤760px and the fixed mobile bottom nav (top ~787px @390x844)
+   paints over the second line, hiding "অর্ডারে" and the red
+   "প্রতিশ্রুতি ›" at first paint (EN cleared it by 2px only, and
+   wraps below ~367px too). Hide the threshold clause on narrow
+   screens so the strip stays one line: "Free shipping · Our
+   promise ›". The full threshold stays one tap away in the
+   Commitment dialog the strip opens. */
+@media (max-width: 760px) {
+  .hero-shipping-threshold { display: none; }
+}
 
 /* Today's deals: visible H2 + two product rails, 3 visible, loop. */
 .deals { margin: 18px 0 8px; }
@@ -1322,7 +1198,7 @@ dialog.choice-dialog::backdrop { background: #00000069; }
 .rail-head h3 { font-size: 17px; letter-spacing: -0.02em; }
 .rail-pill { background: var(--ink); color: #fff; border-radius: 999px; padding: 3px 10px; font-size: 14px; }
 .rail-sub { color: var(--muted); font-size: 13px; font-weight: 650; }
-.rail-body { position: relative; }
+.rail-body { position: relative; isolation: isolate; /* Loop 1 W2 (P0): same containment as .product-card — the .rail-arrow (z-index:2) must never paint above the BIG SALE dialog either. */ }
 .rail-track {
   display: flex;
   gap: 8px;
@@ -1441,7 +1317,15 @@ dialog.choice-dialog::backdrop { background: #00000069; }
 .superdeals-sub { color: var(--on-dark); font-size: 14px; font-weight: 650; }
 
 /* More to love: 6-column grid (desktop), lift + preview/similar on hover. */
-.product-card { transition: transform 0.15s, box-shadow 0.15s; }
+/* Loop 1 W2 (P0): isolation — the card's z-indexed children
+   (.card-cart z-index:2, .card-hover z-index:1) used to escape the
+   card and paint ON TOP of the non-modal BIG SALE dialog (modal.show(),
+   z-index auto), so trolley buttons floated over the promo. With the
+   card its own stacking context, those z-indexes only order things
+   INSIDE the card (cart still above the hover overlay, L23-F1) and
+   the whole card — buttons included — paints below the later-in-DOM
+   dialog. No visual change to the card itself. */
+.product-card { transition: transform 0.15s, box-shadow 0.15s; isolation: isolate; }
 .product-card:hover { transform: translateY(-3px); box-shadow: 0 8px 22px rgb(25 25 25 / 0.14); }
 /* L23-F1 (P1): the quick-add cart sits ON TOP of the hover overlay
    (z-index:2, like .rich-cart in suite.css:1805) and is 44px like it,
@@ -1652,6 +1536,24 @@ dialog.bf-modal { text-align: center; }
 .coupon-center-view h3 { font-size: 18px; margin: 4px 0 10px; letter-spacing: -.02em; }
 .coupon-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .coupon-tile { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 12px; }
+/* ---- Loop 2 W2 (F-C4): account-area motion (market.css half) ----
+   .solid and .coupon-tile measured transition: 0s. Same language as the
+   Loop 1 W4 motion system (storefront.css:1925-1983): 150ms ease on the
+   properties each element actually changes. The suite.css half (tabs,
+   tiles, .surface, .quiet, coins rows) lives in suite.css. */
+@media (prefers-reduced-motion: no-preference) {
+  .solid,
+  .coupon-tile {
+    transition: background-color 0.15s ease, border-color 0.15s ease,
+      color 0.15s ease, box-shadow 0.15s ease;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .solid,
+  .coupon-tile {
+    transition: none;
+  }
+}
 .coupon-tile-main { display: grid; gap: 2px; min-width: 0; }
 .coupon-tile-main strong { color: var(--red); font-size: 16px; }
 .coupon-tile-main small { color: var(--muted); font-size: 11px; }
@@ -1689,7 +1591,10 @@ dialog.bf-modal { text-align: center; }
 .help-search-results li { padding: 6px 0; border-bottom: 1px solid #f0f0f0; }
 .help-search-results li:last-child { border-bottom: 0; }
 .help-quick { margin: 14px 0 0; font-size: 14px; }
-.help-quick a { color: #e60023; }
+/* L20-S2: at 390px the last quick link broke MID-PHRASE ("Not satisfied
+   with the / product"). Links never break now — wraps happen only
+   between whole links. */
+.help-quick a { color: #e60023; white-space: nowrap; }
 .help-section { margin-top: 28px; }
 .help-popular { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .help-popular-btn { display: block; background: #fff; border: 1px solid #e5e5e5; border-radius: 10px; padding: 16px 10px; text-align: center; font-weight: 600; color: #191919; }
@@ -1734,6 +1639,13 @@ dialog.bf-modal { text-align: center; }
 /* Eva widget + full page */
 #eva-widget { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .eva-pill { background: #e60023; color: #fff; border: 0; border-radius: 999px; padding: 12px 20px; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
+/* Loop 2 W2 (F-C3): at ≤760px the fixed mobile bottom nav (56px tall,
+   z-index 90) paints over the pill (z-index 60) — only a 5px red sliver
+   showed and the pill was unclickable. Lift it clear of the nav, plus
+   the safe-area inset on notched phones. */
+@media (max-width: 760px) {
+  #eva-widget { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+}
 .eva-panel { width: min(380px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 90px)); display: flex; flex-direction: column; background: #fff; border: 1px solid #e5e5e5; border-radius: 14px; box-shadow: 0 12px 40px rgb(0 0 0 / 0.25); overflow: hidden; }
 .eva-panel-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #eee; }
 .eva-panel-head .icon-button { margin-left: auto; }
@@ -1799,4 +1711,63 @@ dialog.bf-modal { text-align: center; }
 .pkf-confirm p { margin: 6px 0; line-height: 1.6; }
 @media (max-width: 650px) {
   .pkf-channels { grid-template-columns: 1fr; }
+}
+
+/* ================= Loop 1 W2 (buyer shopping) ================= */
+
+/* --- Brand filter (discovery.js brandFilterHTML): popular-first,
+   search-within-filter, show-all/less. --- */
+.brand-search { margin: 2px 0 4px; }
+.brand-search input {
+  width: 100%;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  background: #fff;
+  color: var(--ink);
+}
+.brand-search input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.brand-search input::placeholder { color: var(--muted); }
+.brand-group-label {
+  margin: 6px 0 0;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.brand-filter .brand-rest[hidden],
+.brand-filter .facet-radio[hidden] { display: none; }
+.brand-more { align-self: flex-start; padding: 4px 0; }
+.brand-none { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+
+/* --- Home grid skeletons: the photo box is aspect 1.24 on real
+   cards (.product-photo), but .skeleton-media is square — skeleton
+   cards stood taller than the real cards that replaced them. --- */
+#product-grid .skeleton-media { aspect-ratio: 1.24; }
+
+/* --- Hero product tiles: while the catalogue hydrates (first paint
+   runs before ensureCatalog lands) the right side of the hero was an
+   empty black void with the dots/arrows floating in it. Two neutral
+   skeleton tiles hold the exact tile slots until real products (or a
+   confirmed empty catalogue) replace them — see renderHeroProducts. --- */
+.hero-tile-skeleton { display: flex; gap: 10px; align-items: center; }
+.hero-tile-skeleton::before {
+  content: "";
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.14);
+}
+.hero-tile-skeleton::after {
+  content: "";
+  width: 110px;
+  height: 28px;
+  flex: none;
+  border-radius: 6px;
+  background:
+    linear-gradient(rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.16)) 0 0 / 100% 12px no-repeat,
+    linear-gradient(rgb(255 255 255 / 0.10), rgb(255 255 255 / 0.10)) 0 18px / 70% 10px no-repeat;
 }
