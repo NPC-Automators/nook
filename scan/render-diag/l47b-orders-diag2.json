@@ -1,0 +1,193 @@
+{
+  "loop": 47,
+  "lane": "l47b-orders-diag2",
+  "errors": [],
+  "requests": [],
+  "toolbar": {
+    "btns": [
+      {
+        "txt": "Search workspace",
+        "type": "submit",
+        "disabled": false,
+        "dataDo": null
+      },
+      {
+        "txt": "Apply filters",
+        "type": "submit",
+        "disabled": false,
+        "dataDo": null
+      },
+      {
+        "txt": "Mark shipped",
+        "type": "button",
+        "disabled": false,
+        "dataDo": null
+      },
+      {
+        "txt": "Export CSV",
+        "type": "button",
+        "disabled": false,
+        "dataDo": null
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      },
+      {
+        "txt": "Manage",
+        "type": "button",
+        "disabled": false,
+        "dataDo": "seller-order"
+      }
+    ],
+    "selects": [
+      {
+        "name": "status",
+        "value": ""
+      },
+      {
+        "name": "pay",
+        "value": ""
+      },
+      {
+        "name": "courier",
+        "value": ""
+      }
+    ],
+    "forms": [
+      {
+        "action": "/commerce.html",
+        "dataForm": null
+      },
+      {
+        "action": "/commerce.html",
+        "dataForm": null
+      },
+      {
+        "action": null,
+        "dataForm": "seller-orders-bulk"
+      }
+    ]
+  },
+  "afterFilterRequests": [],
+  "afterFilter": {
+    "rows": 21,
+    "firstNum": "NK-20261130-0086"
+  },
+  "footerText": [
+    "On this page: Placed (0) · Confirmed (0) · Shipped (4) · Delivered (3) · Completed (1) · Can",
+    "Payment (this page only)",
+    "Page 1 of 3 · 56 orders",
+    "Next →"
+  ]
+}

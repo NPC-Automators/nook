@@ -1,0 +1,27 @@
+{
+  "loop": 47,
+  "lane": "B-seller-orders3",
+  "errors": [],
+  "demoLogin": 200,
+  "placed": {
+    "id": "3ae37267-ad3c-450a-9c5a-cd355a924a4b",
+    "number": "NK-20261129-0028",
+    "status": "placed",
+    "buyer": "Repro Buyer"
+  },
+  "filterApplied": {
+    "rows": 21,
+    "hasTarget": false
+  },
+  "manage": {
+    "found": false,
+    "rows": 21
+  },
+  "detailPlaced": {
+    "open": false
+  },
+  "shipModal": {
+    "clicked": false,
+    "form": false
+  }
+}

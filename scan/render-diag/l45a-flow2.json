@@ -1,0 +1,372 @@
+{
+  "loop": 45,
+  "lane": "l45a-flow2",
+  "errors": [],
+  "pdp": {
+    "features": {
+      "priceBefore": "৳2,799\n৳5,399\n50% off",
+      "hasReviewsTab": true,
+      "hasQA": true,
+      "hasFBT": true,
+      "hasService": true,
+      "hasShare": true,
+      "hasSizeGuide": true,
+      "variantBtns": [
+        "L",
+        "M",
+        "S",
+        "XL"
+      ],
+      "reviewCountText": "1 Review"
+    },
+    "variantL": {
+      "clicked": true,
+      "price": "৳2,799\n৳5,399\n50% off"
+    },
+    "variantXL": {
+      "clicked": true,
+      "price": "৳2,849\n৳5,399\n50% off"
+    },
+    "variantM": {
+      "clicked": true,
+      "price": "৳2,699\n৳5,399\n50% off"
+    },
+    "reviewsTab": {
+      "clicked": true,
+      "hasCustomerReviews": true,
+      "snippet": "Customer Reviews (1)\nQuestions & Answers\nStore\nMore to love\nShipping & returns\nWholesale pricing\nCustomer reviews\n\nRevie"
+    },
+    "qaAsk": {
+      "clicked": null,
+      "dialogOpen": false,
+      "dialogText": "",
+      "hasTextarea": false
+    },
+    "wishlistAdd": {
+      "clicked": "Save to wishlist"
+    },
+    "shareClick": {
+      "clicked": true,
+      "dialogOpen": true,
+      "dialogText": "Share to SNS\n×\nf\nP\nX\n\nNothing is shared until you choose a network. To copy the link instead, use \"Copy product link\" on the product page.",
+      "copiedToast": "Saved to wishlist"
+    },
+    "sizeGuide": {
+      "clicked": true,
+      "dialogOpen": true,
+      "dialogText": "Size guide\n×\n\nThe seller hasn't provided a size chart for this product. Check the description and specifications for measurements, or ask the seller before ordering."
+    }
+  },
+  "search": {
+    "presence": {
+      "hasSort": true,
+      "sortBtns": [
+        "Featured\nPrice: low to high\nPrice: high to low\nBiggest discount\nAvg. customer review\nNewest arrivals\nBest sellers"
+      ],
+      "chipCount": 12,
+      "cards": 18
+    },
+    "sortApply": {
+      "via": "select",
+      "options": [
+        "All",
+        "Today's deals",
+        "Women’s Fashion",
+        "Men’s Fashion",
+        "Girls’ Fashion",
+        "Boys’ Fashion",
+        "Shoes & Footwear",
+        "Jewelry, Watches & Accessories",
+        "Luggage & Travel Gear",
+        "Electronics",
+        "Phones & Telecommunications",
+        "Computers, Office & Security",
+        "Home & Kitchen",
+        "Furniture",
+        "Lights & Lighting",
+        "Appliances",
+        "Beauty & Personal Care",
+        "Health & Household",
+        "Sports & Outdoors",
+        "Automotive & Motorcycle",
+        "Baby & Maternity",
+        "Toys, Kids & Hobbies",
+        "Patio, Lawn & Garden",
+        "Grocery & Gourmet Food",
+        "Office & School Supplies",
+        "Arts, Crafts & Sewing",
+        "Security & Protection",
+        "Weddings & Events",
+        "Business, Office & Industrial Supplies",
+        "Food Service & Hospitality",
+        "Packaging & Printing"
+      ],
+      "cardsAfter": 18,
+      "errors": 0
+    }
+  },
+  "cart": {
+    "addedViaPdp": true,
+    "before": {
+      "snippet": "Home\n›\nCart\nCart\n\n1 item\n\nBig Sale\n›\n\nYou've unlocked free shipping on this order\n\nFree shipping on orders over ৳1,500\n Select all (1/1)\nClear cart\n Demo Store\n৳2,699 · 1 item\nBuy from this Seller\n\nL21BAPI10 — 10% off on orders over ৳500 · enter at checkout\n\nSpykar Men Stripes Grey Sweaters\nDemo Sto",
+      "qtyInput": "1"
+    },
+    "qtyPlus": {
+      "clicked": true,
+      "qtyInput": "2",
+      "totalMatch": [
+        "৳1,500",
+        "৳5,398",
+        "৳500",
+        "৳5,398",
+        "৳5,398",
+        "৳2,699"
+      ]
+    },
+    "remove": {
+      "clicked": "Remove",
+      "text": "Home\n›\nCart\nCart\n\n0 items\n\nBig Sale\n›\nYour cart is empty\n\nAdd products to see an order summary.\n\nExplore items\nSummary\n\nEstimated total\n৳0\n\nCheckout (0)\nBuyer Protection\n\nGet a full refund if the item"
+    }
+  },
+  "checkoutCoupon": {
+    "cartReAdd": {
+      "status": 200
+    },
+    "page": {
+      "hasCoupon": true,
+      "couponSnippet": "coupon NOOKBF370 applied automatically — remove it below to use a different code.\n\nEnt",
+      "inputs": [
+        {
+          "ph": "",
+          "name": "recipient",
+          "type": "text"
+        },
+        {
+          "ph": "",
+          "name": "phone",
+          "type": "tel"
+        },
+        {
+          "ph": "",
+          "name": "address",
+          "type": "text"
+        },
+        {
+          "ph": "",
+          "name": "apt",
+          "type": "text"
+        },
+        {
+          "ph": "",
+          "name": "zip",
+          "type": "text"
+        },
+        {
+          "ph": "",
+          "name": "makeDefault",
+          "type": "checkbox"
+        },
+        {
+          "ph": "",
+          "name": "ship-option",
+          "type": "radio"
+        },
+        {
+          "ph": "",
+          "name": "ship-option",
+          "type": "radio"
+        },
+        {
+          "ph": "",
+          "name": "ship-option",
+          "type": "radio"
+        },
+        {
+          "ph": "",
+          "name": "payment",
+          "type": "radio"
+        },
+        {
+          "ph": "",
+          "name": "payment",
+          "type": "radio"
+        },
+        {
+          "ph": "",
+          "name": "payment",
+          "type": "radio"
+        }
+      ],
+      "textStart": "Home\n›\nCart\n›\nCheckout\nCheckout\n\nPreview delivery and review your order.\n\nShipping details\n\nNo real payment is taken — payment methods are demo only.\n\nDelivery address\nHome — L45A Flow2, 1 Test Road, Dhaka\nCountry/region\nBangladesh\nContact name*\nMobi"
+    },
+    "uiApply": {
+      "found": true,
+      "applyClicked": false,
+      "discountShown": true,
+      "snippet": "coupon NOOKBF370 applied automatically — remove it below to use a different code.\n\nEnter promo code\nNOOKBF370 — −৳370\nRe",
+      "totals": [
+        "৳90",
+        "৳2,699",
+        "৳2,699",
+        "৳2,699",
+        "৳0",
+        "৳370",
+        "৳0",
+        "৳10"
+      ]
+    },
+    "placeOrder": {
+      "status": 405,
+      "orderNo": null,
+      "orderId": null,
+      "subtotal": null,
+      "discount": null,
+      "total": null,
+      "bodyStart": "{}"
+    }
+  },
+  "orders": {
+    "placed": {
+      "orderNo": null,
+      "orderId": null
+    },
+    "list": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=orders",
+      "len": 1370,
+      "hasPlacedOrder": false,
+      "snippet": "Home\n›\nOrders & returns\nOrders & returns\n\nTrack your orders and manage disputes.\n\nBuyer Protection\n\nFull refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment method"
+    },
+    "detail": {
+      "clicked": null,
+      "url": "http://127.0.0.1:3000/commerce.html?view=orders",
+      "len": 1370,
+      "hasReorder": false,
+      "hasCancel": false,
+      "snippet": "Home\n›\nOrders & returns\nOrders & returns\n\nTrack your orders and manage disputes.\n\nBuyer Protection\n\nFull refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment method"
+    },
+    "reorder": {
+      "clicked": false,
+      "reason": "no reorder control on detail"
+    }
+  },
+  "coins": {
+    "tab": {
+      "len": 1083,
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nMy Coins\n\n0 coins\n\nEarn 100 coins to save ৳10 at c",
+      "hasCheckIn": true
+    },
+    "checkIn": {
+      "clicked": "Daily check-in · +20 coins",
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nMy Coins\n\n20 coins\n\nEarn 100 coins to save ৳10 at "
+    }
+  },
+  "couponsTab": {
+    "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=coupons",
+    "len": 765,
+    "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nCoupons wallet\n\nCoupons from your account. At chec",
+    "hasNookbf": true
+  },
+  "accountTabs": {
+    "overview": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=account",
+      "len": 635,
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nL45A Flow2\n\nl45a-flo",
+      "pageErrors": 0
+    },
+    "wishlist": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=wishlist",
+      "len": 591,
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nL45A Flow2\n\nl45a-flo",
+      "pageErrors": 0
+    },
+    "profile": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=profile",
+      "len": 342,
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nProfile\n\nSaved to yo",
+      "pageErrors": 0
+    },
+    "addresses": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=addresses",
+      "len": 721,
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nSaved addresses\n\nSav",
+      "pageErrors": 0
+    },
+    "payment": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=payment",
+      "len": 757,
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nSaved payment method",
+      "pageErrors": 0
+    },
+    "notifications": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=notifications",
+      "len": 236,
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nNotifications\n\nNo no",
+      "pageErrors": 0
+    },
+    "settings": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=settings",
+      "len": 1021,
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nSettings\nLanguage\n\nN",
+      "pageErrors": 0
+    }
+  },
+  "notifications": {
+    "linkCount": 12,
+    "links": [
+      {
+        "txt": "Home",
+        "href": "/"
+      },
+      {
+        "txt": "Overview",
+        "href": "/commerce.html?view=account&tab=overview"
+      },
+      {
+        "txt": "Wishlist",
+        "href": "/commerce.html?view=account&tab=saved"
+      },
+      {
+        "txt": "Profile",
+        "href": "/commerce.html?view=account&tab=profile"
+      },
+      {
+        "txt": "Addresses",
+        "href": "/commerce.html?view=account&tab=addresses"
+      }
+    ],
+    "text": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\n",
+    "afterClick": {
+      "url": "http://127.0.0.1:3000/",
+      "len": 0
+    }
+  },
+  "recentlyViewed": {
+    "hasSection": false,
+    "snippet": ""
+  },
+  "wishlist": {
+    "viaPdp": {
+      "clicked": "Save to wishlist"
+    },
+    "tab": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=wishlist",
+      "len": 591,
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow2\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nL45A Flow2\n\nl45a-flo",
+      "pageErrors": 0
+    }
+  },
+  "cleanup": {
+    "delete": {
+      "status": 200,
+      "reloginStatus": 401
+    }
+  },
+  "register": {
+    "status": 201,
+    "hasToken": true
+  },
+  "address": {
+    "status": 201,
+    "addrId": "2fbfb57f-920c-4abb-b773-275805d28275"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "before": {
+    "aria": "Search by image",
+    "title": "",
+    "html": "<button type=\"button\" class=\"search-image\" data-header=\"image-search\" aria-label=\"Search by image\"><svg viewBox=\"0 0 256 256\" width=\"20\" height=\"20\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M208 56h-24l-16-24a8 8 0 0 0-6.6-3.5H94.6A8 8 0 0 0 88 32L72 56H48a16 16 0 0 0-16 16v128a16 16 0 0 0 16"
+  },
+  "click": {
+    "url": "http://127.0.0.1:3000/",
+    "dialogOpen": false,
+    "dialogText": "",
+    "fileInputs": 1,
+    "dropzone": false,
+    "bodySnippet": "Skip to products\nnook\n.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel"
+  },
+  "errs": []
+}

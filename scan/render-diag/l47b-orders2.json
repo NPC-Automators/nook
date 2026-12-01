@@ -1,0 +1,125 @@
+{
+  "loop": 47,
+  "lane": "l47b-orders2",
+  "errors": [],
+  "demoLogin": 200,
+  "apiPlaced": [
+    {
+      "number": "NK-20261129-0028",
+      "buyer": "Repro Buyer"
+    },
+    {
+      "number": "NK-20261129-0024",
+      "buyer": "W3 Buyer"
+    },
+    {
+      "number": "NK-20261129-0023",
+      "buyer": "W3 Buyer"
+    },
+    {
+      "number": "NK-20261129-0022",
+      "buyer": "W3 Buyer"
+    },
+    {
+      "number": "NK-20261129-0021",
+      "buyer": "W3 Buyer"
+    },
+    {
+      "number": "NK-20261129-0019",
+      "buyer": "Esc Test Buyer"
+    },
+    {
+      "number": "NK-20261129-0008",
+      "buyer": "FixLoop Tester"
+    },
+    {
+      "number": "NK-20261129-0007",
+      "buyer": "FixLoop Tester"
+    },
+    {
+      "number": "NK-20261129-0005",
+      "buyer": "Sweep Tester"
+    },
+    {
+      "number": "NK-20261129-0001",
+      "buyer": "Sweep Tester"
+    },
+    {
+      "number": "NK-20261129-0002",
+      "buyer": "Sweep Tester"
+    },
+    {
+      "number": "NK-20261129-0003",
+      "buyer": "Sweep Tester"
+    },
+    {
+      "number": "NK-20261129-0004",
+      "buyer": "Sweep Tester"
+    }
+  ],
+  "apiTotal": 56,
+  "ui": {
+    "rows": 21,
+    "orderNumbers": [
+      "NK-20261130-0086",
+      "NK-20261130-0063",
+      "NK-20261130-0037",
+      "NK-20261130-0035",
+      "NK-20261130-0034",
+      "NK-20261130-0026",
+      "NK-20261130-0025",
+      "NK-20261130-0024",
+      "NK-20261130-0023",
+      "NK-20261130-0022",
+      "NK-20261130-0021",
+      "NK-20261130-0019",
+      "NK-20261130-0014",
+      "NK-20261130-0013",
+      "NK-20261130-0012",
+      "NK-20261130-0011",
+      "NK-20261130-0007",
+      "NK-20261130-0003",
+      "NK-20261130-0001",
+      "NK-20261129-0047"
+    ],
+    "hasPagination": true,
+    "paginationText": "On this page: Placed (0) · Confirmed (0) · Shipped (4) · Delivered (3) ·",
+    "hasStatusFilter": true,
+    "filterValues": [
+      {
+        "name": "status",
+        "value": "",
+        "opts": [
+          "",
+          "placed",
+          "confirmed",
+          "shipped",
+          "delivered",
+          "completed",
+          "cancelled"
+        ]
+      },
+      {
+        "name": "pay",
+        "value": "",
+        "opts": [
+          "",
+          "bKash",
+          "Nagad",
+          "Cash on delivery",
+          "Card"
+        ]
+      },
+      {
+        "name": "courier",
+        "value": "",
+        "opts": [
+          "",
+          "Pathao",
+          "Steadfast",
+          "RedX"
+        ]
+      }
+    ]
+  }
+}

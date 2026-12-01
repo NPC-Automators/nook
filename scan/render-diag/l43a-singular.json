@@ -1,0 +1,42 @@
+{
+  "00a854be-en": {
+    "link": "★★★★★\n5.0\n1 Review\n· 90 sold\n· SKU 00A854BE…",
+    "has1Reviews": false,
+    "has1Review": true,
+    "hasSingularBn": false,
+    "reviewEntries": 0,
+    "snippet": [
+      "1 Review",
+      "Customer Reviews (1)"
+    ]
+  },
+  "00a854be-card": "card-not-found",
+  "00a854be-bn": {
+    "link": "★★★★★\n5.0\n১টি রিভিউ\n· ৯০ বিক্রি\n· SKU 00A854BE…",
+    "has1Reviews": false,
+    "has1Review": false,
+    "hasSingularBn": true,
+    "reviewEntries": 0,
+    "snippet": []
+  },
+  "1597f9bb-en": {
+    "link": "★★★★★\n5.0\n1 Review\n· 6 sold\n· SKU 1597F9BB…",
+    "has1Reviews": false,
+    "has1Review": true,
+    "hasSingularBn": false,
+    "reviewEntries": 0,
+    "snippet": [
+      "1 Review",
+      "Customer Reviews (1)"
+    ]
+  },
+  "1597f9bb-card": "card-not-found",
+  "1597f9bb-bn": {
+    "link": "★★★★★\n5.0\n১টি রিভিউ\n· ৬ বিক্রি\n· SKU 1597F9BB…",
+    "has1Reviews": false,
+    "has1Review": false,
+    "hasSingularBn": true,
+    "reviewEntries": 0,
+    "snippet": []
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "hasImageSearchText": false,
+  "hasAiSearchText": false,
+  "hasCameraBtn": true,
+  "imgBtns": [
+    {
+      "tag": "BUTTON",
+      "txt": "Search by image"
+    }
+  ],
+  "aiBtns": [],
+  "searchInputs": [
+    "Sneakers",
+    "",
+    "",
+    "",
+    "",
+    ""
+  ]
+}

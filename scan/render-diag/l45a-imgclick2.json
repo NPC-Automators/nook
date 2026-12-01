@@ -1,0 +1,23 @@
+{
+  "inputs": [
+    {
+      "id": "",
+      "name": "",
+      "accept": "image/*",
+      "hidden": true,
+      "display": "none",
+      "cls": "",
+      "parentCls": ""
+    }
+  ],
+  "fc": {
+    "got": false
+  },
+  "after": {
+    "url": "http://127.0.0.1:3000/",
+    "dialogOpen": false,
+    "dialogText": "",
+    "toast": ""
+  },
+  "errs": []
+}

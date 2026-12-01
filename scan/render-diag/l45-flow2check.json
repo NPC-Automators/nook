@@ -1,0 +1,50 @@
+{
+  "loop": 45,
+  "lane": "l45-flow2check",
+  "errors": [],
+  "coupon405": {
+    "withoutCoupon": {
+      "cartStatus": 405,
+      "addrStatus": 422,
+      "status": 405,
+      "orderNo": null,
+      "bodyStart": "{}"
+    },
+    "cleanup1": {
+      "delete": 200,
+      "relogin": 401
+    },
+    "withCoupon": {
+      "cartStatus": 405,
+      "addrStatus": 422,
+      "status": 405,
+      "orderNo": null,
+      "discount": null,
+      "total": null,
+      "bodyStart": "{}"
+    },
+    "cleanup2": {
+      "delete": 200,
+      "relogin": 401
+    }
+  },
+  "qaAsk": {
+    "hasQA": true,
+    "qaText": "Questions & Answers\nStore\nMore to love\nShipping & returns\nWholesale pricing\nAbout this item\n\nSpykar Men Stripes Grey Sweaters — Sweaters for men in grey. Casual wear, Fall 2011 season.\n\nAvailability\nRetail and wholesale\nPurchase options\nSingle item, bulk quote, or sample request\nCurrent offer\n50% below the sample list price\nListing overview\n\nSummary put together from this listing’s details (price, rating, sales and options). It is not a buyer review.\n\nSpykar · Spykar Men Stripes Grey Sweaters in Men’s Fashion, sold by Demo Store ().\nPriced at ৳2,699, 50% below the ৳5,399 list price — you save ",
+    "askBtns": [],
+    "allBtnCount": 43
+  },
+  "recentlyViewed": {
+    "navLinks": [
+      {
+        "txt": "Recently viewed",
+        "href": "/commerce.html?view=account&tab=recent"
+      }
+    ],
+    "tab": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=recent",
+      "len": 267,
+      "snippet": "Home\n›\nAccount\nWelcome, Demo Seller\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications (338)\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nMen’s Fashion\nSpykar Men Stripes Grey Sweaters\n৳2,699 ৳5,399"
+    }
+  }
+}

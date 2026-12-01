@@ -1,0 +1,25 @@
+{
+  "loop": 28,
+  "lane": "touch-verify",
+  "errors": [],
+  "touch": {
+    "computed": {
+      "found": true,
+      "hoverNone": true,
+      "btnOpacity": "1",
+      "btnPointerEvents": "auto",
+      "hoverOpacity": "1",
+      "hoverPointerEvents": "auto",
+      "rect": {
+        "w": 54,
+        "h": 48
+      }
+    },
+    "afterTap": {
+      "url": "http://127.0.0.1:3000/",
+      "dialogOpen": true,
+      "bodyHasQuick": true
+    },
+    "urlUnchanged": true
+  }
+}

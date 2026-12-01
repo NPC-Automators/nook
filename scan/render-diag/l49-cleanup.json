@@ -1,0 +1,14 @@
+{
+  "loop": 49,
+  "lane": "l49-cleanup",
+  "cleaned": [
+    {
+      "email": "l49a-buyer-1796092281519@nook.test",
+      "login": 200,
+      "delete": {
+        "status": 200,
+        "reloginStatus": 401
+      }
+    }
+  ]
+}

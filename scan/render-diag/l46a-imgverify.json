@@ -1,0 +1,29 @@
+{
+  "buttons": [
+    {
+      "tag": "BUTTON",
+      "cls": "search-image",
+      "txt": "",
+      "visible": true,
+      "rect": {
+        "x": 514,
+        "y": 8,
+        "w": 38,
+        "h": 44
+      },
+      "display": "grid",
+      "opacity": "1",
+      "ancestors": [
+        "FORM.market-search",
+        "DIV.market-header-main",
+        "HEADER.market-header",
+        "BODY.",
+        "HTML."
+      ]
+    }
+  ],
+  "click": {
+    "error": "TimeoutError: locator.click: Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('button:has-text(\\'Search by image\\')').first()\n"
+  },
+  "errs": []
+}

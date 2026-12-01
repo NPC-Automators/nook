@@ -1,0 +1,30 @@
+{
+  "loop": 40,
+  "lane": "l40a-order",
+  "orderFlow": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "cartAdd": {
+      "status": 200
+    },
+    "address": {
+      "status": 201,
+      "addrId": "341a95b1-217f-44f1-bc94-2e3ad2c79cbb"
+    },
+    "checkout": {
+      "status": 200,
+      "orderNo": "NK-20261201-0003",
+      "body": "{\"data\":{\"orders\":[{\"id\":\"2a9a6810-0201-4a02-918d-2e003a8b6bfd\",\"user_id\":\"fca15b31-6e2d-489d-bd4a-b83346c04499\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261201-0003\",\"status\":\"placed\",\"subtotal\":2699,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2699,\"refund_tota"
+    },
+    "cancel": {
+      "status": 404,
+      "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"not found: order not found\"}}"
+    },
+    "cleanup": {
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "loop": 28,
+  "lane": "cleanup",
+  "buyers": {
+    "l28a-buyer-1796074124792@nook.test": {
+      "cartItemsBefore": "{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"00a854be-6820-46db-b84c-54",
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  }
+}

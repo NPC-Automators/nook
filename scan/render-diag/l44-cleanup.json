@@ -1,0 +1,18 @@
+{
+  "loop": 44,
+  "lane": "l44-cleanup",
+  "leftoverCleanup": {
+    "login": {
+      "status": 200,
+      "hasToken": true
+    },
+    "cartBefore": {
+      "status": 200,
+      "items": "{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"00a854be-6820-46db-b84c-54"
+    },
+    "delete": {
+      "status": 200,
+      "reloginStatus": 401
+    }
+  }
+}

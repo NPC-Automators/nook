@@ -1,0 +1,59 @@
+{
+  "loop": 45,
+  "lane": "l45-imgcheck",
+  "errors": [],
+  "imageSearch": {
+    "button": {
+      "found": true,
+      "cls": "search-image",
+      "aria": "Search by image",
+      "visible": true,
+      "rect": {
+        "x": 514,
+        "y": 8,
+        "w": 38,
+        "h": 44
+      }
+    },
+    "panelAfterClick": {
+      "panelFound": 2,
+      "visiblePanels": 2,
+      "text": "Search by image\n×\n\nDrag an image here\n\nUpload a photo\n\nTip: paste an image with CTRL+V. Image search matches filename keywords only — no image recognition."
+    },
+    "upload": {
+      "inputFound": true,
+      "after": {
+        "url": "http://127.0.0.1:3000/?q=l45+sneakers#catalogue",
+        "mainText": "Skip to products\nnook\n.\nDeliver to\nDhaka\nSearch department\nAll\nToday's deals\nWomen’s Fashion\nMen’s Fashion\nGirls’ Fashion\nBoys’ Fashion\nShoes & Footwear\nJewelry, Watches & Accessories\nLuggage & Travel Gear\nElectronics\nPhones & Telecommunications\nComputers, Office & Security\nHome & Kitchen\nFurniture\nLights & Lighting\nAppliances\nBeauty & Personal Care\nHealth & Household\nSports & Outdoors\nAutomotive "
+      }
+    },
+    "aiSearch": {
+      "count": 0,
+      "sample": []
+    }
+  },
+  "shipPath": {
+    "login": {
+      "status": 200,
+      "hasToken": true
+    },
+    "ordersTab": {
+      "len": 2976,
+      "hasPlaced": true,
+      "snippet": "DS\nDemo Store\nMarketplace Store · ★ — · 1 follower\nView storefront ↗\n\nGeneral\n\nOverview\nNotifications\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDraft orders\nAbandoned checkouts\n\nCustomers\n\nMessages\nCustomer list\nReviews\nQ&A\n\nGrowth\n\nAnalytics\nPromotions\nMarketing\nCoupons\nCampaigns\nAffil"
+    },
+    "openOrder": {
+      "clicked": {
+        "what": "manage",
+        "txt": "Manage"
+      },
+      "after": {
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=orders",
+        "shipButtons": [
+          "Mark shipped"
+        ],
+        "snippet": "DS\nDemo Store\nMarketplace Store · ★ — · 1 follower\nView storefront ↗\n\nGeneral\n\nOverview\nNotifications\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDraft orders\nAbandoned checkouts\n\nCustomers\n\nMessages\nCustomer list\nReviews\nQ&A\n\nGrowth\n\nAnalytics\nPromotions\nMarketing\nCoupons\nCampaigns\nAffil"
+      }
+    }
+  }
+}

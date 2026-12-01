@@ -1,0 +1,811 @@
+{
+  "loop": 41,
+  "lane": "C-fresheyes-perf",
+  "errors": [],
+  "sweep": [
+    {
+      "name": "home",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "home",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "home",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "home",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "deals",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "deals",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "deals",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "deals",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "search",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "search",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "search",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "search",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 18,
+      "mainLen": 0,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "categories",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 2874,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "categories",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 2874,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "categories",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 2788,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "categories",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 2788,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "account",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 101,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "account",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 101,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "account",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 114,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "account",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 114,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "seller",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 485,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "seller",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 485,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "seller",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 528,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "seller",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 528,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "seller-register",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 1479,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "seller-register",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 1479,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "seller-register",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 1496,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "seller-register",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 1496,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "cart",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 124,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "cart",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 124,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "cart",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 126,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "cart",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 126,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "orders",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 78,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "orders",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 78,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "orders",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 70,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "orders",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 70,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "help",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 553,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "help",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 553,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "help",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 579,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "help",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 579,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "store",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 10,
+      "mainLen": 1783,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "store",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 10,
+      "mainLen": 1783,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "store",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 10,
+      "mainLen": 1862,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "store",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 10,
+      "mainLen": 1862,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "wholesale",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 55483,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "wholesale",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 55483,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "wholesale",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 54397,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "wholesale",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 54397,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "pdp",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 5331,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "pdp",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 5364,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "pdp",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 5340,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "pdp",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 5380,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "affiliate",
+      "lang": "en",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 2555,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "affiliate",
+      "lang": "en",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 2555,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "affiliate",
+      "lang": "bn",
+      "w": 1280,
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 2575,
+      "hashLinks": 0,
+      "pageErrors": []
+    },
+    {
+      "name": "affiliate",
+      "lang": "bn",
+      "w": 390,
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "cards": 0,
+      "mainLen": 2575,
+      "hashLinks": 0,
+      "pageErrors": []
+    }
+  ],
+  "perf": {
+    "fetchMs": {
+      "home": 79,
+      "productsApi": 9,
+      "account": 7
+    },
+    "renderRuns": {
+      "home": [
+        {
+          "dclMs": 303,
+          "cardsAtDCLplus15s": 18
+        },
+        {
+          "dclMs": 250,
+          "cardsAtDCLplus15s": 18
+        }
+      ],
+      "deals": [
+        {
+          "dclMs": 228,
+          "cardsAtDCLplus15s": 18
+        },
+        {
+          "dclMs": 228,
+          "cardsAtDCLplus15s": 18
+        }
+      ],
+      "wholesale": [
+        {
+          "dclMs": 183,
+          "cardsAtDCLplus15s": 0
+        },
+        {
+          "dclMs": 198,
+          "cardsAtDCLplus15s": 0
+        }
+      ]
+    },
+    "wallMs": 10998,
+    "liveHomeMs": [
+      2524,
+      900,
+      918
+    ],
+    "liveHomeMedianMs": 918,
+    "liveUrl": "https://sgrho-2606-54c1-1-230--170-90.run.pinggy-free.link"
+  },
+  "fresh": {
+    "pdp": {
+      "hasReviewsTab": true,
+      "hasQA": true,
+      "hasBundle": true,
+      "hasServiceCommitment": true,
+      "hasShare": true,
+      "hasSizeGuide": true,
+      "reviewCount": "1",
+      "has1ReviewsNit": false
+    },
+    "footer": {
+      "total": 31,
+      "dead": []
+    },
+    "accountLoggedOut": {
+      "text": "Home\n›\nAccount\nAccount\n\nSign in to manage your account, orders, wishlist, coins and coupons.\n\nSign in",
+      "hasSignIn": true
+    },
+    "coins": {
+      "len": 52,
+      "snippet": "Page not found\n\nReturn to the marketplace.\n\nShop now"
+    },
+    "coupons": {
+      "len": 52,
+      "snippet": "Page not found\n\nReturn to the marketplace.\n\nShop now"
+    },
+    "dropshipping": {
+      "len": 52,
+      "snippet": "Page not found\n\nReturn to the marketplace.\n\nShop now"
+    },
+    "notifications": {
+      "len": 52,
+      "snippet": "Page not found\n\nReturn to the marketplace.\n\nShop now"
+    },
+    "cartLoggedOut": {
+      "text": "Home\n›\nShopping cart\nShopping cart\n\nSign in to see your cart. Your cart is saved to your account, not this browser.\n\nSign in"
+    },
+    "homeExtras": {
+      "hasImageSearch": false,
+      "hasAiSearch": false,
+      "hasChoiceStrip": true,
+      "heroDots": 2
+    },
+    "bnScan": [
+      {
+        "name": "home",
+        "latinSample": [],
+        "latinCount": 0
+      },
+      {
+        "name": "help",
+        "latinSample": [],
+        "latinCount": 0
+      },
+      {
+        "name": "store",
+        "latinSample": [
+          "Demo",
+          "Store",
+          "Bangladesh",
+          "Spykar",
+          "Stripes",
+          "Grey",
+          "Sweaters",
+          "Strawberry",
+          "Stud",
+          "Earrings",
+          "Cute",
+          "Fruit"
+        ],
+        "latinCount": 71
+      },
+      {
+        "name": "orders",
+        "latinSample": [],
+        "latinCount": 0
+      },
+      {
+        "name": "cart",
+        "latinSample": [],
+        "latinCount": 0
+      }
+    ]
+  }
+}

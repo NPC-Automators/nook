@@ -1,0 +1,20 @@
+{
+  "loop": 46,
+  "lane": "l46-cleanup2",
+  "leftoverCleanup": {
+    "l46a-buyer-1796089400683@nook.test": {
+      "login": {
+        "status": 200,
+        "hasToken": true
+      },
+      "cartBefore": {
+        "status": 200,
+        "body": "{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"00a854be-6820-46db-b84c-54"
+      },
+      "delete": {
+        "status": 200,
+        "reloginStatus": 401
+      }
+    }
+  }
+}

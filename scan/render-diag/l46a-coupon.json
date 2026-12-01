@@ -1,0 +1,35 @@
+{
+  "loop": 46,
+  "lane": "l46a-coupon",
+  "flow": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "cartAdd": {
+      "status": 200
+    },
+    "address": {
+      "status": 201
+    },
+    "preview": {
+      "status": 200,
+      "body": "{\"data\":{\"subtotal\":2699,\"discounts\":[{\"code\":\"NOOKBF370\",\"amount\":370,\"applies\":true,\"reason\":null}],\"discount_total\":370,\"coins_discount\":0,\"coins_spent\":0,\"coins_balance\":0,\"shipping_fee\":0,\"shipping_method\":\"standard\",\"city\":\"Dhaka\",\"total\":2329,\"item_count\":1,\"placeable\":true}}"
+    },
+    "placeOrder": {
+      "status": 200,
+      "orderNo": "NK-20261201-0028",
+      "orderId": "326a925f-0570-4450-b473-6a3bc48ebea7",
+      "subtotal": 2699,
+      "discount": 370,
+      "total": 2329
+    },
+    "cancelByUuid": {
+      "status": 200
+    },
+    "cleanup": {
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  }
+}

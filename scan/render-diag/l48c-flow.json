@@ -1,0 +1,154 @@
+{
+  "loop": 48,
+  "lane": "l48c-flow",
+  "errors": [],
+  "buyer": {
+    "register": {
+      "status": 201,
+      "hasToken": true,
+      "email": "l48c-flow-1796092110508@nook.test"
+    },
+    "cartAdd": {
+      "status": 200
+    },
+    "address": {
+      "status": 201,
+      "addrId": "e1870c35-1d76-471b-9093-54b99629ca56"
+    },
+    "cartCount": {
+      "status": 200,
+      "items": null,
+      "subtotal": 2699
+    }
+  },
+  "render": {
+    "cart-en-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "len": 3458,
+      "hasTotal": true,
+      "hasPlaceOrder": false,
+      "hasAddress": false,
+      "hasPayment": true,
+      "snippet": "Home\n›\nCart\nCart\n\n1 item\n\nBig Sale\n›\n\nYou've unlocked free shipping on this order\n\nFree shipping on orders over ৳1,500\n Select all (1/1)\nClear cart\n Demo Store\n৳2,699 · 1 item\nBuy "
+    },
+    "cart-en-390": {
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "len": 3458,
+      "hasTotal": true,
+      "hasPlaceOrder": false,
+      "hasAddress": false,
+      "hasPayment": true,
+      "snippet": "Home\n›\nCart\nCart\n\n1 item\n\nBig Sale\n›\n\nYou've unlocked free shipping on this order\n\nFree shipping on orders over ৳1,500\n Select all (1/1)\nClear cart\n Demo Store\n৳2,699 · 1 item\nBuy "
+    },
+    "cart-bn-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "len": 3819,
+      "hasTotal": true,
+      "hasPlaceOrder": false,
+      "hasAddress": false,
+      "hasPayment": true,
+      "snippet": "হোম\n›\nকার্ট\nকার্ট\n\n১টি পণ্য\n\nবড় সেল\n›\n\nএই অর্ডারে বিনামূল্যে ডেলিভারি পেয়ে গেছেন\n\n৳১,৫০০-এর বেশি অর্ডারে বিনামূল্যে ডেলিভারি\n সব নির্বাচন করুন (১/১)\nকার্ট মুছুন\n Demo Store\n৳২,৬৯"
+    },
+    "cart-bn-390": {
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "len": 3819,
+      "hasTotal": true,
+      "hasPlaceOrder": false,
+      "hasAddress": false,
+      "hasPayment": true,
+      "snippet": "হোম\n›\nকার্ট\nকার্ট\n\n১টি পণ্য\n\nবড় সেল\n›\n\nএই অর্ডারে বিনামূল্যে ডেলিভারি পেয়ে গেছেন\n\n৳১,৫০০-এর বেশি অর্ডারে বিনামূল্যে ডেলিভারি\n সব নির্বাচন করুন (১/১)\nকার্ট মুছুন\n Demo Store\n৳২,৬৯"
+    },
+    "checkout-en-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "len": 1870,
+      "hasTotal": true,
+      "hasPlaceOrder": true,
+      "hasAddress": true,
+      "hasPayment": true,
+      "snippet": "Home\n›\nCart\n›\nCheckout\nCheckout\n\nPreview delivery and review your order.\n\nShipping details\n\nNo real payment is taken — payment methods are demo only.\n\nDelivery address\nHome — L48C "
+    },
+    "checkout-en-390": {
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "len": 1870,
+      "hasTotal": true,
+      "hasPlaceOrder": true,
+      "hasAddress": true,
+      "hasPayment": true,
+      "snippet": "Home\n›\nCart\n›\nCheckout\nCheckout\n\nPreview delivery and review your order.\n\nShipping details\n\nNo real payment is taken — payment methods are demo only.\n\nDelivery address\nHome — L48C "
+    },
+    "checkout-bn-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "len": 1913,
+      "hasTotal": true,
+      "hasPlaceOrder": true,
+      "hasAddress": true,
+      "hasPayment": true,
+      "snippet": "হোম\n›\nকার্ট\n›\nচেকআউট\nচেকআউট\n\nডেলিভারি ও অর্ডারের তথ্য দেখে নিন।\n\nডেলিভারির তথ্য\n\nআসলে কোনো পেমেন্ট নেওয়া হয় না — পেমেন্ট পদ্ধতিগুলো শুধু নমুনা।\n\nডেলিভারির ঠিকানা\nHome — L48C Flow"
+    },
+    "checkout-bn-390": {
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "len": 1913,
+      "hasTotal": true,
+      "hasPlaceOrder": true,
+      "hasAddress": true,
+      "hasPayment": true,
+      "snippet": "হোম\n›\nকার্ট\n›\nচেকআউট\nচেকআউট\n\nডেলিভারি ও অর্ডারের তথ্য দেখে নিন।\n\nডেলিভারির তথ্য\n\nআসলে কোনো পেমেন্ট নেওয়া হয় না — পেমেন্ট পদ্ধতিগুলো শুধু নমুনা।\n\nডেলিভারির ঠিকানা\nHome — L48C Flow"
+    }
+  },
+  "seller": {
+    "dialogOpen": true,
+    "afterLogin": {
+      "tokenSet": true,
+      "mainHasOverview": true
+    },
+    "sellerDash-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "len": 2158,
+      "snippet": "DS\nDemo Store\nMarketplace Store · ★ — · 1 follower\nView storefront ↗\n\nGeneral\n\nOverview\nNotifications (369)\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disput"
+    },
+    "sellerDash-390": {
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "len": 2158,
+      "snippet": "DS\nDemo Store\nMarketplace Store · ★ — · 1 follower\nView storefront ↗\n\nGeneral\n\nOverview\nNotifications (369)\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disput"
+    },
+    "sellerOrders-1280": {
+      "sw": 1280,
+      "iw": 1280,
+      "overflow": false,
+      "len": 2989,
+      "snippet": "DS\nDemo Store\nMarketplace Store · ★ — · 1 follower\nView storefront ↗\n\nGeneral\n\nOverview\nNotifications (369)\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disput"
+    },
+    "sellerOrders-390": {
+      "sw": 390,
+      "iw": 390,
+      "overflow": false,
+      "len": 2989,
+      "snippet": "DS\nDemo Store\nMarketplace Store · ★ — · 1 follower\nView storefront ↗\n\nGeneral\n\nOverview\nNotifications (369)\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disput"
+    }
+  },
+  "cleanup": {
+    "deleteStatus": 200,
+    "reloginStatus": 401,
+    "email": "l48c-flow-1796092110508@nook.test"
+  }
+}

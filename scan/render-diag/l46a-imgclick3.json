@@ -1,0 +1,42 @@
+{
+  "before": {
+    "exists": true,
+    "hidden": true,
+    "display": "none",
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+    },
+    "text": "\n          Search by image×\n          Drag an image hereUpload a photo\n          Tip: paste an image with CTRL+V. Image search matches filename keywords only — no image recognition.\n        "
+  },
+  "after": {
+    "exists": true,
+    "hidden": false,
+    "display": "block",
+    "rect": {
+      "x": 309,
+      "y": 58,
+      "w": 290,
+      "h": 233
+    },
+    "text": "Search by image\n×\n\nDrag an image here\n\nUpload a photo\n\nTip: paste an image with CTRL+V. Image search matches filename keywords only — no image recognition."
+  },
+  "fc": {
+    "got": true
+  },
+  "afterUpload": {
+    "exists": true,
+    "hidden": true,
+    "display": "none",
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+    },
+    "text": "\n          Search by image×\n          Drag an image hereUpload a photo\n          Tip: paste an image with CTRL+V. Image search matches filename keywords only — no image recognition.\n        "
+  },
+  "errs": []
+}

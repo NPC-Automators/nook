@@ -1,0 +1,21 @@
+{
+  "loop": 47,
+  "lane": "l47-cancel",
+  "flow": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "cartAdd": {
+      "status": 500
+    },
+    "address": {
+      "status": 500,
+      "addrId": null
+    },
+    "cleanup": {
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  }
+}

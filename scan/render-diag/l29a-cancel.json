@@ -1,0 +1,28 @@
+{
+  "loop": 29,
+  "lane": "l29a-cancel",
+  "flow": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "checkout": {
+      "status": 200,
+      "orderNo": "NK-20261130-0195",
+      "orderId": "95ac9edc-d851-4f57-a1ec-59bead4dc254"
+    },
+    "cancelByUuid": {
+      "status": 200,
+      "newStatus": "cancelled",
+      "body": "{\"data\":{\"id\":\"95ac9edc-d851-4f57-a1ec-59bead4dc254\",\"user_id\":\"a3c51f43-7e62-47a9-99c9-bae02ba7154b\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261130-0195\","
+    },
+    "afterCancel": {
+      "status": 200,
+      "orderStatus": "cancelled"
+    },
+    "cleanup": {
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  }
+}

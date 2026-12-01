@@ -1,0 +1,115 @@
+{
+  "loop": 44,
+  "lane": "B-seller",
+  "errors": [],
+  "f2reverify": {
+    "couponCreateApi": {
+      "status": 422,
+      "body": "{\"error\":{\"code\":\"unprocessable_entity\",\"message\":\"Failed to deserialize the JSON body into the target type: missing fie"
+    },
+    "couponDelete": {
+      "found": false,
+      "nativeDialogs": [],
+      "modal": null,
+      "stillBeforeConfirm": false,
+      "dismissed": false,
+      "stillAfterDismiss": false,
+      "del2": {
+        "found": false
+      },
+      "confirmed": {
+        "modal": false
+      },
+      "goneAfterConfirm": true
+    },
+    "wizardDept": {
+      "opened": "Add product",
+      "open": true,
+      "deptValue": "",
+      "deptFirstOption": "Choose a department",
+      "deptOptions": [
+        "Choose a department",
+        "Women’s Fashion",
+        "Men’s Fashion"
+      ],
+      "subText": "Choose a department first",
+      "photoError": true
+    },
+    "variantSameEdit": {
+      "setName": true,
+      "setOpts": true,
+      "after": [
+        "vs_Size:S",
+        "vs_Size:M",
+        "vs_Size:L"
+      ],
+      "afterWait": [
+        "vs_Size:S",
+        "vs_Size:M",
+        "vs_Size:L"
+      ]
+    },
+    "bigImage": {
+      "fileInput": true,
+      "errorVisible": true,
+      "errorText": "Image is too large (7.0 MB) — max 5 MB per image. Choose a smaller file.",
+      "filesAttached": 0
+    },
+    "feeCopy": {
+      "hasAfterRefunds": true,
+      "snippet": " delivered — not yet completed · fee is 5% of the goods total after refunds, excluding shipping · moves to Available bala"
+    },
+    "uuids": {
+      "fullUuidCount": 0,
+      "shortForms": [
+        "d7b4e578….png",
+        "b840ab78….png",
+        "7c119ea7….png",
+        "89b8f46d….mp4",
+        "915c5940….png"
+      ]
+    },
+    "headline": {
+      "found": true,
+      "saved": false,
+      "afterSave": {
+        "value": "L44B Headline Test",
+        "note": ", announcement bar, featured products, store categories and headline are saved in this browser only — the seller API has no field for them (Phase 3)"
+      },
+      "afterReload": ""
+    },
+    "replyTimeBn": [
+      "Within 1 hour",
+      "Within 6 hours",
+      "Within 12 hours",
+      "Within 24 hours"
+    ],
+    "census1280": {
+      "smallInputs": [],
+      "sidebarSmall": [],
+      "viewLinksSmall": []
+    },
+    "closeX1280": null
+  },
+  "fresh": {
+    "orders": {
+      "len": 2975,
+      "hasTable": true,
+      "snippet": "DS\nDemo Store\nMarketplace Store · ★ — · 1 follower\nView storefront ↗\n\nGeneral\n\nOverview\nNotifications\n\nSelling\n\nProducts\nInventory\nOrders\nReturns & disputes\nDra"
+    },
+    "products": {
+      "len": 6761,
+      "viewLinks": [
+        44,
+        44,
+        44
+      ]
+    },
+    "products390": {
+      "overflow": false,
+      "sw": 390,
+      "len": 6761
+    }
+  },
+  "demoLogin": 200
+}

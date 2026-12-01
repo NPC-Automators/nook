@@ -1,0 +1,993 @@
+{
+  "loop": 45,
+  "lane": "B-seller-extra",
+  "errors": [],
+  "logins": {
+    "approved": {
+      "apiStatus": 200,
+      "token": true,
+      "browser": {
+        "len": 2156,
+        "storeShown": true,
+        "heading": "Overview",
+        "kycSnippet": "Verification (KYC)",
+        "banner": ""
+      },
+      "storeApi": {
+        "status": 200,
+        "name": "Demo Store",
+        "kyc": "approved"
+      }
+    },
+    "pending": {
+      "apiStatus": 200,
+      "token": true,
+      "browser": {
+        "len": 1700,
+        "storeShown": true,
+        "heading": "Overview",
+        "kycSnippet": "Verification (KYC)",
+        "banner": ""
+      },
+      "storeApi": {
+        "status": 200,
+        "name": "Demo Direct Store",
+        "kyc": "pending"
+      }
+    },
+    "rejected": {
+      "apiStatus": 200,
+      "token": true,
+      "browser": {
+        "len": 1741,
+        "storeShown": true,
+        "heading": "Overview",
+        "kycSnippet": "Verification (KYC)",
+        "banner": ""
+      },
+      "storeApi": {
+        "status": 200,
+        "name": "Demo Business Store",
+        "kyc": "rejected"
+      }
+    }
+  },
+  "tabs": {
+    "overview": {
+      "len": 2156,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Overview",
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "products": {
+      "len": 6773,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Products",
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "inventory": {
+      "len": 3521,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Inventory",
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "orders": {
+      "len": 2987,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Orders",
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "returns": {
+      "len": 2581,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Returns & disputes",
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "reviews": {
+      "len": 2776,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Reviews",
+      "hasTable": false,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "qa": {
+      "len": 1909,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Q&A",
+      "hasTable": false,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "performance": {
+      "len": 2495,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Performance",
+      "hasTable": false,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "promotions": {
+      "len": 2196,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Promotions",
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "analytics": {
+      "len": 2406,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Analytics",
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "finances": {
+      "len": 3705,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Finances & payouts",
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "notifications": {
+      "len": 8221,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Notifications",
+      "hasTable": false,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "store-profile": {
+      "len": 2590,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Store profile",
+      "hasTable": false,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "verification": {
+      "len": 2218,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Verification (KYC)",
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "settings": {
+      "len": 1240,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Settings",
+      "hasTable": false,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "messages": {
+      "len": 1167,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Messages",
+      "hasTable": false,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "customers": {
+      "len": 3056,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Customer list",
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "abandoned": {
+      "len": 1029,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Abandoned checkouts",
+      "hasTable": false,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "campaigns": {
+      "len": 1505,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Campaigns",
+      "hasTable": false,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    },
+    "store-categories": {
+      "len": 1174,
+      "overflow": false,
+      "sw": 1280,
+      "heading": "Store categories",
+      "hasTable": false,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications (336) |  | Selling |  | Pr"
+    }
+  },
+  "tabs390bn": {
+    "overview": {
+      "len": 2157,
+      "overflow": false,
+      "sw": 390
+    },
+    "products": {
+      "len": 2103,
+      "overflow": false,
+      "sw": 390
+    },
+    "orders": {
+      "len": 3361,
+      "overflow": false,
+      "sw": 390
+    },
+    "finances": {
+      "len": 3724,
+      "overflow": false,
+      "sw": 390
+    },
+    "settings": {
+      "len": 1192,
+      "overflow": false,
+      "sw": 390
+    }
+  },
+  "homeCarry": {
+    "hasImageSearch": false,
+    "hasAiSearch": false,
+    "hasCameraBtn": false,
+    "searchPlaceholder": "Headphones"
+  },
+  "register": {
+    "pills": {
+      "step1": {
+        "step": "1",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=1",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "on"
+          },
+          {
+            "t": "2. Store type",
+            "cls": ""
+          },
+          {
+            "t": "3. Agreement",
+            "cls": ""
+          },
+          {
+            "t": "4. Store info",
+            "cls": ""
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": ""
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": ""
+          }
+        ],
+        "fields": [
+          "step",
+          "country",
+          "name",
+          "email",
+          "phone",
+          "password",
+          "passwordConfirm",
+          "sellerType",
+          "sellerType",
+          "companyName",
+          "companyAddress",
+          "taxNumber",
+          "repName",
+          "repId",
+          "brandAuth"
+        ]
+      },
+      "step2": {
+        "step": "2",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=2",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "done"
+          },
+          {
+            "t": "2. Store type",
+            "cls": "on"
+          },
+          {
+            "t": "3. Agreement",
+            "cls": ""
+          },
+          {
+            "t": "4. Store info",
+            "cls": ""
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": ""
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": ""
+          }
+        ],
+        "fields": [
+          "step",
+          "storeType",
+          "storeType",
+          "brandType",
+          "brandType",
+          "brandType",
+          "catplan_women",
+          "catplan_men",
+          "catplan_girls",
+          "catplan_boys",
+          "catplan_footwear",
+          "catplan_accessories",
+          "catplan_luggage",
+          "catplan_tech",
+          "catplan_phones",
+          "catplan_computers",
+          "catplan_home",
+          "catplan_furniture",
+          "catplan_lighting",
+          "catplan_appliances",
+          "catplan_beauty",
+          "catplan_health",
+          "catplan_sports",
+          "catplan_automotive",
+          "catplan_motorcycles",
+          "catplan_tools",
+          "catplan_baby",
+          "catplan_toys",
+          "catplan_pets",
+          "catplan_garden",
+          "catplan_grocery",
+          "catplan_office",
+          "catplan_crafts",
+          "catplan_books",
+          "catplan_gaming",
+          "catplan_software",
+          "catplan_gift",
+          "catplan_collectibles",
+          "catplan_security",
+          "catplan_weddings",
+          "catplan_hair",
+          "catplan_business",
+          "catplan_fabric",
+          "catplan_digital",
+          "catplan_food-service",
+          "catplan_equipment",
+          "catplan_renewable",
+          "catplan_wholesale-packaging",
+          "catplan_industrial",
+          "catplan_kindle",
+          "catplan_movies",
+          "catplan_music",
+          "catplan_prime"
+        ]
+      },
+      "step3": {
+        "step": "3",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=3",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "done"
+          },
+          {
+            "t": "2. Store type",
+            "cls": "done"
+          },
+          {
+            "t": "3. Agreement",
+            "cls": "on"
+          },
+          {
+            "t": "4. Store info",
+            "cls": ""
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": ""
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": ""
+          }
+        ],
+        "fields": [
+          "step",
+          "agreed"
+        ]
+      },
+      "step4": {
+        "step": "4",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=4",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "done"
+          },
+          {
+            "t": "2. Store type",
+            "cls": "done"
+          },
+          {
+            "t": "3. Agreement",
+            "cls": "done"
+          },
+          {
+            "t": "4. Store info",
+            "cls": "on"
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": ""
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": ""
+          }
+        ],
+        "fields": [
+          "step",
+          "storeName",
+          "slug",
+          "department",
+          "city",
+          "description"
+        ]
+      },
+      "step5": {
+        "step": "5",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=5",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "done"
+          },
+          {
+            "t": "2. Store type",
+            "cls": "done"
+          },
+          {
+            "t": "3. Agreement",
+            "cls": "done"
+          },
+          {
+            "t": "4. Store info",
+            "cls": "done"
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": "on"
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": ""
+          }
+        ],
+        "fields": [
+          "step",
+          "payoutMethod",
+          "payoutMethod",
+          "payoutMethod",
+          "payoutMobile",
+          "bankName",
+          "accountName",
+          "accountNumber",
+          "firstCoupon",
+          "choiceOn",
+          "shippingTemplate"
+        ]
+      },
+      "step6": {
+        "step": "6",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=6",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "done"
+          },
+          {
+            "t": "2. Store type",
+            "cls": "done"
+          },
+          {
+            "t": "3. Agreement",
+            "cls": "done"
+          },
+          {
+            "t": "4. Store info",
+            "cls": "done"
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": "done"
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": "on"
+          }
+        ],
+        "fields": [
+          "step"
+        ]
+      }
+    },
+    "s1": {
+      "filled": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "after": {
+        "step": "2",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=2",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "done"
+          },
+          {
+            "t": "2. Store type",
+            "cls": "on"
+          },
+          {
+            "t": "3. Agreement",
+            "cls": ""
+          },
+          {
+            "t": "4. Store info",
+            "cls": ""
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": ""
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": ""
+          }
+        ],
+        "fields": [
+          "step",
+          "storeType",
+          "storeType",
+          "brandType",
+          "brandType",
+          "brandType",
+          "catplan_women",
+          "catplan_men",
+          "catplan_girls",
+          "catplan_boys",
+          "catplan_footwear",
+          "catplan_accessories",
+          "catplan_luggage",
+          "catplan_tech",
+          "catplan_phones",
+          "catplan_computers",
+          "catplan_home",
+          "catplan_furniture",
+          "catplan_lighting",
+          "catplan_appliances",
+          "catplan_beauty",
+          "catplan_health",
+          "catplan_sports",
+          "catplan_automotive",
+          "catplan_motorcycles",
+          "catplan_tools",
+          "catplan_baby",
+          "catplan_toys",
+          "catplan_pets",
+          "catplan_garden",
+          "catplan_grocery",
+          "catplan_office",
+          "catplan_crafts",
+          "catplan_books",
+          "catplan_gaming",
+          "catplan_software",
+          "catplan_gift",
+          "catplan_collectibles",
+          "catplan_security",
+          "catplan_weddings",
+          "catplan_hair",
+          "catplan_business",
+          "catplan_fabric",
+          "catplan_digital",
+          "catplan_food-service",
+          "catplan_equipment",
+          "catplan_renewable",
+          "catplan_wholesale-packaging",
+          "catplan_industrial",
+          "catplan_kindle",
+          "catplan_movies",
+          "catplan_music",
+          "catplan_prime"
+        ]
+      }
+    },
+    "s2": {
+      "after": {
+        "step": "3",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=3",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "done"
+          },
+          {
+            "t": "2. Store type",
+            "cls": "done"
+          },
+          {
+            "t": "3. Agreement",
+            "cls": "on"
+          },
+          {
+            "t": "4. Store info",
+            "cls": ""
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": ""
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": ""
+          }
+        ],
+        "fields": [
+          "step",
+          "agreed"
+        ]
+      }
+    },
+    "s3": {
+      "after": {
+        "step": "4",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=4",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "done"
+          },
+          {
+            "t": "2. Store type",
+            "cls": "done"
+          },
+          {
+            "t": "3. Agreement",
+            "cls": "done"
+          },
+          {
+            "t": "4. Store info",
+            "cls": "on"
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": ""
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": ""
+          }
+        ],
+        "fields": [
+          "step",
+          "storeName",
+          "slug",
+          "department",
+          "city",
+          "description"
+        ]
+      }
+    },
+    "s4": {
+      "after": {
+        "step": "5",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=5",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "done"
+          },
+          {
+            "t": "2. Store type",
+            "cls": "done"
+          },
+          {
+            "t": "3. Agreement",
+            "cls": "done"
+          },
+          {
+            "t": "4. Store info",
+            "cls": "done"
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": "on"
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": ""
+          }
+        ],
+        "fields": [
+          "step",
+          "payoutMethod",
+          "payoutMethod",
+          "payoutMethod",
+          "payoutMobile",
+          "bankName",
+          "accountName",
+          "accountNumber",
+          "firstCoupon",
+          "choiceOn",
+          "shippingTemplate"
+        ]
+      }
+    },
+    "s5": {
+      "after": {
+        "step": "6",
+        "url": "http://127.0.0.1:3000/commerce.html?view=seller-register&step=6",
+        "pill": [
+          {
+            "t": "1. Account",
+            "cls": "done"
+          },
+          {
+            "t": "2. Store type",
+            "cls": "done"
+          },
+          {
+            "t": "3. Agreement",
+            "cls": "done"
+          },
+          {
+            "t": "4. Store info",
+            "cls": "done"
+          },
+          {
+            "t": "5. Payout & setup",
+            "cls": "done"
+          },
+          {
+            "t": "6. Verification (KYC)",
+            "cls": "on"
+          }
+        ],
+        "fields": [
+          "step"
+        ]
+      }
+    },
+    "tokenSet": true,
+    "email": "l45b-seller-1796088429813@nook.test",
+    "kycUploads": {
+      "nid_front": {
+        "input": true,
+        "status": "Uploaded — fe15b54b….png"
+      },
+      "nid_back": {
+        "input": true,
+        "status": "Uploaded — 1e82a744….png"
+      },
+      "owner_photo": {
+        "input": true,
+        "status": "Uploaded — 152057e0….png"
+      },
+      "verification_video": {
+        "input": true,
+        "status": "Uploaded — 20d6020f….mp4"
+      },
+      "trade_license": {
+        "input": true,
+        "status": "Uploaded — 77630496….png"
+      }
+    },
+    "kycStatusText": "Verification status: Under review — document set complete.",
+    "afterContinue": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=seller&tab=verification",
+      "heading": "Verification (KYC)",
+      "storeShown": true
+    },
+    "storeApi": {
+      "status": 200,
+      "name": "L45B Test Store",
+      "kyc": "under_review",
+      "docs": 0
+    },
+    "kycApi": {
+      "status": 200,
+      "kycStatus": "under_review",
+      "docs": [
+        "nid_front",
+        "nid_back",
+        "owner_photo",
+        "verification_video",
+        "trade_license"
+      ]
+    }
+  },
+  "product": {
+    "opened": "Add product",
+    "formFound": true,
+    "publishedDefault": "yes",
+    "dialogAfterSave": false,
+    "created": {
+      "apiStatus": 200,
+      "found": true,
+      "id": "f7f38928-f6b1-45a6-a729-896213f16302",
+      "price": 299,
+      "published": null
+    },
+    "id": "f7f38928-f6b1-45a6-a729-896213f16302",
+    "detail": {
+      "status": 200,
+      "images": 1,
+      "stock": 5
+    },
+    "edit": {
+      "found": true,
+      "btn": true,
+      "afterPrice": 349,
+      "dialogPriceBefore": "299"
+    },
+    "delete": {
+      "clicked": {
+        "found": true,
+        "btn": true
+      },
+      "modal": {
+        "title": "Delete this listing?",
+        "text": "Delete this listing?\n×\n\n“L45B Test Product Audit” will be removed. This cannot be undone. (Deleting fails if a non-cancelled order references it.)\n\nDelete listing"
+      },
+      "confirmed": {
+        "modal": true,
+        "clicked": "Delete listing"
+      },
+      "goneAfterConfirm": true
+    }
+  },
+  "orders": {
+    "counts": {
+      "delivered": 6,
+      "placed": 15,
+      "cancelled": 26,
+      "shipped": 7,
+      "completed": 2
+    },
+    "total": 56,
+    "placedId": "7b97960e-2545-4f24-bc54-721af55b7d5f",
+    "placedNumber": null,
+    "manage": {
+      "found": false
+    },
+    "detailPlaced": {
+      "open": false
+    },
+    "shipModal": {
+      "clicked": false,
+      "form": false
+    }
+  },
+  "finances": {
+    "overview": {
+      "len": 3693,
+      "hasPayouts": true,
+      "hasAvailable": true,
+      "hasWithdrawn": true,
+      "withdrawBtn": true
+    },
+    "modal": {
+      "clicked": true,
+      "open": true,
+      "title": "Request payout",
+      "fields": [
+        "amount",
+        "method"
+      ],
+      "text": "Request payout\n×\nAmount (BDT) — available ৳1,141\nPayout method\nbKash\nNagad\nBank transfer\n\nDemo only — this records a pending withdrawal; no real money moves.\n\nRequest payout"
+    },
+    "modalClosed": true,
+    "withdrawalsApi": {
+      "status": 200,
+      "count": 28
+    }
+  },
+  "disputes": {
+    "apiCount": 11,
+    "apiStatuses": [
+      "open",
+      "open",
+      "open",
+      "open",
+      "escalated",
+      "resolved",
+      "escalated",
+      "resolved",
+      "escalated",
+      "resolved",
+      "open"
+    ],
+    "openId": "0cae3bce-46bd-4e39-bcfe-b26f965a7d0d",
+    "tab": {
+      "len": 2569,
+      "hasTable": true,
+      "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications |  | Selling |  | Products | Inventory | Orders | Returns & disputes | Dra"
+    },
+    "opened": {
+      "found": true,
+      "btn": "Open dispute"
+    },
+    "modal": {
+      "open": true,
+      "title": "Dispute — NK-20261130-0063",
+      "hasReplyForm": true,
+      "hasRefundForm": true,
+      "hasReplaceForm": true,
+      "hasEscalate": true,
+      "refundMax": "234"
+    },
+    "replySent": {
+      "stillOpen": true,
+      "textHasReply": true
+    },
+    "replyApi": {
+      "status": 200,
+      "messages": 0,
+      "lastText": null
+    },
+    "counterOffer": {
+      "present": true,
+      "max": "234",
+      "filled": "100"
+    },
+    "escalateConfirm": {
+      "open": true,
+      "title": "Escalate to Nook?",
+      "text": "Escalate to Nook?\n×\n\nSend this dispute about order NK-20261130-0063 to Nook mediation now?\n\nNo money moves now. Nook will review the dispute and decide — you can still reply, propose a partial refund, or resolve it afterwards, but you can't escalate ",
+      "buttons": [
+        "×",
+        "Yes, escalate now",
+        "Cancel"
+      ]
+    },
+    "escalateCancelled": {
+      "stillOpen": false
+    },
+    "escalateNotApplied": "waiting_seller"
+  },
+  "messages": {
+    "len": 1155,
+    "heading": "Messages",
+    "snippet": "DS | Demo Store | Marketplace Store · ★ — · 1 follower | View storefront ↗ |  | General |  | Overview | Notifications |  | Selling |  | Products | Inventory | Orders | Returns & disputes | Draft orders | Abandoned checkouts |  | Customers"
+  },
+  "cleanup": {
+    "sellerDelete": 200,
+    "sellerRelogin": 401,
+    "storeAfterDelete": 401,
+    "l45ProductsLeft": 0,
+    "l45CouponsLeft": 0,
+    "ordersApiOk": 200
+  }
+}

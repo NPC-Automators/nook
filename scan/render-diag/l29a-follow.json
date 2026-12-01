@@ -1,0 +1,33 @@
+{
+  "loop": 29,
+  "lane": "l29a-follow",
+  "leftoverCleanup": {
+    "email": "l29a-buyer-1796075057993@nook.test",
+    "loginStatus": 200,
+    "cartItemsBefore": "{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"00a854be-6820-46db-b84c-54",
+    "deleteStatus": 200,
+    "reloginStatus": 401
+  },
+  "orderFlow": {
+    "register": {
+      "status": 201,
+      "hasToken": true
+    },
+    "cartAdd": {
+      "status": 200
+    },
+    "address": {
+      "status": 201,
+      "addrId": "55544978-dd04-4663-81a7-18d7253b7a81"
+    },
+    "placeOrder": {
+      "status": 405,
+      "orderNo": null,
+      "body": "{}"
+    },
+    "cleanup": {
+      "deleteStatus": 200,
+      "reloginStatus": 401
+    }
+  }
+}

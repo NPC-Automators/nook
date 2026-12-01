@@ -1,0 +1,13 @@
+{
+  "loop": 39,
+  "merge": "demo-login",
+  "errors": [],
+  "dialogOpen": true,
+  "demoBtn": "Demo seller login — Demo Store (verified)",
+  "afterLogin": {
+    "tokenSet": true,
+    "mainHead": "Overview",
+    "mainHasOverview": true,
+    "dialogOpen": false
+  }
+}

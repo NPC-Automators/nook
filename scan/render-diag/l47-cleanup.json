@@ -1,0 +1,37 @@
+{
+  "loop": 47,
+  "lane": "l47-cleanup",
+  "leftoverCleanup": {
+    "l47a-order-1796090647199@nook.test": {
+      "login": {
+        "status": 200,
+        "hasToken": true
+      },
+      "cancelByUuid": {
+        "status": 200
+      },
+      "cartBefore": {
+        "status": 200,
+        "body": "{\"data\":{\"stores\":[],\"subtotal\":0,\"item_count\":0,\"unavailable\":[]}}"
+      },
+      "delete": {
+        "status": 200,
+        "reloginStatus": 401
+      }
+    },
+    "l47a-buyer-1796090390914@nook.test": {
+      "login": {
+        "status": 200,
+        "hasToken": true
+      },
+      "cartBefore": {
+        "status": 200,
+        "body": "{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"00a854be-6820-46db-b84c-54"
+      },
+      "delete": {
+        "status": 200,
+        "reloginStatus": 401
+      }
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "local_home": {
+    "samples_ms": [
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "median_ms": 1
+  },
+  "local_products_api": {
+    "samples_ms": [
+      4,
+      3,
+      3,
+      3,
+      3
+    ],
+    "median_ms": 3
+  },
+  "local_account": {
+    "samples_ms": [
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "median_ms": 1
+  },
+  "live_home": {
+    "samples_ms": [
+      1242,
+      635,
+      707,
+      691,
+      618
+    ],
+    "median_ms": 691
+  },
+  "live_url": "https://ccbzu-2a04-4e41-2c-245--fd39-245.run.pinggy-free.link"
+}

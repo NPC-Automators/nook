@@ -1,0 +1,14 @@
+{
+  "loop": 30,
+  "lane": "l30-cleanup",
+  "leftoverCleanup": {
+    "email": "l30a-buyer-1796075613037@nook.test",
+    "loginStatus": 200,
+    "cartItemsBefore": "{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"00a854be-6820-46db-b84c-54",
+    "deleteStatus": 200,
+    "reloginStatus": 401,
+    "extraCheck": {
+      "status": 401
+    }
+  }
+}

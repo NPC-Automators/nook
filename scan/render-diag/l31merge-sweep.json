@@ -1,0 +1,146 @@
+[
+  {
+    "name": "home",
+    "url": "http://127.0.0.1:3000/",
+    "pageErrors": [
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "header": "nook\n.\nDeliver to\nDhaka\nSearch departmen",
+    "cards": 18
+  },
+  {
+    "name": "deals",
+    "url": "http://127.0.0.1:3000/?department=deals#catalogue",
+    "pageErrors": [
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "cards": 18
+  },
+  {
+    "name": "search",
+    "url": "http://127.0.0.1:3000/?q=sneakers",
+    "pageErrors": [],
+    "cards": 18
+  },
+  {
+    "name": "account",
+    "url": "http://127.0.0.1:3000/commerce.html?view=account",
+    "pageErrors": [],
+    "main": "Home\n›\nAccount\nAccount\n\nSign in to manage your account, orders, wishlist, coins "
+  },
+  {
+    "name": "seller-loggedout",
+    "url": "http://127.0.0.1:3000/commerce.html?view=seller",
+    "pageErrors": [],
+    "h1": "Welcome to Nook Seller Center",
+    "dlg": false
+  },
+  {
+    "name": "seller-register",
+    "url": "http://127.0.0.1:3000/commerce.html?view=seller-register",
+    "pageErrors": [],
+    "h1": "Sell on Nook",
+    "main": "Sell on Nook\n\nOpen your store in six quick steps.\n\nBack to marketplace ↗\nStart s"
+  },
+  {
+    "name": "cart",
+    "url": "http://127.0.0.1:3000/commerce.html?view=cart",
+    "pageErrors": [],
+    "main": "Home\n›\nShopping cart\nShopping cart\n\nSign in to see your cart. Your cart is saved"
+  },
+  {
+    "name": "orders",
+    "url": "http://127.0.0.1:3000/commerce.html?view=orders",
+    "pageErrors": [],
+    "main": "Home\n›\nOrders & returns\nOrders & returns\n\nSign in to see your orders.\n\nSign in"
+  },
+  {
+    "name": "help",
+    "url": "http://127.0.0.1:3000/commerce.html?view=help",
+    "pageErrors": [],
+    "main": "Help Center\nHi, how can we help you today?\nSearch help articles\nSearch\n\nQuick li"
+  },
+  {
+    "name": "store",
+    "url": "http://127.0.0.1:3000/commerce.html?view=store&id=demo-store",
+    "pageErrors": [
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "main": "Home\n›\nSuppliers\n›\nDemo Store\nDS\nDemo Store\n\n4.7★ store rating · 1 follower\n\n+ FOLLOW\nSear"
+  },
+  {
+    "name": "wholesale",
+    "url": "http://127.0.0.1:3000/commerce.html?view=wholesale",
+    "pageErrors": [
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "main": "Home\n›\nWholesale marketplace\nNook Business\nServices\nSuppliers\nRequest a quote\n\nW"
+  },
+  {
+    "name": "pdp",
+    "url": "http://127.0.0.1:3000/commerce.html?view=product&id=00a854be-6820-46db-b84c-54d3145599dd",
+    "pageErrors": [
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED",
+      "console: Failed to load resource: net::ERR_TUNNEL_CONNECTION_FAILED"
+    ],
+    "main": "Home\n›\nMen’s Fashion\n›\nSpykar Men Stripes Grey Sweaters\nEnlarge\nMen’s Fashion\nDemo Store\nSpykar Men Stripes Grey Sweater"
+  }
+]

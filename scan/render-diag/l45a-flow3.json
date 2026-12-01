@@ -1,0 +1,122 @@
+{
+  "loop": 45,
+  "lane": "l45a-flow3",
+  "errors": [],
+  "qa": {
+    "tabClicked": "Questions & Answers",
+    "formPresent": true,
+    "hasTextarea": true,
+    "submitText": "Ask a question",
+    "note": "Ask a question\nAsk a question\n\nQuestions are public. No seller-answer flow exists yet — until the seller can reply, your question shows as awaiting an answer.",
+    "qaListText": "Q: L14C audit test question — does this come in blue?\n\nAwaiting an answer from the seller."
+  },
+  "wishlist": {
+    "saved": {
+      "clicked": true
+    },
+    "tab": {
+      "url": "http://127.0.0.1:3000/commerce.html?view=account&tab=saved",
+      "len": 390,
+      "hasSpykar": true,
+      "snippet": "Home\n›\nAccount\nWelcome, L45A Flow3\n\nManage your shopping and sourcing activity.\n\nOverview\nWishlist\nProfile\nAddresses\nPayment\nNotifications\nMy Coupons\nMy Coins\nFollowed stores\nRecently viewed\nSettings\nShare wishlist\n\nAnyone with the link can see these items — they can't edit your wishlist or see your"
+    }
+  },
+  "recentlyViewed": {
+    "hasSection": true,
+    "snippet": "Recently viewed\nView all\nSpykar Men Stripes Grey Sweaters\n\n−50%\nSuperDeals\n\n৳2,699\n৳5,399\n\nSave ৳2,700\n\n★★★★★ 5.0 · 93 sold\n\nFree shipping on orders over ৳1,500\n\nMore to love\n\n1–18 of 725 results\n\nSor",
+    "hasSpykar": true
+  },
+  "sort": {
+    "pricesBefore": [
+      "৳1,329",
+      "৳1,709",
+      "৳1,550"
+    ],
+    "sortInfo": {
+      "selects": [
+        [
+          "All",
+          "Today's deals",
+          "Women’s Fashion"
+        ],
+        [
+          "Featured",
+          "Price: low to high",
+          "Price: high to low"
+        ],
+        [
+          "All sellers",
+          "Demo Store"
+        ]
+      ],
+      "sortSelIndex": 1
+    },
+    "sortApplied": {
+      "value": "low",
+      "label": "Price: low to high"
+    },
+    "pricesAfter": [
+      "৳800",
+      "৳950",
+      "৳1,279",
+      "৳1,329",
+      "৳1,450"
+    ],
+    "ascending": true
+  },
+  "checkoutCoupon": {
+    "cartAdd": {
+      "status": 200
+    },
+    "placeOrder": {
+      "status": 200,
+      "orderNo": "NK-20261201-0017",
+      "orderId": "5d8e30c3-67f4-4f9e-96e3-47cd7de2845d",
+      "subtotal": 2699,
+      "discount": 0,
+      "total": 2699,
+      "bodyStart": "{\"data\":{\"orders\":[{\"id\":\"5d8e30c3-67f4-4f9e-96e3-47cd7de2845d\",\"user_id\":\"5b103070-32db-49e2-aa64-471d56a43651\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261201-0017\",\"status\":\"placed\",\"subtotal\":2699,\"discount_total\":0,\"shipping_fee\":0,\"coins_used\":0,\"coins_discount\":0,\"total\":2699,\"refund_total\":0,\"recipient\":\"L45A Flow3\",\"phone\":\"01700000001\",\"address\":\"1 Test Road\",\"city\":\"Dhaka\",\"shipping"
+    }
+  },
+  "orders": {
+    "placed": {
+      "orderNo": "NK-20261201-0017",
+      "orderId": "5d8e30c3-67f4-4f9e-96e3-47cd7de2845d"
+    },
+    "list": {
+      "hasOrder": true,
+      "len": 1702,
+      "snippet": "Home\n›\nOrders & returns\nOrders & returns\n\nTrack your orders and manage disputes.\n\nBuyer Protection\n\nFull refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook — payment methods are demo only.\n\nRead buyer protection\nView all\nPlaced\nProcessing\nProcessed\nCompleted\nTo review\nDis"
+    },
+    "detail": {
+      "clicked": "NK-20261201-0017",
+      "url": "http://127.0.0.1:3000/commerce.html?view=order&id=5d8e30c3-67f4-4f9e-96e3-47cd7de2845d",
+      "len": 972,
+      "hasReorder": true,
+      "hasCancel": true,
+      "snippet": "Home\n›\nOrders\n›\nOrder details\nNK-20261201-0017\n\nDemo Store · Dec 01, 2026, 7:38 AM\n\nItems\nOrder placed\n\nSpykar Men Stripes Grey Sweaters × 1 — ৳2,699 (৳2,699 each)\n\nStatus timeline\nOrder placed · 2026-12-01 — Order placed\n\nSeller must ship by 2026-12-04 — an order still unshipped past that date is auto-cancelled.\n\nDelivery\n\nDeliver to L45A Flow3 · "
+    },
+    "reorder": {
+      "clicked": "Reorder",
+      "cartStatus": 200,
+      "cartBody": "{\"data\":{\"stores\":[{\"store_id\":\"demo-store\",\"store_name\":\"Demo Store\",\"lines\":[{\"product_id\":\"00a854be-6820-46db-b84c-54d3145599dd\",\"product_name\":\"Spykar Men Stripes Grey Sweaters\",\"image_path\":\"/uploads/f18f610f-c456-444b-bab7-a6dc953f59fa.webp\",\"variant_id\":null,\"variant_name\":null,\"qty\":1,\"unit_"
+    }
+  },
+  "cleanup": {
+    "cancelByUuid": {
+      "status": 200
+    },
+    "delete": {
+      "status": 200,
+      "reloginStatus": 401
+    }
+  },
+  "register": {
+    "status": 201,
+    "hasToken": true
+  },
+  "address": {
+    "status": 201,
+    "addrId": "cc8e6378-2128-4843-b28a-84edd970e1f7"
+  }
+}

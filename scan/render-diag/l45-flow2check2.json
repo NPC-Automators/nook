@@ -1,0 +1,50 @@
+{
+  "loop": 45,
+  "lane": "l45-flow2check2",
+  "errors": [],
+  "checkoutCoupon": {
+    "withoutCoupon": {
+      "cartStatus": 200,
+      "addrStatus": 201,
+      "status": 200,
+      "orderNo": "NK-20261201-0019",
+      "orderId": "6fd5caf5-46e0-4ab1-87dd-d835f46f7912",
+      "discount": 0,
+      "total": 2699,
+      "bodyStart": "{\"data\":{\"orders\":[{\"id\":\"6fd5caf5-46e0-4ab1-87dd-d835f46f7912\",\"user_id\":\"e22c363b-f1d2-4c97-8e24-500d5cdffc69\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261201-0019\",\"status\":\"placed\",\"subtotal\":2699,\"discount_total\":0,\"shipping_fee\":0,\"coins_us",
+      "cancelStatus": 200,
+      "cleanup": {
+        "delete": 200,
+        "relogin": 401
+      }
+    },
+    "withCoupon": {
+      "cartStatus": 200,
+      "addrStatus": 201,
+      "status": 200,
+      "orderNo": "NK-20261201-0020",
+      "orderId": "4fcfb262-fc83-4e6b-9295-02fb097936a2",
+      "discount": 0,
+      "total": 2699,
+      "bodyStart": "{\"data\":{\"orders\":[{\"id\":\"4fcfb262-fc83-4e6b-9295-02fb097936a2\",\"user_id\":\"a83eb52a-c38b-4c1a-a9fe-f28f0d424ee9\",\"store_id\":\"demo-store\",\"order_number\":\"NK-20261201-0020\",\"status\":\"placed\",\"subtotal\":2699,\"discount_total\":0,\"shipping_fee\":0,\"coins_us",
+      "cancelStatus": 200,
+      "cleanup": {
+        "delete": 200,
+        "relogin": 401
+      }
+    }
+  },
+  "qaTab": {
+    "clicked": "Questions & Answers",
+    "hasQA": true,
+    "qaSection": "Questions & Answers\nStore\nMore to love\nShipping & returns\nWholesale pricing\nBuyer Questions & Answers\nAsk a question\nAsk a question\n\nQuestions are public. No seller-answer flow exists yet — until the seller can reply, your question shows as awaiting an answer.\n\nQ: L14C audit test question — does this come in blue?\n\nAwaiting an answer from the seller.\n\nListing overview\n\nSummary put together from this listing’s details (price, rating, sales and options). It is not a buyer review.\n\nSpykar · Spykar Men Stripes Grey Sweaters in Men’s Fashion, sold by Demo Store ().\nPriced at ৳2,699, 50% below the ৳5,399 list price — you save ৳2,700.\nRated 5.0 out of 5 from 1 review, with 93 sold.\nKey details — Color: Grey · Material: Acrylic · Size: S, M, L, XL.\nFree shipping on orders over ৳1,500.\nIn stock (79",
+    "askBtns": [
+      {
+        "txt": "Ask a question",
+        "aria": null
+      }
+    ],
+    "hasTextarea": true,
+    "dialogOpen": false
+  }
+}
