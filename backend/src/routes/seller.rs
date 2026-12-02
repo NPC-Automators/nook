@@ -8949,6 +8949,9 @@ mod tests {
         // code under test; defensively removed again at the end).
         let filename = format!("{}-l15.png", Uuid::new_v4());
         let path = std::path::Path::new(UPLOAD_DIR).join(&filename);
+        // CI runs in a fresh checkout where `uploads/` may not exist yet
+        // (locally it usually does, which is why this only failed in CI).
+        std::fs::create_dir_all(UPLOAD_DIR).unwrap();
         std::fs::write(&path, b"fake-png").unwrap();
         let url = format!("/uploads/{filename}");
         let product_id = Uuid::new_v4().to_string();
