@@ -1770,10 +1770,31 @@ function sortStoreItems(items, sort) {
    NULL fields are never invented. When none are present the section
    says so honestly instead of showing blanks. */
 function sellerInfoHTML(store) {
+  /* L24 W1 (W4-4): the card used to show a single Country row and
+     white space. Fill it with real store facts the detail endpoint
+     already carries — product count, followers, live feedback rating
+     and positive %. Tier / since stay omitted when null (never
+     invented); a store with none of these still gets the honest
+     empty line below. */
   const rows = [];
   if (store.tier) rows.push([label("Tier"), esc(store.tier)]);
   if (store.since) rows.push([label("Seller since"), esc(String(store.since).slice(0, 10))]);
   if (store.country) rows.push([label("Country"), esc(store.country)]);
+  if (typeof store.product_count === "number" && store.product_count > 0)
+    rows.push([label("Products"), displayNumber(store.product_count)]);
+  const followN =
+    typeof store.follow_count === "number" ? store.follow_count : store.followers;
+  if (typeof followN === "number" && followN > 0)
+    rows.push([label("Followers"), displayNumber(followN)]);
+  const fbRating =
+    typeof store.feedback?.avg_rating === "number"
+      ? store.feedback.avg_rating
+      : typeof store.rating === "number"
+        ? store.rating
+        : null;
+  if (fbRating !== null) rows.push([label("Rating"), `${fbRating.toFixed(1)} / 5`]);
+  if (typeof store.feedback?.positive_pct === "number")
+    rows.push([label("Positive feedback"), `${Math.round(store.feedback.positive_pct)}%`]);
   return `<section class="surface pad" aria-label="Seller information" style="margin-bottom:14px;"><h2 style="margin:0 0 8px;font-size:16px;">${label("Seller info")}</h2>${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<p class="muted">${label("No seller details listed yet.")}</p>`}</section>`;
 }
 /* Shared-coupon landing (Loop 3, W4): seller Share links carry

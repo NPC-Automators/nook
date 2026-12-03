@@ -31,7 +31,7 @@
 /* F100-L15 W1: v19 — suite.js (review modals + returns policy BN,
    seller-sidebar fade toggle), store-language.js (review + policy
    keys), suite.css (seller-sidebar fade) edited. */
-const CACHE_VERSION = "nook-v27";
+const CACHE_VERSION = "nook-v28";
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 

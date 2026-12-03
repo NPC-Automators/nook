@@ -1866,6 +1866,9 @@ button.solid[data-do="confirm-receipt"]:hover {
 .rich-add { margin: 0 10px 10px; justify-self: start; }
 /* search + department */
 .search-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 14px; }
+/* L24 W1 (W4-1): the narrow-screen Filters toggle — hidden on
+   desktop, where the facet sidebar is always visible. */
+.search-filters-toggle { display: none; }
 /* L4-C P1 (Loop 4 fix): at 390px the single-column layout computed
    460px — grid min-content blowout. The track must be allowed to
    shrink below its items' min-content (minmax(0,1fr)), every grid
@@ -1958,6 +1961,15 @@ body:has(#eva-widget) .suite-footer { padding-bottom: 80px; }
 @media (max-width: 760px) {
   .search-layout { grid-template-columns: minmax(0, 1fr); }
   .search-facets { position: static; }
+  /* L24 W1 (W4-1): on phones the full facet stack used to render
+     above the results (first card at Y≈2011 @390). It now hides
+     behind the Filters button; the button is the first thing in the
+     single-column layout, so products start near the top, and the
+     panel opens directly beneath it when tapped. Applying a filter
+     navigates, so the panel starts closed again on the results page. */
+  .search-filters-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 10px 18px; margin-bottom: 12px; border: 1px solid var(--ink); border-radius: 999px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 800; cursor: pointer; }
+  .search-filters-toggle[aria-expanded="true"] { background: var(--ink); color: #fff; }
+  .search-layout:not(.facets-open) .search-facets { display: none; }
   .brand-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .review-histogram { flex-direction: column; }
@@ -2166,6 +2178,13 @@ html { scroll-padding-top: 130px; }
 .tile-row::-webkit-scrollbar { display: none; }
 .tile-row-tile { flex: 0 0 auto; width: 110px; display: grid; justify-items: center; gap: 6px; font-size: 12px; text-align: center; color: var(--ink); }
 .tile-thumb { width: 72px; height: 72px; border-radius: 50%; background: var(--tile); border: 1px solid var(--line); display: grid; place-items: center; font-size: 24px; font-weight: 800; }
+/* L24 W1 (W4-3): a sub-category circle with a real product photo —
+   the image fills the disc (cover-fit) instead of the initial letter. */
+.tile-thumb.tile-thumb-img, .tile-circle.tile-thumb-img { padding: 0; overflow: hidden; }
+.tile-thumb.tile-thumb-img img, .tile-circle.tile-thumb-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* L24 W1 (W4-3, fallback): a sub with no product yet — warm tinted
+   monogram disc instead of placeholder grey. */
+.tile-thumb.tile-thumb-empty, .tile-circle.tile-thumb-empty { background: var(--ax-cream); color: var(--ink); }
 .tile-row-tile:hover .tile-thumb { border-color: var(--ink); }
 .tile-arrow { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: #fff; font-size: 16px; cursor: pointer; }
 .tile-arrow:disabled { opacity: 0.35; cursor: default; }

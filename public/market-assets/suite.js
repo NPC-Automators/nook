@@ -1,4 +1,4 @@
-import { available, ratingFor, ratingLabel, reviewCountFor, liveRatingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, fetchDepartments, nonEmptyDepartmentCount, searchState, stateParams, searchFilters, applyFilters, filterChips, subResultCounts, normalizeSubParam } from "./discovery.js";
+import { available, ratingFor, ratingLabel, reviewCountFor, liveRatingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, fetchDepartments, nonEmptyDepartmentCount, searchState, stateParams, searchFilters, applyFilters, filterChips, subResultCounts, normalizeSubParam, resolveSubName, resolveSubId } from "./discovery.js";
 import { icons } from "./icons.js";
 import { label as local, t, storeLanguage, updateLanguage, displayNumber, stockUnitsLabel, bnDateLabel, bnEta, bnDigits, soldLabel, reviewsLabel, pctOffLabel, itemsLabel, departmentsLabel, availableForLabel, followersLabel as bnFollowersLabel, applyStaticLabels, departmentLabel, translateAttribute, translateAttributeParts } from "./store-language.js";
 import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities, storefrontPageHTML, bindStorefrontPage, fetchStorePageData, aeMenuRows, wholesaleUrl, skeletonGridHTML, noImageTile } from "./storefront.js";
@@ -498,10 +498,76 @@ function schedulePdpDetailRetry(id) {
   const delay = PDP_DETAIL_RETRY_DELAYS[pdpDetailRetryAttempt++];
   pdpDetailRetryTimer = setTimeout(() => pdpDetailRetryTick(id), delay);
 }
-async function loadProductServerData(id) {
+/* L24 W1 (W4-2): the PDP's secondary data — store feedback summary,
+   reviews, own-review ids, related products. These used to be awaited
+   SEQUENTIALLY inside loadProductServerData before paint() could
+   render anything, so first content waited on detail + feedback
+   (~1.7 s) + reviews + related: 7–11 s in the browser. They are
+   independent of each other, so they run concurrently here, and —
+   more importantly — first paint no longer waits for them at all
+   (see loadProductServerData opts.deferSecondary). */
+let pdpSecondaryFor = null;
+let pdpExtrasFor = null;
+async function loadProductSecondary(id) {
+  let cat = null;
+  try { cat = await import("./catalog.js"); } catch { cat = null; }
+  if (!cat) { serverReviews = []; serverRelated = []; return; }
+  const storeId = serverProductDetail?.seller ?? item?.seller;
+  const feedbackTask = (async () => {
+    /* Loop 7 (I2): same live source as the storefront black bar — the
+       feedback summary (GET /stores/:id/feedback-summary) for this
+       product's store, so storeCard() need not read "Not rated yet"
+       for a store with real reviews. Refetched when the store changes. */
+    try {
+      if (storeId && serverStoreFeedback?.storeId !== storeId) {
+        const s = await getStoreFeedbackSummary(storeId);
+        serverStoreFeedback = { storeId, avg_rating: s?.avg_rating ?? null, total_feedback: s?.total_feedback ?? 0 };
+      }
+    } catch { /* storeCard falls back to the catalogue rating */ }
+  })();
+  const reviewsTask = (async () => {
+    try { const r = await cat.fetchProductReviews(id); serverReviews = r?.items ?? []; reviewTotal = r?.total ?? serverReviews.length; reviewTotalPages = Math.max(1, r?.total_pages ?? 1); } catch { serverReviews = []; reviewTotal = 0; reviewTotalPages = 1; }
+  })();
+  const relatedTask = (async () => {
+    try { const rel = await cat.fetchRelatedProducts(id); serverRelated = rel?.items ?? []; } catch { serverRelated = []; }
+  })();
+  await Promise.all([feedbackTask, reviewsTask, relatedTask]);
+  /* FE-2: which of these reviews are the signed-in buyer's own
+     (PATCH /reviews/:id allows only the owner). The normalised
+     reviews carry no user_id, so read the raw rows + /auth/me here. */
+  serverOwnReviewIds = new Set();
+  try {
+    const apiMod = await import("./api.js");
+    if (apiMod.isLoggedIn()) {
+      const me = await apiMod.api("/api/v1/auth/me", { auth: true });
+      const raw = await apiMod.api(`/api/v1/products/${encodeURIComponent(id)}/reviews?per_page=20`, { auth: false });
+      const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
+      if (me?.id) serverOwnReviewIds = new Set(items.filter((r) => r.user_id === me.id).map((r) => r.id));
+    }
+  } catch { serverOwnReviewIds = new Set(); }
+}
+/* Fire-and-forget secondary load for a first paint: runs once per
+   product id (the guard stops the repaint it triggers from starting
+   a second load), then repaints so the reviews / related rails /
+   store card fill in. Never runs for a product the shopper has left. */
+function loadProductSecondaryBackground(id) {
+  if (pdpSecondaryFor === id) return;
+  pdpSecondaryFor = id;
+  void loadProductSecondary(id)
+    .catch(() => {})
+    .then(() => {
+      if (view === "product" && p.get("id") === id) paint();
+    });
+}
+async function loadProductServerData(id, opts = {}) {
   /* M4: detail / reviews / related come from catalog.js (API-only,
      already normalised to the local shape). Posting a review, a helpful
-     vote, protection and address PATCH still use api() directly. */
+     vote, protection and address PATCH still use api() directly.
+     L24 W1 (W4-2): with opts.deferSecondary the detail fetch is the
+     only blocking step — the PDP paints as soon as its item is known
+     and the secondary data fills in behind it (see above). Callers
+     that run after a paint (retry tick, tab refreshes) keep the old
+     blocking call so their repaint sees complete data. */
   let cat = null;
   try { cat = await import("./catalog.js"); } catch { cat = null; }
   if (!cat) { serverReviews = []; serverRelated = []; return; }
@@ -516,32 +582,8 @@ async function loadProductServerData(id) {
       else schedulePdpDetailRetry(id);
     } catch { schedulePdpDetailRetry(id); }
   }
-  /* Loop 7 (I2): same live source as the storefront black bar — the
-     feedback summary (GET /stores/:id/feedback-summary) for this
-     product's store, so storeCard() need not read "Not rated yet"
-     for a store with real reviews. Refetched when the store changes. */
-  try {
-    const storeId = serverProductDetail?.seller ?? item?.seller;
-    if (storeId && serverStoreFeedback?.storeId !== storeId) {
-      const s = await getStoreFeedbackSummary(storeId);
-      serverStoreFeedback = { storeId, avg_rating: s?.avg_rating ?? null, total_feedback: s?.total_feedback ?? 0 };
-    }
-  } catch { /* storeCard falls back to the catalogue rating */ }
-  try { const r = await cat.fetchProductReviews(id); serverReviews = r?.items ?? []; reviewTotal = r?.total ?? serverReviews.length; reviewTotalPages = Math.max(1, r?.total_pages ?? 1); } catch { serverReviews = []; reviewTotal = 0; reviewTotalPages = 1; }
-  /* FE-2: which of these reviews are the signed-in buyer's own
-     (PATCH /reviews/:id allows only the owner). The normalised
-     reviews carry no user_id, so read the raw rows + /auth/me here. */
-  serverOwnReviewIds = new Set();
-  try {
-    const apiMod = await import("./api.js");
-    if (apiMod.isLoggedIn()) {
-      const me = await apiMod.api("/api/v1/auth/me", { auth: true });
-      const raw = await apiMod.api(`/api/v1/products/${encodeURIComponent(id)}/reviews?per_page=20`, { auth: false });
-      const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
-      if (me?.id) serverOwnReviewIds = new Set(items.filter((r) => r.user_id === me.id).map((r) => r.id));
-    }
-  } catch { serverOwnReviewIds = new Set(); }
-  try { const rel = await cat.fetchRelatedProducts(id); serverRelated = rel?.items ?? []; } catch { serverRelated = []; }
+  if (opts.deferSecondary) { loadProductSecondaryBackground(id); return; }
+  await loadProductSecondary(id);
 }
 function orderStatusLabel(status) {
   return local({ placed: "Order placed", confirmed: "Confirmed", shipped: "Shipped", delivered: "Delivered", completed: "Completed", cancelled: "Cancelled" }[status] ?? status);
@@ -612,8 +654,20 @@ async function prefetchCommerce() {
     serverCoins = null; serverCoupons = null; serverWishlist = null;
     serverNotifications = null; serverUnread = 0; serverDisputes = null;
     serverOrderStatusCounts = null; serverCoinsLedger = null;
-    serverPreviews = null; serverProductDetail = null; serverReviews = null; serverRelated = null;
-    serverStoreFeedback = null;
+    serverPreviews = null;
+    /* L24 W1 (W4-2): the product detail is not user-scoped — when
+       boot already fetched it for THIS product, keep it (and the
+       secondary data loadProductSecondaryBackground is fetching for
+       it) instead of wiping it and paying for a second detail fetch
+       inside paint(). Anything else still resets: a stale detail for
+       another product must never paint here. The guards clear too so
+       the next product gets a fresh background load. */
+    const keepingPdp =
+      view === "product" && serverProductDetail?.id === p.get("id");
+    if (!keepingPdp) {
+      serverProductDetail = null; serverReviews = null; serverRelated = null;
+      serverStoreFeedback = null; pdpSecondaryFor = null; pdpExtrasFor = null;
+    }
     serverOrderDetail = null; serverOrderProtection = null; serverPlacedOrders = []; serverOrdersTotalPages = 1;
     serverFollowedStores = null; lastExchange = null;
     /* G3 Loop 5: the reset above also wipes the product detail — for a
@@ -622,7 +676,10 @@ async function prefetchCommerce() {
        re-loads it below, the logged-out branch returned first).
        Product data is not user-scoped: re-load it for this product. */
     if (view === "product" && item) {
-      try { await loadProductServerData(item.id); } catch { /* PDP renders from the catalogue row */ }
+      /* L24 W1 (W4-2): first paint waits only for the detail (already
+         fetched by boot and preserved above) — reviews / related /
+         feedback fill in behind it and repaint when done. */
+      try { await loadProductServerData(item.id, { deferSecondary: true }); } catch { /* PDP renders from the catalogue row */ }
     }
     return;
   }
@@ -824,11 +881,22 @@ async function prefetchCommerce() {
          truth, so the local cache is overwritten from it here. */
       if (tab === "followed" || tab === "overview") await syncFollowedStores();
     } else if (view === "product" && item) {
-      await loadProductServerData(item.id);
-      /* Slice B4: the PDP Follow button must agree with the store
-         page — refresh the follow cache from the server. */
-      await syncFollowedStores();
-      if (typeof s.getWishlist === "function") { try { const w = await s.getWishlist(); const wl = Array.isArray(w) ? w : (w?.items ?? []); saved = new Set(wl.map((x) => x.product_id)); } catch { /* keep the in-memory set */ } }
+      /* L24 W1 (W4-2): same deferral as the logged-out branch — first
+         paint waits only for the detail. The follow-cache + wishlist
+         refreshes are secondary too: they run once per product behind
+         the paint and repaint when done, so a signed-in shopper does
+         not stare at the skeleton while they settle. */
+      await loadProductServerData(item.id, { deferSecondary: true });
+      if (pdpExtrasFor !== item.id) {
+        pdpExtrasFor = item.id;
+        void (async () => {
+          /* Slice B4: the PDP Follow button must agree with the store
+             page — refresh the follow cache from the server. */
+          await syncFollowedStores();
+          if (typeof s.getWishlist === "function") { try { const w = await s.getWishlist(); const wl = Array.isArray(w) ? w : (w?.items ?? []); saved = new Set(wl.map((x) => x.product_id)); } catch { /* keep the in-memory set */ } }
+          if (view === "product" && p.get("id") === item.id) paint();
+        })();
+      }
     }
   } catch (e) {
     // Render with whatever was cached; the action that needs the data
@@ -1894,6 +1962,12 @@ function allReviews() {
 }
 
 function reviewHistogram() {
+  /* L24 W1 (W4-2): reviews now load behind first paint — while the
+     fetch is still in flight (serverReviews === null) say so, instead
+     of flashing the "No reviews yet" line for a product that has
+     reviews. [] (loaded, genuinely none) still shows the honest
+     empty line below. */
+  if (serverReviews === null) return `<p class="muted">${t("Loading reviews…", "রিভিউ লোড হচ্ছে…")}</p>`;
   const s = serverProductDetail?.sample_review_summary;
   const entries = allReviews();
   const total = s?.total ?? entries.length;
@@ -2021,6 +2095,9 @@ async function loadProductQA() {
 }
 
 function reviewList() {
+  /* L24 W1 (W4-2): same loading guard as reviewHistogram — the list
+     must not flash "No reviews match" while the fetch is in flight. */
+  if (serverReviews === null) return `<p class="muted">${t("Loading reviews…", "রিভিউ লোড হচ্ছে…")}</p>`;
   let entries = allReviews().filter((x) => reviewFilter === "all" || x.stars === Number(reviewFilter));
   if (reviewKind === "photo") entries = entries.filter((x) => (x.photos?.length ?? 0) > 0);
   if (reviewKind === "text") entries = entries.filter((x) => String(x.copy ?? "").trim());
@@ -2252,7 +2329,10 @@ async function searchPage(params = p) {
     crumb("Search results") +
     (state.sub ? saleBanner() : "") +
     `<h1 class="search-title" style="overflow-wrap:anywhere;word-break:break-word">${state.query ? t(`Results for “${esc(state.query)}”`, `“${esc(state.query)}” এর ফলাফল`) : state.sub ? esc(state.sub) : state.category === "deals" ? "SuperDeals" : t("Search results", "অনুসন্ধানের ফলাফল")}</h1>` +
-    `<div class="search-layout"><div><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form>${state.rating && res.rows.length === 0 ? `<p class="muted">No rated products yet — the ★★★★ &amp; up rating filter has nothing to match.</p>` : ""}</div><div>${filterChips(state, (next) => searchHref(next))}${sortToolbar(state, (sort) => searchHref({ ...state, order: sort }))}${res.rows.length ? `${resultCountHTML(res.rows.length, res.total)}<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(subject)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
+    `<div class="search-layout">${/* L24 W1 (W4-1): narrow-screen Filters toggle — the full facet
+      stack used to render above the results on phones (first card at
+      Y≈2011 @390), so it now hides behind this button (CSS) and the
+      products start near the top. Desktop never sees it. */""}<button type="button" class="search-filters-toggle" data-do="toggle-filters" aria-expanded="false">${local("Filters")}</button><div><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form>${state.rating && res.rows.length === 0 ? `<p class="muted">No rated products yet — the ★★★★ &amp; up rating filter has nothing to match.</p>` : ""}</div><div>${filterChips(state, (next) => searchHref(next))}${sortToolbar(state, (sort) => searchHref({ ...state, order: sort }))}${res.rows.length ? `${resultCountHTML(res.rows.length, res.total)}<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(subject)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
   );
 }
 /* ---- PK-C department landing (calp-plus template, reports 18/23/
@@ -2264,6 +2344,40 @@ async function searchPage(params = p) {
    grid. NO left filters, NO sort on landings. The Recommended / Shop
    By Brand tabs and the sort select lived here before PK-C; the tabs
    now live on the wholesale category page only. ---- */
+/* L24 W1 (W4-3): sub-category circles used to be grey initial-letter
+   discs on every department / wholesale-cat page. A circle now shows
+   a real product photo from that sub-category when the hydrated
+   catalogue has one (first product whose stored sub resolves to the
+   tile's name); a sub with no product yet keeps the initial letter —
+   the tile still links to its (honestly empty) search. */
+function subThumbSrc(deptId, child) {
+  const hit = products.find(
+    (x) =>
+      x.category === deptId &&
+      (resolveSubName(deptId, x.sub) === child ||
+        x.sub === resolveSubId(deptId, child)),
+  );
+  return hit ? image(hit) : "";
+}
+function subTileThumb(deptId, child, circleClass) {
+  const src = subThumbSrc(deptId, child);
+  if (src)
+    return `<span class="${circleClass} tile-thumb-img" aria-hidden="true"><img src="${esc(src)}" alt="" loading="lazy"></span>`;
+  /* L24 W1 (W4-3, fallback): a sub with no product yet keeps its
+     initial, but on a warm tinted disc — a designed monogram, not
+     the placeholder-grey disc the row used to be. */
+  return `<span class="${circleClass} tile-thumb-empty" aria-hidden="true">${esc(child.trim()[0] ?? "•")}</span>`;
+}
+/* L24 W1 (W4-3): shoppable subs first — the taxonomy lists empty subs
+   ahead of the populated ones (women: the 6 photo tiles sat at
+   indices 24–33, past the first screen of a horizontal scroller),
+   so a shopper only ever saw grey discs. Photo tiles lead, letter
+   tiles follow; taxonomy order is kept inside each group. */
+function orderedSubs(deptId, subs) {
+  return [...subs].sort(
+    (a, b) => (subThumbSrc(deptId, b) ? 1 : 0) - (subThumbSrc(deptId, a) ? 1 : 0),
+  );
+}
 async function departmentPage() {
   const id = p.get("id") || "";
   const dept = departmentMap[id];
@@ -2293,7 +2407,7 @@ async function departmentPage() {
   return (
     crumb([categoryName({ category: id }), url("categories")], deptLabel) +
     `<section class="landing-banner"><h1>${esc(deptLabel)}</h1></section>` +
-    (subs.length ? `<div class="landing-tiles" role="navigation" aria-label="Subcategories">${subs.map((child) => { const tileLabel = local(child); return `<a class="landing-tile" href="${url("search", { department: id, sub: child })}"><span class="tile-circle" aria-hidden="true">${esc(tileLabel.trim()[0] ?? "•")}</span><span>${esc(tileLabel)}</span></a>`; }).join("")}</div>` : "") +
+    (subs.length ? `<div class="landing-tiles" role="navigation" aria-label="Subcategories">${orderedSubs(id, subs).map((child) => { const tileLabel = local(child); return `<a class="landing-tile" href="${url("search", { department: id, sub: child })}">${subTileThumb(id, child, "tile-circle")}<span>${esc(tileLabel)}</span></a>`; }).join("")}</div>` : "") +
     (brands.length ? `<div class="landing-brands" aria-label="Shop by brand">${brands.map((b) => `<a class="brand-circle" href="${url("search", { department: id, brand: b })}" aria-label="${esc(b)}"><span aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("")}</div>` : "") +
     `<div class="more-ways"><h2>${esc(local("More Ways to Shop"))}</h2><span class="for-you-pill">${esc(local("For you"))}</span></div>` +
     (rows.length ? `<div class="suite-grid landing-grid">${rows.map((entry) => richCard(entry)).join("")}</div>${pages > 1 ? `<nav class="pager" aria-label="Department pages">${Array.from({ length: pages }, (_, i) => `<a href="${url("department", { id, page: i + 1 })}" aria-current="${page === i + 1 ? "page" : "false"}">${i + 1}</a>`).join("")}</nav>` : ""}` : empty("No products in this department yet", "Browse another department.", actionLink("All categories", url("categories"))))
@@ -2335,9 +2449,10 @@ async function wholesaleCategoryPage() {
     saleBanner() +
     `<h1 class="search-title">${esc(aeLabel)}</h1>` +
     `<div class="wholesale-tabs-wrap"><div class="section-tabs wholesale-tabs" role="tablist"><button type="button" data-do="wholesale-tab" data-value="recommended" aria-pressed="${tab === "recommended"}" class="${tab === "recommended" ? "active" : ""}">Recommended</button><button type="button" data-do="wholesale-tab" data-value="brands" aria-pressed="${tab === "brands"}" class="${tab === "brands" ? "active" : ""}">Shop By Brand</button></div>` +
-    `<div class="tile-row-wrap" id="wholesale-row-recommended"${tab === "brands" ? ` hidden` : ""}><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="-1" aria-label="Scroll subcategories left" disabled>‹</button><div class="tile-row" role="navigation" aria-label="Subcategories">${subs.map((child) => `<a class="tile-row-tile" href="${url("search", { department: deptId, sub: child })}"><span class="tile-thumb" aria-hidden="true">${esc(child.trim()[0] ?? "•")}</span><span>${esc(child)}</span></a>`).join("")}</div><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="1" aria-label="Scroll subcategories right">›</button></div>` +
+    `<div class="tile-row-wrap" id="wholesale-row-recommended"${tab === "brands" ? ` hidden` : ""}><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="-1" aria-label="Scroll subcategories left" disabled>‹</button><div class="tile-row" role="navigation" aria-label="Subcategories">${orderedSubs(deptId, subs).map((child) => `<a class="tile-row-tile" href="${url("search", { department: deptId, sub: child })}">${subTileThumb(deptId, child, "tile-thumb")}<span>${esc(child)}</span></a>`).join("")}</div><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="1" aria-label="Scroll subcategories right">›</button></div>` +
     `<div class="brand-row" id="wholesale-row-brands"${tab === "recommended" ? ` hidden` : ""}>${brands.length ? brands.map((b) => `<a class="brand-row-tile" href="${url("search", { department: deptId, brand: b })}" aria-label="${esc(b)}"><span class="brand-thumb" aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("") : `<p class="muted">No brands for this category yet.</p>`}</div></div>` +
-    `<div class="search-layout"><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form><div>${filterChips(state, (next) => wsHref(next))}${sortToolbar(state, (sort) => wsHref({ ...state, order: sort }))}${res.rows.length ? `<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(aeLabel)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
+    `<div class="search-layout">${/* L24 W1 (W4-1): narrow-screen Filters toggle — same collapse as
+      the search page (see above). */""}<button type="button" class="search-filters-toggle" data-do="toggle-filters" aria-expanded="false">${local("Filters")}</button><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form><div>${filterChips(state, (next) => wsHref(next))}${sortToolbar(state, (sort) => wsHref({ ...state, order: sort }))}${res.rows.length ? `<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(aeLabel)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
   );
 }
 /* PK-E: Shop Radar expand state (module-local, not persisted). */
@@ -3231,7 +3346,7 @@ function coinsWallet() {
 
 function paymentTab() {
   const methods = serverPayments ?? [];
-  return `<section class="surface pad"><h2>${local("Saved payment methods")}</h2>${note("Demo only — only the last 4 digits are stored. No real card or wallet is charged.")}<p class="muted"><small>${local("Bonus balance: Nook has no bonus balance — coins are what reduce your total at checkout (100 coins = ৳10 off).")}</small></p><p class="scheme-badges" aria-label="Demo payment methods"><span>Visa</span><span>Mastercard</span><span>bKash</span><span>Nagad</span><span>Cash on delivery</span></p><p class="muted"><small>${local("PCI DSS note: Nook never asks for or stores real card numbers — only the last 4 digits of a demo method are kept, and no real payment is ever taken.")}</small></p>${methods.length ? `<ul class="wallet-list">${methods.map((m) => `<li><div><strong>${esc(m.label)}</strong><small>${esc(m.kind)}${m.last4 ? " ···· " + esc(m.last4) : ""}</small></div><div class="pdp-shortcuts">${m.is_default ? badge(local("Default")) : button("Set default", "default-payment", m.id)}${button("Remove", "remove-payment", m.id)}</div></li>`).join("")}</ul>` : `<p class="muted">${local("No payment methods saved yet.")}</p>`}<h3>${local("Add a method (demo)")}</h3><form class="suite-form" data-form="payment"><label>${local("Method")}<select name="kind"><option value="card">${local("Card")}</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="cod">Cash on delivery</option></select></label>${field("Label (e.g. Visa)", "label", 'required maxlength="40"')}${field("Last 4 digits", "last4", 'maxlength="4" pattern="[0-9]{4}" inputmode="numeric"')}<button class="solid">${local("Save payment method")}</button></form></section>`;
+  return `<section class="surface pad"><h2>${local("Saved payment methods")}</h2>${note("Demo only — only the last 4 digits are stored. No real card or wallet is charged.")}<p class="muted"><small>${local("Bonus balance: Nook has no bonus balance — coins are what reduce your total at checkout (100 coins = ৳10 off).")}</small></p><p class="scheme-badges" aria-label="Demo payment methods"><span>Visa</span><span>Mastercard</span><span>bKash</span><span>Nagad</span><span>Cash on delivery</span></p><p class="muted"><small>${local("Note: Nook never asks for or stores real card numbers — only the last 4 digits of a demo method are kept, and no real payment is ever taken.")}</small></p>${methods.length ? `<ul class="wallet-list">${methods.map((m) => `<li><div><strong>${esc(m.label)}</strong><small>${esc(m.kind)}${m.last4 ? " ···· " + esc(m.last4) : ""}</small></div><div class="pdp-shortcuts">${m.is_default ? badge(local("Default")) : button("Set default", "default-payment", m.id)}${button("Remove", "remove-payment", m.id)}</div></li>`).join("")}</ul>` : `<p class="muted">${local("No payment methods saved yet.")}</p>`}<h3>${local("Add a method (demo)")}</h3><form class="suite-form" data-form="payment"><label>${local("Method")}<select name="kind"><option value="card">${local("Card")}</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="cod">Cash on delivery</option></select></label>${field("Label (e.g. Visa)", "label", 'required maxlength="40"')}${field("Last 4 digits", "last4", 'maxlength="4" pattern="[0-9]{4}" inputmode="numeric"')}<button class="solid">${local("Save payment method")}</button></form></section>`;
 }
 
 function addressesTab() {
@@ -3324,7 +3439,7 @@ function accountPage() {
           actionLink("Browse products", "/"),
         );
   } else if (tab === "profile")
-    content = `<section class="surface pad"><h2>${local("Profile")}</h2>${note("Saved to your account.")}<p class="muted">${t(`Email: ${esc(profile.email ?? "")} (can't be changed here)`, `ইমেইল: ${esc(profile.email ?? "")} (এখানে পরিবর্তন করা যাবে না)`)}</p><form class="suite-form" data-form="profile">${field("Display name", "name", `required maxlength="70" value="${esc(profile.name ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" value="${esc(profile.phone ?? "")}"`)}<button class="solid">${local("Save profile")}</button></form></section>`;
+    content = `<section class="surface pad"><h2>${local("Profile")}</h2><p class="muted">${t(`Email: ${esc(profile.email ?? "")} (can't be changed here)`, `ইমেইল: ${esc(profile.email ?? "")} (এখানে পরিবর্তন করা যাবে না)`)}</p><form class="suite-form" data-form="profile">${field("Display name", "name", `required maxlength="70" value="${esc(profile.name ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" value="${esc(profile.phone ?? "")}"`)}<button class="solid">${local("Save profile")}</button></form></section>`;
   else if (tab === "payment")
     content = paymentTab();
   else if (tab === "addresses")
@@ -4096,6 +4211,19 @@ document.addEventListener("click", (event) => {
     const br = wrap.querySelector("#wholesale-row-brands");
     if (rec) rec.hidden = value !== "recommended";
     if (br) br.hidden = value !== "brands";
+    return;
+  }
+  if (action === "toggle-filters") {
+    /* L24 W1 (W4-1): narrow-screen Filters toggle — opens/closes the
+       facet panel on the search / wholesale-cat pages. The panel is
+       hidden by CSS unless .search-layout carries .facets-open; the
+       toggle is display:none on desktop, so this never fires there.
+       Applying a filter submits the form and navigates, so the panel
+       starts closed again on the results page. */
+    const layout = control.closest(".search-layout");
+    if (!layout) return;
+    const open = layout.classList.toggle("facets-open");
+    control.setAttribute("aria-expanded", String(open));
     return;
   }
   if (action === "tile-scroll") {

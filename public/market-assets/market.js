@@ -80,15 +80,12 @@ const categories = {
   tech: ["Tech", "devices"],
   home: ["Home & living", "house"],
 };
-/* Event coupon tiles shown inside the sale hero (PK-B). These are
-   Nook-original Big Sale event tiers for this sale — never
-   AliExpress's live codes (D-06). They are display codes: a code only
-   applies at checkout if the backend actually has it, and Copy
-   validates live against the server cart when signed in. */
-const HERO_COUPONS = [
-  { off: 500, min: 3100, code: "NOOKBF500" },
-  { off: 370, min: 1850, code: "NOOKBF370" },
-];
+/* Coupon system OFF (user decision 2026-12-03): NOOKBF500 / NOOKBF370
+   are left to expire (2026-12-04 07:59) with no extension and no
+   replacement — so the hero no longer advertises any coupon codes.
+   The hero coupon tiles + their render call were removed here; the
+   coupons wallet page, checkout coupon application and backend are
+   untouched. */
 /* D-04 DECISION (taken, not silent): the "% OFF" headline figure is
    COMPUTED from live catalogue data — the top discount in the
    catalogue right now — never hard-coded 80%/90%. With no discount
@@ -665,20 +662,10 @@ get("filters").innerHTML = [
   .join("") +
   `<button class="filter filter-choice" type="button" id="choice-filter" aria-pressed="false">${local("Nook Choice")}</button>`;
 const categoryUrl = (key) => "/?department=" + key + "#catalogue";
-/* PK-B sale hero: static event coupon tiles inside the hero (always
-   rendered — they are event codes, not catalogue-derived), rotating
-   headline, and rotating product tiles fed by real catalogue items.
-   On the empty DB the product tiles hide; the hero itself still shows
-   the sale headline and event coupons (no end-date line — L4-C P3). */
-function renderHeroCoupons() {
-  get("hero-coupon-tiles").innerHTML = HERO_COUPONS.map(
-    (coupon) => `
-  <article class="hero-coupon">
-    <div><strong>${price(coupon.off)} ${local("OFF")}</strong><small>${t(`orders ${price(coupon.min)}+`, `${price(coupon.min)}+ অর্ডারে`)}</small><code>${t("Code:", "কোড:")}${esc(coupon.code)}</code></div>
-    <button type="button" class="coupon-copy" data-copy="${esc(coupon.code)}">${local("Copy")}</button>
-  </article>`,
-  ).join("") + `<a class="hero-coupon-more" href="/?view=coupons#catalogue">${local("Coupon Center")} ›</a>`;
-}
+/* PK-B sale hero: rotating headline, and rotating product tiles fed
+   by real catalogue items. On the empty DB the product tiles hide;
+   the hero itself still shows the sale headline (no end-date line —
+   L4-C P3). Coupon tiles removed 2026-12-03 (coupon system OFF). */
 function heroProductPool() {
   const byDiscount = [...catalog]
     .filter((item) => stockFor(item) > 0)
@@ -807,7 +794,6 @@ function renderHero() {
      end-date line: there is no campaign end date (L4-C P3). */
   buildHeroHeadlines();
   renderHeroHeadline();
-  renderHeroCoupons();
   renderHeroProducts();
   ensureHeroControls();
   bindHeroHover();

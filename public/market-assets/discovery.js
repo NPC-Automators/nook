@@ -541,8 +541,17 @@ function brandFilterHTML(state) {
   const ranked = brands
     .map((brand) => ({ brand, count: counts.get(brand) ?? 0 }))
     .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand));
-  const popular = ranked.slice(0, BRAND_POPULAR_COUNT);
-  const rest = ranked.slice(BRAND_POPULAR_COUNT);
+  /* L24 W1 (W4-7): "Nook Choice" is a programme, not a brand (it
+     already has its own Deals & discounts facet), and "Generic" is
+     the unbranded fallback value — neither belongs in "Popular
+     brands", where they used to take the top two slots. They stay in
+     the full A–Z list below, so their products are still filterable
+     by brand; only the popular shortlist is real brands. */
+  const PROGRAMME_BRANDS = new Set(["nook choice", "generic"]);
+  const popular = ranked
+    .filter(({ brand }) => !PROGRAMME_BRANDS.has(brand.toLowerCase()))
+    .slice(0, BRAND_POPULAR_COUNT);
+  const rest = ranked.filter(({ brand }) => !popular.some((p) => p.brand === brand));
   const isChecked = (brand) => state.brand?.toLowerCase() === brand.toLowerCase();
   const radio = ({ brand, count }) =>
     `<label class="facet-radio" data-brand-option="${esc(brand.toLowerCase())}"><input type="radio" name="brand" value="${esc(brand)}" ${isChecked(brand) ? "checked" : ""}> ${esc(brand)}${count ? ` (${displayNumber(count)})` : ""}</label>`;

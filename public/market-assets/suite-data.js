@@ -537,7 +537,10 @@ export function normalizeApiStore(s) {
       .toUpperCase(),
     rating: s.rating ?? null,
     followers: s.followers ?? 0,
-    product_count: s.product_count ?? 0,
+    /* L24 W1 (W4-4): the store detail carries the live product total
+       under products.total — pass it through so the storefront
+       Seller-info card can show a real product count. */
+    product_count: s.products?.total ?? s.product_count ?? 0,
     /* Slice B4 (GET /stores/:id detail): real follow count (rows in
        store_follows), tier / since / country — all NULL for existing
        stores, never invented. The list endpoint carries none of these
