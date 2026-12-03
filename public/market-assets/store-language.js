@@ -802,6 +802,7 @@ const labels = {
   "Visit storefront": "দোকান দেখুন",
   "Unfollow": "আনফলো করুন",
   "Not rated yet": "এখনো রেটিং নেই",
+  "Ratings for Item as described, Communication and Shipping speed aren't shown yet — only the overall store rating above.": "পণ্য যেমন বর্ণনা করা হয়েছে, যোগাযোগ এবং ডেলিভারির গতি — এগুলোর আলাদা রেটিং এখনো দেখানো হয় না, শুধু উপরের সামগ্রিক রেটিংটিই দেখানো হয়।",
   "This store has no ratings yet.": "এই দোকানের এখনো কোনো রেটিং নেই।",
   "Following a store saves it in your account.": "দোকান ফলো করলে তা আপনার অ্যাকাউন্টে সংরক্ষিত হয়।",
   "Follow store": "দোকান ফলো করুন",

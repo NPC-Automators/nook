@@ -574,6 +574,16 @@ async function renderPicker(kind, host) {
     host.innerHTML = noOrderFound;
     return;
   }
+  /* Loop 22 W1 (L21-W4-3): the return picker must not offer cancelled
+     orders — a cancelled order cannot be returned, so listing it invites
+     a dead-end pick. Filter frontend-side, return kind only: track /
+     refund / cancel legitimately list every order (cancel even explains
+     the already-cancelled state in its detail view). */
+  const shown = kind === "return" ? orders.filter((o) => o.status !== "cancelled") : orders;
+  if (!shown.length) {
+    host.innerHTML = noOrderFound;
+    return;
+  }
   const titles = {
     track: "Choose an order to track",
     return: "Choose an order to return",
@@ -583,7 +593,7 @@ async function renderPicker(kind, host) {
   host.innerHTML = `<p class="muted">${esc(local(titles[kind] || "Choose an order"))}</p>
     <form class="help-order-lookup" data-help-order-lookup><label class="sr-only" for="help-order-lookup">${local("Find an older order by number")}</label><input id="help-order-lookup" name="order" type="search" placeholder="${local("Find an older order by number")}" autocomplete="off"><button class="quiet" type="submit">${local("Find")}</button></form>
     <p class="muted" data-help-order-lookup-note>${local("Showing your 20 most recent orders.")}</p>
-    <div class="help-order-list">${orders.map(orderLine).join("")}</div>
+    <div class="help-order-list">${shown.map(orderLine).join("")}</div>
     <div class="help-picker-detail" id="help-picker-detail"></div>`;
 }
 
@@ -600,13 +610,16 @@ async function lookupOrderByNumber(form) {
   try {
     const pg = await getOrders({ search: term, page: 1, per_page: 5 });
     const items = Array.isArray(pg) ? pg : (pg?.items ?? []);
-    if (!items.length) {
+    /* Loop 22 W1 (L21-W4-3): same cancelled filter as the return picker
+       list — a looked-up cancelled order must not appear as returnable. */
+    const shown = pickerKind === "return" ? items.filter((o) => o.status !== "cancelled") : items;
+    if (!shown.length) {
       list.innerHTML = `<p class="help-empty">${t(`No order matches “${esc(term)}”.`, `“${esc(term)}” এর সাথে কোনো অর্ডার মেলেনি।`)}</p>`;
       if (note) note.textContent = local("No match — check the order number and try again.");
       return;
     }
-    list.innerHTML = items.map(orderLine).join("");
-    if (note) note.textContent = t(`${items.length} match${items.length === 1 ? "" : "es"} for “${term}”.`, `“${term}” এর জন্য ${bnDigits(items.length)}টি মিল পাওয়া গেছে।`);
+    list.innerHTML = shown.map(orderLine).join("");
+    if (note) note.textContent = t(`${shown.length} match${shown.length === 1 ? "" : "es"} for “${term}”.`, `“${term}” এর জন্য ${bnDigits(shown.length)}টি মিল পাওয়া গেছে।`);
   } catch {
     list.innerHTML = `<p class="help-empty">${local("Couldn't search orders — try again.")}</p>`;
   }
@@ -1167,6 +1180,46 @@ const EVA_PILL_INTERACTIVE = "a,button,input,select,textarea,[role='button'],sum
    fires for it — the label itself is the clickable surface. */
 const EVA_PILL_SETTINGS_TEXT = "p,h2,h3,small,legend,label";
 const evaOnSettingsTab = () => view === "account" && p.get("tab") === "settings";
+/* Loop 23 W1 (L22-W4-2 upgraded): CONTENT-AWARE text rule. The Loop 18
+   settings-only text rule and the Loop 22 footer rule were both scoped —
+   the pill still sat on readable body text at first paint (coins exchange
+   terms @390, "Review — +5 coins" + "Recent activity" @1280, the order
+   summary H2 in BN @390). The pill now hides whenever its rect intersects
+   ANY visible text-bearing element anywhere on the page (outside the
+   header, the footer — already covered — and the widget itself). A
+   text-bearing element is one with a direct non-blank text node: that
+   keeps containers (which hold text only via children) out of the list
+   while catching leaf text (p, h1–h6, li, dt/dd, td, span, label, …).
+   The candidate list is cached and rebuilt only when the DOM mutates
+   (MutationObserver marks it dirty) or the cache is >2s old, so the
+   scroll handler stays cheap: it re-checks live rects, not the DOM.
+   Visibility/opacity are checked only for an element that actually
+   overlaps the pill rect, so the per-scroll cost is a rect walk that
+   breaks on the first hit. Hiding is the safe direction: a pill that
+   hides too eagerly costs one tap (Eva stays reachable via Help
+   Center links); a pill that covers text hides shopper-visible copy. */
+let evaTextCache = null;
+let evaTextCacheAt = 0;
+let evaTextDirty = true;
+function evaTextElements() {
+  const now = Date.now();
+  if (evaTextCache && !evaTextDirty && now - evaTextCacheAt < 2000) return evaTextCache;
+  const wrap = $("eva-widget");
+  const out = [];
+  for (const el of document.querySelectorAll("body *:not(script):not(style)")) {
+    if (wrap && wrap.contains(el)) continue;
+    if (el.closest("header") || el.closest("footer") || el.closest("svg") || el.closest('[aria-hidden="true"]')) continue;
+    let hasText = false;
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3 && n.textContent.trim()) { hasText = true; break; }
+    }
+    if (hasText) out.push(el);
+  }
+  evaTextCache = out;
+  evaTextCacheAt = now;
+  evaTextDirty = false;
+  return out;
+}
 let evaPillWatchersBound = false;
 function evaPillOverlapsControl() {
   const wrap = $("eva-widget");
@@ -1201,6 +1254,36 @@ function evaPillOverlapsControl() {
       }
     }
   }
+  /* Loop 23 W1 (L22-W4-2 upgraded): content-aware — hide over ANY
+     readable text, not just settings text or the footer. Any rect
+     intersection with a visible text-bearing element hides the pill;
+     it shows again as soon as the spot is clear (the pill's own rect
+     does not move while hidden, so the test keeps it hidden while
+     text is still underneath). Tiny (≤1px) rects are sr-only text. */
+  for (const el of evaTextElements()) {
+    const b = el.getBoundingClientRect();
+    if (!b.width || !b.height || b.width <= 1 || b.height <= 1) continue;
+    if (b.right <= r.left || b.left >= r.right || b.bottom <= r.top || b.top >= r.bottom) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === "hidden" || cs.display === "none" || cs.opacity === "0") continue;
+    return true;
+  }
+  /* Loop 22 W1 (L21-W4-2): hide over the site footer too. The footer
+     is prose as well as links — the interactive rule already hides the
+     pill over footer LINKS, but the "Pay with" prose sits under the
+     pill at page bottom (and, on short order pages, at scroll 0) with
+     nothing to hide it: the footer's bottom padding only clears its
+     LAST row at max scroll, while the fixed pill sweeps across the
+     whole footer as the shopper scrolls through it. Any rect
+     intersection with the footer hides the pill; it shows again as
+     soon as the footer leaves the pill's band. On short pages where
+     the footer fills the band at every scroll position the pill stays
+     hidden — Eva is still one tap away via the Help Center links. */
+  const footer = document.querySelector("footer");
+  if (footer) {
+    const f = footer.getBoundingClientRect();
+    if (f.width && f.height && !(f.right <= r.left || f.left >= r.right || f.bottom <= r.top || f.top >= r.bottom)) return true;
+  }
   return false;
 }
 function evaSyncPillVisibility() {
@@ -1234,6 +1317,9 @@ function evaBindPillWatchers() {
   if (main && typeof MutationObserver === "function") {
     let debounce = 0;
     const obs = new MutationObserver(() => {
+      /* Loop 23 W1: a repaint can add/remove text under the pill, so
+         the cached text-element list must be rebuilt on the next sync. */
+      evaTextDirty = true;
       clearTimeout(debounce);
       debounce = setTimeout(evaSyncPillVisibility, 150);
     });
@@ -1243,6 +1329,11 @@ function evaBindPillWatchers() {
   /* Late layout shifts (images) can move a control under the pill. */
   setTimeout(evaSyncPillVisibility, 400);
   setTimeout(evaSyncPillVisibility, 1200);
+  /* Loop 23 W1: content settles slowly on some pages (store/account
+     data arrives seconds after paint) — re-check with a fresh text
+     list after the late paint, not just the cached one. */
+  setTimeout(() => { evaTextDirty = true; evaSyncPillVisibility(); }, 2500);
+  setTimeout(() => { evaTextDirty = true; evaSyncPillVisibility(); }, 5000);
   schedule();
 }
 function mountEvaWidget() {

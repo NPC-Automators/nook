@@ -1607,7 +1607,7 @@ function storeFeedbackHTML(store, items, state) {
       <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>${label("Communication")}</dt><dd style="margin:0;">${label("Not rated yet")}</dd></div>
       <div style="display:flex;justify-content:space-between;padding:4px 0;"><dt>${label("Shipping speed")}</dt><dd style="margin:0;">${label("Not rated yet")}</dd></div>
     </dl>
-    <p class="muted" style="font-size:12px;">Store feedback is aggregated by GET /stores/:id/feedback-summary (average rating, total reviews, positive %), but that summary carries no per-dimension breakdown — Item as described / Communication / Shipping speed are not reported yet.</p>
+    <p class="muted" style="font-size:12px;">${label("Ratings for Item as described, Communication and Shipping speed aren't shown yet — only the overall store rating above.")}</p>
   </section>`;
   if (fb.status === "idle" || fb.status === "loading")
     return `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">${left}<section style="flex:1;min-width:260px;"><h2 style="margin:0;font-size:16px;">${label("Customer reviews")}</h2><p class="muted">${label("Loading this store's reviews…")}</p></section></div>`;
