@@ -1834,10 +1834,25 @@ button.solid[data-do="confirm-receipt"]:hover {
 .qa-item p { margin-top: 6px; color: var(--muted); font-size: 13px; }
 /* rich cards (search / department / more to love) */
 .rich-card { background: #fff; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; min-width: 0; display: flex; flex-direction: column; position: relative; /* Loop 1 W4 (W2 filing X5): same containment W2 gave home cards — a z-indexed child (.rich-cart z 2, .card-hover z 1) must not escape the card and paint above a non-modal dialog the way home .card-cart buttons did over the BIG SALE modal. */ isolation: isolate; }
-.rich-image { aspect-ratio: 1.28; background: var(--tile); margin: 5px; border-radius: 6px; padding: 8px; position: relative; }
-.rich-image img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
-.rich-copy { padding: 7px 10px 10px; display: grid; gap: 3px; flex: 1; }
-.rich-copy h3 { font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Loop 21 W1 (P0, user-reported tall cards): the image box MUST be a
+   fixed square — before, the <a> wrapping the <img> had auto height,
+   so a portrait photo's intrinsic ratio (e.g. 450x800) stretched the
+   box from 226px to 390px and the whole row ballooned. display:grid
+   makes the aspect-ratio height definite for the <a>, and cover crops
+   the photo to the square (judged by eye on the search + women's
+   grids: shoes and model shots stay fully recognisable,
+   AliExpress-style). */
+.rich-image { aspect-ratio: 1.28; background: var(--tile); margin: 5px; border-radius: 6px; padding: 8px; position: relative; display: grid; overflow: hidden; }
+.rich-image > a { display: grid; min-height: 0; min-width: 0; }
+.rich-image img { width: 100%; height: 100%; object-fit: cover; mix-blend-mode: multiply; }
+/* Loop 21 W1: align-content:start — before, the grid stretched its
+   rows to fill the card, inflating save/ship/tagline rows to ~43px and
+   the fraud pill to ~71px on short cards in tall rows. Slack now sits
+   below the fraud button instead of inside the rows. */
+.rich-copy { padding: 7px 10px 10px; display: grid; gap: 3px; flex: 1; align-content: start; }
+/* Loop 21 W1: min-height reserves the 2-line title box (2 x 13px x 1.3
+   = 33.8px) so 1-line titles do not pull the price row up. */
+.rich-copy h3 { font-size: 13px; line-height: 1.3; min-height: 34px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rich-price .money { font-size: 16px; }
 .rich-price .money.sale { color: var(--red); }
 .rich-price s { color: var(--muted); font-size: 12px; }
