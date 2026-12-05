@@ -72,12 +72,41 @@
     banner.id = "nook-pwa-banner";
     banner.className = "nook-pwa-banner";
     banner.setAttribute("role", "dialog");
-    banner.setAttribute("aria-label", "Install Nook Market");
-    banner.innerHTML =
-      "<p><strong>Install Nook Market</strong>" +
-      "<span class=\"nook-pwa-note\">Add this site to your home screen for faster access. No app-store download — it installs from your browser.</span></p>" +
-      "<button type=\"button\" class=\"nook-pwa-install\">Install</button>" +
-      "<button type=\"button\" class=\"nook-pwa-dismiss\">Dismiss</button>";
+    /* F100 Loop 29 W1: aria-label is screen-reader copy — this is a
+       classic script (no module imports), so read the stored language
+       directly instead of importing the dictionary. */
+    banner.setAttribute(
+      "aria-label",
+      (() => {
+        try {
+          return localStorage.getItem("nook-market-store-language") === "bn"
+            ? "নুক মার্কেট ইনস্টল করুন"
+            : "Install Nook Market";
+        } catch {
+          return "Install Nook Market";
+        }
+      })(),
+    );
+    /* F100 Loop 30 W1: the visible text is shopper copy too — the
+       Loop 29 fix covered only the aria-label. Same pattern as the
+       aria-label above: classic script, no module imports, so read
+       the stored language directly. */
+    const isBn = (() => {
+      try {
+        return localStorage.getItem("nook-market-store-language") === "bn";
+      } catch {
+        return false;
+      }
+    })();
+    banner.innerHTML = isBn
+      ? "<p><strong>নুক মার্কেট ইনস্টল করুন</strong>" +
+        "<span class=\"nook-pwa-note\">দ্রুত ব্যবহারের জন্য এই সাইটটি আপনার হোম স্ক্রিনে যোগ করুন। কোনো অ্যাপ-স্টোর ডাউনলোড নয় — এটি আপনার ব্রাউজার থেকেই ইনস্টল হয়।</span></p>" +
+        "<button type=\"button\" class=\"nook-pwa-install\">ইনস্টল করুন</button>" +
+        "<button type=\"button\" class=\"nook-pwa-dismiss\">বন্ধ করুন</button>"
+      : "<p><strong>Install Nook Market</strong>" +
+        "<span class=\"nook-pwa-note\">Add this site to your home screen for faster access. No app-store download — it installs from your browser.</span></p>" +
+        "<button type=\"button\" class=\"nook-pwa-install\">Install</button>" +
+        "<button type=\"button\" class=\"nook-pwa-dismiss\">Dismiss</button>";
     banner.querySelector(".nook-pwa-install").addEventListener("click", async () => {
       if (!deferredPrompt) {
         hideBanner();

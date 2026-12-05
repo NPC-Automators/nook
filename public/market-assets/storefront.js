@@ -285,7 +285,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
   const compareCount = (() => { try { return read("compare", []).filter((id) => typeof id === "string").length; } catch { return 0; } })();
   container.innerHTML = `
     <div class="market-header-main">
-      <a href="/" class="market-logo" aria-label="Nook Market home">nook<span>.</span></a>
+      <a href="/" class="market-logo" aria-label="${label("Nook Market home")}">nook<span>.</span></a>
       ${simpleHeader ? `<button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>` : ""}
       <button type="button" class="market-header-action market-delivery" data-header="delivery">
         ${icon("package")}<span><small>${label("Deliver to")}</small><strong data-delivery-label>${esc(label(deliveryCity()))}</strong></span>
@@ -1359,7 +1359,7 @@ function storeBarHTML(store, follow) {
   const followed = follow?.followed === true;
   return `<section class="store-bar" style="flex-wrap:wrap;">
     <div style="display:flex;align-items:center;gap:12px;min-width:0;">${storeLogoHTML(store)}<h1>${esc(store.name)}</h1>${store.tier ? `<span style="flex:none;border:1px solid #fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;">${esc(store.tier)}</span>` : ""}</div>
-    <p style="margin:0;text-align:center;"><button type="button" data-store-tab="feedback" title="See store feedback" style="background:none;border:0;display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 10px;color:#fff;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;">${esc(stats)}</button></p>
+    <p style="margin:0;text-align:center;"><button type="button" data-store-tab="feedback" title="${label("See store feedback")}" style="background:none;border:0;display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 10px;color:#fff;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;">${esc(stats)}</button></p>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#191919;min-height:44px;padding:12px 18px;font-size:13px;font-weight:800;cursor:pointer;">${followed ? label("✓ FOLLOWING") : label("+ FOLLOW")}</button>
       <button type="button" data-store-search-pill style="flex:none;border:0;border-radius:999px;background:#555;color:#fff;min-height:44px;padding:12px 14px;font-size:13px;font-weight:700;cursor:pointer;">${label("Search in this store")}</button>
@@ -1391,7 +1391,7 @@ function storeTabsHTML(tab, items) {
      translates them. "Sale"/"Feedback" already have dictionary keys;
      "Store Home"/"Products" do not yet — label() falls back to the
      English text until U1 adds the keys. */
-  return `<nav class="store-tabs" aria-label="Store sections" style="display:flex;gap:2px;align-items:flex-end;border-bottom:1px solid #e5e5e5;margin-bottom:14px;">
+  return `<nav class="store-tabs" aria-label="${label("Store sections")}" style="display:flex;gap:2px;align-items:flex-end;border-bottom:1px solid #e5e5e5;margin-bottom:14px;">
     ${btn("home", label("Store Home"))}
     <span data-store-products-wrap style="position:relative;">
       <button type="button" data-store-tab="products" aria-haspopup="true" aria-expanded="false" style="border:0;border-bottom:2px solid ${tab === "all-items" ? "#191919" : "transparent"};background:none;min-height:44px;padding:11px 12px;font:inherit;font-size:14px;font-weight:${tab === "all-items" ? 800 : 650};color:#191919;cursor:pointer;">${label("Products")} <span data-store-products-caret>⌄</span></button>
@@ -1448,7 +1448,7 @@ function couponTileHTML(coupon, collected) {
   const isCollected = collected?.has(coupon.code) || coupon.already_collected === true;
   return `<div style="flex:0 0 220px;background:#fff8e1;border:1px solid #f5d9a0;border-radius:10px;padding:12px;">
     <p style="margin:0;font-size:18px;font-weight:800;color:#d70000;">${esc(amount)}</p>
-    <p style="margin:4px 0;"><button type="button" data-store-copy="${esc(coupon.code)}" title="Copy code" style="border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer;">${esc(coupon.code)}</button></p>
+    <p style="margin:4px 0;"><button type="button" data-store-copy="${esc(coupon.code)}" title="${label("Copy code")}" style="border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer;">${esc(coupon.code)}</button></p>
     <p style="margin:0;font-size:12px;color:#606472;">${esc(threshold)}</p>
     <p style="margin:0 0 10px;font-size:12px;color:#606472;">${esc(expiry)}</p>
     <button type="button" data-store-collect="${esc(coupon.code)}" ${isCollected ? "disabled" : ""} style="border:0;border-radius:999px;background:#d70000;color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${isCollected ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${isCollected ? label("Collected ✓") : label("Collect")}</button>
@@ -1463,7 +1463,7 @@ function couponCarouselHTML(state) {
   else if (!cp.coupons.length) inner = `<p class="muted">${label("This store has no coupons right now.")}</p>`;
   else inner = `<div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${cp.coupons.map((c) => couponTileHTML(c, state._collected)).join("")}</div>`;
   return `<section aria-label="${label("Discounts & coupons")}" style="margin-bottom:20px;">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Discounts & coupons")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="coupons:-1" aria-label="Previous coupons" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="coupons:1" aria-label="Next coupons" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Discounts & coupons")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="coupons:-1" aria-label="${label("Previous coupons")}" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="coupons:1" aria-label="${label("Next coupons")}" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
     ${inner}
     <p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(state._collectNote ?? label("Collect saves a coupon to your wallet — or copy a code above and enter it at checkout."))}</p>
   </section>`;
@@ -1478,7 +1478,7 @@ function recentlyViewedHTML(items) {
   const rows = recent.map((id) => byId.get(id)).filter(Boolean).slice(0, 10);
   if (!rows.length) return "";
   return `<section aria-label="${label("Recently viewed")}" style="margin-bottom:20px;">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Recently viewed")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="recent:-1" aria-label="Previous recently viewed" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="recent:1" aria-label="Next recently viewed" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Recently viewed")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="recent:-1" aria-label="${label("Previous recently viewed")}" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="recent:1" aria-label="${label("Next recently viewed")}" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
     <div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${rows.map((item) => `<div style="flex:0 0 200px;">${storeCardHTML(item)}</div>`).join("")}</div>
   </section>`;
 }
@@ -1508,7 +1508,7 @@ function featuredHTML(items) {
 function storeSortRowHTML(state) {
   /* Live AE: Price toggles asc ↔ desc on repeat clicks; the ↑/↓ suffix
      shows the live direction (AE's own arrow icon never changes). */
-  return `<div class="store-sorts" role="group" aria-label="Sort store products" style="margin-bottom:14px;">
+  return `<div class="store-sorts" role="group" aria-label="${label("Sort store products")}" style="margin-bottom:14px;">
     ${storeSorts.map(([key, name]) => {
       const active = key === "price" ? state.sort === "price" || state.sort === "price_desc" : state.sort === key;
       const arrow = key === "price" && active ? (state.sort === "price_desc" ? " ↓" : " ↑") : "";
@@ -1522,7 +1522,7 @@ function storeHomeHTML(store, items, state) {
   return `${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}<p class="store-count">${itemsLabel(items.length)}</p>${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
 }
 function storeBlackFridayHTML(store, items, state) {
-  return `<section aria-label="Big Sale" style="background:#191919;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
+  return `<section aria-label="${label("Big Sale")}" style="background:#191919;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
     <h2 style="margin:8px 0;font-size:28px;">SHOP YOUR FAVES</h2>
     <p style="margin:0;display:inline-block;background:#ff5da2;color:#191919;border-radius:8px;padding:10px 16px;font-weight:800;">BIG SALE</p>
   </section>
@@ -1597,7 +1597,7 @@ function storeFeedbackHTML(store, items, state) {
     typeof summary?.avg_rating === "number"
       ? summary.avg_rating
       : (store.rating ?? null);
-  const left = `<section aria-label="Store credibility" style="flex:0 0 260px;">
+  const left = `<section aria-label="${label("Store credibility")}" style="flex:0 0 260px;">
     <h2 style="margin:0 0 4px;font-size:18px;">${esc(store.name)}</h2>
     ${store.description ? `<p class="muted" style="font-size:13px;">${esc(store.description)}</p>` : ""}
     <p style="font-size:13px;"><strong>${label("Store Credibility")}</strong> <span class="muted" title="No credibility-details page exists yet (Phase 3).">${label("Details")}</span></p>
@@ -1632,6 +1632,13 @@ function storeFeedbackHTML(store, items, state) {
   </div>`;
   const withText = reviews.filter((r) => r.copy.trim()).length;
   const starCount = (n) => reviews.filter((r) => r.stars === n).length;
+  /* F100 Loop 30 W1 (L29-W4-4): the Photo (0) / Country pills were
+     removed from the row below — dead by construction (disabled, with
+     a hover-only tooltip saying the review API has no photo/country
+     field, Phase 3). A filter that can never filter is a false
+     promise, and the tooltip is invisible on touch. Not rebuilt:
+     making them work needs review-API fields that do not exist
+     (backend). The empty-state note still says so honestly. */
   const chip = (key, labelText, count, disabled = false, title = "") =>
     `<button type="button" data-store-fb-filter="${key}" aria-pressed="${state.fbFilter === key}" ${disabled ? "disabled" : ""} title="${esc(title)}" style="border:1px solid ${state.fbFilter === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;box-sizing:border-box;min-height:44px;padding:12px 14px;font-size:13px;font-weight:${state.fbFilter === key ? 800 : 650};cursor:${disabled ? "not-allowed" : "pointer"};opacity:${disabled ? .55 : 1};">${labelText}${count === null ? "" : ` (${displayNumber(count)})`}</button>`;
   let filtered = reviews;
@@ -1651,8 +1658,6 @@ function storeFeedbackHTML(store, items, state) {
     ${fb.truncated ? `<p class="muted" style="font-size:12px;">${t(`Showing the ${reviews.length} most recent reviews below — the counts above are the full store total.`, `নিচে সবচেয়ে সাম্প্রতিক ${bnDigits(reviews.length)}টি রিভিউ দেখানো হচ্ছে — উপরের সংখ্যাগুলো দোকানের মোট সংখ্যা।`)}</p>` : ""}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
       ${chip("all", label("All"), total)}
-      ${chip("photo", label("Photo"), 0, true, "Review photos aren't supported yet — the review API has no photo field (Phase 3).")}
-      ${chip("country", label("Country"), null, true, "Reviewer country isn't stored — the review API carries no country field (Phase 3).")}
       ${chip("text", label("With text"), withText)}
       ${[5, 4, 3, 2, 1].map((n) => chip(`star${n}`, t(`${n}★`, `${bnDigits(n)}★`), starCount(n))).join("")}
     </div>
@@ -1668,7 +1673,7 @@ function storeFeedbackHTML(store, items, state) {
           ${r.title ? `<p style="margin:0 0 4px;"><strong>${esc(r.title)}</strong></p>` : ""}
           <p style="margin:0;">${esc(r.copy)}</p>
         </article>`).join("")}
-        <nav class="store-pages" aria-label="Review pages" style="margin-top:14px;">
+        <nav class="store-pages" aria-label="${label("Review pages")}" style="margin-top:14px;">
           ${pageNumButtons(pageNums, page, "store-fb-page")}
           <label class="store-goto">${label("Go to Page")} <input type="number" min="1" max="${pages}" value="${page}" data-store-fb-goto> <button type="button" data-store-fb-goto-go>${label("Go")}</button></label>
         </nav>`}
@@ -1726,7 +1731,7 @@ function storeAllItemsHTML(store, items, state) {
     <div style="flex:1;min-width:0;">
       <label class="store-search" style="max-width:420px;margin-bottom:12px;"><span class="sr-only">${label("Search in this store")}</span><input type="search" data-store-search value="${esc(state.query ?? "")}" placeholder="${esc(label("Search in this store"))}">${icon("magnifying-glass")}</label>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
-        <div class="store-sorts" role="group" aria-label="Sort store products">
+        <div class="store-sorts" role="group" aria-label="${label("Sort store products")}">
           ${storeSorts.map(([key, name]) => {
             const active = key === "price" ? sort === "price" || sort === "price_desc" : sort === key;
             const arrow = key === "price" && active ? (sort === "price_desc" ? " ↓" : " ↑") : "";
@@ -1742,7 +1747,7 @@ function storeAllItemsHTML(store, items, state) {
       ${rows.length
         ? `<div class="store-grid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr));">${rows.map(storeCardHTML).join("")}</div>`
         : `<p class="empty">${label("No products match this store search.")}</p>`}
-      <nav class="store-pages" aria-label="Store pages">
+      <nav class="store-pages" aria-label="${label("Store pages")}">
         ${page > 1 ? `<button type="button" data-store-page="${page - 1}">${label("‹ Previous")}</button>` : ""}
         ${pageNumButtons(pageNums, page, "store-page")}
         ${page < pages ? `<button type="button" data-store-page="${page + 1}">${label("Next ›")}</button>` : ""}
@@ -1792,10 +1797,10 @@ function sellerInfoHTML(store) {
       : typeof store.rating === "number"
         ? store.rating
         : null;
-  if (fbRating !== null) rows.push([label("Rating"), `${fbRating.toFixed(1)} / 5`]);
+  if (fbRating !== null) rows.push([label("Rating"), t(`${fbRating.toFixed(1)} / 5`, bnDigits(`${fbRating.toFixed(1)} / 5`))]);
   if (typeof store.feedback?.positive_pct === "number")
     rows.push([label("Positive feedback"), `${Math.round(store.feedback.positive_pct)}%`]);
-  return `<section class="surface pad" aria-label="Seller information" style="margin-bottom:14px;"><h2 style="margin:0 0 8px;font-size:16px;">${label("Seller info")}</h2>${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<p class="muted">${label("No seller details listed yet.")}</p>`}</section>`;
+  return `<section class="surface pad" aria-label="${label("Seller information")}" style="margin-bottom:14px;"><h2 style="margin:0 0 8px;font-size:16px;">${label("Seller info")}</h2>${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<p class="muted">${label("No seller details listed yet.")}</p>`}</section>`;
 }
 /* Shared-coupon landing (Loop 3, W4): seller Share links carry
    ?coupon=CODE, but nothing ever read it — the parameter was dead.
@@ -1810,7 +1815,7 @@ function sharedCouponHTML(st) {
   const sc = st._sharedCoupon;
   if (!sc || !sc.code) return "";
   const collectBtn = (label, disabled) => `<button type="button" data-store-collect="${esc(sc.code)}" ${disabled ? "disabled" : ""} style="border:0;border-radius:999px;background:#d70000;color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${disabled ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${label}</button>`;
-  const wrap = (inner) => `<section aria-label="Shared coupon" style="margin-bottom:14px;padding:12px 14px;border:1px solid #ffd6d6;border-radius:10px;background:#fff5f5;"><p style="margin:0 0 6px;font-size:14px;">${inner}</p><p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(st._collectNote ?? "")}</p></section>`;
+  const wrap = (inner) => `<section aria-label="${label("Shared coupon")}" style="margin-bottom:14px;padding:12px 14px;border:1px solid #ffd6d6;border-radius:10px;background:#fff5f5;"><p style="margin:0 0 6px;font-size:14px;">${inner}</p><p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(st._collectNote ?? "")}</p></section>`;
   if (sc.status === "loading") return wrap(`🎟 Checking coupon <strong>${esc(sc.code)}</strong>…`);
   if (sc.status === "signed-out")
     return wrap(`🎟 You were shared coupon <strong>${esc(sc.code)}</strong> — sign in to see what it's worth and collect it. ${collectBtn(label("Collect"), false)}`);
@@ -2035,7 +2040,7 @@ export function bindStorefrontPage(container, store, items) {
       const code = collectBtn.dataset.storeCollect;
       const note = container.querySelector("[data-store-collect-note]");
       const apiFn = getApi();
-      if (!apiFn) { if (note) note.textContent = "Couldn't reach the Nook server — try again."; return; }
+      if (!apiFn) { if (note) note.textContent = t("Couldn't reach the Nook server — try again.", "Nook সার্ভারে পৌঁছানো যায়নি — আবার চেষ্টা করুন।"); return; }
       collectBtn.disabled = true;
       apiFn(`/api/v1/coupons/${encodeURIComponent(code)}/collect`, { method: "POST", auth: true, body: {} })
         .then((res) => {
@@ -2043,14 +2048,15 @@ export function bindStorefrontPage(container, store, items) {
           /* G3 Loop 5: the note must live in state — paint() below
              re-renders the whole section, so a note set only on the
              DOM node was wiped by the repaint. */
-          state._collectNote = res?.already_collected ? `Coupon ${code} was already in your wallet.` : `Coupon ${code} collected — it's in your wallet now.`;
+          /* F100 Loop 28 W1: collect notes were hardcoded English in BN. */
+          state._collectNote = res?.already_collected ? t(`Coupon ${code} was already in your wallet.`, `কুপন ${code} আপনার ওয়ালেটে আগেই ছিল।`) : t(`Coupon ${code} collected — it's in your wallet now.`, `কুপন ${code} সংগ্রহ হয়েছে — এটি এখন আপনার ওয়ালেটে আছে।`);
           if (note) note.textContent = state._collectNote;
           paint();
         })
         .catch((error) => {
           noteApiError(error);
           collectBtn.disabled = false;
-          state._collectNote = error?.status === 404 ? `Coupon ${code} doesn't exist.` : (error?.message || `Couldn't collect coupon ${code} — try again.`);
+          state._collectNote = error?.status === 404 ? t(`Coupon ${code} doesn't exist.`, `কুপন ${code} নেই।`) : (error?.message || t(`Couldn't collect coupon ${code} — try again.`, `কুপন ${code} সংগ্রহ করা যায়নি — আবার চেষ্টা করুন।`));
           if (note) note.textContent = state._collectNote;
         });
       return;
@@ -2066,7 +2072,7 @@ export function bindStorefrontPage(container, store, items) {
       const note = container.querySelector("[data-store-follow-note]");
       const showNote = (text) => { if (note) { note.textContent = text; note.hidden = false; } };
       const apiFn = getApi();
-      if (!apiFn) { showNote("Couldn't reach the Nook server — try again."); return; }
+      if (!apiFn) { showNote(t("Couldn't reach the Nook server — try again.", "Nook সার্ভারে পৌঁছানো যায়নি — আবার চেষ্টা করুন।")); return; }
       const following = state._follow.followed === true;
       followBtn.disabled = true;
       apiFn(`/api/v1/stores/${encodeURIComponent(store.id)}/follow`, { method: following ? "DELETE" : "POST", auth: true })
@@ -2077,7 +2083,8 @@ export function bindStorefrontPage(container, store, items) {
         })
         .catch((error) => {
           noteApiError(error);
-          showNote("Couldn't update the follow — " + (error?.message || "try again."));
+          /* F100 Loop 28 W1: follow error note was hardcoded English in BN. */
+          showNote(t("Couldn't update the follow — ", "ফলো আপডেট করা যায়নি — ") + (error?.message || t("try again.", "আবার চেষ্টা করুন।")));
           followBtn.disabled = false;
         });
       return;
@@ -2086,7 +2093,8 @@ export function bindStorefrontPage(container, store, items) {
     if (copyBtn) {
       const code = copyBtn.dataset.storeCopy;
       const done = () => {
-        copyBtn.textContent = "Copied";
+        /* F100 Loop 28 W1: "Copied" feedback was hardcoded English in BN. */
+        copyBtn.textContent = label("Copied");
         setTimeout(() => { copyBtn.textContent = code; }, 1500);
       };
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(done).catch(done);

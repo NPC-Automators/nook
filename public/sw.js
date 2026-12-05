@@ -31,7 +31,11 @@
 /* F100-L15 W1: v19 — suite.js (review modals + returns policy BN,
    seller-sidebar fade toggle), store-language.js (review + policy
    keys), suite.css (seller-sidebar fade) edited. */
-const CACHE_VERSION = "nook-v28";
+/* SELLER-LANDING-REBUILD 2026-12-05: v35 — seller.js (slr landing,
+   draft-sync on render, register steps diagram), seller-landing.css
+   (slr tokens/layout), store-language.js (BN keys for the new
+   landing strings) edited. */
+const CACHE_VERSION = "nook-v36";
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 

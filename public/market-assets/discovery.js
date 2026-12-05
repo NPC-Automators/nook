@@ -1,4 +1,4 @@
-import { label, t, displayNumber } from "./store-language.js";
+import { label, t, displayNumber, bnDigits } from "./store-language.js";
 import { departments, departmentMap, normalizeApiDepartments, applyApiDepartments } from "./taxonomy.js";
 import { esc, stores, read, bulkUnitPrice, products, ensureCatalog } from "./suite-data.js";
 import { getApi, noteApiError, fetchCatalogPage } from "./catalog.js";
@@ -758,7 +758,7 @@ export const ratingFor = (product) => {
    wrap it in local()/label() are unaffected (unknown key → itself). */
 export const ratingLabel = (product) => {
   const r = ratingFor(product);
-  return r > 0 ? r.toFixed(1) : label("Not rated");
+  return r > 0 ? t(r.toFixed(1), bnDigits(r.toFixed(1))) : label("Not rated");
 };
 /* Live review count (Loop 24 F1 P2): the LIVE total wins once the reviews
    fetch has resolved (liveResolved — the caller passes

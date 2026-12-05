@@ -9,7 +9,7 @@ import { departments, departmentMap } from "./taxonomy.js";
 /* Loop 17 S2: the product-thumbnail placeholder is user-visible copy,
    so it goes through the Bangla dictionary (aliased — `label` and
    `local` are both taken as parameter names in this file). */
-import { label as storeLabel, storeLanguage, displayNumber, itemsLabel, soldLabel, departmentLabel, reviewsLabel, followersLabel, variantNameLabel, specKeyLabel, tierLabel, removeImageLabel, totalSalesLabel, lastDaysPlacedLabel, aovNoteLabel, conversionNoteLabel, showingBuyersLabel, showingQuestionsLabel, showingReviewsLabel, helpfulLabel, businessDaysLabel, photosHintLabel, uploadedSuffixLabel, joinedProductsLabel } from "./store-language.js";
+import { label as storeLabel, t, bnDigits, storeLanguage, displayNumber, itemsLabel, soldLabel, departmentLabel, reviewsLabel, followersLabel, variantNameLabel, specKeyLabel, tierLabel, removeImageLabel, totalSalesLabel, lastDaysPlacedLabel, aovNoteLabel, conversionNoteLabel, showingBuyersLabel, showingQuestionsLabel, showingReviewsLabel, helpfulLabel, businessDaysLabel, photosHintLabel, uploadedSuffixLabel, joinedProductsLabel } from "./store-language.js";
 import {
   esc,
   url,
@@ -204,6 +204,11 @@ async function refreshSellerStore() {
     try {
       const pub = await api(`/api/v1/stores/${encodeURIComponent(store.id)}`, { auth: false });
       if (typeof pub?.follow_count === "number") store.follow_count = pub.follow_count;
+      /* F100 L26 W1 (L25-W4-3): same merge as follow_count — the public
+         detail carries the live `feedback` aggregation (avg_rating),
+         which GET /seller/store does not; the sidebar / profile rating
+         reads it via storeLiveRating(). */
+      if (pub?.feedback && typeof pub.feedback.avg_rating === "number") store.feedback = pub.feedback;
     } catch { /* keep the catalogue figure */ }
     saveApiCache({ store });
     repaintSeller();
@@ -936,11 +941,28 @@ const activeStoreId = () => cachedStore()?.id ?? read("seller-active-store", nul
    the stale catalogue `followers`, and "1 follower" is singular. */
 const storeFollowCount = (store) =>
   typeof store?.follow_count === "number" ? store.follow_count : (typeof store?.followers === "number" ? store.followers : 0);
+/* F100 L26 W1 (L25-W4-3): the sidebar / profile rating must use the
+   live feedback average — the SAME source as the public storefront
+   (storefront.js storeBarHTML: store.feedback?.avg_rating) — not
+   store.rating, which GET /seller/store returns as null, so Demo Store
+   read "★ —" in Seller Center while its public page showed 4.7★.
+   refreshSellerStore() merges the public detail's `feedback` (Loop 7
+   I1 pattern, same as follow_count). Digits localize like the public
+   page (BN ৪.৭, EN 4.7). */
+const storeLiveRating = (store) => {
+  if (typeof store?.feedback?.avg_rating === "number" && Number.isFinite(store.feedback.avg_rating)) return store.feedback.avg_rating;
+  const r = store?.rating == null ? null : Number(store.rating);
+  return r != null && Number.isFinite(r) ? r : null;
+};
+const storeRatingText = (store) => {
+  const r = storeLiveRating(store);
+  return r == null ? "★ —" : `★ ${t(r.toFixed(1), bnDigits(r.toFixed(1)))}`;
+};
 const activeStore = () => {
   /* Real store first (GET /seller/store, cached); the local mirror is only
      the fallback before the first fetch resolves. */
   const s = cachedStore();
-  if (s) return { id: s.id, name: s.name, slug: s.slug, type: s.store_type === "direct" ? "Nook Direct Store" : "Marketplace Store", rating: s.rating, followers: s.followers, follow_count: s.follow_count, city: s.address ?? "", description: s.description ?? "", payoutMethod: s.payout_method, payoutDetail: s.payout_account, phone: s.phone, initial: storeInitials(s.name) };
+  if (s) return { id: s.id, name: s.name, slug: s.slug, type: s.store_type === "direct" ? "Nook Direct Store" : "Marketplace Store", rating: s.rating, feedback: s.feedback ?? null, followers: s.followers, follow_count: s.follow_count, city: s.address ?? "", description: s.description ?? "", payoutMethod: s.payout_method, payoutDetail: s.payout_account, phone: s.phone, initial: storeInitials(s.name) };
   const id = activeStoreId();
   const reg = registeredStores().find((s) => s.id === id);
   if (reg) return reg;
@@ -1068,8 +1090,28 @@ function sellerStepsDiagramHTML() {
      register page showed the diagram and the step pills disagreeing
      on the same page. The diagram now follows the real journey:
      Register → Store setup → Verify → List → Publish → Fulfill & grow. */
-  return `<ol class="seller-steps-diagram"><li><strong>${storeLabel("01 Register")}</strong><span>${storeLabel("Create your seller account")}</span></li><li><strong>${storeLabel("02 Set up your store")}</strong><span>${storeLabel("Store type, store info and payout in one flow")}</span></li><li><strong>${storeLabel("03 Verify (KYC)")}</strong><span>${storeLabel("Upload your NID card, owner photo, verification video and store certificate / trade license — publishing goes live after approval")}</span></li><li><strong>${storeLabel("04 List your first product")}</strong><span>${storeLabel("Add a title, photos, price and stock — save it as a draft right away")}</span></li><li><strong>${storeLabel("05 Publish after approval")}</strong><span>${storeLabel("Once verification is approved, your listings go live")}</span></li><li><strong>${storeLabel("06 Fulfill & grow")}</strong><span>${storeLabel("Ship on time, answer the buyer, and grow with coupons, campaigns and Nook Choice")}</span></li></ol>`;
+  /* SELLER-LANDING-REBUILD 2026-12-05: number, title and description
+     are separate nodes so the landing can render a horizontal timeline
+     with numbered circles (CSS in seller-landing.css) — the old
+     "01 Register" single-string titles could not be split by CSS.
+     Descriptions are the short spec wordings; the register page shares
+     this diagram, so it gets the same compact steps. */
+  const steps = [
+    ["1", "Register", "Create your seller account"],
+    ["2", "Set up your store", "Store type, name and payout."],
+    ["3", "Verify (KYC)", "Upload your NID and info."],
+    ["4", "List your first product", "Add a product."],
+    ["5", "Publish after approval", "Go live."],
+    ["6", "Fulfill & grow", "Ship and grow."],
+  ];
+  return `<ol class="seller-steps-diagram">${steps.map(([n, title, desc]) => `<li><span class="step-num" aria-hidden="true">${n}</span><strong>${storeLabel(title)}</strong><span>${storeLabel(desc)}</span></li>`).join("")}</ol>`;
 }
+/* SLR rebuild (2026-12-05): the landing's store-type choice. Defaults to
+   Nook Direct Store — the same default the register wizard's step-2
+   radio uses (draft.storeType !== "Marketplace Store" ? checked). The
+   choice is written into the seller-register-draft on select, so the
+   register page opens with the same type pre-checked. */
+let landingStoreType = "Nook Direct Store";
 /* F100 L3 W2: the one-time welcome is pinned to the tab it first shows
    on (see sellerPage) — module state survives repaints, which a full
    page load resets, so the greeting still shows exactly once. */
@@ -1100,13 +1142,37 @@ export function sellerPage(params) {
        orders only, coupons/campaigns/Nook Choice, local customers);
        no fees table / FAQ / category list — AliExpress's landing
        shows none either (L68-B). */
-    return `<div class="seller-landing"><section class="surface pad"><h1>${storeLabel("Welcome to Nook Seller Center")}</h1><p>${storeLabel("Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only.")}</p><p class="seller-landing-actions"><button class="solid" type="button" data-do="seller-sign-in" data-value="">${storeLabel("Sign in")}</button><a class="solid" href="${url("seller-register")}">${storeLabel("Register — open a store")}</a></p><p class="seller-landing-demo"><button class="solid" type="button" data-do="seller-demo-login" data-value="">${storeLabel("Try the demo seller — one click, no sign-up")}</button></p><p class="muted">${storeLabel("Sign-in uses the same Nook account as buying. There is no separate seller password — sellers sign in with their Nook email and password. The demo seller is a ready demo account: one click signs you in as the Demo Store seller and opens the Seller Center.")}</p></section>
-    <section class="surface pad"><h2>${storeLabel("Choose your store type")}</h2><p>${storeLabel("Pick the store type that fits how you sell — you choose it in step 2 of registration.")}</p><div class="seller-landing-types"><div class="seller-type-card"><strong>${storeLabel("Nook Direct Store")}</strong><span class="muted">${storeLabel("Own warehouse + fast delivery.")}</span></div><div class="seller-type-card"><strong>${storeLabel("Marketplace Store")}</strong><span class="muted">${storeLabel("Standard — zero listing fee, low commission.")}</span></div></div><p><a class="solid" href="${url("seller-register")}">${storeLabel("Register — open a store")}</a></p></section>
-    <section class="surface pad"><h2>${storeLabel("Start selling in 6 steps")}</h2>${sellerStepsDiagramHTML()}<p class="muted">${storeLabel("Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.")}</p></section>
-    <section class="surface pad"><h2>${storeLabel("Why sell on Nook")}</h2><div class="seller-benefits"><article><h3>${storeLabel("No listing fee")}</h3><p>${storeLabel("List as many products as you like — Nook charges nothing to list.")}</p></article><article><h3>${storeLabel("5% fee on completed orders only")}</h3><p>${storeLabel("No annual service fee. The 5% marketplace fee applies to the goods total of completed orders only — shipping excluded.")}</p></article><article><h3>${storeLabel("Coupons, campaigns and Nook Choice")}</h3><p>${storeLabel("Grow with store coupons, campaigns and Nook Choice for eligible products.")}</p></article><article><h3>${storeLabel("Sell to local customers")}</h3><p>${storeLabel("Reach buyers across Bangladesh — bKash, Nagad and bank-transfer payouts in 1–2 working days.")}</p></article></div></section>
-    <section class="surface pad seller-cta-band"><h2>${storeLabel("Start selling now")}</h2><p>${storeLabel("Open your store in six quick steps — verification (KYC) unlocks publishing once approved.")}</p><p><a class="solid" href="${url("seller-register")}">${storeLabel("Register — open a store")}</a></p></section>
-    <section class="surface pad"><h2>${storeLabel("Seller success stories")}</h2><p class="muted">${storeLabel("No seller success stories have been published yet — stories from Nook sellers will appear here when they are.")}</p></section>
-    <section class="surface pad seller-cta-band"><h2>${storeLabel("Shoppers are waiting to visit your store")}</h2><p>${storeLabel("Open your store in six quick steps — verification (KYC) unlocks publishing once approved.")}</p><p><a class="solid" href="${url("seller-register")}">${storeLabel("Start selling now")}</a></p></section></div>`;
+    /* SLR rebuild (2026-12-05): Seller Center landing rebuilt to the
+       instruction file + reference screenshot as-is — one continuous
+       page: hero (peach gradient + storefront illustration), selectable
+       store-type cards, 6-step timeline, why-sell benefits, start-selling
+       banner, honest success-stories empty state, shoppers strip. The
+       app banner / trending / footer / legal nav live in commerce.html's
+       shared footer, in the same order. */
+    /* SELLER-LANDING-REBUILD 2026-12-05: sync the module-level pick from
+       the register draft on every render — a returning visitor who
+       picked Marketplace in an earlier session (draft saved) would
+       otherwise see Direct pre-selected, and any Register CTA would
+       overwrite their saved choice with Direct. */
+    const savedLandingType = read("seller-register-draft", {}).storeType;
+    if (savedLandingType === "Marketplace Store" || savedLandingType === "Nook Direct Store") landingStoreType = savedLandingType;
+    const heroTitle = storeLabel("Welcome to Nook Seller Center").replace(
+      "Nook",
+      `<span class="slr-hero-nook">Nook</span>`,
+    );
+    const typeCard = (value, iconClass, icon, title, desc) => {
+      const on = landingStoreType === value;
+      return `<button type="button" class="slr-type-card${on ? " is-selected" : ""}" data-do="seller-landing-type" data-value="${esc(value)}" aria-pressed="${on ? "true" : "false"}"><span class="slr-type-icon ${iconClass}" aria-hidden="true">${icon}</span><span class="slr-type-body"><strong>${storeLabel(title)}</strong><span class="muted">${storeLabel(desc)}</span></span><span class="slr-radio" aria-hidden="true"></span></button>`;
+    };
+    const storeIcon = (color) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5 5.2 4h13.6L20 9.5"/><path d="M4 9.5h16v9.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19Z"/><path d="M9.5 20.5v-6h5v6"/><path d="M4 12.5h16"/></svg>`;
+    return `<div class="seller-landing slr">
+    <section class="slr-hero"><div class="slr-hero-copy"><h1>${heroTitle}</h1><p>${storeLabel("Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only.")}</p><p class="slr-hero-actions"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-sign-in" data-value="">${storeLabel("Sign in")} →</button><button class="slr-btn slr-btn-secondary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register")}</button></p><p class="slr-demo"><button class="slr-demo-btn" type="button" data-do="seller-demo-login" data-value=""><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z"/></svg>${storeLabel("Try the demo seller — one click, no sign-up")}</button></p></div><div class="slr-hero-art" aria-hidden="true"><svg viewBox="0 0 380 210" width="100%" height="100%" role="img" aria-label="Nook storefront illustration"> <title>Nook storefront illustration</title> <!-- ===== BACKGROUND LAYER (farthest) ===== --> <circle cx="190" cy="104" r="88" fill="#FFD8C6" opacity="0.5"/> <circle cx="66" cy="42" r="24" fill="#FFE9DF"/> <circle cx="326" cy="176" r="20" fill="#FFE9DF"/> <circle cx="84" cy="30" r="3" fill="#FFD8C6"/> <circle cx="352" cy="180" r="3" fill="#FFD8C6"/> <!-- sparkles --> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(58 58)" fill="#FF641F"/> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(296 28) scale(0.8)" fill="#E8490B"/> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(352 88) scale(0.7)" fill="#FF641F" opacity="0.8"/> <!-- ===== GROUND SHADOW ===== --> <ellipse cx="196" cy="182" rx="110" ry="9" fill="#E8490B" opacity="0.10"/> <!-- ===== STOREFRONT — MIDGROUND ===== --> <!-- extrusion back layer (offset down-right) --> <rect x="110" y="54" width="160" height="126" rx="10" fill="#F3D9CC"/> <!-- main body --> <rect x="104" y="48" width="160" height="126" rx="10" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <!-- sign band --> <rect x="104" y="48" width="160" height="30" rx="10" fill="#F45116"/> <rect x="104" y="68" width="160" height="10" fill="#F45116"/> <text x="184" y="70" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="20" font-weight="800" fill="#ffffff">nook.</text> <!-- awning — extruded: dark offset layer behind striped front --> <rect x="104" y="86" width="168" height="24" rx="4" fill="#E8490B" opacity="0.35"/> <g> <rect x="100" y="82" width="24" height="20" fill="#FF641F"/> <rect x="124" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="148" y="82" width="24" height="20" fill="#FF641F"/> <rect x="172" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="196" y="82" width="24" height="20" fill="#FF641F"/> <rect x="220" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="244" y="82" width="24" height="20" fill="#FF641F"/> <!-- scalloped bottom edge --> <circle cx="112" cy="102" r="12" fill="#FF641F"/> <circle cx="136" cy="102" r="12" fill="#FFE9DF"/> <circle cx="160" cy="102" r="12" fill="#FF641F"/> <circle cx="184" cy="102" r="12" fill="#FFE9DF"/> <circle cx="208" cy="102" r="12" fill="#FF641F"/> <circle cx="232" cy="102" r="12" fill="#FFE9DF"/> <circle cx="256" cy="102" r="12" fill="#FF641F"/> </g> <rect x="104" y="112" width="160" height="4" fill="#E8490B" opacity="0.12"/> <!-- windows --> <rect x="116" y="122" width="42" height="36" rx="5" fill="#FFE9DF" stroke="#F0D5C8" stroke-width="1.5"/> <rect x="222" y="122" width="42" height="36" rx="5" fill="#FFE9DF" stroke="#F0D5C8" stroke-width="1.5"/> <!-- mini bar chart in left window --> <rect x="124" y="146" width="6" height="8" rx="1" fill="#FF641F"/> <rect x="133" y="140" width="6" height="14" rx="1" fill="#F45116"/> <rect x="142" y="134" width="6" height="20" rx="1" fill="#E8490B"/> <!-- product + shelf in right window --> <circle cx="236" cy="136" r="6" fill="#FF641F"/> <circle cx="252" cy="140" r="3" fill="#FFD8C6"/> <rect x="226" y="148" width="34" height="3" rx="1.5" fill="#F0D5C8"/> <!-- door --> <rect x="170" y="122" width="40" height="52" rx="7" fill="#F45116"/> <rect x="178" y="130" width="24" height="18" rx="3" fill="#FFE9DF" opacity="0.9"/> <circle cx="202" cy="152" r="2.5" fill="#ffffff"/> <!-- ===== FOREGROUND — FLOATING CARDS ===== --> <!-- order card (left, closest layer) --> <ellipse cx="57" cy="147" rx="42" ry="5" fill="#E8490B" opacity="0.12"/> <rect x="14" y="98" width="88" height="46" rx="10" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <circle cx="31" cy="113" r="9" fill="#F45116"/> <path d="M27 113 l3 3 l5 -6" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/> <text x="46" y="111" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#7A3E1D">Order</text> <text x="46" y="126" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#E8490B">৳1,250</text> <rect x="46" y="133" width="30" height="3" rx="1.5" fill="#FFE9DF"/> <!-- coin with taka (top right, floating) --> <ellipse cx="320" cy="76" rx="26" ry="5" fill="#E8490B" opacity="0.12"/> <circle cx="324" cy="54" r="20" fill="#E8490B"/> <circle cx="318" cy="50" r="20" fill="#FF641F" stroke="#ffffff" stroke-width="3"/> <circle cx="318" cy="50" r="14" fill="none" stroke="#ffffff" stroke-width="1.5" opacity="0.5"/> <text x="318" y="58" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="22" font-weight="800" fill="#ffffff">৳</text> <!-- notification card (right, mid layer) --> <ellipse cx="330" cy="156" rx="32" ry="4.5" fill="#E8490B" opacity="0.12"/> <rect x="298" y="120" width="64" height="34" rx="9" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <path d="M309 132 h10 l-1 10 h-8 z" fill="#FF641F"/> <path d="M311 132 a3 3 0 0 1 6 0" stroke="#E8490B" stroke-width="1.5" fill="none"/> <rect x="324" y="132" width="26" height="4" rx="2" fill="#F3D9CC"/> <rect x="324" y="140" width="18" height="4" rx="2" fill="#FFE9DF"/> <circle cx="354" cy="116" r="11" fill="#F45116" stroke="#ffffff" stroke-width="2.5"/> <text x="354" y="120" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="800" fill="#ffffff">3</text> </svg></div></section>
+    <section class="slr-section"><h2>${storeLabel("Choose your store type")}</h2><p class="muted">${storeLabel("Pick the store type that fits how you sell — you choose it in step 2 of registration.")}</p><div class="slr-types" role="group" aria-label="${esc(storeLabel("Choose your store type"))}">${typeCard("Nook Direct Store", "slr-type-icon-orange", storeIcon("#F45116"), "Nook Direct Store", "Own warehouse + fast delivery.")}${typeCard("Marketplace Store", "slr-type-icon-purple", storeIcon("#7046E8"), "Marketplace Store", "Standard — zero listing fee, low commission.")}</div><p class="slr-types-cta"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register — Open a Store")}</button></p></section>
+    <section class="slr-section"><h2>${storeLabel("Start selling in 6 steps")}</h2><ol class="slr-steps"><li class="is-first"><span class="slr-step-num" aria-hidden="true">1</span><span class="slr-step-text"><strong>${storeLabel("Register")}</strong><span>${storeLabel("Create your seller account")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">2</span><span class="slr-step-text"><strong>${storeLabel("Set up your store")}</strong><span>${storeLabel("Store type, name and payout")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">3</span><span class="slr-step-text"><strong>${storeLabel("Verify (KYC)")}</strong><span>${storeLabel("Upload your NID and info")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">4</span><span class="slr-step-text"><strong>${storeLabel("List your first product")}</strong><span>${storeLabel("Add a product")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">5</span><span class="slr-step-text"><strong>${storeLabel("Publish after approval")}</strong><span>${storeLabel("Go live")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">6</span><span class="slr-step-text"><strong>${storeLabel("Fulfill & grow")}</strong><span>${storeLabel("Ship and grow")}</span></span></li></ol><p class="muted">${storeLabel("Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.")}</p></section>
+    <section class="slr-section"><h2>${storeLabel("Why sell on Nook")}</h2><div class="slr-benefits"><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 11 3.8A2 2 0 0 0 9.6 3.2H4a1 1 0 0 0-1 1v5.6c0 .5.2 1 .6 1.4l9.6 9.6a2 2 0 0 0 2.8 0l4.6-4.6a2 2 0 0 0 0-2.8Z"/><circle cx="7.5" cy="7.7" r="1.3" fill="#F45116" stroke="none"/></svg></span><h3>${storeLabel("No listing fee")}</h3><p>${storeLabel("List as many products as you like — Nook charges nothing to list.")}</p></article><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.6"/><circle cx="17" cy="17" r="2.6"/></svg></span><h3>${storeLabel("5% fee on completed orders only")}</h3><p>${storeLabel("No annual service fee. The 5% marketplace fee applies to the goods total of completed orders only — shipping excluded.")}</p></article><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="8" width="17" height="4"/><path d="M5 12v7a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7"/><path d="M12 8v12.5"/><path d="M12 8s-4.5.3-4.5-2.2C7.5 3.5 10 3 11 4.5 11.7 5.6 12 8 12 8Zm0 0s4.5.3 4.5-2.2C16.5 3.5 14 3 13 4.5 12.3 5.6 12 8 12 8Z"/></svg></span><h3>${storeLabel("Coupons, campaigns and Nook Choice")}</h3><p>${storeLabel("Grow with store coupons, campaigns and Nook Choice for eligible products.")}</p></article><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"/><path d="M3.5 19.5c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.6c2.6.3 4.4 1.9 4.9 4.9"/></svg></span><h3>${storeLabel("Sell to local customers")}</h3><p>${storeLabel("Reach buyers across Bangladesh — bKash, Nagad and bank-transfer payouts in 1–2 working days.")}</p></article></div></section>
+    <section class="slr-banner slr-banner-sell"><div class="slr-banner-copy"><h2>${storeLabel("Start selling now")}</h2><p>${storeLabel("Open your store in six quick steps — verification (KYC) unlocks publishing once approved.")}</p><p><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register — open a store")}</button></p></div><div class="slr-banner-art" aria-hidden="true"><svg viewBox="0 0 260 120" width="100%" height="100%" role="img" aria-label="Seller dashboard illustration"><rect x="8" y="34" width="86" height="66" rx="5" fill="#fff" stroke="#F3D9CC" stroke-width="1.5"/><rect x="8" y="34" width="86" height="14" rx="5" fill="#F45116"/><rect x="8" y="42" width="86" height="6" fill="#F45116"/><path d="M8 48h86l-5 12H13Z" fill="#FF641F"/><path d="M24 48l-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Z" fill="#fff"/><rect x="40" y="66" width="22" height="34" rx="2" fill="#FFE3D4" stroke="#F45116" stroke-width="1.5"/><rect x="112" y="14" width="140" height="92" rx="8" fill="#fff" stroke="#F3D9CC" stroke-width="1.5"/><rect x="124" y="26" width="62" height="8" rx="4" fill="#FFE3D4"/><rect x="124" y="42" width="116" height="6" rx="3" fill="#F5F5F5"/><rect x="124" y="54" width="96" height="6" rx="3" fill="#F5F5F5"/><rect x="124" y="66" width="106" height="6" rx="3" fill="#F5F5F5"/><rect x="124" y="82" width="10" height="14" rx="2" fill="#FFB08A"/><rect x="138" y="76" width="10" height="20" rx="2" fill="#FF641F"/><rect x="152" y="68" width="10" height="28" rx="2" fill="#F45116"/><path d="M196 62l14-12 12-8 14-10" fill="none" stroke="#E8490B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M236 32h-9l9 9Z" fill="#E8490B"/><path d="M112 104l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="#FF641F"/></svg></div></section>
+    <section class="slr-section"><h2>${storeLabel("Seller success stories")}</h2><p class="muted">${storeLabel("No seller success stories have been published yet — stories from Nook sellers will appear here when they are.")}</p><div class="slr-empty"><span class="slr-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#92929A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 3v1.5"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4.5"/></svg></span><p>${storeLabel("Stories will appear here when published.")}</p></div></section>
+    <section class="slr-banner slr-banner-shoppers"><span class="slr-shoppers-icon" aria-hidden="true"><svg viewBox="0 0 48 32" width="46" height="32" fill="none" stroke="#F45116" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="9" r="5"/><path d="M4 29c.8-5.4 4.6-8.5 10-8.5s9.2 3.1 10 8.5"/><circle cx="35" cy="11" r="4"/><path d="M28 21.5c2.8.6 5 2.4 5.7 5.5M38 21.5c3 .6 5.2 2.6 5.8 5.5"/></svg></span><div class="slr-banner-copy"><h2>${storeLabel("Shoppers are waiting to visit your store")}</h2><p>${storeLabel("Open your store in six quick steps — verification (KYC) unlocks publishing once approved.")}</p></div><p class="slr-shoppers-cta"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Start selling now")}</button></p></section></div>`;
   }
   /* Role not known yet (loadMe() is resolving it in the background):
      show a neutral loading state, NEVER the full Seller Center shell —
@@ -1154,9 +1220,9 @@ export function sellerPage(params) {
   const showWelcome = welcomeText || (welcomeTab === current ? welcomeLine : "");
   const owned = [...registeredStores()].filter(Boolean);
   const unread = apiCache().notificationsUnreadCount ?? (cachedNotifications() ?? []).filter((n) => !n.read).length; /* Loop 20 P3: true unread count from GET /notifications/unread-count when known; the loaded page's rows are only the fallback (the feed is paged at 100). */
-  const ratingText = store.rating != null ? `★ ${Number(store.rating).toFixed(1)}` : "★ —";
+  const ratingText = storeRatingText(store);
   const followersText = followersLabel(storeFollowCount(store));
-  return `<div class="seller-layout"><aside class="surface seller-sidebar" aria-label="Seller Center navigation">${store.pending ? `<div class="seller-brand seller-brand-pending" aria-busy="true"><span class="seller-avatar"></span><div><span class="seller-brand-bar seller-brand-name"></span><span class="seller-brand-bar seller-brand-sub"></span></div></div>` : `<div class="seller-brand"><span class="seller-avatar" ${storeExtras.logo ? `style="background-image:url('${esc(storeExtras.logo)}');background-size:cover;color:transparent"` : ""}>${esc(store.initial ?? storeInitials(store.name))}</span><div><strong>${esc(store.name)}</strong><small>${esc(storeLabel(store.type ?? "Marketplace Store"))} · ${ratingText} · ${followersText}</small><small><a href="${url("store", { id: store.id })}" style="display:inline-flex;align-items:center;min-height:44px">${storeLabel("View storefront")} ↗</a>${owned.length > 1 ? ` · <a href="${storeLabel("#")}" data-do="seller-switch-store" data-value="">${storeLabel("Switch store")}</a>` : ""}</small></div></div>`}<button type="button" class="seller-nav-toggle" aria-expanded="false" aria-controls="seller-nav-groups" onclick="var l=this.closest('.seller-layout');var o=l.classList.toggle('seller-nav-open');this.setAttribute('aria-expanded',o?'true':'false')">☰ ${storeLabel("Menu")} <span class="seller-nav-chev" aria-hidden="true">⌄</span></button><div class="seller-nav-groups" id="seller-nav-groups">${groups.map(([gtitle, tabs]) => `<nav aria-label="${esc(storeLabel(gtitle))}"><p>${storeLabel(gtitle)}</p>${tabs.map(([id, name]) => `<a href="${route(id)}" aria-current="${id === current ? "page" : "false"}">${storeLabel(name)}${id === "messages" && inboxThreads().some((t) => t.unread) ? " ●" : ""}${id === "notifications" && unread ? ` (${unread})` : ""}</a>`).join("")}</nav>`).join("")}</div><p class="muted seller-side-foot"><a href="${url("seller-register")}" style="display:inline-flex;align-items:center;min-height:44px">+ ${storeLabel("Open a store")}</a></p></aside><section class="seller-content"><div class="suite-heading"><div><h1>${storeLabel(title)}</h1><p>${store.pending ? "" : esc(store.name) + " · "}${storeLabel("Manage your store.")}</p></div><div class="pdp-shortcuts"><a class="quiet" href="${route("notifications")}">🔔 ${storeLabel("Notifications")}${unread ? ` (${unread})` : ""}</a><a class="quiet" href="/">${storeLabel("View marketplace")} ↗</a></div></div>${showWelcome ? `<p class="seller-welcome">${showWelcome}</p>` : ""}${kycBannerHTML()}<form class="seller-filters seller-search" action="/commerce.html" role="search" aria-label="Seller Center search"><input type="hidden" name="view" value="seller"><label>${storeLabel("Search Seller Center")}<input type="search" name="adminq" value="${esc(query)}" placeholder="${storeLabel("Products, orders, messages, coupons or payouts")}" maxlength="120" required></label><button class="solid" type="submit">${storeLabel("Search workspace")}</button></form>${query ? adminSearch(query) : content(current, params)}</section></div>`;
+  return `<div class="seller-layout"><aside class="surface seller-sidebar" aria-label="${storeLabel("Seller Center navigation")}">${store.pending ? `<div class="seller-brand seller-brand-pending" aria-busy="true"><span class="seller-avatar"></span><div><span class="seller-brand-bar seller-brand-name"></span><span class="seller-brand-bar seller-brand-sub"></span></div></div>` : `<div class="seller-brand"><span class="seller-avatar" ${storeExtras.logo ? `style="background-image:url('${esc(storeExtras.logo)}');background-size:cover;color:transparent"` : ""}>${esc(store.initial ?? storeInitials(store.name))}</span><div><strong>${esc(store.name)}</strong><small>${esc(storeLabel(store.type ?? "Marketplace Store"))} · ${ratingText} · ${followersText}</small><small><a href="${url("store", { id: store.id })}" style="display:inline-flex;align-items:center;min-height:44px">${storeLabel("View storefront")} ↗</a>${owned.length > 1 ? ` · <a href="${storeLabel("#")}" data-do="seller-switch-store" data-value="">${storeLabel("Switch store")}</a>` : ""}</small></div></div>`}<button type="button" class="seller-nav-toggle" aria-expanded="false" aria-controls="seller-nav-groups" onclick="var l=this.closest('.seller-layout');var o=l.classList.toggle('seller-nav-open');this.setAttribute('aria-expanded',o?'true':'false')">☰ ${storeLabel("Menu")} <span class="seller-nav-chev" aria-hidden="true">⌄</span></button><div class="seller-nav-groups" id="seller-nav-groups">${groups.map(([gtitle, tabs]) => `<nav aria-label="${esc(storeLabel(gtitle))}"><p>${storeLabel(gtitle)}</p>${tabs.map(([id, name]) => `<a href="${route(id)}" aria-current="${id === current ? "page" : "false"}">${storeLabel(name)}${id === "messages" && inboxThreads().some((t) => t.unread) ? " ●" : ""}${id === "notifications" && unread ? ` (${unread})` : ""}</a>`).join("")}</nav>`).join("")}</div><p class="muted seller-side-foot"><a href="${url("seller-register")}" style="display:inline-flex;align-items:center;min-height:44px">+ ${storeLabel("Open a store")}</a></p></aside><section class="seller-content"><div class="suite-heading"><div><h1>${storeLabel(title)}</h1><p>${store.pending ? "" : esc(store.name) + " · "}${storeLabel("Manage your store.")}</p></div><div class="pdp-shortcuts"><a class="quiet" href="${route("notifications")}">🔔 ${storeLabel("Notifications")}${unread ? ` (${unread})` : ""}</a><a class="quiet" href="/">${storeLabel("View marketplace")} ↗</a></div></div>${showWelcome ? `<p class="seller-welcome">${showWelcome}</p>` : ""}${kycBannerHTML()}<form class="seller-filters seller-search" action="/commerce.html" role="search" aria-label="${storeLabel("Seller Center search")}"><input type="hidden" name="view" value="seller"><label>${storeLabel("Search Seller Center")}<input type="search" name="adminq" value="${esc(query)}" placeholder="${storeLabel("Products, orders, messages, coupons or payouts")}" maxlength="120" required></label><button class="solid" type="submit">${storeLabel("Search workspace")}</button></form>${query ? adminSearch(query) : content(current, params)}</section></div>`;
 }
 
 /* Loop 5 G2: Seller Center search — products are searched on the
@@ -1621,7 +1687,7 @@ function productsPage(params) {
   ${!cacheReady("products") ? sellerSkelRows("Loading products…") : rows.length ? table(["", "Product", "Category", "Price", "Stock", "Quality", "Status", "Actions"], rows.map((p) => {
     const qs = rowQuality(p);
     const st = !p.published ? "Draft" : p.stock === 0 ? "Out of stock" : p.stock <= 5 ? "Low stock" : "Active";
-    return [`<input type="checkbox" name="sel" value="${esc(p.id)}" aria-label="Select ${esc(p.name)}">`,
+    return [`<input type="checkbox" name="sel" value="${esc(p.id)}" aria-label="${t(`Select ${esc(p.name)}`, `${esc(p.name)} নির্বাচন করুন`)}">`,
       `<div class="seller-product">${productThumb(p)}<strong>${esc(p.name)}</strong><small class="muted">${esc(String(p.id).slice(0, 8).toUpperCase())}</small></div>`,
       esc(categoryName(p)),
       p.original && p.original > p.price ? `<span class="seller-sale">${cash(p.price)}</span> <s class="muted">${cash(p.original)}</s> <span class="seller-sale">−${Math.round((1 - p.price / p.original) * 100)}%</span>` : cash(p.price),
@@ -1699,7 +1765,7 @@ function ordersPage(params) {
   <p class="bulk-error" id="obulk-error" role="alert" hidden></p>
   ${!cacheReady("orders") ? sellerSkelRows("Loading orders…") : entries.length ? table(["", "Order", "Buyer", "Items", "Total", "Payment", "Status", "Action"], entries.map((x) => {
     const st = orderStatus(x);
-    return [`<input type="checkbox" name="osel" value="${esc(x.id)}" aria-label="Select ${esc(x.number ?? x.id)}">`,
+    return [`<input type="checkbox" name="osel" value="${esc(x.id)}" aria-label="${t(`Select ${esc(x.number ?? x.id)}`, `${esc(x.number ?? x.id)} নির্বাচন করুন`)}">`,
       esc(x.number ?? x.id), esc((x.buyer ?? "Buyer") + " · " + x.city),
       esc(itemsLabel(x.itemCount ?? 0)),
       cash(x.total), esc(x.payment ?? "—"),
@@ -1860,7 +1926,9 @@ function storeProfilePage() {
      dropped; the loaded branch keeps its H2, which anchors the
      "Preview storefront" link. */
   if (store.pending) return `<section class="surface pad">${sellerSkelRows("Loading…", 4)}</section>`;
-  const rating = store.rating != null ? Number(store.rating).toFixed(1) : "—";
+  /* F100 L26 W1 (L25-W4-3): same live-feedback source as the sidebar. */
+  const liveRating = storeLiveRating(store);
+  const rating = liveRating != null ? t(liveRating.toFixed(1), bnDigits(liveRating.toFixed(1))) : "—";
   const followers = storeFollowCount(store);
   const banners = [["black", "Black"], ["red", "Nook red"], ["grey", "Dark grey"]];
   return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Store profile")}</h2><a class="quiet" href="${url("store", { id: store.id })}">${storeLabel("Preview storefront ↗")}</a></div>
@@ -1882,7 +1950,7 @@ function storeProfilePage() {
   <label>${storeLabel("Announcement bar")}<input name="announcement" maxlength="120" value="${esc(extras.announcement ?? "")}"></label>
   <label>${storeLabel("Announcement until")}<input name="announcementUntil" type="date" value="${esc((extras.announcementUntil ?? "").slice(0, 10))}"></label>
   <label class="facet-check"><input type="checkbox" name="announcementOn" ${extras.announcement ? "checked" : ""}> ${storeLabel("Show announcement on storefront")}</label>
-  <div class="seller-rating-card"><span class="stars">${store.rating != null ? stars(store.rating) : ""}</span><strong>${rating}</strong><span class="muted">· ${followersLabel(followers)}</span></div>
+  <div class="seller-rating-card"><span class="stars">${liveRating != null ? stars(liveRating) : ""}</span> <strong>${rating}</strong> <span class="muted">· ${followersLabel(followers)}</span></div>
   <fieldset><legend>${storeLabel("Featured products (up to 4)")}</legend>${sellerListings().slice(0, 12).map((p) => `<label class="facet-check"><input type="checkbox" name="feat_${esc(p.id)}" ${(extras.featured ?? []).includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}<small class="muted">${storeLabel("Featured listings are saved in this browser only — they are shown first on the live storefront when this browser has them saved (labelled browser-only there).")}</small></fieldset>
   <button class="solid">${storeLabel("Save store profile")}</button></form></section>`;
 }
@@ -2723,6 +2791,31 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
       }
     })();
     void run;
+    return true;
+  }
+  if (action === "seller-landing-type") {
+    /* SLR rebuild: landing store-type card select — one at a time,
+       selected card styled via .is-selected, choice carried into the
+       registration draft immediately so the register page opens with
+       the same type pre-checked. */
+    const next = value === "Marketplace Store" ? "Marketplace Store" : "Nook Direct Store";
+    landingStoreType = next;
+    const draft = read("seller-register-draft", {});
+    write("seller-register-draft", { ...draft, storeType: next });
+    document.querySelectorAll(".slr-type-card").forEach((card) => {
+      const on = card.getAttribute("data-value") === next;
+      card.classList.toggle("is-selected", on);
+      card.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    return true;
+  }
+  if (action === "seller-landing-register") {
+    /* SLR rebuild: every landing Register / Start-selling CTA carries
+       the selected store type into registration via the draft, then
+       navigates to the real register flow. */
+    const draft = read("seller-register-draft", {});
+    write("seller-register-draft", { ...draft, storeType: landingStoreType });
+    location.assign(url("seller-register"));
     return true;
   }
   if (action === "seller-register-conflict-signin") {

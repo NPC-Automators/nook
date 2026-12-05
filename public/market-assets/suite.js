@@ -636,7 +636,7 @@ function storeRatingText(store) {
   const rating =
     feedbackRating ?? (typeof store.rating === "number" ? store.rating : null);
   const followers = storeFollowCount(store);
-  return rating === null ? `${local("Not rated yet")} · ${followersLabel(followers)}` : `${rating.toFixed(1)} / 5 · ${followersLabel(followers)}`;
+  return rating === null ? `${local("Not rated yet")} · ${followersLabel(followers)}` : `${t(rating.toFixed(1) + " / 5", bnDigits(rating.toFixed(1) + " / 5"))} · ${followersLabel(followers)}`;
 }
 async function prefetchCommerce() {
   const c = await loadCommerce();
@@ -1189,8 +1189,9 @@ function deliveryLine() {
    promises an extra 5% off with coins), green "Free shipping" when
    freeShipping, hover
    lifts the card and reveals "See preview" + "Similar items" BUTTONS
-   ONLY (PK-D wires the quick-view modal and similar-items panel), and
-   a "Report fraud item" call site (PK-D owns the shared control).
+   ONLY (PK-D wires the quick-view modal and similar-items panel).
+   NO "Report fraud item" on cards (Loop 25 W1, L24-W4-6 — the report
+   control lives on the PDP only; PK-D owns the shared control).
    NO store name, NO Choice badge on search cards. The same card also
    renders the cart page's "More to love" rail (PK-E's surface) — one
    shared card, not two. */
@@ -1198,7 +1199,7 @@ function richCard(entry) {
   const save = (entry.original || entry.price) - entry.price;
   const sold = salesFor(entry);
   const tagline = stripProvenance(entry.description ?? "").split(". ")[0];
-  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">${local("Sale")}</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">${local("WELCOME DEAL")} · ${local("Free shipping")}</span>` : ""}<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="Add ${esc(entry.name)} to cart">${ico("shopping-cart-simple")}</button><span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">${local("See preview")}</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">${local("Similar items")}</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a>${tagline ? `<p class="rich-tagline">${esc(tagline)}</p>` : ""}<p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${local(ratingLabel(entry))} · ${sold ? soldLabel(sold) : local("New listing")}</p><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p>${save > 0 ? `<p class="save-line">${t(`Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}`, `সাশ্রয় ${cash(save)}${entry.discount ? ` · ${entry.discount}% ছাড়` : ""}`)}</p>` : ""}${entry.choice ? `<p class="coins-note">${local("Pay with coins at checkout")}</p>` : ""}${entry.freeShipping ? `<p class="ship-note">${local("Free shipping on orders over ৳1,500")}</p>` : `<p class="muted">${deliveryLine()}</p>`}<button type="button" class="quiet rich-fraud" data-do="report-fraud" data-value="${esc(entry.id)}">${local("Report fraud item")}</button></div></article>`;
+  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">${local("Sale")}</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">${local("WELCOME DEAL")} · ${local("Free shipping")}</span>` : ""}<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="${t(`Add ${esc(entry.name)} to cart`, `${esc(entry.name)} কার্টে যোগ করুন`)}">${ico("shopping-cart-simple")}</button><span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">${local("See preview")}</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">${local("Similar items")}</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a>${tagline ? `<p class="rich-tagline">${esc(tagline)}</p>` : ""}<p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${local(ratingLabel(entry))} · ${sold ? soldLabel(sold) : local("New listing")}</p><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p>${save > 0 ? `<p class="save-line">${t(`Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}`, `সাশ্রয় ${cash(save)}${entry.discount ? ` · ${entry.discount}% ছাড়` : ""}`)}</p>` : ""}${entry.choice ? `<p class="coins-note">${local("Pay with coins at checkout")}</p>` : ""}${entry.freeShipping ? `<p class="ship-note">${local("Free shipping on orders over ৳1,500")}</p>` : `<p class="muted">${deliveryLine()}</p>`}</div></article>`;
 }
 function protectionBox() {
   /* Slice B2 (X-09): Buyer Protection is 15 days for general issues
@@ -1413,7 +1414,7 @@ bindStorefrontHeader(sharedHeader, (city) => {
    fires), so the account page shows "Welcome, …" immediately. */
 window.addEventListener("nook:auth-changed", () => { paint(); });
 const crumb = (...parts) =>
-  `<nav class="crumb" aria-label="Breadcrumb">${link("Home", "/")}${parts.map((part) => `<span aria-hidden="true">›</span>${Array.isArray(part) ? link(...part) : `<span>${esc(local(part))}</span>`}`).join("")}</nav>`;
+  `<nav class="crumb" aria-label="${local("Breadcrumb")}">${link("Home", "/")}${parts.map((part) => `<span aria-hidden="true">›</span>${Array.isArray(part) ? link(...part) : `<span>${esc(local(part))}</span>`}`).join("")}</nav>`;
 function heading(title, copy = "", extra = "") {
   return `<div class="suite-heading"><div><h1>${esc(local(title))}</h1>${copy ? `<p>${esc(local(copy))}</p>` : ""}</div>${extra}</div>`;
 }
@@ -1428,14 +1429,25 @@ function tiles(entries, wholesale = false, wishlist = false) {
 }
 function notify(message) {
   const toast = $("suite-toast");
-  toast.textContent = message;
+  /* F100 Loop 28 W1: toasts were raw English in BN ("Added to your
+     cart" on every add). Route through local() — exact-match dict
+     lookup, anything dynamic/unlisted falls back to the same English,
+     so EN is byte-identical. Seller toasts use this same notify()
+     (injected into sellerEvent), so they translate too. */
+  toast.textContent = local(message);
   toast.classList.add("visible");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2400);
 }
 function modal(title, content) {
   previousFocus = document.activeElement;
-  $("modal-title").textContent = title;
+  /* F100 Loop 28 W1: modal titles were raw English in BN ("Report
+     this item", "Clear my data", …). Route through local() — callers
+     that already pass local()/t() are idempotent (a Bangla string
+     misses the dict and comes back unchanged), dynamic titles
+     ("Invoice NK-…", "Offer for <product>") fall back to English,
+     so EN is byte-identical. */
+  $("modal-title").textContent = local(title);
   $("modal-content").innerHTML = content;
   if (!dialog.open) dialog.showModal();
 }
@@ -1576,13 +1588,13 @@ function productPage() {
   <div class="pdp">
     ${pdpMobileGallery(item, galleryImages)}
     <div class="pdp-media">
-      ${image(item) ? `<div class="pdp-thumbs" aria-label="Product gallery">${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="Product video" aria-pressed="false"><span class="video-thumb-label">▶ Video</span></button>` : ""}${galleryImages.map((src, i) => `<button type="button" class="pdp-thumb" data-do="gallery" data-value="${i}" aria-label="Product image ${i + 1} of ${galleryImages.length} — ${esc(item.name)}" aria-pressed="${i === 0}"><img src="${esc(src)}" alt=""></button>`).join("")}</div>
+      ${image(item) ? `<div class="pdp-thumbs" aria-label="${local("Product gallery")}">${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="${local("Product video")}" aria-pressed="false"><span class="video-thumb-label">▶ Video</span></button>` : ""}${galleryImages.map((src, i) => `<button type="button" class="pdp-thumb" data-do="gallery" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(item.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(item.name)}`)}" aria-pressed="${i === 0}"><img src="${esc(src)}" alt=""></button>`).join("")}</div>
       <div id="pdp-main-media">${mainMediaHTML(item)}</div>` : `<div class="pdp-photo pdp-no-photo">${productImage(item)}</div>`}
     </div>
     <div class="pdp-info">
       <div class="meta-row">${badge(categoryName(item))}${link(store.name, url("store", { id: store.id }))}</div>
       <h1>${esc(item.name)}</h1>
-      <div class="review-link">${pdpRating > 0 ? `<span class="stars" aria-label="${pdpRating.toFixed(1)} out of 5 stars">${stars(pdpRating)}</span><strong>${pdpRating.toFixed(1)}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${reviewsLabel(reviewCount)}</a>` : `<span class="muted">${local("Not rated")}</span><a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>`}<span class="muted">· ${soldLabel(salesFor(item))}</span><span class="muted" title="SKU ${esc(item.id.toUpperCase())}">· SKU ${esc(skuDisplay(item.id))}</span></div>
+      <div class="review-link">${pdpRating > 0 ? `<span class="stars" aria-label="${t(`${pdpRating.toFixed(1)} out of 5 stars`, `${bnDigits(pdpRating.toFixed(1))} এর মধ্যে ৫ তারকা`)}">${stars(pdpRating)}</span><strong>${t(pdpRating.toFixed(1), bnDigits(pdpRating.toFixed(1)))}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${reviewsLabel(reviewCount)}</a>` : `<span class="muted">${local("Not rated")}</span><a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>`}<span class="muted">· ${soldLabel(salesFor(item))}</span><span class="muted" title="SKU ${esc(item.id.toUpperCase())}">· SKU ${esc(skuDisplay(item.id))}</span></div>
       <div class="pdp-price-box">
         <div class="pdp-price"><span class="money${item.discount ? " sale" : ""}" id="pdp-price-value">${cash(pdpPrice(item))}</span> ${item.discount ? `<s>${cash(item.original)}</s> ${badge(pctOffLabel(item.discount), "red")}` : ""}</div>
         ${vSave > 0 ? `<p class="save-line big">${t(`Save ${cash(vSave)}${item.discount ? ` (~${item.discount}% off)` : ""}`, `সাশ্রয় ${cash(vSave)}${item.discount ? ` (~${item.discount}% ছাড়)` : ""}`)}</p>` : ""}
@@ -1600,7 +1612,7 @@ function productPage() {
       })}
       <div class="pdp-divider"></div>
       <p class="choice-heading">${local(variantDimension)} <strong id="selected-variant">${esc(chosen)}</strong>${variantDimension === "Size" ? ` <button type="button" class="quiet size-guide-link" data-do="size-guide">${local("Size guide")}</button>` : ""}</p>
-      <div class="variant-row" aria-label="Product variants">${variantOptions.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${esc(opt.name)}${opt.stock === 0 ? " — " + local("sold out") : ""}</button>`).join("")}</div>
+      <div class="variant-row" aria-label="${local("Product variants")}">${variantOptions.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${esc(opt.name)}${opt.stock === 0 ? " — " + local("sold out") : ""}</button>`).join("")}</div>
       ${variantOptions.length > 8 ? `<button type="button" class="quiet" data-do="variants-more">${local("View More")}</button>` : ""}
       <p class="choice-heading">${local("Product details")}</p>
       <p class="muted">${stripProvenance(item.description) ? esc(stripProvenance(item.description)) : local("Compare delivery, returns and bulk options.")}</p>
@@ -1631,7 +1643,7 @@ function productPage() {
   ${listingOverview(item)}
   ${guidesSection(item)}
   ${peopleSearched(item)}
-  <section class="suite-block"><div class="small-heading"><h2>${local("You may also like")}</h2>${link("Browse category", home(item.category))}</div><div class="pdp-rail-wrap"><button type="button" class="rail-arrow" data-do="rail-scroll" data-value="-1" aria-label="Previous items">‹</button><div class="pdp-rail">${alsoLike.map((entry) => card(entry)).join("")}</div><button type="button" class="rail-arrow" data-do="rail-scroll" data-value="1" aria-label="Next items">›</button></div></section>
+  <section class="suite-block"><div class="small-heading"><h2>${local("You may also like")}</h2>${link("Browse category", home(item.category))}</div><div class="pdp-rail-wrap"><button type="button" class="rail-arrow" data-do="rail-scroll" data-value="-1" aria-label="${local("Previous items")}">‹</button><div class="pdp-rail">${alsoLike.map((entry) => card(entry)).join("")}</div><button type="button" class="rail-arrow" data-do="rail-scroll" data-value="1" aria-label="${local("Next items")}">›</button></div></section>
   <section class="suite-block"><div class="small-heading"><h2>${local("Customers also viewed")}</h2>${link("Browse category", home(item.category))}</div>${tiles(alsoViewed)}</section>
   ${sameStore.length ? `<section class="suite-block"><div class="small-heading"><h2>${local("More from this store")}</h2>${link("Visit store", url("store", { id: store.id }))}</div>${tiles(sameStore)}</section>` : ""}
   <section class="suite-block"><div class="small-heading"><h2>${local("More to love")}</h2>${link("Browse products", "/")}</div>${moreToLove.length ? tiles(moreToLove) : `<p class="muted">${local("More recommendations will appear once sellers list products.")}</p>`}</section>
@@ -1646,9 +1658,9 @@ function productPage() {
    handlers below. */
 function pdpMobileGallery(entry, galleryImages) {
   if (!galleryImages.length) return "";
-  return `<div class="pdp-gallery-mobile" aria-label="Product gallery">
-    <div class="pdp-swipe" id="pdp-swipe">${galleryImages.map((src, i) => `<button type="button" class="pdp-slide" data-do="gallery-slide" data-value="${i}" aria-label="Product image ${i + 1} of ${galleryImages.length} — ${esc(entry.name)}"><img src="${esc(src)}" alt="${i === 0 ? esc(entry.name) : ""}"${i > 0 ? ' loading="lazy"' : ""}></button>`).join("")}</div>
-    <div class="pdp-gallery-foot"><div class="pdp-gallery-dots" role="tablist" aria-label="Choose image">${galleryImages.map((_, i) => `<button type="button" class="pdp-dot" data-do="gallery-dot" data-value="${i}" role="tab" aria-label="Show image ${i + 1}" aria-selected="${i === 0}"></button>`).join("")}</div><span class="pdp-gallery-count" id="pdp-gallery-count" aria-live="polite">1 / ${galleryImages.length}</span><button type="button" class="quiet pdp-gallery-zoom" data-do="zoom">${local("Enlarge")}</button></div>
+  return `<div class="pdp-gallery-mobile" aria-label="${local("Product gallery")}">
+    <div class="pdp-swipe" id="pdp-swipe">${galleryImages.map((src, i) => `<button type="button" class="pdp-slide" data-do="gallery-slide" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(entry.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(entry.name)}`)}"><img src="${esc(src)}" alt="${i === 0 ? esc(entry.name) : ""}"${i > 0 ? ' loading="lazy"' : ""}></button>`).join("")}</div>
+    <div class="pdp-gallery-foot"><div class="pdp-gallery-dots" role="tablist" aria-label="${local("Choose image")}">${galleryImages.map((_, i) => `<button type="button" class="pdp-dot" data-do="gallery-dot" data-value="${i}" role="tab" aria-label="${t(`Show image ${i + 1}`, `ছবি ${bnDigits(i + 1)} দেখান`)}" aria-selected="${i === 0}"></button>`).join("")}</div><span class="pdp-gallery-count" id="pdp-gallery-count" aria-live="polite">1 / ${galleryImages.length}</span><button type="button" class="quiet pdp-gallery-zoom" data-do="zoom">${local("Enlarge")}</button></div>
   </div>`;
 }
 /* PK-H (#15): sticky buy bar — price + Add to cart / Buy now. It
@@ -1663,7 +1675,7 @@ function pdpMobileGallery(entry, galleryImages) {
    sits directly above the buy box, so once it has scrolled away the
    buy box is gone too. */
 function pdpBuybar(entry) {
-  return `<div class="pdp-buybar" id="pdp-buybar" aria-label="Buy this product">
+  return `<div class="pdp-buybar" id="pdp-buybar" aria-label="${local("Buy this product")}">
     <span class="pdp-buybar-price" id="pdp-buybar-price">${cash(pdpUnitPrice(entry, amount))}</span>
     ${button("Add to cart", "add-detail", "", "quiet")}
     ${button("Buy now", "buy-now", "", "solid")}
@@ -1721,7 +1733,7 @@ function teardownPdpBuybar() {
    them; later paints are fast local re-renders. */
 function pageSkeleton(view) {
   if (view === "product") {
-    return `<div class="skeleton-page" role="status" aria-label="Loading product"><div class="skeleton-pdp"><span class="skeleton skeleton-media"></span><div class="skeleton-stack"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-line"></span></div><div class="skeleton-stack"><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-btn"></span><span class="skeleton skeleton-btn"></span></div></div></div>`;
+    return `<div class="skeleton-page" role="status" aria-label="${local("Loading product")}"><div class="skeleton-pdp"><span class="skeleton skeleton-media"></span><div class="skeleton-stack"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-line"></span></div><div class="skeleton-stack"><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-btn"></span><span class="skeleton skeleton-btn"></span></div></div></div>`;
   }
   if (view === "search") {
     /* W2-X2: render the real .search-layout shell (230px sidebar +
@@ -1730,9 +1742,9 @@ function pageSkeleton(view) {
        "Loading search": market.css:1859–1901 targets "Loading search
        results" with grid-placement hacks for the old flat markup —
        those rules must be removed (they match nothing after this). */
-    return `<div class="skeleton-page" role="status" aria-label="Loading search"><span class="skeleton skeleton-line title"></span><div class="search-layout"><div><div class="surface pad search-facets" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span></div></div><div><span class="skeleton skeleton-line short"></span><div class="suite-grid search-grid">${skeletonGridHTML(8)}</div></div></div></div>`;
+    return `<div class="skeleton-page" role="status" aria-label="${local("Loading search")}"><span class="skeleton skeleton-line title"></span><div class="search-layout"><div><div class="surface pad search-facets" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span></div></div><div><span class="skeleton skeleton-line short"></span><div class="suite-grid search-grid">${skeletonGridHTML(8)}</div></div></div></div>`;
   }
-  return `<div class="skeleton-page" role="status" aria-label="Loading"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span></div>`;
+  return `<div class="skeleton-page" role="status" aria-label="${local("Loading")}"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span></div>`;
 }
 /* PK-D: the main image follows the selected gallery thumb (no
    magnifier/zoom on hover — confirmed live, not built). */
@@ -1807,7 +1819,7 @@ function storeCard(entry) {
      store must not read "· · Since". */
   const storeMeta = [store.focus, store.city, store.since ? "Since " + store.since : ""].filter((x) => String(x ?? "").trim()).map((x) => esc(x)).join(" · ");
   const followers = storeFollowCount(store);
-  return `<section class="surface store-card" aria-label="Store information"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2>${storeMeta ? `<p class="muted">${storeMeta}</p>` : ""}<p class="store-rating-line"><a href="${url("store", { id: store.id })}">${rating === null ? local("Not rated yet") : `<span class="stars">${stars(rating)}</span> <strong>${rating.toFixed(1)}</strong>`} · <strong><span class="followers-count">${t(followers, bnDigits(followers))}</span> ${followers === 1 ? local("follower") : local("followers")}</strong></a></p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? local("This store has no ratings yet.") : t(`Store rating: ${rating.toFixed(1)} / 5.`, `দোকানের রেটিং: ${rating.toFixed(1)} / ৫।`)} ${local("Following a store saves it in your account.")}</p></section>`;
+  return `<section class="surface store-card" aria-label="${local("Store information")}"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2>${storeMeta ? `<p class="muted">${storeMeta}</p>` : ""}<p class="store-rating-line"><a href="${url("store", { id: store.id })}">${rating === null ? local("Not rated yet") : `<span class="stars">${stars(rating)}</span> <strong>${t(rating.toFixed(1), bnDigits(rating.toFixed(1)))}</strong>`} · <strong><span class="followers-count">${t(followers, bnDigits(followers))}</span> ${followers === 1 ? local("follower") : local("followers")}</strong></a></p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? local("This store has no ratings yet.") : t(`Store rating: ${rating.toFixed(1)} / 5.`, `দোকানের রেটিং: ${bnDigits(rating.toFixed(1))} / ৫।`)} ${local("Following a store saves it in your account.")}</p></section>`;
 }
 
 function listingOverview(entry) {
@@ -1839,8 +1851,8 @@ function listingOverview(entry) {
     `${entry.brand ? esc(entry.brand) + " · " : ""}${esc(entry.name)} in ${esc(categoryName(entry))}, sold by ${esc(store.name)}${store.city ? ` (${esc(store.city)})` : ""}.`,
     priceBullet,
     ovRating > 0
-      ? t(`Rated ${ovRating.toFixed(1)} out of 5 from ${ovReviewCount} review${ovReviewCount === 1 ? "" : "s"}, with ${salesFor(entry).toLocaleString()} sold.`, `${ovReviewCount}টি রিভিউ থেকে ৫-এর মধ্যে ${ovRating.toFixed(1)} রেটিং, ${salesFor(entry).toLocaleString()}টি বিক্রি হয়েছে।`)
-      : t(`Not rated yet, with ${salesFor(entry).toLocaleString()} sold.`, `এখনো রেটিং নেই, ${salesFor(entry).toLocaleString()}টি বিক্রি হয়েছে।`),
+      ? t(`Rated ${ovRating.toFixed(1)} out of 5 from ${ovReviewCount} review${ovReviewCount === 1 ? "" : "s"}, with ${salesFor(entry).toLocaleString()} sold.`, `${bnDigits(ovReviewCount)}টি রিভিউ থেকে ৫-এর মধ্যে ${bnDigits(ovRating.toFixed(1))} রেটিং, ${bnDigits(salesFor(entry).toLocaleString())}টি বিক্রি হয়েছে।`)
+      : t(`Not rated yet, with ${salesFor(entry).toLocaleString()} sold.`, `এখনো রেটিং নেই, ${bnDigits(salesFor(entry).toLocaleString())}টি বিক্রি হয়েছে।`),
     attrs ? `${t("Key details — ", "মূল তথ্য — ")}${esc(attrs)}.` : "",
     /* L8-J1: the server never ships an item free on its own flag —
        free shipping is an order rule (over ৳1,500), so the bullet
@@ -1901,7 +1913,7 @@ function buyContent() {
 function quantity() {
   const max = buyMode === "bulk" ? 9999 : pdpQtyCap(item);
   const min = buyMode === "bulk" ? 20 : 1;
-  return `<label class="quantity-label">${local("Quantity")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qty-minus" aria-label="Decrease quantity">−</button><input type="number" id="purchase-qty" min="${min}" max="${max}" value="${amount}"><button type="button" class="qty-btn" data-do="qty-plus" aria-label="Increase quantity">+</button></span></label>`;
+  return `<label class="quantity-label">${local("Quantity")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qty-minus" aria-label="${local("Decrease quantity")}">−</button><input type="number" id="purchase-qty" min="${min}" max="${max}" value="${amount}"><button type="button" class="qty-btn" data-do="qty-plus" aria-label="${local("Increase quantity")}">+</button></span></label>`;
 }
 function shipOptionsHTML(entry) {
   const city = deliveryCity();
@@ -1910,7 +1922,14 @@ function shipOptionsHTML(entry) {
   const opts = shipOptionsFor(city, entry, pdpUnitPrice(entry, amount) * amount);
   const std = opts.find((o) => o.id === "standard");
   const free = std && !std.fee;
-  return `<div class="ship-options" role="group" aria-label="${local("Delivery options")}">${opts.map((o) => `<button type="button" class="ship-option${o.id === shipOption ? " selected" : ""}" data-do="ship-option" data-value="${o.id}"><strong>${local(o.name)}</strong><span>${o.fee ? cash(o.fee) : local("Free")} · ${bnEta(o.eta)}</span><small>${t(`Get it by <span class="nowrap">${esc(o.range)}</span>`, `<span class="nowrap">${bnDateLabel(o.range)}</span> এর মধ্যে পাবেন`)}</small></button>`).join("")}</div><p class="muted ship-fee-line" id="pdp-ship-fee">${t("Shipping ", "ডেলিভারি ")}${free ? local("Free") : t("from ", "থেকে ") + cash(shipping(city))} · ${t(`Get it by <span class="nowrap">${esc(deliveryRange(city).label)}</span>`, `<span class="nowrap">${bnDateLabel(deliveryRange(city).label)}</span> এর মধ্যে পাবেন`)}${free ? "" : ` · ${local(`Free shipping over ${cash(FREE_SHIP_THRESHOLD)}`)}`}</p>`;
+  /* F100 L26 W1 (L25-W4-1): the dict key must be built with
+     locale-INDEPENDENT digits — cash() localizes (bn-BD renders
+     ৳১,৫০০), so the old key missed the "Free shipping over ৳1,500"
+     dict entry and BN mode showed the English fragment inside an
+     otherwise Bengali line. toLocaleString("en-US") keeps the key
+     stable while the threshold stays dynamic. */
+  const freeShipKey = `Free shipping over ৳${FREE_SHIP_THRESHOLD.toLocaleString("en-US")}`;
+  return `<div class="ship-options" role="group" aria-label="${local("Delivery options")}">${opts.map((o) => `<button type="button" class="ship-option${o.id === shipOption ? " selected" : ""}" data-do="ship-option" data-value="${o.id}"><strong>${local(o.name)}</strong><span>${o.fee ? cash(o.fee) : local("Free")} · ${bnEta(o.eta)}</span><small>${t(`Get it by <span class="nowrap">${esc(o.range)}</span>`, `<span class="nowrap">${bnDateLabel(o.range)}</span> এর মধ্যে পাবেন`)}</small></button>`).join("")}</div><p class="muted ship-fee-line" id="pdp-ship-fee">${t("Shipping ", "ডেলিভারি ")}${free ? local("Free") : t("from ", "থেকে ") + cash(shipping(city))} · ${t(`Get it by <span class="nowrap">${esc(deliveryRange(city).label)}</span>`, `<span class="nowrap">${bnDateLabel(deliveryRange(city).label)}</span> এর মধ্যে পাবেন`)}${free ? "" : ` · ${local(freeShipKey)}`}</p>`;
 }
 function productTab(which) {
   const store = storeFor(item);
@@ -1980,7 +1999,7 @@ function reviewHistogram() {
      0 ("0 ratings · sample mean 5.0 from 1 sample review"). */
   const histTotal = reviewCountFor(item, total, serverReviews != null);
   const histRating = liveRatingFor(item, entries, s);
-  return `<div class="review-histogram" aria-label="Rating breakdown"><div class="hist-summary"><strong>${histRating > 0 ? histRating.toFixed(1) + " / 5" : local("Not rated")}</strong><span class="stars">${stars(histRating)}</span><small>${t(`${histTotal} rating${histTotal === 1 ? "" : "s"} · mean ${mean.toFixed(1)} from ${total} review${total === 1 ? "" : "s"}`, `${bnDigits(histTotal)}টি রেটিং · গড় ${mean.toFixed(1)}, ${bnDigits(total)}টি রিভিউ থেকে`)}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}"><span>${5 - i}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${n}</span></button>`).join("")}</div></div>`;
+  return `<div class="review-histogram" aria-label="${local("Rating breakdown")}"><div class="hist-summary"><strong>${histRating > 0 ? t(histRating.toFixed(1) + " / 5", bnDigits(histRating.toFixed(1) + " / 5")) : local("Not rated")}</strong><span class="stars">${stars(histRating)}</span><small>${t(`${histTotal} rating${histTotal === 1 ? "" : "s"} · mean ${mean.toFixed(1)} from ${total} review${total === 1 ? "" : "s"}`, `${bnDigits(histTotal)}টি রেটিং · গড় ${bnDigits(mean.toFixed(1))}, ${bnDigits(total)}টি রিভিউ থেকে`)}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}"><span>${5 - i}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${n}</span></button>`).join("")}</div></div>`;
 }
 
 /* Photo-review strip: renders real review photos when the backend
@@ -1990,7 +2009,7 @@ function reviewPhotoStrip() {
   const photos = allReviews().flatMap((r) => (r.photos ?? []).map((src) => ({ src, review: r })));
   if (!photos.length)
     return `<p class="muted photo-strip-empty">${local("No photo reviews yet — photos can't be attached to reviews yet.")}</p>`;
-  return `<div class="photo-strip" aria-label="Photo reviews">${photos.slice(0, 6).map(({ src }) => `<img src="${esc(src)}" alt="Buyer photo" loading="lazy">`).join("")}${photos.length > 6 ? `<button type="button" class="quiet" data-do="review-chip" data-value="kind:photo">${t(`View more (${photos.length} photos)`, `আরও দেখুন (${bnDigits(photos.length)}টি ছবি)`)}</button>` : ""}</div>`;
+  return `<div class="photo-strip" aria-label="${local("Photo reviews")}">${photos.slice(0, 6).map(({ src }) => `<img src="${esc(src)}" alt="Buyer photo" loading="lazy">`).join("")}${photos.length > 6 ? `<button type="button" class="quiet" data-do="review-chip" data-value="kind:photo">${t(`View more (${photos.length} photos)`, `আরও দেখুন (${bnDigits(photos.length)}টি ছবি)`)}</button>` : ""}</div>`;
 }
 /* Loop 2 W3: review-meta words ("bought", "verified", "check" …) are
    not topics — they come from the review boilerplate, not the product. */
@@ -2031,7 +2050,7 @@ function reviewChipsHTML() {
 function reviewPagerHTML() {
   if (reviewTotalPages <= 1) return "";
   const pages = Array.from({ length: reviewTotalPages }, (_, i) => i + 1);
-  return `<nav class="review-pager" aria-label="Review pages"><button type="button" class="quiet" data-do="review-page" data-value="${reviewPage - 1}"${reviewPage <= 1 ? " disabled" : ""}>${t("‹ Previous", "‹ আগের")}</button>${pages.map((n) => `<button type="button" class="review-page-num${n === reviewPage ? " active" : ""}" data-do="review-page" data-value="${n}" aria-current="${n === reviewPage ? "page" : "false"}">${t(String(n), bnDigits(n))}</button>`).join("")}<button type="button" class="quiet" data-do="review-page" data-value="${reviewPage + 1}"${reviewPage >= reviewTotalPages ? " disabled" : ""}>${t("Next ›", "পরের ›")}</button></nav>`;
+  return `<nav class="review-pager" aria-label="${local("Review pages")}"><button type="button" class="quiet" data-do="review-page" data-value="${reviewPage - 1}"${reviewPage <= 1 ? " disabled" : ""}>${t("‹ Previous", "‹ আগের")}</button>${pages.map((n) => `<button type="button" class="review-page-num${n === reviewPage ? " active" : ""}" data-do="review-page" data-value="${n}" aria-current="${n === reviewPage ? "page" : "false"}">${t(String(n), bnDigits(n))}</button>`).join("")}<button type="button" class="quiet" data-do="review-page" data-value="${reviewPage + 1}"${reviewPage >= reviewTotalPages ? " disabled" : ""}>${t("Next ›", "পরের ›")}</button></nav>`;
 }
 /* Fetch one review page (server: newest-first, paginated) and repaint
    the list + chips + pager in place. "Most helpful" is a client-side
@@ -2107,7 +2126,7 @@ function reviewList() {
     .map((entry) => {
       const text = String(entry.copy ?? "");
       const truncated = text.length > 220 && !expandedReviews.has(entry.id);
-      return `<article class="review"><span class="stars" aria-label="${entry.stars} out of 5 stars">${"★".repeat(entry.stars)}${"☆".repeat(5 - entry.stars)}</span><strong>${esc(entry.title)}</strong>${entry.variant ? `<small class="muted review-variant">Variant: ${esc(entry.variant)}</small>` : ""}<p>${esc(truncated ? text.slice(0, 220) + "…" : text)}${text.length > 220 ? ` <button type="button" class="quiet review-more-btn" data-do="review-more" data-value="${esc(entry.id)}">${truncated ? "Read more" : "Show less"}</button>` : ""}</p><small class="muted">${esc(entry.name)}${entry.date ? " · " + esc(entry.date) : ""}${entry.verified_purchase ? ` <span class="verified-badge">✓ Verified purchase</span>` : ""}</small>${entry.id ? `<div class="review-actions"><button type="button" class="quiet helpful-btn" data-do="helpful" data-value="${esc(entry.id)}">Helpful (${entry.helpful ?? 0})</button>${serverOwnReviewIds.has(entry.id) ? `<button type="button" class="quiet" data-do="review-edit" data-value="${esc(entry.id)}">Edit</button>` : ""}<button type="button" class="quiet review-menu-btn" data-do="review-menu" data-value="${esc(entry.id)}" aria-label="More actions for this review">…</button></div>` : ""}</article>`;
+      return `<article class="review"><span class="stars" aria-label="${t(`${entry.stars} out of 5 stars`, `${bnDigits(entry.stars)} এর মধ্যে ৫ তারকা`)}">${"★".repeat(entry.stars)}${"☆".repeat(5 - entry.stars)}</span><strong>${esc(entry.title)}</strong>${entry.variant ? `<small class="muted review-variant">${local("Variant")}: ${esc(entry.variant)}</small>` : ""}<p>${esc(truncated ? text.slice(0, 220) + "…" : text)}${text.length > 220 ? ` <button type="button" class="quiet review-more-btn" data-do="review-more" data-value="${esc(entry.id)}">${truncated ? local("Read more") : local("Show less")}</button>` : ""}</p><small class="muted">${esc(entry.name)}${entry.date ? " · " + esc(entry.date) : ""}${entry.verified_purchase ? ` <span class="verified-badge">✓ ${local("Verified purchase")}</span>` : ""}</small>${entry.id ? `<div class="review-actions"><button type="button" class="quiet helpful-btn" data-do="helpful" data-value="${esc(entry.id)}">${t("Helpful", "সহায়ক")} (${displayNumber(entry.helpful ?? 0)})</button>${serverOwnReviewIds.has(entry.id) ? `<button type="button" class="quiet" data-do="review-edit" data-value="${esc(entry.id)}">${local("Edit")}</button>` : ""}<button type="button" class="quiet review-menu-btn" data-do="review-menu" data-value="${esc(entry.id)}" aria-label="${local("More actions for this review")}">…</button></div>` : ""}</article>`;
     })
     .join("");
 }
@@ -2188,7 +2207,7 @@ function sortToolbar(state, hrefFor) {
         : ["low", local("Price")];
   const item = (sort, labelText, active) =>
     `<a class="sort-link${active ? " active" : ""}" href="${esc(hrefFor(sort))}" aria-current="${active ? "true" : "false"}">${labelText}</a>`;
-  return `<div class="sort-toolbar" role="group" aria-label="Sort results">${item("featured", local("Best Match"), state.order === "featured")}${item("best", local("Orders"), state.order === "best")}${item(price[0], price[1], state.order === "low" || state.order === "high")}${item("discount", local("Discount"), state.order === "discount")}${item("new", local("Newest"), state.order === "new")}${item("rating", local("Rating"), state.order === "rating")}</div>`;
+  return `<div class="sort-toolbar" role="group" aria-label="${local("Sort results")}">${item("featured", local("Best Match"), state.order === "featured")}${item("best", local("Orders"), state.order === "best")}${item(price[0], price[1], state.order === "low" || state.order === "high")}${item("discount", local("Discount"), state.order === "discount")}${item("new", local("Newest"), state.order === "new")}${item("rating", local("Rating"), state.order === "rating")}</div>`;
 }
 /* L9-K3: result-count line — "1–18 of N results". The range end is
    the cards actually loaded (it grows as infinite scroll appends);
@@ -2207,9 +2226,13 @@ const resultCountText = (loaded, total) =>
       );
 const resultCountHTML = (loaded, total) =>
   `<p class="muted result-count" id="result-count" role="status">${resultCountText(loaded, total)}</p>`;
-/* SEO block below the grid ("Results for <Category>"). */
+/* SEO block below the grid ("Results for <Category>").
+   F100 L27 W1 (L26-W4-1): was hardcoded English while the H1 above
+   it is translated — route through t() like the H1 does. EN strings
+   byte-identical; the subject stays as-is (query/department name),
+   same as the H1. */
 function seoResultsBlock(subject) {
-  return `<section class="seo-results"><h2>Results for ${esc(subject)}</h2><p>Browse ${esc(subject)} on Nook Market — compare prices, ratings and delivery options from sellers across Bangladesh. Prices include any sale discounts shown on the listing; delivery times vary by seller and city.</p></section>`;
+  return `<section class="seo-results"><h2>${t(`Results for ${esc(subject)}`, `“${esc(subject)}” এর ফলাফল`)}</h2><p>${t(`Browse ${esc(subject)} on Nook Market — compare prices, ratings and delivery options from sellers across Bangladesh. Prices include any sale discounts shown on the listing; delivery times vary by seller and city.`, `Nook Market-এ ${esc(subject)} দেখুন — বাংলাদেশের বিভিন্ন বিক্রেতার দাম, রেটিং ও ডেলিভারি অপশন তুলনা করুন। তালিকায় দেখানো ছাড়সহ দাম অন্তর্ভুক্ত; ডেলিভারির সময় বিক্রেতা ও শহরভেদে ভিন্ন হয়।`)}</p></section>`;
 }
 /* Black "Big Sale" banner (L4-C P3: no end date — there is no
    campaign end date, so none is claimed).
@@ -2249,7 +2272,10 @@ function bindInfiniteScroll() {
       return;
     }
     loading = true;
-    sentinel.textContent = "Loading more…";
+    /* F100 Loop 28 W1 (L27-W4-1): was hardcoded English in BN while
+       the dict key already existed — home uses local() for the same
+       string (market.js:617). */
+    sentinel.textContent = local("Loading more…");
     try {
       const res = await findResultsRemote({ ...state, page: next }, storeFor);
       if (res.rows.length)
@@ -2266,7 +2292,9 @@ function bindInfiniteScroll() {
       } else sentinel.textContent = "";
     } catch {
       teardown();
-      sentinel.textContent = "Couldn't load more results.";
+      /* F100 Loop 28 W1: same sentinel, error state — was hardcoded
+         English in BN too. */
+      sentinel.textContent = t("Couldn't load more results.", "আরও ফলাফল লোড করা যায়নি।");
     } finally {
       loading = false;
     }
@@ -2308,7 +2336,7 @@ function bindInfiniteScroll() {
 }
 const infiniteSentinel = (pages) =>
   pages > 1
-    ? `<div id="infinite-sentinel" data-next-page="2" data-total-pages="${pages}" role="status" aria-label="Loading more results"></div>`
+    ? `<div id="infinite-sentinel" data-next-page="2" data-total-pages="${pages}" role="status" aria-label="${t("Loading more results", "আরও ফলাফল লোড হচ্ছে")}"></div>`
     : "";
 /* Loop 13 P3: /commerce.html?view=superdeals renders the SuperDeals
    listing (discount ≥ 25%, 18/page) instead of "Page not found".
@@ -2407,10 +2435,10 @@ async function departmentPage() {
   return (
     crumb([categoryName({ category: id }), url("categories")], deptLabel) +
     `<section class="landing-banner"><h1>${esc(deptLabel)}</h1></section>` +
-    (subs.length ? `<div class="landing-tiles" role="navigation" aria-label="Subcategories">${orderedSubs(id, subs).map((child) => { const tileLabel = local(child); return `<a class="landing-tile" href="${url("search", { department: id, sub: child })}">${subTileThumb(id, child, "tile-circle")}<span>${esc(tileLabel)}</span></a>`; }).join("")}</div>` : "") +
-    (brands.length ? `<div class="landing-brands" aria-label="Shop by brand">${brands.map((b) => `<a class="brand-circle" href="${url("search", { department: id, brand: b })}" aria-label="${esc(b)}"><span aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("")}</div>` : "") +
+    (subs.length ? `<div class="landing-tiles" role="navigation" aria-label="${local("Subcategories")}">${orderedSubs(id, subs).map((child) => { const tileLabel = local(child); return `<a class="landing-tile" href="${url("search", { department: id, sub: child })}">${subTileThumb(id, child, "tile-circle")}<span>${esc(tileLabel)}</span></a>`; }).join("")}</div>` : "") +
+    (brands.length ? `<div class="landing-brands" aria-label="${local("Shop by brand")}">${brands.map((b) => `<a class="brand-circle" href="${url("search", { department: id, brand: b })}" aria-label="${esc(b)}"><span aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("")}</div>` : "") +
     `<div class="more-ways"><h2>${esc(local("More Ways to Shop"))}</h2><span class="for-you-pill">${esc(local("For you"))}</span></div>` +
-    (rows.length ? `<div class="suite-grid landing-grid">${rows.map((entry) => richCard(entry)).join("")}</div>${pages > 1 ? `<nav class="pager" aria-label="Department pages">${Array.from({ length: pages }, (_, i) => `<a href="${url("department", { id, page: i + 1 })}" aria-current="${page === i + 1 ? "page" : "false"}">${i + 1}</a>`).join("")}</nav>` : ""}` : empty("No products in this department yet", "Browse another department.", actionLink("All categories", url("categories"))))
+    (rows.length ? `<div class="suite-grid landing-grid">${rows.map((entry) => richCard(entry)).join("")}</div>${pages > 1 ? `<nav class="pager" aria-label="${local("Department pages")}">${Array.from({ length: pages }, (_, i) => `<a href="${url("department", { id, page: i + 1 })}" aria-current="${page === i + 1 ? "page" : "false"}">${i + 1}</a>`).join("")}</nav>` : ""}` : empty("No products in this department yet", "Browse another department.", actionLink("All categories", url("categories"))))
   );
 }
 
@@ -2445,12 +2473,12 @@ async function wholesaleCategoryPage() {
   const here = location.pathname;
   return (
     crumb(["Wholesale", url("wholesale")], aeLabel) +
-    `<nav class="wholesale-nav" aria-label="Wholesale categories">${aeMenuRows.map(([rowId, rowLabel]) => { const href = wholesaleUrl(rowId, rowLabel); return `<a href="${href}"${href === here ? ` aria-current="page" class="active"` : ""}>${esc(rowLabel)}</a>`; }).join("")}</nav>` +
+    `<nav class="wholesale-nav" aria-label="${local("Wholesale categories")}">${aeMenuRows.map(([rowId, rowLabel]) => { const href = wholesaleUrl(rowId, rowLabel); return `<a href="${href}"${href === here ? ` aria-current="page" class="active"` : ""}>${esc(local(rowLabel))}</a>`; }).join("")}</nav>` +
     saleBanner() +
-    `<h1 class="search-title">${esc(aeLabel)}</h1>` +
-    `<div class="wholesale-tabs-wrap"><div class="section-tabs wholesale-tabs" role="tablist"><button type="button" data-do="wholesale-tab" data-value="recommended" aria-pressed="${tab === "recommended"}" class="${tab === "recommended" ? "active" : ""}">Recommended</button><button type="button" data-do="wholesale-tab" data-value="brands" aria-pressed="${tab === "brands"}" class="${tab === "brands" ? "active" : ""}">Shop By Brand</button></div>` +
-    `<div class="tile-row-wrap" id="wholesale-row-recommended"${tab === "brands" ? ` hidden` : ""}><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="-1" aria-label="Scroll subcategories left" disabled>‹</button><div class="tile-row" role="navigation" aria-label="Subcategories">${orderedSubs(deptId, subs).map((child) => `<a class="tile-row-tile" href="${url("search", { department: deptId, sub: child })}">${subTileThumb(deptId, child, "tile-thumb")}<span>${esc(child)}</span></a>`).join("")}</div><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="1" aria-label="Scroll subcategories right">›</button></div>` +
-    `<div class="brand-row" id="wholesale-row-brands"${tab === "recommended" ? ` hidden` : ""}>${brands.length ? brands.map((b) => `<a class="brand-row-tile" href="${url("search", { department: deptId, brand: b })}" aria-label="${esc(b)}"><span class="brand-thumb" aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("") : `<p class="muted">No brands for this category yet.</p>`}</div></div>` +
+    `<h1 class="search-title">${esc(local(aeLabel))}</h1>` +
+    `<div class="wholesale-tabs-wrap"><div class="section-tabs wholesale-tabs" role="tablist"><button type="button" data-do="wholesale-tab" data-value="recommended" aria-pressed="${tab === "recommended"}" class="${tab === "recommended" ? "active" : ""}">${local("Recommended")}</button><button type="button" data-do="wholesale-tab" data-value="brands" aria-pressed="${tab === "brands"}" class="${tab === "brands" ? "active" : ""}">${local("Shop By Brand")}</button></div>` +
+    `<div class="tile-row-wrap" id="wholesale-row-recommended"${tab === "brands" ? ` hidden` : ""}><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="-1" aria-label="${local("Scroll subcategories left")}" disabled>‹</button><div class="tile-row" role="navigation" aria-label="${local("Subcategories")}">${orderedSubs(deptId, subs).map((child) => `<a class="tile-row-tile" href="${url("search", { department: deptId, sub: child })}">${subTileThumb(deptId, child, "tile-thumb")}<span>${esc(local(child))}</span></a>`).join("")}</div><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="1" aria-label="${local("Scroll subcategories right")}">›</button></div>` +
+    `<div class="brand-row" id="wholesale-row-brands"${tab === "recommended" ? ` hidden` : ""}>${brands.length ? brands.map((b) => `<a class="brand-row-tile" href="${url("search", { department: deptId, brand: b })}" aria-label="${esc(b)}"><span class="brand-thumb" aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("") : `<p class="muted">${local("No brands for this category yet.")}</p>`}</div></div>` +
     `<div class="search-layout">${/* L24 W1 (W4-1): narrow-screen Filters toggle — same collapse as
       the search page (see above). */""}<button type="button" class="search-filters-toggle" data-do="toggle-filters" aria-expanded="false">${local("Filters")}</button><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form><div>${filterChips(state, (next) => wsHref(next))}${sortToolbar(state, (sort) => wsHref({ ...state, order: sort }))}${res.rows.length ? `<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(aeLabel)}` : empty("No results", "Try a different keyword or clear the filters.", actionLink("Browse all products", "/"))}</div></div>`
   );
@@ -2556,11 +2584,11 @@ function wholesalePage(global = false) {
     crumb("Wholesale marketplace") +
     `<div class="biz-bar"><span class="biz-bar-title">${t("Nook Business", "নুক বিজনেস")}</span><details class="biz-services"><summary>${local("Services")}</summary><ul>${services.map(([key, label]) => `<li><button type="button" class="quiet" data-do="biz-service" data-value="${key}">${local(label)}</button></li>`).join("")}</ul></details>${link(local("Suppliers"), url("suppliers"), "quiet biz-bar-pill")}${link(local("Request a quote"), url("rfq"), "quiet biz-bar-pill")}</div>` +
     `<section class="biz-hero" style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;justify-content:space-between"><div><h1 class="biz-hero-title">${local("Wholesale marketplace")}</h1><p class="biz-hero-kicker">${local("WHOLESALE FEST")}</p>${saleOff > 0 ? `<p class="biz-hero-off">${t(`Up to ${saleOff}% off`, `${bnDigits(saleOff)}% পর্যন্ত ছাড়`)}</p>` : ""}<a href="#bulk-grid" style="display:inline-block;margin-top:12px;color:#fff;border:1px solid #fff;border-radius:999px;padding:8px 14px;font-weight:800;text-decoration:none">${t("Shop bulk deals", "বাল্ক ডিল দেখুন")}</a></div>${heroPicks.length ? `<div style="display:flex;gap:8px">${heroPicks.map((x) => `<a href="${url("product", { id: x.id, mode: "bulk" })}" title="${esc(x.name)}" style="display:block">${productImage(x, x.name, 'loading="lazy" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:2px solid rgba(255,255,255,.35);display:block"')}</a>`).join("")}</div>` : ""}</section>` +
-    `<form class="suite-form biz-search" data-form="wholesale-search"><label class="sr-only" for="biz-q">${local("Search products")}</label><input id="biz-q" type="search" name="q" value="${esc(q)}" placeholder="${local("Search products")}" maxlength="120"><label class="facet-check biz-ai"><input type="checkbox" name="ai" ${descOn ? "checked" : ""}> ${local("Search descriptions too")}</label><button type="button" class="quiet" data-do="biz-image-search" aria-label="Search by image">📷</button><button class="solid" type="submit">${local("Search")}</button></form><p class="muted biz-prompts">${t("Try:", "চেষ্টা করুন:")} ${shownPrompts.map((pr) => `<a href="${url("wholesale", { q: pr, ai: "1" })}">${esc(local(pr))}</a>`).join(" · ")}</p>` +
+    `<form class="suite-form biz-search" data-form="wholesale-search"><label class="sr-only" for="biz-q">${local("Search products")}</label><input id="biz-q" type="search" name="q" value="${esc(q)}" placeholder="${local("Search products")}" maxlength="120"><label class="facet-check biz-ai"><input type="checkbox" name="ai" ${descOn ? "checked" : ""}> ${local("Search descriptions too")}</label><button type="button" class="quiet" data-do="biz-image-search" aria-label="${local("Search by image")}">📷</button><button class="solid" type="submit">${local("Search")}</button></form><p class="muted biz-prompts">${t("Try:", "চেষ্টা করুন:")} ${shownPrompts.map((pr) => `<a href="${url("wholesale", { q: pr, ai: "1" })}">${esc(local(pr))}</a>`).join(" · ")}</p>` +
     (searchResults ? `<section class="suite-block"><div class="small-heading"><h2>${t(`Results for “${esc(q)}”`, `“${esc(q)}” এর ফলাফল`)}</h2><span class="muted">${searchResults.length} found · ${descOn ? t("Keyword search — names and descriptions", "কীওয়ার্ড খোঁজ — নাম ও বিবরণ") : t("Keyword search — names only", "কীওয়ার্ড খোঁজ — শুধু নাম")}</span></div>${searchResults.length ? tiles(searchResults, true) : `<p class="muted">${t("No products match — try different words.", "কোনো পণ্য মেলেনি — অন্য শব্দ চেষ্টা করুন।")}</p>`}</section>` : "") +
     `<div class="orders-tabs biz-tabs"><a href="${url("wholesale")}" class="${tab === "sourcing" ? "active" : ""}" ${tab === "sourcing" ? 'aria-current="page"' : ""}>${local("Sourcing")}</a><a href="${url("wholesale", { tab: "radar" })}" class="${tab === "radar" ? "active" : ""}" ${tab === "radar" ? 'aria-current="page"' : ""}>${local("Shop Radar")}</a></div>` +
     (tab === "radar"
-      ? `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Top stores")}</h2></div><div class="radar-logos">${radarLogos.map((s) => `<a class="radar-logo" href="${url("store", { id: s.id })}" title="${esc(s.name)}"><span class="seller-avatar">${esc(s.initial)}</span><small>${esc(s.name)}</small></a>`).join("")}${radarExpanded ? "" : `<button type="button" class="quiet radar-more" data-do="biz-radar-more" aria-label="Show more top stores">›</button>`}</div>${featured ? `<article class="radar-featured"><div class="small-heading"><h2>${link(featured.store.name, url("store", { id: featured.store.id }))}</h2><span class="muted">${soldLabel(featured.sold)} · ${itemsLabel(featuredCount)}</span></div><div class="suite-grid">${featuredItems.map((x) => richCard(x)).join("")}</div></article>` : ""}</section>`
+      ? `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Top stores")}</h2></div><div class="radar-logos">${radarLogos.map((s) => `<a class="radar-logo" href="${url("store", { id: s.id })}" title="${esc(s.name)}"><span class="seller-avatar">${esc(s.initial)}</span><small>${esc(s.name)}</small></a>`).join("")}${radarExpanded ? "" : `<button type="button" class="quiet radar-more" data-do="biz-radar-more" aria-label="${local("Show more top stores")}">›</button>`}</div>${featured ? `<article class="radar-featured"><div class="small-heading"><h2>${link(featured.store.name, url("store", { id: featured.store.id }))}</h2><span class="muted">${soldLabel(featured.sold)} · ${itemsLabel(featuredCount)}</span></div><div class="suite-grid">${featuredItems.map((x) => richCard(x)).join("")}</div></article>` : ""}</section>`
       : `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Business benefits")}</h2></div><p class="muted">${t("Bulk pricing, quotes, samples and Buyer Protection — for verified business buyers.", "বাল্ক মূল্য, দরপত্র, নমুনা ও ক্রেতা সুরক্ষা — যাচাইকৃত ব্যবসায়িক ক্রেতাদের জন্য।")}</p><div class="pdp-shortcuts">${button("Verify identity to access benefits", "biz-verify", "")}</div><p class="muted"><small>${t("Identity verification isn't open in Nook yet — business registration, bulk pricing tiers and tax exemption need backend support first.", "নুকে পরিচয় যাচাই এখনো চালু হয়নি — ব্যবসায়িক নিবন্ধন, বাল্ক মূল্যের স্তর ও কর ছাড়ের জন্য প্রথমে ব্যাকএন্ড সহায়তা দরকার।")}</small></p></section>
       <section class="suite-block"><div class="small-heading"><h2>${local("Order it again")}</h2><span class="muted">${orderAgainLabel}</span></div>${orderAgainList.length ? tiles(orderAgainList, true) : `<p class="muted">${t("Nothing to reorder yet — your past orders and viewed products will appear here.", "এখনো আবার অর্ডার করার কিছু নেই — আপনার আগের অর্ডার ও দেখা পণ্য এখানে আসবে।")}</p>`}</section>
       <section class="suite-block"><div class="small-heading"><h2>${local("Top seller picks")}</h2><span class="muted">${local("Top stores by items sold")}</span></div><div class="supplier-grid">${storeSoldAll.slice(0, 3).map(({ store, sold }) => { const top = products.filter((x) => storeFor(x).id === store.id).sort((a, b) => salesFor(b) - salesFor(a))[0]; return `<article class="surface pad"><h2>${link(store.name, url("store", { id: store.id }))}</h2><p class="muted">${soldLabel(sold)}</p>${top ? `<p>${link(top.name, url("product", { id: top.id }))} — ${soldLabel(salesFor(top))}</p>` : ""}</article>`; }).join("")}</div></section>
@@ -2732,7 +2760,7 @@ function quoteForm(product, supplier, sample = false, draft = {}) {
   const productValue = draft.product ?? product?.name ?? "";
   const supplierValue = draft.supplier ?? supplier;
   const quantityValue = draft.quantity ?? (sample ? 1 : buyMode === "bulk" ? amount : 20);
-  return `<form class="suite-form" data-form="quote">${note("This saves a request locally. No supplier receives it.")}<input type="hidden" name="kind" value="${sample ? "Sample request" : "Quote request"}">${field("Product or sourcing requirement", "product", `required maxlength="120" value="${esc(productValue)}"`)}<label>Supplier<select name="supplier"><option value="">Any supplier</option>${stores.map((s) => `<option value="${s.id}" ${s.id === supplierValue ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>${field("Quantity", "quantity", `type="number" required min="${sample ? 1 : 20}" max="9999" value="${esc(String(quantityValue))}"`)}${field("Destination", "destination", `required maxlength="80" placeholder="City or country" value="${esc(draft.destination ?? "")}"`)}<label>Requirements<textarea name="requirements" rows="3" maxlength="500" placeholder="Packaging, delivery timeline, or customization">${esc(draft.requirements ?? "")}</textarea></label><button class="solid">Save ${sample ? "sample" : "quote"} request</button></form>`;
+  return `<form class="suite-form" data-form="quote">${note("This saves a request locally. No supplier receives it.")}<input type="hidden" name="kind" value="${sample ? "Sample request" : "Quote request"}">${field("Product or sourcing requirement", "product", `required maxlength="120" value="${esc(productValue)}"`)}<label>${local("Supplier")}<select name="supplier"><option value="">${local("Any supplier")}</option>${stores.map((s) => `<option value="${s.id}" ${s.id === supplierValue ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>${field("Quantity", "quantity", `type="number" required min="${sample ? 1 : 20}" max="9999" value="${esc(String(quantityValue))}"`)}${field("Destination", "destination", `required maxlength="80" placeholder="${local("City or country")}" value="${esc(draft.destination ?? "")}"`)}<label>${local("Requirements")}<textarea name="requirements" rows="3" maxlength="500" placeholder="${local("Packaging, delivery timeline, or customization")}">${esc(draft.requirements ?? "")}</textarea></label><button class="solid">${t(`Save ${sample ? "sample" : "quote"} request`, sample ? "নমুনার অনুরোধ সংরক্ষণ করুন" : "কোটের অনুরোধ সংরক্ষণ করুন")}</button></form>`;
 }
 function rfqPage() {
   /* Loop 23 F3 P1: same late-repaint race as the IPR form — snapshot
@@ -2742,14 +2770,14 @@ function rfqPage() {
   refocusLiveField('form[data-form="quote"]', quoteSnap.focus);
   const isSamples = p.get("kind") === "samples";
   const requests = read("quotes", []).filter((request) => isSamples ? request.kind === "Sample request" : request.kind !== "Sample request");
-  const requestTabs = `<div class="section-tabs" aria-label="Sourcing request type">${link("Quotes", url("rfq"), isSamples ? "quiet" : "solid")}${link("Samples", url("rfq", { kind: "samples" }), isSamples ? "solid" : "quiet")}</div>`;
+  const requestTabs = `<div class="section-tabs" aria-label="${local("Sourcing request type")}">${link("Quotes", url("rfq"), isSamples ? "quiet" : "solid")}${link("Samples", url("rfq", { kind: "samples" }), isSamples ? "solid" : "quiet")}</div>`;
   return (
     crumb("Request for quotation") +
     heading(
       "Request for quotation",
       "Describe what you need, then review your saved requests.",
     ) +
-    requestTabs + `<div class="split"><section class="surface pad"><h2>New request</h2>${quoteForm(item, p.get("supplier"), isSamples, quoteSnap.values)}</section><section class="surface pad"><h2>My requests</h2>${requests.length ? requests.map((x) => `<article class="list-line"><div><strong>${esc(x.product)}</strong><small>${esc(x.id)} · ${esc(x.kind)} · ${esc(x.quantity)} units</small></div><div class="pdp-shortcuts">${badge(quoteStatus(x), x.offer ? "red" : "")}${x.offer ? button("View offer", "buyer-quote", x.id) : ""}</div></article>`).join("") : "<p class='muted'>No requests saved yet.</p>"}</section></div>`
+    requestTabs + `<div class="split"><section class="surface pad"><h2>${local("New request")}</h2>${quoteForm(item, p.get("supplier"), isSamples, quoteSnap.values)}</section><section class="surface pad"><h2>${local("My requests")}</h2>${requests.length ? requests.map((x) => `<article class="list-line"><div><strong>${esc(x.product)}</strong><small>${esc(x.id)} · ${esc(x.kind)} · ${t(`${esc(x.quantity)} units`, `${bnDigits(Number(x.quantity) || 0)}টি`)}</small></div><div class="pdp-shortcuts">${badge(quoteStatus(x), x.offer ? "red" : "")}${x.offer ? button("View offer", "buyer-quote", x.id) : ""}</div></article>`).join("") : `<p class='muted'>${local("No requests saved yet.")}</p>`}</section></div>`
   );
 }
 function cartPage() {
@@ -2798,7 +2826,7 @@ function cartPage() {
             const max = Math.min(99, line.max_per_shopper ?? 99, line.stock);
             const key = cartLineKey(line);
             const canChangeVariant = x && (line.variant_name || variantsFor(x).length > 1);
-            return `<article class="cart-line"><label class="facet-check cart-check"><input type="checkbox" data-cart-select="${esc(key)}" ${cartSelection.has(key) ? "checked" : ""} aria-label="Select ${esc(line.product_name)}"></label>${x ? productImage(x) : noImageTile()}<div>${link(line.product_name, url("product", { id: line.product_id }))}<small>${esc(store_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""}</small>${x ? superDealBadge(x) : ""}${x ? bundleTag(x) : ""}${x ? bundleUnlockLine(x, line.qty) : ""}<div class="pdp-shortcuts">${canChangeVariant ? button("Change variant", "edit-variant", key) : ""}${button("Save for later", "cart-save-later", key)}${button("Remove", "cart-remove", key)}</div></div><label>${local("Qty")} <span class="qty-stepper"><button type="button" class="quiet" data-do="cart-dec" data-value="${esc(key)}" aria-label="Decrease quantity">−</button><input type="number" min="0" max="${Math.max(0, max)}" value="${line.qty}" data-cart-qty="${esc(line.product_id)}" data-cart-variant="${esc(line.variant_id ?? "")}"><button type="button" class="quiet" data-do="cart-inc" data-value="${esc(key)}" aria-label="Increase quantity">+</button></span></label>${money(line.line_total)}</article>`;
+            return `<article class="cart-line"><label class="facet-check cart-check"><input type="checkbox" data-cart-select="${esc(key)}" ${cartSelection.has(key) ? "checked" : ""} aria-label="${t(`Select ${esc(line.product_name)}`, `${esc(line.product_name)} নির্বাচন করুন`)}"></label>${x ? productImage(x) : noImageTile()}<div>${link(line.product_name, url("product", { id: line.product_id }))}<small>${esc(store_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""}</small>${x ? superDealBadge(x) : ""}${x ? bundleTag(x) : ""}${x ? bundleUnlockLine(x, line.qty) : ""}<div class="pdp-shortcuts">${canChangeVariant ? button("Change variant", "edit-variant", key) : ""}${button("Save for later", "cart-save-later", key)}${button("Remove", "cart-remove", key)}</div></div><label>${local("Qty")} <span class="qty-stepper"><button type="button" class="quiet" data-do="cart-dec" data-value="${esc(key)}" aria-label="${local("Decrease quantity")}">−</button><input type="number" min="0" max="${Math.max(0, max)}" value="${line.qty}" data-cart-qty="${esc(line.product_id)}" data-cart-variant="${esc(line.variant_id ?? "")}"><button type="button" class="quiet" data-do="cart-inc" data-value="${esc(key)}" aria-label="${local("Increase quantity")}">+</button></span></label>${money(line.line_total)}</article>`;
           }).join("")}</section>`;
       }).join("")}
       ${unavailable.length ? `<section class="surface pad cart-store"><div class="small-heading"><h2>${local("Unavailable")}</h2><span class="muted">${local("Not included in the subtotal")}</span></div>${unavailable.map((u) => {
@@ -3050,7 +3078,7 @@ function orderDetailPage() {
 function returnsPolicyPage() {
   return (
     crumb("Return & Refund policy") +
-    `<div class="policy-banner" role="img" aria-label="Returns and refunds illustration"><span>↩ ${esc(local("Returns & Refunds"))}</span></div>` +
+    `<div class="policy-banner" role="img" aria-label="${local("Returns and refunds illustration")}"><span>↩ ${esc(local("Returns & Refunds"))}</span></div>` +
     heading("Return & Refund policy", "How returns and refunds work on Nook — modelled on AliExpress's policy.") +
     `<div class="policy-body"><section class="surface pad"><h2>${local("Buyer Protection")}</h2><p>${t("After you confirm receipt, you usually have <strong>15 days</strong> to open a dispute if the item is not as described or never arrives. The exact window depends on your country:", "রিসিপ্ট নিশ্চিত করার পর, পণ্যটি বিবরণ অনুযায়ী না হলে বা না পৌঁছালে বিরোধ খুলতে সাধারণত আপনার কাছে <strong>১৫ দিন</strong> সময় থাকে। সঠিক সময়সীমা আপনার দেশের উপর নির্ভর করে:")}</p><div class="policy-table-wrap"><table class="commerce-table policy-table"><thead><tr><th scope="col">${local("Country / region")}</th><th scope="col">${local("Non-receipt")}</th><th scope="col">${local("Other reasons")}</th></tr></thead><tbody><tr><td>${local("Spain")}</td><td>${local("15 days")}</td><td>${local("15 days")}</td></tr><tr><td>${local("South Korea")}</td><td>${local("15 days")}</td><td>${local("15 days")}</td></tr><tr><td>${local("United Kingdom, Australia, Canada, France and 30+ countries")}</td><td>${local("30 days")}</td><td>${local("30 days")}</td></tr><tr><td>${local("Bangladesh and other countries")}</td><td><strong>${local("90 days")}</strong></td><td><strong>${local("15 days")}</strong></td></tr></tbody></table></div><p class="muted"><small>${local("Bangladesh falls under \"Other countries\": 90 days to report non-receipt, 15 days for other reasons.")}</small></p><div class="policy-divergence"><strong>${local("Nook today:")}</strong> ${t("Buyer Protection on Nook covers <strong>15 days after delivery</strong> for general issues and <strong>90 days</strong> for non-receipt — the same windows AliExpress shows for Bangladesh.", "নুকে ক্রেতা সুরক্ষা সাধারণ সমস্যার ক্ষেত্রে ডেলিভারির পর <strong>১৫ দিন</strong> এবং না পেলে <strong>৯০ দিন</strong> কভার করে — বাংলাদেশের জন্য AliExpress যে সময়সীমা দেখায়, এটাই সেই একই সময়সীমা।")}</div></section><section class="surface pad"><h2>${local("How to return an item")}</h2><ol><li>${t("Open the order and choose <strong>Request a return</strong> (or open a dispute from the order).", "অর্ডারটি খুলে <strong>ফেরতের আবেদন করুন</strong> বেছে নিন (অথবা অর্ডার থেকে বিরোধ খুলুন)।")}</li><li>${local("Pick the items, the reason, and whether you want a refund only or a return & refund.")}</li><li>${local("If a return is needed, send the item back as instructed and add the tracking number.")}</li><li>${local("The seller confirms the return; the refund follows.")}</li></ol><p>${t("Returns and refunds are managed from the ", "ফেরত ও রিফান্ড পরিচালনা করা হয় ")}${link("Returns/refunds page", url("orders", { tab: "disputes" }), "quiet")}${t(" and from each order's detail page.", " থেকে এবং প্রতিটি অর্ডারের বিস্তারিত পৃষ্ঠা থেকে।")}</p></section><section class="surface pad"><h2>${local("Refund timing")}</h2><p>${t("Refunds typically take <strong>3–20 working days</strong> to reach the original payment method, depending on the bank or wallet.", "রিফান্ড সাধারণত মূল পেমেন্ট পদ্ধতিতে পৌঁছাতে <strong>৩–২০ কর্মদিবস</strong> সময় নেয়, ব্যাংক বা ওয়ালেটের উপর নির্ভর করে।")}</p><ul><li>${t("<strong>Local and cross-border sellers:</strong> once the refund is approved, it takes 3–20 working days to reach the original payment method.", "<strong>দেশীয় ও আন্তঃসীমান্ত বিক্রেতা:</strong> রিফান্ড অনুমোদিত হলে মূল পেমেন্ট পদ্ধতিতে পৌঁছাতে ৩–২০ কর্মদিবস সময় লাগে।")}</li><li>${local("Nook takes no real payments yet, so no money moves in the demo — the timing above is the policy to match when payments go live.")}</li></ul></section><section class="surface pad"><h2>${local("Free returns — exclusions")}</h2><p>${local("Free returns do not apply to:")}</p><div class="policy-table-wrap"><table class="commerce-table policy-table"><thead><tr><th scope="col">${local("Category")}</th><th scope="col">${local("Examples")}</th></tr></thead><tbody><tr><td>${local("Formal clothing")}</td><td>${local("Dresses, suits, formal attire")}</td></tr><tr><td>${local("Hair")}</td><td>${local("Human hair wigs")}</td></tr><tr><td>${local("Accessories & luggage")}</td><td>${local("Shoes, bags & luggage")}</td></tr><tr><td>${local("Electronics")}</td><td>${local("Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles")}</td></tr></tbody></table></div></section></div>`
   );
@@ -3066,8 +3094,8 @@ function disputesReportsPage() {
   return (
     crumb("Disputes & Reports") +
     heading("Disputes & Reports", "Open a dispute about an order, or report a problem.") +
-    `<div class="disputes-nav"><article class="surface pad"><h2>Open Dispute</h2><p class="muted">Something wrong with an order — not delivered, damaged, or not as described. Seller messaging isn't available on Nook yet, so open a dispute from the order: once a dispute is open the seller has 5 days to respond.</p>${actionLink("Go to my orders", url("orders", { tab: "disputes" }))}</article><article class="surface pad"><h2>Submit a Report</h2><p class="muted">Report a listing, a store, or behaviour that breaks the rules.</p>${button("Submit a Report", "report-centre-soon", "")}</article></div>` +
-    `<p class="muted"><small>Disputes live on the order they belong to — see the ${link("Disputes tab", url("orders", { tab: "disputes" }), "quiet")} for disputes you already opened. The Report Center is a separate surface for reports and appeals.</small></p>`
+    `<div class="disputes-nav"><article class="surface pad"><h2>${local("Open Dispute")}</h2><p class="muted">${local("Something wrong with an order — not delivered, damaged, or not as described. Seller messaging isn't available on Nook yet, so open a dispute from the order: once a dispute is open the seller has 5 days to respond.")}</p>${actionLink("Go to my orders", url("orders", { tab: "disputes" }))}</article><article class="surface pad"><h2>${local("Submit a Report")}</h2><p class="muted">${local("Report a listing, a store, or behaviour that breaks the rules.")}</p>${button("Submit a Report", "report-centre-soon", "")}</article></div>` +
+    `<p class="muted"><small>${t("Disputes live on the order they belong to — see the ", "বিরোধ সেটি যে অর্ডারের, সেখানেই থাকে — আপনার খোলা বিরোধ দেখতে ")}${link("Disputes tab", url("orders", { tab: "disputes" }), "quiet")}${t(" for disputes you already opened. The Report Center is a separate surface for reports and appeals.", " দেখুন। রিপোর্ট কেন্দ্র প্রতিবেদন ও আপিলের জন্য আলাদা পাতা।")}</small></p>`
   );
 }
 
@@ -3346,7 +3374,7 @@ function coinsWallet() {
 
 function paymentTab() {
   const methods = serverPayments ?? [];
-  return `<section class="surface pad"><h2>${local("Saved payment methods")}</h2>${note("Demo only — only the last 4 digits are stored. No real card or wallet is charged.")}<p class="muted"><small>${local("Bonus balance: Nook has no bonus balance — coins are what reduce your total at checkout (100 coins = ৳10 off).")}</small></p><p class="scheme-badges" aria-label="Demo payment methods"><span>Visa</span><span>Mastercard</span><span>bKash</span><span>Nagad</span><span>Cash on delivery</span></p><p class="muted"><small>${local("Note: Nook never asks for or stores real card numbers — only the last 4 digits of a demo method are kept, and no real payment is ever taken.")}</small></p>${methods.length ? `<ul class="wallet-list">${methods.map((m) => `<li><div><strong>${esc(m.label)}</strong><small>${esc(m.kind)}${m.last4 ? " ···· " + esc(m.last4) : ""}</small></div><div class="pdp-shortcuts">${m.is_default ? badge(local("Default")) : button("Set default", "default-payment", m.id)}${button("Remove", "remove-payment", m.id)}</div></li>`).join("")}</ul>` : `<p class="muted">${local("No payment methods saved yet.")}</p>`}<h3>${local("Add a method (demo)")}</h3><form class="suite-form" data-form="payment"><label>${local("Method")}<select name="kind"><option value="card">${local("Card")}</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="cod">Cash on delivery</option></select></label>${field("Label (e.g. Visa)", "label", 'required maxlength="40"')}${field("Last 4 digits", "last4", 'maxlength="4" pattern="[0-9]{4}" inputmode="numeric"')}<button class="solid">${local("Save payment method")}</button></form></section>`;
+  return `<section class="surface pad"><h2>${local("Saved payment methods")}</h2>${note("Demo only — only the last 4 digits are stored. No real card or wallet is charged.")}<p class="muted"><small>${local("Bonus balance: Nook has no bonus balance — coins are what reduce your total at checkout (100 coins = ৳10 off).")}</small></p><p class="scheme-badges" aria-label="${local("Demo payment methods")}"><span>Visa</span><span>Mastercard</span><span>bKash</span><span>Nagad</span><span>Cash on delivery</span></p><p class="muted"><small>${local("Note: Nook never asks for or stores real card numbers — only the last 4 digits of a demo method are kept, and no real payment is ever taken.")}</small></p>${methods.length ? `<ul class="wallet-list">${methods.map((m) => `<li><div><strong>${esc(m.label)}</strong><small>${esc(m.kind)}${m.last4 ? " ···· " + esc(m.last4) : ""}</small></div><div class="pdp-shortcuts">${m.is_default ? badge(local("Default")) : button("Set default", "default-payment", m.id)}${button("Remove", "remove-payment", m.id)}</div></li>`).join("")}</ul>` : `<p class="muted">${local("No payment methods saved yet.")}</p>`}<h3>${local("Add a method (demo)")}</h3><form class="suite-form" data-form="payment"><label>${local("Method")}<select name="kind"><option value="card">${local("Card")}</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="cod">Cash on delivery</option></select></label>${field("Label (e.g. Visa)", "label", 'required maxlength="40"')}${field("Last 4 digits", "last4", 'maxlength="4" pattern="[0-9]{4}" inputmode="numeric"')}<button class="solid">${local("Save payment method")}</button></form></section>`;
 }
 
 function addressesTab() {
@@ -3382,6 +3410,17 @@ function settingsTab() {
    tile points at the real disputes list (with the open-dispute
    count) instead of an Alipay-style resolution centre, which Nook
    doesn't have. (F2-11: the duplicate "My appeal" tile is gone.) */
+/* Loop 25 W1 (L24-W4-2): the overview tile counted every wallet entry
+   as "available", including already-redeemed coupons — for the buyer
+   who redeemed BF370/BF500 the tile said "3 available" while only 1
+   was usable. Usable = not redeemed and not past expires_at (stored
+   "YYYY-MM-DD HH:MM:SS", UTC — 07:59 UTC = 13:59 Dhaka). */
+function couponUsable(c) {
+  if (c.already_redeemed) return false;
+  if (!c.expires_at) return true;
+  const t = Date.parse(String(c.expires_at).replace(" ", "T") + "Z");
+  return !Number.isFinite(t) || t > Date.now();
+}
 function overviewContent(profile) {
   const counts = serverOrderStatusCounts;
   const openDisputes = (serverDisputes ?? []).filter((d) => d.status === "open" || d.status === "waiting_seller").length;
@@ -3395,7 +3434,7 @@ function overviewContent(profile) {
   return `<section class="surface pad"><h2>${esc(profile.name ?? local("Your account"))}</h2>${profile.email ? `<p class="muted">${esc(profile.email)}</p>` : ""}<div class="pdp-shortcuts">${actionLink("Edit profile", url("account", { tab: "profile" }))}${actionLink("Settings", url("account", { tab: "settings" }))}</div></section><div class="supplier-grid">${[
     [local("Wishlist") + num(serverWishlist?.length), url("account", { tab: "saved" })],
     [local("My Coins") + (serverCoins ? " · " + num(serverCoins.balance).slice(3) + " " + local("coins") : ""), url("account", { tab: "coins" })],
-    [local("My Coupons") + (serverCoupons ? " · " + num(serverCoupons.length).slice(3) + " " + local("available") : ""), url("account", { tab: "coupons" })],
+    [local("My Coupons") + (serverCoupons ? " · " + num((serverCoupons ?? []).filter(couponUsable).length).slice(3) + " " + local("available") : ""), url("account", { tab: "coupons" })],
     [local("Notifications") + (serverUnread ? " · " + num(serverUnread).slice(3) + " " + local("unread") : ""), url("account", { tab: "notifications" })],
   ].map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}</div><h3>${local("My orders")}</h3><div class="supplier-grid">${statusTiles.map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}<a class="surface account-tile" href="${url("orders")}"><strong>${local("Buy again")}</strong><span>↗</span></a></div><h3>${local("Disputes & appeals")}</h3><div class="supplier-grid"><a class="surface account-tile" href="${url("orders", { tab: "disputes" })}"><strong>${local("In dispute")}${openDisputes ? " · " + num(openDisputes).slice(3) + " " + local("open") : ""}</strong><span>↗</span></a></div><p class="muted"><small>${local("Nook keeps appeals and returns/refunds in one disputes list — there is no separate resolution centre.")}</small></p><div class="supplier-grid"><a class="surface account-tile" href="${url("account", { tab: "followed" })}"><strong>${local("Followed stores")} · ${storeLanguage() === "bn" ? bnDigits(followedStores.size) : followedStores.size}</strong><span>↗</span></a><a class="surface account-tile" href="${url("account", { tab: "profile" })}"><strong>${local("Delivery profile")}</strong><span>↗</span></a><a class="surface account-tile" href="${url("rfq")}"><strong>${local("Sourcing requests")}</strong><span>↗</span></a></div>`;
 }
@@ -3696,7 +3735,7 @@ async function paint() {
     if (headerSearch) {
       const prefill =
         view === "wholesale-cat"
-          ? aeLabelFor(p.get("dept") || "")
+          ? local(aeLabelFor(p.get("dept") || ""))
           : p.get("q") || p.get("sub") || (p.get("department") ? departmentMap[p.get("department")]?.name ?? "" : "");
       if (prefill) headerSearch.value = prefill;
     }
@@ -3816,7 +3855,11 @@ function updateAmount(input) {
     const svcShip = document.querySelector(".buy-box .service-commitment p");
     if (svcShip) {
       const stdFee = shipOptionsFor(deliveryCity(), item, pdpUnitPrice(item, amount) * amount).find((o) => o.id === "standard");
-      svcShip.textContent = `Shipping ${stdFee && stdFee.fee ? cash(stdFee.fee) + " (estimated)" : "Free"}`;
+      /* F100 Loop 28 W1: the qty-change re-render hardcoded English
+         ("Shipping Free") while the canonical render (service-
+         commitment at :1755/:4004) uses local() — after a qty change
+         the BN line flipped to English. Mirror the canonical form. */
+      svcShip.textContent = local("Shipping") + " " + (stdFee && stdFee.fee ? cash(stdFee.fee) + " (" + local("estimated") + ")" : local("Free"));
     }
   }
   /* PK-H (#15): the sticky buy bar shows the same unit price. */
@@ -3891,14 +3934,14 @@ function showForm(action, value) {
        here, or the PATCH is rejected. */
     modal(
       "Edit address",
-      `<form class="suite-form" data-form="address"><input type="hidden" name="id" value="${esc(a.id)}">${field("Label (e.g. Home)", "label", `required maxlength="40" value="${esc(a.label ?? "")}"`)}${field("Recipient name", "recipient", `required maxlength="80" value="${esc(a.recipient ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form" value="${esc(a.phone ?? "")}"`)}<label>${local("Country/region")}<select name="country" required><option value="Bangladesh" ${a.country !== "Bangladesh" ? "" : "selected"}>Bangladesh</option></select></label><label>${local("State/Province")}<select name="state" required>${BD_DIVISIONS.map((d) => `<option ${d === (a.state ?? "Dhaka") ? "selected" : ""}>${d}</option>`).join("")}</select></label><label>${local("City")}<select name="city">${deliveryCities.map((city) => `<option ${city === a.city ? "selected" : ""}>${city}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", `required maxlength="160" value="${esc(a.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="160" value="${esc(a.address_line_2 ?? "")}"`)}${field("ZIP / postal code", "zip", `required maxlength="20" pattern="[A-Za-z0-9 \\-]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212" value="${esc(a.postal_code ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${a.is_default ? "checked" : ""}> Make this my default address</label><button class="solid">Save address</button></form>`,
+      `<form class="suite-form" data-form="address"><input type="hidden" name="id" value="${esc(a.id)}">${field("Label (e.g. Home)", "label", `required maxlength="40" value="${esc(a.label ?? "")}"`)}${field("Recipient name", "recipient", `required maxlength="80" value="${esc(a.recipient ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form" value="${esc(a.phone ?? "")}"`)}<label>${local("Country/region")}<select name="country" required><option value="Bangladesh" ${a.country !== "Bangladesh" ? "" : "selected"}>Bangladesh</option></select></label><label>${local("State/Province")}<select name="state" required>${BD_DIVISIONS.map((d) => `<option ${d === (a.state ?? "Dhaka") ? "selected" : ""}>${d}</option>`).join("")}</select></label><label>${local("City")}<select name="city">${deliveryCities.map((city) => `<option ${city === a.city ? "selected" : ""}>${city}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", `required maxlength="160" value="${esc(a.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="160" value="${esc(a.address_line_2 ?? "")}"`)}${field("ZIP / postal code", "zip", `required maxlength="20" pattern="[A-Za-z0-9 \\-]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212" value="${esc(a.postal_code ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${a.is_default ? "checked" : ""}> ${local("Make this my default address")}</label><button class="solid">${local("Save address")}</button></form>`,
     );
     return;
   }
   if (action === "delivery") {
     modal(
       "Delivery location",
-      `<form class="suite-form" data-form="delivery"><label>${local("City")}<select name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === deliveryCity() ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label><button class="solid">Update estimate</button></form>`,
+      `<form class="suite-form" data-form="delivery"><label>${local("City")}<select name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === deliveryCity() ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label><button class="solid">${local("Update estimate")}</button></form>`,
     );
   }
 }
@@ -3918,7 +3961,7 @@ function openShareModal(entry) {
   const u = encodeURIComponent(pageUrl);
   modal(
     "Share to SNS",
-    `<div class="share-icons"><a class="share-icon share-facebook" href="https://www.facebook.com/sharer/sharer.php?u=${u}" target="_blank" rel="noopener" aria-label="Share on Facebook">f</a><a class="share-icon share-pinterest" href="https://pinterest.com/pin/create/button/?url=${u}&description=${text}" target="_blank" rel="noopener" aria-label="Share on Pinterest">P</a><a class="share-icon share-x" href="https://twitter.com/intent/tweet?url=${u}&text=${text}" target="_blank" rel="noopener" aria-label="Share on X">X</a></div><p class="muted">Nothing is shared until you choose a network. To copy the link instead, use "Copy product link" on the product page.</p>`,
+    `<div class="share-icons"><a class="share-icon share-facebook" href="https://www.facebook.com/sharer/sharer.php?u=${u}" target="_blank" rel="noopener" aria-label="${local("Share on Facebook")}">f</a><a class="share-icon share-pinterest" href="https://pinterest.com/pin/create/button/?url=${u}&description=${text}" target="_blank" rel="noopener" aria-label="${local("Share on Pinterest")}">P</a><a class="share-icon share-x" href="https://twitter.com/intent/tweet?url=${u}&text=${text}" target="_blank" rel="noopener" aria-label="${local("Share on X")}">X</a></div><p class="muted">${t(`Nothing is shared until you choose a network. To copy the link instead, use "Copy product link" on the product page.`, `কোনো নেটওয়ার্ক বেছে না নেওয়া পর্যন্ত কিছুই শেয়ার হবে না। লিংক কপি করতে চাইলে পণ্যের পাতায় "পণ্যের লিংক কপি করুন" ব্যবহার করুন।`)}</p>`,
   );
 }
 /* Report fraud item (S-19/P-19 — one shared control for search cards
@@ -3929,7 +3972,7 @@ function openReportModal(productId) {
   const entry = productId ? byId.get(productId) : null;
   modal(
     "Report this item",
-    `<form class="suite-form" data-form="report"><input type="hidden" name="product" value="${esc(productId ?? "")}"><p class="muted">${entry ? `Reporting: ${esc(entry.name)}` : "Report a listing you believe breaks Nook's rules."}</p><label>What is wrong?<select name="type"><option value="counterfeit">Counterfeit / fake item</option><option value="prohibited">Prohibited item</option><option value="misleading">Misleading listing</option><option value="other">Something else</option></select></label><label>Details<textarea name="details" rows="3" maxlength="300" placeholder="Describe the problem"></textarea></label><p class="muted">Nook doesn't have a report centre yet — your report is saved on this device only and nothing is sent.</p><button class="solid">Submit report</button></form>`,
+    `<form class="suite-form" data-form="report"><input type="hidden" name="product" value="${esc(productId ?? "")}"><p class="muted">${entry ? `${t("Reporting:", "রিপোর্ট করা হচ্ছে:")} ${esc(entry.name)}` : local("Report a listing you believe breaks Nook's rules.")}</p><label>${local("What is wrong?")}<select name="type"><option value="counterfeit">${local("Counterfeit / fake item")}</option><option value="prohibited">${local("Prohibited item")}</option><option value="misleading">${local("Misleading listing")}</option><option value="other">${local("Something else")}</option></select></label><label>${local("Details")}<textarea name="details" rows="3" maxlength="300" placeholder="${local("Describe the problem")}"></textarea></label><p class="muted">${local("Nook doesn't have a report centre yet — your report is saved on this device only and nothing is sent.")}</p><button class="solid">${local("Submit report")}</button></form>`,
   );
 }
 /* Size guide: no seller size-chart data exists (Phase 3) — honest
@@ -3963,7 +4006,7 @@ function quickViewHTML() {
   const std = shipOptionsFor(deliveryCity(), entry, qvPrice(entry) * (qv.qty ?? 1)).find((o) => o.id === "standard");
   const coupon = entry.coupon ?? (entry.apiCoupons ?? [])[0] ?? null;
   const save = (entry.original || qvPrice(entry)) - qvPrice(entry);
-  return `<div class="qv-wrap"><button type="button" class="qv-close" data-do="modal-close" aria-label="Close preview">×</button><div class="qv-grid">
+  return `<div class="qv-wrap"><button type="button" class="qv-close" data-do="modal-close" aria-label="${local("Close preview")}">×</button><div class="qv-grid">
     <div class="qv-media"><div class="qv-main">${imgs[qv.img] ? `<img src="${esc(imgs[qv.img])}" alt="${esc(entry.name)}">` : productImage(entry, entry.name)}</div><div class="qv-thumbs">${imgs.map((src, i) => `<button type="button" class="qv-thumb${i === qv.img ? " selected" : ""}" data-do="qv-thumb" data-value="${i}" aria-label="${t(`Preview image ${i + 1}`, `পণ্যের ছবি ${bnDigits(i + 1)} দেখুন`)}"><img src="${esc(src)}" alt=""></button>`).join("")}</div></div>
     <div class="qv-center">
       <h2 class="qv-title">${esc(entry.name)}</h2>
@@ -3979,7 +4022,7 @@ function quickViewHTML() {
     <div class="qv-right">
       <p class="qv-soldby">${t("Sold By", "বিক্রেতা")} ${link(store.name, url("store", { id: store.id }))}</p>
       <div class="service-commitment"><strong>${local("Service commitment")}</strong><p>${local("Shipping")} ${std && std.fee ? cash(std.fee) + " (" + local("estimated") + ")" : local("Free")}</p><p>${t(`Delivery ${deliveryRange(deliveryCity()).label}`, `${bnDateLabel(deliveryRange(deliveryCity()).label)} এর মধ্যে পাবেন`)}</p><p>${link(local("Return & refund policy") + " ›", url("protection"))}</p><p>${local("Security & Privacy — Safe payments · Secure personal details")}</p></div>
-      <label class="quantity-label">${t("Quantity", "পরিমাণ")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qv-qty" data-value="-1" aria-label="Decrease quantity">−</button><input type="number" id="qv-qty-input" min="1" max="${Math.max(1, stock)}" value="${qv.qty}"><button type="button" class="qty-btn" data-do="qv-qty" data-value="1" aria-label="Increase quantity">+</button></span></label>
+      <label class="quantity-label">${t("Quantity", "পরিমাণ")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qv-qty" data-value="-1" aria-label="${local("Decrease quantity")}">−</button><input type="number" id="qv-qty-input" min="1" max="${Math.max(1, stock)}" value="${qv.qty}"><button type="button" class="qty-btn" data-do="qv-qty" data-value="1" aria-label="${local("Increase quantity")}">+</button></span></label>
       <p class="muted">${t(`${stock} available`, `${bnDigits(stock)}টি উপলব্ধ`)}</p>
       <button type="button" class="solid block qv-add" data-do="qv-add">${local("Add to cart")}</button>
       <div class="qv-foot"><a class="quiet" href="${url("product", { id: entry.id })}">${local("View details")}</a><button type="button" class="quiet qv-heart" data-do="qv-save" data-value="${esc(entry.id)}">${saved.has(entry.id) ? "♥ " + local("Saved") : "♡ " + local("Save")}</button></div>
@@ -4030,9 +4073,9 @@ function similarPanelHTML() {
     if (sim.bestPriced === x.id) return "Best priced item";
     return "";
   };
-  return `<div class="similar-wrap"><button type="button" class="qv-close" data-do="modal-close" aria-label="Close similar items">×</button>
+  return `<div class="similar-wrap"><button type="button" class="qv-close" data-do="modal-close" aria-label="${local("Close similar items")}">×</button>
   <div class="similar-tabs" role="tablist"><button type="button" data-do="similar-tab" data-value="same" aria-pressed="${sim.tab === "same"}">Same items</button><button type="button" data-do="similar-tab" data-value="similar" aria-pressed="${sim.tab === "similar"}">Similar items</button></div>
-  <div class="similar-sort" role="group" aria-label="Sort similar items">${[["best", "Best matches"], ["popular", "Popular"], ["price", "Price"]].map(([v, l]) => `<button type="button" data-do="similar-sort" data-value="${v}" aria-pressed="${sim.sort === v}">${l}</button>`).join("")}</div>
+  <div class="similar-sort" role="group" aria-label="${local("Sort similar items")}">${[["best", "Best matches"], ["popular", "Popular"], ["price", "Price"]].map(([v, l]) => `<button type="button" data-do="similar-sort" data-value="${v}" aria-pressed="${sim.sort === v}">${local(l)}</button>`).join("")}</div>
   <div class="similar-grid">${sorted.length ? sorted.map((x) => `<article class="similar-card"><a href="${url("product", { id: x.id })}"><span class="similar-thumb">${productImage(x, "")}</span>${badgeFor(x) ? `<span class="similar-badge">${esc(badgeFor(x))}</span>` : ""}<h3>${esc(x.name)}</h3><p class="rich-meta"><span class="stars">${stars(ratingFor(x))}</span> ${local(ratingLabel(x))} · ${soldLabel(salesFor(x))}</p><p class="rich-price"><span class="money sale">${cash(x.price)}</span>${x.discount ? ` <s>${cash(x.original)}</s>` : ""}</p></a></article>`).join("") : `<p class="muted">${sim.tab === "same" ? "No other sellers offer this exact item on Nook yet." : "No similar items found."}</p>`}</div></div>`;
 }
 async function openSimilarPanel(id) {
@@ -4387,7 +4430,7 @@ document.addEventListener("click", (event) => {
     if (!media) return;
     if (value === "video" && item.video) {
       galleryIndex = -1;
-      media.innerHTML = `<video class="pdp-video" controls src="${esc(item.video)}" aria-label="Product video"></video><p class="muted">Product video (demo)</p>`;
+      media.innerHTML = `<video class="pdp-video" controls src="${esc(item.video)}" aria-label="${local("Product video")}"></video><p class="muted">Product video (demo)</p>`;
     } else {
       galleryIndex = Number(value) || 0;
       media.innerHTML = mainMediaHTML(item);
@@ -4664,7 +4707,7 @@ document.addEventListener("click", (event) => {
       .catch(() =>
         modal(
           "Product link",
-          `<input aria-label="Product URL" readonly value="${esc(location.href)}">`,
+          `<input aria-label="${local("Product URL")}" readonly value="${esc(location.href)}">`,
         ),
       );
   } else if (action === "share-wishlist") {
@@ -4682,7 +4725,7 @@ document.addEventListener("click", (event) => {
       .catch(() =>
         modal(
           "Wishlist link",
-          `<input aria-label="Wishlist URL" readonly value="${esc(link)}">`,
+          `<input aria-label="${local("Wishlist URL")}" readonly value="${esc(link)}">`,
         ),
       );
   } else if (action === "add-detail" || action === "buy-now") {
@@ -4897,14 +4940,14 @@ document.addEventListener("click", (event) => {
     if (count >= 10) { notify("Up to 10 evidence links."); return; }
     const row = document.createElement("span");
     row.className = "evidence-row";
-    row.innerHTML = `<input type="url" name="evidence${count}" maxlength="500" placeholder="https://…"> <button type="button" class="quiet" data-do="evidence-remove" aria-label="Remove this link">✕</button>`;
+    row.innerHTML = `<input type="url" name="evidence${count}" maxlength="500" placeholder="https://…"> <button type="button" class="quiet" data-do="evidence-remove" aria-label="${local("Remove this link")}">✕</button>`;
     rows.append(row);
   } else if (action === "evidence-remove") {
     control.closest(".evidence-row")?.remove();
   } else if (action === "clear-local-data") {
     /* PK-F-A (#8): confirm first. Lists exactly what goes — local
        data only; the server account is untouched and sign-in stays. */
-    modal("Clear my data", `<p>This removes the Nook data stored on <strong>this device only</strong> — language, notification choices, cart selection, recently viewed, followed stores and other local lists.</p><p class="muted">Your server account (profile, addresses, orders, coins, coupons) is untouched, and you stay signed in. Deleting your account entirely is a separate request.</p><div class="pdp-shortcuts">${button("Yes, clear data on this device", "clear-local-data-confirm", "", "solid")}${button("Cancel", "modal-close", "", "quiet")}</div>`);
+    modal("Clear my data", `<p>${t("This removes the Nook data stored on <strong>this device only</strong> — language, notification choices, cart selection, recently viewed, followed stores and other local lists.", "এটি শুধু <strong>এই ডিভাইসে</strong> থাকা নুকের তথ্য মুছে দেয় — ভাষা, নোটিফিকেশন পছন্দ, কার্টের বাছাই, সম্প্রতি দেখা, ফলো করা দোকান ও অন্যান্য স্থানীয় তালিকা।")}</p><p class="muted">${t("Your server account (profile, addresses, orders, coins, coupons) is untouched, and you stay signed in. Deleting your account entirely is a separate request.", "আপনার সার্ভার অ্যাকাউন্ট (প্রোফাইল, ঠিকানা, অর্ডার, কয়েন, কুপন) অপরিবর্তিত থাকে, এবং আপনি সাইন ইনই থাকেন। অ্যাকাউন্ট পুরোপুরি মোছা আলাদা অনুরোধ।")}</p><div class="pdp-shortcuts">${button("Yes, clear data on this device", "clear-local-data-confirm", "", "solid")}${button("Cancel", "modal-close", "", "quiet")}</div>`);
   } else if (action === "clear-local-data-confirm") {
     for (const key of LOCAL_DATA_KEYS) { try { localStorage.removeItem(key); } catch {} }
     if (dialog.open) dialog.close();
@@ -4914,11 +4957,11 @@ document.addEventListener("click", (event) => {
     /* Loop 6 (H3): plain user language — no internal tracking codes,
        no "placeholder". The report centre still doesn't exist, and
        the copy stays honest about that. */
-    modal("Submit a Report", `<p class="muted">Nook doesn't have a report centre yet, so there's nowhere to send a report right now. Reports aren't collected anywhere yet — this is still being built, so please check back later.</p>`);
+    modal("Submit a Report", `<p class="muted">${t("Nook doesn't have a report centre yet, so there's nowhere to send a report right now. Reports aren't collected anywhere yet — this is still being built, so please check back later.", "Nook-এ এখনো রিপোর্ট কেন্দ্র নেই, তাই আপাতত রিপোর্ট পাঠানোর জায়গা নেই। রিপোর্ট এখনো কোথাও সংগ্রহ করা হয় না — এটি এখনো তৈরি হচ্ছে, তাই পরে আবার দেখুন।")}</p>`);
   } else if (action === "biz-verify") {
-    modal("Verify identity", `<p class="muted">Business identity verification isn't open in Nook yet. Business registration, verified-buyer benefits, bulk pricing tiers and tax exemption need backend support first (Phase 3).</p>`);
+    modal("Verify identity", `<p class="muted">${t("Business identity verification isn't open in Nook yet. Business registration, verified-buyer benefits, bulk pricing tiers and tax exemption need backend support first (Phase 3).", "Nook-এ ব্যবসায়িক পরিচয় যাচাই এখনো চালু হয়নি। ব্যবসা নিবন্ধন, যাচাইকৃত ক্রেতার সুবিধা, বাল্ক মূল্যস্তর ও কর ছাড়ের জন্য আগে ব্যাকএন্ড সহায়তা দরকার (তৃতীয় পর্যায়)।")}</p>`);
   } else if (action === "biz-image-search") {
-    modal("Search by image", `<p class="muted">Image search isn't available in Nook yet — describe what you need in the search box instead.</p>`);
+    modal("Search by image", `<p class="muted">${t("Image search isn't available in Nook yet — describe what you need in the search box instead.", "Nook-এ ছবি দিয়ে খোঁজ এখনো নেই — তার বদলে খোঁজের বাক্সে আপনার কী প্রয়োজন তা লিখুন।")}</p>`);
   } else if (action === "biz-radar-more") {
     radarExpanded = !radarExpanded;
     paint();
@@ -5942,7 +5985,7 @@ let pdpResolved = false;
 function pkfCrumb(title) {
   /* Loop 25 R1: the "Home" link was hardcoded English — the dict has
      "Home" → "হোম", so route it through local() like crumb() does. */
-  return `<nav class="crumb" aria-label="Breadcrumb"><a href="/">${esc(local("Home"))}</a><span aria-hidden="true">›</span><span>${esc(title)}</span></nav>`;
+  return `<nav class="crumb" aria-label="${local("Breadcrumb")}"><a href="/">${esc(local("Home"))}</a><span aria-hidden="true">›</span><span>${esc(title)}</span></nav>`;
 }
 function pkfHeading(title, copy) {
   return `<div class="suite-heading"><div><h1>${esc(title)}</h1>${copy ? `<p>${esc(copy)}</p>` : ""}</div></div>`;
@@ -6281,7 +6324,7 @@ async function affiliatePage() {
     : `<section class="surface pad"><h2>${t("Register your interest", "আপনার আগ্রহ নিবন্ধন করুন")}</h2><div id="pkf-affiliate-form-wrap"><form class="suite-form" data-pkf-form="affiliate" novalidate><label>${t("Your name", "আপনার নাম")}<input name="name" required maxlength="200" placeholder="${t("Your name", "আপনার নাম")}" value="${esc(affSnap.values.name ?? "")}"></label><label>${t("Contact email", "যোগাযোগের ইমেইল")}<input name="email" type="email" required maxlength="200" placeholder="you@example.com" value="${esc(affSnap.values.email ?? "")}"></label><label>${t("Primary channel", "প্রধান চ্যানেল")}<select name="channel" required>${PKF_AFFILIATE_CHANNELS.map((c) => `<option value="${esc(c)}"${c === affChannel ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label><label>${t("Anything we should know? (optional)", "আমাদের কি কিছু জানা উচিত? (ঐচ্ছিক)")}<textarea name="note" rows="3" maxlength="500" placeholder="${t("Your audience, page or site — optional", "আপনার দর্শক, পাতা বা সাইট — ঐচ্ছিক")}">${esc(affSnap.values.note ?? "")}</textarea></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">${t("Register interest", "আগ্রহ নিবন্ধন করুন")}</button><p class="muted"><small>${t("Sent to Nook under your account — you need to be signed in. Approval is manual; there is no fixed commission rate yet, and no rate is promised on this page.", "আপনার অ্যাকাউন্টে নুকে পাঠানো হবে — আপনাকে সাইন ইন থাকতে হবে। অনুমোদন ম্যানুয়াল; এখনো কোনো নির্দিষ্ট কমিশনের হার নেই, এবং এই পাতায় কোনো হারের প্রতিশ্রুতি দেওয়া হয় না।")}</small></p></form></div></section>`;
   return (
     pkfCrumb(t("Affiliate programme", "অ্যাফিলিয়েট প্রোগ্রাম")) +
-    `<div class="policy-banner" role="img" aria-label="Affiliate programme illustration"><span>📣 ${t("Promote, earn and grow", "প্রচার করুন, আয় করুন, বড় হোন")}</span></div>` +
+    `<div class="policy-banner" role="img" aria-label="${local("Affiliate programme illustration")}"><span>📣 ${t("Promote, earn and grow", "প্রচার করুন, আয় করুন, বড় হোন")}</span></div>` +
     pkfHeading(
       t("Nook Affiliate Programme", "নুক অ্যাফিলিয়েট প্রোগ্রাম"),
       t("Register your interest in the Nook Affiliate Programme — an invite-only pilot. Commission is only paid once the pilot opens and a campaign sets a rate; no earnings are promised here.", "নুক অ্যাফিলিয়েট প্রোগ্রামে আপনার আগ্রহ নিবন্ধন করুন — এটি শুধু আমন্ত্রিতদের পরীক্ষামূলক প্রোগ্রাম। পাইলট চালু হলে এবং কোনো ক্যাম্পেইন হার নির্ধারণ করলেই কমিশন দেওয়া হবে; এখানে কোনো আয়ের প্রতিশ্রুতি দেওয়া হচ্ছে না।"),

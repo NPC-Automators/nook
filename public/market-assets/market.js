@@ -107,10 +107,13 @@ let heroRotationPaused = false;
 let heroHoverBound = false;
 function buildHeroHeadlines() {
   const top = topDiscount();
+  /* Loop 25 W1 (L24-W4-3, coupon system OFF 2026-12-03): the "Price
+     cut with coupons" variant is gone — no coupon headline ever shows
+     now. The rotation is the live top discount + the Big Sale line. */
   heroHeadlines =
     top > 0
-      ? [t(`UP TO ${displayNumber(top)}% OFF >`, `${displayNumber(top)}% পর্যন্ত ছাড় >`), `${local("Price cut with coupons")} >`]
-      : [`${local("Price cut with coupons")} >`, `${local("Big Sale — daily deals")} >`];
+      ? [t(`UP TO ${displayNumber(top)}% OFF >`, `${displayNumber(top)}% পর্যন্ত ছাড় >`), `${local("Big Sale — daily deals")} >`]
+      : [`${local("Big Sale — daily deals")} >`];
   heroHeadlineIdx %= heroHeadlines.length;
 }
 let heroTileOffset = 0;
@@ -619,10 +622,12 @@ function translateHomeStatic() {
     const el = document.querySelector(sel);
     if (!el) return;
     /* The visible label is the button/link's LAST DIRECT-CHILD span —
-       a plain "span:last-child" would match the icon glyph span nested
-       inside [data-icon] first (it is a last-child of its own parent)
-       and leave the visible "Cart"/"Coupons" in English. */
-    const span = el.querySelector(":scope > span:last-child");
+       use :last-of-type, NOT :last-child: storefront.js appends a
+       <b class="rail-cart-count"> badge to the Cart button, so the
+       label span is no longer the last child and :last-child matched
+       nothing (Loop 25 W1, L24-W4-4 — Cart stayed English in BN while
+       the aria-label translated). :last-of-type still finds it. */
+    const span = el.querySelector(":scope > span:last-of-type");
     if (span) span.textContent = value;
     if (aria) el.setAttribute("aria-label", aria);
   };
@@ -631,6 +636,14 @@ function translateHomeStatic() {
   railLabel('.floating-rail a[aria-label="Coupons"]', local("Coupons"), local("Coupons"));
   railLabel("#rail-feedback", local("Feedback"), local("Send feedback"));
   railLabel("#rail-close", local("Close"), local("Hide quick actions"));
+  /* Loop 25 W1 (L24-W4-4, same BN rail gap): the Top buttons were
+     never translated at all — same defect class as Cart. */
+  railLabel("#rail-top", local("Top"), t("Back to top", "উপরে যান"));
+  railLabel("#rail-reopen", local("Top"), t("Show quick actions", "দ্রুত অ্যাকশন দেখান"));
+  /* Loop 25 W1 (L24-W4-4): the "TOP DEALS / SHOP NOW" left-edge tab
+     was never translated — it is static HTML with no translation call. */
+  setText("#left-ad strong", local("TOP DEALS"));
+  setText("#left-ad a span", local("SHOP NOW"));
 }
 translateHomeStatic();
 document.querySelector(".skip").textContent = local("Skip to products");
@@ -939,7 +952,7 @@ function stripCard(item, action, tag) {
     ${item.choice ? `<p class="coins-note">Pay with coins at checkout</p>` : ""}
     ${item.freeShipping ? `<p class="ship-note">${local("Free shipping on orders over ৳1,500")}</p>` : ""}
     ${stock === 0 ? `<p class="urgency-line">Out of stock</p>` : isLowStock(stock) ? `<p class="urgency-line">${visual("lightning")} Only ${stock} left</p>` : ""}
-    <p class="strip-actions"><button class="icon-button strip-save" type="button" data-save="${item.id}" aria-label="Save ${esc(item.name)}">${visual("heart")}</button><button class="icon-button strip-add" type="button" data-add="${item.id}" aria-label="Add ${esc(item.name)} to cart">${visual("shopping-cart-simple")}</button></p>
+    <p class="strip-actions"><button class="icon-button strip-save" type="button" data-save="${item.id}" aria-label="${t(`Save ${esc(item.name)}`, `${esc(item.name)} পছন্দের তালিকায় রাখুন`)}">${visual("heart")}</button><button class="icon-button strip-add" type="button" data-add="${item.id}" aria-label="${t(`Add ${esc(item.name)} to cart`, `${esc(item.name)} কার্টে যোগ করুন`)}">${visual("shopping-cart-simple")}</button></p>
     ${action === "buy-again"
       ? `<button type="button" class="solid strip-buy" data-add="${item.id}">Buy again</button>`
       : ""}
@@ -969,9 +982,9 @@ function superDealCard(item) {
 function railHTML(id, pill, sub, items, cardFn, viewAllHref) {
   return `<div class="rail-head"><h3><span class="rail-pill">${esc(pill)}</span> <span class="rail-sub">${esc(sub)}</span></h3><a class="text-button" href="${viewAllHref}">${local("View all")}</a></div>
   <div class="rail-body">
-    <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="Previous ${esc(pill)}">‹</button>
+    <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${t(`Previous ${esc(pill)}`, `আগের ${esc(pill)}`)}">‹</button>
     <div class="rail-track">${items.map(cardFn).join("")}</div>
-    <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="Next ${esc(pill)}">›</button>
+    <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${t(`Next ${esc(pill)}`, `পরের ${esc(pill)}`)}">›</button>
   </div>`;
 }
 /* "Today's deals": Bundle deals (3 visible, loop) + SuperDeals
@@ -1280,21 +1293,21 @@ function renderDealsView() {
       <h2 id="deals-view-title">${visual("lightning")} ${local("SuperDeals")} <span>— ${t(`Up to ${displayNumber(top)}% off`, `${displayNumber(top)}% পর্যন্ত ছাড়`)}</span></h2>
       <p class="superdeals-sub">${local("Limited-time deals")}</p>
     </header>` : ""}
-    ${coupons.length ? `<div class="coupon-carousel" aria-label="Deal coupons">
+    ${coupons.length ? `<div class="coupon-carousel" aria-label="${local("Deal coupons")}">
       ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : pctOffLabel(coupon.percent)}${coupon.product ? t(` · on ${esc(coupon.productName)}`, ` · ${esc(coupon.productName)} পণ্যে`) : coupon.store ? t(` · at ${esc(coupon.storeName ?? coupon.store)}`, ` · ${esc(coupon.storeName ?? coupon.store)} স্টোরে`) : coupon.min ? t(` · over ${price(coupon.min)}`, ` · ${price(coupon.min)}-এর বেশি অর্ডারে`) : coupon.cap ? t(` · max ${price(coupon.cap)} off`, ` · সর্বোচ্চ ${price(coupon.cap)} ছাড়`) : ""}${coupon.expires_at ? t(` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, ` · ${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`) : ""} <button type="button" data-copy="${esc(coupon.code)}">${local("Copy")}</button></span>`).join("")}
     </div>
     <p class="coupon-center-link"><a href="/?view=coupons#catalogue">${local("See all coupons in the Coupon Center")} ›</a></p>` : ""}
-    ${deals.length ? `<div class="deal-pills" role="group" aria-label="Deal categories">${dealPills()}</div>
+    ${deals.length ? `<div class="deal-pills" role="group" aria-label="${local("Deal categories")}">${dealPills()}</div>
     <h3 class="deals-subhead">${local("Today's deals")}</h3>
     <div class="rail"><div class="rail-body">
-      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="Previous deals">‹</button>
+      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous deals")}">‹</button>
       <div class="rail-track deals-carousel">${shown.map((item) => superDealCard(item)).join("") || `<p class="empty">No deals in this category right now.</p>`}</div>
-      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="Next deals">›</button>
+      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next deals")}">›</button>
     </div></div>` : ""}
     ${bundles.length ? `<h3 class="deals-subhead">${local("Bundle deals")}</h3><div class="rail"><div class="rail-body">
-      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="Previous bundle deals">‹</button>
+      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous bundle deals")}">‹</button>
       <div class="rail-track deals-carousel">${bundles.map((item) => bundleCard(item)).join("")}</div>
-      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="Next bundle deals">›</button>
+      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next bundle deals")}">›</button>
     </div></div>` : ""}`;
 }
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -1307,7 +1320,9 @@ function markSaved() {
     button.setAttribute("aria-pressed", String(active));
     button.setAttribute(
       "aria-label",
-      (active ? "Remove from saved: " : "Save ") + item.name,
+      active
+        ? t(`Remove from saved: ${item.name}`, `${item.name} সংরক্ষণ থেকে সরান`)
+        : t(`Save ${item.name}`, `${item.name} পছন্দের তালিকায় রাখুন`),
     );
   });
 }
@@ -1355,11 +1370,11 @@ function productCardHTML(item) {
   return `
     <article class="product-card">
       <div class="product-visual">
-        <button class="product-photo" type="button" data-product="${item.id}" aria-label="View ${esc(item.name)}">${photo(item)}</button>
+        <button class="product-photo" type="button" data-product="${item.id}" aria-label="${t(`View ${esc(item.name)}`, `${esc(item.name)} দেখুন`)}">${photo(item)}</button>
         <span class="card-badges">${isSaleLive() && item.discount > 0 ? `<span class="bf-tag">${local("Sale")}</span>` : ""}${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}${item.choice ? `<span class="choice-badge">Choice</span>` : ""}${item.discount >= 25 ? `<span class="superdeals-badge">${local("SuperDeals")}</span>` : superDealBadge(item)}${topSellingIds.has(item.id) ? `<span class="card-label">Top selling</span>` : ""}${bestPriceIds.has(item.id) ? `<span class="card-label">Best price</span>` : ""}</span>
         ${isPromotedLocal(item) ? `<span class="ad-label">Ad</span>` : ""}
         <button class="icon-button save" type="button" data-save="${item.id}">${visual("heart")}</button>
-        ${!state.bulk && available(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="Add ${esc(item.name)} to cart">${visual("shopping-cart-simple")}</button>` : ""}
+        ${!state.bulk && available(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="${t(`Add ${esc(item.name)} to cart`, `${esc(item.name)} কার্টে যোগ করুন`)}">${visual("shopping-cart-simple")}</button>` : ""}
         <span class="card-hover"><button type="button" class="preview-btn" data-preview="${item.id}">${local("See preview")}</button><a class="similar-btn" href="${categoryUrl(item.category)}">${local("Similar items")}</a></span>
       </div>
       <div class="product-info"><p class="product-category">${esc(departmentLabel(categories[item.category]?.[0] || departmentMap[item.category]?.name || "Other", departments.findIndex(([id]) => id === item.category)))}</p>
@@ -1687,7 +1702,7 @@ async function renderCart() {
         const variantAttr = line.variant_id ? ` data-variant="${esc(line.variant_id)}"` : "";
         return row(
           display,
-          `${line.variant_name ? `<small>${esc(line.variant_name)}</small>` : ""}<div class="quantity"><button type="button" data-minus="${esc(line.product_id)}"${variantAttr} aria-label="Decrease ${esc(display.name)} quantity">−</button><span>${displayNumber(line.qty)}</span><button type="button" data-add="${esc(line.product_id)}"${variantAttr} aria-label="Increase ${esc(display.name)} quantity">+</button></div>`,
+          `${line.variant_name ? `<small>${esc(line.variant_name)}</small>` : ""}<div class="quantity"><button type="button" data-minus="${esc(line.product_id)}"${variantAttr} aria-label="${t(`Decrease ${esc(display.name)} quantity`, `${esc(display.name)}-এর পরিমাণ কমান`)}">−</button><span>${displayNumber(line.qty)}</span><button type="button" data-add="${esc(line.product_id)}"${variantAttr} aria-label="${t(`Increase ${esc(display.name)} quantity`, `${esc(display.name)}-এর পরিমাণ বাড়ান`)}">+</button></div>`,
           `<span class="money">${price(line.line_total)}</span>`,
           line.unit_price,
         );
@@ -1780,7 +1795,7 @@ function showQuickView(id) {
     <p class="listing-seller">${t("Sold by", "বিক্রেতা")} <a href="/commerce.html?view=store&id=${esc(store.id)}">${esc(store.name)}</a></p>
     ${state.bulk
       ? `<a class="solid qv-home-add" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}&mode=bulk">${local("See wholesale pricing")}</a>`
-      : `<label class="qv-home-qty-label">${local("Quantity")} <span class="qv-home-stepper"><button type="button" class="qv-home-qty-btn" data-qv-qty="-1" aria-label="Decrease quantity">−</button><span class="qv-home-qty" aria-live="polite">1</span><button type="button" class="qv-home-qty-btn" data-qv-qty="1" aria-label="Increase quantity">+</button></span></label>
+      : `<label class="qv-home-qty-label">${local("Quantity")} <span class="qv-home-stepper"><button type="button" class="qv-home-qty-btn" data-qv-qty="-1" aria-label="${local("Decrease quantity")}">−</button><span class="qv-home-qty" aria-live="polite">1</span><button type="button" class="qv-home-qty-btn" data-qv-qty="1" aria-label="${local("Increase quantity")}">+</button></span></label>
     <p class="muted">${t(`${stock} available`, `${bnDigits(stock)}টি উপলব্ধ`)}</p>
     <button type="button" class="solid qv-home-add" data-qv-add="${item.id}">${local("Add to cart")}</button>`}
     <div class="qv-home-foot"><a class="quiet" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}">${local("View details")}</a><button type="button" class="quiet" data-save="${item.id}">${saved.has(item.id) ? "♥ " + local("Saved") : "♡ " + local("Save")}</button></div>

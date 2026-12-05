@@ -23,7 +23,7 @@
  *   Speed Packages, index question links, "More questions") are NOT
  *   copied: all of them work here. */
 import { isLoggedIn } from "./api.js";
-import { label as local, t } from "./store-language.js";
+import { label as local, t, bnDigits } from "./store-language.js";
 import {
   getOrders,
   getOrder,
@@ -523,7 +523,7 @@ const POPULAR = [
 
 /* ---- Shared bits ---- */
 const crumbHTML = (trail) =>
-  `<nav class="help-crumb" aria-label="Breadcrumb"><a href="${helpUrl()}">${local("Help Center")}</a>${trail
+  `<nav class="help-crumb" aria-label="${local("Breadcrumb")}"><a href="${helpUrl()}">${local("Help Center")}</a>${trail
     .map(([label, href]) =>
       href ? ` › <a href="${href}">${esc(local(label))}</a>` : ` › <span>${esc(local(label))}</span>`,
     )
@@ -867,7 +867,7 @@ function indexHTML() {
   ${crumbHTML([[local("All categories")]])}
   <h1>${local("Help Center")}</h1>
   <div class="help-index">
-    <aside class="help-index-side" aria-label="Categories">
+    <aside class="help-index-side" aria-label="${local("Categories")}">
       <ul>
         <li><button type="button" class="help-index-cat active" data-help-index-cat="all">${local("All categories")}</button></li>
         ${GROUPS.map(([g]) => `<li><button type="button" class="help-index-cat" data-help-index-cat="${esc(g)}">${esc(local(g))}</button></li>`).join("")}
@@ -1342,7 +1342,7 @@ function mountEvaWidget() {
   wrap.id = "eva-widget";
   wrap.innerHTML = `
     <button type="button" class="eva-pill" data-eva-toggle aria-expanded="false">${local("Need help?")}</button>
-    <section class="eva-panel" id="eva-panel" hidden aria-label="Eva automated help">
+    <section class="eva-panel" id="eva-panel" hidden aria-label="${local("Eva automated help")}">
       <header class="eva-panel-head"><strong>Eva</strong><span class="muted">${local("Automated help")}</span>
         <button type="button" class="icon-button" data-eva-toggle aria-label="${local("Close help panel")}">×</button></header>
       <p class="muted eva-note">${local("Automated assistant — not a human agent.")} <a href="${helpUrl({ section: "eva" })}">${local("Open full page")}</a></p>
@@ -1479,7 +1479,7 @@ document.addEventListener("click", async (event) => {
     if (!host || host.querySelector("[data-eva-rate-pick]")) return;
     host.insertAdjacentHTML(
       "beforeend",
-      `<span class="eva-rate-pick" data-eva-rate-pick>${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-eva-rate-n="${n}" aria-label="Rate ${n} out of 5">${n}★</button>`).join("")}</span>`,
+      `<span class="eva-rate-pick" data-eva-rate-pick>${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-eva-rate-n="${n}" aria-label="${t(`Rate ${n} out of 5`, `৫-এর মধ্যে ${bnDigits(n)} রেট করুন`)}">${n}★</button>`).join("")}</span>`,
     );
     return;
   }

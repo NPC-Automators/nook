@@ -263,8 +263,29 @@ async function sendNotFound(response, method) {
 }
 
 createServer(async (request, response) => {
-  const url = new URL(request.url, "http://localhost");
-  const path = decodeURIComponent(url.pathname);
+  /* F100 L29 W1 (TOP, P1): a single `GET //` crashed the whole frontend —
+     `new URL("//", base)` throws `TypeError: Invalid URL` and
+     `decodeURIComponent("/%")` throws `URIError`, both OUTSIDE the try
+     below, so the uncaught throw killed `node server.mjs` (watchdog
+     revived it, but one malformed request took the site down). Parse +
+     decode up front and answer 400 instead of crashing. */
+  let url;
+  let path;
+  try {
+    url = new URL(request.url, "http://localhost");
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    const body = "Bad request";
+    response
+      .writeHead(400, {
+        ...baseHeaders,
+        "Content-Type": "text/plain; charset=utf-8",
+        "Content-Length": Buffer.byteLength(body),
+        "Cache-Control": "no-cache",
+      })
+      .end(body);
+    return;
+  }
   // API calls are proxied to the backend (see proxyApi above) so the
   // browser never needs a direct :3001 connection (tunnel + https).
   if (path === "/api" || path.startsWith("/api/")) {
