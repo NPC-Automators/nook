@@ -45,13 +45,13 @@
     const style = document.createElement("style");
     style.id = "nook-pwa-style";
     style.textContent = [
-      ".nook-pwa-banner{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom, 0px));z-index:1200;display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#191919;color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.3);font:14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}",
+      ".nook-pwa-banner{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom, 0px));z-index:1200;display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#202124;color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.3);font:14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}",
       ".nook-pwa-banner p{margin:0;flex:1 1 220px}",
       ".nook-pwa-banner strong{color:#fff}",
-      ".nook-pwa-banner .nook-pwa-note{display:block;font-size:12px;color:#cfcfcf}",
+      ".nook-pwa-banner .nook-pwa-note{display:block;font-size:12px;color:#B0B2B7}",
       ".nook-pwa-banner button{border:0;border-radius:8px;padding:9px 14px;font:inherit;font-weight:700;cursor:pointer;min-height:44px}",
-      ".nook-pwa-banner .nook-pwa-install{background:#f00633;color:#fff}",
-      ".nook-pwa-banner .nook-pwa-dismiss{background:transparent;color:#fff;border:1px solid #666}",
+      ".nook-pwa-banner .nook-pwa-install{background:linear-gradient(135deg,#FF641F,#F45116);color:#fff}",
+      ".nook-pwa-banner .nook-pwa-dismiss{background:transparent;color:#fff;border:1px solid #92929A}",
       ".nook-pwa-banner button:focus-visible{outline:2px solid #fff;outline-offset:2px}",
       "@media (min-width:640px){.nook-pwa-banner{left:auto;right:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));max-width:420px}}",
       "@media (prefers-reduced-motion:reduce){.nook-pwa-banner{transition:none}}",

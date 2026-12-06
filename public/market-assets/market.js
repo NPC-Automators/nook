@@ -18,6 +18,7 @@ import {
   products,
   byId,
   stores,
+  displayStoreName,
   getCart,
   addToCart,
   setCartQty,
@@ -333,7 +334,7 @@ function couponTileHTML(coupon) {
   const type = couponTypeOf(coupon);
   const deal = coupon.percent ? pctOffLabel(coupon.percent) : coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : "";
   const storeId = couponStoreOf(coupon);
-  const storeName = storeId ? (stores.find((store) => store.id === storeId)?.name ?? storeId) : null;
+  const storeName = storeId ? (displayStoreName(stores.find((store) => store.id === storeId)?.name) ?? storeId) : null;
   /* Loop 13 W2: resolve the product name LIVE. normalisePublicCoupons()
      and the wallet mapping bake productName at load, when the catalogue
      may still be unhydrated (late hydration) — a baked raw id would
@@ -1294,7 +1295,7 @@ function renderDealsView() {
       <p class="superdeals-sub">${local("Limited-time deals")}</p>
     </header>` : ""}
     ${coupons.length ? `<div class="coupon-carousel" aria-label="${local("Deal coupons")}">
-      ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : pctOffLabel(coupon.percent)}${coupon.product ? t(` · on ${esc(coupon.productName)}`, ` · ${esc(coupon.productName)} পণ্যে`) : coupon.store ? t(` · at ${esc(coupon.storeName ?? coupon.store)}`, ` · ${esc(coupon.storeName ?? coupon.store)} স্টোরে`) : coupon.min ? t(` · over ${price(coupon.min)}`, ` · ${price(coupon.min)}-এর বেশি অর্ডারে`) : coupon.cap ? t(` · max ${price(coupon.cap)} off`, ` · সর্বোচ্চ ${price(coupon.cap)} ছাড়`) : ""}${coupon.expires_at ? t(` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, ` · ${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`) : ""} <button type="button" data-copy="${esc(coupon.code)}">${local("Copy")}</button></span>`).join("")}
+      ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : pctOffLabel(coupon.percent)}${coupon.product ? t(` · on ${esc(coupon.productName)}`, ` · ${esc(coupon.productName)} পণ্যে`) : coupon.store ? t(` · at ${esc(displayStoreName(coupon.storeName ?? coupon.store))}`, ` · ${esc(displayStoreName(coupon.storeName ?? coupon.store))} স্টোরে`) : coupon.min ? t(` · over ${price(coupon.min)}`, ` · ${price(coupon.min)}-এর বেশি অর্ডারে`) : coupon.cap ? t(` · max ${price(coupon.cap)} off`, ` · সর্বোচ্চ ${price(coupon.cap)} ছাড়`) : ""}${coupon.expires_at ? t(` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, ` · ${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`) : ""} <button type="button" data-copy="${esc(coupon.code)}">${local("Copy")}</button></span>`).join("")}
     </div>
     <p class="coupon-center-link"><a href="/?view=coupons#catalogue">${local("See all coupons in the Coupon Center")} ›</a></p>` : ""}
     ${deals.length ? `<div class="deal-pills" role="group" aria-label="${local("Deal categories")}">${dealPills()}</div>
@@ -1655,7 +1656,8 @@ function cartQtyOf(productId, variantId) {
    all come from GET /cart (server-computed, bundle-aware via
    `bundle_unit_price`). Rows in the cart `unavailable` list are marked
    and excluded from the subtotal. The "Checkout uses demo payments"
-   note stays: payments are demo-only. */
+   note was removed 2026-12-06 (demo-visual sweep); payments still
+   take no real money. */
 async function renderCart() {
   if (!loggedIn) {
     body.innerHTML = `<p>${local("Sign in to see your cart.")}</p>`;
@@ -1682,7 +1684,7 @@ async function renderCart() {
     /* Transient error — render the cached cart instead of blanking. */
   }
   const lines = (cart.stores ?? []).flatMap((group) =>
-    (group.lines ?? []).map((line) => ({ ...line, storeName: group.store_name })),
+    (group.lines ?? []).map((line) => ({ ...line, storeName: displayStoreName(group.store_name) })),
   );
   const unavailable = cart.unavailable ?? [];
   if (!lines.length && !unavailable.length) {
@@ -1720,7 +1722,7 @@ async function renderCart() {
         );
       })
       .join("") +
-    `<div class="panel-total"><span>${local("Subtotal")}</span><span>${price(cart.subtotal ?? 0)}</span></div>${unavailable.length ? `<p class="panel-note">${t("Unavailable items are not included in the subtotal.", "অনুপলব্ধ পণ্য উপমোটে অন্তর্ভুক্ত নয়।")}</p>` : ""}<p class="panel-note">${t("Checkout uses demo payments.", "চেকআউটে নমুনা পেমেন্ট ব্যবহার করা হয়।")}</p><a class="solid" href="/commerce.html?view=cart">${esc(local("View cart & checkout"))}</a>`;
+    `<div class="panel-total"><span>${local("Subtotal")}</span><span>${price(cart.subtotal ?? 0)}</span></div>${unavailable.length ? `<p class="panel-note">${t("Unavailable items are not included in the subtotal.", "অনুপলব্ধ পণ্য উপমোটে অন্তর্ভুক্ত নয়।")}</p>` : ""}<a class="solid" href="/commerce.html?view=cart">${esc(local("View cart & checkout"))}</a>`;
 }
 /* Saved drawer — the server wishlist (GET /wishlist). Logged out: a
    sign-in note, never local demo data. */

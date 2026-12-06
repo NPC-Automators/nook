@@ -7,23 +7,23 @@
 :root {
   /* AliExpress palette, measured live 27 Nov 2026: black is the CTA color,
      red is the sale/price color; white-dominant with pale pills. */
-  --red: #f00633;
-  --red-deep: #191919;
-  --red-soft: #feebeb;
+  --red: #F45116;
+  --red-deep: #19191F;
+  --red-soft: #FFF1E9;
   --page: #ffffff;
   --paper: #fff;
-  --ink: #191919;
-  --muted: #606472;
-  --line: #e5e5e5;
-  --tile: #f5f5f5;
+  --ink: #19191F;
+  --muted: #66666F;
+  --line: #EAEAEA;
+  --tile: #F8F8F9;
   --ax-green: #018942;
-  --ax-cream: #fff6dd;
-  --ax-yellow: #fbea9c;
-  --ax-pinkhot: #ff0054;
-  --ax-super: #fd384f;
-  --ax-blue: #cae1ff;
-  --ax-cream-line: #f3e3a1;
-  --on-dark: #e5e5e5;
+  --ax-cream: #FFF7F2;
+  --ax-yellow: #FFE3D4;
+  --ax-pinkhot: #F45116;
+  --ax-super: #F45116;
+  --ax-blue: #FFF1E9;
+  --ax-cream-line: #FFE3D4;
+  --on-dark: #FFFFFF;
   --on-dark-dim: #b0b2b7;
   --radius: 12px;
   font-family: Jakarta, system-ui, sans-serif;
@@ -121,13 +121,14 @@ p {
   min-width: 0;
   padding-inline-start: 12px;
   background: #fff;
-  border: 1px solid #000;
+  border: 1px solid #EAEAEA;
   border-radius: 999px;
   overflow: hidden;
 }
 .search:focus-within {
   outline: 2px solid var(--ink);
   outline-offset: 1px;
+  border-color: #F45116;
 }
 .search .glyph {
   width: 18px;
@@ -151,16 +152,16 @@ p {
   border: 0;
   border-radius: 0 999px 999px 0;
   padding: 0 13px;
-  background: var(--ink);
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: white;
   font-size: 12px;
   font-weight: 750;
 }
 .search button:hover {
-  background: #000;
+  background: linear-gradient(135deg, #F45116, #E8490B);
 }
 .solid:hover {
-  background: #000;
+  background: linear-gradient(135deg, #F45116, #E8490B);
 }
 #cart-count {
   min-width: 20px;
@@ -291,8 +292,8 @@ p {
   border-color: var(--ink);
 }
 .filter[aria-pressed="true"] {
-  background: var(--ink);
-  border-color: var(--ink);
+  background: #F45116;
+  border-color: #F45116;
   color: white;
 }
 .product-grid {
@@ -576,7 +577,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: var(--ink);
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: white;
   border: 0;
   border-radius: 999px;
@@ -891,7 +892,7 @@ dialog::backdrop {
 .coupon-chip button {
   border: 0;
   border-radius: 999px;
-  background: var(--ink);
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: #fff;
   min-height: 44px;
   padding: 10px 12px;
@@ -899,7 +900,7 @@ dialog::backdrop {
   font-weight: 800;
 }
 .coupon-chip button:hover {
-  background: #000;
+  background: linear-gradient(135deg, #F45116, #E8490B);
 }
 .deals-subhead { font-size: 18px; margin: 8px 0 10px; letter-spacing: -.02em; }
 .deals-carousel {
@@ -922,7 +923,7 @@ dialog::backdrop {
   white-space: nowrap;
 }
 .deal-pill:hover { border-color: var(--ink); }
-.deal-pill[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.deal-pill[aria-pressed="true"] { background: #F45116; border-color: #F45116; color: #fff; }
 .trending-searches { padding: 18px clamp(10px, 1.1vw, 24px); border-top: 1px solid var(--line); }
 .trending-searches h2 { font-size: 15px; margin-bottom: 8px; }
 .trending-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1098,12 +1099,12 @@ dialog.choice-dialog::backdrop { background: #00000069; }
 .sale-hero-kicker { font-size: 13px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--on-dark); }
 .sale-hero-headline { font-size: clamp(28px, 5vw, 56px); line-height: 1.02; letter-spacing: -0.04em; font-weight: 800; }
 .sale-hero-headline a {
-  background: linear-gradient(90deg, #ff5a7a, #ffb03a);
+  background: linear-gradient(90deg, #FF641F, #F45116);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
-.sale-hero-headline a:hover { text-decoration: underline; text-decoration-color: #ff5a7a; }
+.sale-hero-headline a:hover { text-decoration: underline; text-decoration-color: #F45116; }
 .hero-coupon-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .hero-coupon {
   display: flex;
@@ -1112,26 +1113,26 @@ dialog.choice-dialog::backdrop { background: #00000069; }
   gap: 10px;
   border: 1px dashed var(--ax-super);
   border-radius: 10px;
-  background: #2a2a2a;
+  background: #202124;
   padding: 10px 12px;
   min-width: 210px;
 }
 .hero-coupon > div { display: grid; gap: 1px; min-width: 0; }
-.hero-coupon strong { color: #ff8fa3; font-size: 15px; }
+.hero-coupon strong { color: #FF641F; font-size: 15px; }
 .hero-coupon small { color: var(--on-dark); font-size: 11px; }
 .hero-coupon code { font: 800 13px/1.4 Jakarta, monospace; letter-spacing: 0.04em; color: #fff; }
 .coupon-copy {
   flex: none;
   border: 0;
   border-radius: 999px;
-  background: var(--ax-super);
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: #fff;
   min-height: 44px;
   padding: 12px 14px;
   font-size: 12px;
   font-weight: 800;
 }
-.coupon-copy:hover { background: var(--red); }
+.coupon-copy:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
 /* Loop 2 W2 (L2-W4-X2, root cause): the hero controls' flex-basis: 100%
    (storefront.css:1717) steals the flex line's space at 1280 — the hero
    is nowrap there, so the controls sit on the same line and squeeze this
@@ -1282,7 +1283,7 @@ dialog.choice-dialog::backdrop { background: #00000069; }
   gap: 20px;
   justify-content: space-between;
   align-items: center;
-  background: linear-gradient(100deg, #1b1b1b 0%, #3a2a33 55%, #57203a 100%);
+  background: #202124;
   color: #fff;
   border-radius: 12px;
   padding: 22px 24px;
@@ -1364,7 +1365,7 @@ dialog.choice-dialog::backdrop { background: #00000069; }
   position: absolute;
   right: 5px;
   top: 42px;
-  background: #eee;
+  background: #F8F8F9;
   color: var(--muted);
   padding: 2px 6px;
   border-radius: 4px;
@@ -1486,8 +1487,8 @@ dialog.bf-modal { text-align: center; }
 .bf-close { border-radius: 50%; }
 .bf-modal-body { display: grid; gap: 6px; justify-items: center; }
 .bf-modal-body p { font-size: 14px; }
-.bf-shop { background: var(--ax-pinkhot); margin-top: 8px; padding-inline: 26px; }
-.bf-shop:hover { background: var(--red); }
+.bf-shop { background: linear-gradient(135deg, #FF641F, #F45116); margin-top: 8px; padding-inline: 26px; }
+.bf-shop:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
 
 /* Pink TOP DEALS / SHOP NOW ad pinned to the left edge. Slim vertical
    tab (34px): the old ~130px-wide horizontal pin covered the left
@@ -1578,11 +1579,11 @@ dialog.bf-modal { text-align: center; }
 .coupon-tile-main small { color: var(--muted); font-size: 11px; }
 .coupon-tile-main code { font: 800 12px Jakarta, monospace; color: var(--ink); }
 .coupon-type-badge { display: inline-block; width: fit-content; border-radius: 999px; padding: 2px 8px; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-.coupon-type--platform { background: #ffe4ea; color: var(--red); }
-.coupon-type--store { background: #e8f0ff; color: #1d4ed8; }
+.coupon-type--platform { background: #FFF1E9; color: var(--red); }
+.coupon-type--store { background: #FFF1E9; color: #F45116; }
 .coupon-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .coupon-pill { border: 1px solid var(--line); border-radius: 999px; background: #fff; padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer; }
-.coupon-pill[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.coupon-pill[aria-pressed="true"] { background: #F45116; color: #fff; border-color: #F45116; }
 .coupon-center-link { margin: 4px 0 0; font-size: 13px; }
 .coupon-center-link a { color: var(--red); font-weight: 700; }
 /* Loop 25 R1: was 18h (bare line-height) at all widths — the
@@ -1599,72 +1600,72 @@ dialog.bf-modal { text-align: center; }
 .help-root { max-width: 980px; margin: 0 auto; padding: 16px; }
 .help-root h1 { font-size: 26px; margin: 8px 0 16px; }
 .help-root h2 { font-size: 19px; margin: 0 0 10px; }
-.help-crumb { font-size: 13px; color: #666; margin-bottom: 8px; }
-.help-crumb a { color: #e60023; }
-.help-hero { background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; padding: 24px 20px; text-align: center; }
+.help-crumb { font-size: 13px; color: #66666F; margin-bottom: 8px; }
+.help-crumb a { color: #F45116; }
+.help-hero { background: #fff; border: 1px solid #EAEAEA; border-radius: 12px; padding: 24px 20px; text-align: center; }
 .help-hero h1 { margin-top: 0; }
 .help-search { display: flex; gap: 8px; max-width: 560px; margin: 0 auto; }
-.help-search input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 15px; }
+.help-search input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #EAEAEA; border-radius: 8px; font-size: 15px; }
 /* Loop 23 W1 (L22-W4-3): the Return Goods order-lookup input had no
    sizing rule, so it fell back to the browser default (~199px) and
    truncated its own placeholder to "Find an older order by numb".
    Same flex treatment as .help-search: the input grows to fill the
    article column, so the full EN + BN placeholder fits. */
 .help-order-lookup { display: flex; gap: 8px; max-width: 560px; }
-.help-order-lookup input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 15px; }
-.help-search-results { text-align: left; max-width: 560px; margin: 12px auto 0; background: #fff; border: 1px solid #e5e5e5; border-radius: 8px; padding: 8px 14px; }
+.help-order-lookup input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #EAEAEA; border-radius: 8px; font-size: 15px; }
+.help-search-results { text-align: left; max-width: 560px; margin: 12px auto 0; background: #fff; border: 1px solid #EAEAEA; border-radius: 8px; padding: 8px 14px; }
 .help-search-results ul { list-style: none; margin: 0; padding: 0; }
-.help-search-results li { padding: 6px 0; border-bottom: 1px solid #f0f0f0; }
+.help-search-results li { padding: 6px 0; border-bottom: 1px solid #EAEAEA; }
 .help-search-results li:last-child { border-bottom: 0; }
 .help-quick { margin: 14px 0 0; font-size: 14px; }
 /* L20-S2: at 390px the last quick link broke MID-PHRASE ("Not satisfied
    with the / product"). Links never break now — wraps happen only
    between whole links. */
-.help-quick a { color: #e60023; white-space: nowrap; }
+.help-quick a { color: #F45116; white-space: nowrap; }
 .help-section { margin-top: 28px; }
 .help-popular { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.help-popular-btn { display: block; background: #fff; border: 1px solid #e5e5e5; border-radius: 10px; padding: 16px 10px; text-align: center; font-weight: 600; color: #191919; }
-.help-popular-btn:hover { border-color: #e60023; color: #e60023; }
+.help-popular-btn { display: block; background: #fff; border: 1px solid #EAEAEA; border-radius: 10px; padding: 16px 10px; text-align: center; font-weight: 600; color: #19191F; }
+.help-popular-btn:hover { border-color: #F45116; color: #F45116; }
 .help-faq-head { display: flex; justify-content: space-between; align-items: baseline; }
-.help-faq-topic { border-top: 1px solid #e5e5e5; }
+.help-faq-topic { border-top: 1px solid #EAEAEA; }
 .help-faqs { margin-top: 4px; }
 .help-faq-qs { padding-bottom: 8px; }
 .help-faq-topic-btn { width: 100%; display: flex; justify-content: space-between; background: none; border: 0; padding: 14px 4px; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; }
-.help-faq-q-btn { width: 100%; background: none; border: 0; padding: 8px 4px 8px 16px; text-align: left; color: #e60023; cursor: pointer; font-size: 15px; }
+.help-faq-q-btn { width: 100%; background: none; border: 0; padding: 8px 4px 8px 16px; text-align: left; color: #F45116; cursor: pointer; font-size: 15px; }
 .help-faq-a { padding: 4px 4px 12px 16px; font-size: 15px; line-height: 1.55; }
 .help-faq-a p, .help-article-body p { margin: 0 0 10px; }
 .help-faq-a ul, .help-faq-a ol, .help-article-body ul, .help-article-body ol { margin: 0 0 10px 20px; }
-.help-more { background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; padding: 20px; }
+.help-more { background: #fff; border: 1px solid #EAEAEA; border-radius: 12px; padding: 20px; }
 .help-more p { margin: 10px 0 0; }
-.help-empty { background: #fff; border: 1px solid #e5e5e5; border-radius: 10px; padding: 24px; text-align: center; color: #555; }
-.help-error { color: #c00; }
+.help-empty { background: #fff; border: 1px solid #EAEAEA; border-radius: 10px; padding: 24px; text-align: center; color: #66666F; }
+.help-error { color: #F45116; }
 .help-order-list { display: grid; gap: 8px; margin: 12px 0; }
-.help-order-pick { display: flex; flex-direction: column; gap: 2px; background: #fff; border: 1px solid #e5e5e5; border-radius: 10px; padding: 12px 14px; text-align: left; cursor: pointer; font-size: 15px; }
-.help-order-pick:hover { border-color: #e60023; }
-.help-order-pick span { color: #666; font-size: 13px; }
+.help-order-pick { display: flex; flex-direction: column; gap: 2px; background: #fff; border: 1px solid #EAEAEA; border-radius: 10px; padding: 12px 14px; text-align: left; cursor: pointer; font-size: 15px; }
+.help-order-pick:hover { border-color: #F45116; }
+.help-order-pick span { color: #66666F; font-size: 13px; }
 .help-order-head { display: flex; flex-direction: column; gap: 2px; font-size: 15px; margin-bottom: 8px; }
-.help-order-head span { color: #666; font-size: 13px; }
+.help-order-head span { color: #66666F; font-size: 13px; }
 .help-order-items { margin: 0 0 10px 20px; font-size: 14px; }
-.help-picker-detail { border-top: 1px solid #e5e5e5; margin-top: 14px; padding-top: 14px; }
+.help-picker-detail { border-top: 1px solid #EAEAEA; margin-top: 14px; padding-top: 14px; }
 .help-picker-detail h3 { font-size: 16px; margin: 14px 0 8px; }
 .help-recovery { display: grid; gap: 8px; max-width: 480px; margin: 12px 0; }
-.help-recovery-row { display: flex; justify-content: space-between; background: #fff; border: 1px solid #e5e5e5; border-radius: 10px; padding: 14px; font-size: 15px; cursor: pointer; text-align: left; }
-.help-recovery-row:hover { border-color: #e60023; }
+.help-recovery-row { display: flex; justify-content: space-between; background: #fff; border: 1px solid #EAEAEA; border-radius: 10px; padding: 14px; font-size: 15px; cursor: pointer; text-align: left; }
+.help-recovery-row:hover { border-color: #F45116; }
 .help-recovery-detail { margin-top: 4px; }
 .help-index { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
 .help-index-side ul { list-style: none; margin: 0; padding: 0; position: sticky; top: 12px; }
-.help-index-cat { width: 100%; background: none; border: 0; border-left: 3px solid transparent; padding: 8px 10px; text-align: left; font-size: 14px; cursor: pointer; color: #333; }
-.help-index-cat.active { border-left-color: #e60023; color: #e60023; font-weight: 700; }
+.help-index-cat { width: 100%; background: none; border: 0; border-left: 3px solid transparent; padding: 8px 10px; text-align: left; font-size: 14px; cursor: pointer; color: #66666F; }
+.help-index-cat.active { border-left-color: #F45116; color: #F45116; font-weight: 700; }
 .help-index-group { margin-top: 20px; }
 .help-index-group ul { list-style: none; margin: 0; padding: 0; }
-.help-index-group li { padding: 6px 0; border-bottom: 1px solid #f0f0f0; }
-.help-index-group li a { color: #e60023; }
+.help-index-group li { padding: 6px 0; border-bottom: 1px solid #EAEAEA; }
+.help-index-group li a { color: #F45116; }
 .help-index-main .help-search { margin: 0 0 8px; max-width: none; }
 .help-index-main .help-search-results { margin: 0 0 8px; max-width: none; }
 .help-article-body { font-size: 15px; line-height: 1.6; max-width: 720px; }
 /* Eva widget + full page */
 #eva-widget { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
-.eva-pill { background: #e60023; color: #fff; border: 0; border-radius: 999px; padding: 12px 20px; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
+.eva-pill { background: linear-gradient(135deg, #FF641F, #F45116); color: #fff; border: 0; border-radius: 999px; padding: 12px 20px; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
 /* Loop 2 W2 (F-C3): at ≤760px the fixed mobile bottom nav (56px tall,
    z-index 90) paints over the pill (z-index 60) — only a 5px red sliver
    showed and the pill was unclickable. Lift it clear of the nav, plus
@@ -1672,43 +1673,43 @@ dialog.bf-modal { text-align: center; }
 @media (max-width: 760px) {
   #eva-widget { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 }
-.eva-panel { width: min(380px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 90px)); display: flex; flex-direction: column; background: #fff; border: 1px solid #e5e5e5; border-radius: 14px; box-shadow: 0 12px 40px rgb(0 0 0 / 0.25); overflow: hidden; }
-.eva-panel-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #eee; }
+.eva-panel { width: min(380px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 90px)); display: flex; flex-direction: column; background: #fff; border: 1px solid #EAEAEA; border-radius: 14px; box-shadow: 0 12px 40px rgb(0 0 0 / 0.25); overflow: hidden; }
+.eva-panel-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #EAEAEA; }
 .eva-panel-head .icon-button { margin-left: auto; }
 .eva-note { margin: 0; padding: 8px 14px 0; font-size: 13px; }
 .eva-log { flex: 1; min-height: 140px; max-height: 300px; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .eva-msg { max-width: 90%; }
 .eva-msg-eva { align-self: flex-start; }
 .eva-msg-you { align-self: flex-end; text-align: right; }
-.eva-msg-from { display: block; font-size: 11px; color: #888; margin-bottom: 2px; }
-.eva-msg p { margin: 0; background: #f5f5f5; border-radius: 10px; padding: 8px 10px; font-size: 14px; line-height: 1.5; }
-.eva-msg-you p { background: #ffe3e8; }
-.eva-typing p { color: #888; }
+.eva-msg-from { display: block; font-size: 11px; color: #92929A; margin-bottom: 2px; }
+.eva-msg p { margin: 0; background: #F8F8F9; border-radius: 10px; padding: 8px 10px; font-size: 14px; line-height: 1.5; }
+.eva-msg-you p { background: #FFF1E9; }
+.eva-typing p { color: #92929A; }
 .eva-topics { display: grid; gap: 6px; padding: 0 14px 8px; }
-.eva-topic { background: #fff; border: 1px solid #e5e5e5; border-radius: 8px; padding: 8px 10px; text-align: left; font-size: 14px; cursor: pointer; }
-.eva-topic:hover { border-color: #e60023; }
+.eva-topic { background: #fff; border: 1px solid #EAEAEA; border-radius: 8px; padding: 8px 10px; text-align: left; font-size: 14px; cursor: pointer; }
+.eva-topic:hover { border-color: #F45116; }
 .eva-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; }
-.eva-chip { background: #f5f5f5; border: 1px solid #e5e5e5; border-radius: 999px; padding: 5px 10px; font-size: 13px; cursor: pointer; }
-.eva-composer { display: flex; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid #eee; }
-.eva-composer input { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 14px; }
+.eva-chip { background: #F8F8F9; border: 1px solid #EAEAEA; border-radius: 999px; padding: 5px 10px; font-size: 13px; cursor: pointer; }
+.eva-composer { display: flex; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid #EAEAEA; }
+.eva-composer input { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid #EAEAEA; border-radius: 8px; font-size: 14px; }
 .eva-attach { cursor: pointer; font-size: 18px; align-self: center; padding: 4px; }
 .eva-full { max-width: 720px; margin: 0 auto; }
-.eva-full-head { display: flex; gap: 12px; align-items: center; background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; padding: 16px; }
+.eva-full-head { display: flex; gap: 12px; align-items: center; background: #fff; border: 1px solid #EAEAEA; border-radius: 12px; padding: 16px; }
 .eva-full-head h1 { margin: 0; }
 .eva-full-head p { margin: 0; }
 .eva-full-head .quiet { margin-left: auto; }
-.eva-avatar { width: 44px; height: 44px; border-radius: 50%; background: #e60023; color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 700; flex: none; }
-.eva-topic-card { background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; padding: 16px; margin-top: 16px; }
+.eva-avatar { width: 44px; height: 44px; border-radius: 50%; background: #F45116; color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 700; flex: none; }
+.eva-topic-card { background: #fff; border: 1px solid #EAEAEA; border-radius: 12px; padding: 16px; margin-top: 16px; }
 .eva-topic-card .eva-log { max-height: 380px; }
-.eva-history { background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; padding: 14px; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.eva-history { background: #fff; border: 1px solid #EAEAEA; border-radius: 12px; padding: 14px; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .eva-rate-pick { display: flex; gap: 4px; }
-.eva-rate-pick button { background: none; border: 1px solid #e5e5e5; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+.eva-rate-pick button { background: none; border: 1px solid #EAEAEA; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
 @media (max-width: 760px) {
   .help-popular { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .help-index { grid-template-columns: 1fr; }
   .help-index-side ul { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
   .help-index-cat { width: auto; border-left: 0; border-bottom: 2px solid transparent; }
-  .help-index-cat.active { border-bottom-color: #e60023; }
+  .help-index-cat.active { border-bottom-color: #F45116; }
   .eva-panel { max-height: calc(100vh - 90px); }
 }
 
@@ -1717,21 +1718,21 @@ dialog.bf-modal { text-align: center; }
    suite.css for .surface/.pad/.suite-form/.policy-banner; this block
    only adds the PK-F-D layout pieces. */
 .pkf-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 16px; }
-.pkf-nav a { border: 1px solid var(--line, #e8e8e8); border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 700; color: #191919; text-decoration: none; background: #fff; }
-.pkf-nav a:hover { border-color: #191919; }
+.pkf-nav a { border: 1px solid var(--line, #EAEAEA); border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 700; color: #19191F; text-decoration: none; background: #fff; }
+.pkf-nav a:hover { border-color: #19191F; }
 .pkf-hero-stats { font-size: 15px; margin: 0 0 16px; }
-.pkf-hero-stats strong { color: #f00633; }
+.pkf-hero-stats strong { color: #F45116; }
 .pkf-steps { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
-.pkf-steps li { display: grid; gap: 2px; border: 1px solid var(--line, #e8e8e8); border-radius: 10px; padding: 12px 14px; background: #fff; }
+.pkf-steps li { display: grid; gap: 2px; border: 1px solid var(--line, #EAEAEA); border-radius: 10px; padding: 12px 14px; background: #fff; }
 .pkf-steps li strong { font-size: 15px; }
-.pkf-steps li span { color: #5c5c5c; font-size: 14px; line-height: 1.55; }
+.pkf-steps li span { color: #66666F; font-size: 14px; line-height: 1.55; }
 .pkf-channels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
-.pkf-channels li { border: 1px solid var(--line, #e8e8e8); border-radius: 8px; padding: 10px 12px; font-size: 14px; font-weight: 700; background: #fff; }
+.pkf-channels li { border: 1px solid var(--line, #EAEAEA); border-radius: 8px; padding: 10px 12px; font-size: 14px; font-weight: 700; background: #fff; }
 .pkf-list { display: grid; gap: 8px; margin: 12px 0 0; padding-left: 18px; line-height: 1.6; }
 .pkf-list li { font-size: 15px; }
-.pkf-empty { background: #fafafa; border: 1px solid var(--line, #e8e8e8); border-radius: 10px; padding: 14px 16px; margin-top: 10px; }
+.pkf-empty { background: #F8F8F9; border: 1px solid var(--line, #EAEAEA); border-radius: 10px; padding: 14px 16px; margin-top: 10px; }
 .pkf-empty p { margin: 6px 0 0; }
-.pkf-error { color: #b00020; font-weight: 700; font-size: 14px; }
+.pkf-error { color: #E8490B; font-weight: 700; font-size: 14px; }
 .pkf-confirm { background: #f0fbf2; border: 1px solid #bfe6c6; border-radius: 10px; padding: 14px 16px; }
 .pkf-confirm h3 { margin: 0 0 8px; font-size: 17px; }
 .pkf-confirm p { margin: 6px 0; line-height: 1.6; }

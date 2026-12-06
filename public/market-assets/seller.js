@@ -21,6 +21,7 @@ import {
   recordId,
   categoryName,
   stores as baseStores,
+  displayStoreName,
   quoteStatus,
   returnStatus,
   returnStatuses,
@@ -728,7 +729,7 @@ const shortFileName = (name) => {
   return m ? `${m[1]}….${m[2]}` : (name ?? "—");
 };
 function kycDocRow(doc) {
-  return `<tr><td>${esc(storeLabel(KYC_KIND_LABEL[doc.kind] ?? doc.kind))}</td><td>${esc(shortFileName(doc.file_name))}${doc.is_demo ? " " + badge("Demo") : ""}</td><td>${fmtBytes(doc.size_bytes ?? 0)}</td><td>${doc.created_at ? fmtDate(doc.created_at) : "—"}</td><td><button class="quiet" type="button" data-do="seller-kyc-view" data-value="${esc(doc.id)}">${storeLabel("View")}</button></td></tr>`;
+  return `<tr><td>${esc(storeLabel(KYC_KIND_LABEL[doc.kind] ?? doc.kind))}</td><td>${esc(shortFileName(doc.file_name))}</td><td>${fmtBytes(doc.size_bytes ?? 0)}</td><td>${doc.created_at ? fmtDate(doc.created_at) : "—"}</td><td><button class="quiet" type="button" data-do="seller-kyc-view" data-value="${esc(doc.id)}">${storeLabel("View")}</button></td></tr>`;
 }
 function verificationPage() {
   const kyc = cachedKyc();
@@ -787,6 +788,33 @@ const BD_PHONE = /^01[3-9]\d{8}$/;
 const SLUG_RE = /^[a-z0-9-]+$/;
 const PAYOUT_METHODS = ["bKash", "Nagad", "Bank transfer"];
 const CITIES = ["Dhaka", "Chattogram", "Sylhet", "Rajshahi", "Khulna", "Barishal", "Rangpur", "Mymensingh", "Other district"];
+/* City selector on seller-register step 1 (2026-12-06): cities depend on the
+   country picked above them. CITIES stays the Bangladesh list (step 4 and
+   the seller settings pages still use it); unknown countries fall back
+   to it so an old draft never breaks. */
+const COUNTRY_CITIES = {
+  "Bangladesh": ["Dhaka", "Chattogram", "Sylhet", "Rajshahi", "Khulna", "Barishal", "Rangpur", "Mymensingh", "Other district"],
+  "India": ["Mumbai", "Delhi", "Bengaluru", "Chennai", "Kolkata", "Hyderabad", "Other city"],
+  "Pakistan": ["Karachi", "Lahore", "Islamabad", "Rawalpindi", "Faisalabad", "Other city"],
+  "Nepal": ["Kathmandu", "Pokhara", "Lalitpur", "Biratnagar", "Other city"],
+  "Sri Lanka": ["Colombo", "Kandy", "Galle", "Jaffna", "Other city"],
+  "United Kingdom": ["London", "Manchester", "Birmingham", "Leeds", "Other city"],
+  "United States": ["New York", "Los Angeles", "Chicago", "Houston", "Other city"],
+  "United Arab Emirates": ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Other city"],
+  "Other": ["Other city"],
+};
+const citiesForCountry = (country) => COUNTRY_CITIES[country] ?? CITIES;
+/* Step-1 city <option>s for a country; keeps the selected city when it is
+   still valid for that country, otherwise the country's first city. */
+const registerCityOptions = (country, selected) => {
+  const list = citiesForCountry(country);
+  const current = list.includes(selected) ? selected : list[0];
+  return list.map((c) => `<option value="${c}" ${c === current ? "selected" : ""}>${storeLabel(c)}</option>`).join("");
+};
+/* Step 4 still lists the Bangladesh cities, but a city picked in step 1
+   for another country must survive — append it so it stays selected
+   instead of silently flipping to Dhaka. */
+const step4Cities = (selected) => (selected && !CITIES.includes(selected) ? [...CITIES, selected] : CITIES);
 const COURIERS = ["Pathao", "Steadfast", "RedX"];
 /* Backend order statuses (see API_ORDER_TRANSITIONS above): only these
    transitions are legal; completed/cancelled are terminal. */
@@ -962,7 +990,14 @@ const activeStore = () => {
   /* Real store first (GET /seller/store, cached); the local mirror is only
      the fallback before the first fetch resolves. */
   const s = cachedStore();
-  if (s) return { id: s.id, name: s.name, slug: s.slug, type: s.store_type === "direct" ? "Nook Direct Store" : "Marketplace Store", rating: s.rating, feedback: s.feedback ?? null, followers: s.followers, follow_count: s.follow_count, city: s.address ?? "", description: s.description ?? "", payoutMethod: s.payout_method, payoutDetail: s.payout_account, phone: s.phone, initial: storeInitials(s.name) };
+  /* DEMO-VISUAL-SWEEP fixup 2026-12-06: `name` is the MASKED display
+     name (displayStoreName strips a leading "Demo ") — display sites
+     (header, sidebar, headings, packing slip) read it. `rawName` is
+     the stored value, for EDITABLE prefill only: the Store profile +
+     Settings name inputs must show the raw name, otherwise an
+     unsuspecting Save PATCHes the masked value and renames the store
+     in the DB. Never render rawName as visible text. */
+  if (s) return { id: s.id, name: displayStoreName(s.name), rawName: s.name, slug: s.slug, type: s.store_type === "direct" ? "Nook Direct Store" : "Marketplace Store", rating: s.rating, feedback: s.feedback ?? null, followers: s.followers, follow_count: s.follow_count, city: s.address ?? "", description: s.description ?? "", payoutMethod: s.payout_method, payoutDetail: s.payout_account, phone: s.phone, initial: storeInitials(displayStoreName(s.name)) };
   const id = activeStoreId();
   const reg = registeredStores().find((s) => s.id === id);
   if (reg) return reg;
@@ -1122,13 +1157,14 @@ export function sellerPage(params) {
      sees the registration flow, a logged-out visitor gets the login UI. */
   const gate = sellerGate();
   if (gate === "buyer")
-    return `<p class="seller-welcome">${storeLabel("You’re signed in as a buyer — open a store to use the Seller Center.")}</p><p><button class="solid" type="button" data-do="seller-demo-login" data-value="" data-demo-login-btn="demo-seller@nook.demo">${storeLabel("Or try the demo seller — one click, no sign-up")}</button></p><p class="muted">${storeLabel("Trying the demo seller signs you out of your buyer account first, then signs you in as the Demo Store seller.")}</p>` + sellerRegisterPage(params);
+    return `<p class="seller-welcome">${storeLabel("You’re signed in as a buyer — open a store to use the Seller Center.")}</p>` + sellerRegisterPage(params);
   if (gate === "logged-out") {
     /* P0-SLOW (W5) follow-up: this branch used to auto-open the
        sign-in modal (requireAuth) on every fresh visit — but the
        modal is showModal, so it covered the very page that offers
-       "Sign in" AND "Try the demo seller" inline, making the demo
-       button unclickable until the visitor dismissed the modal.
+       "Sign in" inline (the demo-seller button it also covered was
+       removed 2026-12-06), making sign-in unclickable until the
+       visitor dismissed the modal.
        The welcome section already offers both actions; open the
        modal only when the visitor clicks Sign in (sellerEvent). */
     /* Loop 68 FIX-1 (K1): the logged-out landing used to be this one
@@ -1166,11 +1202,11 @@ export function sellerPage(params) {
     };
     const storeIcon = (color) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5 5.2 4h13.6L20 9.5"/><path d="M4 9.5h16v9.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19Z"/><path d="M9.5 20.5v-6h5v6"/><path d="M4 12.5h16"/></svg>`;
     return `<div class="seller-landing slr">
-    <section class="slr-hero"><div class="slr-hero-copy"><h1>${heroTitle}</h1><p>${storeLabel("Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only.")}</p><p class="slr-hero-actions"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-sign-in" data-value="">${storeLabel("Sign in")} →</button><button class="slr-btn slr-btn-secondary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register")}</button></p><p class="slr-demo"><button class="slr-demo-btn" type="button" data-do="seller-demo-login" data-value=""><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z"/></svg>${storeLabel("Try the demo seller — one click, no sign-up")}</button></p></div><div class="slr-hero-art" aria-hidden="true"><svg viewBox="0 0 380 210" width="100%" height="100%" role="img" aria-label="Nook storefront illustration"> <title>Nook storefront illustration</title> <!-- ===== BACKGROUND LAYER (farthest) ===== --> <circle cx="190" cy="104" r="88" fill="#FFD8C6" opacity="0.5"/> <circle cx="66" cy="42" r="24" fill="#FFE9DF"/> <circle cx="326" cy="176" r="20" fill="#FFE9DF"/> <circle cx="84" cy="30" r="3" fill="#FFD8C6"/> <circle cx="352" cy="180" r="3" fill="#FFD8C6"/> <!-- sparkles --> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(58 58)" fill="#FF641F"/> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(296 28) scale(0.8)" fill="#E8490B"/> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(352 88) scale(0.7)" fill="#FF641F" opacity="0.8"/> <!-- ===== GROUND SHADOW ===== --> <ellipse cx="196" cy="182" rx="110" ry="9" fill="#E8490B" opacity="0.10"/> <!-- ===== STOREFRONT — MIDGROUND ===== --> <!-- extrusion back layer (offset down-right) --> <rect x="110" y="54" width="160" height="126" rx="10" fill="#F3D9CC"/> <!-- main body --> <rect x="104" y="48" width="160" height="126" rx="10" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <!-- sign band --> <rect x="104" y="48" width="160" height="30" rx="10" fill="#F45116"/> <rect x="104" y="68" width="160" height="10" fill="#F45116"/> <text x="184" y="70" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="20" font-weight="800" fill="#ffffff">nook.</text> <!-- awning — extruded: dark offset layer behind striped front --> <rect x="104" y="86" width="168" height="24" rx="4" fill="#E8490B" opacity="0.35"/> <g> <rect x="100" y="82" width="24" height="20" fill="#FF641F"/> <rect x="124" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="148" y="82" width="24" height="20" fill="#FF641F"/> <rect x="172" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="196" y="82" width="24" height="20" fill="#FF641F"/> <rect x="220" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="244" y="82" width="24" height="20" fill="#FF641F"/> <!-- scalloped bottom edge --> <circle cx="112" cy="102" r="12" fill="#FF641F"/> <circle cx="136" cy="102" r="12" fill="#FFE9DF"/> <circle cx="160" cy="102" r="12" fill="#FF641F"/> <circle cx="184" cy="102" r="12" fill="#FFE9DF"/> <circle cx="208" cy="102" r="12" fill="#FF641F"/> <circle cx="232" cy="102" r="12" fill="#FFE9DF"/> <circle cx="256" cy="102" r="12" fill="#FF641F"/> </g> <rect x="104" y="112" width="160" height="4" fill="#E8490B" opacity="0.12"/> <!-- windows --> <rect x="116" y="122" width="42" height="36" rx="5" fill="#FFE9DF" stroke="#F0D5C8" stroke-width="1.5"/> <rect x="222" y="122" width="42" height="36" rx="5" fill="#FFE9DF" stroke="#F0D5C8" stroke-width="1.5"/> <!-- mini bar chart in left window --> <rect x="124" y="146" width="6" height="8" rx="1" fill="#FF641F"/> <rect x="133" y="140" width="6" height="14" rx="1" fill="#F45116"/> <rect x="142" y="134" width="6" height="20" rx="1" fill="#E8490B"/> <!-- product + shelf in right window --> <circle cx="236" cy="136" r="6" fill="#FF641F"/> <circle cx="252" cy="140" r="3" fill="#FFD8C6"/> <rect x="226" y="148" width="34" height="3" rx="1.5" fill="#F0D5C8"/> <!-- door --> <rect x="170" y="122" width="40" height="52" rx="7" fill="#F45116"/> <rect x="178" y="130" width="24" height="18" rx="3" fill="#FFE9DF" opacity="0.9"/> <circle cx="202" cy="152" r="2.5" fill="#ffffff"/> <!-- ===== FOREGROUND — FLOATING CARDS ===== --> <!-- order card (left, closest layer) --> <ellipse cx="57" cy="147" rx="42" ry="5" fill="#E8490B" opacity="0.12"/> <rect x="14" y="98" width="88" height="46" rx="10" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <circle cx="31" cy="113" r="9" fill="#F45116"/> <path d="M27 113 l3 3 l5 -6" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/> <text x="46" y="111" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#7A3E1D">Order</text> <text x="46" y="126" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#E8490B">৳1,250</text> <rect x="46" y="133" width="30" height="3" rx="1.5" fill="#FFE9DF"/> <!-- coin with taka (top right, floating) --> <ellipse cx="320" cy="76" rx="26" ry="5" fill="#E8490B" opacity="0.12"/> <circle cx="324" cy="54" r="20" fill="#E8490B"/> <circle cx="318" cy="50" r="20" fill="#FF641F" stroke="#ffffff" stroke-width="3"/> <circle cx="318" cy="50" r="14" fill="none" stroke="#ffffff" stroke-width="1.5" opacity="0.5"/> <text x="318" y="58" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="22" font-weight="800" fill="#ffffff">৳</text> <!-- notification card (right, mid layer) --> <ellipse cx="330" cy="156" rx="32" ry="4.5" fill="#E8490B" opacity="0.12"/> <rect x="298" y="120" width="64" height="34" rx="9" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <path d="M309 132 h10 l-1 10 h-8 z" fill="#FF641F"/> <path d="M311 132 a3 3 0 0 1 6 0" stroke="#E8490B" stroke-width="1.5" fill="none"/> <rect x="324" y="132" width="26" height="4" rx="2" fill="#F3D9CC"/> <rect x="324" y="140" width="18" height="4" rx="2" fill="#FFE9DF"/> <circle cx="354" cy="116" r="11" fill="#F45116" stroke="#ffffff" stroke-width="2.5"/> <text x="354" y="120" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="800" fill="#ffffff">3</text> </svg></div></section>
+    <section class="slr-hero"><div class="slr-hero-copy"><h1>${heroTitle}</h1><p>${storeLabel("Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only.")}</p><p class="slr-hero-actions"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-sign-in" data-value="">${storeLabel("Sign in")} →</button><button class="slr-btn slr-btn-secondary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register")}</button></p></div><div class="slr-hero-art" aria-hidden="true"><svg viewBox="0 0 380 210" width="100%" height="100%" role="img" aria-label="Nook storefront illustration"> <title>Nook storefront illustration</title> <!-- ===== BACKGROUND LAYER (farthest) ===== --> <circle cx="190" cy="104" r="88" fill="#FFD8C6" opacity="0.5"/> <circle cx="66" cy="42" r="24" fill="#FFE9DF"/> <circle cx="326" cy="176" r="20" fill="#FFE9DF"/> <circle cx="84" cy="30" r="3" fill="#FFD8C6"/> <circle cx="352" cy="180" r="3" fill="#FFD8C6"/> <!-- sparkles --> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(58 58)" fill="#FF641F"/> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(296 28) scale(0.8)" fill="#E8490B"/> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(352 88) scale(0.7)" fill="#FF641F" opacity="0.8"/> <!-- ===== GROUND SHADOW ===== --> <ellipse cx="196" cy="182" rx="110" ry="9" fill="#E8490B" opacity="0.10"/> <!-- ===== STOREFRONT — MIDGROUND ===== --> <!-- extrusion back layer (offset down-right) --> <rect x="110" y="54" width="160" height="126" rx="10" fill="#F3D9CC"/> <!-- main body --> <rect x="104" y="48" width="160" height="126" rx="10" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <!-- sign band --> <rect x="104" y="48" width="160" height="30" rx="10" fill="#F45116"/> <rect x="104" y="68" width="160" height="10" fill="#F45116"/> <text x="184" y="70" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="20" font-weight="800" fill="#ffffff">nook.</text> <!-- awning — extruded: dark offset layer behind striped front --> <rect x="104" y="86" width="168" height="24" rx="4" fill="#E8490B" opacity="0.35"/> <g> <rect x="100" y="82" width="24" height="20" fill="#FF641F"/> <rect x="124" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="148" y="82" width="24" height="20" fill="#FF641F"/> <rect x="172" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="196" y="82" width="24" height="20" fill="#FF641F"/> <rect x="220" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="244" y="82" width="24" height="20" fill="#FF641F"/> <!-- scalloped bottom edge --> <circle cx="112" cy="102" r="12" fill="#FF641F"/> <circle cx="136" cy="102" r="12" fill="#FFE9DF"/> <circle cx="160" cy="102" r="12" fill="#FF641F"/> <circle cx="184" cy="102" r="12" fill="#FFE9DF"/> <circle cx="208" cy="102" r="12" fill="#FF641F"/> <circle cx="232" cy="102" r="12" fill="#FFE9DF"/> <circle cx="256" cy="102" r="12" fill="#FF641F"/> </g> <rect x="104" y="112" width="160" height="4" fill="#E8490B" opacity="0.12"/> <!-- windows --> <rect x="116" y="122" width="42" height="36" rx="5" fill="#FFE9DF" stroke="#F0D5C8" stroke-width="1.5"/> <rect x="222" y="122" width="42" height="36" rx="5" fill="#FFE9DF" stroke="#F0D5C8" stroke-width="1.5"/> <!-- mini bar chart in left window --> <rect x="124" y="146" width="6" height="8" rx="1" fill="#FF641F"/> <rect x="133" y="140" width="6" height="14" rx="1" fill="#F45116"/> <rect x="142" y="134" width="6" height="20" rx="1" fill="#E8490B"/> <!-- product + shelf in right window --> <circle cx="236" cy="136" r="6" fill="#FF641F"/> <circle cx="252" cy="140" r="3" fill="#FFD8C6"/> <rect x="226" y="148" width="34" height="3" rx="1.5" fill="#F0D5C8"/> <!-- door --> <rect x="170" y="122" width="40" height="52" rx="7" fill="#F45116"/> <rect x="178" y="130" width="24" height="18" rx="3" fill="#FFE9DF" opacity="0.9"/> <circle cx="202" cy="152" r="2.5" fill="#ffffff"/> <!-- ===== FOREGROUND — FLOATING CARDS ===== --> <!-- order card (left, closest layer) --> <ellipse cx="57" cy="147" rx="42" ry="5" fill="#E8490B" opacity="0.12"/> <rect x="14" y="98" width="88" height="46" rx="10" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <circle cx="31" cy="113" r="9" fill="#F45116"/> <path d="M27 113 l3 3 l5 -6" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/> <text x="46" y="111" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#19191F">Order</text> <text x="46" y="126" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#E8490B">৳1,250</text> <rect x="46" y="133" width="30" height="3" rx="1.5" fill="#FFE9DF"/> <!-- coin with taka (top right, floating) --> <ellipse cx="320" cy="76" rx="26" ry="5" fill="#E8490B" opacity="0.12"/> <circle cx="324" cy="54" r="20" fill="#E8490B"/> <circle cx="318" cy="50" r="20" fill="#FF641F" stroke="#ffffff" stroke-width="3"/> <circle cx="318" cy="50" r="14" fill="none" stroke="#ffffff" stroke-width="1.5" opacity="0.5"/> <text x="318" y="58" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="22" font-weight="800" fill="#ffffff">৳</text> <!-- notification card (right, mid layer) --> <ellipse cx="330" cy="156" rx="32" ry="4.5" fill="#E8490B" opacity="0.12"/> <rect x="298" y="120" width="64" height="34" rx="9" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <path d="M309 132 h10 l-1 10 h-8 z" fill="#FF641F"/> <path d="M311 132 a3 3 0 0 1 6 0" stroke="#E8490B" stroke-width="1.5" fill="none"/> <rect x="324" y="132" width="26" height="4" rx="2" fill="#F3D9CC"/> <rect x="324" y="140" width="18" height="4" rx="2" fill="#FFE9DF"/> <circle cx="354" cy="116" r="11" fill="#F45116" stroke="#ffffff" stroke-width="2.5"/> <text x="354" y="120" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="800" fill="#ffffff">3</text> </svg></div></section>
     <section class="slr-section"><h2>${storeLabel("Choose your store type")}</h2><p class="muted">${storeLabel("Pick the store type that fits how you sell — you choose it in step 2 of registration.")}</p><div class="slr-types" role="group" aria-label="${esc(storeLabel("Choose your store type"))}">${typeCard("Nook Direct Store", "slr-type-icon-orange", storeIcon("#F45116"), "Nook Direct Store", "Own warehouse + fast delivery.")}${typeCard("Marketplace Store", "slr-type-icon-purple", storeIcon("#7046E8"), "Marketplace Store", "Standard — zero listing fee, low commission.")}</div><p class="slr-types-cta"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register — Open a Store")}</button></p></section>
     <section class="slr-section"><h2>${storeLabel("Start selling in 6 steps")}</h2><ol class="slr-steps"><li class="is-first"><span class="slr-step-num" aria-hidden="true">1</span><span class="slr-step-text"><strong>${storeLabel("Register")}</strong><span>${storeLabel("Create your seller account")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">2</span><span class="slr-step-text"><strong>${storeLabel("Set up your store")}</strong><span>${storeLabel("Store type, name and payout")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">3</span><span class="slr-step-text"><strong>${storeLabel("Verify (KYC)")}</strong><span>${storeLabel("Upload your NID and info")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">4</span><span class="slr-step-text"><strong>${storeLabel("List your first product")}</strong><span>${storeLabel("Add a product")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">5</span><span class="slr-step-text"><strong>${storeLabel("Publish after approval")}</strong><span>${storeLabel("Go live")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">6</span><span class="slr-step-text"><strong>${storeLabel("Fulfill & grow")}</strong><span>${storeLabel("Ship and grow")}</span></span></li></ol><p class="muted">${storeLabel("Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.")}</p></section>
     <section class="slr-section"><h2>${storeLabel("Why sell on Nook")}</h2><div class="slr-benefits"><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 11 3.8A2 2 0 0 0 9.6 3.2H4a1 1 0 0 0-1 1v5.6c0 .5.2 1 .6 1.4l9.6 9.6a2 2 0 0 0 2.8 0l4.6-4.6a2 2 0 0 0 0-2.8Z"/><circle cx="7.5" cy="7.7" r="1.3" fill="#F45116" stroke="none"/></svg></span><h3>${storeLabel("No listing fee")}</h3><p>${storeLabel("List as many products as you like — Nook charges nothing to list.")}</p></article><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.6"/><circle cx="17" cy="17" r="2.6"/></svg></span><h3>${storeLabel("5% fee on completed orders only")}</h3><p>${storeLabel("No annual service fee. The 5% marketplace fee applies to the goods total of completed orders only — shipping excluded.")}</p></article><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="8" width="17" height="4"/><path d="M5 12v7a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7"/><path d="M12 8v12.5"/><path d="M12 8s-4.5.3-4.5-2.2C7.5 3.5 10 3 11 4.5 11.7 5.6 12 8 12 8Zm0 0s4.5.3 4.5-2.2C16.5 3.5 14 3 13 4.5 12.3 5.6 12 8 12 8Z"/></svg></span><h3>${storeLabel("Coupons, campaigns and Nook Choice")}</h3><p>${storeLabel("Grow with store coupons, campaigns and Nook Choice for eligible products.")}</p></article><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"/><path d="M3.5 19.5c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.6c2.6.3 4.4 1.9 4.9 4.9"/></svg></span><h3>${storeLabel("Sell to local customers")}</h3><p>${storeLabel("Reach buyers across Bangladesh — bKash, Nagad and bank-transfer payouts in 1–2 working days.")}</p></article></div></section>
-    <section class="slr-banner slr-banner-sell"><div class="slr-banner-copy"><h2>${storeLabel("Start selling now")}</h2><p>${storeLabel("Open your store in six quick steps — verification (KYC) unlocks publishing once approved.")}</p><p><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register — open a store")}</button></p></div><div class="slr-banner-art" aria-hidden="true"><svg viewBox="0 0 260 120" width="100%" height="100%" role="img" aria-label="Seller dashboard illustration"><rect x="8" y="34" width="86" height="66" rx="5" fill="#fff" stroke="#F3D9CC" stroke-width="1.5"/><rect x="8" y="34" width="86" height="14" rx="5" fill="#F45116"/><rect x="8" y="42" width="86" height="6" fill="#F45116"/><path d="M8 48h86l-5 12H13Z" fill="#FF641F"/><path d="M24 48l-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Z" fill="#fff"/><rect x="40" y="66" width="22" height="34" rx="2" fill="#FFE3D4" stroke="#F45116" stroke-width="1.5"/><rect x="112" y="14" width="140" height="92" rx="8" fill="#fff" stroke="#F3D9CC" stroke-width="1.5"/><rect x="124" y="26" width="62" height="8" rx="4" fill="#FFE3D4"/><rect x="124" y="42" width="116" height="6" rx="3" fill="#F5F5F5"/><rect x="124" y="54" width="96" height="6" rx="3" fill="#F5F5F5"/><rect x="124" y="66" width="106" height="6" rx="3" fill="#F5F5F5"/><rect x="124" y="82" width="10" height="14" rx="2" fill="#FFB08A"/><rect x="138" y="76" width="10" height="20" rx="2" fill="#FF641F"/><rect x="152" y="68" width="10" height="28" rx="2" fill="#F45116"/><path d="M196 62l14-12 12-8 14-10" fill="none" stroke="#E8490B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M236 32h-9l9 9Z" fill="#E8490B"/><path d="M112 104l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="#FF641F"/></svg></div></section>
+    <section class="slr-banner slr-banner-sell"><div class="slr-banner-copy"><h2>${storeLabel("Start selling now")}</h2><p>${storeLabel("Open your store in six quick steps — verification (KYC) unlocks publishing once approved.")}</p><p><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register — open a store")}</button></p></div><div class="slr-banner-art" aria-hidden="true"><svg viewBox="0 0 260 120" width="100%" height="100%" role="img" aria-label="Seller dashboard illustration"><rect x="8" y="34" width="86" height="66" rx="5" fill="#fff" stroke="#F3D9CC" stroke-width="1.5"/><rect x="8" y="34" width="86" height="14" rx="5" fill="#F45116"/><rect x="8" y="42" width="86" height="6" fill="#F45116"/><path d="M8 48h86l-5 12H13Z" fill="#FF641F"/><path d="M24 48l-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Z" fill="#fff"/><rect x="40" y="66" width="22" height="34" rx="2" fill="#FFE3D4" stroke="#F45116" stroke-width="1.5"/><rect x="112" y="14" width="140" height="92" rx="8" fill="#fff" stroke="#F3D9CC" stroke-width="1.5"/><rect x="124" y="26" width="62" height="8" rx="4" fill="#FFE3D4"/><rect x="124" y="42" width="116" height="6" rx="3" fill="#F8F8F9"/><rect x="124" y="54" width="96" height="6" rx="3" fill="#F8F8F9"/><rect x="124" y="66" width="106" height="6" rx="3" fill="#F8F8F9"/><rect x="124" y="82" width="10" height="14" rx="2" fill="#FFB08A"/><rect x="138" y="76" width="10" height="20" rx="2" fill="#FF641F"/><rect x="152" y="68" width="10" height="28" rx="2" fill="#F45116"/><path d="M196 62l14-12 12-8 14-10" fill="none" stroke="#E8490B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M236 32h-9l9 9Z" fill="#E8490B"/><path d="M112 104l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="#FF641F"/></svg></div></section>
     <section class="slr-section"><h2>${storeLabel("Seller success stories")}</h2><p class="muted">${storeLabel("No seller success stories have been published yet — stories from Nook sellers will appear here when they are.")}</p><div class="slr-empty"><span class="slr-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#92929A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 3v1.5"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4.5"/></svg></span><p>${storeLabel("Stories will appear here when published.")}</p></div></section>
     <section class="slr-banner slr-banner-shoppers"><span class="slr-shoppers-icon" aria-hidden="true"><svg viewBox="0 0 48 32" width="46" height="32" fill="none" stroke="#F45116" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="9" r="5"/><path d="M4 29c.8-5.4 4.6-8.5 10-8.5s9.2 3.1 10 8.5"/><circle cx="35" cy="11" r="4"/><path d="M28 21.5c2.8.6 5 2.4 5.7 5.5M38 21.5c3 .6 5.2 2.6 5.8 5.5"/></svg></span><div class="slr-banner-copy"><h2>${storeLabel("Shoppers are waiting to visit your store")}</h2><p>${storeLabel("Open your store in six quick steps — verification (KYC) unlocks publishing once approved.")}</p></div><p class="slr-shoppers-cta"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Start selling now")}</button></p></section></div>`;
   }
@@ -1318,6 +1354,108 @@ function armRegisterFocus(fieldName) {
 }
 
 /* ---------- registration (6 steps incl. KYC, SELLER-SPEC §3 + KYC contract §6.1) ---------- */
+/* Step 1 country → city: rebuild the city options for the new country
+   immediately; keep the chosen city when it is still valid, otherwise
+   fall back to the new country's first city. The live-form snapshot in
+   sellerRegisterPage picks the rebuilt value up, so a repaint never
+   loses the choice. */
+window.nookRegisterCountry = (select) => {
+  const form = select?.closest("form");
+  const citySel = form?.querySelector('select[name="city"]');
+  if (!citySel) return;
+  const prev = citySel.value;
+  const list = citiesForCountry(select.value);
+  const next = list.includes(prev) ? prev : list[0];
+  citySel.innerHTML = list.map((c) => `<option value="${esc(c)}" ${c === next ? "selected" : ""}>${esc(storeLabel(c))}</option>`).join("");
+  citySel.value = next;
+};
+
+/* ---------- category enrollment tag picker (seller-register step 2, 2026-12-06) ----------
+   Replaces the long checkbox list: a search box filters the pre-listed
+   departments live; clicking a tag adds it as a selected chip (× removes
+   it). NO count limit (user decision 2026-12-06 — was 3, then 8, then
+   none; the backend still caps enrolment at 3, see the step-5 note).
+   State lives in hidden inputs named catplan_<key> = "on" — the exact
+   keys the draft flow already persists (localStorage + server draft
+   POST), so submit/back/repaint all keep working unchanged. The search
+   box has no name, so it never leaks into the draft or the live-form
+   snapshot; hidden inputs ARE snapshotted, so a repaint mid-typing
+   keeps the chips (only the query text is lost). */
+const catpickDept = (key) => {
+  const di = departments.findIndex(([k]) => k === key);
+  return di < 0 ? null : { key, label: departments[di][1], di };
+};
+const catpickChipHTML = (key) => {
+  const d = catpickDept(key);
+  if (!d) return "";
+  const label = departmentLabel(d.label, d.di);
+  return `<span class="catpick-chip"><span>${esc(label)}</span><button type="button" class="catpick-chip-x" data-catpick-key="${esc(key)}" onclick="window.nookCatpickRemove(this)" aria-label="${esc(storeLabel("Remove"))} ${esc(label)}">×</button></span>`;
+};
+const catpickTagHTML = (key) => {
+  const d = catpickDept(key);
+  if (!d) return "";
+  return `<button type="button" class="catpick-tag" data-catpick-key="${esc(key)}" onclick="window.nookCatpickAdd(this)">${esc(departmentLabel(d.label, d.di))}</button>`;
+};
+/* Available tags for a query: departments not already selected, matched
+   case-insensitively against the English label AND the Bengali label
+   (so typing English works in BN mode and vice versa). */
+const catpickMatches = (selected, query) => {
+  const q = (query ?? "").trim().toLowerCase();
+  return departments.filter(([k, l], di) => {
+    if (selected.has(k)) return false;
+    if (!q) return true;
+    return l.toLowerCase().includes(q) || departmentLabel(l, di).toLowerCase().includes(q);
+  }).map(([k]) => k);
+};
+const renderCatpickTags = (box, query) => {
+  const tagsEl = box.querySelector("[data-catpick-tags]");
+  const emptyEl = box.querySelector("[data-catpick-empty]");
+  if (!tagsEl) return;
+  const selected = new Set([...box.querySelectorAll("[data-catpick-hidden] input")].map((i) => i.name.replace(/^catplan_/, "")));
+  const keys = catpickMatches(selected, query);
+  tagsEl.innerHTML = keys.map(catpickTagHTML).join("");
+  if (emptyEl) emptyEl.hidden = keys.length > 0;
+};
+window.nookCatpickSearch = (input) => {
+  const box = input?.closest("[data-catpick]");
+  if (box) renderCatpickTags(box, input.value);
+};
+window.nookCatpickAdd = (btn) => {
+  const box = btn?.closest("[data-catpick]");
+  const key = btn?.dataset?.catpickKey;
+  if (!box || !key || !catpickDept(key)) return;
+  const hidden = box.querySelector("[data-catpick-hidden]");
+  if (!hidden || hidden.querySelector(`input[name="catplan_${key}"]`)) return; /* already added */
+  const input = document.createElement("input");
+  input.type = "hidden";
+  input.name = `catplan_${key}`;
+  input.value = "on";
+  hidden.appendChild(input);
+  box.querySelector("[data-catpick-chips]")?.insertAdjacentHTML("beforeend", catpickChipHTML(key));
+  renderCatpickTags(box, box.querySelector("[data-catpick-search]")?.value ?? "");
+};
+window.nookCatpickRemove = (btn) => {
+  const box = btn?.closest("[data-catpick]");
+  const key = btn?.dataset?.catpickKey;
+  if (!box || !key) return;
+  box.querySelector(`[data-catpick-hidden] input[name="catplan_${key}"]`)?.remove();
+  btn.closest(".catpick-chip")?.remove();
+  renderCatpickTags(box, box.querySelector("[data-catpick-search]")?.value ?? "");
+};
+const catpickSelectedKeys = (draft) => departments.filter(([k]) => (draft["catplan_" + k] ?? "") === "on").map(([k]) => k);
+const catpickFieldsetHTML = (draft) => {
+  const selected = new Set(catpickSelectedKeys(draft));
+  return `<fieldset><legend>${storeLabel("Category enrollment — departments you plan to sell in")}</legend>` +
+    `<p class="muted">${storeLabel("Search and tap a category to add it. They are saved with your store on registration.")}</p>` +
+    `<div class="catpick" data-catpick>` +
+    `<div class="catpick-selected"><span class="catpick-selected-label">${storeLabel("Selected")}</span><span class="catpick-chips" data-catpick-chips>${[...selected].map(catpickChipHTML).join("")}</span></div>` +
+    `<input type="search" data-catpick-search placeholder="${esc(storeLabel("Search categories…"))}" oninput="window.nookCatpickSearch(this)" autocomplete="off" aria-label="${esc(storeLabel("Search categories…"))}">` +
+    `<div class="catpick-tags" data-catpick-tags>${catpickMatches(selected, "").map(catpickTagHTML).join("")}</div>` +
+    `<p class="muted catpick-empty" data-catpick-empty hidden>${storeLabel("No categories found")}</p>` +
+    `<span data-catpick-hidden>${[...selected].map((k) => `<input type="hidden" name="catplan_${k}" value="on">`).join("")}</span>` +
+    `</div></fieldset>`;
+};
+
 export function sellerRegisterPage(params) {
   const step = Math.min(6, Math.max(1, Number(params.get("step") || 1) || 1));
   /* Step 6 needs the registered store/me in cache to enable its uploads —
@@ -1408,7 +1546,8 @@ export function sellerRegisterPage(params) {
   let body = "";
   if (step === 1) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="1">
     ${signedInBuyerNote}
-    <label>${storeLabel("Country")}<select name="country">${["Bangladesh", "India", "Pakistan", "Nepal", "Sri Lanka", "United Kingdom", "United States", "United Arab Emirates", "Other"].map((c) => `<option value="${c}" ${c === (draft.country ?? "Bangladesh") ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select><small class="muted">${storeLabel("Country cannot be changed after registration. It is saved with your store on registration.")}</small></label>
+    <label>${storeLabel("Country")}<select name="country" onchange="window.nookRegisterCountry(this)">${["Bangladesh", "India", "Pakistan", "Nepal", "Sri Lanka", "United Kingdom", "United States", "United Arab Emirates", "Other"].map((c) => `<option value="${c}" ${c === (draft.country ?? "Bangladesh") ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select><small class="muted">${storeLabel("Country cannot be changed after registration. It is saved with your store on registration.")}</small></label>
+    <label>${storeLabel("City")}<select name="city">${registerCityOptions(draft.country ?? "Bangladesh", draft.city)}</select></label>
     <label>${storeLabel("Full name")}<input name="name" required maxlength="80" value="${esc(draft.name ?? "")}"></label>
     <label>${storeLabel("Email")}<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}"><small class="muted">${storeLabel("No verification email is sent yet — email service coming. Your email is checked for format only.")}</small></label>
     <label>${storeLabel("Phone (BD mobile)")}<input name="phone" required maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.phone ?? "")}"></label>
@@ -1429,7 +1568,7 @@ export function sellerRegisterPage(params) {
     <label class="seller-type-card"><input type="radio" name="storeType" value="Marketplace Store" ${draft.storeType === "Marketplace Store" ? "checked" : ""}><strong>${storeLabel("Marketplace Store")}</strong><span class="muted">${storeLabel("Standard — zero listing fee, low commission.")}</span></label>
     <p class="muted">${storeLabel("Pick carefully — the wrong type may need a fresh application.")}</p>
     <fieldset><legend>${storeLabel("What will you sell?")}</legend><label class="facet-check"><input type="radio" name="brandType" value="Own brand" ${draft.brandType !== "Other brands" && draft.brandType !== "Both" ? "checked" : ""}> ${storeLabel("My own brand")}</label><label class="facet-check"><input type="radio" name="brandType" value="Other brands" ${draft.brandType === "Other brands" ? "checked" : ""}> ${storeLabel("Other brands (brand authorisation needed)")}</label><label class="facet-check"><input type="radio" name="brandType" value="Both" ${draft.brandType === "Both" ? "checked" : ""}> ${storeLabel("Both")}</label></fieldset>
-    <fieldset><legend>${storeLabel("Category enrollment — departments you plan to sell in")}</legend><p class="muted">${storeLabel("Pick up to 3. They are saved with your store on registration.")}</p>${departments.map(([k, l], di) => `<label class="facet-check"><input type="checkbox" name="catplan_${k}" ${(draft["catplan_" + k] ?? "") === "on" ? "checked" : ""}> ${esc(departmentLabel(l, di))}</label>`).join("")}</fieldset>
+    ${catpickFieldsetHTML(draft)}
     <p class="muted">${storeLabel("Nook charges no annual service fee — only the 5% marketplace fee on completed orders.")}</p>
     <button class="solid">${storeLabel("Continue →")}</button></form>`;
   else if (step === 3) body = `<form class="suite-form" data-form="seller-register"><input type="hidden" name="step" value="3">
@@ -1440,7 +1579,7 @@ export function sellerRegisterPage(params) {
     <label>${storeLabel("Store name")}<input name="storeName" required minlength="3" maxlength="40" value="${esc(draft.storeName ?? "")}"></label>
     <label>${storeLabel("Store URL slug")}<input name="slug" maxlength="40" placeholder="auto from name" value="${esc(draft.slug ?? "")}"><small class="muted">${storeLabel("Lowercase letters, numbers and hyphens only.")}</small></label>
     <label>${storeLabel("Main department")}<select name="department">${departments.map(([k, l], di) => `<option value="${k}" ${k === (draft.department ?? departments[0][0]) ? "selected" : ""}>${esc(departmentLabel(l, di))}</option>`).join("")}</select></label>
-    <label>${storeLabel("City")}<select name="city">${CITIES.map((c) => `<option value="${c}" ${c === draft.city ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select></label>
+    <label>${storeLabel("City")}<select name="city">${step4Cities(draft.city).map((c) => `<option value="${c}" ${c === draft.city ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select></label>
     <label>${storeLabel("Short description")}<textarea name="description" rows="3" maxlength="200">${esc(draft.description ?? "")}</textarea></label>
     <p class="muted">${storeLabel("Your store certificate / trade license is uploaded in the next step — Verification (KYC).")}</p>
     <button class="solid">${storeLabel("Continue →")}</button></form>`;
@@ -1455,7 +1594,7 @@ export function sellerRegisterPage(params) {
     <label>${storeLabel("Bank name")}<input name="bankName" maxlength="80" value="${esc(draft.bankName ?? "")}"></label>
     <label>${storeLabel("Account name")}<input name="accountName" maxlength="80" value="${esc(draft.accountName ?? "")}"></label>
     <label>${storeLabel("Account number")}<input name="accountNumber" maxlength="17" value="${esc(draft.accountNumber ?? "")}"><small class="muted">${storeLabel("Required for bank transfer payout — 10–17 digits.")}</small></label>
-    <p class="muted">${storeLabel("Payouts are demo only for now — requesting a payout records a pending request, no real money moves.")}</p>
+    <p class="muted">${storeLabel("Payouts are not live yet — requesting a payout records a pending request, no real money moves.")}</p>
     <h3>${storeLabel("Shop setup checklist")}</h3>
     <label class="facet-check"><input type="checkbox" name="firstCoupon" ${draft.firstCoupon ? "checked" : ""}> ${storeLabel("Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)")}</label>
     <label class="facet-check"><input type="checkbox" name="choiceOn" ${draft.choiceOn ? "checked" : ""}> ${storeLabel("Turn on Nook Choice for eligible products")}</label>
@@ -1936,14 +2075,14 @@ function storeProfilePage() {
   <p>${storeLabel("Verification")}: <strong>${esc(storeLabel(kycStatusChip(cachedKyc()).label))}</strong> — ${esc(storeLabel(kycStatusChip(cachedKyc()).hint))} <a class="quiet" href="${route("verification")}">${storeLabel("Verification (KYC)")} ›</a></p>
   ${extras.banner && extras.banner.startsWith("data:") ? `<img class="seller-banner" src="${extras.banner}" alt="${storeLabel("Store banner preview")}">` : `<div class="seller-banner seller-banner-${extras.banner || "black"}">${esc(store.name)}</div>`}
   <form class="suite-form" data-form="seller-store-profile">
-  <label>${storeLabel("Store name")}<input name="name" required maxlength="40" value="${esc(store.name)}"></label>
+  <label>${storeLabel("Store name")}<input name="name" required maxlength="40" value="${esc(store.rawName ?? store.name)}"></label>
   <label>${storeLabel("Store slug (read-only after registration)")}<input value="${esc(store.slug ?? store.id)}" disabled></label>
   <label>${storeLabel("Headline")}<input name="headline" maxlength="120" value="${esc(extras.headline ?? store.headline ?? "")}"></label>
   <label>${storeLabel("Description")}<textarea name="description" rows="3" maxlength="500">${esc(store.description ?? "")}</textarea></label>
   <label>${storeLabel("City")}<select name="city">${CITIES.map((c) => `<option value="${c}" ${c === (store.city ?? "").replace(", Bangladesh", "") ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select></label>
   <label>${storeLabel("In business since (year)")}<input name="since" type="number" min="2000" max="2026" value="${esc(store.since ?? "2018")}"></label>
   <label>${storeLabel("Reply time")}<select name="reply">${["Within 1 hour", "Within 6 hours", "Within 12 hours", "Within 24 hours"].map((r) => `<option value="${r}" ${r === store.reply ? "selected" : ""}>${storeLabel(r)}</option>`).join("")}</select></label>
-  <label>${storeLabel("Logo colour")}<select name="logoColor">${["#181818", "#F00633", "#018942"].map((c) => `<option value="${c}" ${c === (extras.logoColor ?? "#181818") ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+  <label>${storeLabel("Logo colour")}<select name="logoColor">${["#19191F", "#F45116", "#018942"].map((c) => `<option value="${c}" ${c === (extras.logoColor ?? "#19191F") ? "selected" : ""}>${c}</option>`).join("")}</select></label>
   ${uploadField("logoData", "Logo image (stored in your browser only)")}
   <label>${storeLabel("Banner style")}<select name="banner">${banners.map(([v, l]) => `<option value="${v}" ${v === extras.banner ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
   ${uploadField("bannerData", "Banner image (stored in your browser only, overrides style)")}
@@ -2103,7 +2242,7 @@ function financesPage() {
   return `<div class="metric-grid">${tiles.map(([n, v, cap]) => `<article class="surface metric"><span>${n}</span><strong>${v}</strong><small>${fin ? esc(cap) : storeLabel("Loading…")}</small></article>`).join("")}</div>
   <p class="muted">${storeLabel("Nook charges a 5% marketplace fee on completed orders. No listing fee.")}</p>
   <section class="surface pad"><div class="small-heading"><h2>${storeLabel("Payouts")}</h2><div class="pdp-shortcuts"><span class="muted">${storeLabel("Payout method")}: ${esc(profile ? profile.payoutMethod + " · " + (profile.payoutDetail ?? "") : "—")}</span>${btn("Request payout", "seller-withdraw", "")}</div></div>
-  <p class="muted">${storeLabel("Withdrawals are demo only — a request records a pending payout, no real money moves.")}${fin ? ` ${storeLabel("Pending withdrawals total")} ${cash(fin.pending_withdrawals)}.` : ""} ${storeLabel("There is no escrow hold on Nook — completed orders count as net revenue immediately, and no payout schedule is published yet.")}</p>
+  <p class="muted">${storeLabel("Withdrawals are not live yet — a request records a pending payout, no real money moves.")}${fin ? ` ${storeLabel("Pending withdrawals total")} ${cash(fin.pending_withdrawals)}.` : ""} ${storeLabel("There is no escrow hold on Nook — completed orders count as net revenue immediately, and no payout schedule is published yet.")}</p>
   ${!cacheReady("withdrawals") ? sellerSkelRows("Loading withdrawal history…", 3) : withdrawals.length ? table(["Reference", "Amount", "Method", "Status", "Date", "Action"], withdrawals.map((w) => [
     esc(w.reference), cash(w.amount), esc(w.method), badge(WITHDRAWAL_STATUS_LABEL[w.status] ?? w.status, w.status !== "completed"),
     esc(fmtDate(w.created_at)),
@@ -2282,7 +2421,7 @@ function settingsPage() {
      dropped here and in the main return below. */
   if (store.pending) return `<section class="surface pad">${sellerSkelRows("Loading…", 4)}</section>`;
   return `<section class="surface pad"><form class="suite-form" data-form="seller-settings">
-  <label>${storeLabel("Store name")}<input name="name" required maxlength="40" value="${esc(store.name)}"></label>
+  <label>${storeLabel("Store name")}<input name="name" required maxlength="40" value="${esc(store.rawName ?? store.name)}"></label>
   <label>${storeLabel("Contact email")}<input name="email" type="email" maxlength="120" value="${esc(storeProfile(activeStoreId())?.email ?? "")}"></label>
   <label>${storeLabel("Currency")}<input value="BDT (৳) — fixed" disabled></label>
   <label>${storeLabel("Language")}<select name="language"><option>English</option><option>বাংলা</option></select></label>
@@ -2346,7 +2485,7 @@ function guidesPage(params) {
   }).join("")}
   <h3>${storeLabel("Notice Center")}</h3><p class="muted">${storeLabel("No platform notices yet — notices from Nook (policy changes, sale dates, payout updates) will appear here when the seller API reports them (Phase 3).")}</p>
   <h3>${storeLabel("Historical rules")}</h3><p class="muted">${storeLabel("No rule changes have been published yet.")}</p>
-  <h3>${storeLabel("Contact Nook seller support")}</h3><form class="suite-form" data-form="seller-support"><label>${storeLabel("Your question")}<textarea name="message" rows="3" required maxlength="500"></textarea></label><button class="solid">${storeLabel("Send to support")}</button><p class="muted">${storeLabel("We reply within 1 working day (demo).")}</p></form></section>`;
+  <h3>${storeLabel("Contact Nook seller support")}</h3><form class="suite-form" data-form="seller-support"><label>${storeLabel("Your question")}<textarea name="message" rows="3" required maxlength="500"></textarea></label><button class="solid">${storeLabel("Send to support")}</button><p class="muted">${storeLabel("We reply within 1 working day.")}</p></form></section>`;
 }
 function dsCentrePage(params) {
   const sub = params.get("sub") ?? "find";
@@ -2383,8 +2522,8 @@ function dsCentrePage(params) {
   }
   if (sub === "api") {
     return head + `<section class="surface pad"><h2>${storeLabel("Dropshipping API")}</h2>
-    <h3>${storeLabel("Become a Nook API developer — 4 steps (not built yet)")}</h3><ol><li>${storeLabel("Apply for developer access")}</li><li>${storeLabel("Choose API services")}</li><li>${storeLabel("Learn to call them")}</li><li>${storeLabel("Pass a simulation test")}</li></ol><p class="muted">${storeLabel("Nook has no DS API onboarding, no app/key concept and no App Console yet — the steps above are what a real onboarding needs (Phase 3). The 16 services below are demo labels, not callable endpoints.")}</p>
-    ${["Product search", "Category & attributes", "Freight & shipment", "Product management", "Order sync", "Inventory sync", "Pricing rules", "Image library", "Supplier directory", "Logistics tracking", "Returns sync", "Payout reports", "Coupon engine", "Review import", "Bulk listing", "Webhook events"].map((x) => `<p><span>${storeLabel(x)}</span> ${badge("Demo label — not a real endpoint")}</p>`).join("")}
+    <h3>${storeLabel("Become a Nook API developer — 4 steps (not built yet)")}</h3><ol><li>${storeLabel("Apply for developer access")}</li><li>${storeLabel("Choose API services")}</li><li>${storeLabel("Learn to call them")}</li><li>${storeLabel("Pass a simulation test")}</li></ol><p class="muted">${storeLabel("Nook has no DS API onboarding, no app/key concept and no App Console yet — the steps above are what a real onboarding needs (Phase 3). The 16 services below are labels, not callable endpoints.")}</p>
+    ${["Product search", "Category & attributes", "Freight & shipment", "Product management", "Order sync", "Inventory sync", "Pricing rules", "Image library", "Supplier directory", "Logistics tracking", "Returns sync", "Payout reports", "Coupon engine", "Review import", "Bulk listing", "Webhook events"].map((x) => `<p><span>${storeLabel(x)}</span></p>`).join("")}
     <p class="muted">${storeLabel("Nook’s own real seller endpoints are documented on the Developer & API tab — including the product-image upload endpoint,")} POST /api/v1/seller/products/:id/images.</p></section>`;
   }
   if (sub === "financial") {
@@ -2436,7 +2575,7 @@ function developerPage() {
     ["Inventory", "Stock levels and variant stock. GET /api/v1/seller/inventory · PATCH /api/v1/seller/inventory/{product_id}"],
     ["Orders", "List orders, update status, add tracking. GET /api/v1/seller/orders · PATCH /api/v1/seller/orders/{id}/status"],
     ["Disputes", "GET /api/v1/seller/disputes · POST /api/v1/seller/disputes/{id}/reply · POST /api/v1/seller/disputes/{id}/resolve"],
-    ["Finances & analytics", "GET /api/v1/seller/finances (gross, 5% fee, net, refunded_total, withdrawn_total, per-order refunded/net) · POST /api/v1/seller/finances/withdraw (demo only — no real money moves) · GET /api/v1/seller/finances/withdrawals (paginated history) · DELETE /api/v1/seller/finances/withdrawals/{id-or-reference} (pending only, keeps the row as cancelled) · GET /api/v1/seller/analytics"],
+    ["Finances & analytics", "GET /api/v1/seller/finances (gross, 5% fee, net, refunded_total, withdrawn_total, per-order refunded/net) · POST /api/v1/seller/finances/withdraw (no real money moves) · GET /api/v1/seller/finances/withdrawals (paginated history) · DELETE /api/v1/seller/finances/withdrawals/{id-or-reference} (pending only, keeps the row as cancelled) · GET /api/v1/seller/analytics"],
     ["Coupons", "GET /api/v1/seller/coupons (each row carries used redemption count + is_select) · POST /api/v1/seller/coupons · PATCH /api/v1/seller/coupons/{id} · DELETE /api/v1/seller/coupons/{id} (hard-deletes when never used, deactivates — code stays reserved — when already used)"],
     ["Notifications", "GET /api/v1/notifications (own feed, newest first) · GET /api/v1/notifications/unread-count · POST /api/v1/notifications/{id}/read · POST /api/v1/notifications/read-all — a seller gets a notification when an order is placed on their store"],
     ["Product images (upload)", "POST /api/v1/seller/products/{id}/images — multipart field “image”, JPG/PNG/WebP only, max 5 MB → 201 {url, filename, size_bytes, content_type}. Served at GET /uploads/<file>. Seller role, own product only."],
@@ -2787,7 +2926,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
         meRole = "logged-out";
         await demoSellerLogin();
       } catch (err) {
-        notify(err?.message || "Demo login failed. Please try again.");
+        notify(err?.message || "Login failed. Please try again.");
       }
     })();
     void run;
@@ -3360,7 +3499,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const available = fin?.available_balance ?? 0;
     const store = cachedStore();
     const method = store?.payout_method ?? "bKash";
-    modal(storeLabel("Request payout"), `<form class="suite-form" data-form="seller-payout"><label>${storeLabel("Amount")} (BDT) — available ${cash(available)}<input name="amount" type="number" min="1" max="${available}" required></label><label>${storeLabel("Payout method")}<select name="method">${["bKash", "Nagad", "Bank transfer"].map((m) => `<option ${m === method ? "selected" : ""}>${m}</option>`).join("")}</select></label><p class="muted">Demo only — this records a pending withdrawal; no real money moves.</p><button class="solid money">${storeLabel("Request payout")}</button></form>`);
+    modal(storeLabel("Request payout"), `<form class="suite-form" data-form="seller-payout"><label>${storeLabel("Amount")} (BDT) — available ${cash(available)}<input name="amount" type="number" min="1" max="${available}" required></label><label>${storeLabel("Payout method")}<select name="method">${["bKash", "Nagad", "Bank transfer"].map((m) => `<option ${m === method ? "selected" : ""}>${m}</option>`).join("")}</select></label><p class="muted">This records a pending withdrawal; no real money moves.</p><button class="solid money">${storeLabel("Request payout")}</button></form>`);
   } else if (action === "seller-template-new" || action === "seller-template-edit") {
     const t = action === "seller-template-edit" ? read("seller-shipping-templates", []).find((x) => x.id === value) : null;
     modal(t ? "Edit shipping template" : "Add shipping template", `<form class="suite-form" data-form="seller-template"><input type="hidden" name="id" value="${esc(t?.id ?? "")}">
@@ -3472,6 +3611,14 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
     const step = Number(data.step || 1);
     const draft = { ...read("seller-register-draft", {}), ...data };
     delete draft.step;
+    /* Tag picker (step 2, 2026-12-06): only SELECTED categories submit a
+       hidden catplan_<key>="on", so a removed chip's key would otherwise
+       keep a stale "on" from an earlier draft visit — normalise every
+       catplan key from this step's submission. Same class of bug as
+       firstCoupon/choiceOn at step 5. Runs before the Back branch too,
+       so Back also persists a removal. Only on step 2: other steps'
+       forms carry no catplan fields at all. */
+    if (step === 2) for (const [k] of departments) draft["catplan_" + k] = data["catplan_" + k] === "on" ? "on" : "";
     /* Back navigation (F4-06): save the current step's fields to the draft
        first, then go back — validation is skipped for this intent. */
     if (data.intent === "back") {
@@ -3491,6 +3638,10 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
       }
       if (!draft.country) {
         notify("Choose your country — it cannot be changed after registration.");
+        return false;
+      }
+      if (!citiesForCountry(draft.country).includes(draft.city)) {
+        notify("Choose your city.");
         return false;
       }
       if (draft.sellerType === "Business" && (!(draft.companyName || "").trim() || !(draft.taxNumber || "").trim())) {
@@ -3538,7 +3689,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
         }
         if (slugIsTaken(slug)) { notify("That store URL is already taken — try a different store name or slug."); return false; }
       }
-      if (!CITIES.includes(draft.city)) { notify(storeLabel("Choose a city.")); return false; }
+      if (!citiesForCountry(draft.country).includes(draft.city)) { notify(storeLabel("Choose a city.")); return false; }
       draft.storeName = name;
       draft.slug = slug;
       draft.slugAutoShown = false;
@@ -3576,7 +3727,13 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
         }
         draft.payoutDetail = draft.payoutMobile;
       }
-      const categories = departments.map(([k]) => k).filter((k) => draft["catplan_" + k] === "on").slice(0, 3);
+      /* No count limit on enrolment (user decision 2026-12-06): send every
+         selected category. NOTE the backend still rejects >3 at
+         registration ("at most 3 categories can be enrolled",
+         validate_store_profile_fields) — that cap needs a backend
+         change; until then a seller picking 4+ sees the 400 surface
+         honestly at step 5 instead of silently losing picks. */
+      const categories = departments.map(([k]) => k).filter((k) => draft["catplan_" + k] === "on");
       const payload = {
         account: { name: draft.name.trim(), email: draft.email.trim().toLowerCase(), password: draft.password, phone: draft.phone },
         store_type: draft.storeType === "Nook Direct Store" ? "direct" : "marketplace",
@@ -3609,7 +3766,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
         /* Local mirrors for storefront readers — the API store is the source
            of truth; these just keep the storefront working. */
         const store = {
-          id: res.store?.id ?? draft.slug, name: draft.storeName, slug: draft.slug, city: draft.city + ", Bangladesh",
+          id: res.store?.id ?? draft.slug, name: draft.storeName, slug: draft.slug, city: draft.city + ", " + (draft.country ?? "Bangladesh"),
           focus: departmentMap[draft.department]?.name ?? "General", categories: [draft.department],
           since: String(new Date().getFullYear()), reply: "Within 6 hours",
           initial: storeInitials(draft.storeName), type: draft.storeType,
@@ -4192,7 +4349,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
     write("seller-store", {
       ...extras,
       logo: data.logoData && String(data.logoData).startsWith("data:image/") ? data.logoData : extras.logo,
-      logoColor: data.logoColor || "#181818",
+      logoColor: data.logoColor || "#19191F",
       banner: data.bannerData && String(data.bannerData).startsWith("data:image/") ? data.bannerData : (data.banner || "black"),
       announcement: data.announcementOn === "on" ? (data.announcement || "") : "",
       announcementUntil: data.announcementUntil || "",
@@ -4240,7 +4397,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
       await api(`${SELLER_API}/finances/withdraw`, { method: "POST", body: { amount, ...(PAYOUT_METHODS.includes(data.method) ? { method: data.method } : {}) }, auth: true });
       lastFetch["tab:finances"] = 0;
       await refreshSellerTab("finances");
-      return "Payout requested — demo only, no real money moves.";
+      return "Payout requested — no real money moves.";
     })();
     return runSellerMutation(save, { notify, paint });
   } else if (type === "seller-template") {
@@ -4351,7 +4508,7 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
     write("seller-payments", [{ id: data.id || recordId("REC"), f0: data.method, f1: data.provider || "" }, ...list("payments").filter((x) => x.id !== data.id)]);
   } else if (type === "seller-support") {
     write("seller-support", [{ message: data.message.trim(), at: new Date().toISOString() }, ...read("seller-support", [])]);
-    notify("Support request sent — we reply within 1 working day (demo).");
+    notify("Support request sent — we reply within 1 working day.");
   } else return false;
   paint();
   return true;

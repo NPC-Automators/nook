@@ -1271,12 +1271,12 @@ function storeCardHTML(item) {
   return `<article class="product-card">
     <div class="product-visual">
       <a class="product-photo" href="${url("product", { id: item.id })}">${photoOrTile(item, item.name)}</a>
-      ${item.brand ? `<span aria-hidden="true" style="position:absolute;top:7px;right:7px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#e00;color:#fff;font-size:11px;font-weight:800;padding:2px 7px;border-radius:4px;">${esc(item.brand)}</span>` : ""}
+      ${item.brand ? `<span aria-hidden="true" style="position:absolute;top:7px;right:7px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#F45116;color:#fff;font-size:11px;font-weight:800;padding:2px 7px;border-radius:4px;">${esc(item.brand)}</span>` : ""}
       ${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}
       ${item.choice ? `<span class="choice-badge store-choice" style="${item.discount ? "" : "top:7px"}">Choice</span>` : ""}
     </div>
     <div class="product-info">
-      ${isSaleLive() ? `<span style="color:#e00;font-size:12px;font-weight:800;">${label("Sale")}</span>` : ""}
+      ${isSaleLive() ? `<span style="color:#F45116;font-size:12px;font-weight:800;">${label("Sale")}</span>` : ""}
       <h3><a class="product-title" href="${url("product", { id: item.id })}" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(item.name)}</a></h3>
       ${superDealBadge(item)}
       <p class="listing-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}</p>
@@ -1309,14 +1309,14 @@ function bannerHTML(store) {
   if (!extras.banner) return "";
   if (String(extras.banner).startsWith("data:image/"))
     return `<div style="margin-bottom:14px;"><img src="${extras.banner}" alt="${esc(store.name)} banner" style="width:100%;border-radius:10px;display:block;"></div>`;
-  const colors = { black: "#191919", red: "#d70000", grey: "#555555" };
-  return `<div style="background:${colors[extras.banner] ?? "#191919"};color:#fff;border-radius:10px;padding:28px 20px;margin-bottom:14px;font-size:22px;font-weight:800;">${esc(store.name)}</div>`;
+  const colors = { black: "#19191F", red: "#F45116", grey: "#66666F" };
+  return `<div style="background:${colors[extras.banner] ?? "#19191F"};color:#fff;border-radius:10px;padding:28px 20px;margin-bottom:14px;font-size:22px;font-weight:800;">${esc(store.name)}</div>`;
 }
 function announcementHTML() {
   const extras = storeExtras();
   if (!extras.announcement) return "";
   if (extras.announcementUntil && String(extras.announcementUntil).slice(0, 10) < new Date().toISOString().slice(0, 10)) return "";
-  return `<p style="background:#fff8e1;border:1px solid #f5d9a0;border-radius:8px;padding:8px 12px;margin:0 0 14px;">${esc(extras.announcement)}</p>`;
+  return `<p style="background:#FFF7F2;border:1px solid #FFE3D4;border-radius:8px;padding:8px 12px;margin:0 0 14px;">${esc(extras.announcement)}</p>`;
 }
 function storeLogoHTML(store) {
   const extras = storeExtras();
@@ -1325,7 +1325,7 @@ function storeLogoHTML(store) {
     // `"` cannot break out of the src attribute (stored XSS).
     return `<img src="${esc(extras.logo)}" alt="" style="width:44px;height:44px;flex:none;border-radius:50%;object-fit:cover;background:#fff;">`;
   const bg = extras.logoColor ?? "#ffffff";
-  const fg = extras.logoColor ? "#ffffff" : "#191919";
+  const fg = extras.logoColor ? "#ffffff" : "#19191F";
   return `<span aria-hidden="true" style="width:44px;height:44px;flex:none;border-radius:50%;background:${esc(bg)};color:${fg};display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;">${esc(store.initial ?? "?")}</span>`;
 }
 /* Black bar (ST-01): logo, name, centred rating/followers line (the
@@ -1361,11 +1361,11 @@ function storeBarHTML(store, follow) {
     <div style="display:flex;align-items:center;gap:12px;min-width:0;">${storeLogoHTML(store)}<h1>${esc(store.name)}</h1>${store.tier ? `<span style="flex:none;border:1px solid #fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;">${esc(store.tier)}</span>` : ""}</div>
     <p style="margin:0;text-align:center;"><button type="button" data-store-tab="feedback" title="${label("See store feedback")}" style="background:none;border:0;display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 10px;color:#fff;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;">${esc(stats)}</button></p>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#191919;min-height:44px;padding:12px 18px;font-size:13px;font-weight:800;cursor:pointer;">${followed ? label("✓ FOLLOWING") : label("+ FOLLOW")}</button>
-      <button type="button" data-store-search-pill style="flex:none;border:0;border-radius:999px;background:#555;color:#fff;min-height:44px;padding:12px 14px;font-size:13px;font-weight:700;cursor:pointer;">${label("Search in this store")}</button>
+      <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#19191F;min-height:44px;padding:12px 18px;font-size:13px;font-weight:800;cursor:pointer;">${followed ? label("✓ FOLLOWING") : label("+ FOLLOW")}</button>
+      <button type="button" data-store-search-pill style="flex:none;border:0;border-radius:999px;background:#202124;color:#fff;min-height:44px;padding:12px 14px;font-size:13px;font-weight:700;cursor:pointer;">${label("Search in this store")}</button>
     </div>
   </section>
-  <p data-store-follow-note hidden role="status" style="background:#fff8e1;border:1px solid #f5d9a0;border-radius:8px;padding:8px 12px;margin:0 0 14px;font-size:13px;"></p>`;
+  <p data-store-follow-note hidden role="status" style="background:#FFF7F2;border:1px solid #FFE3D4;border-radius:8px;padding:8px 12px;margin:0 0 14px;font-size:13px;"></p>`;
 }
 /* Products tab dropdown (Y-03/Y-04): white ~220px panel, thin
    dividers, the store's own categories, ">" sub-arrow where a
@@ -1375,29 +1375,29 @@ function productsDropdownHTML(items) {
   const cats = storeCategoryList(items);
   if (!cats.length) return "";
   return cats.map((cat) => `
-    <span data-store-cat-row="${esc(cat.id)}" style="position:relative;display:block;border-top:1px solid #f0f0f0;">
-      <button type="button" data-store-cat="${esc(cat.id)}" style="display:flex;width:100%;box-sizing:border-box;min-height:44px;align-items:center;gap:6px;border:0;background:none;padding:12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;">${esc(cat.name)}<span style="margin-left:auto;color:#9094a0;">${cat.brands.length ? "›" : ""}</span></button>
-      ${cat.brands.length ? `<span data-store-brands hidden style="position:absolute;left:100%;top:0;width:200px;background:#fff;border:1px solid #e5e5e5;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:60;padding:4px 0;">${cat.brands.map((brand) => `<button type="button" data-store-brand="${esc(cat.id)}|${esc(brand)}" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;background:none;padding:12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;">${esc(brand)}</button>`).join("")}</span>` : ""}
+    <span data-store-cat-row="${esc(cat.id)}" style="position:relative;display:block;border-top:1px solid #EAEAEA;">
+      <button type="button" data-store-cat="${esc(cat.id)}" style="display:flex;width:100%;box-sizing:border-box;min-height:44px;align-items:center;gap:6px;border:0;background:none;padding:12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;">${esc(cat.name)}<span style="margin-left:auto;color:#92929A;">${cat.brands.length ? "›" : ""}</span></button>
+      ${cat.brands.length ? `<span data-store-brands hidden style="position:absolute;left:100%;top:0;width:200px;background:#fff;border:1px solid #EAEAEA;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:60;padding:4px 0;">${cat.brands.map((brand) => `<button type="button" data-store-brand="${esc(cat.id)}|${esc(brand)}" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;background:none;padding:12px;font:inherit;font-size:13px;text-align:left;cursor:pointer;">${esc(brand)}</button>`).join("")}</span>` : ""}
     </span>`).join("") +
-    `<span style="display:block;border-top:1px solid #f0f0f0;"><button type="button" data-store-view-all style="display:flex;width:100%;box-sizing:border-box;min-height:44px;align-items:center;gap:6px;border:0;background:none;padding:12px;font:inherit;font-size:13px;font-weight:700;text-align:left;cursor:pointer;">${label("view all products")}<span style="margin-left:auto;color:#9094a0;">›</span></button></span>`;
+    `<span style="display:block;border-top:1px solid #EAEAEA;"><button type="button" data-store-view-all style="display:flex;width:100%;box-sizing:border-box;min-height:44px;align-items:center;gap:6px;border:0;background:none;padding:12px;font:inherit;font-size:13px;font-weight:700;text-align:left;cursor:pointer;">${label("view all products")}<span style="margin-left:auto;color:#92929A;">›</span></button></span>`;
 }
 function storeTabsHTML(tab, items) {
   const btn = (key, labelText, extra = "") => {
     const active = tab === key || (key === "products" && tab === "all-items");
-    const style = `border:0;border-bottom:2px solid ${active ? "#191919" : "transparent"};background:none;min-height:44px;padding:11px 12px;font:inherit;font-size:14px;font-weight:${active ? 800 : 650};color:#191919;cursor:pointer;${extra}`;
+    const style = `border:0;border-bottom:2px solid ${active ? "#19191F" : "transparent"};background:none;min-height:44px;padding:11px 12px;font:inherit;font-size:14px;font-weight:${active ? 800 : 650};color:#19191F;cursor:pointer;${extra}`;
     return `<button type="button" data-store-tab="${key}" aria-current="${active ? "true" : "false"}" style="${style}">${labelText}</button>`;
   };
   /* L18 U3 (F-4): tab labels go through label() so the BN store page
      translates them. "Sale"/"Feedback" already have dictionary keys;
      "Store Home"/"Products" do not yet — label() falls back to the
      English text until U1 adds the keys. */
-  return `<nav class="store-tabs" aria-label="${label("Store sections")}" style="display:flex;gap:2px;align-items:flex-end;border-bottom:1px solid #e5e5e5;margin-bottom:14px;">
+  return `<nav class="store-tabs" aria-label="${label("Store sections")}" style="display:flex;gap:2px;align-items:flex-end;border-bottom:1px solid #EAEAEA;margin-bottom:14px;">
     ${btn("home", label("Store Home"))}
     <span data-store-products-wrap style="position:relative;">
-      <button type="button" data-store-tab="products" aria-haspopup="true" aria-expanded="false" style="border:0;border-bottom:2px solid ${tab === "all-items" ? "#191919" : "transparent"};background:none;min-height:44px;padding:11px 12px;font:inherit;font-size:14px;font-weight:${tab === "all-items" ? 800 : 650};color:#191919;cursor:pointer;">${label("Products")} <span data-store-products-caret>⌄</span></button>
-      <span data-store-products-drop hidden style="position:absolute;left:0;top:100%;width:220px;max-height:min(70vh,560px);overflow-y:auto;background:#fff;border:1px solid #e5e5e5;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:50;padding:4px 0;">${productsDropdownHTML(items)}</span>
+      <button type="button" data-store-tab="products" aria-haspopup="true" aria-expanded="false" style="border:0;border-bottom:2px solid ${tab === "all-items" ? "#19191F" : "transparent"};background:none;min-height:44px;padding:11px 12px;font:inherit;font-size:14px;font-weight:${tab === "all-items" ? 800 : 650};color:#19191F;cursor:pointer;">${label("Products")} <span data-store-products-caret>⌄</span></button>
+      <span data-store-products-drop hidden style="position:absolute;left:0;top:100%;width:220px;max-height:min(70vh,560px);overflow-y:auto;background:#fff;border:1px solid #EAEAEA;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:50;padding:4px 0;">${productsDropdownHTML(items)}</span>
     </span>
-    ${btn("blackfriday", label("Sale"), "color:#d70000;")}
+    ${btn("blackfriday", label("Sale"), "color:#F45116;")}
     ${btn("feedback", label("Feedback"))}
   </nav>`;
 }
@@ -1446,12 +1446,12 @@ function couponTileHTML(coupon, collected) {
   const expiry = coupon.expires_at ? t(`Expires ${String(coupon.expires_at).slice(0, 10)}`, `মেয়াদ শেষ ${bnDigits(String(coupon.expires_at).slice(0, 10))}`) : label("No expiry shown");
   const threshold = coupon.min_spend ? t(`Spend ${cash(coupon.min_spend)}`, `${cash(coupon.min_spend)} খরচে প্রযোজ্য`) : label("No minimum spend");
   const isCollected = collected?.has(coupon.code) || coupon.already_collected === true;
-  return `<div style="flex:0 0 220px;background:#fff8e1;border:1px solid #f5d9a0;border-radius:10px;padding:12px;">
-    <p style="margin:0;font-size:18px;font-weight:800;color:#d70000;">${esc(amount)}</p>
+  return `<div style="flex:0 0 220px;background:#FFF7F2;border:1px solid #FFE3D4;border-radius:10px;padding:12px;">
+    <p style="margin:0;font-size:18px;font-weight:800;color:#F45116;">${esc(amount)}</p>
     <p style="margin:4px 0;"><button type="button" data-store-copy="${esc(coupon.code)}" title="${label("Copy code")}" style="border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer;">${esc(coupon.code)}</button></p>
-    <p style="margin:0;font-size:12px;color:#606472;">${esc(threshold)}</p>
-    <p style="margin:0 0 10px;font-size:12px;color:#606472;">${esc(expiry)}</p>
-    <button type="button" data-store-collect="${esc(coupon.code)}" ${isCollected ? "disabled" : ""} style="border:0;border-radius:999px;background:#d70000;color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${isCollected ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${isCollected ? label("Collected ✓") : label("Collect")}</button>
+    <p style="margin:0;font-size:12px;color:#66666F;">${esc(threshold)}</p>
+    <p style="margin:0 0 10px;font-size:12px;color:#66666F;">${esc(expiry)}</p>
+    <button type="button" data-store-collect="${esc(coupon.code)}" ${isCollected ? "disabled" : ""} style="border:0;border-radius:999px;background:linear-gradient(135deg,#FF641F,#F45116);color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${isCollected ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${isCollected ? label("Collected ✓") : label("Collect")}</button>
   </div>`;
 }
 function couponCarouselHTML(state) {
@@ -1463,7 +1463,7 @@ function couponCarouselHTML(state) {
   else if (!cp.coupons.length) inner = `<p class="muted">${label("This store has no coupons right now.")}</p>`;
   else inner = `<div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${cp.coupons.map((c) => couponTileHTML(c, state._collected)).join("")}</div>`;
   return `<section aria-label="${label("Discounts & coupons")}" style="margin-bottom:20px;">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Discounts & coupons")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="coupons:-1" aria-label="${label("Previous coupons")}" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="coupons:1" aria-label="${label("Next coupons")}" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Discounts & coupons")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="coupons:-1" aria-label="${label("Previous coupons")}" style="min-width:44px;min-height:44px;border:1px solid #EAEAEA;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="coupons:1" aria-label="${label("Next coupons")}" style="min-width:44px;min-height:44px;border:1px solid #EAEAEA;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
     ${inner}
     <p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(state._collectNote ?? label("Collect saves a coupon to your wallet — or copy a code above and enter it at checkout."))}</p>
   </section>`;
@@ -1478,7 +1478,7 @@ function recentlyViewedHTML(items) {
   const rows = recent.map((id) => byId.get(id)).filter(Boolean).slice(0, 10);
   if (!rows.length) return "";
   return `<section aria-label="${label("Recently viewed")}" style="margin-bottom:20px;">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Recently viewed")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="recent:-1" aria-label="${label("Previous recently viewed")}" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="recent:1" aria-label="${label("Next recently viewed")}" style="min-width:44px;min-height:44px;border:1px solid #e5e5e5;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Recently viewed")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="recent:-1" aria-label="${label("Previous recently viewed")}" style="min-width:44px;min-height:44px;border:1px solid #EAEAEA;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="recent:1" aria-label="${label("Next recently viewed")}" style="min-width:44px;min-height:44px;border:1px solid #EAEAEA;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
     <div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${rows.map((item) => `<div style="flex:0 0 200px;">${storeCardHTML(item)}</div>`).join("")}</div>
   </section>`;
 }
@@ -1488,7 +1488,7 @@ function hotDealsHTML(items) {
   if (!top.length) return "";
   return `<section aria-label="${label("Hot deals")}" style="margin-bottom:20px;">
     <h2 style="margin:0 0 4px;font-size:16px;"><button type="button" data-store-hot style="border:0;background:none;display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 4px;font:inherit;font-weight:800;cursor:pointer;">${label("Hot deals →")}</button></h2>
-    <ol style="list-style:none;margin:0;padding:0;">${top.map((item, i) => `<li style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #eee;"><span aria-hidden="true" style="font-size:20px;font-weight:800;color:#d70000;width:24px;flex:none;">${i + 1}</span><a href="${url("product", { id: item.id })}" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(item.name)}</a><strong style="flex:none;">${cash(item.price)}</strong></li>`).join("")}</ol>
+    <ol style="list-style:none;margin:0;padding:0;">${top.map((item, i) => `<li style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #EAEAEA;"><span aria-hidden="true" style="font-size:20px;font-weight:800;color:#F45116;width:24px;flex:none;">${i + 1}</span><a href="${url("product", { id: item.id })}" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(item.name)}</a><strong style="flex:none;">${cash(item.price)}</strong></li>`).join("")}</ol>
   </section>`;
 }
 /* Featured products (SE-23 storefront half): the seller's up-to-4
@@ -1522,9 +1522,9 @@ function storeHomeHTML(store, items, state) {
   return `${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}<p class="store-count">${itemsLabel(items.length)}</p>${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
 }
 function storeBlackFridayHTML(store, items, state) {
-  return `<section aria-label="${label("Big Sale")}" style="background:#191919;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
+  return `<section aria-label="${label("Big Sale")}" style="background:#19191F;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
     <h2 style="margin:8px 0;font-size:28px;">SHOP YOUR FAVES</h2>
-    <p style="margin:0;display:inline-block;background:#ff5da2;color:#191919;border-radius:8px;padding:10px 16px;font-weight:800;">BIG SALE</p>
+    <p style="margin:0;display:inline-block;background:linear-gradient(135deg,#FF641F,#F45116);color:#FFFFFF;border-radius:8px;padding:10px 16px;font-weight:800;">BIG SALE</p>
   </section>
   ${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${storeGridBlocksHTML(sortStoreItems(items, "best"), state)}`;
 }
@@ -1623,12 +1623,12 @@ function storeFeedbackHTML(store, items, state) {
   const neu = summary?.neutral ?? reviews.filter((r) => r.stars === 3).length;
   const neg = summary?.negative ?? reviews.filter((r) => r.stars <= 2).length;
   const pct = summary?.positive_pct ?? (total ? (pos / total * 100).toFixed(1) : null);
-  const bar = (count, color) => `<span style="display:inline-block;width:140px;max-width:40vw;height:8px;background:#eee;border-radius:4px;overflow:hidden;vertical-align:middle;"><span style="display:block;height:8px;width:${total ? (count / total * 100).toFixed(1) : 0}%;background:${color};"></span></span>`;
+  const bar = (count, color) => `<span style="display:inline-block;width:140px;max-width:40vw;height:8px;background:#F8F8F9;border-radius:4px;overflow:hidden;vertical-align:middle;"><span style="display:block;height:8px;width:${total ? (count / total * 100).toFixed(1) : 0}%;background:${color};"></span></span>`;
   const counts = `<div style="margin:12px 0;font-size:13px;">
     <p style="margin:4px 0;font-size:18px;font-weight:800;">${pct === null ? label("No reviews yet") : t(`${pct}% positive reviews${Number(pct) >= 90 ? " Top" : ""}`, `${bnDigits(pct)}% ইতিবাচক রিভিউ${Number(pct) >= 90 ? " · সেরা" : ""}`)}</p>
     <p style="margin:4px 0;">${label("Positive")} ${displayNumber(pos)} ${bar(pos, "#018942")}</p>
-    <p style="margin:4px 0;">${label("Neutral")} ${displayNumber(neu)} ${bar(neu, "#e8a13a")}</p>
-    <p style="margin:4px 0;">${label("Negative")} ${displayNumber(neg)} ${bar(neg, "#d70000")}</p>
+    <p style="margin:4px 0;">${label("Neutral")} ${displayNumber(neu)} ${bar(neu, "#FF641F")}</p>
+    <p style="margin:4px 0;">${label("Negative")} ${displayNumber(neg)} ${bar(neg, "#E8490B")}</p>
   </div>`;
   const withText = reviews.filter((r) => r.copy.trim()).length;
   const starCount = (n) => reviews.filter((r) => r.stars === n).length;
@@ -1640,7 +1640,7 @@ function storeFeedbackHTML(store, items, state) {
      making them work needs review-API fields that do not exist
      (backend). The empty-state note still says so honestly. */
   const chip = (key, labelText, count, disabled = false, title = "") =>
-    `<button type="button" data-store-fb-filter="${key}" aria-pressed="${state.fbFilter === key}" ${disabled ? "disabled" : ""} title="${esc(title)}" style="border:1px solid ${state.fbFilter === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;box-sizing:border-box;min-height:44px;padding:12px 14px;font-size:13px;font-weight:${state.fbFilter === key ? 800 : 650};cursor:${disabled ? "not-allowed" : "pointer"};opacity:${disabled ? .55 : 1};">${labelText}${count === null ? "" : ` (${displayNumber(count)})`}</button>`;
+    `<button type="button" data-store-fb-filter="${key}" aria-pressed="${state.fbFilter === key}" ${disabled ? "disabled" : ""} title="${esc(title)}" style="border:1px solid ${state.fbFilter === key ? "#F45116" : "#EAEAEA"};border-radius:999px;background:#fff;box-sizing:border-box;min-height:44px;padding:12px 14px;font-size:13px;font-weight:${state.fbFilter === key ? 800 : 650};cursor:${disabled ? "not-allowed" : "pointer"};opacity:${disabled ? .55 : 1};">${labelText}${count === null ? "" : ` (${displayNumber(count)})`}</button>`;
   let filtered = reviews;
   if (state.fbFilter === "text") filtered = reviews.filter((r) => r.copy.trim());
   else if (/^star[1-5]$/.test(state.fbFilter)) filtered = reviews.filter((r) => r.stars === Number(state.fbFilter.slice(4)));
@@ -1662,12 +1662,12 @@ function storeFeedbackHTML(store, items, state) {
       ${[5, 4, 3, 2, 1].map((n) => chip(`star${n}`, t(`${n}★`, `${bnDigits(n)}★`), starCount(n))).join("")}
     </div>
     <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;">
-      <label style="font-size:13px;">${label("Sort by")} <select data-store-fb-sort style="font:inherit;padding:6px 8px;border:1px solid #e5e5e5;border-radius:6px;"><option value="default" ${state.fbSort === "default" ? "selected" : ""}>${label("Default")}</option><option value="newest" ${state.fbSort === "newest" ? "selected" : ""}>${label("Newest to oldest")}</option></select></label>
+      <label style="font-size:13px;">${label("Sort by")} <select data-store-fb-sort style="font:inherit;padding:6px 8px;border:1px solid #EAEAEA;border-radius:6px;"><option value="default" ${state.fbSort === "default" ? "selected" : ""}>${label("Default")}</option><option value="newest" ${state.fbSort === "newest" ? "selected" : ""}>${label("Newest to oldest")}</option></select></label>
       <span class="muted" title="All reviews are shown as written — there are no translated copies to show the original of." style="font-size:13px;">${label("Show original")}</span>
     </div>
     ${total === 0
       ? `<p class="empty">${label("This store has no reviews yet.")}</p><p class="muted" style="font-size:12px;">Review photos, reviewer country and follow-up comments ("Additional comments after N day(s)") need review-API fields that don't exist yet (Phase 3).</p>`
-      : `${rows.map((r) => `<article style="border-top:1px solid #eee;padding:12px 0;">
+      : `${rows.map((r) => `<article style="border-top:1px solid #EAEAEA;padding:12px 0;">
           <p style="margin:0 0 4px;"><span aria-hidden="true">${stars(r.stars)}</span> <a href="${url("product", { id: r.product?.id ?? "" })}">${esc(r.product?.name ?? "")}</a></p>
           <p class="muted" style="margin:0 0 4px;font-size:13px;">${esc(r.name)} · ${esc(r.date)}</p>
           ${r.title ? `<p style="margin:0 0 4px;"><strong>${esc(r.title)}</strong></p>` : ""}
@@ -1712,15 +1712,15 @@ function storeAllItemsHTML(store, items, state) {
      p, p+1 … N) so a large store never renders a wall of page buttons. */
   const pageNums = windowedPageNums(pages, page);
   const chipBtn = (key, labelText) =>
-    `<button type="button" data-store-chip="${key}" aria-pressed="${state.chip === key}" style="border:1px solid ${state.chip === key ? "#d70000" : "#e5e5e5"};border-radius:999px;background:#fff;box-sizing:border-box;min-height:44px;padding:12px 14px;font-size:13px;font-weight:${state.chip === key ? 800 : 650};cursor:pointer;">${labelText}</button>`;
+    `<button type="button" data-store-chip="${key}" aria-pressed="${state.chip === key}" style="border:1px solid ${state.chip === key ? "#F45116" : "#EAEAEA"};border-radius:999px;background:#fff;box-sizing:border-box;min-height:44px;padding:12px 14px;font-size:13px;font-weight:${state.chip === key ? 800 : 650};cursor:pointer;">${labelText}</button>`;
   const leftCol = `<aside style="flex:0 0 200px;">
     <h2 style="margin:0 0 8px;font-size:15px;">${label("Store categories")}</h2>
-    <div style="border:1px solid #eee;border-radius:8px;overflow:hidden;">
-      <button type="button" data-store-cat="" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;border-bottom:1px solid #f0f0f0;background:${!state.category ? "#f5f5f5" : "#fff"};padding:12px;font:inherit;font-size:13px;font-weight:${!state.category ? 800 : 650};text-align:left;cursor:pointer;">${label("All products")}</button>
+    <div style="border:1px solid #EAEAEA;border-radius:8px;overflow:hidden;">
+      <button type="button" data-store-cat="" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;border-bottom:1px solid #EAEAEA;background:${!state.category ? "#F8F8F9" : "#fff"};padding:12px;font:inherit;font-size:13px;font-weight:${!state.category ? 800 : 650};text-align:left;cursor:pointer;">${label("All products")}</button>
       ${cats.map((cat) => {
         const active = state.category === cat.id;
-        return `<div style="border-bottom:1px solid #f0f0f0;">
-          <button type="button" data-store-cat="${esc(cat.id)}" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;background:${active ? "#f5f5f5" : "#fff"};padding:12px;font:inherit;font-size:13px;font-weight:${active ? 800 : 650};text-align:left;cursor:pointer;">${esc(cat.name)} (${cat.count})</button>
+        return `<div style="border-bottom:1px solid #EAEAEA;">
+          <button type="button" data-store-cat="${esc(cat.id)}" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;background:${active ? "#F8F8F9" : "#fff"};padding:12px;font:inherit;font-size:13px;font-weight:${active ? 800 : 650};text-align:left;cursor:pointer;">${esc(cat.name)} (${cat.count})</button>
           ${active && cat.brands.length ? `<div style="padding:2px 0 6px 22px;">${cat.brands.map((brand) => `<button type="button" data-store-brand="${esc(cat.id)}|${esc(brand)}" style="display:block;border:0;background:none;padding:4px 0;font:inherit;font-size:13px;font-weight:${state.brand === brand ? 800 : 400};text-align:left;cursor:pointer;">${esc(brand)}</button>`).join("")}</div>` : ""}
         </div>`;
       }).join("")}
@@ -1814,8 +1814,8 @@ function sellerInfoHTML(store) {
 function sharedCouponHTML(st) {
   const sc = st._sharedCoupon;
   if (!sc || !sc.code) return "";
-  const collectBtn = (label, disabled) => `<button type="button" data-store-collect="${esc(sc.code)}" ${disabled ? "disabled" : ""} style="border:0;border-radius:999px;background:#d70000;color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${disabled ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${label}</button>`;
-  const wrap = (inner) => `<section aria-label="${label("Shared coupon")}" style="margin-bottom:14px;padding:12px 14px;border:1px solid #ffd6d6;border-radius:10px;background:#fff5f5;"><p style="margin:0 0 6px;font-size:14px;">${inner}</p><p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(st._collectNote ?? "")}</p></section>`;
+  const collectBtn = (label, disabled) => `<button type="button" data-store-collect="${esc(sc.code)}" ${disabled ? "disabled" : ""} style="border:0;border-radius:999px;background:linear-gradient(135deg,#FF641F,#F45116);color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${disabled ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${label}</button>`;
+  const wrap = (inner) => `<section aria-label="${label("Shared coupon")}" style="margin-bottom:14px;padding:12px 14px;border:1px solid #FFE3D4;border-radius:10px;background:#FFF7F2;"><p style="margin:0 0 6px;font-size:14px;">${inner}</p><p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(st._collectNote ?? "")}</p></section>`;
   if (sc.status === "loading") return wrap(`🎟 Checking coupon <strong>${esc(sc.code)}</strong>…`);
   if (sc.status === "signed-out")
     return wrap(`🎟 You were shared coupon <strong>${esc(sc.code)}</strong> — sign in to see what it's worth and collect it. ${collectBtn(label("Collect"), false)}`);

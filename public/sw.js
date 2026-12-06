@@ -35,7 +35,29 @@
    draft-sync on render, register steps diagram), seller-landing.css
    (slr tokens/layout), store-language.js (BN keys for the new
    landing strings) edited. */
-const CACHE_VERSION = "nook-v36";
+/* AUTH-MODAL 2026-12-06: v38 — auth.js (premium split-layout modal),
+   auth-modal.css (new, scoped to dialog.auth-premium), store-language.js
+   (BN keys for the new auth strings), index.html + commerce.html
+   (auth-modal.css link) edited. */
+/* SOCIAL-LOGIN 2026-12-06: v39 — auth.js (Google/GitHub/Apple
+   coming-soon buttons + note), auth-modal.css (social row styles +
+   tighter right-column spacing), store-language.js (6 BN keys). */
+/* DEMO-VISUAL-SWEEP 2026-12-06: v41 — site-wide demo wording removed:
+   store-language.js (23 keys rewritten, 11 dead/demo keys deleted incl.
+   dup :1079/:1080, orphan :1090), suite.js / seller.js / market.js /
+   help.js (visible strings + KYC "Demo" badge + DS badges + both
+   "Try the demo seller" buttons dropped), suite-data.js
+   (displayStoreName() masks seed "Demo Store" at display layer only),
+   index/commerce/wholesale footers, terms/privacy/seller-terms/
+   accessibility rewrites, manifest description, seller-landing.css
+   (orphaned .slr-demo rules deleted). demoSellerLogin() + backend demo
+   accounts untouched for internal testing. */
+/* AUTH-DEMO-WIPE + ALIGN 2026-12-06: v40 — auth.js (demo block removed
+   from the modal; demoSellerLogin kept for seller.js landing only),
+   auth-modal.css (login-mode vertical rhythm, social buttons 52x48,
+   demo rules deleted), store-language.js (13 modal-only demo keys
+   removed), suite.css (dead .demo-login-btns rules removed). */
+const CACHE_VERSION = "nook-v44";
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
@@ -59,6 +81,7 @@ const SHELL_FILES = [
   "/market-assets/suite.js",
   "/market-assets/seller.js",
   "/market-assets/seller-landing.css",
+  "/market-assets/auth-modal.css",
   "/market-assets/help.js",
   "/market-assets/pwa.js",
   "/market-assets/shortcuts.js",

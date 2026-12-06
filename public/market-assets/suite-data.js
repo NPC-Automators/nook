@@ -26,6 +26,13 @@ export const stores = [...baseStores, ...registeredStores].map((store) =>
       }
     : store,
 );
+/* DEMO-VISUAL-SWEEP 2026-12-06: the seed demo seller's store is named
+   "Demo Store" in the backend (backend/src/seed.rs) — the word must never
+   render. Mask it at the DISPLAY layer only: strip a leading "Demo " from
+   the name as shown, never the stored value. Non-strings pass through. */
+export const displayStoreName = (name) =>
+  typeof name === "string" ? name.replace(/^Demo\s+/i, "") : name;
+
 /* Never returns undefined: when the store is not in the (possibly
    still empty) registry, synthesize one from the product's own server
    fields so callers can always read `.name`. An empty catalogue means
@@ -39,7 +46,7 @@ export const storeFor = (item) => {
   if (found) return found;
   return {
     id: item?.seller ?? "",
-    name: item?.store_name ?? item?.seller ?? "",
+    name: displayStoreName(item?.store_name ?? item?.seller ?? ""),
     city: "",
     focus: "",
     categories: [],
@@ -522,14 +529,14 @@ const qs = (params = {}) => {
 export function normalizeApiStore(s) {
   return {
     id: s.id,
-    name: s.name,
+    name: displayStoreName(s.name),
     slug: s.slug ?? s.id,
     city: "",
     focus: "",
     categories: [],
     since: "",
     reply: "",
-    initial: String(s.name ?? "")
+    initial: String(displayStoreName(s.name) ?? "")
       .split(/\s+/)
       .map((w) => w[0])
       .join("")

@@ -1,15 +1,15 @@
 :root {
   /* AliExpress palette, measured live 27 Nov 2026. */
-  --ax-red: #f00633;
-  --red: #f00633;
-  --red-deep: #191919;
-  --red-soft: #feebeb;
+  --ax-red: #F45116;
+  --red: #F45116;
+  --red-deep: #19191F;
+  --red-soft: #FFF1E9;
   --page: #ffffff;
-  --line: #e5e5e5;
+  --line: #EAEAEA;
   --store-header: #ffffff;
   --store-nav: #ffffff;
-  --store-link: #191919;
-  --store-secondary: #fbea9c;
+  --store-link: #19191F;
+  --store-secondary: #FFE3D4;
   /* ---- Nook layer system (Loop 1 W4) ----
      ONE scale for every fixed / sticky / overlay element, so a modal
      can never again sit under a card button or a rail. Order, low →
@@ -45,7 +45,7 @@
 }
 
 .market-header {
-  color: #191919;
+  color: #19191F;
   background: var(--store-header);
   /* Sticky header (H-12): judgement call — AE stickiness is unverified,
      but a sticky header is the deliberate Nook behaviour. */
@@ -75,7 +75,7 @@
   align-items: center;
   min-height: 44px;
 }
-.market-logo span { color: #f00633; }
+.market-logo span { color: #F45116; }
 .market-header-action {
   position: relative;
   display: flex;
@@ -92,11 +92,11 @@
   text-align: left;
   white-space: nowrap;
 }
-.market-header-action:hover { border-color: #e5e5e5; }
+.market-header-action:hover { border-color: #EAEAEA; }
 .market-header-action small {
   display: block;
   font-size: 11px;
-  color: #606472;
+  color: #66666F;
 }
 .market-header-action strong { font-size: 13px; }
 .market-header-action .glyph { width: 24px; height: 24px; }
@@ -111,10 +111,10 @@
   line-height: 1;
   font-size: 11px;
   padding: 2px 4px;
-  background: #f00633;
+  background: #F45116;
   color: #fff;
 }
-.market-header :focus-visible { outline-color: #191919; }
+.market-header :focus-visible { outline-color: #19191F; }
 .market-search {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 47px;
@@ -134,32 +134,32 @@
      measured 42px when the form was 44px. */
   height: 46px;
   overflow: hidden;
-  border: 1px solid #000;
+  border: 1px solid #EAEAEA;
   border-radius: 999px;
   background: white;
-  color: #191919;
+  color: #19191F;
 }
-.market-search:focus-within { outline: 2px solid #191919; }
+.market-search:focus-within { outline: 2px solid #19191F; border-color: #F45116; }
 .market-search > :is(select,input,button) { min-width: 0; border: 0; }
 .market-search select {
   width: 70px;
   padding: 0 5px 0 9px;
-  border-right: 1px solid #e5e5e5;
-  background: #f5f5f5;
+  border-right: 1px solid #EAEAEA;
+  background: #F8F8F9;
   font-size: 12px;
 }
 .market-search input { padding-inline: 12px; outline: none; }
 .market-search button {
   display: grid;
   place-items: center;
-  background: #181818;
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: #fff;
 }
-.market-search button:hover { background: #000; }
-/* Search submit is red (H-04); the camera button stays white (rule
-   below) and the generic black above must not win over it. */
-.market-search button[type="submit"] { background: #f00633; }
-.market-search button[type="submit"]:hover { background: #c9052b; }
+.market-search button:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
+/* Search submit is orange (H-04); the camera button stays white (rule
+   below) and the generic orange above must not win over it. */
+.market-search button[type="submit"] { background: linear-gradient(135deg, #FF641F, #F45116); }
+.market-search button[type="submit"]:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
 .market-search button .glyph { width: 24px; height: 24px; }
 .market-nav {
   position: relative;
@@ -168,7 +168,7 @@
   align-items: center;
   min-height: 46px;
   background: #fff;
-  color: #191919;
+  color: #19191F;
   padding: 4px clamp(8px, 1vw, 18px);
   overflow-x: auto;
   scrollbar-width: thin;
@@ -196,12 +196,12 @@
   gap: 10px;
   padding: 0 16px;
   border-radius: 999px;
-  background: #f5f5f5;
-  color: #191919;
+  background: #F8F8F9;
+  color: #19191F;
   font-size: 14px;
   font-weight: 800;
 }
-.market-nav .all-categories-btn:hover { background: var(--line); color: #191919; }
+.market-nav .all-categories-btn:hover { background: var(--line); color: #19191F; }
 /* Same pill when it lives in the main row (simplified cart header, H-26).
    F100 L19: was fixed 251px wide — on the desktop simple header the pill
    is the 10th item in a 9-track grid, so it squeezed the search to ~153px
@@ -218,8 +218,8 @@
   padding: 0 16px;
   border: 0;
   border-radius: 999px;
-  background: #f5f5f5;
-  color: #191919;
+  background: #F8F8F9;
+  color: #19191F;
   font-size: 14px;
   font-weight: 800;
   white-space: nowrap;
@@ -228,8 +228,8 @@
 .market-header-main .all-categories-btn:hover { background: var(--line); }
 .market-header-main .all-categories-btn .glyph { width: 20px; height: 20px; }
 .market-nav .all-categories-btn .glyph { width: 20px; height: 20px; }
-.market-nav .nav-superdeals { color: #fd384f; font-weight: 800; }
-.market-nav .nav-superdeals:hover { color: #fd384f; }
+.market-nav .nav-superdeals { color: #F45116; font-weight: 800; }
+.market-nav .nav-superdeals:hover { color: #F45116; }
 .market-nav .nav-more .nav-caret { display: inline-flex; font-size: 13px; line-height: 1; }
 .market-nav .glyph { width: 19px; height: 19px; }
 .market-nav .market-sell { margin-left: auto; font-weight: 700; }
@@ -242,7 +242,7 @@
   max-height: min(70vh, 560px);
   overflow-y: auto;
   background: #fff;
-  border: 1px solid #e5e5e5;
+  border: 1px solid #EAEAEA;
   border-radius: 10px;
   box-shadow: 0 12px 40px rgb(25 25 25 / 0.18);
   padding: 6px;
@@ -253,11 +253,11 @@
   padding: 9px 12px;
   border-radius: 6px;
   font-size: 14px;
-  color: #191919;
+  color: #19191F;
 }
 /* Plain black text, no icons, no dividers (X-15); hover is a light-grey
    fill — the old red hover text diverged from AE's plain black links. */
-.nav-more-menu a:hover { background: #f5f5f5; color: #191919; }
+.nav-more-menu a:hover { background: #F8F8F9; color: #19191F; }
 dialog.market-drawer,
 dialog.market-drawer.delivery-dialog {
   position: fixed;
@@ -284,7 +284,7 @@ dialog.market-drawer[open] {
   justify-content: space-between;
   align-items: center;
   padding: 14px 20px;
-  background: #191919;
+  background: #19191F;
   color: white;
 }
 .market-drawer-title h2 { font: 750 23px/1.2 Bricolage, Jakarta, sans-serif; }
@@ -297,7 +297,7 @@ dialog.market-drawer[open] {
 }
 .market-drawer-title button:hover { border-color: currentColor; }
 /* AliExpress-style mega menu: large white panel below the header.
-   Left column 284px, scrollable, #F5F5F5 rows with the active row white;
+   Left column 284px, scrollable, #F8F8F9 rows with the active row white;
    right area shows the active department's subcategories. */
 .mega-menu {
   position: fixed;
@@ -306,7 +306,7 @@ dialog.market-drawer[open] {
   width: min(960px, calc(100vw - 16px));
   background: #fff;
   color: var(--ink);
-  border: 1px solid #e5e5e5;
+  border: 1px solid #EAEAEA;
   border-radius: 12px;
   box-shadow: 0 16px 48px rgb(25 25 25 / 0.2);
   overflow: hidden;
@@ -318,8 +318,8 @@ dialog.market-drawer[open] {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: #f5f5f5;
-  border-right: 1px solid #e5e5e5;
+  background: #F8F8F9;
+  border-right: 1px solid #EAEAEA;
 }
 .mega-list {
   flex: 1;
@@ -327,13 +327,13 @@ dialog.market-drawer[open] {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #606472 transparent;
+  scrollbar-color: #66666F transparent;
   list-style: none;
   margin: 0;
   padding: 4px 0;
 }
 .mega-list::-webkit-scrollbar { width: 4px; }
-.mega-list::-webkit-scrollbar-thumb { background: #606472; border-radius: 4px; }
+.mega-list::-webkit-scrollbar-thumb { background: #66666F; border-radius: 4px; }
 .mega-row {
   display: flex;
   align-items: center;
@@ -343,12 +343,12 @@ dialog.market-drawer[open] {
   padding: 6px 12px 6px 16px;
   border: 0;
   background: transparent;
-  color: #191919;
+  color: #19191F;
   font-size: 15px;
   text-align: left;
   cursor: pointer;
 }
-.mega-row .glyph { width: 18px; height: 18px; flex-shrink: 0; color: #606472; }
+.mega-row .glyph { width: 18px; height: 18px; flex-shrink: 0; color: #66666F; }
 .mega-row .mega-label {
   flex: 1;
   min-width: 0;
@@ -363,27 +363,27 @@ dialog.market-drawer[open] {
   flex-shrink: 0;
   font-size: 20px;
   line-height: 1;
-  color: #606472;
+  color: #66666F;
   /* ">" appears only on the hovered / active row (H-22). */
   opacity: 0;
 }
 .mega-row:hover .mega-chevron,
 .mega-row.active .mega-chevron { opacity: 1; }
-/* Hovered row: light-grey background (H-22) — the old white-on-#f5f5f5
+/* Hovered row: light-grey background (H-22) — the old white-on-#F8F8F9
    hover was indistinguishable from the column. */
 .mega-row:hover,
-.mega-row.active { background: #e5e5e5; font-weight: 700; color: #000; }
+.mega-row.active { background: #EAEAEA; font-weight: 700; color: #19191F; }
 .mega-row:hover .glyph,
-.mega-row.active .glyph { color: #000; }
+.mega-row.active .glyph { color: #19191F; }
 .mega-all {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 12px 16px;
-  border-top: 1px solid #e5e5e5;
+  border-top: 1px solid #EAEAEA;
   font-size: 14px;
-  color: #191919;
+  color: #19191F;
 }
 .mega-all:hover { color: var(--ax-red); }
 .mega-all .glyph { width: 15px; height: 15px; }
@@ -426,7 +426,7 @@ dialog.market-drawer[open] {
 .mega-flyout-group {
   font-size: 14px;
   font-weight: 800;
-  color: #191919;
+  color: #19191F;
   margin: 18px 0 10px;
 }
 .mega-flyout-group:first-of-type { margin-top: 4px; }
@@ -444,18 +444,18 @@ dialog.market-drawer[open] {
   text-align: center;
   font-size: 12px;
   line-height: 1.3;
-  color: #191919;
+  color: #19191F;
 }
 .mega-tile-img {
   display: grid;
   place-items: center;
   width: 100%;
   aspect-ratio: 4 / 3;
-  background: #f5f5f5;
+  background: #F8F8F9;
   border-radius: 10px;
 }
-.mega-tile-img .glyph { width: 28px; height: 28px; color: #606472; }
-.mega-tile:hover .mega-tile-img { background: #e5e5e5; }
+.mega-tile-img .glyph { width: 28px; height: 28px; color: #66666F; }
+.mega-tile:hover .mega-tile-img { background: #EAEAEA; }
 .mega-tile:hover span:last-child { color: var(--ax-red); }
 .mega-brand-tiles {
   display: grid;
@@ -468,16 +468,16 @@ dialog.market-drawer[open] {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  border: 1px solid #e5e5e5;
+  border: 1px solid #EAEAEA;
   border-radius: 10px;
   padding: 8px;
   font-size: 12px;
   font-weight: 700;
-  color: #191919;
+  color: #19191F;
   overflow: hidden;
   white-space: nowrap;
 }
-.mega-brand-tile:hover { border-color: #191919; }
+.mega-brand-tile:hover { border-color: #19191F; }
 .mega-brand-tile > span:first-child {
   flex: none;
   display: grid;
@@ -485,14 +485,14 @@ dialog.market-drawer[open] {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: #191919;
+  background: #19191F;
   color: #fff;
   font-size: 12px;
   font-weight: 800;
 }
 /* Loading line shown in the flyout while per-category brands / Top
    picks load (H-17); cleared (not left spinning) when none come back. */
-.mega-loading { margin: 14px 0 0; font-size: 12px; color: #606472; }
+.mega-loading { margin: 14px 0 0; font-size: 12px; color: #66666F; }
 /* Top picks fill the lower flyout area with the department's real products. */
 .mega-picks {
   margin-top: 20px;
@@ -503,7 +503,7 @@ dialog.market-drawer[open] {
   font-size: 13px;
   font-weight: 800;
   margin: 0 0 10px;
-  color: #191919;
+  color: #19191F;
 }
 .mega-picks-grid {
   display: grid;
@@ -537,7 +537,7 @@ dialog.market-drawer[open] {
   -webkit-box-orient: vertical;
   font-size: 12px;
   line-height: 1.3;
-  color: #191919;
+  color: #19191F;
 }
 .mega-pick:hover .mega-pick-name { color: var(--ax-red); }
 .mega-pick-price {
@@ -549,7 +549,7 @@ dialog.market-drawer[open] {
 }
 @media (max-width: 900px) {
   .mega-menu { flex-direction: column; }
-  .mega-list-wrap { flex: none; width: 100%; border-right: 0; border-bottom: 1px solid #e5e5e5; }
+  .mega-list-wrap { flex: none; width: 100%; border-right: 0; border-bottom: 1px solid #EAEAEA; }
   .mega-list { max-height: 38vh; }
   .mega-flyout { min-height: 180px; }
 }
@@ -587,25 +587,25 @@ dialog.market-drawer[open] {
   border: 1px solid var(--line);
   border-radius: 13px;
   background: #fff;
-  color: #191919;
+  color: #19191F;
   overflow: hidden;
 }
-.deal-card:hover { background: #fff; border-color: #191919; }
+.deal-card:hover { background: #fff; border-color: #19191F; }
 .deal-card .deal-copy { display: grid; gap: 6px; margin: 0; }
 .deal-card .deal-copy strong {
   font: 800 clamp(22px, 2.35vw, 38px)/1.03 Bricolage, Jakarta, sans-serif;
   letter-spacing: -.04em;
   text-shadow: none;
-  color: #191919;
+  color: #19191F;
 }
 .deal-card .deal-copy small {
-  color: #606472;
+  color: #66666F;
   font-size: clamp(11px, 1vw, 15px);
   font-weight: 580;
   text-shadow: none;
 }
-.deal-card:hover :is(.deal-copy strong) { color: #191919; }
-.deal-card:hover :is(.deal-copy small) { color: #606472; }
+.deal-card:hover :is(.deal-copy strong) { color: #19191F; }
+.deal-card:hover :is(.deal-copy small) { color: #66666F; }
 .campaign-products {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -643,18 +643,18 @@ dialog.market-drawer[open] {
   width: 42px;
   height: 76px;
   z-index: 1;
-  color: #191919;
-  border: 1px solid #e5e5e5;
+  color: #19191F;
+  border: 1px solid #EAEAEA;
   background: white;
   border-radius: 9px 0 0 9px;
   box-shadow: 0 2px 8px rgb(25 25 25 / 0.1);
 }
-.offer-next:hover { background: #f5f5f5; }
+.offer-next:hover { background: #F8F8F9; }
 .offer-motion {
   margin-top: 5px;
   border: 0;
   background: none;
-  color: #606472;
+  color: #66666F;
   font-weight: 750;
   font-size: 11px;
   padding: 3px 4px;
@@ -700,14 +700,14 @@ dialog.market-drawer[open] {
 }
 .department-image {
   display: block;
-  background: #f5f5f5;
+  background: #F8F8F9;
   aspect-ratio: 1.25;
   padding: 6px;
   border-radius: 10px;
 }
-.department-tile:nth-child(2) .department-image { background: #f5f5f5; }
-.department-tile:nth-child(3) .department-image { background: #f5f5f5; }
-.department-tile:nth-child(4) .department-image { background: #f5f5f5; }
+.department-tile:nth-child(2) .department-image { background: #F8F8F9; }
+.department-tile:nth-child(3) .department-image { background: #F8F8F9; }
+.department-tile:nth-child(4) .department-image { background: #F8F8F9; }
 .department-image img {
   width: 100%;
   height: 100%;
@@ -755,18 +755,18 @@ dialog.market-drawer[open] {
   min-height: 44px;
   border: 1px solid var(--line);
   background: #fff;
-  color: #191919;
+  color: #19191F;
   border-radius: 999px;
   padding: 12px 16px;
   font-size: 11px;
   font-weight: 800;
 }
-.result-action:hover { border-color: #191919; background: #fff; }
+.result-action:hover { border-color: #19191F; background: #fff; }
 .result-action.result-bulk {
   background: var(--store-secondary);
   border-color: var(--store-secondary);
 }
-.result-action.result-bulk:hover { background: #fbea9c; border-color: #fbea9c; }
+.result-action.result-bulk:hover { background: #FFE3D4; border-color: #FFE3D4; }
 /* Homepage cart action: small white circular button with a black icon.
    L23-F1: 44px to match the 44px touch-target bar (was 38px). */
 .result-action.result-cart {
@@ -781,17 +781,17 @@ dialog.market-drawer[open] {
 }
 .result-action.result-cart .glyph { width: 18px; height: 18px; }
 .pdp { padding: 16px; border-radius: 10px; background: white; }
-.pdp-photo { background: #f5f5f5; }
+.pdp-photo { background: #F8F8F9; }
 .pdp-info h1 { font-size: clamp(25px, 3vw, 44px); }
 .pdp a:is(.quiet,.solid), .buy-box button.block { border-radius: 100px; }
 .buy-box [data-do="add-detail"].solid {
   color: #fff;
-  background: #191919;
-  border-color: #191919;
+  background: linear-gradient(135deg, #FF641F, #F45116);
+  border-color: #F45116;
 }
-.buy-box [data-do="add-detail"].solid:hover { background: #000; }
+.buy-box [data-do="add-detail"].solid:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
 .buy-box [data-do="buy-now"].quiet { background: var(--red-soft); border-color: var(--red-soft); }
-.buy-box [data-do="buy-now"].quiet:hover { background: #feebeb; }
+.buy-box [data-do="buy-now"].quiet:hover { background: #FFF1E9; }
 
 @media (max-width: 1150px) {
   .catalogue-body .product-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -843,13 +843,13 @@ dialog.market-drawer[open] {
   display: block;
   padding: 6px 11px;
   border-radius: 30px;
-  background: #f5f5f5;
+  background: #F8F8F9;
   color: var(--store-link);
   font-weight: 750;
   font-size: 12px;
 }
 .campaign-browse a[aria-current="page"] {
-  background: #191919;
+  background: #F45116;
   color: white;
 }
 .product-bulk-label { color: var(--muted); font-size: 11px; }
@@ -876,8 +876,8 @@ dialog.market-drawer[open] {
   height: 100%;
   width: 100%;
   border-radius: 6px;
-  background: #eceef1;
-  color: #8a919c;
+  background: #F8F8F9;
+  color: #92929A;
   font-size: 0;
   line-height: 0;
 }
@@ -893,7 +893,7 @@ dialog.market-drawer[open] {
   width: 36%;
   aspect-ratio: 1;
   max-width: 64px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a919c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-5-5L5 21'/%3E%3C/svg%3E") center / contain no-repeat;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2392929A' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-5-5L5 21'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .pdp-no-photo { grid-column: 1/-1; }
 
@@ -955,11 +955,11 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 .search-image {
   display: grid;
   place-items: center;
-  border-left: 1px solid #e5e5e5;
+  border-left: 1px solid #EAEAEA;
 }
 .market-search .search-image {
   background: #fff;
-  color: #191919;
+  color: #19191F;
 }
 .market-search .search-image:hover { background: #fff; color: var(--ax-red); }
 .search-image svg { width: 20px; height: 20px; }
@@ -970,7 +970,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   right: 0;
   z-index: var(--z-header-pop);
   background: #fff;
-  border: 1px solid #e5e5e5;
+  border: 1px solid #EAEAEA;
   border-radius: 10px;
   box-shadow: 0 12px 40px rgb(25 25 25 / 0.18);
   padding: 4px;
@@ -989,17 +989,17 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   padding: 8px 10px;
   font-size: 13px;
   text-align: left;
-  color: #191919;
+  color: #19191F;
 }
-.search-suggest button:hover { background: #f5f5f5; }
+.search-suggest button:hover { background: #F8F8F9; }
 /* Roving keyboard highlight for search suggestions (F1-05): same fill as
    hover so the highlighted option is visible without a mouse. */
 .search-suggest button.active,
-.search-suggest button[aria-selected="true"] { background: #f5f5f5; outline: 2px solid var(--ax-red); outline-offset: -2px; }
+.search-suggest button[aria-selected="true"] { background: #F8F8F9; outline: 2px solid var(--ax-red); outline-offset: -2px; }
 /* One-line note under the header search (F1-06): explains image search is
    filename-keyword only, or that a filename had no usable keywords. */
 .search-image-note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
-.search-suggest button .glyph { width: 16px; height: 16px; color: #606472; }
+.search-suggest button .glyph { width: 16px; height: 16px; color: #66666F; }
 .search-suggest button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-suggest button small { color: var(--ax-red); font-weight: 800; }
 .flag-bd {
@@ -1038,7 +1038,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   max-height: min(calc(100vh - 76px), 760px);
   overflow-y: auto;
   background: #fff;
-  border: 1px solid #e5e5e5;
+  border: 1px solid #EAEAEA;
   border-radius: 16px;
   box-shadow: 0 12px 40px rgb(25 25 25 / 0.18);
   padding: 10px 6px 6px;
@@ -1051,8 +1051,8 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   width: 12px;
   height: 12px;
   background: #fff;
-  border-top: 1px solid #e5e5e5;
-  border-left: 1px solid #e5e5e5;
+  border-top: 1px solid #EAEAEA;
+  border-left: 1px solid #EAEAEA;
   transform: rotate(45deg);
 }
 .account-menu[hidden] { display: none; }
@@ -1063,28 +1063,28 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   padding: 8px 12px;
   border-radius: 6px;
   font-size: 13px;
-  color: #191919;
+  color: #19191F;
   white-space: nowrap;
 }
 /* L15LOGIN: .account-menu a span { flex: 1 } also matched the icon
    wrapper, so the 16px glyph stretched to flex:1 (121px) and pushed
    every icon link's label ~105px right of the plain links' labels
    (875.6 vs 770.6). Pin the glyph to 16px so all labels line up. */
-.account-menu a .glyph { width: 16px; height: 16px; flex: 0 0 16px; color: #606472; }
+.account-menu a .glyph { width: 16px; height: 16px; flex: 0 0 16px; color: #66666F; }
 .account-menu a span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Plain-text links align with the icon links' labels. */
 .account-menu a:not(:has(.glyph)) { padding-left: 38px; }
-.account-menu a:hover { background: #f5f5f5; color: var(--ax-red); }
+.account-menu a:hover { background: #F8F8F9; color: var(--ax-red); }
 .account-menu a:hover .glyph { color: var(--ax-red); }
-.account-div { border: 0; border-top: 1px solid #e5e5e5; margin: 6px 4px; }
-/* Black "Sign in" pill + grey "Register" link at the panel top (H-01). */
+.account-div { border: 0; border-top: 1px solid #EAEAEA; margin: 6px 4px; }
+/* Orange-gradient "Sign in" pill + grey "Register" link at the panel top (H-01). */
 .account-signin {
   display: block;
   width: calc(100% - 12px);
   margin: 2px 6px 4px;
   border: 0;
   border-radius: 999px;
-  background: #191919;
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: #fff;
   padding: 11px;
   font-size: 14px;
@@ -1092,7 +1092,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   text-align: center;
   cursor: pointer;
 }
-.account-signin:hover { background: #000; }
+.account-signin:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
 .account-register {
   display: block;
   /* L15LOGIN: same width/margin as the Sign in pill above it — it was
@@ -1102,7 +1102,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   margin: 2px 6px 0;
   border: 0;
   background: none;
-  color: #606472;
+  color: #66666F;
   padding: 6px;
   font-size: 13px;
   text-align: center;
@@ -1124,10 +1124,10 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   display: none;
   width: 100%;
   border: 0;
-  border-top: 1px solid #e5e5e5;
+  border-top: 1px solid #EAEAEA;
   border-radius: 0 0 10px 10px;
   background: none;
-  color: #191919;
+  color: #19191F;
   padding: 10px 12px;
   margin-top: 4px;
   font-size: 13px;
@@ -1135,7 +1135,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   cursor: pointer;
 }
 .market-account-wrap.authed .account-signout { display: block; }
-.account-signout:hover { background: #f5f5f5; color: var(--ax-red); }
+.account-signout:hover { background: #F8F8F9; color: var(--ax-red); }
 /* Header hover panels (app download H-08, language/currency H-09):
    same geometry family as the account menu. */
 .market-app-wrap,
@@ -1149,7 +1149,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   z-index: var(--z-header-pop);
   width: 290px;
   background: #fff;
-  border: 1px solid #e5e5e5;
+  border: 1px solid #EAEAEA;
   border-radius: 16px;
   box-shadow: 0 12px 40px rgb(25 25 25 / 0.18);
   padding: 14px;
@@ -1158,11 +1158,11 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 .header-panel p { margin: 0 0 10px; font-size: 13px; }
 .header-panel p:last-child { margin-bottom: 0; }
 .language-row { display: flex; justify-content: space-between; gap: 10px; }
-.language-row span { color: #606472; text-align: right; }
+.language-row span { color: #66666F; text-align: right; }
 .language-choices { display: flex; gap: 8px; margin-bottom: 10px; }
 .language-choices button {
   flex: 1;
-  border: 1px solid #e5e5e5;
+  border: 1px solid #EAEAEA;
   border-radius: 999px;
   background: #fff;
   padding: 8px;
@@ -1170,17 +1170,17 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   font-weight: 700;
   cursor: pointer;
 }
-.language-choices button[aria-pressed="true"] { background: #191919; border-color: #191919; color: #fff; }
+.language-choices button[aria-pressed="true"] { background: #F45116; border-color: #F45116; color: #fff; }
 .language-save { width: 100%; }
 .app-badges { display: grid; gap: 6px; }
 .app-badge {
   display: block;
-  border: 1px solid #e5e5e5;
+  border: 1px solid #EAEAEA;
   border-radius: 8px;
   padding: 8px 10px;
   font-size: 12px;
   font-weight: 700;
-  color: #606472;
+  color: #66666F;
 }
 /* Search-by-image panel (H-05): ~290px dropdown under the search bar. */
 .search-image-panel {
@@ -1190,7 +1190,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   z-index: var(--z-header-pop);
   width: 290px;
   background: #fff;
-  border: 1px solid #e5e5e5;
+  border: 1px solid #EAEAEA;
   border-radius: 12px;
   box-shadow: 0 12px 40px rgb(25 25 25 / 0.18);
   padding: 14px;
@@ -1208,30 +1208,30 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   background: none;
   font-size: 20px;
   line-height: 1;
-  color: #606472;
+  color: #66666F;
   cursor: pointer;
   padding: 2px 6px;
 }
 .search-image-drop {
-  border: 1.5px dashed #c9c9c9;
+  border: 1.5px dashed #92929A;
   border-radius: 10px;
   padding: 18px 12px;
   text-align: center;
 }
-.search-image-drop.dragging { border-color: #f00633; background: #feebeb; }
-.search-image-drop p { margin: 0 0 10px; font-size: 13px; color: #606472; }
+.search-image-drop.dragging { border-color: #F45116; background: #FFF1E9; }
+.search-image-drop p { margin: 0 0 10px; font-size: 13px; color: #66666F; }
 .search-image-upload {
   border: 0;
   border-radius: 999px;
-  background: #f00633;
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: #fff;
   padding: 9px 18px;
   font-size: 13px;
   font-weight: 800;
   cursor: pointer;
 }
-.search-image-upload:hover { background: #c9052b; }
-.search-image-panel .panel-note { margin: 10px 0 0; font-size: 12px; color: #606472; }
+.search-image-upload:hover { background: #E8490B; }
+.search-image-panel .panel-note { margin: 10px 0 0; font-size: 12px; color: #66666F; }
 /* Trending tier heading in the suggestions dropdown (H-06). */
 .suggest-group {
   margin: 6px 10px 2px;
@@ -1239,16 +1239,16 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   font-weight: 800;
   letter-spacing: .04em;
   text-transform: uppercase;
-  color: #606472;
+  color: #66666F;
 }
-.mega-brands { border-top: 1px solid #e5e5e5; padding: 12px 16px; }
-.mega-brands h4 { font-size: 13px; font-weight: 800; margin: 0 0 8px; color: #191919; }
+.mega-brands { border-top: 1px solid #EAEAEA; padding: 12px 16px; }
+.mega-brands h4 { font-size: 13px; font-weight: 800; margin: 0 0 8px; color: #19191F; }
 .mega-brand-list { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.mega-brand-list a { font-size: 13px; color: #606472; padding: 2px 0; }
+.mega-brand-list a { font-size: 13px; color: #66666F; padding: 2px 0; }
 .mega-brand-list a:hover { color: var(--ax-red); }
 .choice-badge {
-  background: #fbea9c;
-  color: #191919;
+  background: #FFE3D4;
+  color: #19191F;
   padding: 3px 6px;
   border-radius: 4px;
   font-size: 10px;
@@ -1261,14 +1261,14 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: #191919;
+  background: #19191F;
   color: #fff;
   border-radius: 10px;
   padding: 16px 20px;
   margin-bottom: 14px;
 }
-/* Loop 13 W1 (P1): the banner is #191919 and .suite-main h1 paints
-   every h1 var(--ink) #191919, so the store name was invisible
+/* Loop 13 W1 (P1): the banner is #19191F and .suite-main h1 paints
+   every h1 var(--ink) #19191F, so the store name was invisible
    (dark-on-dark, H1 color exactly equal to the banner background).
    The section-qualified selector outranks the suite-main rule in any
    load order; white on the black bar. */
@@ -1278,12 +1278,12 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
   border: 0;
   border-radius: 999px;
   background: #fff;
-  color: #191919;
+  color: #19191F;
   padding: 9px 18px;
   font-size: 13px;
   font-weight: 800;
 }
-.store-contact:hover { background: #f5f5f5; }
+.store-contact:hover { background: #F8F8F9; }
 .store-controls {
   display: flex;
   flex-wrap: wrap;
@@ -1297,13 +1297,13 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
   gap: 8px;
   flex: 1 1 260px;
   max-width: 420px;
-  border: 1px solid #000;
+  border: 1px solid #EAEAEA;
   border-radius: 999px;
   padding: 6px 12px;
   background: #fff;
 }
 .store-search input { flex: 1; min-width: 0; border: 0; outline: none; font: inherit; }
-.store-search .glyph { width: 18px; height: 18px; color: #606472; }
+.store-search .glyph { width: 18px; height: 18px; color: #66666F; }
 .store-sorts { display: flex; gap: 4px; flex-wrap: wrap; }
 .store-sorts button {
   border: 1px solid transparent;
@@ -1313,11 +1313,11 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
   padding: 12px 14px;
   font-size: 13px;
   font-weight: 650;
-  color: #191919;
+  color: #19191F;
 }
-.store-sorts button:hover { border-color: #191919; }
+.store-sorts button:hover { border-color: #19191F; }
 .store-sorts button[aria-pressed="true"] { color: var(--ax-red); font-weight: 800; }
-.store-count { margin: 0 0 0 auto; color: #606472; font-size: 12px; }
+.store-count { margin: 0 0 0 auto; color: #66666F; font-size: 12px; }
 .store-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1342,15 +1342,15 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
   font-size: 13px;
   font-weight: 650;
 }
-.store-pages button:hover { border-color: #191919; }
-.store-pages button[aria-current="page"] { background: #191919; border-color: #191919; color: #fff; }
+.store-pages button:hover { border-color: #19191F; }
+.store-pages button[aria-current="page"] { background: #F45116; border-color: #F45116; color: #fff; }
 .store-goto {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-left: 12px;
   font-size: 13px;
-  color: #606472;
+  color: #66666F;
 }
 .store-goto input {
   width: 60px;
@@ -1402,7 +1402,7 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
 .skeleton {
   display: block;
   border-radius: 8px;
-  background: linear-gradient(90deg, #f0f0f0 25%, #e4e4e4 50%, #f0f0f0 75%);
+  background: linear-gradient(90deg, #F8F8F9 25%, #EAEAEA 50%, #F8F8F9 75%);
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.4s infinite linear;
 }
@@ -1495,7 +1495,7 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
     padding: 6px 2px;
     font-size: 11px;
     font-weight: 700;
-    color: #606472;
+    color: #66666F;
   }
   .mobile-bottom-nav a .glyph {
     width: 22px;
@@ -1518,7 +1518,7 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
     place-items: center;
     padding: 1px 4px;
     border-radius: 20px;
-    background: #f00633;
+    background: #F45116;
     color: #fff;
     font-size: 11px;
     line-height: 1;
@@ -2116,7 +2116,7 @@ html body .nook-pwa-banner {
   transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 .floating-rail :is(button, a):hover {
-  background: #faf6f3;
+  background: #FFF7F2;
   transform: translateX(-2px);
 }
 /* Visual order = reach order (DOM order already matches; the
@@ -2145,8 +2145,8 @@ html body .nook-pwa-banner {
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #9aa0a6;
-  border-top: 1px solid #f0f0f0;
+  color: #92929A;
+  border-top: 1px solid #F8F8F9;
   margin-top: 4px;
   padding: 7px 0 1px;
 }
@@ -2160,8 +2160,8 @@ html[lang="bn"] .floating-rail::before {
   color: var(--ax-red);
 }
 .floating-rail [data-panel="cart"]:hover {
-  color: #c9052b;
-  background: #feebeb;
+  color: #E8490B;
+  background: #FFF1E9;
 }
 /* Live count badge (JS mirror of #cart-count, storefront.js). */
 .rail-cart-count {
@@ -2172,7 +2172,7 @@ html[lang="bn"] .floating-rail::before {
   height: 18px;
   padding: 0 4px;
   border-radius: 10px;
-  background: #f00633;
+  background: #F45116;
   color: #fff;
   font-size: 10px;
   font-weight: 800;
@@ -2196,7 +2196,7 @@ html[lang="bn"] .floating-rail::before {
 .floating-rail #rail-share-fb,
 .floating-rail #rail-share-x,
 .floating-rail #rail-share-pin {
-  color: #8a919c;
+  color: #92929A;
 }
 .floating-rail #rail-share-fb .rail-svg,
 .floating-rail #rail-share-x .rail-svg,
@@ -2205,24 +2205,24 @@ html[lang="bn"] .floating-rail::before {
   height: 18px;
 }
 .floating-rail #rail-share-fb:hover { color: #1877f2; }
-.floating-rail #rail-share-x:hover { color: #000; }
+.floating-rail #rail-share-x:hover { color: #19191F; }
 .floating-rail #rail-share-pin:hover { color: #e60023; }
 /* 4 — Utility: quieter, smaller, behind a hairline. */
 .floating-rail #rail-feedback {
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid #F8F8F9;
   margin-top: 4px;
   padding-top: 10px;
 }
 .floating-rail #rail-feedback,
 .floating-rail #rail-top,
 .floating-rail #rail-close {
-  color: #606472;
+  color: #66666F;
   font-size: 9px;
 }
 .floating-rail #rail-feedback:hover,
 .floating-rail #rail-top:hover,
 .floating-rail #rail-close:hover {
-  color: #191919;
+  color: #19191F;
 }
 /* "Top" used to jump the whole rail: it un-hid (display:none →
    grid) and the vertically-centred rail re-centred in one frame.

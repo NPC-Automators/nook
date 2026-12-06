@@ -122,16 +122,16 @@
       "<tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd> then <kbd>Enter</kbd></td><td>" + L("Move through search suggestions") + "</td></tr>" +
       "</tbody></table>" +
       "<form method=\"dialog\"><button type=\"submit\">" + L("Close") + "</button></form>";
-    dialog.style.cssText = "max-width:min(92vw,420px);border:1px solid #e8e8e8;border-radius:12px;padding:20px;font:15px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif;color:#191919";
+    dialog.style.cssText = "max-width:min(92vw,420px);border:1px solid #EAEAEA;border-radius:12px;padding:20px;font:15px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif;color:#19191F";
     dialog.querySelector("h2").style.cssText = "margin:0 0 8px;font-size:19px";
     dialog.querySelector("table").style.cssText = "width:100%;border-collapse:collapse";
     dialog.querySelectorAll("td").forEach((cell) => {
       cell.style.cssText = "padding:6px 8px 6px 0;vertical-align:top";
     });
     dialog.querySelectorAll("kbd").forEach((key) => {
-      key.style.cssText = "background:#f4f4f4;border:1px solid #d8d8d8;border-bottom-width:2px;border-radius:4px;padding:1px 6px;font:inherit;font-size:13px;white-space:nowrap";
+      key.style.cssText = "background:#F8F8F9;border:1px solid #EAEAEA;border-bottom-width:2px;border-radius:4px;padding:1px 6px;font:inherit;font-size:13px;white-space:nowrap";
     });
-    dialog.querySelector("button").style.cssText = "margin-top:12px;border:0;border-radius:8px;background:#f00633;color:#fff;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;min-height:44px";
+    dialog.querySelector("button").style.cssText = "margin-top:12px;border:0;border-radius:8px;background:linear-gradient(135deg,#FF641F,#F45116);color:#fff;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;min-height:44px";
     document.body.appendChild(dialog);
 
     const hint = document.createElement("button");
@@ -140,7 +140,7 @@
     hint.textContent = L("Keyboard shortcuts");
     hint.setAttribute("aria-haspopup", "dialog");
     hint.addEventListener("click", openShortcutsDialog);
-    hint.style.cssText = "background:none;border:0;padding:4px 8px;font:inherit;font-size:14px;color:#5c5c5c;text-decoration:underline;cursor:pointer;min-height:44px";
+    hint.style.cssText = "background:none;border:0;padding:4px 8px;font:inherit;font-size:14px;color:#66666F;text-decoration:underline;cursor:pointer;min-height:44px";
 
     const legalBar = document.querySelector(".footer-legal");
     if (legalBar) {
@@ -152,7 +152,7 @@
       footer.appendChild(hint);
       return;
     }
-    hint.style.cssText += ";position:fixed;left:12px;bottom:12px;background:#fff;border:1px solid #e8e8e8;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.15);text-decoration:none";
+    hint.style.cssText += ";position:fixed;left:12px;bottom:12px;background:#fff;border:1px solid #EAEAEA;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.15);text-decoration:none";
     document.body.appendChild(hint);
   }
 

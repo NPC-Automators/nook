@@ -92,8 +92,9 @@ export async function api(path, { method = "GET", body, auth = true, headers = {
   /* P0-SLOW (W5) follow-up: a 401 with NO token stored is a logged-out
      probe (e.g. Seller Center's loadMe() calling GET /auth/me on a
      fresh visit) — not an expired session. It must NOT pop the
-     sign-in modal over the page: the modal (showModal) made the
-     "Try the demo seller" button unclickable for every fresh visitor.
+     sign-in modal over the page: the modal (showModal) used to cover
+     the page's sign-in actions for every fresh visitor (the demo-seller
+     button it covered was removed 2026-12-06).
      Only a 401 that carried a token means "session expired" and may
      open sign-in (auth.js documents exactly that rule). Callers that
      need sign-in for a logged-out user already open it explicitly

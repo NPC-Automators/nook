@@ -169,7 +169,7 @@ const ARTICLES = {
     "How do I unsubscribe from email notifications?",
     "Account management",
     "unsubscribe email notifications stop emails marketing",
-    `<p>Nook does not send marketing emails in the demo, so there is nothing to unsubscribe from. Order updates appear in <a href="/commerce.html?view=account&tab=notifications">Notifications</a> in your account instead of by email.</p>`,
+    `<p>Nook does not send marketing emails, so there is nothing to unsubscribe from. Order updates appear in <a href="/commerce.html?view=account&tab=notifications">Notifications</a> in your account instead of by email.</p>`,
   ),
   "acct-verify": A(
     "How to pass account verification?",
@@ -206,13 +206,13 @@ const ARTICLES = {
     "Why does the order status say “Payment being verified”?",
     "Ordering & payment",
     "payment being verified payment pending verification",
-    `<p>Nook does not use a “Payment being verified” status. Orders on Nook go Placed → Confirmed → Shipped → Delivered → Completed. Payments on Nook are demo-only — no real money moves — so no order waits on a payment check. If an order stays on Placed, the seller has not confirmed it yet.</p>`,
+    `<p>Nook does not use a “Payment being verified” status. Orders on Nook go Placed → Confirmed → Shipped → Delivered → Completed. No real money moves on Nook, so no order waits on a payment check. If an order stays on Placed, the seller has not confirmed it yet.</p>`,
   ),
   "order-cant-place": A(
     "Why can't I place an order?",
     "Ordering & payment",
     "cannot place order checkout fails order not placing",
-    `<p>Check these, in order:</p><ol><li>You must be <strong>signed in</strong> — checkout needs an account.</li><li>Your cart must contain at least one <strong>available</strong> item. Items that went out of stock are marked unavailable and are not checked out.</li><li>A delivery address and a payment choice are required at checkout (payment is demo-only — no real money moves).</li></ol><p>If all three are true and checkout still fails, the order may have been placed already — check <a href="/commerce.html?view=orders">Orders &amp; returns</a> before trying again, so you do not order twice.</p>`,
+    `<p>Check these, in order:</p><ol><li>You must be <strong>signed in</strong> — checkout needs an account.</li><li>Your cart must contain at least one <strong>available</strong> item. Items that went out of stock are marked unavailable and are not checked out.</li><li>A delivery address and a payment choice are required at checkout (no real money moves).</li></ol><p>If all three are true and checkout still fails, the order may have been placed already — check <a href="/commerce.html?view=orders">Orders &amp; returns</a> before trying again, so you do not order twice.</p>`,
   ),
   "order-closed": A(
     "My order was closed. What can I do?",
@@ -300,37 +300,37 @@ const ARTICLES = {
     "Why haven't I received the refund after the refund process was completed?",
     "Refunds",
     "refund not received delay refund completed where is refund",
-    `<p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method after the refund is approved — the time depends on the bank or wallet, not on Nook. Check the refund in the <a href="${articleUrl("refund")}">Refund Progress</a> picker first: if it shows no refund in progress for the order, no refund was started. Note that payments on Nook are demo-only, so no real money moves in the demo.</p>`,
+    `<p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method after the refund is approved — the time depends on the bank or wallet, not on Nook. Check the refund in the <a href="${articleUrl("refund")}">Refund Progress</a> picker first: if it shows no refund in progress for the order, no refund was started. Note that no real money moves on Nook.</p>`,
   ),
   "refund-installment": A(
     "Refund Policy for Installment Payments",
     "Refunds",
     "installment payments refund emi refund policy",
-    `<p>Nook has no installment payments, so there is no installment-refund policy. Orders are paid in one go at checkout (demo payment — no real money moves), and refunds follow the normal rule: 3–20 working days to the original payment method once approved.</p>`,
+    `<p>Nook has no installment payments, so there is no installment-refund policy. Orders are paid in one go at checkout (no real money moves), and refunds follow the normal rule: 3–20 working days to the original payment method once approved.</p>`,
   ),
   "refund-korea-bank": A(
     "Bank code & swift code reference for Korea bank transfer only",
     "Refunds",
     "bank code swift code korea bank transfer reference",
-    `<p>Nook does not pay refunds by bank transfer, in Korea or anywhere else. Refunds go back to the original payment method, and payments on Nook are demo-only, so no bank codes or SWIFT references apply.</p>`,
+    `<p>Nook does not pay refunds by bank transfer, in Korea or anywhere else. Refunds go back to the original payment method, and no real money moves on Nook, so no bank codes or SWIFT references apply.</p>`,
   ),
   "refund-arn": A(
     "What is ARN?",
     "Refunds",
     "arn acquirer reference number refund reference bank",
-    `<p>ARN stands for Acquirer Reference Number — a reference your bank can use to trace a card refund. Nook issues no ARN: payments on Nook are demo-only, so no real card refund — and no ARN — is ever created. If a refund shows as approved in the <a href="${articleUrl("refund")}">Refund Progress</a> picker, allow 3–20 working days for it to reach the original payment method.</p>`,
+    `<p>ARN stands for Acquirer Reference Number — a reference your bank can use to trace a card refund. Nook issues no ARN: no real money moves on Nook, so no real card refund — and no ARN — is ever created. If a refund shows as approved in the <a href="${articleUrl("refund")}">Refund Progress</a> picker, allow 3–20 working days for it to reach the original payment method.</p>`,
   ),
   "refund-issues": A(
     "Refund issues",
     "Refunds",
     "refund issues refund problem refund wrong amount",
-    `<p>Most refund problems are one of these:</p><ul><li><strong>No refund started:</strong> a refund only starts when a dispute is resolved in your favour or the seller agrees to it. Check the <a href="${articleUrl("refund")}">Refund Progress</a> picker for the order.</li><li><strong>Still waiting:</strong> refunds take 3–20 working days after approval.</li><li><strong>Wrong amount:</strong> the refund amount is shown on the dispute once it is resolved — check it in <a href="/commerce.html?view=orders&tab=disputes">Orders &amp; returns → Disputes</a>.</li></ul><p>Payments on Nook are demo-only, so no real money moves in the demo.</p>`,
+    `<p>Most refund problems are one of these:</p><ul><li><strong>No refund started:</strong> a refund only starts when a dispute is resolved in your favour or the seller agrees to it. Check the <a href="${articleUrl("refund")}">Refund Progress</a> picker for the order.</li><li><strong>Still waiting:</strong> refunds take 3–20 working days after approval.</li><li><strong>Wrong amount:</strong> the refund amount is shown on the dispute once it is resolved — check it in <a href="/commerce.html?view=orders&tab=disputes">Orders &amp; returns → Disputes</a>.</li></ul><p>No real money moves on Nook.</p>`,
   ),
   "refund-when": A(
     "When will I get my refund?",
     "Refunds",
     "when will i get my refund refund time how long refund",
-    `<p>Once a refund is approved, it typically takes <strong>3–20 working days</strong> to reach the original payment method, depending on the bank or wallet. Check whether a refund is in progress for your order with the <a href="${articleUrl("refund")}">Refund Progress</a> picker. Payments on Nook are demo-only, so no real money moves in the demo.</p>`,
+    `<p>Once a refund is approved, it typically takes <strong>3–20 working days</strong> to reach the original payment method, depending on the bank or wallet. Check whether a refund is in progress for your order with the <a href="${articleUrl("refund")}">Refund Progress</a> picker. No real money moves on Nook.</p>`,
   ),
   "coupon-not-received": A(
     "Coupon not received",
@@ -1529,7 +1529,7 @@ document.addEventListener("change", (event) => {
   if (!file) return;
   file.value = "";
   evaAdd("you", "[Attached a file]");
-  evaAdd("eva", "I can't view attached images or files in this demo — please describe the problem in words, and include the order number if it is about an order.");
+  evaAdd("eva", "I can't view attached images or files — please describe the problem in words, and include the order number if it is about an order.");
 });
 
 if (document.readyState === "loading") {

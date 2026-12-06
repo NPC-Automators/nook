@@ -25,14 +25,14 @@
    neutral shimmer bars, no invented identity, no layout shift
    (same footprint as the real brand). */
 .seller-brand-pending .seller-avatar {
-  background: var(--tile, #f5f5f5);
+  background: #F8F8F9;
   color: transparent;
 }
 .seller-brand-pending .seller-brand-bar {
   display: block;
   height: 12px;
   border-radius: 6px;
-  background: linear-gradient(90deg, #eee 25%, #f7f7f7 50%, #eee 75%);
+  background: linear-gradient(90deg, #F8F8F9 25%, #EAEAEA 50%, #F8F8F9 75%);
   background-size: 200% 100%;
   animation: seller-shimmer 1.4s infinite linear;
 }
@@ -95,7 +95,7 @@
    suite.css) — a faint hover lift signals they are the two choices
    without pretending to be links. */
 .seller-landing-types .seller-type-card:hover {
-  border-color: var(--ink);
+  border-color: var(--slr-text);
   box-shadow: 0 4px 14px rgb(25 25 25 / 0.08);
 }
 
@@ -123,7 +123,7 @@
   display: block;
   height: 12px;
   border-radius: 6px;
-  background: linear-gradient(90deg, #eee 25%, #f7f7f7 50%, #eee 75%);
+  background: linear-gradient(90deg, #F8F8F9 25%, #EAEAEA 50%, #F8F8F9 75%);
   background-size: 200% 100%;
   animation: seller-shimmer 1.4s infinite linear;
 }
@@ -132,7 +132,7 @@
   gap: 12px;
   align-items: center;
   padding: 10px 8px;
-  border-top: 1px solid var(--line, #eee);
+  border-top: 1px solid var(--slr-border);
 }
 .seller-skel-row:first-child { border-top: 0; }
 .seller-skel-thumb { width: 35px; height: 35px; flex: none; border-radius: 5px; }
@@ -141,7 +141,7 @@
 .seller-skel-chart {
   height: 110px;
   border-radius: 8px;
-  background: linear-gradient(90deg, #eee 25%, #f7f7f7 50%, #eee 75%);
+  background: linear-gradient(90deg, #F8F8F9 25%, #EAEAEA 50%, #F8F8F9 75%);
   background-size: 200% 100%;
   animation: seller-shimmer 1.4s infinite linear;
 }
@@ -162,7 +162,7 @@
    preferences" fieldset is untouched. */
 .seller-register fieldset {
   border: none;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--slr-border);
   padding-top: 12px;
 }
 .seller-register fieldset legend {
@@ -184,8 +184,8 @@
 input[type="file"] { font: inherit; }
 input[type="file"]::file-selector-button {
   background: #fff;
-  color: var(--ink);
-  border: 1px solid var(--line);
+  color: var(--slr-text);
+  border: 1px solid var(--slr-border);
   border-radius: 999px;
   padding: 7px 12px;
   font: inherit;
@@ -224,8 +224,6 @@ input[type="file"]::file-selector-button {
   padding-inline: 10px;
   white-space: nowrap;
 }
-.seller-landing-demo { margin: 0; }
-.seller-landing-demo .solid { width: 100%; }
 @media (max-width: 380px) {
   .seller-landing-actions { flex-direction: column; }
 }
@@ -321,7 +319,6 @@ input[type="file"]::file-selector-button {
 }
 .slr-btn-secondary:hover { border-color: var(--slr-orange); color: var(--slr-orange); }
 .slr-btn:focus-visible,
-.slr-demo-btn:focus-visible,
 .slr-type-card:focus-visible { outline: 2px solid var(--slr-orange); outline-offset: 2px; }
 
 /* ---- 1. Hero ---- */
@@ -346,20 +343,6 @@ input[type="file"]::file-selector-button {
 .slr-hero-nook { color: var(--slr-orange); }
 .slr-hero-copy > p { font-size: 14px; color: var(--slr-secondary); max-width: 560px; }
 .slr-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0 12px; }
-.slr-demo { margin: 0; }
-.slr-demo-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: 0;
-  padding: 4px 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--slr-orange);
-  cursor: pointer;
-}
-.slr-demo-btn:hover { color: var(--slr-deep); text-decoration: underline; }
 .slr-hero-art { min-width: 0; }
 .slr-hero-art svg { display: block; max-height: 210px; }
 
@@ -406,7 +389,7 @@ input[type="file"]::file-selector-button {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 2px solid #c9c9cf;
+  border: 2px solid #92929A;
   background: #fff;
   position: relative;
   transition: border-color .15s ease;
@@ -454,7 +437,7 @@ input[type="file"]::file-selector-button {
   height: 28px;
   border-radius: 50%;
   background: #fff;
-  border: 1.5px solid #c9c9cf;
+  border: 1.5px solid #92929A;
   color: var(--slr-muted);
   font-size: 13px;
   font-weight: 700;
@@ -583,5 +566,24 @@ input[type="file"]::file-selector-button {
   .footer-app-phone { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .slr-btn, .slr-demo-btn, .slr-type-card { transition: none; }
+  .slr-btn, .slr-type-card { transition: none; }
 }
+
+/* ============ Category enrollment tag picker (seller-register step 2, 2026-12-06) ============
+   Searchable tag picker replacing the 46-checkbox list. Pills follow the
+   site's existing chip language (.eva-chip / .search-chips a: white,
+   1px --line border, 999px radius); selected chips use the orange accent
+   (same treatment as .slr-type-card.is-selected). Scoped to the register
+   wizard only — .catpick exists nowhere else. */
+.catpick { display: grid; gap: 10px; }
+.catpick-selected { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 34px; }
+.catpick-selected-label { font-size: 13px; font-weight: 800; color: var(--ink); }
+.catpick-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.catpick-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--red-soft); border: 1px solid var(--red); color: var(--ink); border-radius: 999px; padding: 5px 6px 5px 12px; font-size: 13px; font-weight: 700; }
+.catpick-chip-x { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; color: var(--red); font-size: 14px; line-height: 1; cursor: pointer; }
+.catpick-chip-x:hover { background: var(--red); color: #fff; }
+.catpick [data-catpick-search] { width: 100%; }
+.catpick-tags { display: flex; flex-wrap: wrap; gap: 6px; max-height: 188px; overflow-y: auto; padding: 2px; }
+.catpick-tag { background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 700; color: var(--ink); cursor: pointer; }
+.catpick-tag:hover { border-color: var(--red); color: var(--red); }
+.catpick-empty { margin: 0; }
