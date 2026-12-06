@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::config::JWT_TTL_SECS;
+use crate::config::{JWT_MAX_SESSION_SECS, JWT_TTL_SECS};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -171,6 +171,18 @@ impl FromRequestParts<AppState> for AuthUser {
                 ApiError::Unauthorized("missing or malformed Authorization header".into())
             })?;
         let claims = decode_token(bearer.token(), &state.jwt_secret)?;
+        // FX4 (full scan 2026-12-06, P0-10): absolute 30-day session
+        // cap, enforced at USE time, not only at refresh. Refresh
+        // preserves the original `iat` and mints 30 more days, so a
+        // refresh at `iat + 30d - eps` used to yield a token valid
+        // until ~`iat + 60d`; the extractor now rejects any token
+        // whose `iat` is older than `JWT_MAX_SESSION_SECS`, so the
+        // effective lifetime is 30 days from login, whatever `exp`
+        // says. A token minted before this fix with an old `iat` is
+        // rejected the same way (fail closed).
+        if Utc::now().timestamp() - claims.iat as i64 > JWT_MAX_SESSION_SECS {
+            return Err(ApiError::Unauthorized("invalid token".into()));
+        }
         // User must still exist; use the live role from the DB, not the token.
         // Runtime query (not query!): builds must not need a live DB.
         let row = sqlx::query("SELECT id, email, role, token_version FROM users WHERE id = ?")

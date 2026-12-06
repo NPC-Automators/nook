@@ -46,12 +46,14 @@ use crate::auth::{
 };
 use crate::config::JWT_MAX_SESSION_SECS;
 use crate::error::{ApiError, Result};
+use crate::models::seller::valid_bd_phone;
 use crate::models::user::{
     AuthResponse, ChangePasswordRequest, ChangePasswordResponse, LoginRequest, RegisterRequest,
     UpdateMeRequest, User,
 };
 use crate::models::ApiResponse;
 use crate::ratelimit::{check_rate_window, limits::REGISTER_PER_HOUR};
+use crate::routes::orders::restore_orders_for_deleted_user;
 use crate::routes::products::recompute_product_rating;
 use crate::state::AppState;
 use crate::uploads::{remove_kyc_store_dir, remove_local_upload};
@@ -234,6 +236,44 @@ fn clear_auth_failures(email: &str) {
     lock_tracker().clear(&auth_key("email", email));
 }
 
+// FX4 (full scan 2026-12-06, W01-P2-2): the same per-account /
+// per-IP failure budget for password-guessing behind an already
+// valid session. `change-password` and account deletion verify the
+// current password with Argon2 but previously had NO throttling at
+// all, so a stolen token allowed unbounded online guessing of the
+// password — and knowing the password survives token revocation, so
+// it defeats the `token_version` safety net. 5 wrong guesses →
+// 15-minute lockout (same budget as the login lockout); a success
+// clears the account key. Keys are the bare IP (no port): the
+// trusted-proxy middleware in `main.rs` rewrites `ConnectInfo` to
+// the real client IP, and keying on `SocketAddr` (with its ephemeral
+// port) would give every connection a fresh key.
+fn check_password_action_lockout(ip: Option<&str>, user_id: &str) -> Result<()> {
+    const LOCKED_MSG: &str = "too many failed attempts; try again later";
+    let tracker = lock_tracker();
+    if tracker.is_locked(&auth_key("pwd-action-user", user_id)) {
+        return Err(ApiError::TooManyRequests(LOCKED_MSG.into()));
+    }
+    if let Some(ip) = ip {
+        if tracker.is_locked(&auth_key("pwd-action-ip", ip)) {
+            return Err(ApiError::TooManyRequests(LOCKED_MSG.into()));
+        }
+    }
+    Ok(())
+}
+
+fn record_password_action_failure(ip: Option<&str>, user_id: &str) {
+    let mut tracker = lock_tracker();
+    tracker.record_failure(&auth_key("pwd-action-user", user_id));
+    if let Some(ip) = ip {
+        tracker.record_failure(&auth_key("pwd-action-ip", ip));
+    }
+}
+
+fn clear_password_action_failures(user_id: &str) {
+    lock_tracker().clear(&auth_key("pwd-action-user", user_id));
+}
+
 /// Fixed dummy Argon2 hash for the unknown-email login path (B1-12).
 /// Generated once per process; its plaintext is never a real password.
 static DUMMY_PASSWORD_HASH: LazyLock<String> =
@@ -324,7 +364,7 @@ pub async fn register(
     ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<RegisterRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<AuthResponse>>)> {
-    let ip_str = ip.as_ref().map(|c| c.0.to_string());
+    let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
     let email = normalize_email(&req.email);
     check_auth_lockout(ip_str.as_deref(), &email)?;
     // Backend phase, F-04: cap account creation per IP (10/hour).
@@ -371,18 +411,33 @@ async fn register_inner(
         .as_deref()
         .map(str::trim)
         .filter(|p| !p.is_empty());
+    // FX4 (W23-H2): buyer phone is validated exactly like the seller
+    // side (`valid_bd_phone`: 11 digits, 01[3-9]XXXXXXXX) — register
+    // used to store any non-empty string ("abc" → 201).
+    if let Some(p) = phone {
+        if !valid_bd_phone(p) {
+            return Err(ApiError::BadRequest(
+                "phone must be a BD mobile number (01XXXXXXXXX)".into(),
+            ));
+        }
+    }
 
     // Duplicate check first, for a clear 409 (the UNIQUE constraint is the
     // backstop — its violation also maps to Conflict via ApiError::from).
-    // B1-06: the message is neutral — it must not confirm whether an
-    // account with this email already exists.
+    // FX4 (W01-P2-1): the message is generic — it must not confirm
+    // whether an account with this email already exists. Residual (by
+    // design, needs a product decision): the 409 status itself still
+    // differs from the 201 success, so the status code alone remains
+    // an existence oracle; fully neutralising that means returning
+    // the same status for both cases (e.g. always 201 with a
+    // "check your email" body) — not done here.
     let existing: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
         .bind(email)
         .fetch_optional(&state.pool)
         .await?;
     if existing.is_some() {
         return Err(ApiError::Conflict(
-            "could not create an account with this email address".into(),
+            "Could not create the account with the provided details.".into(),
         ));
     }
 
@@ -417,7 +472,7 @@ pub async fn login(
     ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<ApiResponse<AuthResponse>>> {
-    let ip_str = ip.as_ref().map(|c| c.0.to_string());
+    let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
     let email = normalize_email(&req.email);
     check_auth_lockout(ip_str.as_deref(), &email)?;
     let row = sqlx::query_as::<_, LoginRow>(
@@ -512,6 +567,14 @@ pub async fn update_me(
             if p.is_empty() {
                 None
             } else {
+                // FX4 (W23-H2): same BD-mobile rule as registration
+                // and the seller side — PATCH /me used to store any
+                // non-empty string.
+                if !valid_bd_phone(p) {
+                    return Err(ApiError::BadRequest(
+                        "phone must be a BD mobile number (01XXXXXXXXX)".into(),
+                    ));
+                }
                 Some(p.to_string())
             }
         }
@@ -535,9 +598,15 @@ pub async fn update_me(
 pub async fn change_password(
     auth: AuthUser,
     State(state): State<AppState>,
+    ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<ChangePasswordRequest>,
 ) -> Result<Json<ApiResponse<ChangePasswordResponse>>> {
     validate_password(&req.new_password)?;
+    // FX4 (W01-P2-2): throttle password-guessing behind a valid
+    // session — 5 wrong current-password guesses lock this account
+    // (and IP) out for 15 minutes.
+    let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
+    check_password_action_lockout(ip_str.as_deref(), &auth.user_id)?;
     let row = sqlx::query("SELECT password_hash FROM users WHERE id = ?")
         .bind(&auth.user_id)
         .fetch_optional(&state.pool)
@@ -545,6 +614,7 @@ pub async fn change_password(
         .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
     let stored: String = row.try_get("password_hash")?;
     if !verify_password(&req.current_password, &stored)? {
+        record_password_action_failure(ip_str.as_deref(), &auth.user_id);
         return Err(ApiError::Unauthorized(
             "current password is incorrect".into(),
         ));
@@ -562,6 +632,9 @@ pub async fn change_password(
     .bind(&auth.user_id)
     .execute(&state.pool)
     .await?;
+    // A successful change proves the password, so the failure budget
+    // for this account resets.
+    clear_password_action_failures(&auth.user_id);
     Ok(Json(ApiResponse::new(ChangePasswordResponse { ok: true })))
 }
 
@@ -654,7 +727,7 @@ pub async fn request_password_reset(
     ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<PasswordResetRequest>,
 ) -> Result<Json<ApiResponse<PasswordResetResponse>>> {
-    let ip_str = ip.as_ref().map(|c| c.0.to_string());
+    let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
     let email = normalize_email(&req.email);
     if !is_valid_email(&email) {
         return Err(ApiError::BadRequest("invalid email address".into()));
@@ -716,7 +789,7 @@ pub async fn confirm_password_reset(
     ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<PasswordResetConfirm>,
 ) -> Result<Json<ApiResponse<PasswordResetConfirmResponse>>> {
-    let ip_str = ip.as_ref().map(|c| c.0.to_string());
+    let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
     let email = normalize_email(&req.email);
     if !is_valid_email(&email) {
         return Err(ApiError::BadRequest("invalid email address".into()));
@@ -836,8 +909,13 @@ pub struct DeleteAccountResponse {
 pub async fn delete_account(
     auth: AuthUser,
     State(state): State<AppState>,
+    ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<DeleteAccountRequest>,
 ) -> Result<Json<ApiResponse<DeleteAccountResponse>>> {
+    // FX4 (W01-P2-2): same throttle as change-password — the password
+    // check here is the same guessing surface behind a valid session.
+    let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
+    check_password_action_lockout(ip_str.as_deref(), &auth.user_id)?;
     let row = sqlx::query("SELECT password_hash FROM users WHERE id = ?")
         .bind(&auth.user_id)
         .fetch_optional(&state.pool)
@@ -845,6 +923,7 @@ pub async fn delete_account(
         .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
     let stored: String = row.try_get("password_hash")?;
     if !verify_password(&req.password, &stored)? {
+        record_password_action_failure(ip_str.as_deref(), &auth.user_id);
         return Err(ApiError::Unauthorized(
             "current password is incorrect".into(),
         ));
@@ -973,6 +1052,16 @@ pub async fn delete_account(
         .fetch_all(&mut *tx)
         .await?;
     let orders_deleted = order_ids.len() as i64;
+    // FX4 (full scan P0-9 / W20-F1; helper implemented by FX3 in
+    // routes::orders): restore stock (+ variant stock, `sold`) for
+    // the user's still-open orders BEFORE their `order_items` rows
+    // are deleted — the helper reads those rows, so afterwards there
+    // is nothing left to restore from. Only placed/confirmed orders
+    // restore; shipped/delivered/completed already consumed their
+    // stock, cancelled already restored theirs. No coin refund (the
+    // coins_ledger rows go with the account). Inside this same
+    // transaction, called exactly once.
+    restore_orders_for_deleted_user(&mut tx, &auth.user_id).await?;
     for oid in &order_ids {
         sqlx::query(
             "DELETE FROM dispute_messages WHERE dispute_id IN \
@@ -1299,9 +1388,62 @@ mod tests {
         )
         .await
         .unwrap_err();
-        // B1-06: still a 409, but the message must not confirm that an
-        // account with this email already exists.
+        // B1-06 / FX4: still a 409, but the message is generic — it
+        // must not confirm that an account with this email already
+        // exists (no "already exists", no email in the message).
         assert!(matches!(err, ApiError::Conflict(ref m) if !m.contains("already exists")));
+        assert!(
+            matches!(err, ApiError::Conflict(ref m) if m == "Could not create the account with the provided details.")
+        );
+    }
+
+    #[tokio::test]
+    async fn buyer_phone_must_be_a_bd_mobile() {
+        // FX4 (W23-H2): "abc" / short numbers 400 on register and on
+        // PATCH /me, exactly like the seller side; a valid 11-digit
+        // BD mobile passes both.
+        let state = test_state().await;
+        let err = register(
+            state_arg(&state),
+            None,
+            Json(RegisterRequest {
+                email: "phone@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+                name: "Phone".into(),
+                phone: Some("abc".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(ref m) if m.contains("BD mobile")));
+        let created = register_user(&state, "phone2@nook.test", TEST_PASSWORD, "Phone").await;
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        let err = update_me(
+            auth.clone(),
+            state_arg(&state),
+            Json(UpdateMeRequest {
+                name: None,
+                phone: Some("not-a-number".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(ref m) if m.contains("BD mobile")));
+        let ok = update_me(
+            auth,
+            state_arg(&state),
+            Json(UpdateMeRequest {
+                name: None,
+                phone: Some("01712345678".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.phone.as_deref(), Some("01712345678"));
     }
 
     #[tokio::test]
@@ -1564,6 +1706,7 @@ mod tests {
         let Json(ok) = change_password(
             auth.clone(),
             state_arg(&state),
+            None,
             Json(ChangePasswordRequest {
                 current_password: TEST_PASSWORD.into(),
                 new_password: TEST_NEW_PASSWORD.into(),
@@ -1665,6 +1808,7 @@ mod tests {
         let err = change_password(
             auth.clone(),
             state_arg(&state),
+            None,
             Json(ChangePasswordRequest {
                 current_password: "nope-nope-nope".into(),
                 new_password: TEST_NEW_PASSWORD.into(),
@@ -1678,6 +1822,7 @@ mod tests {
         let err = change_password(
             auth.clone(),
             state_arg(&state),
+            None,
             Json(ChangePasswordRequest {
                 current_password: TEST_PASSWORD.into(),
                 new_password: "short".into(),
@@ -1691,6 +1836,7 @@ mod tests {
         let err = change_password(
             auth.clone(),
             state_arg(&state),
+            None,
             Json(ChangePasswordRequest {
                 current_password: TEST_PASSWORD.into(),
                 new_password: TEST_PASSWORD.into(),
@@ -1704,6 +1850,7 @@ mod tests {
         let Json(ok) = change_password(
             auth.clone(),
             state_arg(&state),
+            None,
             Json(ChangePasswordRequest {
                 current_password: TEST_PASSWORD.into(),
                 new_password: TEST_NEW_PASSWORD.into(),
@@ -1732,6 +1879,81 @@ mod tests {
         )
         .await
         .is_ok());
+    }
+
+    #[tokio::test]
+    async fn change_password_is_throttled_after_repeated_wrong_guesses() {
+        // FX4 (W01-P2-2): 5 wrong current-password guesses lock the
+        // account out (429) instead of allowing unbounded guessing
+        // behind a valid session. The failures are recorded directly
+        // (no Argon2 cost per guess in this test); the handler-level
+        // check then trips on the next attempt.
+        let state = test_state().await;
+        let created = register_user(&state, "throttle@nook.test", TEST_PASSWORD, "Throttle").await;
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        for _ in 0..MAX_AUTH_FAILURES {
+            record_password_action_failure(None, &auth.user_id);
+        }
+        let err = change_password(
+            auth.clone(),
+            state_arg(&state),
+            None,
+            Json(ChangePasswordRequest {
+                current_password: TEST_PASSWORD.into(),
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+    }
+
+    #[tokio::test]
+    async fn extractor_rejects_tokens_older_than_the_30_day_cap() {
+        // FX4 (P0-10): a token whose iat is 31 days old is rejected
+        // by the AuthUser extractor even though its exp is still in
+        // the future (refresh used to extend the session to ~60d).
+        // A fresh token for the same user passes.
+        use crate::auth::encode_token_full;
+        use axum::http::Request;
+        let state = test_state().await;
+        let created = register_user(&state, "oldcap@nook.test", TEST_PASSWORD, "OldCap").await;
+        let old_iat = chrono::Utc::now().timestamp() - JWT_MAX_SESSION_SECS - 86_400;
+        let old_token = encode_token_full(
+            &created.user.id,
+            &created.user.email,
+            "buyer",
+            &state.jwt_secret,
+            None,
+            created.user.token_version,
+            Some(old_iat),
+        )
+        .unwrap();
+        let req = Request::builder()
+            .uri("/api/v1/auth/me")
+            .header(AUTHORIZATION, format!("Bearer {old_token}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        let err = AuthUser::from_request_parts(&mut parts, &state)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Unauthorized(_)));
+        // Fresh token passes the extractor.
+        let req = Request::builder()
+            .uri("/api/v1/auth/me")
+            .header(AUTHORIZATION, format!("Bearer {}", created.token))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        let user = AuthUser::from_request_parts(&mut parts, &state)
+            .await
+            .unwrap();
+        assert_eq!(user.user_id, created.user.id);
     }
 
     async fn request_reset(state: &AppState, email: &str) -> PasswordResetResponse {
@@ -1969,6 +2191,7 @@ mod tests {
         let err = delete_account(
             auth.clone(),
             state_arg(&state),
+            None,
             Json(DeleteAccountRequest {
                 password: "wrongpassword".into(),
             }),
@@ -1979,6 +2202,7 @@ mod tests {
         let Json(res) = delete_account(
             auth,
             state_arg(&state),
+            None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
             }),
@@ -2021,6 +2245,100 @@ mod tests {
         )
         .await
         .is_err());
+    }
+
+    #[tokio::test]
+    async fn delete_account_restores_stock_for_open_orders() {
+        // FX4 (full scan P0-9 / W20-F1; helper by FX3): deleting a
+        // buyer account used to hard-delete their open orders without
+        // restoring stock (live residue: Spykar 41→39, sold 133→135).
+        // The restore must run inside delete_account, before the
+        // order_items rows are deleted.
+        let state = test_state().await;
+        let created = register_user(&state, "delstock@nook.test", TEST_PASSWORD, "DelStock").await;
+        // A product on somebody else's store, with a placed order
+        // from the deleting buyer.
+        let owner_id = Uuid::new_v4().to_string();
+        let hash = hash_password(TEST_PASSWORD).unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, 'seller')",
+        )
+        .bind(&owner_id)
+        .bind("delstock-owner@nook.test")
+        .bind(&hash)
+        .bind("Owner")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO stores (id, owner_user_id, name, slug, status) \
+             VALUES ('store-delstock', ?, 'DelStock Store', 'delstock-store', 'active')",
+        )
+        .bind(&owner_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO categories (id, name, parent_id) VALUES ('dept-delstock', 'Dept', NULL)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock) \
+             VALUES ('prod-delstock', 'store-delstock', 'dept-delstock', 'Widget', 100, 100, 10)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('ord-delstock', ?, 'store-delstock', 'NK-DELSTOCK-1', 'placed', 200, 200)",
+        )
+        .bind(&created.user.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('item-delstock', 'ord-delstock', 'prod-delstock', 'Widget', 100, 2, 200)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        // The stock decrement a checkout performs, applied by hand.
+        sqlx::query("UPDATE products SET stock = 8, sold = 2 WHERE id = 'prod-delstock'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        let Json(res) = delete_account(
+            auth,
+            state_arg(&state),
+            None,
+            Json(DeleteAccountRequest {
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.data.deleted);
+        assert_eq!(res.data.orders_deleted, 1);
+        let stock: i64 =
+            sqlx::query_scalar("SELECT stock FROM products WHERE id = 'prod-delstock'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        let sold: i64 = sqlx::query_scalar("SELECT sold FROM products WHERE id = 'prod-delstock'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(stock, 10);
+        assert_eq!(sold, 0);
     }
 
     #[tokio::test]
@@ -2082,6 +2400,7 @@ mod tests {
         let Json(res) = delete_account(
             auth,
             state_arg(&state),
+            None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
             }),
@@ -2157,6 +2476,7 @@ mod tests {
         let err = delete_account(
             auth.clone(),
             state_arg(&state),
+            None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
             }),
@@ -2178,6 +2498,7 @@ mod tests {
         let Json(res) = delete_account(
             auth,
             state_arg(&state),
+            None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
             }),
@@ -2295,6 +2616,7 @@ mod tests {
         let Json(res) = delete_account(
             auth,
             state_arg(&state),
+            None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.to_string(),
             }),

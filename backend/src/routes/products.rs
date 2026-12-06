@@ -801,6 +801,30 @@ pub(crate) async fn recompute_product_rating(
     Ok(())
 }
 
+/// Recompute `rating`/`reviews_count` for every drifted product from
+/// the live `reviews` rows, in one statement. Self-heal for drift that
+/// no write path can see: review create/edit and account-delete already
+/// recompute per product, but a review row removed outside the API
+/// (direct cleanup) leaves the stored count stale — full-scan 2026-12-06
+/// (W05-H1) found Spykar + Black Bow stuck at 2 with 1 live review
+/// each. There is no review-delete endpoint, so the only in-API removal
+/// is account deletion, which recomputes. Run this after any direct-DB
+/// review cleanup, or from a future maintenance sweep. Live rows are
+/// truth here — same caveat as [`recompute_product_rating`]: do not run
+/// it on a catalogue whose ratings/counts are deliberately imported.
+/// Returns the number of products whose stored values changed.
+pub(crate) async fn recompute_all_product_ratings(pool: &sqlx::SqlitePool) -> Result<u64> {
+    let res = sqlx::query(
+        "UPDATE products SET rating = COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = products.id), 0), \
+         reviews_count = (SELECT COUNT(*) FROM reviews WHERE product_id = products.id) \
+         WHERE reviews_count <> (SELECT COUNT(*) FROM reviews WHERE product_id = products.id) \
+         OR rating <> COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = products.id), 0)",
+    )
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected())
+}
+
 async fn review_summary(pool: &sqlx::SqlitePool, product_id: &str) -> Result<ReviewSummary> {
     let rows = sqlx::query(
         "SELECT rating, COUNT(*) AS n FROM reviews WHERE product_id = ? GROUP BY rating",
@@ -1047,9 +1071,10 @@ async fn department_with_subs(pool: &sqlx::SqlitePool, dept_id: &str) -> Result<
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("department {dept_id} not found")))?;
     let subs: Vec<Subcategory> = sqlx::query_as(
-        "SELECT c.id, c.name, COUNT(DISTINCT p.id) AS product_count FROM categories c \
-         LEFT JOIN products p ON p.category = c.parent_id AND (p.sub = c.name OR p.sub = c.id) \
-         AND p.deleted = 0 AND p.status = 'active' \
+        "SELECT c.id, c.name, COALESCE(SUM(pc.n), 0) AS product_count FROM categories c \
+         LEFT JOIN (SELECT category, sub, COUNT(*) AS n FROM products \
+         WHERE deleted = 0 AND status = 'active' GROUP BY category, sub) pc \
+         ON pc.category = c.parent_id AND (pc.sub = c.id OR pc.sub = c.name) \
          WHERE c.parent_id = ? GROUP BY c.id, c.name ORDER BY c.name",
     )
     .bind(dept_id)
@@ -1078,14 +1103,21 @@ async fn list_departments(
     // old loop ran `department_with_subs` per department (~93 sequential
     // queries for 46 departments). Counts exclude soft-deleted / draft
     // products, same as the single-department path (B2-01).
+    // Full-scan 2026-12-06 (FX3): the sub-count is pre-aggregated once
+    // per (category, sub) pair instead of joining every product row and
+    // COUNT(DISTINCT)-ing it — identical counts on the live catalogue
+    // (verified row-for-row), one fewer temp b-tree. The `pc.sub = c.id
+    // OR pc.sub = c.name` match stays: live data stores the subcategory
+    // id in `products.sub`, older/test rows store the name.
     let depts: Vec<(String, String)> =
         sqlx::query_as("SELECT id, name FROM categories WHERE parent_id IS NULL ORDER BY name")
             .fetch_all(&state.pool)
             .await?;
     let subs: Vec<SubcategoryRow> = sqlx::query_as(
-        "SELECT c.parent_id AS dept_id, c.id, c.name, COUNT(DISTINCT p.id) AS product_count \
-         FROM categories c LEFT JOIN products p ON p.category = c.parent_id AND (p.sub = c.name OR p.sub = c.id) \
-         AND p.deleted = 0 AND p.status = 'active' \
+        "SELECT c.parent_id AS dept_id, c.id, c.name, COALESCE(SUM(pc.n), 0) AS product_count \
+         FROM categories c LEFT JOIN (SELECT category, sub, COUNT(*) AS n FROM products \
+         WHERE deleted = 0 AND status = 'active' GROUP BY category, sub) pc \
+         ON pc.category = c.parent_id AND (pc.sub = c.id OR pc.sub = c.name) \
          WHERE c.parent_id IS NOT NULL GROUP BY c.parent_id, c.id, c.name \
          ORDER BY c.parent_id, c.name",
     )
@@ -2216,6 +2248,96 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn departments_counts_match_direct_product_counts() {
+        // Full-scan 2026-12-06 (FX3): guards the pre-aggregated count
+        // query in list_departments / department_with_subs — every
+        // subcategory count must equal a direct count of live products
+        // in that (department, sub), for both sub shapes (the fixture
+        // stores the subcategory name in products.sub, live data stores
+        // the id).
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        let depts = list_departments(State(st.clone())).await.unwrap().0.data;
+        for dept in &depts {
+            for sub in &dept.subcategories {
+                let direct: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM products WHERE category = ? \
+                     AND (sub = ? OR sub = ?) AND deleted = 0 AND status = 'active'",
+                )
+                .bind(&dept.id)
+                .bind(&sub.id)
+                .bind(&sub.name)
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+                assert_eq!(
+                    sub.product_count, direct,
+                    "count mismatch for {}/{}",
+                    dept.id, sub.id
+                );
+            }
+        }
+        // The single-department path agrees with the list path.
+        let one = get_department(State(st.clone()), Path("footwear".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        let from_list = depts
+            .iter()
+            .find(|d| d.id == "footwear")
+            .expect("footwear dept");
+        assert_eq!(one.subcategories.len(), from_list.subcategories.len());
+        for (a, b) in one.subcategories.iter().zip(&from_list.subcategories) {
+            assert_eq!(a.id, b.id);
+            assert_eq!(a.product_count, b.product_count);
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn recompute_all_product_ratings_heals_stale_counts() {
+        // Full-scan 2026-12-06 (FX3, W05-H1): a product whose stored
+        // count drifted from its live review rows is healed in place;
+        // a second run is a no-op for it.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, sub, name, price, original, stock, rating, reviews_count) \
+             VALUES ('drift1', 'urban', 'home', 'Tableware', 'Drifted mug', 100, 100, 5, 5.0, 2)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO reviews (id, product_id, user_id, reviewer_name, rating, title, body) \
+             VALUES ('r-drift1', 'drift1', NULL, 'Someone', 5, 't', 'b')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        recompute_all_product_ratings(&pool).await.unwrap();
+        let after: (i64, f64) =
+            sqlx::query_as("SELECT reviews_count, rating FROM products WHERE id = 'drift1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(after, (1, 5.0));
+        // No further drift for this product: stored values now match.
+        let drifted: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM products WHERE id = 'drift1' \
+             AND (reviews_count <> (SELECT COUNT(*) FROM reviews WHERE product_id = 'drift1') \
+             OR rating <> COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = 'drift1'), 0))",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(drifted, 0);
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -155,6 +155,21 @@ async function proxyApi(request, response, target) {
     delete headers.host;
     delete headers.connection;
     delete headers["content-length"];
+    // FX4 (full scan 2026-12-06, P0-2): forward the real client IP
+    // so the backend's per-IP rate limits are per-user, not one
+    // shared 127.0.0.1 bucket. The incoming chain (set by Pinggy,
+    // whose first entry is the real client) is preserved and the
+    // TCP peer appended, per X-Forwarded-For convention. The backend
+    // trusts XFF only from this loopback proxy (see main.rs
+    // trusted_proxy_ip), so a client-sent XFF never reaches it
+    // unvetted — the peer appended here is always last.
+    const incomingXff = request.headers["x-forwarded-for"];
+    const peerIp = request.socket.remoteAddress;
+    if (peerIp) {
+      headers["x-forwarded-for"] = incomingXff
+        ? `${incomingXff}, ${peerIp}`
+        : peerIp;
+    }
     // Pinggy forwards bodiless POSTs as chunked; forwarding the
     // transfer-encoding header with a buffered (empty) body makes
     // undici fetch throw, which the catch below turns into a 502.
@@ -222,6 +237,32 @@ async function sendSitemap(request, response) {
     response.writeHead(200, {
       ...baseHeaders,
       "Content-Type": "application/xml; charset=utf-8",
+      "Content-Length": Buffer.byteLength(body),
+      "Cache-Control": "no-cache",
+    });
+    if (request.method === "HEAD") response.end();
+    else response.end(body);
+  } catch {
+    await sendNotFound(response, request.method);
+  }
+}
+
+async function sendRobots(request, response) {
+  // FX4 (full scan 2026-12-06, W19): public/robots.txt is a template
+  // whose sitemap line points at http://localhost:3000 — serving it
+  // verbatim advertises localhost to crawlers. Rewrite the origin
+  // from this request, exactly like sendSitemap does.
+  const proto = (request.headers["x-forwarded-proto"] ?? "http")
+    .split(",")[0]
+    .trim();
+  const host = request.headers.host ?? "localhost:3000";
+  const origin = `${proto || "http"}://${host}`;
+  try {
+    const raw = await readFile(resolve(root, "robots.txt"), "utf8");
+    const body = raw.replaceAll("http://localhost:3000", origin);
+    response.writeHead(200, {
+      ...baseHeaders,
+      "Content-Type": "text/plain; charset=utf-8",
       "Content-Length": Buffer.byteLength(body),
       "Cache-Control": "no-cache",
     });
@@ -325,6 +366,12 @@ createServer(async (request, response) => {
     // sendSitemap) — never serve the localhost template verbatim.
     if (path === "/sitemap.xml") {
       await sendSitemap(request, response);
+      return;
+    }
+    // Same origin rewrite for robots.txt (see sendRobots): its
+    // sitemap line must name this host, not localhost.
+    if (path === "/robots.txt") {
+      await sendRobots(request, response);
       return;
     }
     const file = resolve(root, "." + (path === "/" ? "/index.html" : path));

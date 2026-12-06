@@ -240,7 +240,8 @@ pub struct RegisterRequest {
     /// Step 2: 'Own brand' | 'Other brands' | 'Both'.
     #[serde(default)]
     pub brand_type: Option<String>,
-    /// Step 2: category enrollment — up to 3 department ids.
+    /// Step 2: category enrollment — no limit on department ids
+    /// (user decision 2026-12-06).
     #[serde(default)]
     pub categories: Option<Vec<String>>,
 }
@@ -276,7 +277,10 @@ pub fn validate_register(req: &RegisterRequest) -> Result<String, ApiError> {
         ));
     }
     let name = req.store.name.trim();
-    if name.len() < 3 || name.len() > 40 {
+    // Full-scan 2026-12-06 (W23-M4): the cap is characters, not bytes —
+    // a Bangla name is ~3 bytes/char, so the byte count capped Bangla
+    // names at ~13 chars while the message promises 40.
+    if name.chars().count() < 3 || name.chars().count() > 40 {
         return Err(ApiError::BadRequest(
             "store name must be 3–40 characters".into(),
         ));
@@ -314,7 +318,8 @@ pub fn validate_register(req: &RegisterRequest) -> Result<String, ApiError> {
 
 /// Validate the steps 1–2 registration profile fields (migration 011):
 /// all optional, but a supplied value must be in shape — capped lengths,
-/// known enums, at most 3 enrolled categories. Shared by
+/// known enums, no limit on enrolled categories (user decision 2026-12-06:
+/// a seller may enroll in as many categories as they like). Shared by
 /// [`validate_register`] and the `PATCH /store` handler so a seller can
 /// correct these fields after registration under the same rules.
 #[allow(clippy::too_many_arguments)]
@@ -360,11 +365,9 @@ pub fn validate_store_profile_fields(
         }
     }
     if let Some(cats) = categories {
-        if cats.len() > 3 {
-            return Err(ApiError::BadRequest(
-                "at most 3 categories can be enrolled".into(),
-            ));
-        }
+        // No count limit on enrolment (user decision 2026-12-06): a seller
+        // may enroll in as many categories as they like. Each entry must
+        // still be a non-empty id.
         for c in cats {
             if c.trim().is_empty() || c.chars().count() > 80 {
                 return Err(ApiError::BadRequest(
@@ -724,7 +727,9 @@ pub fn valid_product_image_url(url: &str) -> bool {
 }
 
 pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
-    if req.name.trim().is_empty() || req.name.len() > 120 {
+    // Full-scan 2026-12-06 (W23-M4): the cap is characters, not bytes —
+    // sibling caps in this file already count chars.
+    if req.name.trim().is_empty() || req.name.chars().count() > 120 {
         return Err(ApiError::BadRequest(
             "product name is required (max 120 characters)".into(),
         ));
@@ -851,7 +856,7 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
             if v.name.trim().is_empty() {
                 return Err(ApiError::BadRequest("variant name is required".into()));
             }
-            if v.name.len() > 80 {
+            if v.name.chars().count() > 80 {
                 return Err(ApiError::BadRequest(
                     "variant name must be at most 80 characters".into(),
                 ));
@@ -1674,6 +1679,58 @@ mod tests {
     }
 
     #[test]
+    fn register_store_name_cap_counts_chars_not_bytes() {
+        // Full-scan 2026-12-06 (W23-M4): the 3–40 cap is characters,
+        // not UTF-8 bytes — a Bangla char is ~3 bytes, so the old byte
+        // count capped Bangla names at ~13 chars and let a 2-char
+        // Bangla name pass the 3-char floor.
+        let mut req = RegisterRequest {
+            account: RegisterAccount {
+                name: "Test Seller".into(),
+                email: "t@nook.test".into(),
+                password: "Str0ng!Pass".into(),
+                phone: None,
+            },
+            store_type: "direct".into(),
+            agreement_accepted: true,
+            store: RegisterStore {
+                name: format!("{} Shop", "অ".repeat(20)),
+                slug: None,
+                description: None,
+                phone: None,
+                address: None,
+            },
+            payout: RegisterPayout {
+                method: "Nagad".into(),
+                account: Some("01812345678".into()),
+            },
+            country: None,
+            seller_type: None,
+            company_name: None,
+            company_address: None,
+            tax_number: None,
+            rep_name: None,
+            rep_id: None,
+            brand_auth: None,
+            brand_type: None,
+            categories: None,
+        };
+        // 25 chars but 65 bytes: passes the char cap, slugifies to "shop".
+        assert_eq!(validate_register(&req).unwrap(), "shop");
+        // 41 chars: over the cap.
+        req.store.name = format!("{} Shop", "অ".repeat(36));
+        let err = validate_register(&req).unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert!(err.to_string().contains("3–40 characters"));
+        // 2 chars: under the 3-char floor (the old byte count saw 6
+        // bytes and let it through).
+        req.store.name = "অআ".into();
+        let err = validate_register(&req).unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert!(err.to_string().contains("3–40 characters"));
+    }
+
+    #[test]
     fn register_validation_rejects_common_password() {
         // Same denylist as the buyer path: "password123" must 400.
         let mut req = RegisterRequest {
@@ -1724,12 +1781,22 @@ mod tests {
         req.brand_type = Some("Both".into());
         req.categories = Some(vec!["women".into(), "home".into()]);
         assert!(validate_register(&req).is_ok());
-        // Bad enum / too many categories → 400.
+        // Bad enum → 400; 4+ categories is fine (no enrolment cap,
+        // user decision 2026-12-06).
         req.brand_type = Some("Whatever".into());
         assert!(validate_register(&req).is_err());
         req.brand_type = Some("Both".into());
         req.categories = Some(vec!["a".into(), "b".into(), "c".into(), "d".into()]);
-        assert!(validate_register(&req).is_err());
+        assert!(validate_register(&req).is_ok());
+        req.categories = Some(vec![
+            "a".into(),
+            "b".into(),
+            "c".into(),
+            "d".into(),
+            "e".into(),
+            "f".into(),
+        ]);
+        assert!(validate_register(&req).is_ok());
     }
 
     #[test]
@@ -1765,7 +1832,8 @@ mod tests {
             )
         };
         assert!(ok().is_ok());
-        // Bad enums and too many categories are 400s.
+        // Bad enums are 400s; category count is unlimited (user decision
+        // 2026-12-06), so 4+ categories must pass.
         assert!(validate_store_profile_fields(
             &None,
             &Some("Sole".into()),
@@ -1801,7 +1869,7 @@ mod tests {
             &None,
             &Some(vec!["a".into(), "b".into(), "c".into(), "d".into()]),
         )
-        .is_err());
+        .is_ok());
         // Over-long company name is a 400.
         assert!(validate_store_profile_fields(
             &None,

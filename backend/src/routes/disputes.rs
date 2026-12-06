@@ -206,7 +206,7 @@ async fn create_dispute_row(
     if reason.is_empty() {
         return Err(ApiError::BadRequest("reason is required".into()));
     }
-    if reason.len() > 2000 {
+    if reason.chars().count() > 2000 {
         return Err(ApiError::BadRequest(
             "reason is too long (max 2000 chars)".into(),
         ));
@@ -288,7 +288,12 @@ async fn create_dispute_row(
     let store_id: Option<String> = order.try_get("store_id")?;
     let id = uuid::Uuid::new_v4().to_string();
     // Slice B2 (PK-E C-22): the 5-day seller-response clock starts at
-    // creation (response_due_at = now + 5 days).
+    // creation (response_due_at = now + 5 days). Serializing a
+    // Vec<String> cannot fail in practice, but a panic here would abort
+    // the connection with no error envelope (full-scan 2026-12-06,
+    // W23-L1) — map it to a generic 500 like every other failure.
+    let evidence_json = serde_json::to_string(&req.evidence_urls)
+        .map_err(|e| ApiError::Internal(format!("failed to serialize dispute evidence: {e}")))?;
     sqlx::query(
         "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, evidence_urls, response_due_at) \
          VALUES (?, ?, ?, ?, ?, 'open', ?, ?, datetime('now', '+5 days'))",
@@ -299,7 +304,7 @@ async fn create_dispute_row(
     .bind(&store_id)
     .bind(&req.dispute_type)
     .bind(reason)
-    .bind(serde_json::to_string(&req.evidence_urls).unwrap())
+    .bind(evidence_json)
     .execute(pool)
     .await?;
     // B5-09: notify the store owner that a dispute was opened.
@@ -440,7 +445,7 @@ async fn reply_dispute(
     if message.is_empty() {
         return Err(ApiError::BadRequest("message is required".into()));
     }
-    if message.len() > 2000 {
+    if message.chars().count() > 2000 {
         return Err(ApiError::BadRequest(
             "message is too long (max 2000 chars)".into(),
         ));
@@ -895,6 +900,58 @@ mod tests {
             create_dispute_row(&pool, "u1", &bad2).await.unwrap_err(),
             ApiError::BadRequest(_)
         ));
+    }
+
+    #[tokio::test]
+    async fn bangla_reason_and_message_caps_count_chars_not_bytes() {
+        // Full-scan 2026-12-06 (W23-M4): a Bangla char is ~3 bytes, so
+        // the old byte caps cut Bangla text at ~666 chars instead of
+        // the intended 2000.
+        let pool = test_pool().await;
+        let state = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test-secret".into(),
+        };
+        let auth = AuthUser {
+            user_id: "u1".into(),
+            email: "a@t".into(),
+            role: "buyer".into(),
+        };
+        // 1000 Bangla chars (~3000 bytes) is inside the 2000-char cap.
+        let mut ok = req("o1");
+        ok.reason = "অ".repeat(1000);
+        let view = create_dispute_row(&pool, "u1", &ok).await.unwrap();
+        assert_eq!(view.status, "open");
+        // 2001 Bangla chars is over the cap.
+        let mut over = req("o1");
+        over.reason = "অ".repeat(2001);
+        let err = create_dispute_row(&pool, "u1", &over).await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert!(err.to_string().contains("too long"));
+        // Same for the reply message cap (the dispute is open).
+        let replied = reply_dispute(
+            State(state.clone()),
+            auth.clone(),
+            Path(view.id.clone()),
+            Json(ReplyDisputeRequest {
+                message: "অ".repeat(1000),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(replied.0.data.status, "open");
+        let err = reply_dispute(
+            State(state.clone()),
+            auth.clone(),
+            Path(view.id.clone()),
+            Json(ReplyDisputeRequest {
+                message: "অ".repeat(2001),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert!(err.to_string().contains("too long"));
     }
 
     #[tokio::test]
