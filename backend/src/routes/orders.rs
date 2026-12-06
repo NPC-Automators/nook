@@ -2658,18 +2658,56 @@ mod tests {
         // sum to the full coupon amount.
         let (pool, state) = test_pool().await;
         seed_shop(&pool).await;
-        // NOOKBF500 is the real hero coupon seeded by migration 012:
-        // flat 500, min spend 3100, sitewide, id 'coupon-nookbf500'.
+        // TESTFLAT500 is a test-only flat sitewide coupon seeded
+        // below (flat 500, min spend 3100, id
+        // 'coupon-test-flat500'). NOOKBF500 (migration 012) expired
+        // 2026-12-04 13:59 Dhaka per the coupons-OFF decision —
+        // never revive it; its expiry is asserted first below.
+        sqlx::query(
+            "INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, max_discount, expires_at, active) \
+             VALUES ('coupon-test-flat500', 'TESTFLAT500', 'flat', 0, 500, 3100, 'sitewide', NULL, '2099-01-01 00:00:00', 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         // p1 ×4 at the bundle price 900 (urban, 3600) + p2 ×1 (forma,
         // 500) → subtotal 4100 ≥ 3100, two store-orders.
         add_cart(&pool, "p1", 4).await;
         add_cart(&pool, "p2", 1).await;
+        // Expired NOOKBF500 must not place: preview marks the order
+        // unplaceable with a 0 discount for the code.
+        let expired = checkout_preview(
+            State(state.clone()),
+            test_user(),
+            Json(CheckoutPreviewBody {
+                address_id: Some("a1".into()),
+                city: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: Some(vec!["NOOKBF500".into()]),
+                coupon_code: None,
+                use_coins: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(
+            !expired.data.placeable,
+            "expired NOOKBF500 must block preview"
+        );
+        assert_eq!(expired.data.discount_total, 0);
+        assert_eq!(expired.data.discounts.len(), 1);
+        assert!(!expired.data.discounts[0].applies);
+        assert!(expired.data.discounts[0]
+            .reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("expired"));
         let body = || CheckoutBody {
             address_id: Some("a1".into()),
             city: None,
             phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
-            coupon_codes: Some(vec!["NOOKBF500".into()]),
+            coupon_codes: Some(vec!["TESTFLAT500".into()]),
             coupon_code: None,
             use_coins: None,
             payment_method: Some("cod".into()),
@@ -2682,7 +2720,7 @@ mod tests {
                 address_id: Some("a1".into()),
                 city: None,
                 shipping_method: Some("standard".into()),
-                coupon_codes: Some(vec!["NOOKBF500".into()]),
+                coupon_codes: Some(vec!["TESTFLAT500".into()]),
                 coupon_code: None,
                 use_coins: None,
             }),
@@ -2713,7 +2751,7 @@ mod tests {
         assert_eq!(grand, 3600);
         // Exactly ONE redemption row for the coupon.
         let redemptions: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'coupon-nookbf500'",
+            "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'coupon-test-flat500'",
         )
         .fetch_one(&pool)
         .await
@@ -2722,7 +2760,7 @@ mod tests {
         // The row sits on the first discounted order, with that
         // order's share — so its invoice line matches discount_total.
         let (r_order, r_amount): (String, i64) = sqlx::query_as(
-            "SELECT order_id, amount FROM coupons_redemptions WHERE coupon_id = 'coupon-nookbf500'",
+            "SELECT order_id, amount FROM coupons_redemptions WHERE coupon_id = 'coupon-test-flat500'",
         )
         .fetch_one(&pool)
         .await
@@ -2743,14 +2781,14 @@ mod tests {
                 "order {} must show its coupon line",
                 o.order.order_number
             );
-            assert_eq!(inv.data.discounts[0].code, "NOOKBF500");
+            assert_eq!(inv.data.discounts[0].code, "TESTFLAT500");
             assert_eq!(inv.data.discounts[0].amount, Some(o.order.discount_total));
             assert_eq!(inv.data.discount_total, o.order.discount_total);
             invoice_sum += inv.data.discounts[0].amount.unwrap_or(0);
         }
         assert_eq!(invoice_sum, 500);
         let oc_rows: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM order_coupons WHERE coupon_id = 'coupon-nookbf500'",
+            "SELECT COUNT(*) FROM order_coupons WHERE coupon_id = 'coupon-test-flat500'",
         )
         .fetch_one(&pool)
         .await
@@ -2769,10 +2807,10 @@ mod tests {
         .unwrap_err();
         assert!(
             matches!(err, ApiError::BadRequest(_)),
-            "second NOOKBF500 checkout must be 400, got {err:?}"
+            "second TESTFLAT500 checkout must be 400, got {err:?}"
         );
         let redemptions: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'coupon-nookbf500'",
+            "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'coupon-test-flat500'",
         )
         .fetch_one(&pool)
         .await

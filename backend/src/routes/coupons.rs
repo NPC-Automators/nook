@@ -1286,24 +1286,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn hero_black_friday_codes_exist() {
-        // Migration 012: the hero-advertised NOOKBF500 / NOOKBF370 are
-        // real platform coupons (flat, with the advertised minimums).
+    async fn hero_black_friday_codes_expired() {
+        // Coupons-OFF decision (2026-12-03): the hero-advertised
+        // NOOKBF500 / NOOKBF370 expired 2026-12-04 13:59 Dhaka
+        // (migration 012 stores 07:59 UTC). They must now validate
+        // as expired — never revive them, and never let a stale test
+        // re-assert validity.
         let pool = test_pool().await;
-        sqlx::query(
-            "INSERT INTO products (id, store_id, category, name, price, original, stock) \
-             VALUES ('p3', 's1', 'c1', 'Cheap', 1000, 1000, 100)",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
         let (state, auth) = test_state(pool);
         let big = vec![ValidateItem {
             product_id: "p1".into(), // ৳10,000 ≥ both minimums
             qty: 1,
             variant_id: None,
         }];
-        for (code, off) in [("NOOKBF500", 500), ("NOOKBF370", 370)] {
+        for code in ["NOOKBF500", "NOOKBF370"] {
             let res = validate_coupon(
                 State(state.clone()),
                 auth.clone(),
@@ -1314,26 +1310,18 @@ mod tests {
             )
             .await
             .unwrap();
-            assert!(res.0.data.valid, "{code} must validate");
-            assert_eq!(res.0.data.discount, off);
+            assert!(!res.0.data.valid, "{code} must not validate after expiry");
+            assert_eq!(res.0.data.discount, 0);
+            assert!(
+                res.0
+                    .data
+                    .reason
+                    .as_deref()
+                    .unwrap_or("")
+                    .contains("expired"),
+                "{code} reason must say expired: {:?}",
+                res.0.data.reason
+            );
         }
-        // Below the minimum spend the code is honestly invalid.
-        let small = vec![ValidateItem {
-            product_id: "p3".into(), // ৳1,000 < 1,850
-            qty: 1,
-            variant_id: None,
-        }];
-        let res = validate_coupon(
-            State(state),
-            auth,
-            Json(ValidateRequest {
-                code: "NOOKBF370".into(),
-                items: small,
-            }),
-        )
-        .await
-        .unwrap();
-        assert!(!res.0.data.valid);
-        assert!(res.0.data.reason.unwrap().contains("1850"));
     }
 }
