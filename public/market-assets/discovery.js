@@ -4,6 +4,24 @@ import { esc, stores, read, bulkUnitPrice, products, ensureCatalog } from "./sui
 import { getApi, noteApiError, fetchCatalogPage } from "./catalog.js";
 
 const known = new Set(departments.map(([id]) => id));
+/* Homepage rebuild (2026-12-06): the reference nav groups several
+   real departments under one label (Fashion = women's + men's +
+   footwear + kids' fashion; Electronics = tech + phones + computers
+   + gaming; Home & Living = home + furniture + lighting + garden;
+   Beauty & Health = beauty + health). The backend list endpoint
+   takes one department, so a group can never go through the API —
+   findResults()/findResultsRemote() run groups over the hydrated
+   catalogue instead (see needsHydrated below). Group ids are real
+   URL departments (?department=fashion) and parse in searchState. */
+export const categoryGroups = {
+  electronics: ["tech", "phones", "computers", "gaming"],
+  fashion: ["women", "men", "footwear", "girls", "boys"],
+  "home-living": ["home", "furniture", "lighting", "garden"],
+  "beauty-health": ["beauty", "health"],
+};
+const groupIds = new Set(Object.keys(categoryGroups));
+export const isCategoryGroup = (id) => groupIds.has(id);
+export const groupDepartments = (id) => categoryGroups[id] ?? null;
 /* NO DEMO DATA: no hardcoded brand list. Brands come only from the
    live catalogue (GET /products via ensureCatalog) — refreshBrands()
    fills this array after hydration; until then it is empty and the
@@ -242,9 +260,9 @@ export const PRICE_PRESETS = [
   { value: "all", label: "All prices", min: "", max: "" },
   { value: "0-500", label: "Under ৳500", min: "", max: 500 },
   { value: "500-1000", label: "৳500 – ৳1,000", min: 500, max: 1000 },
-  { value: "1000-2500", label: "৳1,000 – ৳2,500", min: 1000, max: 2500 },
-  { value: "2500-5000", label: "৳2,500 – ৳5,000", min: 2500, max: 5000 },
-  { value: "5000-", label: "Over ৳5,000", min: 5000, max: "" },
+  { value: "1000-2000", label: "৳1,000 – ৳2,000", min: 1000, max: 2000 },
+  { value: "2000-5000", label: "৳2,000 – ৳5,000", min: 2000, max: 5000 },
+  { value: "5000-", label: "Above ৳5,000", min: 5000, max: "" },
 ];
 export const pricePresetFor = (min, max) =>
   PRICE_PRESETS.find((p) => String(p.min) === String(min ?? "") && String(p.max) === String(max ?? ""))?.value ?? "all";
@@ -322,7 +340,7 @@ export function searchState(params) {
   const maxRaw = number(params.get("max"));
   const brandRaw = (params.get("brand") || "").slice(0, 30);
   return {
-    category: known.has(cat) || cat === "deals" ? cat : "all",
+    category: known.has(cat) || groupIds.has(cat) || cat === "deals" ? cat : "all",
     sub: normalizeSubParam(cat, params.get("sub")),
     /* Loop 6 (H3): `?search=` is an alias for `?q=` — a shared or
        bookmarked `/?search=shoes` URL used to render the unfiltered
@@ -342,7 +360,7 @@ export function searchState(params) {
       minRaw !== "" && maxRaw !== ""
         ? Math.max(minRaw, maxRaw)
         : maxRaw,
-    rating: [4, 5].includes(Number(params.get("rating")))
+    rating: [3, 4, 5].includes(Number(params.get("rating")))
       ? Number(params.get("rating"))
       : 0,
     /* Unknown brands used to filter to 0 results while the Brand control
@@ -652,6 +670,7 @@ export function searchFilters(state, opts = {}) {
      selected seller, so an explicitly chosen store is never dropped
      mid-search. */
   return `${chips}<div class="small-heading"><h3>${label("Filters")}</h3><button type="button" class="text-button" data-search-clear>${label("Clear")}</button></div>
+ <p class="facet-pending" data-facet-pending hidden>${t("Selection not applied yet — press Apply filters to update the results.", "নির্বাচন এখনো প্রয়োগ হয়নি — ফলাফল আপডেট করতে ফিল্টার প্রয়োগ করুন চাপুন।")}</p>
  <details class="facet-group" open><summary>${label("Deals & discounts")}</summary><div class="facet-options">
  <label class="facet-check"><input type="checkbox" name="deals" value="1" ${state.deal ? "checked" : ""}> ${label("Sale")}</label>
  <label class="facet-check"><input type="checkbox" name="freeship" value="1" ${state.freeship ? "checked" : ""}> ${label("Free shipping over ৳1,500")}</label>
@@ -674,8 +693,9 @@ export function applyFilters(state, form) {
   const f = new FormData(form),
     min = number(f.get("min")),
     max = number(f.get("max"));
-  /* Validate the rating (only 4/5 exist, like searchState). */
-  const rating = [4, 5].includes(Number(f.get("rating")))
+  /* Validate the rating (3/4/5 exist, like searchState — the
+     reference filter rail offers ★★★ & up too). */
+  const rating = [3, 4, 5].includes(Number(f.get("rating")))
     ? Number(f.get("rating"))
     : 0;
   /* Attribute facets from the form (attr_<key> radios, one value per
@@ -873,7 +893,9 @@ export function findResults(products, state, sellerOf) {
       (state.category === "all" ||
         (state.category === "deals"
           ? item.discount >= 25
-          : item.category === state.category)) &&
+          : groupDepartments(state.category)
+            ? groupDepartments(state.category).includes(item.category)
+            : item.category === state.category)) &&
       (!matchSub || subMatches(item)) &&
       tokens.every(
         (token) =>
@@ -1008,6 +1030,7 @@ export async function findResultsRemote(
      sends sort=discount to the API. */
   const needsHydrated =
     state.category === "deals" ||
+    isCategoryGroup(state.category) ||
     state.deal ||
     state.bulk ||
     Object.values(state.attrs ?? {}).some((values) => values.length);

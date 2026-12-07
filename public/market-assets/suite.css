@@ -1,24 +1,9 @@
 :root {
-  /* AliExpress palette, measured live 27 Nov 2026. */
-  --red: #F45116;
-  --red-deep: #19191F;
-  --red-soft: #FFF1E9;
-  --page: #ffffff;
-  --ink: #19191F;
-  --muted: #66666F;
-  --line: #EAEAEA;
-  --tile: #F8F8F9;
-  --ax-green: #018942;
-  --ax-cream: #FFF7F2;
-  --ax-yellow: #FFE3D4;
-  --ax-pinkhot: #F45116;
-  --ax-super: #F45116;
-  --ax-green-soft: #e6f4ec;
-  --red-dark: #E8490B;
-  --on-dark: #FFFFFF;
-  --on-dark-dim: #b0b2b7;
-  --paper: #fff;
-  --radius: 12px;
+  /* FX6 (full-scan D01-H-02): colour tokens live ONLY in market.css now
+     (single source of truth) — this file keeps just --gutter, its own
+     layout token. market.css loads first on both pages, so --red,
+     --red-dark, --ax-green-soft, --surface, --error* and --scrim all
+     resolve from there. */
   --gutter: clamp(12px, 2vw, 28px);
   font-family: Jakarta, system-ui, sans-serif;
 }
@@ -166,6 +151,11 @@
 }
 .crumb a {
   font-weight: 750;
+  /* Loop 2 fix-up (FX2-FE): breadcrumb links were 18px tall — 24px
+     minimum tap target. */
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
 }
 .crumb span:last-child {
   color: var(--ink);
@@ -248,7 +238,7 @@
 }
 /* L12 P5: persistent bulk-ship validation error in the seller orders
    bulk bar (the 2.4s toast alone was missed). */
-.bulk-error { color: var(--red-dark); font-size: 13px; margin: 6px 0 0; }
+.bulk-error { color: var(--error); font-size: 13px; margin: 6px 0 0; }
 /* Phase 4 — SuperDeals badge + bundle tag row under the PDP price. */
 .pdp-promos {
   display: flex;
@@ -276,6 +266,18 @@
 .empty-suite {
   padding: 24px;
 }
+/* FX6 (full-scan D10-M6): logged-out gates (cart/checkout/account/
+   orders) rendered as a ~165px card in a 400px main — a small card in
+   a large empty void. Full-page empty states that are direct children
+   of #suite-main fill the viewport height and centre their content.
+   Inline empty states (search no-results, wishlist tabs) are nested
+   deeper, so this rule never touches them. */
+#suite-main > .surface.empty-suite { min-height: min(58vh, 520px); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 32px 24px; }
+/* Council L2 (S-FE-2): logged-out gates (cart/checkout/account/orders)
+   are compact cards with both actions, not a ~500px void with one
+   pill. The heading above already carries the explanation. */
+#suite-main > .surface.empty-suite.gate-card { min-height: 0; max-width: 560px; margin-inline: auto; padding: 28px 24px; }
+.gate-card .gate-actions { justify-content: center; flex-wrap: wrap; }
 .empty-suite p {
   margin-block: 6px 14px;
   color: var(--muted);
@@ -343,6 +345,12 @@
 }
 .department-card h2 {
   font-size: 17px;
+  /* Council L1 (FX-FE): "Phones & Telecommunications" split mid-word
+     ("Telecommunicatio / ns") @390 — the card inherits
+     overflow-wrap:anywhere from .department-card. Hyphenate instead. */
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: auto;
 }
 .department-card h2 a:hover,
 .department-card div a:hover {
@@ -1238,7 +1246,7 @@
   min-height: 44px;
 }
 .field-error {
-  color: #E8490B;
+  color: var(--error);
   font-size: 12px;
   margin: 4px 0 0;
 }
@@ -1313,6 +1321,33 @@ button.solid[data-do="confirm-receipt"]:hover {
   white-space: normal;
   min-width: 200px;
   overflow-wrap: break-word;
+}
+/* Council L1: the Returns & disputes tables STILL ran 1299px wide in
+   a 1254px card @1280, clipping "Open dispute" — the Reason wrap
+   above was not enough, the other nowrap columns kept the table
+   wider than its card. Desktop-only: at phone widths the table
+   legitimately scrolls inside its card, and that behaviour is kept.
+   Fixed layout + explicit Action/Status widths so the table can
+   never exceed its card; the long Reason/Buyer cells wrap instead.
+   The right-edge mask fade is dropped on these two tables — with no
+   overflow there is nothing to scroll to, and the fade itself dimmed
+   the Action column (seller.js only removes it at max scroll, which
+   a fitting table never reaches). */
+@media (min-width: 851px) {
+  .returns-table .commerce-table,
+  .disputes-table .commerce-table { table-layout: fixed; width: 100%; }
+  .returns-table .commerce-table :is(th, td),
+  .disputes-table .commerce-table :is(th, td) { white-space: normal; overflow-wrap: break-word; }
+  .returns-table .commerce-table th:last-child,
+  .disputes-table .commerce-table th:last-child { width: 132px; }
+  .returns-table .commerce-table th:nth-last-child(2),
+  .disputes-table .commerce-table th:nth-last-child(2) { width: 108px; }
+  .returns-table .commerce-table th:first-child,
+  .disputes-table .commerce-table th:first-child { width: 78px; }
+  .returns-table .commerce-table td:last-child,
+  .disputes-table .commerce-table td:last-child { white-space: nowrap; }
+  .returns-table .table-wrap,
+  .disputes-table .table-wrap { -webkit-mask-image: none; mask-image: none; }
 }
 .commerce-table {
   border-collapse: collapse;
@@ -1585,8 +1620,11 @@ button.solid[data-do="confirm-receipt"]:hover {
   gap: 4px;
   font-size: 12px;
 }
+/* W10 (full-scan 2026-12-06): checkout/cart radios + checkboxes used the
+   browser-default blue dot (ship-option/payment radios had no accent-color
+   at all; facet-check boxes were dark ink). Theme orange everywhere. */
 .facet-check input {
-  accent-color: var(--ink);
+  accent-color: var(--red);
 }
 .facet-shell .solid {
   justify-content: center;
@@ -1795,7 +1833,10 @@ button.solid[data-do="confirm-receipt"]:hover {
 }
 
 /* ---- Phase 3C: commerce / PDP / cart / account ---- */
-.save-line { color: var(--red); font-size: 12px; font-weight: 750; margin: 4px 0; }
+/* Council L1 F16 (FX-FE): was color: var(--red) (#F45116, 3.48:1 on
+   white) — the PDP "Save …" line and commerce save-line now use the
+   AA-passing --red-text token (#C2410C, 5.18:1, market.css :root). */
+.save-line { color: var(--red-text); font-size: 12px; font-weight: 750; margin: 4px 0; }
 .save-line.big { font-size: 14px; }
 .pdp-coupon { font-size: 12px; background: var(--ax-cream); border-radius: 6px; padding: 7px 9px; margin: 6px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pdp-coupon strong { color: var(--red); }
@@ -1808,7 +1849,21 @@ button.solid[data-do="confirm-receipt"]:hover {
 .ship-fee-line { margin-top: 4px; }
 .ship-options-field { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 10px 0; display: grid; gap: 8px; }
 .ship-options-field legend { font-size: 12px; font-weight: 800; padding: 0 4px; }
-.ship-option-row { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; font-weight: 400; }
+.ship-option-row { display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 400; }
+/* FX6 (full-scan D07-M1): the radio was a 44px-tall box (from the
+   .suite-form min-height rule) with flex-start alignment, so its dot
+   sat ~15px below the label's centre on single-line payment rows.
+   Native-size radio, vertically centred on the label — the whole label
+   row stays the click target, so the touch target does not shrink.
+   Delivery rows (multi-line labels) centre the same way and read fine. */
+.ship-option-row input[type="radio"] { flex: 0 0 auto; width: 18px; height: 18px; min-height: 0; margin: 0; }
+/* W10 (full-scan 2026-12-06): checkout delivery-option + payment-method
+   radios and search-filter radios had no accent-color, so Chromium drew
+   the browser-default blue dot. Theme orange, matching .facet-check. */
+.ship-option-row input[type="radio"],
+.facet-radio input[type="radio"] {
+  accent-color: var(--red);
+}
 /* F100-L1 F-C6: .suite-form label grid (0,1,1) beat this flex rule (0,1,0) — checkout + settings + dispute radios rendered detached. This (0,2,0) override restores flex everywhere. */
 .suite-form .ship-option-row { display: flex; }
 .pdp-thumb-video { display: flex; align-items: center; justify-content: center; background: var(--ink); color: #fff; font-size: 11px; font-weight: 800; min-height: 64px; }
@@ -1830,7 +1885,7 @@ button.solid[data-do="confirm-receipt"]:hover {
 .hist-bars { flex: 1; display: grid; gap: 4px; }
 .hist-row { display: grid; grid-template-columns: 28px 1fr 22px; gap: 8px; align-items: center; background: none; border: 0; padding: 2px 0; font-size: 12px; cursor: pointer; text-align: left; }
 .hist-bar { height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; }
-.hist-bar span { display: block; height: 100%; background: var(--ink); }
+.hist-bar span { display: block; height: 100%; background: linear-gradient(135deg, #FF641F, #F45116); }
 .helpful-btn { margin-top: 6px; font-size: 11px; }
 .qa-list { display: grid; gap: 8px; margin-top: 10px; }
 /* F100-L5 W2 (W4-N1b): unbroken 1,000-char strings (e.g. the junk "xxx…"
@@ -1943,6 +1998,17 @@ button.solid[data-do="confirm-receipt"]:hover {
 /* G15 header (search-by-image, EN/BDT, account menu) lives in storefront.js/css (3B) — not duplicated here. */
 /* rich footer (commerce.html) */
 .suite-footer { display: block; padding: 28px var(--gutter); border-top: 1px solid var(--line); background: #fff; color: var(--muted); font-size: 12px; }
+/* Council Loop 1 (S-FE-6, F-P0-1 + F2/F3): CLS — the static first paint
+   shows the footer in the viewport (main is empty / 400px floor), and
+   every later growth above it (header paint, skeleton, real content)
+   shoves it below the fold — measured +1.0 on PDP, +0.18–0.53 on
+   every other commerce page. Hold the footer out of the first paints
+   entirely: it is display:none until JS adds body.nook-ready after the
+   first REAL content paint (suite.js paint(), never on a skeleton), so
+   by the time it appears it sits below the fold and its appearance
+   shifts nothing. If JS never runs the page is unusable anyway (main
+   is JS-rendered), so nothing is lost. */
+body:not(.nook-ready) .suite-footer { display: none; }
 /* Loop 2 W2 (F-C3): the Eva pill is fixed over the bottom 63px of the
    viewport (16px + 47px tall), so at max scroll it covered the footer
    "Keyboard shortcuts" button — 61% of it at 1280 EN. On the four views
@@ -1962,6 +2028,10 @@ body:has(#eva-widget) .suite-footer { padding-bottom: 80px; }
 .footer-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; max-width: 1100px; margin: 0 auto 20px; text-align: left; }
 .footer-grid h3 { font-size: 13px; margin-bottom: 8px; }
 .footer-grid a, .footer-grid span { display: block; font-size: 12px; color: var(--muted); padding: 3px 0; }
+/* Loop 2 fix-up (FX2-FE): footer links were 18–20px tall — 24px minimum
+   tap target (links only; the spans are not tappable). */
+.footer-grid a { display: flex; align-items: center; min-height: 24px; }
+.footer-legal a { display: inline-flex; align-items: center; min-height: 24px; }
 .footer-trending { max-width: 1100px; margin: 0 auto 16px; text-align: left; }
 .footer-trending h3 { font-size: 13px; margin-bottom: 8px; }
 .footer-seo { max-width: 1100px; margin: 0 auto 16px; text-align: left; font-size: 12px; color: var(--muted); }
@@ -1971,8 +2041,15 @@ body:has(#eva-widget) .suite-footer { padding-bottom: 80px; }
 .app-promo span { font-size: 12px; color: var(--on-dark-dim); }
 /* Loop 25 W1 (L24-W4-5): the commerce app-promo reuses the home footer
    badge pills; on the dark promo they need white text and a light
-   border, not the dim promo-body colour / muted border. */
-.app-promo .footer-app-badges span { color: #fff; border-color: rgba(255, 255, 255, 0.45); }
+   border, not the dim promo-body colour / muted border.
+   Council L1 F4 (FX-FE): S-FE-1's market.css rule gives these pills a
+   white background + dark text, but this selector (higher specificity)
+   used to force white text on a transparent background — which only
+   read correctly while the pill stayed transparent. End state per
+   S-FE-1's handoff: dark text on the white pill on every page, so
+   this rule now states the pill explicitly (same values as
+   market.css .footer-app-badges span). */
+.app-promo .footer-app-badges span { color: #19191F; background: #fff; border-color: #E5C9B8; }
 @media (max-width: 760px) {
   .search-layout { grid-template-columns: minmax(0, 1fr); }
   .search-facets { position: static; }
@@ -2136,7 +2213,7 @@ html { scroll-padding-top: 130px; }
 .rich-cart { position: absolute; right: 5px; bottom: 5px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgb(25 25 25 / 0.18); display: grid; place-items: center; cursor: pointer; z-index: 2; }
 .rich-cart:hover { background: var(--ink); color: #fff; }
 .rich-cart .glyph { width: 20px; height: 20px; }
-.bf-tag { position: absolute; top: 6px; left: 6px; font-size: 10px; font-weight: 800; background: var(--red); color: #fff; border-radius: 4px; padding: 2px 6px; }
+.bf-tag { position: absolute; top: 6px; left: 6px; font-size: 11px; font-weight: 800; background: var(--red); color: #fff; border-radius: 4px; padding: 2px 6px; }
 .welcome-strip { position: absolute; left: 0; right: 0; bottom: 0; background: #FFF1E9; color: var(--red); font-size: 10px; font-weight: 800; text-align: center; padding: 3px 4px; }
 .rich-tagline { font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .ship-note { font-size: 11px; color: var(--ax-green); font-weight: 700; }
@@ -2309,12 +2386,22 @@ html { scroll-padding-top: 130px; }
 .review-page-num.active { background: #F45116; color: #fff; border-color: #F45116; }
 /* Share to SNS modal (report 31): exactly three large circles. */
 .share-icons { display: flex; gap: 22px; justify-content: center; padding: 26px 0 10px; }
+/* Council L2 (S-FE-2): bare "f / P / X" letters named no network —
+   each circle now carries its visible network name underneath. */
+.share-item { display: flex; flex-direction: column; align-items: center; gap: 8px; text-decoration: none; }
+.share-item small { font-weight: 700; color: var(--ink); }
 .share-icon { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; font-weight: 800; color: #fff; text-decoration: none; }
 .share-facebook { background: #1877f2; }
 .share-pinterest { background: #e60023; }
 .share-x { background: #19191F; }
 /* Quick-view modal (report 30 §1): wide dialog, 3 columns. */
 #suite-dialog.qv-wide, #suite-dialog.similar-wide { width: min(1060px, 96vw); max-width: 1060px; }
+/* Council L2 (S-FE-2): short confirms (delete account) size to their
+   content instead of filling the full-height side panel. The base
+   dialog pins top:0 + bottom:0, which stretches height:auto to full
+   height — so the compact variant also unpins top/bottom, and auto
+   vertical margins centre it. */
+#suite-dialog.dialog-compact { inset: auto 0 auto auto; height: auto; max-height: calc(100dvh - 32px); margin-top: auto; margin-bottom: auto; }
 .qv-wrap { position: relative; }
 .qv-close { position: absolute; top: -6px; right: -6px; z-index: 2; width: 44px; height: 44px; border-radius: 50%; border: 0; background: #19191F; color: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
 /* Loop 25: dialog close × was 35×35 @1280 (44px only inside the ≤760px block). */

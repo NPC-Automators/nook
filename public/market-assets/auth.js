@@ -107,7 +107,57 @@ function findDialog() {
 let currentMode = null; // "login" | "register" | null — guards double-open.
 let lastFocused = null; // element that opened the modal — focus returns here on close.
 let backdropBound = false; // backdrop-click handler is attached once per dialog.
+let trapBound = false; // Tab-trap handler is attached once per dialog.
 let socialNoteTimer = null; // hides the "social login coming soon" note again.
+/* Council L1 P3: overflow:hidden on <html>/<body> blocks wheel/touch
+   scrolling but NOT a programmatic window.scrollTo() — Chrome lets JS
+   scroll an overflow:hidden document (verified in headless + full
+   Chromium). So the lock is enforced by a scroll guard too: while the
+   modal is open, any scroll (user or programmatic) is snapped back to
+   the position the page had when the modal opened. */
+let authScrollLockY = null;
+function authScrollGuard() {
+  if (authScrollLockY == null) return;
+  if (window.scrollY !== authScrollLockY) window.scrollTo(0, authScrollLockY);
+}
+let scrollGuardBound = false;
+
+/* Council L1 F8/F9: the element that opened the modal is the Sign in /
+   Register item inside the Account dropdown — hidden once the modal
+   closes, so focusing it drops focus to <body>. Resolve the VISIBLE
+   trigger instead: the header .market-account button. */
+function visibleFocusTarget() {
+  const accountBtn = document.querySelector(".market-account");
+  if (accountBtn && accountBtn.getBoundingClientRect().width > 0 && accountBtn.getBoundingClientRect().height > 0) return accountBtn;
+  if (lastFocused && document.contains(lastFocused)) {
+    const r = lastFocused.getBoundingClientRect?.();
+    if (r && r.width > 0 && r.height > 0) return lastFocused;
+  }
+  return null;
+}
+/* Council L1 F9: trap Tab inside the open auth dialog — the old code
+   let Tab walk out after the last focusable (Google → GitHub → Apple →
+   "Create an account" → BODY). Wraps first↔last; ignores keys when
+   the dialog is not the open auth modal (the shared dialog also serves
+   the cart drawer). */
+function trapAuthTab(event) {
+  const found = findDialog();
+  if (!found || !found.dialog || event.key !== "Tab") return;
+  const dialog = found.dialog;
+  if (!dialog.open || !dialog.classList.contains("auth-premium")) return;
+  const focusables = [...dialog.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    .filter((el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
+  if (!focusables.length) { event.preventDefault(); return; }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
 
 function render(mode) {
   const found = findDialog();
@@ -188,6 +238,17 @@ function render(mode) {
   // is removed again on close (see the document "close" listener below).
   dialog.classList.add("auth-premium");
   document.body.classList.add("auth-modal-open");
+  /* Council L1 P3: body-only overflow lock still lets a programmatic
+     window.scrollTo() move the page behind the open modal — lock <html>
+     too (released in the close listener below), plus the scroll guard
+     (authScrollLockY), which is the part that actually stops JS
+     scrolling: overflow:hidden never blocks window.scrollTo(). */
+  document.documentElement.classList.add("auth-modal-open");
+  authScrollLockY = window.scrollY;
+  if (!scrollGuardBound) {
+    scrollGuardBound = true;
+    window.addEventListener("scroll", authScrollGuard);
+  }
   if (!wasOpen) lastFocused = document.activeElement;
   // Backdrop click closes — attached once, only acts while auth-premium.
   if (!backdropBound) {
@@ -195,6 +256,11 @@ function render(mode) {
     dialog.addEventListener("click", (event) => {
       if (event.target === dialog && dialog.classList.contains("auth-premium")) dialog.close();
     });
+  }
+  // Focus trap — attached once per dialog (see trapAuthTab above).
+  if (!trapBound) {
+    trapBound = true;
+    dialog.addEventListener("keydown", trapAuthTab);
   }
 
   const form = body.querySelector("[data-auth-form]");
@@ -337,7 +403,14 @@ document.addEventListener("close", (event) => {
     currentMode = null;
     found.dialog.classList.remove("auth-premium");
     document.body.classList.remove("auth-modal-open");
-    if (lastFocused && document.contains(lastFocused)) lastFocused.focus();
+    document.documentElement.classList.remove("auth-modal-open");
+    authScrollLockY = null; /* release the scroll guard */
+    /* Council L1 F8: restore focus to the VISIBLE trigger — the header
+       .market-account button — not the dropdown item that opened the
+       modal (hidden after close, so the old lastFocused.focus() fell
+       through to <body> and keyboard users lost their place). */
+    const target = visibleFocusTarget();
+    if (target) target.focus();
     lastFocused = null;
   }
 }, true);

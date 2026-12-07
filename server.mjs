@@ -200,6 +200,19 @@ async function proxyApi(request, response, target) {
     "Cache-Control": "no-cache",
     "Content-Length": payload.length,
   };
+  // Council Loop 1 (F17 / E15 P3): the backend emits RateLimit-* on
+  // counted read GETs and Retry-After on 429s — forward them so live
+  // clients actually see them. Everything else upstream is still
+  // dropped (only content-type/length are passed through above).
+  for (const name of [
+    "retry-after",
+    "ratelimit-limit",
+    "ratelimit-remaining",
+    "ratelimit-reset",
+  ]) {
+    const value = upstream.headers.get(name);
+    if (value !== null) headers[name] = value;
+  }
   response.writeHead(upstream.status, headers);
   if (request.method === "HEAD") response.end();
   else response.end(payload);

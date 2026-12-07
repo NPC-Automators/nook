@@ -1,8 +1,8 @@
 import { departments } from "./taxonomy.js";
 import { esc, home as homeUrl, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, isSaleLive, getStoreFeedbackSummary, getStoreFeedback } from "./suite-data.js";
 import { ratingFor, ratingLabel, salesFor, fetchBrands, refreshDepartments } from "./discovery.js";
-import { fetchSearchSuggestions, fetchCatalogPage, getApi, noteApiError } from "./catalog.js";
-import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber, bnDigits, itemsLabel, pctOffLabel, soldLabel } from "./store-language.js";
+import { fetchSearchSuggestions, fetchCatalogPage, getApi, noteApiError, clearApiBackoff } from "./catalog.js";
+import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber, bnDigits, itemsLabel, soldLabel } from "./store-language.js";
 import { icons } from "./icons.js";
 import { api, isLoggedIn, logout } from "./api.js";
 import { showLogin, showRegister } from "./auth.js";
@@ -18,6 +18,14 @@ const cameraSvg = `<svg viewBox="0 0 256 256" width="20" height="20" fill="curre
 /* Account (user) glyph — icons.js has no person icon, so this is inline
    like the camera glyph above. */
 const userSvg = `<svg viewBox="0 0 256 256" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M128 128a48 48 0 1 0-48-48 48 48 0 0 0 48 48Zm0 16c-35.35 0-96 17.71-96 48v16a8 8 0 0 0 8 8h176a8 8 0 0 0 8-8v-16c0-30.29-60.65-48-96-48Z"/></svg>`;
+
+/* Location pin glyph (homepage rebuild 2026-12-06) — icons.js has no
+   pin, so this is inline like userSvg above. */
+const pinSvg = `<svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M128 16a88 88 0 0 0-88 88c0 75.3 80 132.17 83.4 134.6a8 8 0 0 0 9.2 0C136 236.17 216 179.3 216 104a88 88 0 0 0-88-88Zm0 120a32 32 0 1 1 32-32 32 32 0 0 1-32 32Z"/></svg>`;
+/* Globe glyph (language button) — icons.js has no globe, so inline
+   feather-style like pinSvg above; marks the utility-bar language
+   control as a language control instead of plain text. */
+const globeSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`;
 
 /* Loop 21 P3: a product with no image gets a proper visual placeholder
    tile — same footprint as a product image, neutral background, an
@@ -128,6 +136,18 @@ export const trendingTerms = [
   "Headphones", "Sneakers", "Sarees & Kurtas", "Mobile Phones",
   "Smart Home", "Kitchen & Dining", "Watches", "Luggage",
 ];
+
+/* Council Loop 1, S-FE-3 (P3): the rotating search placeholder showed
+   the English terms above in BN mode. Bangla display-only equivalents
+   (same order/length) for the placeholder rotation ONLY — the
+   suggestion tier keeps the English terms because those run a real
+   search against English product names. */
+export const trendingTermsBn = [
+  "হেডফোন", "স্নিকার", "শাড়ি ও কুর্তা", "মোবাইল ফোন",
+  "স্মার্ট হোম", "রান্নাঘর ও খাবার", "ঘড়ি", "লাগেজ",
+];
+const trendingPlaceholderTerms = () =>
+  storeLanguage() === "bn" ? trendingTermsBn : trendingTerms;
 
 /* AliExpress top-level order, measured live 29 Nov 2026 (slice 02):
    exactly 25 rows. Each row maps to the Nook department that carries it;
@@ -283,14 +303,55 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
      "Compare". The header re-paints on every paint, so the count
      stays fresh without any new plumbing. */
   const compareCount = (() => { try { return read("compare", []).filter((id) => typeof id === "string").length; } catch { return 0; } })();
-  container.innerHTML = `
-    <div class="market-header-main">
-      <a href="/" class="market-logo" aria-label="${label("Nook Market home")}">nook<span>.</span></a>
-      ${simpleHeader ? `<button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>` : ""}
-      <button type="button" class="market-header-action market-delivery" data-header="delivery">
-        ${icon("package")}<span><small>${label("Deliver to")}</small><strong data-delivery-label>${esc(label(deliveryCity()))}</strong></span>
-      </button>
-      <form id="search-form" class="market-search" action="/" role="search">
+  /* Homepage rebuild (2026-12-06): the reference header — utility bar
+     + search-only pill + Account / Wishlist / Cart + reference nav
+     taxonomy. Only when home:true (index.html) and not the simplified
+     header; commerce pages keep the existing header exactly. The
+     utility-bar buttons reuse the delegated data-header handlers
+     (delivery dialog, language panel), so no new wiring is needed. */
+  const homeHeader = home && !simpleHeader;
+  /* "More" holds the reference nav's leftovers: every AE top-level
+     department not already in the bar (bar groups cover tech/phones/
+     computers/gaming, women/men/footwear/girls/boys, home/furniture/
+     lighting/garden, beauty/health, sports, toys). */
+  const homeMoreIds = ["automotive", "appliances", "accessories", "pets", "hair", "office", "luggage", "baby", "grocery", "gift", "crafts", "business", "books"];
+  const homeMoreLinks = homeMoreIds.map((id) => [aeMenuLabel(id), id]);
+  const utilityBarHTML = homeHeader ? `
+    <div class="utility-bar">
+      <div class="utility-left">
+        <button type="button" class="utility-item" data-header="delivery">${pinSvg}<span class="u-full">${esc(label(deliveryCity()))}, ${label("Bangladesh")}</span><span class="u-short">${esc(label(deliveryCity()))}</span><span class="utility-caret" aria-hidden="true">⌄</span></button>
+        <span class="utility-div" aria-hidden="true"></span>
+        <button type="button" class="utility-item" data-header="language" aria-label="${t("Change language", "ভাষা বদলান")}">${globeSvg}<span class="u-full">${storeLanguage() === "bn" ? "বাংলা" : "English"}</span><span class="utility-caret" aria-hidden="true">⌄</span></button>
+        <span class="utility-div" aria-hidden="true"></span>
+        <button type="button" class="utility-item" data-header="language"><span>৳ BDT</span><span class="utility-caret" aria-hidden="true">⌄</span></button>
+      </div>
+      <div class="utility-right">
+        <a href="${url("orders")}"><span class="u-full">${label("Track Order")}</span><span class="u-short">${t("Track", "ট্র্যাক")}</span></a>
+        <a href="${url("help")}">${label("Help")}</a>
+        <a href="${url("seller")}" class="utility-seller">${icon("storefront")}<span class="u-full">${label("Become a Seller")}</span><span class="u-short">${t("Sell", "বিক্রি")}</span></a>
+      </div>
+    </div>` : "";
+  const homeNavHTML = `
+    <nav class="market-nav home-nav" aria-label="${label("Marketplace sections")}">
+      <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span><span class="nav-caret">⌄</span></button>
+      <a href="/?department=deals#catalogue">${label("Today's Deals")}</a>
+      <a href="${homeUrl("electronics")}">${label("Electronics")}</a>
+      <a href="${homeUrl("fashion")}">${label("Fashion")}</a>
+      <a href="${homeUrl("home-living")}">${label("Home & Living")}</a>
+      <a href="${homeUrl("beauty-health")}">${label("Beauty & Health")}</a>
+      <a href="${homeUrl("sports")}">${label("Sports")}</a>
+      <a href="${homeUrl("toys")}">${label("Toys & Games")}</a>
+      <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">${label("More")} <span class="nav-caret">⌄</span></button>
+      <div class="nav-more-menu" hidden>${homeMoreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
+    </nav>`;
+  /* Search-bar restore (2026-12-08, user order): the 2026-12-06 homepage
+     rebuild replaced the home bar with a search-only pill (no department
+     select, no image-search camera) against the user's order that the
+     search bar stay exactly as it was. Home now renders the same full
+     bar as every other page — department select + input + camera +
+     submit + suggestions + image panel. The home-search class stays so
+     the home header grid placement still applies. */
+  const searchFormHTML = `<form id="search-form" class="market-search${homeHeader ? " home-search" : ""}" action="/" role="search">
         <label class="sr-only" for="search-department">${label("Search department")}</label>
         <select id="search-department" name="department">
           <option value="all">${label("All")}</option>
@@ -298,7 +359,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
           ${departments.map(([key, name], index) => `<option value="${key}" ${key === department ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("")}
         </select>
         <label class="sr-only" for="search">${label("Search products")}</label>
-        <input id="search" type="search" name="q" placeholder="${esc(trendingTerms[0])}" maxlength="140" autocomplete="off">
+        <input id="search" type="search" name="q" placeholder="${esc(trendingPlaceholderTerms()[0])}" maxlength="140" autocomplete="off">
         <button type="button" class="search-image" data-header="image-search" aria-label="${t("Search by image", "ছবি দিয়ে খুঁজুন")}">${cameraSvg}</button>
         <button type="submit" aria-label="${label("Search")}">${icon("magnifying-glass")}</button>
         <div class="search-suggest" id="search-suggest" hidden></div>
@@ -307,31 +368,49 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
           <div class="search-image-drop" data-image-panel="drop"><p>${t("Drag an image here", "এখানে একটি ছবি টেনে আনুন")}</p><button type="button" class="search-image-upload" data-image-panel="upload">${t("Upload a photo", "ছবি আপলোড করুন")}</button></div>
           <p class="panel-note">${t("Tip: paste an image with CTRL+V. Image search matches filename keywords only — no image recognition.", "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।")}</p>
         </div>
-      </form>
-      <div class="market-app-wrap">
+      </form>`;
+  container.innerHTML = `
+    ${utilityBarHTML}
+    <div class="market-header-main${homeHeader ? " home-header-main" : ""}">
+      <a href="/" class="market-logo" aria-label="${label("Nook Market home")}">nook<span>.</span></a>
+      ${simpleHeader ? `<button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>` : ""}
+      ${homeHeader ? "" : `<button type="button" class="market-header-action market-delivery" data-header="delivery">
+        ${icon("package")}<span><small>${label("Deliver to")}</small><strong data-delivery-label>${esc(label(deliveryCity()))}</strong></span>
+      </button>`}
+      ${searchFormHTML}
+      ${homeHeader ? "" : `<div class="market-app-wrap">
         <button type="button" class="market-header-action market-app" data-header="app" aria-haspopup="true" aria-expanded="false">${icon("devices")}<span><small>${t("Download the", "ডাউনলোড করুন")}</small><strong>${t("Nook app", "নুক অ্যাপ")}</strong></span></button>
         <div class="header-panel app-panel" hidden>
           <p><strong>${t("Get the Nook app", "নুক অ্যাপ নিন")}</strong></p>
           <p class="panel-note">${t("No published app yet — the Nook app is coming soon.", "এখনো কোনো প্রকাশিত অ্যাপ নেই — নুক অ্যাপ শীঘ্রই আসছে।")}</p>
           <p class="app-badges"><span class="app-badge">App Store — ${t("coming soon", "শীঘ্রই আসছে")}</span><span class="app-badge">Google Play — ${t("coming soon", "শীঘ্রই আসছে")}</span></p>
         </div>
-      </div>
+      </div>`}
       <div class="market-language-wrap">
-        <button class="market-header-action market-language" type="button" data-header="language" aria-haspopup="true" aria-expanded="false" aria-label="${t("Change language and currency", "ভাষা ও মুদ্রা বদলান")}"><span class="flag-bd" aria-hidden="true"></span><span><small>${t("Ship to BD · BDT", "ডেলিভারি BD · BDT")}</small><strong>${t("EN · BDT", "বাংলা · BDT")}</strong></span></button>
+        ${homeHeader ? "" : `<button class="market-header-action market-language" type="button" data-header="language" aria-haspopup="true" aria-expanded="false" aria-label="${t("Change language", "ভাষা বদলান")}"><span class="flag-bd" aria-hidden="true"></span><span><small>${t("Ship to BD · BDT", "ডেলিভারি BD · BDT")}</small><strong>${t("EN · BDT", "বাংলা · BDT")}</strong></span></button>`}
         <div class="header-panel language-panel" hidden>
-          <p class="language-row"><strong>${t("Ship to", "ডেলিভারি")}</strong><span>Bangladesh</span></p>
-          <p class="language-row"><strong>${t("Language", "ভাষা")}</strong></p>
-          <div class="language-choices" role="group" aria-label="${t("Language", "ভাষা")}">
-            <button type="button" data-language="en" aria-pressed="${storeLanguage() === "en"}">English</button>
-            <button type="button" data-language="bn" aria-pressed="${storeLanguage() === "bn"}">বাংলা</button>
+          <div class="lp-section">
+            <div class="lp-row">
+              <span class="lp-icon" aria-hidden="true">${pinSvg}</span>
+              <span class="lp-label">${t("Ship to", "ডেলিভারি")}</span>
+              <span class="lp-value"><span class="flag-bd" aria-hidden="true"></span>${t("Bangladesh", "বাংলাদেশ")}</span>
+            </div>
           </div>
-          <p class="language-row"><strong>${t("Currency", "মুদ্রা")}</strong><span>BDT (৳) — ${t("prices are shown in taka only; no conversion.", "দাম শুধু টাকায় দেখানো হয়; কোনো রূপান্তর নেই।")}</span></p>
-          <p class="muted"><small>${t("Choose a language, then press Save to apply it.", "ভাষা বেছে নিন, তারপর প্রয়োগ করতে সংরক্ষণ করুন চাপুন।")}</small></p>
+          <div class="lp-section">
+            <div class="lp-row">
+              <span class="lp-icon" aria-hidden="true">${globeSvg}</span>
+              <span class="lp-label">${t("Language", "ভাষা")}</span>
+            </div>
+            <div class="language-choices" role="group" aria-label="${t("Language", "ভাষা")}">
+              <button type="button" data-language="en" aria-pressed="${storeLanguage() === "en"}">English</button>
+              <button type="button" data-language="bn" aria-pressed="${storeLanguage() === "bn"}">বাংলা</button>
+            </div>
+          </div>
           <button type="button" class="solid language-save" data-language="save">${t("Save", "সংরক্ষণ করুন")}</button>
         </div>
       </div>
       <div class="market-account-wrap${loggedIn ? " authed" : ""}">
-        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false">${userSvg}<span><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span></button>
+        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false">${userSvg}${homeHeader ? `<span>${label("Account")}</span><span class="account-caret" aria-hidden="true">⌄</span>` : `<span><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span>`}</button>
         <div class="account-menu" hidden>
           <div class="account-auth">
             <button type="button" class="account-signin" data-account="sign-in">${label("Sign in")}</button>
@@ -366,13 +445,13 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
           <button type="button" class="account-signout account-authed-only" data-account="sign-out">${label("Sign out")}</button>
         </div>
       </div>
-      <a class="market-header-action market-wishlist" href="${url("account", { tab: "saved" })}" aria-label="${label("Wish List")}">${icon("heart")}</a>
-      <a class="market-header-action market-orders" href="${url("orders")}"><span><small>${label("Returns")}</small><strong>${label("& Orders")}</strong></span></a>
+      <a class="market-header-action market-wishlist" href="${url("account", { tab: "saved" })}" aria-label="${label("Wish List")}">${icon("heart")}${homeHeader ? `<span>${label("Wishlist")}</span>` : ""}</a>
+      ${homeHeader ? "" : `<a class="market-header-action market-orders" href="${url("orders")}"><span><small>${label("Returns")}</small><strong>${label("& Orders")}</strong></span></a>`}
       ${home
         ? `<button type="button" class="market-header-action market-cart" id="cart-button" data-panel="cart" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></button>`
         : `<a class="market-header-action market-cart" href="${url("cart")}" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></a>`}
     </div>
-    ${simpleHeader ? "" : `
+    ${simpleHeader ? "" : homeHeader ? homeNavHTML : `
     <nav class="market-nav" aria-label="${label("Marketplace sections")}">
       <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>
       <a class="nav-superdeals" href="/?department=deals&disableNav=YES#catalogue" target="_blank" rel="noopener">${label("SuperDeals")}</a>
@@ -501,6 +580,11 @@ export function bindStorefrontHeader(container, onDelivery) {
      right after a hover-open must not immediately toggle the menu shut
      again. Keyboard clicks (event.detail === 0) always toggle. */
   let hoverOpened = "";
+  /* When a hover last opened a panel (ms). A real tap fires
+     mouseover just before click; the click guard below only eats a
+     click within 350ms of that hover-open. An older hover-open (the
+     user read the panel, then clicked to dismiss it) must toggle. */
+  let hoverOpenedAt = 0;
   /* Loop 7 (I2): the language pick is kept here (not in the panel
      binding below) because the panel buttons are handled by the
      delegated click listener in this same function. */
@@ -525,6 +609,10 @@ export function bindStorefrontHeader(container, onDelivery) {
     const langBtn = event.target.closest("[data-language]");
     if (langBtn) {
       if (langBtn.dataset.language === "save") {
+        /* Always dismiss the panel on Save — it used to stay open
+           when the picked language matched the current one (only a
+           change reloaded the page away). */
+        setLanguagePanel(container, false);
         if (pickedLanguage !== storeLanguage()) {
           updateLanguage(pickedLanguage);
           location.reload();
@@ -572,8 +660,15 @@ export function bindStorefrontHeader(container, onDelivery) {
       return;
     }
     if (kind === "language") {
-      if (hoverOpened === "language" && event.detail !== 0) return;
-      toggleHeaderPanel(container, ".language-panel", trigger);
+      /* Hover-then-click guard with a 350ms window (see hoverOpenedAt):
+         a tap fires mouseover first, so a click right after a
+         hover-open must not toggle shut; a later click closes the
+         panel. Without the window the second click was eaten
+         forever once the mouse had touched the panel. */
+      if (hoverOpened === "language" && event.detail !== 0 && Date.now() - hoverOpenedAt < 350) return;
+      hoverOpened = "";
+      const langPanel = container.querySelector(".language-panel");
+      setLanguagePanel(container, langPanel?.hidden ?? true, trigger, "click");
       return;
     }
     if (kind !== "delivery") return;
@@ -639,7 +734,15 @@ export function bindStorefrontHeader(container, onDelivery) {
       setHeaderPanel(".app-panel", "[data-header='app']", true);
     } else if (event.target.closest(".market-language-wrap")) {
       hoverOpened = "language";
-      setHeaderPanel(".language-panel", "[data-header='language']", true);
+      /* Only open (and anchor) when the panel is shut. If it is
+         already open (clicked), moving the mouse onto it must not
+         yank it back to the wrap's position. */
+      const langPanel = container.querySelector(".language-panel");
+      if (!langPanel || langPanel.hidden) {
+        hoverOpenedAt = Date.now();
+        const wrap = event.target.closest(".market-language-wrap");
+        setLanguagePanel(container, true, wrap.querySelector("[data-header='language']") || wrap, "hover");
+      }
     }
   });
   container.addEventListener("mouseout", (event) => {
@@ -682,7 +785,12 @@ export function bindStorefrontHeader(container, onDelivery) {
     const langWrap = event.target.closest(".market-language-wrap");
     if (langWrap && !langWrap.contains(event.relatedTarget)) {
       if (hoverOpened === "language") hoverOpened = "";
-      setHeaderPanel(".language-panel", "[data-header='language']", false);
+      /* Mouse-leave only closes a hover-opened panel. A click-opened
+         panel stays until an explicit close — otherwise moving the
+         mouse off the panel would shut it and the very click meant
+         to dismiss it would re-open it. */
+      const langPanel = container.querySelector(".language-panel");
+      if (langPanel && langPanel.dataset.openedBy === "hover") setLanguagePanel(container, false);
     }
   });
   /* Language panel: pick EN/BN, Save applies it (reload, as before).
@@ -810,8 +918,9 @@ export function bindStorefrontHeader(container, onDelivery) {
   let placeholderAt = 0;
   setInterval(() => {
     if (!searchInputEarly || searchInputEarly.value || document.activeElement === searchInputEarly) return;
-    placeholderAt = (placeholderAt + 1) % trendingTerms.length;
-    searchInputEarly.placeholder = trendingTerms[placeholderAt];
+    const terms = trendingPlaceholderTerms();
+    placeholderAt = (placeholderAt + 1) % terms.length;
+    searchInputEarly.placeholder = terms[placeholderAt];
   }, 4000);
   drawer.addEventListener("click", (event) => {
     if (event.target === drawer) {
@@ -1084,6 +1193,27 @@ export function bindStorefrontHeader(container, onDelivery) {
     if (megaOpen) closeMegaMenu(menu, true);
     closeMoreMenu(container);
     closeAccountMenu(container);
+    setLanguagePanel(container, false);
+  });
+  /* Language panel: outside click closes it. Clicks on the panel
+     itself or on a language trigger are left to the delegated
+     handler above (this listener runs after it in bubble order). */
+  document.addEventListener("click", (event) => {
+    const panel = container.querySelector(".language-panel");
+    if (!panel || panel.hidden) return;
+    if (event.target.closest(".language-panel")) return;
+    if (event.target.closest("[data-header='language']")) return;
+    setLanguagePanel(container, false);
+  });
+  /* Fixed-positioned panel: a scroll or resize would leave it
+     floating away from its trigger, so dismiss it instead. */
+  addEventListener("scroll", () => {
+    const panel = container.querySelector(".language-panel");
+    if (panel && !panel.hidden) setLanguagePanel(container, false);
+  }, true);
+  addEventListener("resize", () => {
+    const panel = container.querySelector(".language-panel");
+    if (panel && !panel.hidden) setLanguagePanel(container, false);
   });
   addEventListener("resize", () => {
     if (megaOpen) positionMegaMenu(menu);
@@ -1111,10 +1241,13 @@ function buildMegaMenu(menu) {
         ${aeMenuRows.map(([id, aeName]) => `<li><button type="button" class="mega-row" data-dept="${id}" data-ae="${esc(aeName)}" aria-expanded="false">${icon(deptIcon(id))}<span class="mega-label">${esc(departmentLabel(aeName, departments.findIndex(([key]) => key === id)))}</span><span class="mega-chevron">›</span></button></li>`).join("")}
       </ul>
       <a class="mega-all" href="${url("categories")}"><strong>${label("Browse all departments")}</strong>${icon("arrow-right")}</a>
-      <div class="mega-brands"><h4>${t("Shop by brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-list"></div></div>
+      <div class="mega-brands" style="display:none"><h4>${t("Shop by brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-list"></div></div>
     </div>
     <div class="mega-flyout"></div>`;
-  fillMegaBrands(menu);
+  /* Loop 2 fix-up (FX2-FE): brands were fetched at build time
+     (fillMegaBrands -> fetchBrands -> ensureCatalog = 8 catalogue pages
+     on every page load, including account/store pages that never open
+     the menu). They now load on first menu open only (openMegaMenu). */
   menu.addEventListener("pointerover", (event) => {
     const row = event.target.closest(".mega-row");
     if (row) activateDept(menu, row.dataset.dept, row);
@@ -1272,8 +1405,8 @@ function storeCardHTML(item) {
     <div class="product-visual">
       <a class="product-photo" href="${url("product", { id: item.id })}">${photoOrTile(item, item.name)}</a>
       ${item.brand ? `<span aria-hidden="true" style="position:absolute;top:7px;right:7px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#F45116;color:#fff;font-size:11px;font-weight:800;padding:2px 7px;border-radius:4px;">${esc(item.brand)}</span>` : ""}
-      ${item.discount ? `<span class="offer">−${item.discount}%</span>` : ""}
-      ${item.choice ? `<span class="choice-badge store-choice" style="${item.discount ? "" : "top:7px"}">Choice</span>` : ""}
+      ${item.discount ? `<span class="offer">−${displayNumber(item.discount)}%</span>` : ""}
+      ${item.choice ? `<span class="choice-badge store-choice" style="${item.discount ? "" : "top:7px"}">${label("Choice")}</span>` : ""}
     </div>
     <div class="product-info">
       ${isSaleLive() ? `<span style="color:#F45116;font-size:12px;font-weight:800;">${label("Sale")}</span>` : ""}
@@ -1281,9 +1414,9 @@ function storeCardHTML(item) {
       ${superDealBadge(item)}
       <p class="listing-rating"><span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}</p>
       <div class="product-bottom"><span class="money sale">${cash(item.price)}</span>${item.discount ? `<s class="old-price">${cash(item.original)}</s>` : ""}</div>
-      ${save ? `<p class="save-line">${t(`Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}`, `সাশ্রয় ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% ছাড়" : "সাশ্রয় " + cash(item.coupon.off)} সহ ${esc(item.coupon.code)}` : ""}`)}</p>` : ""}
+      <div class="card-notes">${save ? `<p class="save-line">${t(`Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}`, `সাশ্রয় ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? displayNumber(item.coupon.percent) + "% ছাড়" : "সাশ্রয় " + cash(item.coupon.off)} ${esc(item.coupon.code)} সহ` : ""}`)}</p>` : ""}
       ${item.choice ? `<p class="coins-note">${label("Pay with coins at checkout")}</p>` : ""}
-      ${item.freeShipping ? `<p class="ship-note">${label("Free shipping on orders over ৳1,500")}</p>` : ""}
+      ${item.freeShipping ? `<p class="ship-note">${label("Free shipping on orders over ৳1,500")}</p>` : ""}</div>
     </div>
   </article>`;
 }
@@ -1401,30 +1534,14 @@ function storeTabsHTML(tab, items) {
     ${btn("feedback", label("Feedback"))}
   </nav>`;
 }
-/* Store coupons come from the signed-in wallet (GET /coupons): store
-   scope for this store + product scope for this store's products.
-   Collect is real (POST /coupons/:code/collect, slice B4) and each
-   tile also offers Copy code — copy + enter at checkout is Nook's
-   other coupon mechanism. Amounts/thresholds/expiry render from the
-   coupon rows, never hard-coded (they fluctuate with exchange rates). */
-async function fetchStoreCoupons(store, items) {
-  const signedIn = (() => { try { return isLoggedIn(); } catch { return false; } })();
-  if (!signedIn) return { ok: false, signedIn: false, coupons: [] };
-  const apiFn = getApi();
-  if (!apiFn) return { ok: false, signedIn: true, coupons: [] };
-  try {
-    const rows = await apiFn("/api/v1/coupons", { auth: true });
-    const list = Array.isArray(rows) ? rows : [];
-    const itemIds = new Set(items.map((x) => x.id));
-    const mine = list.filter((c) =>
-      (c.scope === "store" && c.store_id === store.id) ||
-      (c.scope === "product" && itemIds.has(c.product_id)));
-    return { ok: true, signedIn: true, coupons: mine };
-  } catch (error) {
-    noteApiError(error);
-    return { ok: false, signedIn: true, coupons: [] };
-  }
-}
+/* Council Loop 2 (S-FE-3, P2): coupons are system-OFF by decision
+   (NOOKBF500/370 expired Dec 4, no replace) — the store
+   "Discounts & coupons" carousel is REMOVED, not left as a dead
+   section promising codes that don't exist. fetchStoreCoupons /
+   couponTileHTML / couponCarouselHTML were deleted here; the
+   ?coupon= share-link landing (sharedCouponHTML + the
+   data-store-collect handler) stays — its 404 path already says
+   honestly when a shared code doesn't exist. */
 /* Slice B4: GET /stores/:id/follow-status — {followed, follow_count}
    for this user. Signed out → signedIn:false (the button opens the
    sign-in modal instead of calling the endpoint). */
@@ -1441,33 +1558,6 @@ async function fetchStoreFollowStatus(store) {
     return { ok: false, signedIn: true };
   }
 }
-function couponTileHTML(coupon, collected) {
-  const amount = coupon.kind === "percent" ? pctOffLabel(coupon.percent) : cash(coupon.off ?? 0);
-  const expiry = coupon.expires_at ? t(`Expires ${String(coupon.expires_at).slice(0, 10)}`, `মেয়াদ শেষ ${bnDigits(String(coupon.expires_at).slice(0, 10))}`) : label("No expiry shown");
-  const threshold = coupon.min_spend ? t(`Spend ${cash(coupon.min_spend)}`, `${cash(coupon.min_spend)} খরচে প্রযোজ্য`) : label("No minimum spend");
-  const isCollected = collected?.has(coupon.code) || coupon.already_collected === true;
-  return `<div style="flex:0 0 220px;background:#FFF7F2;border:1px solid #FFE3D4;border-radius:10px;padding:12px;">
-    <p style="margin:0;font-size:18px;font-weight:800;color:#F45116;">${esc(amount)}</p>
-    <p style="margin:4px 0;"><button type="button" data-store-copy="${esc(coupon.code)}" title="${label("Copy code")}" style="border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer;">${esc(coupon.code)}</button></p>
-    <p style="margin:0;font-size:12px;color:#66666F;">${esc(threshold)}</p>
-    <p style="margin:0 0 10px;font-size:12px;color:#66666F;">${esc(expiry)}</p>
-    <button type="button" data-store-collect="${esc(coupon.code)}" ${isCollected ? "disabled" : ""} style="border:0;border-radius:999px;background:linear-gradient(135deg,#FF641F,#F45116);color:#fff;padding:7px 16px;font-size:13px;font-weight:800;${isCollected ? "opacity:.55;cursor:default;" : "cursor:pointer;"}">${isCollected ? label("Collected ✓") : label("Collect")}</button>
-  </div>`;
-}
-function couponCarouselHTML(state) {
-  const cp = state._coupons ?? { status: "idle", signedIn: false, coupons: [] };
-  let inner;
-  if (cp.status === "idle" || cp.status === "loading") inner = `<p class="muted">${label("Loading this store's coupons…")}</p>`;
-  else if (cp.status === "error") inner = `<p class="muted">${label("Couldn't load this store's coupons.")}</p>`;
-  else if (!cp.signedIn) inner = `<p class="muted">${label("Sign in to see this store's coupons.")}</p>`;
-  else if (!cp.coupons.length) inner = `<p class="muted">${label("This store has no coupons right now.")}</p>`;
-  else inner = `<div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${cp.coupons.map((c) => couponTileHTML(c, state._collected)).join("")}</div>`;
-  return `<section aria-label="${label("Discounts & coupons")}" style="margin-bottom:20px;">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;">${label("Discounts & coupons")}</h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="coupons:-1" aria-label="${label("Previous coupons")}" style="min-width:44px;min-height:44px;border:1px solid #EAEAEA;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="coupons:1" aria-label="${label("Next coupons")}" style="min-width:44px;min-height:44px;border:1px solid #EAEAEA;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
-    ${inner}
-    <p class="muted" data-store-collect-note style="font-size:12px;margin:6px 0 0;">${esc(state._collectNote ?? label("Collect saves a coupon to your wallet — or copy a code above and enter it at checkout."))}</p>
-  </section>`;
-}
 /* Recently viewed (Y-16): the same localStorage last-12 the homepage
    strip uses, resolved against THIS store's items. Nothing viewed
    from this store → the section is omitted, not faked. */
@@ -1482,13 +1572,21 @@ function recentlyViewedHTML(items) {
     <div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${rows.map((item) => `<div style="flex:0 0 200px;">${storeCardHTML(item)}</div>`).join("")}</div>
   </section>`;
 }
-/* "Hot deals →" ranked list (Y-05): top 3 by sold, numbered with prices. */
+/* "Hot deals →" (Y-05): top 3 by sold. Council Loop 2 (S-FE-3,
+   P3): the old bare numbered text list is now proper product cards
+   (thumbnail, name, price, sold — the same storeCardHTML as the
+   grids) in a horizontal scroll row. The rank number sits BESIDE
+   each card, not overlaid on it: an overlay chip at the photo's
+   top-left collides with the card's own discount badge (.offer,
+   left:5px top:7px), and top-right collides with the brand badge.
+   Same top-3-by-sold, same "Hot deals →" button into the all-items
+   Top Selling sort. */
 function hotDealsHTML(items) {
   const top = [...items].sort((a, b) => salesFor(b) - salesFor(a)).slice(0, 3);
   if (!top.length) return "";
   return `<section aria-label="${label("Hot deals")}" style="margin-bottom:20px;">
-    <h2 style="margin:0 0 4px;font-size:16px;"><button type="button" data-store-hot style="border:0;background:none;display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 4px;font:inherit;font-weight:800;cursor:pointer;">${label("Hot deals →")}</button></h2>
-    <ol style="list-style:none;margin:0;padding:0;">${top.map((item, i) => `<li style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #EAEAEA;"><span aria-hidden="true" style="font-size:20px;font-weight:800;color:#F45116;width:24px;flex:none;">${i + 1}</span><a href="${url("product", { id: item.id })}" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(item.name)}</a><strong style="flex:none;">${cash(item.price)}</strong></li>`).join("")}</ol>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h2 style="margin:0;font-size:16px;"><button type="button" data-store-hot style="border:0;background:none;display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 4px;font:inherit;font-weight:800;cursor:pointer;">${label("Hot deals →")}</button></h2><span style="margin-left:auto;display:flex;gap:4px;"><button type="button" data-store-scroll="hot:-1" aria-label="${label("Previous hot deals")}" style="min-width:44px;min-height:44px;border:1px solid #EAEAEA;border-radius:6px;background:#fff;cursor:pointer;">‹</button><button type="button" data-store-scroll="hot:1" aria-label="${label("Next hot deals")}" style="min-width:44px;min-height:44px;border:1px solid #EAEAEA;border-radius:6px;background:#fff;cursor:pointer;">›</button></span></div>
+    <div data-store-carousel style="display:flex;gap:10px;overflow-x:auto;padding:2px;">${top.map((item, i) => `<div style="flex:0 0 232px;display:flex;gap:8px;align-items:flex-start;"><span aria-hidden="true" style="font-size:20px;font-weight:800;color:#F45116;width:24px;flex:none;text-align:center;padding-top:8px;">${displayNumber(i + 1)}</span><div style="flex:1;min-width:0;">${storeCardHTML(item)}</div></div>`).join("")}</div>
   </section>`;
 }
 /* Featured products (SE-23 storefront half): the seller's up-to-4
@@ -1516,17 +1614,33 @@ function storeSortRowHTML(state) {
     }).join("")}
   </div>`;
 }
+/* Council Loop 2 (S-FE-3, P1-1): the store page renders after page 1
+   of the store's products while pages 2..N load in the background,
+   so the count line must stay honest — "Showing 100 of 725
+   products — loading the rest…" while partial, the plain total once
+   everything is in. The total is the store detail's real
+   product_count, never the loaded-so-far length. */
+function storeCountLine(store, items) {
+  const total = Number(store?.product_count) || 0;
+  const loaded = items.length;
+  if (total > 0 && loaded < total)
+    return t(
+      `Showing ${displayNumber(loaded)} of ${displayNumber(total)} products — loading the rest…`,
+      `${bnDigits(total)}টি পণ্যের মধ্যে ${bnDigits(loaded)}টি দেখানো হচ্ছে — বাকিগুলো লোড হচ্ছে…`,
+    );
+  return itemsLabel(loaded);
+}
 function storeHomeHTML(store, items, state) {
   /* Same "N items" count the all-items tab shows (no filters on Home,
      so the total is the store's item count). */
-  return `${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}<p class="store-count">${itemsLabel(items.length)}</p>${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
+  return `${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}<p class="store-count">${storeCountLine(store, items)}</p>${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
 }
 function storeBlackFridayHTML(store, items, state) {
   return `<section aria-label="${label("Big Sale")}" style="background:#19191F;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
     <h2 style="margin:8px 0;font-size:28px;">SHOP YOUR FAVES</h2>
     <p style="margin:0;display:inline-block;background:linear-gradient(135deg,#FF641F,#F45116);color:#FFFFFF;border-radius:8px;padding:10px 16px;font-weight:800;">BIG SALE</p>
   </section>
-  ${couponCarouselHTML(state)}${recentlyViewedHTML(items)}${storeGridBlocksHTML(sortStoreItems(items, "best"), state)}`;
+  ${recentlyViewedHTML(items)}${storeGridBlocksHTML(sortStoreItems(items, "best"), state)}`;
 }
 /* Windowed page numbers around the current page: 1 … p−1, p, p+1 … N,
    so a large store never renders a wall of page buttons. Gaps render
@@ -1742,7 +1856,7 @@ function storeAllItemsHTML(store, items, state) {
         ${chipBtn("new", label("New Arrivals"))}
         ${chipBtn("topselling", label("Top Selling"))}
         ${chipBtn("blackfriday", label("Sale"))}
-        <p class="store-count">${itemsLabel(filtered.length)}</p>
+        <p class="store-count">${itemsLabel(filtered.length)}${items.length < (Number(store?.product_count) || 0) ? ` · ${t("loading the rest…", "বাকিগুলো লোড হচ্ছে…")}` : ""}</p>
       </div>
       ${rows.length
         ? `<div class="store-grid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr));">${rows.map(storeCardHTML).join("")}</div>`
@@ -1783,8 +1897,15 @@ function sellerInfoHTML(store) {
      empty line below. */
   const rows = [];
   if (store.tier) rows.push([label("Tier"), esc(store.tier)]);
-  if (store.since) rows.push([label("Seller since"), esc(String(store.since).slice(0, 10))]);
+  if (store.since) rows.push([label("Seller since"), esc(storeLanguage() === "bn" ? bnDigits(String(store.since).slice(0, 10)) : String(store.since).slice(0, 10))]);
   if (store.country) rows.push([label("Country"), esc(store.country)]);
+  /* Council Loop 1 fix-up (FX1, R4 1c): the API ships city +
+     specialties and normalizeApiStore maps them (city / focus), but
+     the card never painted them. One row each, omitted when empty —
+     never invented. "Specialties" has no store-language key, so t()
+     carries the Bangla inline ("বিশেষত্ব"); City uses label() ("শহর"). */
+  if (store.city) rows.push([label("City"), esc(cityOnly(store.city))]);
+  if (store.focus) rows.push([t("Specialties", "বিশেষত্ব"), esc(store.focus)]);
   if (typeof store.product_count === "number" && store.product_count > 0)
     rows.push([label("Products"), displayNumber(store.product_count)]);
   const followN =
@@ -1799,7 +1920,7 @@ function sellerInfoHTML(store) {
         : null;
   if (fbRating !== null) rows.push([label("Rating"), t(`${fbRating.toFixed(1)} / 5`, bnDigits(`${fbRating.toFixed(1)} / 5`))]);
   if (typeof store.feedback?.positive_pct === "number")
-    rows.push([label("Positive feedback"), `${Math.round(store.feedback.positive_pct)}%`]);
+    rows.push([label("Positive feedback"), t(`${Math.round(store.feedback.positive_pct)}%`, `${bnDigits(Math.round(store.feedback.positive_pct))}%`)]);
   return `<section class="surface pad" aria-label="${label("Seller information")}" style="margin-bottom:14px;"><h2 style="margin:0 0 8px;font-size:16px;">${label("Seller info")}</h2>${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<p class="muted">${label("No seller details listed yet.")}</p>`}</section>`;
 }
 /* Shared-coupon landing (Loop 3, W4): seller Share links carry
@@ -1835,9 +1956,20 @@ function sharedCouponHTML(st) {
   }
   return "";
 }
+/* Council Loop 2 (S-FE-3, P1-2): a failed store fetch renders a
+   retry state, never "Supplier not found" — the store exists, the
+   fetch failed. (A genuine 404 still returns store:null and the
+   caller shows not-found.) */
+function storeLoadErrorHTML(store) {
+  return `<section class="surface pad" role="alert" style="margin-bottom:14px;">
+    <h2 style="margin:0 0 8px;font-size:16px;">${label("Couldn't load this store")}</h2>
+    <p class="muted">${t("The store couldn't be reached — check your connection and try again. The store itself hasn't gone anywhere.", "দোকানটি লোড করা যায়নি — সংযোগ যাচাই করে আবার চেষ্টা করুন। দোকানটি মুছে যায়নি।")}</p>
+    <div class="pdp-shortcuts"><button type="button" class="solid" data-store-retry>${label("Try again")}</button><a class="quiet" href="${url("suppliers")}">${label("Browse suppliers")}</a></div>
+  </section>`;
+}
 export function storefrontPageHTML(store, items, state = {}) {
+  if (store?._loadError) return storeLoadErrorHTML(store);
   const st = { ...storeStateFromUrl(), ...state };
-  if (!state._coupons) st._coupons = { status: "idle", signedIn: false, coupons: [] };
   if (!state._fb) st._fb = { status: "idle", reviews: [], summary: null };
   if (!state._follow) st._follow = { status: "idle", signedIn: false, followed: false };
   const body = st.tab === "blackfriday"
@@ -1894,7 +2026,6 @@ export function bindStorefrontPage(container, store, items) {
   })();
   let state = {
     ...storeStateFromUrl(),
-    _coupons: { status: "idle", signedIn: false, coupons: [] },
     _fb: { status: "idle", reviews: [], summary: null },
     _follow: { status: "idle", signedIn: false, followed: false },
     _collected: new Set(),
@@ -1949,15 +2080,6 @@ export function bindStorefrontPage(container, store, items) {
         }
       }
     }
-    if ((state.tab === "home" || state.tab === "blackfriday") && state._coupons.status === "idle") {
-      state._coupons.status = "loading";
-      fetchStoreCoupons(store, items).then((res) => {
-        state._coupons = res.ok
-          ? { status: "done", signedIn: res.signedIn, coupons: res.coupons }
-          : { status: res.signedIn ? "error" : "done", signedIn: res.signedIn, coupons: [] };
-        paint();
-      });
-    }
     if (state.tab === "feedback" && state._fb.status === "idle") {
       state._fb.status = "loading";
       fetchStoreFeedback(store).then((res) => {
@@ -1987,7 +2109,53 @@ export function bindStorefrontPage(container, store, items) {
     syncUrl();
     paint();
   };
+  /* Council Loop 2 (S-FE-3, P1-1): pages 2..N of the store's
+     products land in the background into the same items array —
+     repaint once (tab/sort/page state is preserved) so the full
+     list appears without a reload. One-shot per bind, and a no-op
+     when nothing new arrived (a later bind already holds the full
+     list, or the background fetch failed and the page-1 items are
+     all there is). */
+  const boundItemCount = items.length;
+  window.addEventListener(
+    "nook:store-items-ready",
+    (event) => {
+      if (event.detail?.storeId !== store.id) return;
+      if (items.length <= boundItemCount) return;
+      paint();
+    },
+    { once: true },
+  );
   container.addEventListener("click", (event) => {
+    /* Council Loop 2 (S-FE-3, P1-2): retry the store fetch in
+       place — a success swaps in the real storefront, a second
+       failure just repaints the error state. NOTE for FE-2:
+       suite.js's storePageData still holds the pre-retry sentinel
+       until its next paint re-runs storePage(), so the About /
+       Policies sub-view reads stale data until then. */
+    const retryBtn = event.target.closest("[data-store-retry]");
+    if (retryBtn) {
+      retryBtn.disabled = true;
+      /* The first failure may have tripped the API client's 30s
+         back-off (status-0 network errors) — a user-initiated
+         retry is one deliberate attempt, not an automatic storm,
+         so clear it for this attempt. A fresh failure re-trips it
+         via noteApiError in fetchStorePageData. */
+      clearApiBackoff();
+      fetchStorePageData(store.id, { force: true }).then((res) => {
+        if (res.ok && res.store) {
+          store = res.store;
+          items = res.items;
+          state = {
+            ...state,
+            _fb: { status: "idle", reviews: [], summary: null },
+            _follow: { status: "idle", signedIn: false, followed: false },
+          };
+        }
+        paint();
+      });
+      return;
+    }
     const tabBtn = event.target.closest("[data-store-tab]");
     if (tabBtn) {
       const tab = tabBtn.dataset.storeTab;
@@ -2353,6 +2521,13 @@ function syncCategoriesButton() {
 
 function openMegaMenu(menu, keyboard = false) {
   megaOpen = true;
+  /* Loop 2 fix-up (FX2-FE): lazy-load the brands block on first open
+     only — see buildMegaMenu. Once per menu element; ensureCatalog
+     caches after the first load, so later opens cost nothing. */
+  if (!menu.dataset.brandsLoaded) {
+    menu.dataset.brandsLoaded = "1";
+    fillMegaBrands(menu);
+  }
   menu.hidden = false;
   positionMegaMenu(menu);
   syncCategoriesButton();
@@ -2436,6 +2611,56 @@ function toggleHeaderPanel(container, selector, trigger) {
   trigger.setAttribute("aria-expanded", String(willOpen));
 }
 
+/* Language panel (homepage locale fix 2026-12-06): the panel lives
+   inside .market-language-wrap, which on the homepage is an empty
+   zero-width grid track — so a click on the utility-bar language
+   button used to open the panel ~600px away from the button (and
+   72px off-screen left at 390px), floating over the hero. Anchor
+   it under the trigger that opened it instead: fixed positioning
+   from the trigger's viewport rect, clamped inside the viewport.
+   Also the single close path for every opener (click, hover, Esc,
+   outside click, Save, scroll/resize): hides the panel, clears the
+   inline geometry, and syncs aria-expanded on ALL language
+   triggers (utility bar has two). */
+function positionLanguagePanel(container, anchor) {
+  const panel = container.querySelector(".language-panel");
+  if (!panel || !anchor) return;
+  const r = anchor.getBoundingClientRect();
+  panel.style.visibility = "hidden";
+  panel.hidden = false;
+  const w = panel.offsetWidth || 290;
+  const top = Math.round(r.bottom + 8);
+  let left = Math.round(r.right - w);
+  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  /* V2 caret: point the panel's ::before caret at the trigger's
+     centre (clamped inside the panel) instead of a fixed offset. */
+  const caretX = Math.max(16, Math.min(Math.round(r.left + r.width / 2 - left), w - 16));
+  panel.style.setProperty("--lp-caret-x", `${caretX}px`);
+  panel.style.position = "fixed";
+  panel.style.top = `${top}px`;
+  panel.style.left = `${left}px`;
+  panel.style.right = "auto";
+  panel.style.visibility = "";
+}
+function setLanguagePanel(container, open, anchor, by) {
+  const panel = container.querySelector(".language-panel");
+  if (!panel) return;
+  if (open) {
+    positionLanguagePanel(container, anchor);
+    if (by) panel.dataset.openedBy = by;
+  } else {
+    panel.hidden = true;
+    panel.style.position = "";
+    panel.style.top = "";
+    panel.style.left = "";
+    panel.style.right = "";
+    panel.style.visibility = "";
+    panel.style.removeProperty("--lp-caret-x");
+    delete panel.dataset.openedBy;
+  }
+  container.querySelectorAll("[data-header='language']").forEach((t) => t.setAttribute("aria-expanded", String(open)));
+}
+
 function closeAccountMenu(container) {
   const menu = container.querySelector(".account-menu");
   if (menu) menu.hidden = true;
@@ -2454,50 +2679,170 @@ function closeMoreMenu(container) {
 
 /* ---- Stores (API-only, W2 rewire) ----
    No local fallback: the store registry is the API. fetchStoresList()
-   is GET /stores (active stores + live product counts); 
-   fetchStorePageData() is GET /stores/:id, paged at 100/page until the
-   store's whole list is in — storefrontPageHTML() does its own
-   client-side sort/filter/pagination and expects the whole list, not
-   one page. On failure both return ok: false with an empty payload
-   and the caller renders its empty state ("Supplier not found" /
-   "No products match this store search."). */
+   is GET /stores (active stores + live product counts).
+   Council Loop 2 (S-FE-3, P1-1): fetchStorePageData() used to page
+   the store's WHOLE list (8 pages for 725 products) before the first
+   paint — the store page sat on skeleton until all 8 pages landed,
+   on top of boot's 8-page global catalogue prefetch (18 API calls /
+   load, first content 2.1-3.8s). It now returns after page 1: the
+   store header + first products paint immediately, and pages 2..N
+   load in the background (concurrent, same as before) into the SAME
+   items array, then fire a "nook:store-items-ready" event so the
+   storefront repaints with the full list. Counts stay honest while
+   partial (storeCountLine: "Showing 100 of 725 products").
+   Council Loop 2 (S-FE-3, P1-2): on failure the two cases are now
+   told apart. A 404 means the store genuinely doesn't exist ->
+   store:null, and the caller may honestly say "Supplier not found".
+   Any other failure (network down, 429, 5xx, API back-off) -> a
+   load-error sentinel store (_loadError:true) with loadError:true,
+   NEVER store:null — the storefront renders a retry state instead
+   of claiming an existing supplier doesn't exist. Page 1 is retried
+   once after 800ms (a 429 burst usually clears). Errors are never
+   cached. */
+/* City is a city, never a street address: some stores carry the full
+   address in the city field ("House 2, Road 2, Banani, Dhaka,
+   Bangladesh"). Take the last comma segment, dropping a trailing
+   country name first — never invented; a value with no commas (or
+   nothing left after the drop) is kept as-is. */
+const KNOWN_COUNTRIES = new Set([
+  "bangladesh",
+  "india",
+  "pakistan",
+  "nepal",
+  "bhutan",
+  "sri lanka",
+  "myanmar",
+]);
+function cityOnly(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  const parts = raw.split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length <= 1) return raw;
+  if (KNOWN_COUNTRIES.has(parts[parts.length - 1].toLowerCase())) parts.pop();
+  return parts.length ? parts[parts.length - 1] : raw;
+}
 export async function fetchStoresList() {
   const apiFn = getApi();
   if (!apiFn) return { source: "api", ok: false, stores: [] };
   try {
     const page = await apiFn("/api/v1/stores?per_page=100", { auth: false });
     const items = Array.isArray(page) ? page : (page.items ?? []);
-    return { source: "api", ok: true, stores: items.map(normalizeApiStore) };
+    return {
+      source: "api",
+      ok: true,
+      stores: items.map((s) => {
+        const store = normalizeApiStore(s);
+        store.city = cityOnly(s.city ?? store.city);
+        return store;
+      }),
+    };
   } catch (error) {
     noteApiError(error);
     return { source: "api", ok: false, stores: [] };
   }
 }
-export async function fetchStorePageData(storeId) {
+const storePageCache = new Map();
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function loadErrorStore(storeId) {
+  return {
+    id: storeId,
+    slug: storeId,
+    name: storeId,
+    city: "",
+    focus: "",
+    categories: [],
+    reply: "",
+    initial: "?",
+    rating: null,
+    followers: 0,
+    product_count: 0,
+    _loadError: true,
+  };
+}
+export async function fetchStorePageData(storeId, opts = {}) {
   const apiFn = getApi();
-  if (!apiFn) return { source: "api", ok: false, store: null, items: [] };
-  try {
-    let store = null;
-    let items = [];
-    let page = 1;
-    let totalPages = 1;
-    do {
-      const detail = await apiFn(
-        `/api/v1/stores/${encodeURIComponent(storeId)}?page=${page}&per_page=100`,
+  if (!apiFn)
+    return { source: "api", ok: false, store: loadErrorStore(storeId), items: [], loadError: true };
+  if (opts.force) storePageCache.delete(storeId);
+  const cached = storePageCache.get(storeId);
+  if (cached) {
+    if (cached.data && Date.now() - cached.at < 10_000) return cached.data;
+    if (cached.promise) return cached.promise;
+  }
+  const fetchFirstPage = async () => {
+    try {
+      return await apiFn(
+        `/api/v1/stores/${encodeURIComponent(storeId)}?page=1&per_page=100`,
         { auth: false },
       );
-      if (!store)
-        store = {
-          ...normalizeApiStore(detail),
-          description: detail.description ?? "",
-        };
-      items.push(...(detail.products?.items ?? []).map(normalizeApiProduct));
-      totalPages = detail.products?.total_pages ?? 1;
-      page += 1;
-    } while (page <= totalPages);
-    return { source: "api", ok: true, store, items };
+    } catch (error) {
+      /* One retry for a transient failure (429 burst, brief 5xx):
+         a 404 is final — the store genuinely doesn't exist. */
+      if (error?.status === 404) throw error;
+      await sleepMs(800);
+      return apiFn(
+        `/api/v1/stores/${encodeURIComponent(storeId)}?page=1&per_page=100`,
+        { auth: false },
+      );
+    }
+  };
+  const promise = (async () => {
+    const first = await fetchFirstPage();
+    let store = {
+      ...normalizeApiStore(first),
+      description: first.description ?? "",
+    };
+    store.city = cityOnly(first.city ?? store.city);
+    const items = [...(first.products?.items ?? []).map(normalizeApiProduct)];
+    const totalPages = first.products?.total_pages ?? 1;
+    const total = first.products?.total ?? items.length;
+    const result = { source: "api", ok: true, store, items, total, totalPages, loadedAll: totalPages <= 1 };
+    if (totalPages > 1) {
+      /* Pages 2..N load in the background into the same items array
+         (same order as before — only WHEN they arrive changes), then
+         the storefront repaints. A background failure leaves the
+         page-1 items in place with the honest partial count. */
+      const entry = storePageCache.get(storeId);
+      if (!entry?.bgStarted) {
+        if (entry) entry.bgStarted = true;
+        (async () => {
+          try {
+            const rest = await Promise.all(
+              Array.from({ length: totalPages - 1 }, (_, i) =>
+                apiFn(
+                  `/api/v1/stores/${encodeURIComponent(storeId)}?page=${i + 2}&per_page=100`,
+                  { auth: false },
+                ),
+              ),
+            );
+            for (const page of rest)
+              items.push(...(page.products?.items ?? []).map(normalizeApiProduct));
+            result.loadedAll = true;
+            try {
+              window.dispatchEvent(
+                new CustomEvent("nook:store-items-ready", { detail: { storeId } }),
+              );
+            } catch {}
+          } catch (error) {
+            noteApiError(error);
+          }
+        })();
+      }
+    }
+    return result;
+  })();
+  if (storePageCache.size > 20) storePageCache.clear();
+  storePageCache.set(storeId, { at: Date.now(), promise });
+  try {
+    const data = await promise;
+    storePageCache.set(storeId, { at: Date.now(), data });
+    return data;
   } catch (error) {
+    storePageCache.delete(storeId);
     noteApiError(error);
-    return { source: "api", ok: false, store: null, items: [] };
+    if (error?.status === 404)
+      return { source: "api", ok: false, store: null, items: [], notFound: true };
+    return { source: "api", ok: false, store: loadErrorStore(storeId), items: [], loadError: true };
   }
 }
+

@@ -95,9 +95,13 @@
    suite.css) — a faint hover lift signals they are the two choices
    without pretending to be links. */
 .seller-landing-types .seller-type-card:hover {
-  border-color: var(--slr-text);
+  border-color: var(--ink);
   box-shadow: 0 4px 14px rgb(25 25 25 / 0.08);
 }
+/* FX6 (full-scan W10-F3): register step-2 store-type-card radios were
+   still browser-default blue — theme orange, like every other radio
+   and checkbox on the site (W10 fixed checkout the same way). */
+.seller-type-card input[type="radio"] { accent-color: var(--red); }
 
 /* ============ Animation: register step change ============
    The register wizard re-renders its form on each step submit with
@@ -132,7 +136,7 @@
   gap: 12px;
   align-items: center;
   padding: 10px 8px;
-  border-top: 1px solid var(--slr-border);
+  border-top: 1px solid var(--line);
 }
 .seller-skel-row:first-child { border-top: 0; }
 .seller-skel-thumb { width: 35px; height: 35px; flex: none; border-radius: 5px; }
@@ -162,7 +166,7 @@
    preferences" fieldset is untouched. */
 .seller-register fieldset {
   border: none;
-  border-top: 1px solid var(--slr-border);
+  border-top: 1px solid var(--line);
   padding-top: 12px;
 }
 .seller-register fieldset legend {
@@ -184,8 +188,8 @@
 input[type="file"] { font: inherit; }
 input[type="file"]::file-selector-button {
   background: #fff;
-  color: var(--slr-text);
-  border: 1px solid var(--slr-border);
+  color: var(--ink);
+  border: 1px solid var(--line);
   border-radius: 999px;
   padding: 7px 12px;
   font: inherit;
@@ -254,38 +258,30 @@ input[type="file"]::file-selector-button {
    Inter alternative; Inter is not bundled). White-dominant, orange
    sparingly. No emoji icons — inline SVG only. */
 .seller-landing.slr {
-  --slr-orange: #f45116;
-  --slr-bright: #ff641f;
-  --slr-deep: #e8490b;
-  --slr-light: #fff1e9;
-  --slr-peach: #ffe3d4;
-  --slr-soft: #fff7f2;
-  --slr-text: #19191f;
-  --slr-secondary: #66666f;
-  --slr-muted: #92929a;
-  --slr-border: #eaeaea;
-  --slr-surface: #f8f8f9;
-  --slr-dark: #202124;
+  /* FX6 (full-scan D01-H-02): the --slr-* duplicates are gone — every
+     colour now uses the canonical tokens from market.css. Only the two
+     purple spec tokens remain (D01 L-01: purple #7046E8 is spec-exact
+     per the user's instruction file; keep-or-remove is his call). */
   --slr-purple: #7046e8;
   --slr-purple-soft: #f1edfd;
   display: grid;
   gap: 28px;
   max-width: 1440px;
   margin: 0 auto;
-  color: var(--slr-text);
+  color: var(--ink);
 }
 .seller-landing.slr h1,
 .seller-landing.slr h2,
-.seller-landing.slr h3 { color: var(--slr-text); }
+.seller-landing.slr h3 { color: var(--ink); }
 .seller-landing.slr h2 {
   font-size: 22px;
   font-weight: 800;
   line-height: 1.3;
   margin: 0 0 6px;
-  border-left: 3px solid var(--slr-orange);
+  border-left: 3px solid var(--red);
   padding-left: 10px;
 }
-.seller-landing.slr .muted { color: var(--slr-secondary); }
+.seller-landing.slr .muted { color: var(--muted); }
 .seller-landing.slr p { margin: 0 0 10px; font-size: 14px; }
 .seller-landing.slr p:last-child { margin-bottom: 0; }
 
@@ -306,20 +302,20 @@ input[type="file"]::file-selector-button {
   transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease, transform .15s ease;
 }
 .slr-btn-primary {
-  background: linear-gradient(135deg, var(--slr-bright), var(--slr-orange));
+  background: linear-gradient(135deg, var(--brand-bright), var(--red));
   color: #fff;
   box-shadow: 0 2px 8px rgb(244 81 22 / .28);
 }
-.slr-btn-primary:hover { background: linear-gradient(135deg, var(--slr-orange), var(--slr-deep)); box-shadow: 0 4px 14px rgb(244 81 22 / .32); }
-.slr-btn-primary:active { background: var(--slr-deep); transform: translateY(1px); }
+.slr-btn-primary:hover { background: linear-gradient(135deg, var(--red), var(--red-dark)); box-shadow: 0 4px 14px rgb(244 81 22 / .32); }
+.slr-btn-primary:active { background: var(--red-dark); transform: translateY(1px); }
 .slr-btn-secondary {
   background: #fff;
-  color: var(--slr-text);
-  border-color: var(--slr-border);
+  color: var(--ink);
+  border-color: var(--line);
 }
-.slr-btn-secondary:hover { border-color: var(--slr-orange); color: var(--slr-orange); }
+.slr-btn-secondary:hover { border-color: var(--red); color: var(--red); }
 .slr-btn:focus-visible,
-.slr-type-card:focus-visible { outline: 2px solid var(--slr-orange); outline-offset: 2px; }
+.slr-type-card:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 
 /* ---- 1. Hero ---- */
 .slr-hero {
@@ -340,8 +336,8 @@ input[type="file"]::file-selector-button {
   margin: 0 0 10px;
   text-wrap: balance;
 }
-.slr-hero-nook { color: var(--slr-orange); }
-.slr-hero-copy > p { font-size: 14px; color: var(--slr-secondary); max-width: 560px; }
+.slr-hero-nook { color: var(--red); }
+.slr-hero-copy > p { font-size: 14px; color: var(--muted); max-width: 560px; }
 .slr-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0 12px; }
 .slr-hero-art { min-width: 0; }
 .slr-hero-art svg { display: block; max-height: 210px; }
@@ -360,7 +356,7 @@ input[type="file"]::file-selector-button {
   gap: 12px;
   text-align: left;
   background: #fff;
-  border: 1px solid var(--slr-border);
+  border: 1px solid var(--line);
   border-radius: 12px;
   padding: 16px;
   cursor: pointer;
@@ -368,8 +364,8 @@ input[type="file"]::file-selector-button {
   color: inherit;
   transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
 }
-.slr-type-card:hover { border-color: var(--slr-orange); box-shadow: 0 4px 14px rgb(25 25 25 / .06); }
-.slr-type-card.is-selected { border-color: var(--slr-orange); background: var(--slr-soft); box-shadow: 0 0 0 1px var(--slr-orange); }
+.slr-type-card:hover { border-color: var(--red); box-shadow: 0 4px 14px rgb(25 25 25 / .06); }
+.slr-type-card.is-selected { border-color: var(--red); background: var(--ax-cream); box-shadow: 0 0 0 1px var(--red); }
 .slr-type-icon {
   flex: none;
   width: 44px;
@@ -379,7 +375,7 @@ input[type="file"]::file-selector-button {
   align-items: center;
   justify-content: center;
 }
-.slr-type-icon-orange { background: var(--slr-light); }
+.slr-type-icon-orange { background: var(--red-soft); }
 .slr-type-icon-purple { background: var(--slr-purple-soft); }
 .slr-type-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .slr-type-body strong { font-size: 15px; font-weight: 700; }
@@ -394,13 +390,13 @@ input[type="file"]::file-selector-button {
   position: relative;
   transition: border-color .15s ease;
 }
-.slr-type-card.is-selected .slr-radio { border-color: var(--slr-orange); }
+.slr-type-card.is-selected .slr-radio { border-color: var(--red); }
 .slr-type-card.is-selected .slr-radio::after {
   content: "";
   position: absolute;
   inset: 3px;
   border-radius: 50%;
-  background: var(--slr-orange);
+  background: var(--red);
 }
 .slr-types-cta { margin: 4px 0 0; }
 
@@ -421,7 +417,7 @@ input[type="file"]::file-selector-button {
   left: calc(100% / 12);
   right: calc(100% / 12);
   height: 1.5px;
-  background: var(--slr-border);
+  background: var(--line);
 }
 .slr-steps li {
   position: relative;
@@ -438,7 +434,7 @@ input[type="file"]::file-selector-button {
   border-radius: 50%;
   background: #fff;
   border: 1.5px solid #92929A;
-  color: var(--slr-muted);
+  color: var(--faint);
   font-size: 13px;
   font-weight: 700;
   display: flex;
@@ -448,10 +444,10 @@ input[type="file"]::file-selector-button {
   z-index: 1;
   margin-bottom: 5px;
 }
-.slr-steps li.is-first .slr-step-num { background: var(--slr-orange); border-color: var(--slr-orange); color: #fff; }
+.slr-steps li.is-first .slr-step-num { background: var(--red); border-color: var(--red); color: #fff; }
 .slr-step-text { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
 .slr-steps li strong { font-size: 13px; font-weight: 700; line-height: 1.3; }
-.slr-step-text > span { font-size: 12px; color: var(--slr-muted); line-height: 1.4; }
+.slr-step-text > span { font-size: 12px; color: var(--faint); line-height: 1.4; }
 
 /* ---- 4. Why sell ---- */
 .slr-benefits {
@@ -461,19 +457,19 @@ input[type="file"]::file-selector-button {
   margin-top: 16px;
 }
 .slr-benefits article { padding: 4px 20px 4px 0; }
-.slr-benefits article + article { border-left: 1px solid var(--slr-border); padding-left: 20px; }
+.slr-benefits article + article { border-left: 1px solid var(--line); padding-left: 20px; }
 .slr-benefit-icon {
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  background: var(--slr-light);
+  background: var(--red-soft);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   margin-bottom: 10px;
 }
 .slr-benefits h3 { font-size: 15px; font-weight: 700; margin: 0 0 5px; }
-.slr-benefits p { font-size: 13px; color: var(--slr-secondary); margin: 0; }
+.slr-benefits p { font-size: 13px; color: var(--muted); margin: 0; }
 
 /* ---- 5/7. Promo banners ---- */
 .slr-banner {
@@ -490,21 +486,21 @@ input[type="file"]::file-selector-button {
   background: linear-gradient(105deg, #ffe5d5 0%, #fff0e7 55%, #ffdcc8 100%);
 }
 .slr-banner-sell h2 { margin-bottom: 6px; }
-.slr-banner-sell p { color: var(--slr-secondary); }
+.slr-banner-sell p { color: var(--muted); }
 .slr-banner-art svg { display: block; max-height: 120px; }
 .slr-banner-shoppers {
   grid-template-columns: auto minmax(0, 1fr) auto;
-  background: var(--slr-light);
+  background: var(--red-soft);
   padding: 20px 28px;
 }
 .slr-banner-shoppers h2 { font-size: 20px; margin-bottom: 4px; }
-.slr-banner-shoppers p { color: var(--slr-secondary); font-size: 13px; }
+.slr-banner-shoppers p { color: var(--muted); font-size: 13px; }
 .slr-shoppers-icon { flex: none; display: flex; align-items: center; }
 .slr-shoppers-cta { margin: 0; }
 
 /* ---- 6. Success stories empty state ---- */
 .slr-empty {
-  border: 1px solid var(--slr-border);
+  border: 1px solid var(--line);
   border-radius: 12px;
   background: #fff;
   padding: 28px 20px;
@@ -515,7 +511,7 @@ input[type="file"]::file-selector-button {
   gap: 10px;
   text-align: center;
 }
-.slr-empty p { margin: 0; font-size: 13px; color: var(--slr-muted); }
+.slr-empty p { margin: 0; font-size: 13px; color: var(--faint); }
 
 /* ---- App banner phone (shared commerce footer) ---- */
 .footer-app-phone { flex: none; display: flex; align-items: center; }
@@ -550,7 +546,7 @@ input[type="file"]::file-selector-button {
     top: 38px;
     bottom: -2px;
     width: 1.5px;
-    background: var(--slr-border);
+    background: var(--line);
   }
   .slr-steps li:last-child::before { display: none; }
   .slr-step-num { flex: none; margin-bottom: 0; }

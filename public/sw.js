@@ -57,7 +57,13 @@
    auth-modal.css (login-mode vertical rhythm, social buttons 52x48,
    demo rules deleted), store-language.js (13 modal-only demo keys
    removed), suite.css (dead .demo-login-btns rules removed). */
-const CACHE_VERSION = "nook-v44";
+/* WAVE-2 FULL SCAN 2026-12-06 (FX5 gatekeeper): v45 — FX1 (seller.js
+   password scrub, double-submit guards, idempotency key, BN digits),
+   FX2 (market.js/storefront.js BN badges, rail cap, brand facet,
+   seller pin), FX2b (card-notes wrapper + reserve), FX6 (all 5 CSS
+   incl. auth-modal tokens, header collapse, gate centering, legal
+   red->orange). Single bump for the whole wave-2 batch. */
+const CACHE_VERSION = "nook-v55"; // search-bar restore 2026-12-08 (storefront.js/css are SHELL_FILES; v54 was cut by the council Loop-2 close-out BEFORE this edit, so a fresh bump is required for the fix to reach browsers)
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 

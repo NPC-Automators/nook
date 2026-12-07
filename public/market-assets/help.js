@@ -309,7 +309,7 @@ const ARTICLES = {
     `<p>Nook has no installment payments, so there is no installment-refund policy. Orders are paid in one go at checkout (no real money moves), and refunds follow the normal rule: 3–20 working days to the original payment method once approved.</p>`,
   ),
   "refund-korea-bank": A(
-    "Bank code & swift code reference for Korea bank transfer only",
+    "Not applicable to Nook: Bank code & swift code reference for Korea bank transfer only",
     "Refunds",
     "bank code swift code korea bank transfer reference",
     `<p>Nook does not pay refunds by bank transfer, in Korea or anywhere else. Refunds go back to the original payment method, and no real money moves on Nook, so no bank codes or SWIFT references apply.</p>`,
@@ -452,25 +452,25 @@ const ARTICLES = {
     `<p>Open the order in <a href="/commerce.html?view=orders">Orders &amp; returns</a> and choose <strong>Invoice</strong> on the order detail page. The invoice shows the order number, items, totals and payment method. Cancelled orders are marked as cancelled on the invoice.</p>`,
   ),
   "tax-nz": A(
-    "Notice on New Zealand GST Tax",
+    "Not applicable to Nook: Notice on New Zealand GST Tax",
     "Tax & invoice",
     "new zealand gst tax nz tax",
     `<p>Not applicable to Nook. Nook sells in Bangladesh only and does not handle New Zealand GST.</p>`,
   ),
   "tax-astep": A(
-    "What is the US Sales Tax Exemption Program (ASTEP)?",
+    "Not applicable to Nook: What is the US Sales Tax Exemption Program (ASTEP)?",
     "Tax & invoice",
     "us sales tax exemption program astep america tax exempt",
     `<p>Not applicable to Nook. Nook sells in Bangladesh only; there is no US sales-tax exemption programme.</p>`,
   ),
   "tax-korea": A(
-    "Tax Policy on South Korea",
+    "Not applicable to Nook: Tax Policy on South Korea",
     "Tax & invoice",
     "tax policy south korea korean tax",
     `<p>Not applicable to Nook. Nook sells in Bangladesh only and does not handle South Korean tax.</p>`,
   ),
   "tax-eu": A(
-    "Tax Policy on European Union",
+    "Not applicable to Nook: Tax Policy on European Union",
     "Tax & invoice",
     "tax policy european union eu tax vat europe",
     `<p>Not applicable to Nook. Nook sells in Bangladesh only and does not handle European Union tax.</p>`,
@@ -794,7 +794,7 @@ function helpHomeHTML() {
   <section class="help-section help-more" aria-label="${local("Need more help?")}">
     <h2>${local("Need more help?")}</h2>
     <p><a class="solid" href="${helpUrl({ section: "eva" })}">${local("Ask Eva — automated help")}</a>
-    <a class="quiet" href="${helpUrl({ section: "records" })}">${local("Service Records")}</a></p>
+    <a class="quiet" href="${helpUrl({ section: "records" })}">${local("Eva chat history")}</a></p>
     <p class="muted">${local("Online Service is Eva, Nook's automated help assistant — not a human agent.")}</p>
   </section>
 </div>`;
@@ -892,7 +892,7 @@ function indexHTML() {
 </div>`;
 }
 
-/* ---- Service Records ----
+/* ---- Eva chat history ----
    Slice B4: GET /users/me/service-records — the backend has no
    help/contact table, so it returns an honest empty list (plus a
    note saying so) rather than invented records. Eva chat history
@@ -900,8 +900,8 @@ function indexHTML() {
    not a service record — the page says so instead of mixing the two. */
 function recordsHTML() {
   return `<div class="help-root" data-help-root>
-  ${crumbHTML([[local("Service Records")]])}
-  <h1>${local("Service Records")}</h1>
+  ${crumbHTML([[local("Eva chat history")]])}
+  <h1>${local("Eva chat history")}</h1>
   <div data-service-records><p class="muted">${local("Loading your service records…")}</p></div>
   <p><a href="${helpUrl()}">${local("← Back to the Help Center")}</a></p>
 </div>`;
@@ -909,7 +909,7 @@ function recordsHTML() {
 async function renderServiceRecords(host) {
   if (!host) return;
   if (!isLoggedIn()) {
-    host.innerHTML = `<div class="help-empty"><p>${local("Sign in to see your service records.")}</p></div><p class="muted">${t("Your Eva chat history is stored on this device only — you can review it on the ", "আপনার ইভা চ্যাটের ইতিহাস শুধু এই ডিভাইসে সংরক্ষিত আছে — এটি দেখুন ")}<a href="${helpUrl({ section: "eva" })}">${local("Eva page")}</a>${t(".", "।")}</p>`;
+    host.innerHTML = `<div class="help-empty"><p>${local("Sign in to see your Eva chat history.")}</p></div><p class="muted">${t("Your Eva chat history is stored on this device only — you can review it on the ", "আপনার ইভা চ্যাটের ইতিহাস শুধু এই ডিভাইসে সংরক্ষিত আছে — এটি দেখুন ")}<a href="${helpUrl({ section: "eva" })}">${local("Eva page")}</a>${t(".", "।")}</p>`;
     return;
   }
   let data;
@@ -921,7 +921,7 @@ async function renderServiceRecords(host) {
   }
   const records = Array.isArray(data?.records) ? data.records : [];
   if (!records.length) {
-    host.innerHTML = `<div class="help-empty"><p>${local("No service records yet.")}</p>${data?.note ? `<p class="muted">${esc(data.note)}</p>` : ""}</div><p class="muted">${t("Your Eva chat history is stored on this device only — you can review it on the ", "আপনার ইভা চ্যাটের ইতিহাস শুধু এই ডিভাইসে সংরক্ষিত আছে — এটি দেখুন ")}<a href="${helpUrl({ section: "eva" })}">${local("Eva page")}</a>${t(".", "।")}</p>`;
+    host.innerHTML = `<div class="help-empty"><p>${local("No Eva chat history yet.")}</p>${data?.note ? `<p class="muted">${esc(data.note)}</p>` : ""}</div><p class="muted">${t("Your Eva chat history is stored on this device only — you can review it on the ", "আপনার ইভা চ্যাটের ইতিহাস শুধু এই ডিভাইসে সংরক্ষিত আছে — এটি দেখুন ")}<a href="${helpUrl({ section: "eva" })}">${local("Eva page")}</a>${t(".", "।")}</p>`;
     return;
   }
   host.innerHTML = `<ul>${records.map((r) => `<li><strong>${esc(r.title ?? r.kind ?? local("Record"))}</strong> — ${esc(fmtDate(r.at ?? r.created_at))}${r.summary ? `<br>${esc(r.summary)}` : ""}</li>`).join("")}</ul><p class="muted">${t("Your Eva chat history is stored on this device only — you can review it on the ", "আপনার ইভা চ্যাটের ইতিহাস শুধু এই ডিভাইসে সংরক্ষিত আছে — এটি দেখুন ")}<a href="${helpUrl({ section: "eva" })}">${local("Eva page")}</a>${t(".", "।")}</p>`;
@@ -1340,6 +1340,12 @@ function mountEvaWidget() {
   if (!EVA_WIDGET_VIEWS.has(view) || $("eva-widget")) return;
   const wrap = document.createElement("div");
   wrap.id = "eva-widget";
+  /* Loop 2 fix-up (FX2-FE): the pill used to mount VISIBLE and only
+     hide after the first post-render sync + debounce + .18s transition
+     — a ~2s window where it covered "Mark as read" (and other controls)
+     at rest. It now mounts hidden; the first sync (below, plus the rAF
+     schedule in evaBindPillWatchers) shows it only if the spot is clear. */
+  wrap.classList.add("eva-pill-hidden");
   wrap.innerHTML = `
     <button type="button" class="eva-pill" data-eva-toggle aria-expanded="false">${local("Need help?")}</button>
     <section class="eva-panel" id="eva-panel" hidden aria-label="${local("Eva automated help")}">
@@ -1350,6 +1356,9 @@ function mountEvaWidget() {
     </section>`;
   document.body.append(wrap);
   evaBindPillWatchers();
+  /* First sync immediately (not only on the next rAF/timeout): the pill
+     starts hidden by default, so show it at once when nothing is under it. */
+  evaSyncPillVisibility();
 }
 
 /* ---- Take over the help view after suite.js paints ---- */

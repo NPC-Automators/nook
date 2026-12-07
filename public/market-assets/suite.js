@@ -8,6 +8,8 @@ import {
   displayStoreName,
   storeFor,
   ensureCatalog,
+  isCatalogLoaded,
+  catalogLoadError,
   byId,
   products,
   productImage,
@@ -105,7 +107,7 @@ function updateRailArrows() {
    "not available" notice instead of breaking the whole page. The
    server is the pricing authority: checkout totals are displayed from
    POST /checkout/preview, never recomputed locally. */
-const STORE_FNS = ["ensureCatalog","getCart","addToCart","setCartQty","removeFromCart","clearCart","checkoutPreview","doCheckout","getOrders","getOrder","deleteOrder","cancelOrder","getInvoice","confirmReceipt","getProtection","getCoins","checkIn","exchangeCoins","getCoupons","validateCoupon","collectCoupon","getWishlist","getSharedWishlist","addWishlist","removeWishlist","getProfile","updateProfile","getAddresses","addAddress","updateAddress","setDefaultAddress","deleteAddress","getPaymentMethods","addPaymentMethod","setDefaultPaymentMethod","deletePaymentMethod","getNotifications","getUnreadCount","markNotificationRead","markAllNotificationsRead","openDispute","getDisputes","getDispute","getDisputeMessages","replyDispute","followStore","unfollowStore","getFollowStatus","getFollowedStores","getStoreFeedbackSummary","getStoreFeedback","submitIpr","getIpr","listIpr","affiliateSignup","getAffiliateMe","getAffiliateStats","getPublicStats","getServiceRecords"];
+const STORE_FNS = ["ensureCatalog","catalogLoadError","getCart","addToCart","setCartQty","removeFromCart","clearCart","checkoutPreview","doCheckout","clearCheckoutKey","getOrders","getOrder","deleteOrder","cancelOrder","getInvoice","confirmReceipt","getProtection","getCoins","checkIn","exchangeCoins","getCoupons","validateCoupon","collectCoupon","getWishlist","getSharedWishlist","addWishlist","removeWishlist","getProfile","updateProfile","getAddresses","addAddress","updateAddress","setDefaultAddress","deleteAddress","getPaymentMethods","addPaymentMethod","setDefaultPaymentMethod","deletePaymentMethod","getNotifications","getUnreadCount","markNotificationRead","markAllNotificationsRead","openDispute","getDisputes","getDispute","getDisputeMessages","replyDispute","followStore","unfollowStore","getFollowStatus","getFollowedStores","getStoreFeedbackSummary","getStoreFeedback","submitIpr","getIpr","listIpr","affiliateSignup","getAffiliateMe","getAffiliateStats","getPublicStats","getServiceRecords"];
 let commerce = null;
 let commerceMissing = [];
 async function loadCommerce() {
@@ -123,10 +125,43 @@ async function loadCommerce() {
   commerceMissing = missing;
   return commerce;
 }
+/* FX1 (W12-10/W24-M4): map raw backend/engine errors to friendly
+   user-facing messages. Backend validation messages that already read
+   as plain language pass through unchanged; only technical strings
+   (engine TypeErrors, serde/deserialize text, bare http codes,
+   "Failed to fetch", UUIDs) are replaced so a shopper never sees
+   `product <uuid> is already in the wishlist` or `Cannot read
+   properties of undefined`. */
+const TECHNICAL_ERROR_RE =
+  /cannot read propert|failed to (fetch|deserialize)|missing field|request failed with status|http_\d+|networkerror|load failed|timed out|operation timed out|typeerror/i;
+function friendlyErrorText(message) {
+  const msg = String(message ?? "");
+  if (/already in the wishlist/i.test(msg)) return "Already in your wishlist.";
+  if (/already exists/i.test(msg)) return msg;
+  if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(msg))
+    return "Something went wrong — please try again.";
+  if (TECHNICAL_ERROR_RE.test(msg))
+    return "Something went wrong — please try again.";
+  return msg;
+}
 function apiErrorMessage(err) {
   if (!err) return "Something went wrong.";
-  if (typeof err === "string") return err;
-  return err.message || err.code || ("Request failed" + (err.status ? " (" + err.status + ")" : ""));
+  if (typeof err === "string") return friendlyErrorText(err);
+  const status = err.status ?? null;
+  if (status === 0 || err.code === "network_error")
+    return "Couldn't reach Nook — check your connection and try again.";
+  if (status === 429)
+    return "Too many tries — please wait a moment and try again.";
+  if (status === 401) return "Your session expired — please sign in again.";
+  if (status === 403)
+    return friendlyErrorText(
+      err.message || "You don't have access to do that.",
+    );
+  if (status >= 500)
+    return "Nook is having trouble right now — please try again in a moment.";
+  return friendlyErrorText(
+    err.message || err.code || ("Request failed" + (status ? " (" + status + ")" : "")),
+  );
 }
 function apiErrorStatus(err) { return err?.status ?? null; }
 async function isAuthed() {
@@ -146,13 +181,24 @@ function showSignIn() {
   });
 }
 function signInEmpty(title, noteText) {
-  return crumb(title) + empty(title, noteText, `<button type="button" class="solid" data-do="sign-in">${local("Sign in")}</button>`);
+  /* Council L1: guest cart/checkout (and order) pages had no <h1> —
+     the empty-state card used an <h2>. The page heading is the H1;
+     the card below it only holds the sign-in button.
+     Council L2 (S-FE-2): the card was a ~500px empty white void with
+     one small pill. It is now a compact card (gate-card) with both
+     actions — Sign in and Create account — instead of a void. */
+  return crumb(title) + heading(title, noteText) + `<div class="surface empty-suite gate-card"><div class="pdp-shortcuts gate-actions"><button type="button" class="solid" data-do="sign-in">${local("Sign in")}</button><button type="button" class="quiet" data-do="register">${local("Create account")}</button></div></div>`;
 }
 /* Server state caches (in-memory only — nothing commerce-related is
    persisted locally). `authedNow` is set by prefetchCommerce before
    every render, so the sync render functions can branch on it. */
 let authedNow = false;
 let serverCart = null, serverOrders = null, serverOrderDetails = {}, serverProfile = null;
+/* Council L2 (S-FE-2): cart-load outcome — a failed GET /cart must
+   render a loading/error state, never an empty cart. serverCart stays
+   null until the first successful load, so "no data + last fetch
+   failed" is the error signal; a stale-but-present cart still renders. */
+let serverCartLoaded = false, serverCartError = false;
 let serverAddresses = [], serverPayments = [], serverCoins = null, serverCoupons = null;
 let serverWishlist = null, serverNotifications = null, serverUnread = 0, serverDisputes = null;
 let disputeMessages = {}, disputeMessagesLoading = {};
@@ -185,8 +231,40 @@ function guardAddCart(key, control, run) {
     }
   })();
 }
-/* PK-F-A (#8/#13): overview order-status counts (server totals, not
-   page counts) and the full coins ledger (for the streak). */
+/* FX1 (W12-17): one in-flight submit per form type — a rapid
+   double-click / double Enter on ANY document-submit form (coupon,
+   coins exchange, dispute, review, checkout, seller forms) is ignored
+   while the first submit is still running, and the submitter stays
+   disabled until it settles. Held in the submit handler's finally. */
+const submitBusy = new Set();
+/* FX1 (P2-29): in-flight wishlist-save guard, one per product — a
+   double-click used to fire two addWishlist POSTs and toast the
+   confusing "Already in your wishlist" for the second one. */
+const wishlistSaveBusy = new Set();
+/* Council L1 (E05 P2): the PDP/quick-view wishlist toggle decided
+   add-vs-remove from the local `saved` set and toasted optimistically
+   — a toggle landing while the previous request was still in flight
+   left button + toast disagreeing with the server until a reload.
+   After every toggle, re-read the server wishlist and derive the
+   button + toast from THAT, never from the pre-click guess. */
+async function reconcileWishlist(productId) {
+  try {
+    const c = await loadCommerce();
+    if (typeof c.store.getWishlist !== "function") return saved.has(productId);
+    const w = await c.store.getWishlist();
+    const wl = Array.isArray(w) ? w : (w?.items ?? []);
+    saved = new Set(wl.map((x) => x.product_id));
+  } catch { /* keep the optimistic local state on a failed re-read */ }
+  return saved.has(productId);
+}
+function paintSaveButtons(productId, isSaved) {
+  document.querySelectorAll(`[data-do="save"][data-value="${CSS.escape(productId)}"]`).forEach((b) => { b.textContent = local(isSaved ? "Saved to wishlist" : "Save to wishlist"); });
+  document.querySelectorAll(`[data-do="qv-save"][data-value="${CSS.escape(productId)}"]`).forEach((b) => { b.textContent = isSaved ? "♥ " + local("Saved") : "♡ " + local("Save"); });
+}
+/* FX1 (P2-29): quick-view generation counter — two rapid "See
+   preview" clicks used to race, and the last fetch to resolve won
+   the modal even when it was the earlier click. */
+let qvSeq = 0;
 let serverOrderStatusCounts = null, serverCoinsLedger = null;
 /* Last coins→coupon exchange on this page (POST /coins/exchange
    response), shown in the coins tab until the next paint clears it. */
@@ -650,7 +728,7 @@ async function prefetchCommerce() {
   serverPreviewError = "";
   if (!authedNow) {
     cart = {}; saved = new Set();
-    serverCart = null; serverOrders = null; serverOrderDetails = {};
+    serverCart = null; serverCartLoaded = false; serverCartError = false; serverOrders = null; serverOrderDetails = {};
     serverProfile = null; serverAddresses = []; serverPayments = [];
     serverCoins = null; serverCoupons = null; serverWishlist = null;
     serverNotifications = null; serverUnread = 0; serverDisputes = null;
@@ -698,7 +776,7 @@ async function prefetchCommerce() {
      themselves — now hoisted, so no view fetches it twice). A failed
      fetch leaves the previous count, never a crash. syncLocalCart
      re-paints the header, so both badges update with the live count. */
-  if (typeof s.getCart === "function") { try { serverCart = await s.getCart(); syncLocalCart(serverCart); } catch { /* badges keep the previous count */ } }
+  if (typeof s.getCart === "function") { try { serverCart = await s.getCart(); syncLocalCart(serverCart); serverCartLoaded = true; serverCartError = false; } catch { serverCartError = true; /* badges keep the previous count; pages show the error state, never an empty cart */ } }
   try {
     if (view === "cart") {
       /* Cart already fetched above (W3-N1). */
@@ -849,7 +927,7 @@ async function prefetchCommerce() {
       if (tab === "payment" || tab === "overview") { if (typeof s.getPaymentMethods === "function") { try { serverPayments = await s.getPaymentMethods(); } catch { serverPayments = []; } } }
       if (tab === "coins" || tab === "overview") { if (typeof s.getCoins === "function") { try { serverCoins = await s.getCoins(); } catch { serverCoins = null; } } }
       if (tab === "coupons" || tab === "overview") { if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); } catch { serverCoupons = []; } } }
-      if (tab === "notifications") { if (typeof s.getNotifications === "function") { try { serverNotifications = await s.getNotifications(); } catch { serverNotifications = null; } } }
+      if (tab === "notifications") { if (typeof s.getNotifications === "function") { try { serverNotifications = await s.getNotifications({ lang: storeLanguage() === "bn" ? "bn" : undefined }); } catch { serverNotifications = null; } } }
       /* FE-2: Settings tab reads the real notification prefs. */
       if (tab === "settings" && typeof c.api === "function") { try { serverNotifPrefs = await c.api("/api/v1/users/me/notifications", { auth: true }); } catch { serverNotifPrefs = null; } }
       /* PK-F-A (#8/#13): overview status counts come from the server
@@ -1142,6 +1220,18 @@ function topSellersIn(category) {
     .filter((x) => x.category === category)
     .sort((a, b) => salesFor(b) - salesFor(a));
 }
+/* D06-M6 (FX1): "More to love" on a PDP is about THIS product — same-
+   category top sellers first, backfilled with global top sellers to
+   reach 12. (The old global sort put an air conditioner + a soft drink
+   on a sweater PDP.) Cart/orders have no context product, so their
+   rails stay global — do not scope those. */
+function moreToLoveFor(item, n = 12) {
+  const inCat = topSellersIn(item.category).filter((x) => x.id !== item.id);
+  if (inCat.length >= n) return inCat.slice(0, n);
+  const seen = new Set(inCat.map((x) => x.id));
+  seen.add(item.id);
+  return [...inCat, ...topSellersInAll().filter((x) => !seen.has(x.id))].slice(0, n);
+}
 /* One definition of "Top selling" / "Best price" everywhere: the same
    top-10-overall and cheapest-per-category sets market.js uses on the
    homepage. (The old per-category top-3 labelled 71% of the catalogue
@@ -1174,7 +1264,7 @@ function saveLine(entry) {
   const save = (entry.original || entry.price) - entry.price;
   if (save <= 0) return "";
   const pct = entry.discount || Math.round((save / entry.original) * 100);
-  return t(`Save ${cash(save)} (~${pct}% off)`, `সাশ্রয় ${cash(save)} (~${pct}% ছাড়)`);
+  return t(`Save ${cash(save)} (~${pct}% off)`, `সাশ্রয় ${cash(save)} (~${bnDigits(pct)}% ছাড়)`);
 }
 function deliveryLine() {
   return t("Delivery: ", "ডেলিভারি: ") + bnDateLabel(deliveryRange(deliveryCity()).label);
@@ -1200,7 +1290,7 @@ function richCard(entry) {
   const save = (entry.original || entry.price) - entry.price;
   const sold = salesFor(entry);
   const tagline = stripProvenance(entry.description ?? "").split(". ")[0];
-  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">${local("Sale")}</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">${local("WELCOME DEAL")} · ${local("Free shipping")}</span>` : ""}<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="${t(`Add ${esc(entry.name)} to cart`, `${esc(entry.name)} কার্টে যোগ করুন`)}">${ico("shopping-cart-simple")}</button><span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">${local("See preview")}</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">${local("Similar items")}</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a>${tagline ? `<p class="rich-tagline">${esc(tagline)}</p>` : ""}<p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${local(ratingLabel(entry))} · ${sold ? soldLabel(sold) : local("New listing")}</p><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">-${entry.discount}%</span>` : ""}</p>${save > 0 ? `<p class="save-line">${t(`Save ${cash(save)}${entry.discount ? ` · ${entry.discount}% off` : ""}`, `সাশ্রয় ${cash(save)}${entry.discount ? ` · ${entry.discount}% ছাড়` : ""}`)}</p>` : ""}${entry.choice ? `<p class="coins-note">${local("Pay with coins at checkout")}</p>` : ""}${entry.freeShipping ? `<p class="ship-note">${local("Free shipping on orders over ৳1,500")}</p>` : `<p class="muted">${deliveryLine()}</p>`}</div></article>`;
+  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">${local("Sale")}</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">${local("WELCOME DEAL")} · ${local("Free shipping")}</span>` : ""}${available(entry) ? `<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="${t(`Add ${esc(entry.name)} to cart`, `${esc(entry.name)} কার্টে যোগ করুন`)}">${ico("shopping-cart-simple")}</button>` : ""}<span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">${local("See preview")}</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">${local("Similar items")}</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a>${tagline ? `<p class="rich-tagline">${esc(tagline)}</p>` : ""}<p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${local(ratingLabel(entry))} · ${sold ? soldLabel(sold) : local("New listing")}</p><p class="rich-price"><span class="money${entry.discount ? " sale" : ""}">${cash(entry.price)}</span>${entry.discount ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">${t(`-${entry.discount}%`, `-${bnDigits(entry.discount)}%`)}</span>` : ""}</p>${save > 0 ? `<p class="save-line">${t(`Save ${cash(save)}${entry.discount ? ` · ${pctOffLabel(entry.discount)}` : ""}`, `সাশ্রয় ${cash(save)}${entry.discount ? ` · ${pctOffLabel(entry.discount)}` : ""}`)}</p>` : ""}${entry.choice ? `<p class="coins-note">${local("Pay with coins at checkout")}</p>` : ""}${entry.freeShipping ? `<p class="ship-note">${local("Free shipping on orders over ৳1,500")}</p>` : `<p class="muted">${deliveryLine()}</p>`}</div></article>`;
 }
 function protectionBox() {
   /* Slice B2 (X-09): Buyer Protection is 15 days for general issues
@@ -1233,6 +1323,13 @@ let chosenVariant = null,
   reviewTotal = 0,
   reviewKind = "all",
   reviewKeyword = "";
+/* Council L1 F5: the PDP tab the shopper picked — paint() re-renders
+   the whole PDP on every background load, and it used to hard-code
+   "overview", undoing a Reviews click made in the first seconds.
+   The tab sticks across repaints of the SAME product; switching to a
+   different product resets to Overview (currentProductTabFor). */
+let currentProductTab = "overview",
+  currentProductTabFor = null;
 /* F2-08: "Write a review" is gated on a delivered/completed order for
    this product (the server 403s a review without one). The check runs
    when the reviews tab opens; until it passes, the button stays
@@ -1292,6 +1389,15 @@ function pdpVariantOptions(entry) {
     stock: null,
   }));
 }
+/* FX1 (D06-H1): variant price delta label — a variant that costs more
+   (or less) than the base price says so on its button ("+৳100"), so
+   the PDP price never jumps without explanation. cash() localises
+   the digits in BN mode. */
+const variantDeltaLabel = (opt) => {
+  const d = opt?.priceDelta ?? 0;
+  if (!d) return "";
+  return d > 0 ? ` +${cash(d)}` : ` −${cash(-d)}`;
+};
 /* AE labels the dimension "Color: <name>" (LP5 PRO). Nook's variant
    rows carry no dimension, so infer it from the names: size-like names
    (EU 42, S/M/L/XL, "Size: S", "Size 6", 0-3 Months) are "Size",
@@ -1331,6 +1437,20 @@ function pdpVariantDimension(options) {
 }
 const pdpPrice = (entry) =>
   (entry?.price ?? 0) + (chosenVariant?.priceDelta ?? 0);
+/* Council L2 (S-FE-2): save amount + % derive from the SELECTED
+   variant's price — one function for the render and for every variant
+   click, so the price, the save line and the % badge can never disagree
+   again (L/XL used to keep the base-price "Save ৳2,700 · 50% off"). */
+const pdpSaveFigures = (entry) => {
+  const price = pdpPrice(entry);
+  const save = (entry.original || price) - price;
+  const pct = entry.original ? Math.round((save / entry.original) * 100) : 0;
+  return { save, pct };
+};
+const pdpSaveLineText = (entry) => {
+  const { save, pct } = pdpSaveFigures(entry);
+  return t(`Save ${cash(save)}${pct > 0 ? ` (~${pctOffLabel(pct)})` : ""}`, `সাশ্রয় ${cash(save)}${pct > 0 ? ` (~${pctOffLabel(pct)})` : ""}`);
+};
 const pdpStock = (entry) =>
   chosenVariant?.stock ?? stockFor(entry);
 function pdpQtyCap(entry) {
@@ -1362,11 +1482,23 @@ function pdpGalleryImages(entry) {
 }
 const pdpGallerySrc = (entry) =>
   pdpGalleryImages(entry)[galleryIndex] ?? image(entry);
+/* Council L1: cheapest in-stock variant — the card price is the base
+   price, so the PDP must open on it. Sold-out options never win; if
+   every option is sold out, the cheapest overall still wins. */
+const cheapestVariant = (options) => {
+  const pool = options.filter((o) => o.stock !== 0);
+  const list = pool.length ? pool : options;
+  if (!list.length) return null;
+  return list.reduce((best, o) => ((o.priceDelta ?? 0) < (best.priceDelta ?? 0) ? o : best), list[0]);
+};
 function resetPdpState(entry) {
   const options = pdpVariantOptions(entry);
-  /* Default to the first option that is actually in stock — never a
-     sold-out first option. */
-  chosenVariant = options.find((o) => o.stock !== 0) ?? options[0] ?? null;
+  /* Default to the cheapest option that is actually in stock — never
+     a sold-out first option, and never a pricier first option: the
+     card price is the base price, so opening on a +৳100/+৳300 variant
+     showed a higher headline price than the card clicked (Spykar
+     ৳2,699 card → ৳2,799 PDP on L). */
+  chosenVariant = cheapestVariant(options);
   chosen = chosenVariant?.name ?? "";
   galleryIndex = 0;
   reviewPage = 1;
@@ -1454,8 +1586,9 @@ function modal(title, content) {
 }
 dialog.addEventListener("close", () => {
   /* PK-D: quick-view / similar-items panels widen the shared dialog;
-     drop the wide classes on close so the next modal is normal size. */
-  dialog.classList.remove("qv-wide", "similar-wide");
+     drop the wide classes on close so the next modal is normal size.
+     Council L2 (S-FE-2): same for the delete-confirm compact size. */
+  dialog.classList.remove("qv-wide", "similar-wide", "dialog-compact");
   if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
 });
 dialog.addEventListener("click", (event) => {
@@ -1523,6 +1656,20 @@ function productPage() {
      not-found copy must never paint. Show the PDP skeleton until
      boot sets pdpResolved (after ensureCatalog settles); only then
      is a null item an honest not-found. */
+  /* Council L2 (S-FE-2): the catalogue failed to load — "Product not
+     found" would be a lie for a product that exists. Error + retry
+     until a successful load confirms the product is really absent.
+     Checked before the skeleton guard: once the failure is recorded
+     the skeleton must give way to the error state. */
+  if (!item && catalogLoadError())
+    return (
+      crumb("Product") +
+      empty(
+        "Couldn't load this product",
+        "Check your connection and try again.",
+        `<div class="pdp-shortcuts">${button("Try again", "pdp-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`,
+      )
+    );
   if (!item && !pdpResolved) return pageSkeleton("product");
   if (!item || item.published === false)
     return (
@@ -1557,7 +1704,13 @@ function productPage() {
   const variantOptions = pdpVariantOptions(item);
   const variantDimension = pdpVariantDimension(variantOptions);
   const galleryImages = pdpGalleryImages(item);
-  const vSave = (item.original || pdpPrice(item)) - pdpPrice(item);
+  /* FX1 (D06-H1): the % shown next to the save amount is derived from
+     the SAME selected-variant math as the amount itself — the catalogue
+     discount is the base-price figure and disagreed with the amount
+     once a pricier variant was picked. Council L2 (S-FE-2): computed
+     once here via pdpSaveFigures() and again on every variant click,
+     so the render and the click path share one formula. */
+  const { save: vSave, pct: vPct } = pdpSaveFigures(item);
   /* G3 Loop 5: the PDP item can be the catalogue list row, which
      carries no coupons — the detail fetch (serverProductDetail)
      does. Read coupons from the detail item too, or the strip and
@@ -1582,14 +1735,17 @@ function productPage() {
   const alsoLike = (serverRelated?.length ? serverRelated : products.filter((other) => other.category === item.category && other.id !== item.id)).slice(0, 6);
   const alsoViewed = topSellersIn(item.category).filter((other) => other.id !== item.id && !alsoLike.some((x) => x.id === other.id)).slice(0, 6);
   const sameStore = products.filter((other) => other.id !== item.id && storeFor(other).id === store.id).slice(0, 6);
-  const moreToLove = [...products].sort((a, b) => salesFor(b) - salesFor(a)).filter((other) => other.id !== item.id).slice(0, 12);
+  const moreToLove = moreToLoveFor(item);
+  /* Council L1 F5: a new product starts on Overview; repaints of the
+     same product keep the shopper's picked tab. */
+  if (currentProductTabFor !== item.id) { currentProductTab = "overview"; currentProductTabFor = item.id; }
   return (
     crumb([categoryName(item), home(item.category)], item.name) +
     `
   <div class="pdp">
     ${pdpMobileGallery(item, galleryImages)}
     <div class="pdp-media">
-      ${image(item) ? `<div class="pdp-thumbs" aria-label="${local("Product gallery")}">${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="${local("Product video")}" aria-pressed="false"><span class="video-thumb-label">▶ Video</span></button>` : ""}${galleryImages.map((src, i) => `<button type="button" class="pdp-thumb" data-do="gallery" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(item.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(item.name)}`)}" aria-pressed="${i === 0}"><img src="${esc(src)}" alt=""></button>`).join("")}</div>
+      ${image(item) ? `<div class="pdp-thumbs" aria-label="${local("Product gallery")}">${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="${local("Product video")}" aria-pressed="false"><span class="video-thumb-label">▶ Video</span></button>` : ""}${galleryImages.map((src, i) => `<button type="button" class="pdp-thumb" data-do="gallery" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(item.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(item.name)}`)}" aria-pressed="${i === 0}"><img src="${esc(src)}" alt="" data-nook-hero="1"></button>`).join("")}</div>
       <div id="pdp-main-media">${mainMediaHTML(item)}</div>` : `<div class="pdp-photo pdp-no-photo">${productImage(item)}</div>`}
     </div>
     <div class="pdp-info">
@@ -1597,8 +1753,8 @@ function productPage() {
       <h1>${esc(item.name)}</h1>
       <div class="review-link">${pdpRating > 0 ? `<span class="stars" aria-label="${t(`${pdpRating.toFixed(1)} out of 5 stars`, `${bnDigits(pdpRating.toFixed(1))} এর মধ্যে ৫ তারকা`)}">${stars(pdpRating)}</span><strong>${t(pdpRating.toFixed(1), bnDigits(pdpRating.toFixed(1)))}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${reviewsLabel(reviewCount)}</a>` : `<span class="muted">${local("Not rated")}</span><a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>`}<span class="muted">· ${soldLabel(salesFor(item))}</span><span class="muted" title="SKU ${esc(item.id.toUpperCase())}">· SKU ${esc(skuDisplay(item.id))}</span></div>
       <div class="pdp-price-box">
-        <div class="pdp-price"><span class="money${item.discount ? " sale" : ""}" id="pdp-price-value">${cash(pdpPrice(item))}</span> ${item.discount ? `<s>${cash(item.original)}</s> ${badge(pctOffLabel(item.discount), "red")}` : ""}</div>
-        ${vSave > 0 ? `<p class="save-line big">${t(`Save ${cash(vSave)}${item.discount ? ` (~${item.discount}% off)` : ""}`, `সাশ্রয় ${cash(vSave)}${item.discount ? ` (~${item.discount}% ছাড়)` : ""}`)}</p>` : ""}
+        <div class="pdp-price"><span class="money${item.discount ? " sale" : ""}" id="pdp-price-value">${cash(pdpPrice(item))}</span> ${item.discount ? `<s>${cash(item.original)}</s> <span class="suite-badge red" id="pdp-discount-badge">${esc(pctOffLabel(vPct))}</span>` : ""}</div>
+        ${vSave > 0 ? `<p class="save-line big" id="pdp-save-line">${pdpSaveLineText(item)}</p>` : ""}
         ${item.choice ? `<p class="choice-deal-line">${local("Limited deal on Choice items")}</p>` : ""}
         ${item.choice ? `<span class="choice-badge">${local("Choice")}</span>` : ""}
         <p class="tax-line">${local("Tax excluded, add at checkout if applicable")}</p>
@@ -1613,7 +1769,7 @@ function productPage() {
       })}
       <div class="pdp-divider"></div>
       <p class="choice-heading">${local(variantDimension)} <strong id="selected-variant">${esc(chosen)}</strong>${variantDimension === "Size" ? ` <button type="button" class="quiet size-guide-link" data-do="size-guide">${local("Size guide")}</button>` : ""}</p>
-      <div class="variant-row" aria-label="${local("Product variants")}">${variantOptions.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${esc(opt.name)}${opt.stock === 0 ? " — " + local("sold out") : ""}</button>`).join("")}</div>
+      <div class="variant-row" aria-label="${local("Product variants")}">${variantOptions.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${esc(opt.name)}${variantDeltaLabel(opt)}${opt.stock === 0 ? " — " + local("sold out") : ""}</button>`).join("")}</div>
       ${variantOptions.length > 8 ? `<button type="button" class="quiet" data-do="variants-more">${local("View More")}</button>` : ""}
       <p class="choice-heading">${local("Product details")}</p>
       <p class="muted">${stripProvenance(item.description) ? esc(stripProvenance(item.description)) : local("Compare delivery, returns and bulk options.")}</p>
@@ -1635,11 +1791,11 @@ function productPage() {
   <section class="surface pdp-tabs" id="product-tabs">
     <div class="section-tabs" aria-label="${local("Product information")}">${pdpTabEntries()
       .map(
-        ([id, label], i) =>
-          `<button type="button" data-do="product-tab" data-value="${id}" aria-pressed="${i === 0}">${esc(label)}</button>`,
+        ([id, label]) =>
+          `<button type="button" data-do="product-tab" data-value="${id}" aria-pressed="${id === currentProductTab}">${esc(label)}</button>`,
       )
       .join("")}</div>
-    <div class="tab-content" id="product-tab-content">${productTab("overview")}</div>
+    <div class="tab-content" id="product-tab-content">${productTab(currentProductTab)}</div>
   </section>
   ${listingOverview(item)}
   ${guidesSection(item)}
@@ -1660,8 +1816,8 @@ function productPage() {
 function pdpMobileGallery(entry, galleryImages) {
   if (!galleryImages.length) return "";
   return `<div class="pdp-gallery-mobile" aria-label="${local("Product gallery")}">
-    <div class="pdp-swipe" id="pdp-swipe">${galleryImages.map((src, i) => `<button type="button" class="pdp-slide" data-do="gallery-slide" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(entry.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(entry.name)}`)}"><img src="${esc(src)}" alt="${i === 0 ? esc(entry.name) : ""}"${i > 0 ? ' loading="lazy"' : ""}></button>`).join("")}</div>
-    <div class="pdp-gallery-foot"><div class="pdp-gallery-dots" role="tablist" aria-label="${local("Choose image")}">${galleryImages.map((_, i) => `<button type="button" class="pdp-dot" data-do="gallery-dot" data-value="${i}" role="tab" aria-label="${t(`Show image ${i + 1}`, `ছবি ${bnDigits(i + 1)} দেখান`)}" aria-selected="${i === 0}"></button>`).join("")}</div><span class="pdp-gallery-count" id="pdp-gallery-count" aria-live="polite">1 / ${galleryImages.length}</span><button type="button" class="quiet pdp-gallery-zoom" data-do="zoom">${local("Enlarge")}</button></div>
+    <div class="pdp-swipe" id="pdp-swipe">${galleryImages.map((src, i) => `<button type="button" class="pdp-slide" data-do="gallery-slide" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(entry.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(entry.name)}`)}"><img src="${esc(src)}" alt="${i === 0 ? esc(entry.name) : ""}" data-nook-hero="1"${i > 0 ? ' loading="lazy"' : ""}></button>`).join("")}</div>
+    <div class="pdp-gallery-foot"><div class="pdp-gallery-dots" role="tablist" aria-label="${local("Choose image")}">${galleryImages.map((_, i) => `<button type="button" class="pdp-dot" data-do="gallery-dot" data-value="${i}" role="tab" aria-label="${t(`Show image ${i + 1}`, `ছবি ${bnDigits(i + 1)} দেখান`)}" aria-selected="${i === 0}"></button>`).join("")}</div><span class="pdp-gallery-count" id="pdp-gallery-count" aria-live="polite">${t(`1 / ${galleryImages.length}`, `${bnDigits(1)} / ${bnDigits(galleryImages.length)}`)}</span><button type="button" class="quiet pdp-gallery-zoom" data-do="zoom">${local("Enlarge")}</button></div>
   </div>`;
 }
 /* PK-H (#15): sticky buy bar — price + Add to cart / Buy now. It
@@ -1694,7 +1850,7 @@ function syncPdpGallery() {
   if (!item) return;
   const total = pdpGalleryImages(item).length;
   const count = $("pdp-gallery-count");
-  if (count) count.textContent = `${galleryIndex + 1} / ${total}`;
+  if (count) count.textContent = t(`${galleryIndex + 1} / ${total}`, `${bnDigits(galleryIndex + 1)} / ${bnDigits(total)}`);
   document
     .querySelectorAll(".pdp-dot")
     .forEach((dot, i) => dot.setAttribute("aria-selected", String(i === galleryIndex)));
@@ -1703,6 +1859,25 @@ function syncPdpGallery() {
     .forEach((thumb, i) => thumb.setAttribute("aria-pressed", String(i === galleryIndex)));
   const media = $("pdp-main-media");
   if (media) media.innerHTML = mainMediaHTML(item);
+}
+/* Council L1 F7 (scroll sync): the buy bar must ALSO follow plain
+   scroll position — IntersectionObserver delivery alone proved
+   unreliable in headless shells (no callback after window.scrollTo,
+   confirmed on a blank page), and a stuck observer would leave the
+   bar hidden after scrolling in any environment that defers
+   observations. The rect check states the same rule as the observer
+   (price box fully above the viewport) and is re-read on every
+   scroll, so the two can never disagree. */
+let pdpBuybarScrollBound = false;
+function syncPdpBuybarVisibility() {
+  const box = document.querySelector(".pdp-price-box") || document.querySelector(".buy-box");
+  if (!box) return;
+  document.body.classList.toggle("pdp-buybar-on", box.getBoundingClientRect().bottom <= 0);
+}
+function bindPdpBuybarScroll() {
+  if (pdpBuybarScrollBound) return;
+  pdpBuybarScrollBound = true;
+  window.addEventListener("scroll", () => { if (document.body.classList.contains("is-pdp")) syncPdpBuybarVisibility(); }, { passive: true });
 }
 let pdpBuybarObserver = null;
 function setupPdpBuybar() {
@@ -1713,13 +1888,25 @@ function setupPdpBuybar() {
      renders without a price box. */
   const box = document.querySelector(".pdp-price-box") || document.querySelector(".buy-box");
   if (!bar || !box) return;
+  bindPdpBuybarScroll();
+  syncPdpBuybarVisibility();
   if (!("IntersectionObserver" in window)) {
-    document.body.classList.add("pdp-buybar-on");
+    /* No observer: the scroll sync above already set the right state
+       (hidden at first paint, shown once scrolled past) — do not
+       force the bar on here, that was the F7 first-paint overlap. */
     return;
   }
+  /* Council L1 F7: the bar used to show whenever the price box was
+     out of view — including BELOW the fold at first paint, where it
+     covered the product name @390 (50px EN / 53px BN). Only show it
+     once the price box has scrolled UP past the viewport: below the
+     fold it stays hidden, so the H1 is fully visible on first paint. */
   pdpBuybarObserver = new IntersectionObserver(
     ([entry]) =>
-      document.body.classList.toggle("pdp-buybar-on", !entry.isIntersecting),
+      document.body.classList.toggle(
+        "pdp-buybar-on",
+        !entry.isIntersecting && entry.boundingClientRect.top < 0,
+      ),
     { threshold: 0 },
   );
   pdpBuybarObserver.observe(box);
@@ -1734,7 +1921,7 @@ function teardownPdpBuybar() {
    them; later paints are fast local re-renders. */
 function pageSkeleton(view) {
   if (view === "product") {
-    return `<div class="skeleton-page" role="status" aria-label="${local("Loading product")}"><div class="skeleton-pdp"><span class="skeleton skeleton-media"></span><div class="skeleton-stack"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-line"></span></div><div class="skeleton-stack"><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-btn"></span><span class="skeleton skeleton-btn"></span></div></div></div>`;
+    return `<div class="skeleton-page" role="status" aria-label="${local("Loading product")}"><div class="skeleton-pdp"><span class="skeleton skeleton-media"></span><div class="skeleton-stack"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-line"></span></div><div class="skeleton-stack"><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-btn"></span><span class="skeleton skeleton-btn"></span></div></div><div class="skeleton-pdp-below" aria-hidden="true"><span class="skeleton skeleton-line title"></span><div class="suite-grid">${skeletonGridHTML(4)}</div></div></div>`;
   }
   if (view === "search") {
     /* W2-X2: render the real .search-layout shell (230px sidebar +
@@ -1751,7 +1938,7 @@ function pageSkeleton(view) {
    magnifier/zoom on hover — confirmed live, not built). */
 function mainMediaHTML(entry) {
   const src = pdpGallerySrc(entry);
-  return `<button type="button" class="pdp-photo" data-do="zoom" aria-label="${local("Enlarge product photo")}">${src ? `<img id="main-photo" src="${esc(src)}" alt="${esc(entry.name)}">` : productImage(entry, entry.name)}<span class="zoom-label">${ico("magnifying-glass")} ${local("Enlarge")}</span></button>`;
+  return `<button type="button" class="pdp-photo" data-do="zoom" aria-label="${local("Enlarge product photo")}">${src ? `<img id="main-photo" src="${esc(src)}" alt="${esc(entry.name)}" data-nook-hero="1">` : productImage(entry, entry.name)}<span class="zoom-label">${ico("magnifying-glass")} ${local("Enlarge")}</span></button>`;
 }
 /* Green service-commitment box in the sticky buy box (P-08): the
    Standard shipping fee, the delivery date range, the return policy
@@ -1818,7 +2005,10 @@ function storeCard(entry) {
           : null;
   /* FE-2: only render focus / city / since when present — an empty
      store must not read "· · Since". */
-  const storeMeta = [store.focus, store.city, store.since ? "Since " + store.since : ""].filter((x) => String(x ?? "").trim()).map((x) => esc(x)).join(" · ");
+  /* Loop 2 fix-up (FX2-FE): Bangla digits for the year in BN
+     ("Since 2026" -> "২০২৬ সাল থেকে"). */
+  const sinceText = store.since ? t(`Since ${store.since}`, `${bnDigits(store.since)} সাল থেকে`) : "";
+  const storeMeta = [store.focus, store.city, sinceText].filter((x) => String(x ?? "").trim()).map((x) => esc(x)).join(" · ");
   const followers = storeFollowCount(store);
   return `<section class="surface store-card" aria-label="${local("Store information")}"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name)}</h2>${storeMeta ? `<p class="muted">${storeMeta}</p>` : ""}<p class="store-rating-line"><a href="${url("store", { id: store.id })}">${rating === null ? local("Not rated yet") : `<span class="stars">${stars(rating)}</span> <strong>${t(rating.toFixed(1), bnDigits(rating.toFixed(1)))}</strong>`} · <strong><span class="followers-count">${t(followers, bnDigits(followers))}</span> ${followers === 1 ? local("follower") : local("followers")}</strong></a></p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${rating === null ? local("This store has no ratings yet.") : t(`Store rating: ${rating.toFixed(1)} / 5.`, `দোকানের রেটিং: ${bnDigits(rating.toFixed(1))} / ৫।`)} ${local("Following a store saves it in your account.")}</p></section>`;
 }
@@ -1841,10 +2031,18 @@ function listingOverview(entry) {
   const variantPrices = pdpVariantOptions(entry).map((o) => (entry.price ?? 0) + (o.priceDelta ?? 0));
   const variantPriceSpread = variantPrices.length > 1 && Math.min(...variantPrices) !== Math.max(...variantPrices);
   const fromPrice = variantPriceSpread ? Math.min(...variantPrices) : (entry.price ?? 0);
+  /* FX1 (D06-H1): the overview's price + save now derive from the SAME
+     selected-variant math as the buy box (pdpPrice = the selected
+     variant's price; the buy-box vSave = original − pdpPrice). The old
+     bullet used the base price, so it said "you save ৳2,700" while the
+     buy box said "Save ৳2,600" for the same selected variant — and the
+     % is computed from the same two numbers, never the catalogue
+     discount on the base price. */
+  const ovPrice = pdpPrice(entry);
+  const ovSave = (entry.original ?? ovPrice) - ovPrice;
+  const ovPct = entry.original ? Math.round((ovSave / entry.original) * 100) : 0;
   const priceBullet = entry.discount
-    ? variantPriceSpread
-      ? t(`Priced from ${cash(fromPrice)}, ${entry.discount}% below the ${cash(entry.original)} list price — you save ${cash(entry.original - entry.price)}.`, `মূল্য ${cash(fromPrice)} থেকে শুরু, ${cash(entry.original)} তালিকা মূল্যের চেয়ে ${entry.discount}% কম — সাশ্রয় ${cash(entry.original - entry.price)}।`)
-      : t(`Priced at ${cash(entry.price)}, ${entry.discount}% below the ${cash(entry.original)} list price — you save ${cash(entry.original - entry.price)}.`, `${cash(entry.price)} মূল্য, ${cash(entry.original)} তালিকা মূল্যের চেয়ে ${entry.discount}% কম — সাশ্রয় ${cash(entry.original - entry.price)}।`)
+    ? t(`Priced at ${cash(ovPrice)}, ${ovPct}% below the ${cash(entry.original)} list price — you save ${cash(ovSave)}.`, `${cash(ovPrice)} মূল্য, ${cash(entry.original)} তালিকা মূল্যের চেয়ে ${bnDigits(ovPct)}% কম — সাশ্রয় ${cash(ovSave)}।`)
     : variantPriceSpread
       ? t(`Priced from ${cash(fromPrice)}.`, `মূল্য ${cash(fromPrice)} থেকে শুরু।`)
       : t(`Priced at ${cash(entry.price)}.`, `মূল্য ${cash(entry.price)}।`);
@@ -1858,7 +2056,7 @@ function listingOverview(entry) {
     /* L8-J1: the server never ships an item free on its own flag —
        free shipping is an order rule (over ৳1,500), so the bullet
        states the rule instead of "Free shipping on this item." */
-    entry.freeShipping ? `${local("Free shipping on orders over ৳1,500")}.` : t(`Standard shipping from ${cash(shipping(deliveryCity()))} to ${esc(deliveryCity())}; get it by ${deliveryRange(deliveryCity()).label}.`, `স্ট্যান্ডার্ড ডেলিভারি ${esc(deliveryCity())}-এ ${cash(shipping(deliveryCity()))} থেকে; ${bnDateLabel(deliveryRange(deliveryCity()).label)} এর মধ্যে পাবেন।`),
+    entry.freeShipping ? `${local("Free shipping on orders over ৳1,500")}.` : t(`Standard shipping from ${cash(shipping(deliveryCity()))} to ${esc(deliveryCity())}; get it by ${deliveryRange(deliveryCity()).label}.`, `স্ট্যান্ডার্ড ডেলিভারি ${esc(local(deliveryCity()))}-এ ${cash(shipping(deliveryCity()))} থেকে; ${bnDateLabel(deliveryRange(deliveryCity()).label)} এর মধ্যে পাবেন।`),
     stockFor(entry) === 0 ? "Currently unavailable." : stockFor(entry) <= 5 ? `Low stock — only ${stockFor(entry)} left.` : stockUnitsLabel(stockFor(entry)),
     entry.bundle ? `Bundle deal: ${entry.bundle.qty} for ${cash(entry.bundle.unit)} each.` : "",
     /* L9-K3: honest coupon wording — the PDP strip button only COPIES
@@ -1964,7 +2162,7 @@ function productTab(which) {
     return `<h2>${esc(store.name)}</h2>${storeMeta ? `<p class="muted">${storeMeta}</p>` : ""}<div class="pdp-shortcuts">${actionLink("Visit storefront", url("store", { id: store.id }))}</div>`;
   }
   if (which === "more") {
-    const loved = [...products].sort((a, b) => salesFor(b) - salesFor(a)).filter((other) => other.id !== item.id).slice(0, 12);
+    const loved = moreToLoveFor(item);
     return `<h2>${local("More to love")}</h2>${loved.length ? tiles(loved) : `<p class="muted">${local("More recommendations will appear once sellers list products.")}</p>`}`;
   }
   if (which === "wholesale")
@@ -1972,7 +2170,7 @@ function productTab(which) {
   /* Description tab: the seller's full description, not the one-line
      summary under the buy box. Split on line breaks into paragraphs. */
   const descParas = String(stripProvenance(item.description ?? "")).split(/\n+/).map((s) => s.trim()).filter(Boolean);
-  return `<h2>${local("About this item")}</h2>${descParas.length ? descParas.map((para) => `<p>${esc(para)}</p>`).join("") : `<p class="muted">${t(`${esc(item.name)} is listed in ${esc(categoryName(item))} by ${esc(store.name)}. Select your option above or request a quote for bulk pricing.`, `${esc(item.name)} ${esc(categoryName(item))} বিভাগে ${esc(store.name)} দোকানের পণ্য। উপরে আপনার ধরন বেছে নিন অথবা পাইকারি দরপত্র চান।`)}</p>`}<dl class="facts"><div><dt>${local("Availability")}</dt><dd>${local("Retail and wholesale")}</dd></div><div><dt>${local("Purchase options")}</dt><dd>${local("Single item, bulk quote, or sample request")}</dd></div><div><dt>${local("Current offer")}</dt><dd>${item.discount ? t(item.discount + "% below the sample list price", "নমুনা তালিকার মূল্যের চেয়ে " + item.discount + "% কম") : local("Standard price")}</dd></div></dl>`;
+  return `<h2>${local("About this item")}</h2>${descParas.length ? descParas.map((para) => `<p>${esc(para)}</p>`).join("") : `<p class="muted">${t(`${esc(item.name)} is listed in ${esc(categoryName(item))} by ${esc(store.name)}. Select your option above or request a quote for bulk pricing.`, `${esc(item.name)} ${esc(categoryName(item))} বিভাগে ${esc(store.name)} দোকানের পণ্য। উপরে আপনার ধরন বেছে নিন অথবা পাইকারি দরপত্র চান।`)}</p>`}<dl class="facts"><div><dt>${local("Availability")}</dt><dd>${local("Retail and wholesale")}</dd></div><div><dt>${local("Purchase options")}</dt><dd>${local("Single item, bulk quote, or sample request")}</dd></div><div><dt>${local("Current offer")}</dt><dd>${item.discount ? t(item.discount + "% below the sample list price", "নমুনা তালিকার মূল্যের চেয়ে " + bnDigits(item.discount) + "% কম") : local("Standard price")}</dd></div></dl>`;
 }
 
 function allReviews() {
@@ -2000,7 +2198,7 @@ function reviewHistogram() {
      0 ("0 ratings · sample mean 5.0 from 1 sample review"). */
   const histTotal = reviewCountFor(item, total, serverReviews != null);
   const histRating = liveRatingFor(item, entries, s);
-  return `<div class="review-histogram" aria-label="${local("Rating breakdown")}"><div class="hist-summary"><strong>${histRating > 0 ? t(histRating.toFixed(1) + " / 5", bnDigits(histRating.toFixed(1) + " / 5")) : local("Not rated")}</strong><span class="stars">${stars(histRating)}</span><small>${t(`${histTotal} rating${histTotal === 1 ? "" : "s"} · mean ${mean.toFixed(1)} from ${total} review${total === 1 ? "" : "s"}`, `${bnDigits(histTotal)}টি রেটিং · গড় ${bnDigits(mean.toFixed(1))}, ${bnDigits(total)}টি রিভিউ থেকে`)}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}"><span>${5 - i}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${n}</span></button>`).join("")}</div></div>`;
+  return `<div class="review-histogram" aria-label="${local("Rating breakdown")}"><div class="hist-summary"><strong>${histRating > 0 ? t(histRating.toFixed(1) + " / 5", bnDigits(histRating.toFixed(1) + " / 5")) : local("Not rated")}</strong><span class="stars">${stars(histRating)}</span><small>${t(`${histTotal} rating${histTotal === 1 ? "" : "s"} · mean ${mean.toFixed(1)} from ${total} review${total === 1 ? "" : "s"}`, `${bnDigits(histTotal)}টি রেটিং · গড় ${bnDigits(mean.toFixed(1))}, ${bnDigits(total)}টি রিভিউ থেকে`)}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}"><span>${t(String(5 - i), bnDigits(5 - i))}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${t(String(n), bnDigits(n))}</span></button>`).join("")}</div></div>`;
 }
 
 /* Photo-review strip: renders real review photos when the backend
@@ -2122,7 +2320,11 @@ function reviewList() {
   if (reviewKind === "photo") entries = entries.filter((x) => (x.photos?.length ?? 0) > 0);
   if (reviewKind === "text") entries = entries.filter((x) => String(x.copy ?? "").trim());
   if (reviewKeyword) entries = entries.filter((x) => String(x.copy ?? "").toLowerCase().includes(reviewKeyword));
-  if (!entries.length) return `<p class="muted">${t("No reviews match these filters.", "এই ফিল্টারে কোনো রিভিউ মেলেনি।")}</p>`;
+  /* Council L1 P3: a zero-review PDP stacked two empty lines — the
+     histogram above already says "No reviews yet", so the list adds
+     nothing here. A filter that matches nothing on a reviewed PDP
+     keeps the "no match" line. */
+  if (!entries.length) return allReviews().length ? `<p class="muted">${t("No reviews match these filters.", "এই ফিল্টারে কোনো রিভিউ মেলেনি।")}</p>` : "";
   return entries
     .map((entry) => {
       const text = String(entry.copy ?? "");
@@ -2133,6 +2335,9 @@ function reviewList() {
 }
 
 function selectTab(which, scroll = false) {
+  /* Council L1 F5: remember the pick — the next paint() re-renders
+     the tab content from currentProductTab, it must not reset. */
+  currentProductTab = which;
   $("product-tab-content").innerHTML = productTab(which);
   document
     .querySelectorAll(".section-tabs button")
@@ -2233,7 +2438,12 @@ const resultCountHTML = (loaded, total) =>
    byte-identical; the subject stays as-is (query/department name),
    same as the H1. */
 function seoResultsBlock(subject) {
-  return `<section class="seo-results"><h2>${t(`Results for ${esc(subject)}`, `“${esc(subject)}” এর ফলাফল`)}</h2><p>${t(`Browse ${esc(subject)} on Nook Market — compare prices, ratings and delivery options from sellers across Bangladesh. Prices include any sale discounts shown on the listing; delivery times vary by seller and city.`, `Nook Market-এ ${esc(subject)} দেখুন — বাংলাদেশের বিভিন্ন বিক্রেতার দাম, রেটিং ও ডেলিভারি অপশন তুলনা করুন। তালিকায় দেখানো ছাড়সহ দাম অন্তর্ভুক্ত; ডেলিভারির সময় বিক্রেতা ও শহরভেদে ভিন্ন হয়।`)}</p></section>`;
+  /* Council L1 (FX-FE, S-FE-5 H9): the subject is translated too —
+     "deals" → "ডিল", "all products" → "সব পণ্য", department names via
+     the dict; a query string falls back to itself (local() returns the
+     key when there is no entry). */
+  const subjectLabel = local(subject);
+  return `<section class="seo-results"><h2>${t(`Results for ${esc(subjectLabel)}`, `“${esc(subjectLabel)}” এর ফলাফল`)}</h2><p>${t(`Browse ${esc(subjectLabel)} on Nook Market — compare prices, ratings and delivery options from sellers across Bangladesh. Prices include any sale discounts shown on the listing; delivery times vary by seller and city.`, `Nook Market-এ ${esc(subjectLabel)} দেখুন — বাংলাদেশের বিভিন্ন বিক্রেতার দাম, রেটিং ও ডেলিভারি অপশন তুলনা করুন। তালিকায় দেখানো ছাড়সহ দাম অন্তর্ভুক্ত; ডেলিভারির সময় বিক্রেতা ও শহরভেদে ভিন্ন হয়।`)}</p></section>`;
 }
 /* Black "Big Sale" banner (L4-C P3: no end date — there is no
    campaign end date, so none is claimed).
@@ -2346,8 +2556,165 @@ const infiniteSentinel = (pages) =>
 async function superdealsPage() {
   return searchPage(new URLSearchParams("department=deals"));
 }
+/* FX1 (D10-M5): the state the last-rendered search page scoped its
+   results to — searchPage / wholesaleCategoryPage stash it here so the
+   brand-facet post-pass below can run on the just-painted DOM. */
+let lastFacetState = null;
+/* FX1 (D10-M5): the commerce search page's Brand facet listed all 146
+   brands regardless of the result set — FX2 fixed the home catalogue
+   in market.js; discovery.js owns the facet HTML and is not my file,
+   so this is the same DOM post-pass at the suite.js call site,
+   adapted (not copied): it runs on the painted `.search-facets` form
+   after paint(), counts brands over the full result set via the
+   shared findResults() predicate, and prunes / recounts / re-ranks.
+   Same caveat as FX2: the counts come from the client-side predicate,
+   which can diverge slightly from the server's search — the brand
+   SET is what matters, and a client-only extra match of another
+   brand could in principle list a brand with 0 server results. */
+function scopeSearchBrandFacet() {
+  const state = lastFacetState;
+  const group = document.querySelector(".search-facets .facet-brand");
+  if (!state || !group) return;
+  if (!isCatalogLoaded() || !products.length) return;
+  const isScopedView =
+    state.query ||
+    state.category !== "all" ||
+    state.sub ||
+    state.brand ||
+    state.seller ||
+    state.rating ||
+    state.deal ||
+    state.freeship ||
+    state.choice ||
+    state.stock ||
+    state.bulk ||
+    state.min !== "" ||
+    state.max !== "" ||
+    Object.values(state.attrs ?? {}).some((values) => values.length);
+  if (!isScopedView) return;
+  /* findResults() paginates (18/page), so walk every page of the
+     filtered set and count brands. Same predicate the grid uses on
+     the client path (findResultsRemote runs deals/bulk/attrs through
+     this same function).
+     Council L1 F14 (FX-FE): brands merge case-insensitively (Fila +
+     FILA become one option with the summed count, best casing kept —
+     the variant with the most items, ties keep first-seen). */
+  const counts = new Map();
+  const addBrand = (brand) => {
+    const key = brand.toLowerCase();
+    const hit = counts.get(key);
+    if (hit) {
+      hit.count += 1;
+      hit.casings.set(brand, (hit.casings.get(brand) ?? 0) + 1);
+      hit.brand = [...hit.casings.entries()].sort(
+        (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+      )[0][0];
+    } else {
+      counts.set(key, { brand, count: 1, casings: new Map([[brand, 1]]) });
+    }
+  };
+  const first = findResults(products, { ...state, page: 1 }, storeFor);
+  for (let page = 1; page <= first.pages; page++) {
+    const res = page === 1 ? first : findResults(products, { ...state, page }, storeFor);
+    for (const item of res.rows) {
+      if (!item?.brand) continue;
+      addBrand(item.brand);
+    }
+  }
+  /* Council L1 F14 (FX-FE): "Nook Choice" is a programme, not a brand
+     (it already has its own Deals & discounts facet), and "Generic" is
+     the unbranded fallback value — neither belongs in the facet. A
+     chosen programme brand stays visible (it is still a live filter),
+     but never tops Popular. Mirrors market.js scopeBrandFacetToResults. */
+  const PROGRAMME_BRANDS = new Set(["nook choice", "generic"]);
+  const brandOf = (opt) => opt.querySelector("input")?.value ?? "";
+  const selectedBrand = (state.brand ?? "").toLowerCase();
+  let visible = 0;
+  const seenKeys = new Set();
+  for (const opt of [...group.querySelectorAll("[data-brand-option]")]) {
+    const key = brandOf(opt).toLowerCase();
+    const entry = counts.get(key);
+    if (PROGRAMME_BRANDS.has(key) && key !== selectedBrand) {
+      opt.remove();
+      continue;
+    }
+    if (entry === undefined) {
+      /* Remove, not hide: discovery.js's brand-search handler unhides
+         by query match, which would resurrect scoped-out brands
+         mid-search. */
+      opt.remove();
+      continue;
+    }
+    if (seenKeys.has(key)) {
+      /* Case-duplicate (Fila/FILA): the first option keeps the merged
+         count + best casing; the rest go. */
+      opt.remove();
+      continue;
+    }
+    seenKeys.add(key);
+    visible++;
+    const textNode = [...opt.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+    if (textNode) textNode.textContent = ` ${entry.brand} (${displayNumber(entry.count)})`;
+  }
+  if (!visible) {
+    /* No result carries a brand — the facet has nothing to offer. */
+    group.hidden = true;
+    return;
+  }
+  /* Re-rank Popular by result-set count (the discovery.js split was
+     ranked on full-catalogue counts, so a 1-result brand could sit
+     above a 40-result one). */
+  const rest = group.querySelector("[data-brand-rest]");
+  const moreBtn = group.querySelector("[data-brand-more]");
+  const kept = [...group.querySelectorAll("[data-brand-option]")];
+  kept.sort(
+    (a, b) =>
+      (counts.get(brandOf(b).toLowerCase())?.count ?? 0) -
+        (counts.get(brandOf(a).toLowerCase())?.count ?? 0) ||
+      brandOf(a).localeCompare(brandOf(b)),
+  );
+  /* A selected programme brand stays in the list but never tops
+     Popular — it is a filter, not a brand (same rule as market.js). */
+  const popular = kept
+    .filter((opt) => !PROGRAMME_BRANDS.has(brandOf(opt).toLowerCase()))
+    .slice(0, 8);
+  const restOpts = kept.filter((opt) => !popular.includes(opt));
+  for (const opt of popular) rest?.before(opt);
+  for (const opt of restOpts) rest?.append(opt);
+  if (rest && moreBtn) {
+    const selected = state.brand
+      ? kept.find((opt) => brandOf(opt).toLowerCase() === state.brand.toLowerCase())
+      : null;
+    /* A chosen brand must stay visible: if it now sits in the
+       collapsed rest, the rest starts expanded (same rule as
+       discovery.js, re-applied after the re-rank moved it). */
+    const expand = selected ? restOpts.includes(selected) : false;
+    if (!restOpts.length) {
+      rest.hidden = true;
+      moreBtn.hidden = true;
+      moreBtn.dataset.showAll = t(
+        `Show all ${displayNumber(visible)} brands`,
+        `সব ${displayNumber(visible)} ব্র্যান্ড দেখুন`,
+      );
+      moreBtn.dataset.showLess = t("Show less", "কম দেখুন");
+      moreBtn.textContent = moreBtn.dataset.showAll;
+    } else {
+      moreBtn.hidden = false;
+      rest.hidden = !expand;
+      rest.dataset.expanded = expand ? "1" : "";
+      moreBtn.dataset.showAll = t(
+        `Show all ${displayNumber(visible)} brands`,
+        `সব ${displayNumber(visible)} ব্র্যান্ড দেখুন`,
+      );
+      moreBtn.dataset.showLess = t("Show less", "কম দেখুন");
+      moreBtn.textContent = expand ? moreBtn.dataset.showLess : moreBtn.dataset.showAll;
+      moreBtn.setAttribute("aria-expanded", String(expand));
+    }
+  }
+}
 async function searchPage(params = p) {
   const state = searchState(params);
+  lastFacetState = state;
   const deptId = state.category === "all" ? "" : state.category;
   const res = await findResultsRemote(state, storeFor);
   const subject = state.sub || state.query || (deptId ? departmentMap[deptId]?.name ?? deptId : "all products");
@@ -2355,9 +2722,11 @@ async function searchPage(params = p) {
     "/commerce.html?view=search&" + stateParams({ ...nextState, page: 1 }).toString();
   infiniteCtx = { state, total: res.total };
   return (
-    crumb("Search results") +
+    /* Council L2 (S-FE-2): the SuperDeals commerce view used to read
+       "Home › Search results" — it is a deals listing, not a search. */
+    crumb(state.category === "deals" ? "SuperDeals" : "Search results") +
     (state.sub ? saleBanner() : "") +
-    `<h1 class="search-title" style="overflow-wrap:anywhere;word-break:break-word">${state.query ? t(`Results for “${esc(state.query)}”`, `“${esc(state.query)}” এর ফলাফল`) : state.sub ? esc(state.sub) : state.category === "deals" ? "SuperDeals" : t("Search results", "অনুসন্ধানের ফলাফল")}</h1>` +
+    `<h1 class="search-title" style="overflow-wrap:anywhere;word-break:break-word">${state.query ? t(`Results for “${esc(state.query)}”`, `“${esc(state.query)}” এর ফলাফল`) : state.sub ? esc(state.sub) : state.category === "deals" ? local("SuperDeals") : t("Search results", "অনুসন্ধানের ফলাফল")}</h1>` +
     `<div class="search-layout">${/* L24 W1 (W4-1): narrow-screen Filters toggle — the full facet
       stack used to render above the results on phones (first card at
       Y≈2011 @390), so it now hides behind this button (CSS) and the
@@ -2439,7 +2808,7 @@ async function departmentPage() {
     (subs.length ? `<div class="landing-tiles" role="navigation" aria-label="${local("Subcategories")}">${orderedSubs(id, subs).map((child) => { const tileLabel = local(child); return `<a class="landing-tile" href="${url("search", { department: id, sub: child })}">${subTileThumb(id, child, "tile-circle")}<span>${esc(tileLabel)}</span></a>`; }).join("")}</div>` : "") +
     (brands.length ? `<div class="landing-brands" aria-label="${local("Shop by brand")}">${brands.map((b) => `<a class="brand-circle" href="${url("search", { department: id, brand: b })}" aria-label="${esc(b)}"><span aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("")}</div>` : "") +
     `<div class="more-ways"><h2>${esc(local("More Ways to Shop"))}</h2><span class="for-you-pill">${esc(local("For you"))}</span></div>` +
-    (rows.length ? `<div class="suite-grid landing-grid">${rows.map((entry) => richCard(entry)).join("")}</div>${pages > 1 ? `<nav class="pager" aria-label="${local("Department pages")}">${Array.from({ length: pages }, (_, i) => `<a href="${url("department", { id, page: i + 1 })}" aria-current="${page === i + 1 ? "page" : "false"}">${i + 1}</a>`).join("")}</nav>` : ""}` : empty("No products in this department yet", "Browse another department.", actionLink("All categories", url("categories"))))
+    (rows.length ? `<div class="suite-grid landing-grid">${rows.map((entry) => richCard(entry)).join("")}</div>${pages > 1 ? `<nav class="pager" aria-label="${local("Department pages")}">${Array.from({ length: pages }, (_, i) => `<a href="${url("department", { id, page: i + 1 })}" aria-current="${page === i + 1 ? "page" : "false"}">${t(`${i + 1}`, bnDigits(i + 1))}</a>`).join("")}</nav>` : ""}` : empty("No products in this department yet", "Browse another department.", actionLink("All categories", url("categories"))))
   );
 }
 
@@ -2460,6 +2829,7 @@ async function wholesaleCategoryPage() {
   const state = searchState(new URLSearchParams(location.search));
   state.category = deptId;
   state.sub = normalizeSubParam(deptId, p.get("sub"));
+  lastFacetState = state;
   const res = await findResultsRemote(state, storeFor);
   const subs = departmentMap[deptId].children;
   const brands = aeBrands[deptId] ?? [];
@@ -2475,7 +2845,6 @@ async function wholesaleCategoryPage() {
   return (
     crumb(["Wholesale", url("wholesale")], aeLabel) +
     `<nav class="wholesale-nav" aria-label="${local("Wholesale categories")}">${aeMenuRows.map(([rowId, rowLabel]) => { const href = wholesaleUrl(rowId, rowLabel); return `<a href="${href}"${href === here ? ` aria-current="page" class="active"` : ""}>${esc(local(rowLabel))}</a>`; }).join("")}</nav>` +
-    saleBanner() +
     `<h1 class="search-title">${esc(local(aeLabel))}</h1>` +
     `<div class="wholesale-tabs-wrap"><div class="section-tabs wholesale-tabs" role="tablist"><button type="button" data-do="wholesale-tab" data-value="recommended" aria-pressed="${tab === "recommended"}" class="${tab === "recommended" ? "active" : ""}">${local("Recommended")}</button><button type="button" data-do="wholesale-tab" data-value="brands" aria-pressed="${tab === "brands"}" class="${tab === "brands" ? "active" : ""}">${local("Shop By Brand")}</button></div>` +
     `<div class="tile-row-wrap" id="wholesale-row-recommended"${tab === "brands" ? ` hidden` : ""}><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="-1" aria-label="${local("Scroll subcategories left")}" disabled>‹</button><div class="tile-row" role="navigation" aria-label="${local("Subcategories")}">${orderedSubs(deptId, subs).map((child) => `<a class="tile-row-tile" href="${url("search", { department: deptId, sub: child })}">${subTileThumb(deptId, child, "tile-thumb")}<span>${esc(local(child))}</span></a>`).join("")}</div><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="1" aria-label="${local("Scroll subcategories right")}">›</button></div>` +
@@ -2590,7 +2959,7 @@ function wholesalePage(global = false) {
     `<div class="orders-tabs biz-tabs"><a href="${url("wholesale")}" class="${tab === "sourcing" ? "active" : ""}" ${tab === "sourcing" ? 'aria-current="page"' : ""}>${local("Sourcing")}</a><a href="${url("wholesale", { tab: "radar" })}" class="${tab === "radar" ? "active" : ""}" ${tab === "radar" ? 'aria-current="page"' : ""}>${local("Shop Radar")}</a></div>` +
     (tab === "radar"
       ? `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Top stores")}</h2></div><div class="radar-logos">${radarLogos.map((s) => `<a class="radar-logo" href="${url("store", { id: s.id })}" title="${esc(s.name)}"><span class="seller-avatar">${esc(s.initial)}</span><small>${esc(s.name)}</small></a>`).join("")}${radarExpanded ? "" : `<button type="button" class="quiet radar-more" data-do="biz-radar-more" aria-label="${local("Show more top stores")}">›</button>`}</div>${featured ? `<article class="radar-featured"><div class="small-heading"><h2>${link(featured.store.name, url("store", { id: featured.store.id }))}</h2><span class="muted">${soldLabel(featured.sold)} · ${itemsLabel(featuredCount)}</span></div><div class="suite-grid">${featuredItems.map((x) => richCard(x)).join("")}</div></article>` : ""}</section>`
-      : `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Business benefits")}</h2></div><p class="muted">${t("Bulk pricing, quotes, samples and Buyer Protection — for verified business buyers.", "বাল্ক মূল্য, দরপত্র, নমুনা ও ক্রেতা সুরক্ষা — যাচাইকৃত ব্যবসায়িক ক্রেতাদের জন্য।")}</p><div class="pdp-shortcuts">${button("Verify identity to access benefits", "biz-verify", "")}</div><p class="muted"><small>${t("Identity verification isn't open in Nook yet — business registration, bulk pricing tiers and tax exemption need backend support first.", "নুকে পরিচয় যাচাই এখনো চালু হয়নি — ব্যবসায়িক নিবন্ধন, বাল্ক মূল্যের স্তর ও কর ছাড়ের জন্য প্রথমে ব্যাকএন্ড সহায়তা দরকার।")}</small></p></section>
+      : `<section class="suite-block"><div class="small-heading"><h2>${local("Business benefits")}</h2></div><p class="muted">${t("Bulk pricing, quotes, samples and Buyer Protection — for verified business buyers.", "বাল্ক মূল্য, দরপত্র, নমুনা ও ক্রেতা সুরক্ষা — যাচাইকৃত ব্যবসায়িক ক্রেতাদের জন্য।")}</p><div class="pdp-shortcuts">${button("Verify identity to access benefits", "biz-verify", "")}</div><p class="muted"><small>${t("Identity verification isn't open in Nook yet — business registration, bulk pricing tiers and tax exemption need backend support first.", "নুকে পরিচয় যাচাই এখনো চালু হয়নি — ব্যবসায়িক নিবন্ধন, বাল্ক মূল্যের স্তর ও কর ছাড়ের জন্য প্রথমে ব্যাকএন্ড সহায়তা দরকার।")}</small></p></section>
       <section class="suite-block"><div class="small-heading"><h2>${local("Order it again")}</h2><span class="muted">${orderAgainLabel}</span></div>${orderAgainList.length ? tiles(orderAgainList, true) : `<p class="muted">${t("Nothing to reorder yet — your past orders and viewed products will appear here.", "এখনো আবার অর্ডার করার কিছু নেই — আপনার আগের অর্ডার ও দেখা পণ্য এখানে আসবে।")}</p>`}</section>
       <section class="suite-block"><div class="small-heading"><h2>${local("Top seller picks")}</h2><span class="muted">${local("Top stores by items sold")}</span></div><div class="supplier-grid">${storeSoldAll.slice(0, 3).map(({ store, sold }) => { const top = products.filter((x) => storeFor(x).id === store.id).sort((a, b) => salesFor(b) - salesFor(a))[0]; return `<article class="surface pad"><h2>${link(store.name, url("store", { id: store.id }))}</h2><p class="muted">${soldLabel(sold)}</p>${top ? `<p>${link(top.name, url("product", { id: top.id }))} — ${soldLabel(salesFor(top))}</p>` : ""}</article>`; }).join("")}</div></section>
       <section class="suite-block"><div class="small-heading"><h2>${local("Bulk saver hub")}</h2><span class="muted">${t("20+ units — per-unit prices for bulk orders", "২০+ ইউনিট — বাল্ক অর্ডারের প্রতি ইউনিটের দাম")}</span></div>${bulkSavers.length ? tiles(bulkSavers, true) : `<p class="muted">${t("No bulk savings right now.", "এখন কোনো বাল্ক সাশ্রয় নেই।")}</p>`}</section>
@@ -2679,10 +3048,11 @@ function suppliersPage() {
     <div class="table-wrap"><table class="commerce-table"><thead><tr><th scope="col">${esc(local("Supplier"))}</th>
     ${selection.map((store) => `<th scope="col">${link(store.name, url("store", { id: store.id }))}</th>`).join("")}</tr></thead>
     <tbody>${[
+      /* Council L1 (S-BE-4 handoff, FX-FE): NO "Example response
+         time" row — no source exists anywhere; never invent one. */
       ["Specialty", (store) => storeFact(store.focus)],
       ["Location", (store) => storeFact(store.city)],
       ["In business since", (store) => storeFact(store.since)],
-      ["Example response time", (store) => storeFact(store.reply)],
       ["Products in Nook", (store) => products.filter((product) => storeFor(product).id === store.id).length],
       ["Sourcing", (store) => link("Request a quote", url("rfq", { supplier: store.id }), "quiet")],
     ].map(([title, cell]) => `<tr><th scope="row">${esc(local(title))}</th>${selection.map((store) => `<td>${cell(store)}</td>`).join("")}</tr>`).join("")}
@@ -2700,7 +3070,7 @@ function suppliersPage() {
       <button class="solid">${esc(local("Find suppliers"))}</button>${link("Clear", url("suppliers"), "quiet")}
     </form><div class="small-heading suite-block"><h2>${entries.length === 1 ? t("1 supplier", "১ জন সরবরাহকারী") : t(entries.length + " suppliers", displayNumber(entries.length) + " জন সরবরাহকারী")}</h2></div>` +
     (entries.length
-      ? `<div class="supplier-grid">${entries.map((store) => `<article class="surface supplier-card"><span class="seller-avatar">${store.initial}</span><h2>${esc(store.name)}</h2>${supplierMetaLine(store)}<dl class="facts"><div><dt>${esc(local("In business since"))}</dt><dd>${storeFact(store.since)}</dd></div><div><dt>${esc(local("Example response time"))}</dt><dd>${storeFact(store.reply)}</dd></div></dl>${actionLink("View storefront", url("store", { id: store.id }))} <button type="button" class="quiet" data-do="compare-supplier" data-value="${store.id}" aria-pressed="${selectedSuppliers.has(store.id)}">${selectedSuppliers.has(store.id) ? local("Remove from compare") : local("Add to compare")}</button></article>`).join("")}</div>`
+      ? `<div class="supplier-grid">${entries.map((store) => `<article class="surface supplier-card"><span class="seller-avatar">${store.initial}</span><h2>${esc(store.name)}</h2>${supplierMetaLine(store)}<dl class="facts"><div><dt>${esc(local("In business since"))}</dt><dd>${storeFact(store.since)}</dd></div></dl>${actionLink("View storefront", url("store", { id: store.id }))} <button type="button" class="quiet" data-do="compare-supplier" data-value="${store.id}" aria-pressed="${selectedSuppliers.has(store.id)}">${selectedSuppliers.has(store.id) ? local("Remove from compare") : local("Add to compare")}</button></article>`).join("")}</div>`
       : empty("No suppliers found", "Try a different keyword or location.", actionLink("View all suppliers", url("suppliers"))))
   );
 }
@@ -2783,11 +3153,30 @@ function rfqPage() {
 }
 function cartPage() {
   if (!authedNow) return signInEmpty("Shopping cart", "Sign in to see your cart. Your cart is saved to your account, not this browser.");
+  /* Council L2 (S-FE-2): a failed cart load is an error state, never
+     "Your cart is empty" — the buyer may have items we couldn't load. */
+  if (serverCart == null && serverCartError)
+    return (
+      crumb("Cart") +
+      heading("Cart", itemsLabel(cartCount())) +
+      empty(
+        "Couldn't load your cart",
+        "Check your connection and try again — your cart is safe.",
+        `<div class="pdp-shortcuts">${button("Try again", "cart-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`,
+      )
+    );
   const entries = Object.entries(cart);
   const groups = serverCart?.stores ?? [];
   const unavailable = serverCart?.unavailable ?? [];
   const lines = allCartLines();
   const selected = selectedCartLines();
+  /* FX1 (D07-M3): ONE definition of "items" everywhere on this page —
+     units (quantity), the same number the heading and the header badge
+     already show. The store header, select-all, subtotal and Checkout
+     button used to count LINES (2) while the heading counted units
+     (7) on the same screen. */
+  const linesQty = lines.reduce((n, l) => n + (l.qty || 0), 0);
+  const selectedQty = selected.reduce((n, l) => n + (l.qty || 0), 0);
   const selectedTotal = selectedCartSubtotal();
   const remaining = Math.max(0, FREE_SHIP_THRESHOLD - selectedTotal);
   const pct = Math.min(100, Math.round((selectedTotal / FREE_SHIP_THRESHOLD) * 100));
@@ -2805,7 +3194,7 @@ function cartPage() {
   /* PK-E (D-23): Big Sale bar. The "›" is a plain chevron,
      not a link — its destination was never observed live. */
   const saleBar = isSaleLive() ? `<div class="cart-sale-bar"><span>${local("Big Sale")}</span><span aria-hidden="true">›</span></div>` : "";
-  const savedSection = savedLater.length ? `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Saved for later")}</h2><span class="muted">${itemsLabel(savedLater.length)}</span></div><p class="muted"><small>${local("Saved on this device only — these items are not saved to your account and won't appear on another device.")}</small></p>${savedLater.map((s, i) => {
+  const savedSection = savedLater.length ? `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Saved for later")}</h2><span class="muted">${itemsLabel(savedLater.reduce((n, s) => n + (s.qty || 1), 0))}</span></div><p class="muted"><small>${local("Saved on this device only — these items are not saved to your account and won't appear on another device.")}</small></p>${savedLater.map((s, i) => {
     const x = byId.get(s.product_id);
     return `<article class="cart-line">${x ? productImage(x) : ""}<div>${x ? link(x.name, url("product", { id: s.product_id })) : `<strong>${esc(s.product_name ?? s.product_id)}</strong>`}<small>${s.variant_name ? esc(s.variant_name) + " · " : ""}${t(`Qty ${s.qty}`, `পরিমাণ ${bnDigits(s.qty)}`)}</small><div class="pdp-shortcuts">${button("Move to cart", "saved-to-cart", String(i))}${button("Move to wishlist", "saved-to-wishlist", String(i))}${button("Remove", "saved-remove", String(i))}</div></div></article>`;
   }).join("")}</section>` : "";
@@ -2817,12 +3206,12 @@ function cartPage() {
       ? `<div class="free-ship-bar"><p>${remaining > 0 ? t(`Add ${cash(remaining)} more for free shipping`, `${cash(remaining)} বেশি যোগ করলে বিনামূল্যে ডেলিভারি পাবেন`) : local("You've unlocked free shipping on this order")}</p><div class="free-ship-track"><span style="width:${pct}%"></span></div><small>${t(`Free shipping on orders over ${cash(FREE_SHIP_THRESHOLD)}`, `${cash(FREE_SHIP_THRESHOLD)}-এর বেশি অর্ডারে বিনামূল্যে ডেলিভারি`)}</small></div>
       ${bundleNeed && bundleEligible < bundleNeed ? `<p class="bundle-progress">${t(`Bundle deal: ${bundleEligible} of ${bundleNeed} eligible items in your cart — add ${bundleNeed - bundleEligible} more to unlock bundle pricing.`, `বান্ডিল অফার: আপনার কার্টে ${bnDigits(bundleEligible)}/${bnDigits(bundleNeed)}টি যোগ্য পণ্য আছে — বান্ডিল মূল্য পেতে আরও ${bnDigits(bundleNeed - bundleEligible)}টি যোগ করুন।`)}</p>` : bundleNeed ? `<p class="bundle-progress">${t(`Bundle deal unlocked — bundle pricing applies to ${bundleEligible} eligible items.`, `বান্ডিল অফার চালু হয়েছে — ${bnDigits(bundleEligible)}টি যোগ্য পণ্যে বান্ডিল মূল্য প্রযোজ্য।`)}</p>` : ""}
       ${heldRestoreFailed ? `<p class="demo-note">${t(`${heldRestoreFailed} set-aside item${heldRestoreFailed === 1 ? "" : "s"} couldn't be put back in your cart (no longer available). They stay set aside — try again later.`, `${bnDigits(heldRestoreFailed)}টি সরিয়ে রাখা পণ্য কার্টে ফেরত দেওয়া যায়নি (আর পাওয়া যাচ্ছে না)। সেগুলো সরিয়ে রাখাই থাকবে — পরে আবার চেষ্টা করুন।`)}</p>` : ""}
-      <div class="cart-select-row"><label class="facet-check"><input type="checkbox" data-cart-select-all ${selected.length === lines.length && lines.length ? "checked" : ""}> ${t(`Select all (${selected.length}/${lines.length})`, `সব নির্বাচন করুন (${bnDigits(selected.length)}/${bnDigits(lines.length)})`)}</label>${button("Clear cart", "cart-clear", "")}</div>
+      <div class="cart-select-row"><label class="facet-check"><input type="checkbox" data-cart-select-all ${selected.length === lines.length && lines.length ? "checked" : ""}> ${t(`Select all (${selectedQty}/${linesQty})`, `সব নির্বাচন করুন (${bnDigits(selectedQty)}/${bnDigits(linesQty)})`)}</label>${button("Clear cart", "cart-clear", "")}</div>
       <div class="split summary-split"><div>${groups.map(({ store_id, store_name, store_subtotal, lines: storeLines }) => {
         const storeSelected = storeLines.filter((l) => cartSelection.has(cartLineKey(l)));
         /* PK-E (C-08): store coupons under the store subtotal. */
         const coupons = storeCoupons.filter((cp) => cp.scope === "store" && cp.store_id === store_id && !cp.already_redeemed);
-        return `<section class="surface pad cart-store"><div class="small-heading"><h2><label class="facet-check"><input type="checkbox" data-cart-select-store="${esc(store_id)}" ${storeSelected.length === storeLines.length ? "checked" : ""}> ${esc(displayStoreName(store_name))}</label></h2><span class="muted">${money(store_subtotal)} · ${itemsLabel(storeLines.length)}</span></div><div class="pdp-shortcuts">${button("Buy from this Seller", "buy-store", store_id)}</div>${coupons.length ? `<div class="cart-store-coupons">${coupons.map((cp) => `<p><strong>${esc(cp.code)}</strong> — ${cp.percent ? pctOffLabel(cp.percent) : t(cash(cp.off || 0) + " off", cash(cp.off || 0) + " ছাড়")}${cp.min_spend ? t(" on orders over " + cash(cp.min_spend), " — " + cash(cp.min_spend) + "-এর বেশি অর্ডারে") : ""}${t(" · enter at checkout", " · চেকআউটে লিখুন")}</p>`).join("")}</div>` : ""}${storeLines.map((line) => {
+        return `<section class="surface pad cart-store"><div class="small-heading"><h2><label class="facet-check"><input type="checkbox" data-cart-select-store="${esc(store_id)}" ${storeSelected.length === storeLines.length ? "checked" : ""}> ${esc(displayStoreName(store_name))}</label></h2><span class="muted">${money(store_subtotal)} · ${itemsLabel(storeLines.reduce((n, l) => n + (l.qty || 0), 0))}</span></div><div class="pdp-shortcuts">${button("Buy from this Seller", "buy-store", store_id)}</div>${coupons.length ? `<div class="cart-store-coupons">${coupons.map((cp) => `<p><strong>${esc(cp.code)}</strong> — ${cp.percent ? pctOffLabel(cp.percent) : t(cash(cp.off || 0) + " off", cash(cp.off || 0) + " ছাড়")}${cp.min_spend ? t(" on orders over " + cash(cp.min_spend), " — " + cash(cp.min_spend) + "-এর বেশি অর্ডারে") : ""}${t(" · enter at checkout", " · চেকআউটে লিখুন")}</p>`).join("")}</div>` : ""}${storeLines.map((line) => {
             const x = byId.get(line.product_id);
             const max = Math.min(99, line.max_per_shopper ?? 99, line.stock);
             const key = cartLineKey(line);
@@ -2833,22 +3222,52 @@ function cartPage() {
       ${unavailable.length ? `<section class="surface pad cart-store"><div class="small-heading"><h2>${local("Unavailable")}</h2><span class="muted">${local("Not included in the subtotal")}</span></div>${unavailable.map((u) => {
             const x = byId.get(u.product_id);
             return `<article class="cart-line">${x ? productImage(x) : ""}<div><strong>${esc(x?.name ?? u.product_id)}</strong><small>${esc(u.reason)}</small><div class="pdp-shortcuts">${button("Remove", "cart-remove", u.product_id)}</div></div></article>`;
-          }).join("")}</section>` : ""}</div><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2><p><span>${t(`Subtotal (${selected.length} selected)`, `উপমোট (${bnDigits(selected.length)}টি নির্বাচিত)`)}</span>${money(selectedTotal)}</p><p><span>${local("Delivery")}</span><span>${local("Calculated at checkout")}</span></p><p><span>${local("Free-shipping progress")}</span><strong>${pct}%</strong></p><button type="button" class="solid block" data-do="checkout-selected" ${selected.length ? "" : "disabled"}>${t(`Checkout (${selected.length})`, `চেকআউট (${bnDigits(selected.length)})`)}</button><p class="muted"><small>${local("Only selected items check out — the rest stay in your cart.")}</small></p>${note("No live payment is collected.")}<div class="summary-trust"><h3>${local("Security & Privacy")}</h3><p>${local("Safe payments · Secure personal details — no real payment is taken.")}</p>${unavailable.length ? `<p class="muted"><small>${local("Unavailable items are not included in the subtotal.")}</small></p>` : ""}</div></aside></div>`
+          }).join("")}</section>` : ""}</div><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2><p><span>${t(`Subtotal (${selectedQty} selected)`, `উপমোট (${bnDigits(selectedQty)}টি নির্বাচিত)`)}</span>${money(selectedTotal)}</p><p><span>${local("Delivery")}</span><span>${local("Calculated at checkout")}</span></p><p><span>${local("Free-shipping progress")}</span><strong>${pct}%</strong></p><button type="button" class="solid block" data-do="checkout-selected" ${selected.length ? "" : "disabled"}>${t(`Checkout (${selectedQty})`, `চেকআউট (${bnDigits(selectedQty)})`)}</button><p class="muted"><small>${local("Only selected items check out — the rest stay in your cart.")}</small></p>${note("No live payment is collected.")}<div class="summary-trust"><h3>${local("Security & Privacy")}</h3><p>${local("Safe payments · Secure personal details — no real payment is taken.")}</p>${unavailable.length ? `<p class="muted"><small>${local("Unavailable items are not included in the subtotal.")}</small></p>` : ""}</div></aside></div>`
       : `<div class="split summary-split"><div class="empty-cart"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><circle cx="60" cy="45" r="38" fill="#F8F8F9"/><path d="M35 30h8l6 28h32l6-20H45" fill="none" stroke="#19191F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="52" cy="66" r="5" fill="#19191F"/><circle cx="76" cy="66" r="5" fill="#19191F"/></svg><h2>${local("Your cart is empty")}</h2><p class="muted">${local("Add products to see an order summary.")}</p><div class="pdp-shortcuts"><a class="pill-dark" href="/">${local("Explore items")}</a></div></div><aside class="surface pad order-summary"><h2>${local("Summary")}</h2><p><span>${local("Estimated total")}</span><strong>${cash(0)}</strong></p><button type="button" class="solid block" disabled>${t("Checkout (0)", "চেকআউট (০)")}</button><div class="summary-trust"><h3>${local("Buyer Protection")}</h3><p>${local("Get a full refund if the item is not as described or not delivered.")}</p>${link("Read the Return & refund policy", url("returns-policy"), "quiet")}</div></aside></div>`) +
     savedSection +
-    `<section class="suite-block more-to-love"><div class="small-heading"><h2>${local("More to love")}</h2>${link("Browse products", "/")}</div><div class="suite-grid">${moreToLove.map((entry) => richCard(entry)).join("")}</div></section>`
+    moreToLoveSectionHTML(moreToLove, (list) => `<div class="suite-grid">${list.map((entry) => richCard(entry)).join("")}</div>`, link("Browse products", "/"))
   );
 }
 
 function topSellersInAll() {
   return [...products].sort((a, b) => salesFor(b) - salesFor(a));
 }
+/* D07-M2 (FX1): the cart/orders "More to love" rail rendered from
+   `products` before hydration landed — a bare empty grid for seconds
+   on a slow tunnel, and permanently empty (with no explanation) if
+   hydration failed. Skeleton cards while the catalogue loads; an
+   honest fallback once it has settled empty. */
+function moreToLoveSectionHTML(moreToLove, renderGrid, headingLink) {
+  /* Error first: on a failed hydration isCatalogLoaded() stays false
+     (ensureCatalog only sets it on success) while catalogLoadError()
+     is set — checking "loaded" first showed skeletons forever
+     instead of the honest fallback. */
+  const inner = catalogLoadError()
+    ? `<p class="muted">${esc(local("Couldn't load the product catalogue — check your connection and reload the page."))}</p>`
+    : !isCatalogLoaded()
+      ? `<div class="suite-grid" aria-busy="true">${skeletonGridHTML(6)}</div>`
+      : moreToLove.length
+        ? renderGrid(moreToLove)
+        : `<p class="muted">${esc(local("More recommendations will appear once sellers list products."))}</p>`;
+  return `<section class="suite-block more-to-love"><div class="small-heading"><h2>${local("More to love")}</h2>${headingLink}</div>${inner}</section>`;
+}
 const shipping = (city) => (city === "Dhaka" ? 60 : 120);
-const deliveryText = (city) =>
-  (city === "Dhaka" ? t("Estimated 3–5 days", "আনুমানিক ৩–৫ দিন") : t("Estimated 5–7 days", "আনুমানিক ৫–৭ দিন")) +
-  t(" · from ", " · থেকে ") +
-  cash(shipping(city)) +
-  t(" (estimated)", " (আনুমানিক)");
+/* Council L2 (S-FE-2): the buy box's "Delivery to <city>" line used to
+   say "from ৳60 (estimated)" even when the buy box itself showed
+   Standard delivery Free (line subtotal ≥ ৳1,500 free threshold) —
+   the page said "Free" and "from ৳60" at once. The estimate now uses
+   the same shipOptionsFor() free test as the service-commitment box,
+   so a free-shipping line reads "Estimated 3–5 days · Free". */
+const deliveryText = (city) => {
+  const eta =
+    city === "Dhaka" ? t("Estimated 3–5 days", "আনুমানিক ৩–৫ দিন") : t("Estimated 5–7 days", "আনুমানিক ৫–৭ দিন");
+  const stdFee = item
+    ? (shipOptionsFor(city, item, pdpUnitPrice(item, amount) * amount).find((o) => o.id === "standard")?.fee ?? shipping(city))
+    : shipping(city);
+  return stdFee === 0
+    ? eta + t(" · Free", " · বিনামূল্যে")
+    : eta + t(" · from ", " · থেকে ") + cash(shipping(city)) + t(" (estimated)", " (আনুমানিক)");
+};
 /* Seller Center reads the latest checkout preview from localStorage to
    show an "incomplete checkout" — this is a deliberate cross-file
    handoff, fed with the SERVER preview total, never a local recompute. */
@@ -2881,6 +3300,78 @@ function recordCheckoutPreview(entries, previewTotal) {
    this visit, carried over from an earlier visit, or nothing at all.
    refreshCheckoutTotal() repaints it from current state, so removing
    a coupon can never leave a stale claim behind. */
+/* Council L1: server coupon-reject reasons arrive in English only
+   (validate + checkout preview). S-BE-3 SHIPPED reason_code on the
+   validate response (fix-sbe3-report.md §1 — codes + English text
+   below are byte-identical to that report; the live :3001 binary does
+   not serve reason_code yet, so the English-string fallback still
+   carries BN until the backend is redeployed). min_not_met carries
+   its amount in `min_spend` (or in the English reason text) — the
+   code path renders it with the amount, never the bare template.
+   no_eligible_items is never emitted by validate (pricing sitewide /
+   empty-cart branch only); its English text is the old scope_other
+   sentence. Unknown reasons fall back to the server text verbatim —
+   never an invented translation. */
+const COUPON_REASON_TEXT = {
+  not_found: ["coupon not found", "কুপন পাওয়া যায়নি।"],
+  inactive: ["coupon is inactive", "কুপনটি নিষ্ক্রিয়।"],
+  expired: ["coupon has expired", "কুপনের মেয়াদ শেষ হয়ে গেছে।"],
+  already_redeemed: ["coupon already redeemed", "কুপনটি ইতিমধ্যে ব্যবহার করা হয়েছে।"],
+  product_not_in_cart: ["coupon applies only when its product is in the cart", "কুপনটি তখনই প্রযোজ্য যখন এর পণ্যটি কার্টে থাকে।"],
+  store_not_in_cart: ["coupon applies only when an item from its store is in the cart", "কুপনটি তখনই প্রযোজ্য যখন এর দোকানের পণ্য কার্টে থাকে।"],
+  min_not_met: ["Minimum spend required for this coupon.", "এই কুপনের জন্য ন্যূনতম খরচ প্রয়োজন।"],
+  zero_discount: ["This coupon gives no discount on this cart.", "এই কুপন এই কার্টে কোনো ছাড় দেয় না।"],
+  no_eligible_items: ["Coupon does not apply to this cart.", "কুপনটি এই কার্টের জন্য প্রযোজ্য নয়।"],
+};
+const COUPON_REASON_BY_TEXT = {
+  "coupon not found": "not_found",
+  "coupon is inactive": "inactive",
+  "coupon has expired": "expired",
+  "coupon already redeemed": "already_redeemed",
+  "coupon applies only when its product is in the cart": "product_not_in_cart",
+  "coupon applies only when an item from its store is in the cart": "store_not_in_cart",
+  "This coupon gives no discount on this cart.": "zero_discount",
+  "Coupon does not apply to this cart.": "no_eligible_items",
+  "doesn't apply to this cart (product not in cart)": "product_not_in_cart",
+  "doesn't apply to this cart (no item from that store)": "store_not_in_cart",
+  "doesn't apply to this cart": "no_eligible_items",
+};
+/* res: a validate/preview result ({reason, reason_code}) or a bare
+   reason string. Returns the EN/BN text for the shopper's language. */
+function couponRejectMessage(res) {
+  const code = typeof res === "object" && res !== null ? res.reason_code : null;
+  if (code && COUPON_REASON_TEXT[code]) {
+    /* min_not_met carries its amount: prefer the shipped `min_spend`
+       field, else the ৳ amount in the English reason (same wording
+       as the string-fallback branch below). Without an amount the
+       generic map entry is the honest fallback. */
+    if (code === "min_not_met") {
+      const spend = typeof res.min_spend === "number" ? res.min_spend : null;
+      const fromReason = typeof res.reason === "string" ? res.reason.match(/৳([\d,]+)/) : null;
+      const amount = spend ?? (fromReason ? Number(fromReason[1].replace(/,/g, "")) : null);
+      if (amount != null && Number.isFinite(amount))
+        return t(`Minimum spend of ${cash(amount)} required for this coupon.`, `এই কুপনের জন্য ${cash(amount)} ন্যূনতম খরচ প্রয়োজন।`);
+    }
+    const [en, bn] = COUPON_REASON_TEXT[code];
+    return t(en, bn);
+  }
+  const reason = String(typeof res === "object" ? (res?.reason ?? "") : (res ?? ""));
+  if (!reason) return "";
+  /* Min-spend reasons carry the amount ("minimum spend of ৳500
+     required…" / "requires an eligible subtotal of ৳500") — keep the
+     amount, localised, in the Bangla sentence. */
+  const minSpend = reason.match(/৳([\d,]+)/);
+  if (/minimum spend|eligible subtotal/i.test(reason) && minSpend) {
+    const amount = Number(minSpend[1].replace(/,/g, ""));
+    return t(`Minimum spend of ${cash(amount)} required for this coupon.`, `এই কুপনের জন্য ${cash(amount)} ন্যূনতম খরচ প্রয়োজন।`);
+  }
+  const mapped = COUPON_REASON_BY_TEXT[reason.trim()];
+  if (mapped && COUPON_REASON_TEXT[mapped]) {
+    const [en, bn] = COUPON_REASON_TEXT[mapped];
+    return t(en, bn);
+  }
+  return reason;
+}
 function couponOriginNote() {
   if (autoAppliedCoupon)
     return appliedCoupons.length > 1
@@ -2899,7 +3390,7 @@ function appliedCouponsHTML() {
   return `<ul class="applied-coupons">${appliedCoupons.map((code) => {
     const d = discounts.find((x) => x.code === code);
     const off = d?.amount ?? 0;
-    const noteText = d ? (d.applies ? "" : (d.reason ?? local("doesn't apply"))) : local("not validated yet");
+    const noteText = d ? (d.applies ? "" : (d.reason ? couponRejectMessage(d.reason) : local("doesn't apply"))) : local("not validated yet");
     return `<li><span>${esc(code)} — ${off ? "−" + cash(off) : cash(0)}${noteText ? " · " + esc(noteText) : ""}</span><button type="button" class="quiet" data-do="remove-coupon" data-value="${esc(code)}">${local("Remove")}</button></li>`;
   }).join("")}</ul>` + stackNote;
 }
@@ -2907,6 +3398,17 @@ function appliedCouponsHTML() {
 function checkoutPage() {
   if (!authedNow) return signInEmpty("Checkout", "Sign in to check out. Guest checkout isn't available.");
   const cartLines = allCartLines();
+  /* Council L2 (S-FE-2): a failed cart load is an error state, never
+     "No items to check out" — the buyer may have items we couldn't load. */
+  if (!cartLines.length && serverCart == null && serverCartError)
+    return (
+      crumb("Checkout") +
+      empty(
+        "Couldn't load your cart",
+        "Check your connection and try again — your cart is safe.",
+        `<div class="pdp-shortcuts">${button("Try again", "cart-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`,
+      )
+    );
   if (!cartLines.length)
     return (
       crumb("Checkout") +
@@ -2936,7 +3438,7 @@ function checkoutPage() {
   const savedPayments = serverPayments ?? [];
   const paymentOptions = [
     ...savedPayments.map((m) => ({ value: "saved:" + m.id, label: `${esc(m.label ?? m.kind)} · ${esc(m.kind)}${m.last4 ? " •• " + esc(m.last4) : ""}${m.is_default ? " (default)" : ""}`, checked: m.is_default })),
-    { value: "Cash on delivery (demo)", label: local("Cash on delivery"), checked: !savedPayments.length },
+    { value: "Cash on delivery (demo)", label: t("Cash on delivery (simulation)", "ক্যাশ অন ডেলিভারি (সিমুলেশন)"), checked: !savedPayments.length },
     { value: "Card (simulation)", label: local("Card (simulation)"), checked: false },
     { value: "bKash (simulation)", label: local("bKash (simulation)"), checked: false },
     { value: "Nagad (simulation)", label: local("Nagad (simulation)"), checked: false },
@@ -2946,7 +3448,7 @@ function checkoutPage() {
     heading("Checkout", "Preview delivery and review your order.") +
     (preview && preview.placeable === false ? `<p class="demo-note">${esc(preview.placeable_reason ?? local("This order can't be placed as shown."))}</p>` : "") +
     (!preview && serverPreviewError ? `<p class="demo-note">${t(`Couldn't load the price breakdown: ${esc(serverPreviewError)}`, `মূল্যের বিবরণ লোড করা যায়নি: ${esc(serverPreviewError)}`)}</p>` : "") +
-    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout">${note("No real payment is taken.")}${serverAddresses.length ? `<label>${local("Delivery address")}<select id="checkout-address" name="address_id">${serverAddresses.map((a) => `<option value="${esc(a.id)}" ${a.id === addr?.id ? "selected" : ""}>${esc((a.label ?? "Address") + " — " + a.recipient + ", " + a.address_line + ", " + a.city)}</option>`).join("")}</select></label>` : `<p class="muted">${local("No saved address yet — fill in the delivery details below and we'll save the address when you place your order.")}</p>`}<label>${local("Country/region")}<select name="country"><option value="Bangladesh" ${addrCountry === "Bangladesh" ? "selected" : ""}>Bangladesh</option></select></label>${field("Contact name*", "recipient", `required maxlength="80" autocomplete="off" value="${esc(addr?.recipient ?? "")}"`)}${field("Mobile number*", "phone", `type="tel" required maxlength="20" autocomplete="off" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form" value="${esc(addr?.phone ?? "")}"`)}${field("Street, house/apartment/unit*", "address", `required maxlength="160" autocomplete="off" value="${esc(addr?.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="160" autocomplete="off" value="${esc(addrApt)}"`)}<label>${local("State/Province*")}<select name="state" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${addrState === d ? "selected" : ""}>${d}</option>`).join("")}</select></label><label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("ZIP code*", "zip", `required maxlength="20" pattern="[A-Za-z0-9 \\-]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212" autocomplete="off" value="${esc(addrZip)}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${addr?.is_default ? "checked" : ""}> ${local("Set as default shipping address")}</label><fieldset class="ship-options-field" id="ship-options-field"><legend>${local("Delivery options")}</legend>${shipOpts.map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${local(o.name)}</strong> — ${o.fee === null ? "…" : o.fee ? cash(o.fee) : local("Free")} · ${bnEta(o.eta)} · ${t(`Get it by ${o.range}`, `${bnDateLabel(o.range)} এর মধ্যে পাবেন`)}</span></label>`).join("")}</fieldset><p class="muted"><small>${local("Delivery is charged once per order, not per store.")}</small></p><fieldset class="ship-options-field"><legend>${local("Payment method")}</legend>${paymentOptions.map((o) => `<label class="ship-option-row"><input type="radio" name="payment" value="${esc(o.value)}" ${o.checked ? "checked" : ""}> <span>${o.label}</span></label>`).join("")}</fieldset><label class="facet-check"><input type="checkbox" name="savePayment"> ${local("Remember this payment method for next time")}</label><p class="muted"><small>${local("Payment methods can't be saved — only a saved method can be remembered.")}</small></p><button class="solid" ${preview && preview.placeable === false ? "disabled" : ""}>${local("Place order")}</button></form><details class="checkout-add-address"><summary>${local("Add new address")}</summary><form class="suite-form" data-form="checkout-address">${field("Label (e.g. Home)", "label", 'maxlength="40" placeholder="Home"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone", "phone", 'type="tel" required maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form"')}<label>${local("Country/region")}<select name="country" required><option value="Bangladesh" selected>Bangladesh</option></select></label><label>${local("State/Province")}<select name="state" required>${BD_DIVISIONS.map((d) => `<option>${d}</option>`).join("")}</select></label><label>${local("City")}<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", 'required maxlength="160"')}${field("Apt, suite, unit, etc (optional)", "apt", 'maxlength="160"')}${field("ZIP / postal code", "zip", 'required maxlength="20" pattern="[A-Za-z0-9 \\-]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> ${local("Make this my default address")}</label><button class="solid">${local("Save address")}</button></form></details></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${(serverCart?.stores ?? []).map((g) => `<p class="summary-store"><span>${esc(displayStoreName(g.store_name))}</span><strong>${money(g.store_subtotal ?? 0)}</strong></p>${g.lines.map((line) => `<p class="summary-line"><span>${esc(line.product_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""} × ${line.qty}</span>${money(line.line_total ?? 0)}</p>`).join("")}`).join("")}<p><span>${local("Subtotal")}</span><strong>${money(preview?.subtotal ?? 0)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${preview ? cash(preview.shipping_fee) : "…"}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${preview?.discount_total ? "−" + cash(preview.discount_total) : cash(0)}</strong></p><p><span>${local("Tax (VAT)")}</span><strong>৳0</strong></p><p><span>${t(`Coins (${coinsBalance} available · 100 = ৳10)`, `কয়েন (${bnDigits(coinsBalance)}টি আছে · ১০০ = ৳১০)`)}</span><strong id="checkout-coins">${preview?.coins_discount ? "−" + cash(preview.coins_discount) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> ${local("Use my coins at checkout")}</label><p><strong>${local("Total")}</strong><strong id="checkout-total">${preview ? cash(preview.total) : "…"}</strong></p><p class="muted"><small>${local("Safe payments · Secure personal details — no real payment is taken.")}</small></p><p class="muted"><small id="checkout-placeable">${preview && preview.placeable === false ? esc(preview.placeable_reason ?? "") : ""}</small></p>${couponOriginNote() ? `<p class="muted" id="coupon-origin-note"><small>${esc(couponOriginNote())}</small></p>` : `<p class="muted" id="coupon-origin-note" hidden></p>`}<details class="promo-collapse"><summary>${local("Enter promo code")}</summary><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form></details><div id="applied-coupons">${appliedCouponsHTML()}</div>${protectionBox()}</aside></div>`
+    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout">${note("No real payment is taken.")}${serverAddresses.length ? `<label>${local("Delivery address")}<select id="checkout-address" name="address_id">${serverAddresses.map((a) => `<option value="${esc(a.id)}" ${a.id === addr?.id ? "selected" : ""}>${esc((a.label ?? "Address") + " — " + a.recipient + ", " + a.address_line + ", " + a.city)}</option>`).join("")}</select></label>` : `<p class="muted">${local("No saved address yet — fill in the delivery details below and we'll save the address when you place your order.")}</p>`}<label>${local("Country/region")}<select name="country"><option value="Bangladesh" ${addrCountry === "Bangladesh" ? "selected" : ""}>Bangladesh</option></select></label>${field("Contact name*", "recipient", `required maxlength="80" autocomplete="off" value="${esc(addr?.recipient ?? "")}"`)}${field("Mobile number*", "phone", `type="tel" required maxlength="20" autocomplete="off" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form" value="${esc(addr?.phone ?? "")}"`)}${field("Street, house/apartment/unit*", "address", `required maxlength="160" autocomplete="off" value="${esc(addr?.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="160" autocomplete="off" value="${esc(addrApt)}"`)}<label>${local("State/Province*")}<select name="state" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${addrState === d ? "selected" : ""}>${d}</option>`).join("")}</select></label><label>${local("City")}<select id="checkout-city" name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("ZIP code*", "zip", `required maxlength="20" pattern="[A-Za-z0-9 \\-]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212" autocomplete="off" value="${esc(addrZip)}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${addr?.is_default ? "checked" : ""}> ${local("Set as default shipping address")}</label><fieldset class="ship-options-field" id="ship-options-field"><legend>${local("Delivery options")}</legend>${shipOpts.map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${local(o.name)}</strong> — ${o.fee === null ? "…" : o.fee ? cash(o.fee) : local("Free")} · ${bnEta(o.eta)} · ${t(`Get it by ${o.range}`, `${bnDateLabel(o.range)} এর মধ্যে পাবেন`)}</span></label>`).join("")}</fieldset><p class="muted"><small>${local("Delivery is charged once per order, not per store.")}</small></p><fieldset class="ship-options-field"><legend>${local("Payment method")}</legend>${paymentOptions.map((o) => `<label class="ship-option-row"><input type="radio" name="payment" value="${esc(o.value)}" ${o.checked ? "checked" : ""}> <span>${o.label}</span></label>`).join("")}</fieldset>${savedPayments.length ? `<label class="facet-check"><input type="checkbox" name="savePayment"> ${local("Remember this payment method for next time")}</label><p class="muted"><small>${local("Sets the selected saved method as your default for next time.")}</small></p>` : ""}<button class="solid" ${preview && preview.placeable === false ? "disabled" : ""}>${local("Place order")}</button></form><details class="checkout-add-address"><summary>${local("Add new address")}</summary><form class="suite-form" data-form="checkout-address">${field("Label (e.g. Home)", "label", 'maxlength="40" placeholder="Home"')}${field("Recipient name", "recipient", 'required maxlength="80"')}${field("Phone", "phone", 'type="tel" required maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form"')}<label>${local("Country/region")}<select name="country" required><option value="Bangladesh" selected>Bangladesh</option></select></label><label>${local("State/Province")}<select name="state" required>${BD_DIVISIONS.map((d) => `<option>${d}</option>`).join("")}</select></label><label>${local("City")}<select name="city">${deliveryCities.map((city) => `<option>${city}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", 'required maxlength="160"')}${field("Apt, suite, unit, etc (optional)", "apt", 'maxlength="160"')}${field("ZIP / postal code", "zip", 'required maxlength="20" pattern="[A-Za-z0-9 \\-]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> ${local("Make this my default address")}</label><button class="solid">${local("Save address")}</button></form></details></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${(serverCart?.stores ?? []).map((g) => `<p class="summary-store"><span>${esc(displayStoreName(g.store_name))}</span><strong>${money(g.store_subtotal ?? 0)}</strong></p>${g.lines.map((line) => `<p class="summary-line"><span>${esc(line.product_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""} × ${line.qty}</span>${money(line.line_total ?? 0)}</p>`).join("")}`).join("")}<p><span>${local("Subtotal")}</span><strong>${money(preview?.subtotal ?? 0)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${preview ? cash(preview.shipping_fee) : "…"}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${preview?.discount_total ? "−" + cash(preview.discount_total) : cash(0)}</strong></p><p><span>${local("Tax (VAT)")}</span><strong>৳0</strong></p><p><span>${t(`Coins (${coinsBalance} available · 100 = ৳10)`, `কয়েন (${bnDigits(coinsBalance)}টি আছে · ১০০ = ৳১০)`)}</span><strong id="checkout-coins">${preview?.coins_discount ? "−" + cash(preview.coins_discount) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins ? "checked" : ""}> ${local("Use my coins at checkout")}</label><p><strong>${local("Total")}</strong><strong id="checkout-total">${preview ? cash(preview.total) : "…"}</strong></p><p class="muted"><small>${local("Safe payments · Secure personal details — no real payment is taken.")}</small></p><p class="muted"><small id="checkout-placeable">${preview && preview.placeable === false ? esc(preview.placeable_reason ?? "") : ""}</small></p>${couponOriginNote() ? `<p class="muted" id="coupon-origin-note"><small>${esc(couponOriginNote())}</small></p>` : `<p class="muted" id="coupon-origin-note" hidden></p>`}<details class="promo-collapse"><summary>${local("Enter promo code")}</summary><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form></details><div id="applied-coupons">${appliedCouponsHTML()}</div>${protectionBox()}</aside></div>`
   );
 }
 function fillCheckoutAddress() {
@@ -3158,7 +3660,7 @@ function orderPage() {
      no per-field filter any more. Dates are YYYY-MM-DD on the placed
      date. */
   const searchHTML = `<form class="orders-search" method="get" action="${url("orders")}"><input type="hidden" name="view" value="orders"><input type="hidden" name="tab" value="${esc(tab)}"><label class="sr-only" for="orders-q">${local("Search orders")}</label><input id="orders-q" type="search" name="q" value="${esc(q)}" placeholder="${local("Order ID, product or store name")}"><span style="display:inline-flex;align-items:center;gap:6px"><label for="orders-from">${local("From")}</label><input id="orders-from" type="date" name="from" value="${esc(qFrom)}"></span><span style="display:inline-flex;align-items:center;gap:6px"><label for="orders-to">${local("To")}</label><input id="orders-to" type="date" name="to" value="${esc(qTo)}"></span><button class="solid" type="submit">${local("Search")}</button></form>`;
-  const moreToLoveHTML = `<section class="suite-block more-to-love"><div class="small-heading"><h2>${local("More to love")}</h2>${actionLink("See more", url("search", { sort: "sold" }))}</div>${tiles(moreToLove)}</section>`;
+  const moreToLoveHTML = moreToLoveSectionHTML(moreToLove, (list) => tiles(list), actionLink("See more", url("search", { sort: "sold" })));
   const head = crumb("Orders & returns") + heading("Orders & returns", "Track your orders and manage disputes.") + protectionBox() + justPlacedBanner() + tabsHTML + searchHTML;
   if (tab === "deleted")
     return head + (data.length
@@ -3368,9 +3870,9 @@ function coinsWallet() {
     if (h.delta <= 0) return local("No expiry");
     if (!h.expires_at) return local("Never expires (grandfathered)");
     const left = Math.max(0, Math.ceil((new Date(h.expires_at).getTime() - Date.now()) / 864e5));
-    return t(`Expires ${esc(String(h.expires_at).slice(0, 10))} (${left} day${left === 1 ? "" : "s"} left)`, `মেয়াদ শেষ ${esc(String(h.expires_at).slice(0, 10))} (${bnDigits(left)} দিন বাকি)`);
+    return t(`Expires ${esc(String(h.expires_at).slice(0, 10))} (${left} day${left === 1 ? "" : "s"} left)`, `মেয়াদ শেষ ${esc(bnDateLabel(String(h.expires_at).slice(0, 10)))} (${bnDigits(left)} দিন বাকি)`);
   };
-  return `<section class="surface pad"><h2>${local("My Coins")}</h2><p class="coins-balance"><strong>${balance}</strong> ${local("coins")}</p><p class="muted">${value ? t(`Worth ${cash(value)} off at checkout`, `চেকআউটে ${cash(value)} ছাড় পাবেন`) + " · " + local("100 coins = ৳10 off at checkout.") : local("Earn 100 coins to save ৳10 at checkout")}</p>${expiredCoins ? `<p class="muted">${t(`${expiredCoins} coin${expiredCoins === 1 ? "" : "s"} expired and no longer spendable.`, `${bnDigits(expiredCoins)}টি কয়েনের মেয়াদ শেষ হয়েছে, আর ব্যবহার করা যাবে না।`)}</p>` : ""}<p class="coins-streak">${streak > 0 ? t(`🔥 ${streak}${streakCapped ? "+" : ""}-day check-in streak`, `🔥 ${bnDigits(streak)}${streakCapped ? "+" : ""} দিনের চেক-ইন স্ট্রিক`) + (checkedInToday ? t(" — checked in today", " — আজ চেক-ইন করা হয়েছে") : t(" — check in today to keep it going", " — ধরে রাখতে আজ চেক-ইন করুন")) : local("No check-in streak yet — check in daily to build one. A missed day resets the streak.")}</p><div class="pdp-shortcuts">${button("Daily check-in · +20 coins", "checkin", "", "solid")}</div><h3>${local("Exchange coins for coupons")}</h3><p class="muted">${local("100 coins = a ৳10 coupon, valid 30 days, usable only by you. Exchange in multiples of 100 (minimum 100 coins).")}</p><form class="suite-form" data-form="exchange-coins"><label>${local("Coins to exchange")}<input name="coins" type="number" min="100" step="100" required placeholder="100" value="${balance >= 100 ? Math.floor(balance / 100) * 100 : 100}"></label><p class="panel-note" role="alert" data-exchange-error hidden></p><button class="solid" type="submit" ${balance < 100 ? "disabled" : ""}>${local("Exchange coins")}</button>${balance < 100 ? `<p class="muted"><small>${local("You need at least 100 coins to exchange.")}</small></p>` : ""}</form><div id="exchange-result">${lastExchange ? `<p class="demo-note">${t(`Exchanged ${lastExchange.coins_spent} coins → coupon `, `${bnDigits(lastExchange.coins_spent)}টি কয়েন বদলে কুপন `)}<strong>${esc(lastExchange.coupon_code)}</strong>${t(` worth ${cash(lastExchange.coupon_value)}, valid until ${esc(String(lastExchange.coupon_expires_at ?? "").slice(0, 10))}. New balance: ${lastExchange.balance} coins. The coupon is in your wallet — enter the code at checkout.`, ` মূল্য ${cash(lastExchange.coupon_value)}, বৈধ ${esc(String(lastExchange.coupon_expires_at ?? "").slice(0, 10))} পর্যন্ত। নতুন ব্যালেন্স: ${bnDigits(lastExchange.balance)}টি কয়েন। কুপনটি আপনার ওয়ালেটে আছে — চেকআউটে কোডটি লিখুন।`)}</p>` : ""}</div><h3>${local("How to earn")}</h3><ul class="earn-list"><li>${local("Daily check-in — +20 coins (once per day)")}</li><li>${local("Delivery — +5 coins when your order is delivered (paid once per order, when the seller marks it delivered or when you confirm receipt — whichever happens first)")}</li><li>${local("Review — +5 coins when you post a review (once per review you write; editing a review doesn't pay again)")}</li></ul><h3>${local("Recent activity")}</h3><p class="muted"><small>${local("Coins expire 12 months after they are issued. Coins earned before that rule was added never expire.")}</small></p>${ledger.length ? `<ul class="wallet-list">${ledger.map((h) => `<li><div><strong>${esc(coinsReasonLabel(h.reason))}</strong><small>${t(`Earned ${esc(String(h.at ?? "").slice(0, 10))}`, `পেয়েছেন ${esc(String(h.at ?? "").slice(0, 10))}`)} · ${expiryLine(h)}</small></div><span>${h.delta > 0 ? "+" : ""}${h.delta}</span></li>`).join("")}</ul>` : `<p class="muted">${local("No coin activity yet.")}</p>`}</section>`;
+  return `<section class="surface pad"><h2>${local("My Coins")}</h2><p class="coins-balance"><strong>${t(String(balance), bnDigits(balance))}</strong> ${local("coins")}</p><p class="muted">${value ? t(`Worth ${cash(value)} off at checkout`, `চেকআউটে ${cash(value)} ছাড় পাবেন`) + " · " + local("100 coins = ৳10 off at checkout.") : local("Earn 100 coins to save ৳10 at checkout")}</p>${expiredCoins ? `<p class="muted">${t(`${expiredCoins} coin${expiredCoins === 1 ? "" : "s"} expired and no longer spendable.`, `${bnDigits(expiredCoins)}টি কয়েনের মেয়াদ শেষ হয়েছে, আর ব্যবহার করা যাবে না।`)}</p>` : ""}<p class="coins-streak">${streak > 0 ? t(`🔥 ${streak}${streakCapped ? "+" : ""}-day check-in streak`, `🔥 ${bnDigits(streak)}${streakCapped ? "+" : ""} দিনের চেক-ইন স্ট্রিক`) + (checkedInToday ? t(" — checked in today", " — আজ চেক-ইন করা হয়েছে") : t(" — check in today to keep it going", " — ধরে রাখতে আজ চেক-ইন করুন")) : local("No check-in streak yet — check in daily to build one. A missed day resets the streak.")}</p><div class="pdp-shortcuts">${button("Daily check-in · +20 coins", "checkin", "", "solid")}</div><h3>${local("Exchange coins for coupons")}</h3><p class="muted">${local("100 coins = a ৳10 coupon, valid 30 days, usable only by you. Exchange in multiples of 100 (minimum 100 coins).")}</p><form class="suite-form" data-form="exchange-coins"><label>${local("Coins to exchange")}<input name="coins" type="number" min="100" step="100" required placeholder="100" value="${balance >= 100 ? Math.floor(balance / 100) * 100 : 100}"></label><p class="panel-note" role="alert" data-exchange-error hidden></p><button class="solid" type="submit" ${balance < 100 ? "disabled" : ""}>${local("Exchange coins")}</button>${balance < 100 ? `<p class="muted"><small>${local("You need at least 100 coins to exchange.")}</small></p>` : ""}</form><div id="exchange-result">${lastExchange ? `<p class="demo-note">${t(`Exchanged ${lastExchange.coins_spent} coins → coupon `, `${bnDigits(lastExchange.coins_spent)}টি কয়েন বদলে কুপন `)}<strong>${esc(lastExchange.coupon_code)}</strong>${t(` worth ${cash(lastExchange.coupon_value)}, valid until ${esc(String(lastExchange.coupon_expires_at ?? "").slice(0, 10))}. New balance: ${lastExchange.balance} coins. The coupon is in your wallet — enter the code at checkout.`, ` মূল্য ${cash(lastExchange.coupon_value)}, বৈধ ${esc(bnDateLabel(String(lastExchange.coupon_expires_at ?? "").slice(0, 10)))} পর্যন্ত। নতুন ব্যালেন্স: ${bnDigits(lastExchange.balance)}টি কয়েন। কুপনটি আপনার ওয়ালেটে আছে — চেকআউটে কোডটি লিখুন।`)}</p>` : ""}</div><h3>${local("How to earn")}</h3><ul class="earn-list"><li>${local("Daily check-in — +20 coins (once per day)")}</li><li>${local("Delivery — +5 coins when your order is delivered (paid once per order, when the seller marks it delivered or when you confirm receipt — whichever happens first)")}</li><li>${local("Review — +5 coins when you post a review (once per review you write; editing a review doesn't pay again)")}</li></ul><h3>${local("Recent activity")}</h3><p class="muted"><small>${local("Coins expire 12 months after they are issued. Coins earned before that rule was added never expire.")}</small></p>${ledger.length ? `<ul class="wallet-list">${ledger.map((h) => `<li><div><strong>${esc(coinsReasonLabel(h.reason))}</strong><small>${t(`Earned ${esc(String(h.at ?? "").slice(0, 10))}`, `পেয়েছেন ${esc(bnDateLabel(String(h.at ?? "").slice(0, 10)))}`)} · ${expiryLine(h)}</small></div><span>${h.delta > 0 ? "+" : ""}${t(String(h.delta), bnDigits(h.delta))}</span></li>`).join("")}</ul>` : `<p class="muted">${local("No coin activity yet.")}</p>`}</section>`;
 }
 
 function paymentTab() {
@@ -3437,7 +3939,7 @@ function overviewContent(profile) {
     [local("My Coins") + (serverCoins ? " · " + num(serverCoins.balance).slice(3) + " " + local("coins") : ""), url("account", { tab: "coins" })],
     [local("My Coupons") + (serverCoupons ? " · " + num((serverCoupons ?? []).filter(couponUsable).length).slice(3) + " " + local("available") : ""), url("account", { tab: "coupons" })],
     [local("Notifications") + (serverUnread ? " · " + num(serverUnread).slice(3) + " " + local("unread") : ""), url("account", { tab: "notifications" })],
-  ].map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}</div><h3>${local("My orders")}</h3><div class="supplier-grid">${statusTiles.map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}<a class="surface account-tile" href="${url("orders")}"><strong>${local("Buy again")}</strong><span>↗</span></a></div><h3>${local("Disputes & appeals")}</h3><div class="supplier-grid"><a class="surface account-tile" href="${url("orders", { tab: "disputes" })}"><strong>${local("In dispute")}${openDisputes ? " · " + num(openDisputes).slice(3) + " " + local("open") : ""}</strong><span>↗</span></a></div><p class="muted"><small>${local("Nook keeps appeals and returns/refunds in one disputes list — there is no separate resolution centre.")}</small></p><div class="supplier-grid"><a class="surface account-tile" href="${url("account", { tab: "followed" })}"><strong>${local("Followed stores")} · ${storeLanguage() === "bn" ? bnDigits(followedStores.size) : followedStores.size}</strong><span>↗</span></a><a class="surface account-tile" href="${url("account", { tab: "profile" })}"><strong>${local("Delivery profile")}</strong><span>↗</span></a><a class="surface account-tile" href="${url("rfq")}"><strong>${local("Sourcing requests")}</strong><span>↗</span></a></div>`;
+  ].map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}</div><h3>${local("My orders")}</h3><div class="supplier-grid">${statusTiles.map(([label, path]) => `<a class="surface account-tile" href="${path}"><strong>${label}</strong><span>↗</span></a>`).join("")}<a class="surface account-tile" href="${url("orders")}"><strong>${local("Buy again")}${num(counts?.toReview)}</strong><span>↗</span></a></div><h3>${local("Disputes & appeals")}</h3><div class="supplier-grid"><a class="surface account-tile" href="${url("orders", { tab: "disputes" })}"><strong>${local("In dispute")}${" · " + num(openDisputes).slice(3) + " " + local("open")}</strong><span>↗</span></a></div><p class="muted"><small>${local("Nook keeps appeals and returns/refunds in one disputes list — there is no separate resolution centre.")}</small></p><div class="supplier-grid"><a class="surface account-tile" href="${url("account", { tab: "followed" })}"><strong>${local("Followed stores")} · ${storeLanguage() === "bn" ? bnDigits(followedStores.size) : followedStores.size}</strong><span>↗</span></a><a class="surface account-tile" href="${url("account", { tab: "profile" })}"><strong>${local("Delivery profile")}</strong><span>↗</span></a><a class="surface account-tile" href="${url("rfq")}"><strong>${local("Sourcing requests")}</strong><span>↗</span></a></div>`;
 }
 
 function accountPage() {
@@ -3468,6 +3970,15 @@ function accountPage() {
       ? `<div class="pdp-shortcuts">${button("Share wishlist", "share-wishlist", "", "solid")}</div><p class="muted"><small>${local("Anyone with the link can see these items — they can't edit your wishlist or see your account.")}</small></p>` + wishlistTiles(serverWishlist)
       : empty("Your wishlist is empty", "Save a product to find it here.", actionLink("Browse products", "/"));
   else if (tab === "recent") {
+    /* Council L2 (S-FE-2): account loads skip the catalogue prefetch,
+       so the first visit to this tab (including SPA navigation from
+       another account tab) hydrates the catalogue on demand and
+       repaints when it lands. The flag keeps one in-flight request
+       from scheduling a repaint loop. */
+    if (!isCatalogLoaded() && !catalogLoadError() && !recentCatalogRequested) {
+      recentCatalogRequested = true;
+      void ensureCatalog().then(() => { if (view === "account" && p.get("tab") === "recent") paint(); });
+    }
     const visited = read("recent", [])
       .map((id) => byId.get(id))
       .filter(Boolean);
@@ -3500,14 +4011,14 @@ function accountPage() {
       const serverList = serverFollowedStores ?? null;
       if (serverList !== null) {
         if (!serverList.length) return empty("No stores followed", "Follow a store from any product page or storefront.", actionLink("Browse products", "/"));
-        return `<div class="supplier-grid">${serverList.map((store) => `<article class="surface supplier-card"><span class="seller-avatar">${esc(store.initial ?? store.name?.slice(0, 1) ?? "?")}</span><h2>${esc(store.name)}</h2><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`).join("")}</div>`;
+        return `<div class="supplier-grid">${serverList.map((store) => `<article class="surface supplier-card"><span class="seller-avatar">${esc(displayStoreName(store.name)?.slice(0, 1) ?? store.initial ?? "?")}</span><h2>${esc(displayStoreName(store.name))}</h2><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`).join("")}</div>`;
       }
       if (!followedStores.size) return empty("No stores followed", "Follow a store from any product page or storefront.", actionLink("Browse products", "/"));
       return `<div class="supplier-grid">${[...followedStores].map((id) => {
           const store = stores.find((s) => s.id === id)
             ?? read("seller-registered-stores", []).find((s) => s.id === id || s.slug === id);
           if (!store) return "";
-          return `<article class="surface supplier-card"><span class="seller-avatar">${esc(store.initial ?? store.name?.slice(0, 1) ?? "?")}</span><h2>${esc(store.name)}</h2><p>${esc(store.focus)} · ${esc(store.city)}</p><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`;
+          return `<article class="surface supplier-card"><span class="seller-avatar">${esc(displayStoreName(store.name)?.slice(0, 1) ?? store.initial ?? "?")}</span><h2>${esc(displayStoreName(store.name))}</h2><p>${esc(store.focus)} · ${esc(store.city)}</p><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`;
         }).join("")}</div>`;
     })();
   else
@@ -3580,7 +4091,7 @@ function notificationsTab() {
      seller side) and marks read on click via keepalive; a row with no
      target (e.g. a payout notice) stays plain text, never a dead link. */
   const row = (n) => {
-    const text = `<strong>${esc(n.title)}</strong><small>${[esc(n.body), n.created_at ? esc(String(n.created_at).slice(0, 10)) : ""].filter((x) => x).join(" · ")}</small>`;
+    const text = `<strong>${esc(n.title)}</strong><small>${[esc(n.body), n.created_at ? esc(bnDateLabel(String(n.created_at).slice(0, 10))) : ""].filter((x) => x).join(" · ")}</small>`;
     const body = n.target_url
       ? `<a class="notif-link" href="${esc(n.target_url)}" data-do="notif-open" data-value="${esc(n.id)}">${text}</a>`
       : `<div>${text}</div>`;
@@ -3594,7 +4105,7 @@ function supportPage(protection = false) {
     ? [
         [
           "Shipping & delivery",
-          "Delivery times and costs are estimates in this preview. Review them before checkout or in your quote request.",
+          "Delivery times and costs are estimates — check them at checkout or in your quote request.",
         ],
         [
           "Returns & refunds",
@@ -3638,7 +4149,7 @@ async function paint() {
      page's data loads. Later paints are fast local re-renders. */
   if (
     seq === 1 &&
-    ["product", "search", "superdeals", "cart", "account", "orders", "store", "department", "categories"].includes(view)
+    ["product", "search", "superdeals", "cart", "account", "orders", "store", "department", "categories", "checkout"].includes(view)
   ) {
     main.innerHTML = pageSkeleton(view);
   }
@@ -3692,6 +4203,35 @@ async function paint() {
         "Return to the marketplace.",
         actionLink("Shop now", "/"),
       ));
+  /* Council Loop 1 (S-FE-6, footer hold): release the footer now that
+     REAL content has painted — never while the page skeleton is up,
+     or the real content landing later would shove the visible footer
+     below the fold (that was the +1.0 PDP shift). Also never while
+     the Seller Center gate ("Checking your account…") is up: it is a
+     placeholder for a much taller layout, and seller.js's
+     repaintSeller() releases the footer once the real layout lands. */
+  if (!main.querySelector(".skeleton-page") && !main.querySelector("#seller-gate-loading"))
+    document.body.classList.add("nook-ready");
+  /* FX1 (D10-M5): scope the search page's Brand facet to the result
+     set (see scopeSearchBrandFacet) — runs on the just-painted DOM.
+     The wholesale-cat page shares the same facet form. */
+  if (view === "search" || view === "wholesale-cat") scopeSearchBrandFacet();
+  /* FX1 (W24-M4): a failed catalogue load used to render as an empty
+     store with no explanation. When the catalogue failed, say so on
+     every catalogue-driven view instead of showing an empty grid. */
+  if (
+    ["product", "search", "superdeals", "department", "categories", "store", "wholesale", "wholesale-cat", "global"].includes(view)
+  ) {
+    const catErr = await loadCommerce()
+      .then((cc) => (typeof cc.store?.catalogLoadError === "function" ? cc.store.catalogLoadError() : null))
+      .catch(() => null);
+    if (catErr) {
+      main.insertAdjacentHTML(
+        "afterbegin",
+        `<p class="demo-note" role="alert">${esc(local("Couldn't load the product catalogue — check your connection and reload the page."))}</p>`,
+      );
+    }
+  }
   /* F100-L7 W1: initial .scrolled-end sync for every table on the
      page (L6 W1: paint() never did this — the compare table's fade
      was correct at scrollLeft 0 by luck, but a table restored at a
@@ -3962,7 +4502,7 @@ function openShareModal(entry) {
   const u = encodeURIComponent(pageUrl);
   modal(
     "Share to SNS",
-    `<div class="share-icons"><a class="share-icon share-facebook" href="https://www.facebook.com/sharer/sharer.php?u=${u}" target="_blank" rel="noopener" aria-label="${local("Share on Facebook")}">f</a><a class="share-icon share-pinterest" href="https://pinterest.com/pin/create/button/?url=${u}&description=${text}" target="_blank" rel="noopener" aria-label="${local("Share on Pinterest")}">P</a><a class="share-icon share-x" href="https://twitter.com/intent/tweet?url=${u}&text=${text}" target="_blank" rel="noopener" aria-label="${local("Share on X")}">X</a></div><p class="muted">${t(`Nothing is shared until you choose a network. To copy the link instead, use "Copy product link" on the product page.`, `কোনো নেটওয়ার্ক বেছে না নেওয়া পর্যন্ত কিছুই শেয়ার হবে না। লিংক কপি করতে চাইলে পণ্যের পাতায় "পণ্যের লিংক কপি করুন" ব্যবহার করুন।`)}</p>`,
+    `<div class="share-icons">${[["share-facebook", `https://www.facebook.com/sharer/sharer.php?u=${u}`, "f", "Facebook", "Share on Facebook"], ["share-pinterest", `https://pinterest.com/pin/create/button/?url=${u}&description=${text}`, "P", "Pinterest", "Share on Pinterest"], ["share-x", `https://twitter.com/intent/tweet?url=${u}&text=${text}`, "X", "X", "Share on X"]].map(([cls, href, letter, name, aria]) => `<a class="share-item" href="${href}" target="_blank" rel="noopener" aria-label="${local(aria)}"><span class="share-icon ${cls}">${letter}</span><small>${name}</small></a>`).join("")}</div><p class="muted">${t(`Nothing is shared until you choose a network. To copy the link instead, use "Copy product link" on the product page.`, `কোনো নেটওয়ার্ক বেছে না নেওয়া পর্যন্ত কিছুই শেয়ার হবে না। লিংক কপি করতে চাইলে পণ্যের পাতায় "পণ্যের লিংক কপি করুন" ব্যবহার করুন।`)}</p>`,
   );
 }
 /* Report fraud item (S-19/P-19 — one shared control for search cards
@@ -4018,7 +4558,7 @@ function quickViewHTML() {
       <p class="coins-earn-line">${local("You'll earn 5 coins when this order is delivered (once per order)")}</p>
       ${coupon ? `<button type="button" class="coupon-strip" data-do="pdp-coupon" data-value="${esc(coupon.code)}"><span>${coupon.percent ? t(`${coupon.percent}% off`, `${bnDigits(coupon.percent)}% ছাড়`) : t(`${cash(coupon.off || 0)} off`, `${cash(coupon.off || 0)} ছাড়`)}${coupon.min ? t(` on ${cash(coupon.min)}`, ` ${cash(coupon.min)} কেনাকাটায়`) : ""}</span><span aria-hidden="true">›</span></button>` : ""}
       <p class="choice-heading">${local(dim)}: <strong id="qv-variant-label">${esc(qv.variant?.name ?? "")}</strong></p>
-      <div class="variant-row">${options.map((opt) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="qv-variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${qv.variant?.name === opt.name}"${opt.stock === 0 ? " disabled" : ""}>${esc(opt.name)}</button>`).join("")}</div>
+      <div class="variant-row">${options.map((opt) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="qv-variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${qv.variant?.name === opt.name}"${opt.stock === 0 ? " disabled" : ""}>${esc(opt.name)}${variantDeltaLabel(opt)}</button>`).join("")}</div>
     </div>
     <div class="qv-right">
       <p class="qv-soldby">${t("Sold By", "বিক্রেতা")} ${link(store.name, url("store", { id: store.id }))}</p>
@@ -4031,11 +4571,16 @@ function quickViewHTML() {
   </div></div>`;
 }
 async function openQuickView(id) {
+  const seq = ++qvSeq;
   let entry = byId.get(id) ?? null;
   try {
     const det = await fetchProductDetail(id);
     if (det?.ok && det.item) entry = det.item;
   } catch { /* catalogue row stands */ }
+  /* FX1 (W12-08): a second "See preview" click while this fetch is in
+     flight wins the generation — a stale resolve must not paint the
+     modal over the newer product. */
+  if (seq !== qvSeq) return;
   if (!entry) { notify("Couldn't load this product."); return; }
   const options = pdpVariantOptions(entry);
   qv = { entry, variant: options.find((o) => o.stock !== 0) ?? options[0] ?? null, qty: 1, img: 0 };
@@ -4285,6 +4830,22 @@ document.addEventListener("click", (event) => {
   }
   if (action === "sign-in") {
     showSignIn();
+  } else if (action === "register") {
+    /* Council L2 (S-FE-2): the gate card's Create account button —
+       same modal as sign-in, opened on its register tab. */
+    void loadCommerce().then((c) => {
+      if (typeof c.auth?.showRegister === "function") c.auth.showRegister();
+      else showSignIn();
+    });
+  } else if (action === "cart-retry") {
+    /* Council L2 (S-FE-2): re-run the cart fetch — paint() awaits
+       prefetchCommerce first, so a recovered cart renders instead of
+       the error state; a still-failing fetch re-shows it. */
+    void paint();
+  } else if (action === "pdp-retry") {
+    /* Council L2 (S-FE-2): the catalogue/detail retry for a failed
+       PDP load — a clean boot re-runs both fetches. */
+    location.reload();
   } else if (action === "modal-close") {
     if (dialog.open) dialog.close();
   } else if (action === "share-sns") {
@@ -4312,45 +4873,66 @@ document.addEventListener("click", (event) => {
   } else if (action === "qv-qty") {
     if (qv) {
       const stock = qv.variant?.stock ?? stockFor(qv.entry);
-      qv.qty = Math.max(1, Math.min(stock || 99, qv.qty + Number(value)));
+      /* FX1 (W12-13): `stock || 99` turned 0 stock into a 99 cap — the
+         stepper climbed to 99 on an out-of-stock item. The cap is the
+         real stock (99 only when stock is unknown). */
+      const cap = stock == null ? 99 : Math.max(0, stock);
+      qv.qty = Math.max(1, Math.min(Math.max(1, cap), qv.qty + Number(value)));
       $("modal-content").innerHTML = quickViewHTML();
     }
   } else if (action === "qv-add") {
+    /* FX1 (W12-07): capture the clicked product/qty/variant NOW — the
+       shared `qv` used to be read after the auth/network awaits, so a
+       mid-flight product switch added the WRONG product. */
+    const qvEntry = qv?.entry, qvQty = qv?.qty ?? 1, qvVariant = qv?.variant;
+    if (!qvEntry) return;
+    /* FX1 (W12-13): no availability check — a 0-stock item's Add POST
+       failed server-side with a raw error toast. */
+    if ((qvVariant?.stock ?? stockFor(qvEntry)) <= 0) { notify("This product is currently unavailable."); return; }
     /* L12 P2: guard — a second click while the add is in flight is
        ignored and the button stays disabled until it settles. */
-    guardAddCart(qv ? qv.entry.id + "|" + (qv.variant?.id ?? "") : "", control, async () => {
-      if (!qv) return;
+    guardAddCart(qvEntry.id + "|" + (qvVariant?.id ?? ""), control, async () => {
       if (!(await ensureLoggedIn())) return;
       const c = await loadCommerce();
       try {
-        const resp = await c.store.addToCart(qv.entry.id, qv.qty, qv.variant?.id ?? undefined);
+        const resp = await c.store.addToCart(qvEntry.id, qvQty, qvVariant?.id ?? undefined);
         syncLocalCart(resp);
         if (dialog.open) dialog.close();
         notify("Added to your cart");
       } catch (e) { notify(apiErrorMessage(e)); }
     });
   } else if (action === "qv-save") {
+    /* FX1 (W12-09): capture the clicked product and guard the double
+       click — the second POST used to 409 and toast the confusing
+       "Already in your wishlist". */
+    const qvId = qv?.entry?.id;
+    if (!qvId || wishlistSaveBusy.has(qvId)) return;
+    wishlistSaveBusy.add(qvId);
+    /* Council L1 (E05 P2): same server-reconciled toggle as the PDP
+       save button — disable while in flight, toast from the server
+       state after the call resolves. */
+    if (control) control.disabled = true;
+    const qvWasSaved = saved.has(qvId);
     void (async () => {
-      if (!qv) return;
+      try {
       if (!(await ensureLoggedIn())) return;
       const c = await loadCommerce();
+      let alreadyHad = false;
       try {
-        if (saved.has(qv.entry.id)) {
-          await c.store.removeWishlist(qv.entry.id);
-          saved.delete(qv.entry.id);
-          notify("Removed from wishlist");
-        } else {
-          await c.store.addWishlist(qv.entry.id);
-          saved.add(qv.entry.id);
-          notify("Saved to wishlist");
-        }
+        if (qvWasSaved) await c.store.removeWishlist(qvId);
+        else await c.store.addWishlist(qvId);
       } catch (e) {
-        if (apiErrorStatus(e) === 409 && !saved.has(qv.entry.id)) {
-          saved.add(qv.entry.id);
-          notify("Already in your wishlist");
-        } else { notify(apiErrorMessage(e)); return; }
+        if (apiErrorStatus(e) === 409 && !qvWasSaved) alreadyHad = true;
+        else { notify(apiErrorMessage(e)); return; }
       }
-      control.textContent = saved.has(qv.entry.id) ? "♥ Saved" : "♡ Save";
+      const nowSaved = await reconcileWishlist(qvId);
+      if (alreadyHad) notify("Already in your wishlist");
+      else notify(nowSaved ? "Saved to wishlist" : "Removed from wishlist");
+      paintSaveButtons(qvId, nowSaved);
+      } finally {
+        wishlistSaveBusy.delete(qvId);
+        if (control?.isConnected) control.disabled = false;
+      }
     })();
   } else if (action === "pdp-coupon") {
     (navigator.clipboard?.writeText(value) ?? Promise.reject())
@@ -4452,7 +5034,7 @@ document.addEventListener("click", (event) => {
     modal(
       item.name,
       zoomSrc
-        ? `<img class="zoom-image" src="${esc(zoomSrc)}" alt="${esc(item.name)}">`
+        ? `<img class="zoom-image" src="${esc(zoomSrc)}" alt="${esc(item.name)}" data-nook-hero="1">`
         : `${noImageTile()}`,
     );
   } else if (action === "gallery-dot") {
@@ -4514,7 +5096,7 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       try {
         const res = await c.store.validateCoupon(value, checkoutItemsPayload());
-        if (!res?.valid) { notify(res?.reason ?? t(value + " doesn't apply to this cart.", value + " এই কার্টের জন্য প্রযোজ্য নয়।")); return; }
+        if (!res?.valid) { notify(couponRejectMessage(res) || t(value + " doesn't apply to this cart.", value + " এই কার্টের জন্য প্রযোজ্য নয়।")); return; }
         appliedCoupons = [...appliedCoupons, value];
         notify(t(value + " applied — " + cash(res.discount) + " off", value + " প্রয়োগ করা হয়েছে — " + cash(res.discount) + " ছাড়"));
       } catch (e) { notify(apiErrorMessage(e)); return; }
@@ -4575,7 +5157,7 @@ document.addEventListener("click", (event) => {
          honest placeholder instead of an <img src=""> (which would
          request the page URL itself). */
       pdpGallerySrc(item)
-        ? `<img class="zoom-image" src="${esc(pdpGallerySrc(item))}" alt="${esc(item.name)}">`
+        ? `<img class="zoom-image" src="${esc(pdpGallerySrc(item))}" alt="${esc(item.name)}" data-nook-hero="1">`
         : `${noImageTile()}`,
     );
   else if (action === "variant") {
@@ -4594,6 +5176,17 @@ document.addEventListener("click", (event) => {
       .forEach((x) => x.setAttribute("aria-pressed", String(x === control)));
     const priceEl = $("pdp-price-value");
     if (priceEl) priceEl.textContent = cash(pdpPrice(item));
+    /* Council L2 (S-FE-2): the save line + % badge recompute from the
+       newly selected variant — the same pdpSaveFigures() math as the
+       render, so L/XL no longer keep the base-price figures. */
+    const { save: vSave, pct: vPct } = pdpSaveFigures(item);
+    const saveEl = $("pdp-save-line");
+    if (saveEl) {
+      if (vSave > 0) { saveEl.hidden = false; saveEl.textContent = pdpSaveLineText(item); }
+      else saveEl.hidden = true;
+    }
+    const discountBadge = $("pdp-discount-badge");
+    if (discountBadge) discountBadge.textContent = pctOffLabel(vPct);
     const buyBox = $("buy-content");
     if (buyBox) buyBox.innerHTML = buyContent();
     syncPdpBuybar();
@@ -4617,26 +5210,36 @@ document.addEventListener("click", (event) => {
       .forEach((x) => x.setAttribute("aria-pressed", String(x === control)));
     $("store-content").innerHTML = storeSection(value);
   } else if (action === "save") {
+    /* FX1 (W12-09): same double-click guard as qv-save — the second
+       POST used to 409 and toast "Already in your wishlist". */
+    if (wishlistSaveBusy.has(value)) return;
+    wishlistSaveBusy.add(value);
+    /* Council L1 (E05 P2): disable the button while the toggle is in
+       flight, so a rapid re-click cannot take a stale branch; the
+       final state comes from the server (reconcileWishlist), not
+       from the pre-click guess. */
+    if (control) control.disabled = true;
+    const wasSaved = saved.has(value);
     void (async () => {
+      try {
       if (!(await ensureLoggedIn())) return;
       const c = await loadCommerce();
+      let alreadyHad = false;
       try {
-        if (saved.has(value)) {
-          await c.store.removeWishlist(value);
-          saved.delete(value);
-          notify("Removed from wishlist");
-        } else {
-          await c.store.addWishlist(value);
-          saved.add(value);
-          notify("Saved to wishlist");
-        }
+        if (wasSaved) await c.store.removeWishlist(value);
+        else await c.store.addWishlist(value);
       } catch (e) {
-        if (apiErrorStatus(e) === 409 && !saved.has(value)) {
-          saved.add(value);
-          notify("Already in your wishlist");
-        } else notify(apiErrorMessage(e));
+        if (apiErrorStatus(e) === 409 && !wasSaved) alreadyHad = true;
+        else { notify(apiErrorMessage(e)); return; }
       }
-      control.textContent = saved.has(value) ? local("Saved to wishlist") : local("Save to wishlist");
+      const nowSaved = await reconcileWishlist(value);
+      if (alreadyHad) notify("Already in your wishlist");
+      else notify(nowSaved ? "Saved to wishlist" : "Removed from wishlist");
+      paintSaveButtons(value, nowSaved);
+      } finally {
+        wishlistSaveBusy.delete(value);
+        if (control?.isConnected) control.disabled = false;
+      }
     })();
   } else if (action === "unsave") {
     void (async () => {
@@ -4840,8 +5443,10 @@ document.addEventListener("click", (event) => {
       const saved = read("saved-for-later", []);
       const entry = saved[Number(value)];
       if (!entry) return;
-      saved.splice(Number(value), 1);
-      write("saved-for-later", saved);
+      /* FX1 (W12-01): the item used to be spliced out BEFORE the server
+         call — a failed move (offline, 500, out of stock, or an
+         already-saved 409) lost it from Saved for later AND the
+         destination. Remove it only after the move succeeds. */
       if (action === "saved-to-cart") {
         if (!(await ensureLoggedIn())) return;
         const c = await loadCommerce();
@@ -4853,6 +5458,8 @@ document.addEventListener("click", (event) => {
         try { await c.store.addWishlist(entry.product_id); } catch (e) { notify(apiErrorMessage(e)); return; }
         notify("Moved to wishlist");
       }
+      saved.splice(Number(value), 1);
+      write("saved-for-later", saved);
       paint();
     })();
   } else if (action === "edit-variant") {
@@ -4863,6 +5470,9 @@ document.addEventListener("click", (event) => {
       try {
         const det = await fetchProductDetail(pid);
         const entry = det?.ok && det.item ? det.item : byId.get(pid);
+        /* FX1 (W12-14): a deleted listing used to toast a raw engine
+           TypeError from variantsFor(undefined) — say so plainly. */
+        if (!entry) { notify("This product is no longer available."); return; }
         /* PK-E (C-03): only real variants (with an id) can be switched
            to — generated fallback options have no id, so nothing could
            be sent to the server for them. */
@@ -5099,7 +5709,11 @@ document.addEventListener("click", (event) => {
     })();
   } else if (action === "delete-account") {
     /* FE-2: DELETE /api/v1/auth/account requires the current password
-       in the body, so the confirm step is a password form. */
+       in the body, so the confirm step is a password form.
+       Council L2 (S-FE-2): the shared dialog is a full-height side
+       panel — a two-field confirm in it leaves ~460px of void below
+       Cancel. dialog-compact sizes this one to its content. */
+    dialog.classList.add("dialog-compact");
     modal("Delete my account?", `<p>This <strong>permanently deletes your Nook account</strong> — profile, addresses, coins, coupons and saved data. This cannot be undone.</p><form class="suite-form" data-form="delete-account-confirm"><label>Current password (to confirm)<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label><button class="solid">Yes, delete my account</button> ${button("Cancel", "modal-close", "", "quiet")}</form>`);
   } else if (action === "invoice") {
     void (async () => {
@@ -5117,7 +5731,7 @@ document.addEventListener("click", (event) => {
        doesn't abort the POST. No preventDefault: the link navigates. */
     void (async () => {
       const c = await loadCommerce();
-      try { await c.api(`/api/v1/notifications/${encodeURIComponent(value)}/read`, { method: "POST", auth: true, body: {}, keepalive: true }); } catch { /* navigation wins; read state refreshes on next load */ }
+      try { await c.api(`/api/v1/notifications/${encodeURIComponent(value)}/read${storeLanguage() === "bn" ? "?lang=bn" : ""}`, { method: "POST", auth: true, body: {}, keepalive: true }); } catch { /* navigation wins; read state refreshes on next load */ }
     })();
   } else if (action === "notif-read") {
     void (async () => {
@@ -5231,6 +5845,19 @@ document.addEventListener("input", (event) => {
 document.addEventListener("change", (event) => {
   const target = event.target;
   if (target.id === "purchase-qty") updateAmount(target);
+  if (target.id === "qv-qty-input") {
+    /* FX1 (W12-06): a typed quantity used to be ignored — the stepper
+       re-render discarded it and Add used qv.qty (1). Read the typed
+       value into qv.qty, clamped to the available stock. No re-render:
+       rebuilding the modal would steal focus from the input. */
+    if (qv) {
+      const stock = qv.variant?.stock ?? stockFor(qv.entry);
+      const cap = stock == null ? 99 : Math.max(1, stock);
+      const typed = Math.trunc(Number(target.value)) || 1;
+      qv.qty = Math.max(1, Math.min(cap, typed));
+      target.value = String(qv.qty);
+    }
+  }
   if (target.id === "review-filter") {
     reviewFilter = target.value;
     $("review-list").innerHTML = reviewList();
@@ -5413,6 +6040,17 @@ document.addEventListener("submit", async (event) => {
   event.preventDefault();
   const value = Object.fromEntries(new FormData(form, event.submitter));
   let status = "Saved.";
+  /* FX1: double-submit guard — one in-flight submit per form type;
+     the submitter stays disabled until the handler settles (see the
+     finally at the end of this handler). Seller-register's async
+     step-5 registration has its own flag in seller.js (sellerSubmit
+     returns before its POST settles), and seller mutations have theirs
+     in runSellerMutation. */
+  const submitter = event.submitter;
+  if (submitBusy.has(type)) return;
+  submitBusy.add(type);
+  if (submitter) submitter.disabled = true;
+  try {
   const c = await loadCommerce();
   if (type === "coupon") {
     const code = normalizePromoCode(value.code);
@@ -5428,7 +6066,7 @@ document.addEventListener("submit", async (event) => {
     if (!(await ensureLoggedIn())) return;
     try {
       const res = await c.store.validateCoupon(code, checkoutItemsPayload());
-      if (!res?.valid) { $("coupon-status").textContent = res?.reason ?? t(code + " doesn't apply to this cart.", code + " এই কার্টের জন্য প্রযোজ্য নয়।"); return; }
+      if (!res?.valid) { $("coupon-status").textContent = couponRejectMessage(res) || t(code + " doesn't apply to this cart.", code + " এই কার্টের জন্য প্রযোজ্য নয়।"); return; }
       appliedCoupons = [...appliedCoupons, code];
       $("coupon-status").textContent = t(code + " applied — " + cash(res.discount) + " off.", code + " প্রয়োগ করা হয়েছে — " + cash(res.discount) + " ছাড়।");
     } catch (e) { $("coupon-status").textContent = apiErrorMessage(e); return; }
@@ -5742,12 +6380,39 @@ document.addEventListener("submit", async (event) => {
     if (!(await ensureLoggedIn())) return;
     const pw = String(value.password || "");
     if (!pw) { notify("Enter your current password to confirm deletion."); return; }
+    /* Council L1 (E05 P2): the cascade delete is slow and the old
+       code showed nothing while it ran — label the (already
+       disabled) submit button as progress so the wait is visible,
+       and restore the label if the delete is refused. */
+    const submitLabel = submitter?.textContent ?? "";
+    if (submitter) submitter.textContent = t("Deleting your account…", "আপনার অ্যাকাউন্ট মুছে ফেলা হচ্ছে…");
     try {
       await c.api("/api/v1/auth/account", { method: "DELETE", body: { password: pw }, auth: true });
-    } catch (e) { notify(apiErrorMessage(e)); return; }
+    } catch (e) { if (submitter) submitter.textContent = submitLabel; notify(apiErrorMessage(e)); return; }
+    /* Success is claimed ONLY after the account is actually gone: a
+       login with the just-deleted credentials must 401. The cascade
+       can lag the DELETE response, so retry briefly. Raw fetch — the
+       api() helper would store a fresh token if the login still
+       succeeded, re-authenticating the "deleted" account. */
+    let email = serverProfile?.email ?? "";
+    if (!email) { try { email = (await c.store.getProfile())?.email ?? ""; } catch { /* unverifiable — fall through to the DELETE response */ } }
+    let gone = !email;
+    for (let attempt = 0; attempt < 4 && !gone; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 4000));
+      try {
+        const res = await fetch("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: pw }) });
+        gone = res.status === 401;
+      } catch { /* network blip — retry */ }
+    }
     try { const apiMod = await import("./api.js"); await apiMod.logout(); } catch { /* already signed out server-side */ }
     if (dialog.open) dialog.close();
-    notify("Your account was deleted.");
+    if (gone) {
+      notify("Your account was deleted.");
+      location.href = "/";
+      return;
+    }
+    /* Never claim success early: the delete is still processing. */
+    notify(t("Your account is still being deleted — please try signing in again in a few minutes to confirm it's gone.", "আপনার অ্যাকাউন্ট এখনো মোছা হচ্ছে — কয়েক মিনিট পর আবার সাইন ইন করে দেখুন এটি মুছে গেছে কি না।"));
     location.href = "/";
     return;
   } else if (type === "profile") {
@@ -5763,7 +6428,9 @@ document.addEventListener("submit", async (event) => {
   } else if (type === "checkout") {
     if (!(await ensureLoggedIn())) return;
     const entries = Object.entries(cart);
-    if (!entries.length) return;
+    /* FX1 (W12-16): an emptied cart used to swallow the click in
+       silence — say so instead of doing nothing. */
+    if (!entries.length) { notify("Your cart is empty — add items before checking out."); return; }
     if (!(value.recipient || "").trim() || !(value.address || "").trim()) {
       notify("Enter a recipient name and delivery address.");
       return;
@@ -5846,8 +6513,15 @@ document.addEventListener("submit", async (event) => {
     } catch (e) { notify("Couldn't save the address change: " + apiErrorMessage(e)); return; }
     let placed;
     try {
-      placed = await c.store.doCheckout({ address_id: addrId, phone: String(value.phone || "").trim() || undefined, city: value.city || undefined, shipping_method: shipOption, coupon_codes: appliedCoupons, use_coins: useCoins, payment_method: paymentMethod });
+      /* FX1: the cart signature binds the stable Idempotency-Key to
+         THIS cart — a retry of the same attempt replays (same key),
+         a changed cart mints a new key (see suite-data.js). */
+      const cartSignature = entries.map(([k, q]) => `${k}:${q}`).sort().join("|");
+      placed = await c.store.doCheckout({ address_id: addrId, phone: String(value.phone || "").trim() || undefined, city: value.city || undefined, shipping_method: shipOption, coupon_codes: appliedCoupons, use_coins: useCoins, payment_method: paymentMethod }, cartSignature);
     } catch (e) { notify(apiErrorMessage(e)); return; }
+    /* FX1: the attempt is confirmed — drop its idempotency key so a
+       later, different checkout never replays this order. */
+    if (typeof c.store.clearCheckoutKey === "function") c.store.clearCheckoutKey();
     appliedCoupons = [];
     autoAppliedCoupon = null;
     useCoins = false;
@@ -5862,14 +6536,22 @@ document.addEventListener("submit", async (event) => {
     await restoreHeldLines();
     location.href = url("confirmation", numbers.length ? { placed: numbers.join(",") } : {});
     return;
-  } else if (!sellerSubmit(type, value, { notify, paint, modal })) return;
+  } else if (!sellerSubmit(type, value, { notify, paint, modal, form })) return;
   if (dialog.open) dialog.close();
   notify(status);
+  } finally {
+    submitBusy.delete(type);
+    if (submitter?.isConnected) submitter.disabled = false;
+  }
 });
 
 /* L8 W1 (F4): false until boot's ensureCatalog() settles — productPage()
    shows the PDP skeleton, never "Product not found", while it is false. */
 let pdpResolved = false;
+/* Council L2 (S-FE-2): the Recently-viewed tab's one-shot on-demand
+   catalogue request (see accountPage) — prevents a repaint loop while
+   the shared in-flight promise settles. */
+let recentCatalogRequested = false;
 /* ---- Boot (M5): paint FIRST, hydrate in the background, re-paint. ----
    P0-SLOW (W5): boot used to `await ensureCatalog()` before the first
    paint — 8 sequential /products pages (~1s TTFB each through the
@@ -5881,13 +6563,33 @@ let pdpResolved = false;
    fetch still runs before the first paint (one call, and the PDP
    needs its item); every other view paints without waiting. */
 (async function boot() {
+  /* Council Loop 1 (S-FE-6, F-P0-1 + F15): the header used to paint
+     inside paint(), AFTER prefetchCommerce — by then the skeleton was
+     already up at y=0, so the header's arrival shoved main down
+     106–152px and the visible footer below the fold (measured +1.0 on
+     PDP, +0.18–0.53 on every other commerce page). Paint the header
+     FIRST, while main is still empty and the footer is held by CSS
+     (body.nook-ready is not set yet) — nothing visible moves. The
+     same moment, translate the static chrome: BN users saw English
+     for 18–22s because applyStaticLabels() only ran at the end of
+     paint(), after hydration. */
+  applyStaticLabels(document);
   /* Loop 7 W2 (F2): the PDP main area sat blank while boot awaited
      the detail fetch — paint() is the only writer of the skeleton
      and it runs after the await. Render it first so a slow fetch
      never shows a blank page; paint() seq 1 writes the same
-     skeleton again. */
+     skeleton again.
+     Council Loop 1 (S-FE-6, PDP CLS residual): this write runs
+     BEFORE paintHeader() — the header's renderBottomNav() decides
+     whether the nav row starts expanded from the page's scroll
+     height, and with an empty main the page reads as "not
+     scrollable" (nav collapsed, header 60px) until the skeleton
+     lands; the nav then expands and the skeleton jumps 54px. The
+     skeleton is tall enough (~830px incl. the below-fold strip)
+     that the page is scrollable at header-paint time, so the header
+     lands at its full 114px. */
   if (view === "product" && p.get("id")) main.innerHTML = pageSkeleton("product");
-  const catalogBg = ensureCatalog();
+  paintHeader();
   const deptsBg = refreshDepartments();
   try {
     refreshBrands();
@@ -5913,15 +6615,60 @@ let pdpResolved = false;
     read("seller-registered-stores", []).find(
       (store) => store.id === p.get("id") || store.slug === p.get("id"),
     );
-  paint();
+  /* Council Loop 1 (S-FE-6, F3): the full-catalogue prefetch (8 pages,
+     ~570 KB) used to fire at boot, on EVERY page — its 8 concurrent
+     requests crowded the 6-per-host connection pool while the page's
+     own data (detail, prefetchCommerce) was still loading, so first
+     paint waited on catalogue traffic the page never displays
+     (cart/checkout/register measured 10 calls / 560 KB before first
+     paint). First paint goes first; the catalogue hydrates in the
+     background right after it. Views that need the catalogue FOR
+     their first paint (deals / group / bulk / attribute searches, PDP
+     rails) still trigger it themselves through findResultsRemote —
+     the shared in-flight promise means they never double-fetch. The
+     .catch keeps boot alive if the first paint throws (the old
+     fire-and-forget call was equally resilient). */
+  await paint().catch(() => {});
+  /* Council Loop 1 (S-FE-6, footer hold): the footer stays display:none
+     until paint() adds body.nook-ready on a real content paint. If a
+     paint stalls (or never lands real content), release it anyway —
+     but only once main is not showing the page skeleton, or the real
+     content landing later would shove the visible footer below the
+     fold. The 30s hard cap covers a page stuck on the skeleton. */
+  const nookReadyFallback = setInterval(() => {
+    if (!main.querySelector(".skeleton-page")) {
+      document.body.classList.add("nook-ready");
+      clearInterval(nookReadyFallback);
+    }
+  }, 1000);
+  setTimeout(() => {
+    document.body.classList.add("nook-ready");
+    clearInterval(nookReadyFallback);
+  }, 30000);
+  /* Council L2 (S-FE-2): the full-catalogue prefetch (8 pages,
+     ~570 KB) must not fire on account loads — no account tab displays
+     catalogue products (overview/wishlist/coins/orders are all server
+     data), so the prefetch only crowded the connection pool and
+     slowed first paint (overview 3.1s cold, ~7s under load). The
+     Recently-viewed tab is the one exception: it resolves its ids
+     through the catalogue, so it keeps the prefetch. Views that need
+     the catalogue for their first paint still trigger it themselves
+     through findResultsRemote — the shared in-flight promise means
+     they never double-fetch. */
+  const catalogBg =
+    view === "account" && p.get("tab") !== "recent" ? Promise.resolve([]) : ensureCatalog();
   try {
     await catalogBg;
     await deptsBg;
   } catch { /* pages render with whatever catalogue loaded */ }
   /* L8 W1 (F4): the catalogue has settled — a PDP whose item is
      still null now is genuinely missing (or unpublished), so the
-     not-found state is honest from here on. */
-  if (view === "product") pdpResolved = true;
+     not-found state is honest from here on.
+     Council L2 (S-FE-2): "settled" means LOADED — a failed catalogue
+     fetch must not resolve the PDP to not-found (the product may
+     exist; only a 404 on the detail fetch proves absence). While the
+     catalogue is failed, productPage() shows the error state. */
+  if (view === "product" && (isCatalogLoaded() || pdpDetailNotFoundId)) pdpResolved = true;
   recomputeCatalogSets();
   syncCompared();
   refreshBrands();
@@ -6241,7 +6988,7 @@ async function transparencyPage() {
     `<section class="surface pad" id="pkf-reports"><h2>${t("Reports", "প্রতিবেদন")}</h2><p class="muted">${t("Nook's first transparency report — generated just now from live marketplace data. Nook publishes no DSA audit reports: the DSA is EU law and Nook is a Bangladesh marketplace, so those reports do not exist for Nook and are not linked here.", "নুকের প্রথম স্বচ্ছতা প্রতিবেদন — লাইভ মার্কেটপ্লেসের তথ্য থেকে এইমাত্র তৈরি। নুক কোনো DSA অডিট প্রতিবেদন প্রকাশ করে না: DSA ইউরোপীয় ইউনিয়নের আইন এবং নুক বাংলাদেশের মার্কেটপ্লেস, তাই সেই প্রতিবেদন নুকের জন্য নেই এবং লিংকও দেওয়া হয়নি।")}</p><div class="policy-table-wrap"><table class="commerce-table policy-table"><thead><tr><th scope="col">${t("Measure", "পরিমাপ")}</th><th scope="col">${t("Count", "সংখ্যা")}</th></tr></thead><tbody>${reportRows}</tbody></table></div><p class="muted"><small>${t("Counts are live at the time you opened this page, from GET /public/stats. Dispute totals are not shown — there is no public reporting endpoint for them; they arrive with the reporting API, not as estimates.", "আপনি পাতাটি খোলার সময়ের লাইভ সংখ্যা, GET /public/stats থেকে। বিরোধের মোট দেখানো হয় না — এর জন্য কোনো পাবলিক প্রতিবেদন এন্ডপয়েন্ট নেই; রিপোর্টিং API এলে আসবে, অনুমান হিসেবে নয়।")}</small></p></section>` +
     `<section class="surface pad" id="pkf-enforcement"><h2>${t("Enforcement Actions", "প্রয়োগমূলক ব্যবস্থা")}</h2><div class="pkf-empty"><strong>${t("No enforcement actions to report yet.", "এখনো জানানোর মতো কোনো প্রয়োগমূলক ব্যবস্থা নেই।")}</strong><p class="muted">${t("Nook has not taken a published enforcement action — no listing takedown, store suspension or account action — in the period this report covers. When one happens, it will be listed here with the date, the rule broken, and the action taken.", "এই প্রতিবেদনের সময়কালে নুক কোনো প্রকাশিত প্রয়োগমূলক ব্যবস্থা নেয়নি — পণ্য সরানো, দোকান স্থগিত বা অ্যাকাউন্ট ব্যবস্থা কিছুই নয়। যখন হবে, তারিখ, ভাঙা নিয়ম ও নেওয়া ব্যবস্থাসহ এখানে তালিকাভুক্ত হবে।")}</p></div></section>` +
     `<section class="surface pad" id="pkf-tools"><h2>${t("Tools", "সরঞ্জাম")}</h2><ul class="pkf-list"><li><strong>${t("Open Research & Transparency", "উন্মুক্ত গবেষণা ও স্বচ্ছতা")}</strong> — ${t("Nook does not publish a research dataset yet. Catalogue counts above are the public figures available today.", "নুক এখনো কোনো গবেষণা ডেটাসেট প্রকাশ করে না। উপরের ক্যাটালগ সংখ্যাই আজকের উপলব্ধ পাবলিক তথ্য।")}</li><li><strong>${t("Advertising transparency repository", "বিজ্ঞাপন স্বচ্ছতা সংগ্রহশালা")}</strong> — ${t("see the ", "দেখুন: ")}<a class="quiet" href="#pkf-ads">${t("Ad Repository", "বিজ্ঞাপন সংগ্রহশালা")}</a> ${t("below.", "নিচে।")}</li><li><strong>${t("Appeal / report channel", "আপিল / অভিযোগের মাধ্যম")}</strong> — <a class="quiet" href="/commerce.html?view=ipr">${t("Report IPR infringement", "আইপিআর লঙ্ঘনের অভিযোগ জানান")}</a> · <a class="quiet" href="/commerce.html?view=disputes-reports">${t("Disputes & Reports", "বিরোধ ও প্রতিবেদন")}</a> ${t("(open a dispute from an order)", "(অর্ডার থেকে বিরোধ খুলুন)")} · <a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a>.</li></ul></section>` +
-    `<section class="surface pad" id="pkf-ads"><h2>${t("Ad Repository", "বিজ্ঞাপন সংগ্রহশালা")}</h2><div class="pkf-empty"><strong>${t("No active advertising campaigns to list.", "তালিকাভুক্ত করার মতো কোনো সক্রিয় বিজ্ঞাপন ক্যাম্পেইন নেই।")}</strong><p class="muted">${t("Nook cannot list live campaigns yet: seller campaigns are currently saved in each seller's own browser, not on the Nook server, so there is no marketplace-wide campaign list to show. A server-side campaign list — and with it, a real ad repository — is Phase 3 work. Sponsored listings, when they exist, carry an “Ad” label on the listing itself.", "নুক এখনো লাইভ ক্যাম্পেইন তালিকাভুক্ত করতে পারে না: বিক্রেতাদের ক্যাম্পেইন এখন প্রত্যেক বিক্রেতার নিজের ব্রাউজারে সংরক্ষিত, নুক সার্ভারে নয়, তাই মার্কেটপ্লেসজুড়ে কোনো ক্যাম্পেইন তালিকা দেখানো যায় না। সার্ভার-ভিত্তিক ক্যাম্পেইন তালিকা — এবং তার সঙ্গে আসল বিজ্ঞাপন সংগ্রহশালা — Phase 3-এর কাজ। স্পনসর করা পণ্য থাকলে পণ্যের উপরেই “বিজ্ঞাপন” লেবেল থাকবে।")}</p></div></section>` +
+    `<section class="surface pad" id="pkf-ads"><h2>${t("Ad Repository", "বিজ্ঞাপন সংগ্রহশালা")}</h2><div class="pkf-empty"><strong>${t("No active advertising campaigns to list.", "তালিকাভুক্ত করার মতো কোনো সক্রিয় বিজ্ঞাপন ক্যাম্পেইন নেই।")}</strong><p class="muted">${t("Nook cannot list live campaigns yet: seller campaigns are currently saved in each seller's own browser, not on the Nook server, so there is no marketplace-wide campaign list to show. A server-side campaign list — and with it, a real ad repository — is Phase 3 work. Sponsored listings, when they exist, carry an “Ad” label on the listing itself.", "নুক এখনো লাইভ ক্যাম্পেইন তালিকাভুক্ত করতে পারে না: বিক্রেতাদের ক্যাম্পেইন এখন প্রত্যেক বিক্রেতার নিজের ব্রাউজারে সংরক্ষিত, নুক সার্ভারে নয়, তাই মার্কেটপ্লেসজুড়ে কোনো ক্যাম্পেইন তালিকা দেখানো যায় না। সার্ভার-ভিত্তিক ক্যাম্পেইন তালিকা — এবং তার সঙ্গে আসল বিজ্ঞাপন সংগ্রহশালা — পর্যায় ৩-এর কাজ। স্পনসর করা পণ্য থাকলে পণ্যের উপরেই “বিজ্ঞাপন” লেবেল থাকবে।")}</p></div></section>` +
     `<section class="surface pad" id="pkf-dsa"><h2>${t("DSA-related Information", "DSA-সংক্রান্ত তথ্য")}</h2><p>${t("The Digital Services Act (DSA) is European Union law. Nook Market is a marketplace for Bangladesh, operating under Bangladesh law — the DSA does not apply to Nook, and Nook does not claim DSA compliance. If Nook ever serves customers in the EU, this section will carry the DSA information that law requires. Until then, the rules that do apply are the ones in the ", "ডিজিটাল সার্ভিসেস অ্যাক্ট (DSA) ইউরোপীয় ইউনিয়নের আইন। নুক মার্কেট বাংলাদেশের মার্কেটপ্লেস, বাংলাদেশের আইনে চলে — DSA নুকের ক্ষেত্রে প্রযোজ্য নয়, এবং নুক DSA মেনে চলার দাবি করে না। নুক কখনো EU-তে গ্রাহকদের সেবা দিলে এই বিভাগে সেই আইনের প্রয়োজনীয় DSA তথ্য থাকবে। ততদিন যে নিয়ম প্রযোজ্য তা আছে ")}<a class="quiet" href="/terms.html">${t("Terms of Use", "ব্যবহারের শর্তাবলি")}</a> ${t("and", "ও")} <a class="quiet" href="/privacy.html">${t("Privacy Policy", "গোপনীয়তা নীতি")}</a> ${t("above.", "উপরে।")}</p></section></div>`
   );
 }
@@ -6320,7 +7067,7 @@ async function affiliatePage() {
   const signupSection = mine?.already_signed_up
     ? (affiliateJustSignedUp ? `<section class="surface pad">${affiliateConfirmHTML(affiliateJustSignedUp.name, affiliateJustSignedUp.channel, affiliateJustSignedUp.record, affiliateJustSignedUp.already, affiliateJustSignedUp.approvalNote)}</section>` : "") + `<section class="surface pad"><h2>${t("Your affiliate signup", "আপনার অ্যাফিলিয়েট নিবন্ধন")}</h2><p>${t(`Status: <strong>${esc(mine.status)}</strong> · Your code: <strong>${esc(mine.code)}</strong> · Channel: ${esc(mine.channel)}`, `অবস্থা: <strong>${esc(mine.status)}</strong> · আপনার কোড: <strong>${esc(mine.code)}</strong> · চ্যানেল: ${esc(mine.channel)}`)}</p><p class="muted">${t(`Approval is manual — Nook will invite pilot publishers when the programme opens. Commission rate: ${mine.commission_rate == null ? "not set yet — rates are set per campaign" : esc(String(mine.commission_rate))}.`, `অনুমোদন ম্যানুয়াল — প্রোগ্রাম চালু হলে নুক পরীক্ষামূলক প্রকাশকদের আমন্ত্রণ জানাবে। কমিশনের হার: ${mine.commission_rate == null ? "এখনো নির্ধারিত হয়নি — হার নির্ধারণ হয় ক্যাম্পেইন অনুযায়ী" : esc(String(mine.commission_rate))}।`)}</p></section>` +
       (stats
-        ? `<section class="surface pad"><h2>${t("Your affiliate stats", "আপনার অ্যাফিলিয়েট পরিসংখ্যান")}</h2><p>${t(`Clicks: <strong>${esc(String(stats.clicks ?? 0))}</strong> · Orders: <strong>${esc(String(stats.orders ?? 0))}</strong> · Commissions earned: <strong>${cash(stats.commissions ?? 0)}</strong>`, `ক্লিক: <strong>${esc(String(stats.clicks ?? 0))}</strong> · অর্ডার: <strong>${esc(String(stats.orders ?? 0))}</strong> · অর্জিত কমিশন: <strong>${cash(stats.commissions ?? 0)}</strong>`)}</p><p class="muted">${esc(stats.note ?? t("Counts are real and start at 0 — no click-tracking endpoint exists yet, so no traffic has been recorded.", "সংখ্যাগুলো আসল এবং ০ থেকে শুরু — ক্লিক-ট্র্যাকিং এন্ডপয়েন্ট এখনো নেই, তাই কোনো ট্র্যাফিক রেকর্ড হয়নি।"))}</p></section>`
+        ? `<section class="surface pad"><h2>${t("Your affiliate stats", "আপনার অ্যাফিলিয়েট পরিসংখ্যান")}</h2><p>${t(`Clicks: <strong>${esc(String(stats.clicks ?? 0))}</strong> · Orders: <strong>${esc(String(stats.orders ?? 0))}</strong> · Commissions earned: <strong>${cash(stats.commissions ?? 0)}</strong>`, `ক্লিক: <strong>${esc(bnDigits(stats.clicks ?? 0))}</strong> · অর্ডার: <strong>${esc(bnDigits(stats.orders ?? 0))}</strong> · অর্জিত কমিশন: <strong>${cash(stats.commissions ?? 0)}</strong>`)}</p><p class="muted">${esc(stats.note ?? t("Counts are real and start at 0 — no click-tracking endpoint exists yet, so no traffic has been recorded.", "সংখ্যাগুলো আসল এবং ০ থেকে শুরু — ক্লিক-ট্র্যাকিং এন্ডপয়েন্ট এখনো নেই, তাই কোনো ট্র্যাফিক রেকর্ড হয়নি।"))}</p></section>`
         : `<section class="surface pad"><h2>Your affiliate stats</h2><p class="muted">${t("Stats could not be loaded right now — the Nook server could not be reached. No figures are shown instead of real ones.", "পরিসংখ্যান এখন লোড করা যায়নি — নুক সার্ভারে পৌঁছানো যাচ্ছে না। আসল সংখ্যার বদলে কোনো সংখ্যা দেখানো হচ্ছে না।")}</p></section>`)
     : `<section class="surface pad"><h2>${t("Register your interest", "আপনার আগ্রহ নিবন্ধন করুন")}</h2><div id="pkf-affiliate-form-wrap"><form class="suite-form" data-pkf-form="affiliate" novalidate><label>${t("Your name", "আপনার নাম")}<input name="name" required maxlength="200" placeholder="${t("Your name", "আপনার নাম")}" value="${esc(affSnap.values.name ?? "")}"></label><label>${t("Contact email", "যোগাযোগের ইমেইল")}<input name="email" type="email" required maxlength="200" placeholder="you@example.com" value="${esc(affSnap.values.email ?? "")}"></label><label>${t("Primary channel", "প্রধান চ্যানেল")}<select name="channel" required>${PKF_AFFILIATE_CHANNELS.map((c) => `<option value="${esc(c)}"${c === affChannel ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label><label>${t("Anything we should know? (optional)", "আমাদের কি কিছু জানা উচিত? (ঐচ্ছিক)")}<textarea name="note" rows="3" maxlength="500" placeholder="${t("Your audience, page or site — optional", "আপনার দর্শক, পাতা বা সাইট — ঐচ্ছিক")}">${esc(affSnap.values.note ?? "")}</textarea></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">${t("Register interest", "আগ্রহ নিবন্ধন করুন")}</button><p class="muted"><small>${t("Sent to Nook under your account — you need to be signed in. Approval is manual; there is no fixed commission rate yet, and no rate is promised on this page.", "আপনার অ্যাকাউন্টে নুকে পাঠানো হবে — আপনাকে সাইন ইন থাকতে হবে। অনুমোদন ম্যানুয়াল; এখনো কোনো নির্দিষ্ট কমিশনের হার নেই, এবং এই পাতায় কোনো হারের প্রতিশ্রুতি দেওয়া হয় না।")}</small></p></form></div></section>`;
   return (

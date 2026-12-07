@@ -1,11 +1,9 @@
 :root {
-  /* AliExpress palette, measured live 27 Nov 2026. */
-  --ax-red: #F45116;
-  --red: #F45116;
-  --red-deep: #19191F;
-  --red-soft: #FFF1E9;
-  --page: #ffffff;
-  --line: #EAEAEA;
+  /* FX6 (full-scan D01-H-02): colour tokens live ONLY in market.css now
+     (single source of truth) — this file keeps just its own tokens:
+     --store-* surfaces and the --z-* layer scale below. market.css
+     loads first on both pages, so var(--ink) / var(--muted) /
+     var(--line) / var(--red) resolve from there. */
   --store-header: #ffffff;
   --store-nav: #ffffff;
   --store-link: #19191F;
@@ -173,6 +171,17 @@
   overflow-x: auto;
   scrollbar-width: thin;
 }
+/* FX6 (full-scan D03-M1): the sticky header is 161px @390 / 114px @1280
+   and never shrank on scroll. storefront.js already toggles
+   body.nav-at-top (scrollY <= 8, synced on scroll/resize/repaint), so
+   hide the category-nav row once the user scrolls — header drops to
+   ~106px @390 / ~60px @1280. Single-row nav by construction (nowrap
+   items + overflow-x:auto), so max-height:56px never clips it.
+   .nav-more-menu / .mega-menu are position:fixed, so the collapse
+   cannot clip an open menu. */
+.market-nav { max-height: 56px; transition: max-height .25s ease, opacity .2s ease, padding .25s ease; }
+body:not(.nav-at-top) .market-nav { max-height: 0; min-height: 0; padding-top: 0; padding-bottom: 0; opacity: 0; overflow: hidden; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .market-nav { transition: none; } }
 .market-nav :is(a,button) {
   display: flex;
   align-items: center;
@@ -228,8 +237,11 @@
 .market-header-main .all-categories-btn:hover { background: var(--line); }
 .market-header-main .all-categories-btn .glyph { width: 20px; height: 20px; }
 .market-nav .all-categories-btn .glyph { width: 20px; height: 20px; }
-.market-nav .nav-superdeals { color: #F45116; font-weight: 800; }
-.market-nav .nav-superdeals:hover { color: #F45116; }
+/* Council L1 F16 (FX-FE): was #F45116 (3.48:1 on white, fails AA for
+   13px nav text) — now the AA-passing --red-text token (#C2410C,
+   5.18:1, market.css :root, loaded first on every page). */
+.market-nav .nav-superdeals { color: var(--red-text); font-weight: 800; }
+.market-nav .nav-superdeals:hover { color: var(--red-text); }
 .market-nav .nav-more .nav-caret { display: inline-flex; font-size: 13px; line-height: 1; }
 .market-nav .glyph { width: 19px; height: 19px; }
 .market-nav .market-sell { margin-left: auto; font-weight: 700; }
@@ -722,7 +734,11 @@ dialog.market-drawer[open] {
   grid-template-columns: 215px minmax(0,1fr);
   gap: 15px;
 }
-.catalogue-body .product-grid { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }
+/* FX6 (full-scan D02-P0): the catalogue grid is 5 cols / 8px gap ONLY in
+   the browse/search view (sidebar visible, narrower results area). It
+   used to leak onto the plain home grid too — home is market.css spec:
+   6 cols / 10px gap. Same scoping on the responsive steps below. */
+body.search-view .catalogue-body .product-grid { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }
 .search-view { background: white; }
 .search-view .workspace { padding-top: 0; }
 .search-view .catalogue-head {
@@ -736,15 +752,23 @@ dialog.market-drawer[open] {
 .search-view .facet-shell form { gap: 12px; }
 .facet-shell label:not(.facet-check), .facet-shell legend { font-size: 12px; }
 .search-view .facet-shell summary { font-size: 13px; }
-.product-card { border: 0; border-radius: 10px; }
-.product-visual { aspect-ratio: 1; min-height: 0; background: #fff; }
-.product-info { display: grid; gap: 5px; padding: 9px; }
-.product-title { font-size: 14px; }
-.listing-rating { font-size: 11px; line-height: 1.15; }
-.listing-seller { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
-.product-bottom { justify-content: start; align-items: baseline; flex-wrap: wrap; gap: 5px; }
-.product-bottom .money { color: var(--ink); font-size: 20px; line-height: 1; }
-.product-bottom .money.sale { color: var(--ax-red); }
+/* FX6 (full-scan D02-P0): unscoped override block leaked onto the home
+   grid (loads after market.css, equal specificity wins): titles 14px
+   not 12px, prices 20px not 14px, price row flex-start not
+   space-between, square image tile (32px dead white under every photo).
+   Scoped to the two contexts it was written for — the browse/search
+   view (body.search-view, sidebar layout) and store grids
+   (.store-grid, storefront.js storeCardHTML). Plain home cards now
+   render at the market.css spec. */
+body.search-view .product-card, .store-grid .product-card { border: 0; border-radius: 10px; }
+body.search-view .product-visual, .store-grid .product-visual { aspect-ratio: 1; min-height: 0; background: #fff; }
+body.search-view .product-info, .store-grid .product-info { display: grid; gap: 5px; padding: 9px; }
+body.search-view .product-title, .store-grid .product-title { font-size: 14px; }
+body.search-view .listing-rating, .store-grid .listing-rating { font-size: 11px; line-height: 1.15; }
+body.search-view .listing-seller, .store-grid .listing-seller { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+body.search-view .product-bottom, .store-grid .product-bottom { justify-content: start; align-items: baseline; flex-wrap: wrap; gap: 5px; }
+body.search-view .product-bottom .money, .store-grid .product-bottom .money { color: var(--ink); font-size: 20px; line-height: 1; }
+body.search-view .product-bottom .money.sale, .store-grid .product-bottom .money.sale { color: var(--ax-red); }
 /* L23-F1 (P2-2): "Check availability" on out-of-stock cards was 29px
    tall — min-height:44px + taller padding makes it a full target. */
 .result-action {
@@ -794,14 +818,14 @@ dialog.market-drawer[open] {
 .buy-box [data-do="buy-now"].quiet:hover { background: #FFF1E9; }
 
 @media (max-width: 1150px) {
-  .catalogue-body .product-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  body.search-view .catalogue-body .product-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }
 @media (max-width: 850px) {
   .market-header-main { gap: 4px; }
   /* App button hides on narrower widths (footer keeps the app block). */
   .market-app-wrap { display: none; }
   .catalogue-body { grid-template-columns: 155px minmax(0,1fr); gap: 8px; }
-  .catalogue-body .product-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  body.search-view .catalogue-body .product-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .department-tiles { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 650px) {
@@ -823,7 +847,7 @@ dialog.market-drawer[open] {
   .deal-grid { --deal-size: max(124px, 35cqi); }
   .deal-card { height: 210px; }
   .catalogue-body { grid-template-columns: minmax(0,1fr); }
-  .catalogue-body .product-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  body.search-view .catalogue-body .product-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .pdp { padding: 8px; }
 }
 
@@ -838,6 +862,13 @@ dialog.market-drawer[open] {
   align-items: center;
   gap: 14px;
   margin-block: 8px 12px;
+  /* Council Loop 1 fix-up (FX1, search CLS residual 0.015): the nav
+     is un-hidden at module scope but its links only land in render(),
+     so it grew 0 → 30px and shoved .catalogue-body down 30px when
+     results arrived. Reserve the filled one-line height up front
+     (measured 30px @ 1280 + 390, EN + BN). Hidden views are
+     display:none, so this reserves nothing there. */
+  min-height: 30px;
 }
 .campaign-browse a {
   display: block;
@@ -1076,6 +1107,17 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 .account-menu a:not(:has(.glyph)) { padding-left: 38px; }
 .account-menu a:hover { background: #F8F8F9; color: var(--ax-red); }
 .account-menu a:hover .glyph { color: var(--ax-red); }
+/* FX6 (full-scan D10-M4): at 390px the account wrap sits mid-header
+   (right edge ~262px), so the absolute right:0 menu started at x=-28
+   and every icon was sliced at the viewport's left edge. On small
+   screens pin the menu to the viewport instead (fixed, just under the
+   header's first row — the wrap bottom is 48px) and drop the caret,
+   which would point at the wrong x. Desktop keeps the absolute
+   anchor (verified clean at 1280). */
+@media (max-width: 650px) {
+  .account-menu { position: fixed; top: 58px; right: 8px; left: 8px; width: auto; min-width: 0; }
+  .account-menu::before { display: none; }
+}
 .account-div { border: 0; border-top: 1px solid #EAEAEA; margin: 6px 4px; }
 /* Orange-gradient "Sign in" pill + grey "Register" link at the panel top (H-01). */
 .account-signin {
@@ -1157,21 +1199,29 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 .header-panel[hidden] { display: none; }
 .header-panel p { margin: 0 0 10px; font-size: 13px; }
 .header-panel p:last-child { margin-bottom: 0; }
-.language-row { display: flex; justify-content: space-between; gap: 10px; }
-.language-row span { color: #66666F; text-align: right; }
-.language-choices { display: flex; gap: 8px; margin-bottom: 10px; }
-.language-choices button {
-  flex: 1;
-  border: 1px solid #EAEAEA;
-  border-radius: 999px;
-  background: #fff;
-  padding: 8px;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.language-choices button[aria-pressed="true"] { background: #F45116; border-color: #F45116; color: #fff; }
-.language-save { width: 100%; }
+/* Locale panel interior redesign V2 (design meeting 2026-12-07,
+   winner V09 "soft shadow + floating"; currency section removed
+   per user order — panel is Delivery + Language + Save only.
+   V01 refined-minimal, V02 peach header, V03 card rows, V04 bold
+   type, V05 icon-forward, V06 segmented-first, V07 two-tone,
+   V08 compact, V10 editorial were judged from real renders and
+   passed over — see fix-loop-log LOCALE PANEL REDESIGN V2.
+   Scoped to .language-panel so the shared .header-panel rules (app
+   panel) are untouched. Behavior (anchor/close/Save) unchanged;
+   the ::before caret is aimed by JS via --lp-caret-x. */
+.language-panel { width: 300px; padding: 6px 16px 16px; border: 1px solid rgba(241, 231, 226, .9); border-radius: 16px; box-shadow: 0 1px 2px rgba(60, 30, 15, .04), 0 8px 16px rgba(60, 30, 15, .05), 0 24px 48px -12px rgba(60, 30, 15, .14), 0 32px 64px -24px rgba(244, 81, 22, .10); }
+.language-panel::before { content: ""; position: absolute; top: -6px; left: var(--lp-caret-x, 26px); width: 12px; height: 12px; background: #fff; border-left: 1px solid rgba(241, 231, 226, .9); border-top: 1px solid rgba(241, 231, 226, .9); transform: rotate(45deg); }
+.language-panel .lp-section { padding: 14px 0; border-bottom: 1px solid #F1E7E2; }
+.language-panel .lp-section:last-of-type { border-bottom: 0; }
+.language-panel .lp-row { display: flex; align-items: center; gap: 12px; }
+.language-panel .lp-icon { flex: none; width: 32px; height: 32px; border-radius: 10px; background: #FEF3EE; color: #F45116; display: flex; align-items: center; justify-content: center; }
+.language-panel .lp-icon svg { display: block; }
+.language-panel .lp-label { font-size: 14px; font-weight: 600; color: #1C1C1C; }
+.language-panel .lp-value { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: #1C1C1C; white-space: nowrap; }
+.language-panel .language-choices { display: flex; gap: 4px; margin: 14px 0 0; padding: 4px; background: #FEF3EE; border-radius: 12px; }
+.language-panel .language-choices button { flex: 1; border: 0; border-radius: 9px; background: transparent; padding: 10px 8px; font-size: 14px; font-weight: 700; color: #1C1C1C; cursor: pointer; }
+.language-panel .language-choices button[aria-pressed="true"] { background: #F45116; color: #fff; box-shadow: 0 3px 10px rgba(244, 81, 22, .35), 0 1px 3px rgba(244, 81, 22, .25); }
+.language-panel .language-save { width: 100%; height: 44px; margin-top: 14px; border-radius: 12px; font-size: 15px; box-shadow: 0 6px 16px -4px rgba(244, 81, 22, .45); }
 .app-badges { display: grid; gap: 6px; }
 .app-badge {
   display: block;
@@ -1447,6 +1497,17 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
   grid-template-columns: minmax(290px, 1.15fr) minmax(270px, 1fr) minmax(264px, 0.68fr);
   gap: clamp(14px, 2.1vw, 34px);
   align-items: start;
+}
+/* Council Loop 1 (S-FE-6, PDP CLS residual): a below-fold strip
+   (product tabs + related rail) so the PDP skeleton is tall enough
+   (~830px) that the page is scrollable at header-paint time — the
+   header's nav row then starts expanded instead of growing 60→114px
+   once the real PDP lands. It also matches the real PDP's shape
+   better, so the skeleton→content swap has less to move. */
+.skeleton-pdp-below {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
 }
 .skeleton-stack {
   display: grid;
@@ -2319,7 +2380,7 @@ html[lang="bn"] .rail-reopen::after {
    down as they fill. Baseline (real Chromium, fresh profile):
    #catalogue doc-top 724→1,566px EN 1280 (jump 842), 611→1,503 BN 1280
    (892), 724→2,389 EN 390 (1,665), 935→2,373 BN 390 (1,438).
-   Growth by section, EN 1280 first-paint → settled: header 0/114→114,
+   Growth by section, EN 1280 first-paint → settled: header 150→150,
    hero 232→447 (232→374 once the headline is 1 line, item 2 below),
    Today's deals 61→347, department tiles 0→341. All reservations use
    :empty, so they apply ONLY while the section is still unfilled and
@@ -2327,7 +2388,7 @@ html[lang="bn"] .rail-reopen::after {
    data later renders shorter. Values are the measured settled heights
    at the verification widths (1280 + 390, EN + BN); mid-widths are
    approximate and may leave a small residual jump there. */
-body:has(#sale-hero) #market-header:empty { min-height: 114px; }
+body:has(#sale-hero) #market-header:empty { min-height: 142px; }
 .hero-coupon-tiles:empty { min-height: 133px; }
 /* F100-L11 W2 (verify round 1): the bundle rail takes a grid cell while
    it is still empty, so the 2-column .todays-deals grid wraps the
@@ -2361,6 +2422,28 @@ body:has(#sale-hero) #market-header:empty { min-height: 114px; }
 #bargain-rail[hidden]:empty { display: block !important; }
 body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: block !important; }
 #department-tiles:empty { min-height: 343px; }
+/* Council Loop 1 (S-FE-6, home CLS residual): the deals row and
+   category tiles are seeded with skeletons by market.js AFTER the
+   static first paint — the sections grow from heading-only (58/46px)
+   to full height, shoving the visible section headings below them
+   down and out of the viewport (measured +0.058 EN / +0.078 BN
+   @1280, the whole remaining home CLS). Reserve the skeleton heights
+   while the containers are :empty, so the sections are full-height
+   from the first paint and the seeding swaps in at the same height.
+   Values are the measured skeleton heights at 1280 / 900 / 390;
+   mid-widths are approximate (same trade-off as the rail
+   reservations above). The rules self-remove the moment JS fills
+   the containers, so there is no permanent void. */
+#deals-row:empty { min-height: 246px; }
+#category-cards:empty { min-height: 170px; }
+@media (max-width: 900px) {
+  #deals-row:empty { min-height: 631px; }
+  #category-cards:empty { min-height: 352px; }
+}
+@media (max-width: 480px) {
+  #deals-row:empty { min-height: 752px; }
+  #category-cards:empty { min-height: 716px; }
+}
 @media (max-width: 1010px) {
   /* Today's-deals rails stack to one column here (market.css). */
   #superdeals-rail:empty,
@@ -2368,9 +2451,17 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 }
 @media (max-width: 850px) {
   /* Header wraps taller and department tiles go 2-column here. */
-  body:has(#sale-hero) #market-header:empty { min-height: 161px; }
+  body:has(#sale-hero) #market-header:empty { min-height: 150px; }
   #department-tiles:empty { min-height: 621px; }
   html[lang="bn"] #department-tiles:empty { min-height: 645px; }
+}
+@media (max-width: 760px) {
+  /* Council Loop 1 (S-FE-6): the mobile header settles at 196px but
+     paints at 188px before the webfont loads — reserving 196 left an
+     8px gap that collapsed at first paint (measured +0.0074 @390).
+     Reserve the pre-font height, as on desktop (142px); the font
+     growth to 196px is a ~0.003 residual. */
+  body:has(#sale-hero) #market-header:empty { min-height: 188px; }
 }
 @media (max-width: 480px) {
   /* Coupon tiles wrap to two rows once the hero inner drops below
@@ -2506,4 +2597,179 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
      6th track and space-between parked ~83px of free space in front
      of it. Reassign it to the freed 5th track. */
   .market-header-main .market-cart { grid-column: 5; grid-row: 1; }
+}
+
+/* ==================================================================
+   Homepage rebuild (2026-12-06) — reference header: peach utility
+   bar + search-only pill + Account / Wishlist / Cart + reference nav.
+   Appended last so these win at equal specificity. Scoped to
+   .home-header-main / .home-nav / .utility-bar, which only the
+   homepage header (storefrontHeader with home:true) renders —
+   commerce pages keep the existing header exactly.
+   ================================================================== */
+.utility-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 4px clamp(12px, 1.2vw, 24px);
+  background: var(--red-soft);
+  font-size: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.utility-bar::-webkit-scrollbar { display: none; }
+.utility-left,
+.utility-right { display: flex; align-items: center; gap: 2px; flex: none; }
+.utility-item,
+.utility-right a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  border-radius: 6px;
+}
+.utility-item:hover,
+.utility-right a:hover { color: var(--red); }
+.utility-item svg { width: 14px; height: 14px; }
+.utility-div { width: 1px; height: 14px; background: #E5C9B8; margin: 0 4px; flex: none; }
+.utility-caret,
+.account-caret { font-size: 11px; line-height: 1; color: var(--muted); }
+.utility-seller { color: var(--red); font-weight: 800; }
+.utility-seller svg { width: 15px; height: 15px; }
+
+/* Home main row: logo / search / (empty language wrap) / Account /
+   Wishlist / Cart. The language wrap holds only the hidden panel,
+   so its track collapses to zero width. */
+.market-header-main.home-header-main {
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+}
+.home-header-main .market-account svg,
+.home-header-main .market-wishlist svg,
+.home-header-main .market-cart .glyph { width: 24px; height: 24px; }
+.home-header-main .market-account > span,
+.home-header-main .market-wishlist > span { font-size: 13px; font-weight: 650; }
+
+/* Home search: RESTORED 2026-12-08 (user order) — the 2026-12-06 rebuild
+   had made this a text-only pill (no department select, no camera
+   button) against the user's order that the search bar stay exactly
+   as it was. The pill grid + square submit rules are deleted; the
+   home bar now uses the same base .market-search 4-track grid
+   (select + input + camera + submit) as every other page. */
+
+/* Home nav: the All Categories pill is content-width (not 251px) so
+   the reference items fit at 1024px. */
+.market-nav.home-nav .all-categories-btn { width: auto; padding: 0 14px; }
+.market-nav.home-nav :is(a, button) { padding: 12px 8px; font-size: 13px; }
+
+/* Tablet band (651–1024px): the reference still shows a single-row
+   header at 1024px, so the two-row tablet treatment does not apply
+   to the home header — same 6-track single row, explicit placement
+   beating the generic tablet placements above. */
+@media (min-width: 651px) and (max-width: 1024px) {
+  .market-header-main.home-header-main {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+    padding: 6px 12px;
+  }
+  .home-header-main .market-logo { grid-column: 1; grid-row: 1; }
+  .home-header-main .market-search { grid-column: 2; grid-row: 1; height: 46px; }
+  .home-header-main .market-language-wrap { grid-column: 3; grid-row: 1; }
+  .home-header-main .market-account-wrap { grid-column: 4; grid-row: 1; }
+  .home-header-main .market-wishlist { grid-column: 5; grid-row: 1; }
+  .home-header-main .market-cart { grid-column: 6; grid-row: 1; }
+  .home-header-main .market-account > .account-caret { display: inline; }
+}
+
+/* Phones (≤760px): two-row home header — logo + icon-only actions,
+   full-width search below (the generic ≤650px two-row pattern,
+   extended to 760px for the wider home labels). */
+@media (max-width: 760px) {
+  .market-header-main.home-header-main {
+    grid-template-columns: auto 1fr auto auto auto;
+    gap: 6px;
+    padding: 4px 9px 6px;
+  }
+  .home-header-main .market-logo { grid-column: 1; grid-row: 1; }
+  .home-header-main .market-language-wrap { grid-column: 2; grid-row: 1; }
+  .home-header-main .market-account-wrap { grid-column: 3; grid-row: 1; }
+  .home-header-main .market-wishlist { grid-column: 4; grid-row: 1; }
+  .home-header-main .market-cart { grid-column: 5; grid-row: 1; }
+  .home-header-main .market-search { grid-column: 1 / -1; grid-row: 2; height: 46px; }
+  .home-header-main .market-account > span { display: none; }
+  .home-header-main .market-account > svg { display: block; width: 24px; height: 24px; }
+  .home-header-main .market-wishlist > span { display: none; }
+  .home-header-main .market-cart > strong { display: none; }
+  .home-header-main .market-header-action { min-height: 44px; min-width: 44px; justify-content: center; }
+}
+
+/* ==================================================================
+   Council Loop 1, S-FE-3 (F6 hero + utility bar + P3s).
+   Appended last so these win at equal specificity. All rules are
+   ≤560px (mobile only) — 1280 is untouched.
+   ================================================================== */
+/* Short utility-bar labels live in the markup (.u-short) but stay
+   hidden above 560px, where the full labels fit. */
+.utility-bar .u-short { display: none; }
+
+@media (max-width: 560px) {
+  /* F6 — mobile hero: at 390 the hero was 446px tall with ~70px of
+     empty peach between the "Shop Now" button and the product photo
+     (inner 28px padding + 16px grid gap + 18px photo padding around
+     a 180px image). Tighten the box around the same content: the
+     photo keeps its 180px image, the inner keeps its type — only
+     the dead space shrinks. Expected: ~446px → ~400px.
+     Council Loop 2 (S-FE-3, P2/P3): that tighten was not enough —
+     the stacked hero still measured 394px with the portrait product
+     photo (384x512) rendered only ~135px wide in a 350px-wide box,
+     so the shoe/lipstick sat stranded in a peach void with ~85px
+     of empty band above it. Keep the desktop two-column hero down
+     to 390px instead: text and photo share one row, so the hero is
+     ~240px tall and the portrait photo fills its own column
+     (~150px wide artwork instead of ~135px). The dots stay
+     absolute at the hero bottom; the photo's extra bottom padding
+     keeps them off the product. */
+  .sale-hero { gap: 8px; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+  .sale-hero-inner { padding: 18px 10px 18px 16px; }
+  .sale-hero-headline { font-size: 27px; }
+  .sale-hero-photo { min-height: 0; padding: 10px 8px 30px; }
+  .sale-hero-photo img { max-height: 200px; }
+
+  /* Utility bar (E01 P2-1 / E12 P2-1 / E14 P2): the strip was 637px
+     wide in a 390px viewport, "Track Order" sliced mid-word with no
+     scroll cue. At ≤560px swap in the short labels (city only,
+     "Track", "Sell", globe-only language) and tighten spacing so
+     all six items fit without swiping — EN and BN. */
+  .utility-bar { padding: 4px 8px; gap: 8px; }
+  .utility-item,
+  .utility-right a { padding: 2px 5px; }
+  .utility-div { margin: 0 2px; }
+  .utility-bar .u-full { display: none; }
+  .utility-bar .u-short { display: inline; }
+  /* The pin adds 18px to the location button; the city + caret
+     already read as the delivery picker at this width. */
+  .utility-bar .utility-item[data-header="delivery"] svg { display: none; }
+}
+
+/* Council Loop 2 (S-FE-3, P1): the utility bar sits on a knife's
+   edge at 390px — even when it fits, the Sell link ends 8px from
+   the viewport edge, and E6 reproduced it clipped mid-glyph in BN
+   twice (fallback-font widths). At <=400px buy real headroom: drop
+   the globe-only language button (the ৳ BDT button opens the same
+   language/currency panel, and the header flag icon is the language
+   control), and tighten the type and spacing. Nothing is removed
+   that isn't reachable another way on the same screen. */
+@media (max-width: 400px) {
+  .utility-bar { padding: 4px 8px; gap: 6px; font-size: 11px; }
+  .utility-bar .utility-item[data-header="language"][aria-label] { display: none; }
+  .utility-bar .utility-div { display: none; }
+  .utility-item,
+  .utility-right a { padding: 2px 4px; font-size: 11px; }
 }

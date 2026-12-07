@@ -2,7 +2,11 @@
    ALL rules are scoped to dialog.auth-premium (added by auth.js when it
    renders login/register into the shared #panel / #suite-dialog). Every
    other dialog keeps the right-side drawer styles from market.css.
-   Loaded after storefront.css so equal-specificity ties win here. */
+   Loaded after storefront.css so equal-specificity ties win here.
+   FX6 (full-scan D01-H-01): grays/oranges remapped to the shared
+   tokens (var(--ink)/--muted/--line/--tile/--red/--red-dark, with
+   same-value fallbacks) — the aqua/teal brand panel is spec-approved
+   and deliberately kept as literals. */
 
 dialog.auth-premium {
   position: fixed;
@@ -16,11 +20,11 @@ dialog.auth-premium {
   overflow: hidden;
   padding: 0;
   background: #fff;
-  color: #121820;
+  color: var(--ink, #19191F);
   box-shadow: 0 32px 80px rgba(10, 15, 20, 0.28), 0 8px 24px rgba(10, 15, 20, 0.12);
 }
 dialog.auth-premium::backdrop {
-  background: rgba(10, 15, 20, 0.48);
+  background: var(--scrim, rgba(10, 15, 20, 0.48));
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
@@ -30,9 +34,17 @@ dialog.auth-premium .panel-head { display: none; }
 dialog.auth-premium .panel-body { padding: 0; }
 
 body.auth-modal-open { overflow: hidden; }
+/* Council L1 P3: body-only lock still lets a programmatic
+   window.scrollTo() move the page behind the open modal — lock <html>
+   too (auth.js adds/removes the class on documentElement). CSS alone
+   cannot stop JS scrolling (overflow:hidden stays programmatically
+   scrollable in Chrome), so auth.js also runs a scroll guard that
+   snaps the page back while the modal is open; this rule stops the
+   wheel/touch input. */
+html.auth-modal-open { overflow: hidden; }
 
 dialog.auth-premium :focus-visible {
-  outline: 2px solid #ff4b18;
+  outline: 2px solid var(--red, #F45116);
   outline-offset: 2px;
 }
 
@@ -105,10 +117,10 @@ dialog.auth-premium :focus-visible {
   font-size: 34px;
   font-weight: 800;
   letter-spacing: -0.03em;
-  color: #121820;
+  color: var(--ink, #19191F);
   line-height: 1;
 }
-.auth-brand-logo .auth-dot { color: #ff641f; }
+.auth-brand-logo .auth-dot { color: var(--brand-bright, #FF641F); }
 
 .auth-brand-heading {
   font-family: Bricolage, Jakarta, system-ui, sans-serif;
@@ -116,15 +128,15 @@ dialog.auth-premium :focus-visible {
   font-weight: 800;
   line-height: 1.02;
   letter-spacing: -0.02em;
-  color: #121820;
+  color: var(--ink, #19191F);
   margin: 48px 0 0;
 }
-.auth-brand-heading .auth-accent { color: #ff4b18; }
+.auth-brand-heading .auth-accent { color: var(--red, #F45116); }
 
 .auth-brand-desc {
   font-size: 18px;
   line-height: 1.5;
-  color: #3d5566;
+  color: var(--muted, #66666F);
   max-width: 420px;
   margin: 20px 0 0;
 }
@@ -159,7 +171,7 @@ dialog.auth-premium :focus-visible {
   font-size: 14px;
   font-weight: 700;
   line-height: 1.25;
-  color: #121820;
+  color: var(--ink, #19191F);
 }
 
 .auth-illustration {
@@ -189,9 +201,9 @@ dialog.auth-premium :focus-visible {
   width: 50px;
   height: 50px;
   border-radius: 50%;
-  border: 1px solid #e1e5ea;
+  border: 1px solid var(--line, #EAEAEA);
   background: #fff;
-  color: #121820;
+  color: var(--ink, #19191F);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -199,7 +211,7 @@ dialog.auth-premium :focus-visible {
   padding: 0;
   transition: background 150ms ease, border-color 150ms ease;
 }
-.auth-close:hover { background: #f6f7f9; border-color: #c9cfd6; }
+.auth-close:hover { background: var(--tile, #F8F8F9); border-color: var(--line, #EAEAEA); }
 .auth-close svg { width: 18px; height: 18px; }
 
 .auth-form-title {
@@ -208,14 +220,14 @@ dialog.auth-premium :focus-visible {
   font-weight: 750;
   line-height: 1.1;
   letter-spacing: -0.02em;
-  color: #121820;
+  color: var(--ink, #19191F);
   margin: 0;
   padding-right: 56px;
 }
 .auth-form-sub {
   font-size: 17px;
   line-height: 1.4;
-  color: #697586;
+  color: var(--muted, #66666F);
   margin: 0;
 }
 
@@ -232,7 +244,7 @@ dialog.auth-premium .suite-form label {
   gap: 8px;
   font-size: 14px;
   font-weight: 600;
-  color: #121820;
+  color: var(--ink, #19191F);
 }
 .auth-field-label {
   display: inline-flex;
@@ -240,16 +252,16 @@ dialog.auth-premium .suite-form label {
   gap: 8px;
   font-size: 14px;
   font-weight: 600;
-  color: #121820;
+  color: var(--ink, #19191F);
 }
-.auth-field-label svg { width: 18px; height: 18px; color: #121820; flex: none; }
+.auth-field-label svg { width: 18px; height: 18px; color: var(--ink, #19191F); flex: none; }
 .auth-input-wrap { position: relative; display: flex; align-items: center; }
 .auth-input-wrap > svg {
   position: absolute;
   left: 16px;
   width: 18px;
   height: 18px;
-  color: #8993a2;
+  color: var(--faint, #92929A);
   pointer-events: none;
   flex: none;
 }
@@ -257,24 +269,24 @@ dialog.auth-premium .suite-form input:not([type="hidden"]) {
   width: 100%;
   height: 56px;
   min-height: 56px;
-  border: 1px solid #e1e5ea;
+  border: 1px solid var(--line, #EAEAEA);
   border-radius: 14px;
   background: #fff;
   padding: 0 48px 0 46px;
   font-family: Jakarta, system-ui, sans-serif;
   font-size: 15px;
   font-weight: 400;
-  color: #121820;
+  color: var(--ink, #19191F);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
-dialog.auth-premium .suite-form input:not([type="hidden"])::placeholder { color: #8993a2; }
+dialog.auth-premium .suite-form input:not([type="hidden"])::placeholder { color: var(--faint, #92929A); }
 dialog.auth-premium .suite-form .auth-input-wrap--plain input:not([type="hidden"]) {
   padding-left: 16px;
   padding-right: 16px;
 }
 dialog.auth-premium .suite-form input:not([type="hidden"]):focus {
-  border-color: #ff4b18;
-  outline: 3px solid rgba(255, 75, 24, 0.14);
+  border-color: var(--red, #F45116);
+  outline: 3px solid rgba(244, 81, 22, 0.14);
   outline-offset: 0;
 }
 .auth-pw-toggle {
@@ -285,7 +297,7 @@ dialog.auth-premium .suite-form input:not([type="hidden"]):focus {
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: #8993a2;
+  color: var(--faint, #92929A);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -293,7 +305,7 @@ dialog.auth-premium .suite-form input:not([type="hidden"]):focus {
   padding: 0;
   transition: background 150ms ease, color 150ms ease;
 }
-.auth-pw-toggle:hover { background: #f6f7f9; color: #121820; }
+.auth-pw-toggle:hover { background: var(--tile, #F8F8F9); color: var(--ink, #19191F); }
 .auth-pw-toggle svg { width: 20px; height: 20px; }
 
 dialog.auth-premium .auth-error {
@@ -301,9 +313,9 @@ dialog.auth-premium .auth-error {
   font-size: 14px;
   line-height: 1.45;
   font-weight: 600;
-  color: #c81e1e;
-  background: #fdf0ef;
-  border: 1px solid #f6d5d2;
+  color: var(--error, #c81e1e);
+  background: var(--error-bg, #fdf0ef);
+  border: 1px solid var(--error-border, #f6d5d2);
   border-radius: 10px;
   padding: 10px 12px;
 }
@@ -314,7 +326,7 @@ dialog.auth-premium .suite-form .auth-submit {
   min-height: 58px;
   border: 0;
   border-radius: 999px;
-  background: #ff4b18;
+  background: var(--red, #F45116);
   color: #fff;
   font-family: Jakarta, system-ui, sans-serif;
   font-size: 16px;
@@ -325,10 +337,10 @@ dialog.auth-premium .suite-form .auth-submit {
   gap: 10px;
   cursor: pointer;
   padding: 0 24px;
-  box-shadow: 0 10px 24px rgba(255, 75, 24, 0.28);
+  box-shadow: 0 10px 24px rgba(244, 81, 22, 0.28);
   transition: background 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
 }
-dialog.auth-premium .suite-form .auth-submit:hover { background: #e8430f; }
+dialog.auth-premium .suite-form .auth-submit:hover { background: var(--red-dark, #E8490B); }
 dialog.auth-premium .suite-form .auth-submit:disabled {
   opacity: 0.75;
   cursor: wait;
@@ -360,17 +372,17 @@ dialog.auth-premium .suite-form .auth-submit svg { width: 20px; height: 20px; fl
   gap: 16px;
   font-size: 14px;
   line-height: 1;
-  color: #8993a2;
+  color: var(--faint, #92929A);
   white-space: nowrap;
 }
-.auth-divider span { flex: 1; height: 1px; background: #e1e5ea; }
+.auth-divider span { flex: 1; height: 1px; background: var(--line, #EAEAEA); }
 .auth-social-row { display: flex; justify-content: center; gap: 20px; }
 .auth-social-btn {
   width: 52px;
   height: 48px;
-  border: 1px solid #eceef1;
+  border: 1px solid var(--line, #EAEAEA);
   border-radius: 12px;
-  background: #f5f6f8;
+  background: var(--tile, #F8F8F9);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -379,8 +391,8 @@ dialog.auth-premium .suite-form .auth-submit svg { width: 20px; height: 20px; fl
   transition: background 150ms ease, border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 }
 .auth-social-btn:hover {
-  background: #eef0f3;
-  border-color: #dfe3e8;
+  background: var(--tile, #F8F8F9);
+  border-color: var(--line, #EAEAEA);
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(10, 15, 20, 0.08);
 }
@@ -390,7 +402,7 @@ dialog.auth-premium .suite-form .auth-submit svg { width: 20px; height: 20px; fl
   margin: 0;
   font-size: 13px;
   line-height: 1.4;
-  color: #697586;
+  color: var(--muted, #66666F);
   text-align: center;
 }
 
@@ -418,7 +430,7 @@ dialog.auth-premium .auth-mode-login .auth-social { gap: 22px; margin-bottom: 8p
 .auth-switch {
   margin: 0;
   font-size: 15px;
-  color: #697586;
+  color: var(--muted, #66666F);
   text-align: center;
 }
 dialog.auth-premium .auth-switch-btn {
@@ -427,7 +439,7 @@ dialog.auth-premium .auth-switch-btn {
   gap: 4px;
   border: 0;
   background: transparent;
-  color: #ff4b18;
+  color: var(--red, #F45116);
   font-family: Jakarta, system-ui, sans-serif;
   font-size: 15px;
   font-weight: 700;
@@ -495,5 +507,8 @@ dialog.auth-premium .auth-switch-btn svg { width: 16px; height: 16px; }
 
 @media (prefers-reduced-motion: reduce) {
   .auth-modal-inner { animation: none; }
-  .auth-spinner { animation-duration: 1400ms; }
+  /* Council L1 P3: the spinner only slowed to 1400ms — stop it
+     entirely under reduced motion (the "Signing in…" label still
+     shows the state; the ring stays visible, just static). */
+  .auth-spinner { animation: none; }
 }

@@ -24,143 +24,78 @@
     <link rel="stylesheet" href="/market-assets/auth-modal.css" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#F45116" />
-    <script type="module" src="/market-assets/market.js"></script>
+    <script type="module" src="/market-assets/market.js" blocking="render"></script>
     <script type="module" src="/market-assets/api.js"></script>
     <script type="module" src="/market-assets/auth.js"></script>
+    <script type="module">
+      /* Loop 2 fix-up (FX2-FE): "Welcome back!" is only true for a signed-in
+         shopper — a logged-out visitor gets the neutral greeting instead.
+         The key is swapped on data-i18n too, so a later language switch
+         (applyStaticLabels) keeps the right greeting. Re-gated on
+         auth change / focus, mirroring market.js's welcome-card resync. */
+      import { isLoggedIn } from "/market-assets/api.js";
+      import { label as local } from "/market-assets/store-language.js";
+      const gateWelcomeTitle = () => {
+        const h2 = document.getElementById("welcome-title");
+        if (!h2) return;
+        const key = isLoggedIn() ? "Welcome back!" : "Welcome to Nook!";
+        h2.dataset.i18n = key;
+        h2.textContent = local(key);
+      };
+      gateWelcomeTitle();
+      window.addEventListener("nook:auth-changed", gateWelcomeTitle);
+      window.addEventListener("focus", gateWelcomeTitle);
+    </script>
   </head>
   <body>
     <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled to browse the catalogue — please enable it and reload.</p></noscript>
     <a class="skip" href="#main">Skip to products</a>
     <header id="market-header"></header>
-    <section class="sale-hero" id="sale-hero" aria-label="Big Sale" data-i18n-aria="Big Sale">
-      <div class="sale-hero-inner">
-        <p class="sale-hero-kicker">Big Sale</p>
-        <h1 class="sale-hero-headline"><a id="hero-headline-link" href="/?department=deals#catalogue">Big Sale — daily deals &gt;</a></h1>
-      </div>
-      <div class="sale-hero-side">
-        <div class="hero-gift">
-          <span class="hero-gift-box" aria-hidden="true">🎁</span>
-          <span><strong>BIG SALE</strong></span>
-        </div>
-        <div class="hero-product-tiles" id="hero-product-tiles"></div>
-      </div>
-    </section>
-    <button type="button" class="hero-shipping-strip" id="hero-shipping-strip">
-      <span><strong>Free shipping</strong><span class="hero-shipping-threshold"> — On orders over ৳1,500</span></span>
-      <span class="hero-shipping-more">Our promise ›</span>
-    </button>
     <div class="workspace" id="workspace">
       <main id="main" tabindex="-1">
-        <section id="deals" class="deals" aria-labelledby="deals-title">
-          <h2 id="deals-title">Today’s deals</h2>
-          <div class="todays-deals">
-            <div class="deal-rail rail" id="bundle-rail"></div>
-            <div class="deal-rail rail" id="superdeals-rail"></div>
-            <div class="deal-rail rail" id="bargain-rail"></div>
-          </div>
-        </section>
-        <section class="superbuyer" id="superbuyer" aria-labelledby="superbuyer-title">
-          <div class="superbuyer-copy">
-            <h2 id="superbuyer-title">SuperBuyer</h2>
-            <ul>
-              <li>Tax exemptions</li>
-              <li>Express payment</li>
-              <li>Financial support</li>
-            </ul>
-            <a class="superbuyer-shop" href="/commerce.html?view=wholesale">Shop now</a>
-          </div>
-          <ul class="superbuyer-stats">
-            <li><strong data-superbuyer-stat="products">—</strong><span>Products listed</span></li>
-            <li><strong data-superbuyer-stat="departments">—</strong><span>Departments</span></li>
-            <li><strong data-superbuyer-stat="stores">—</strong><span>Stores</span></li>
-          </ul>
-        </section>
-        <div class="saver-row" id="saver-row">
-          <section id="bulk-saver" class="hub-card" aria-labelledby="bulk-saver-title" hidden>
-            <div class="section-head">
-              <h2 id="bulk-saver-title">Bulk Saver Hub</h2>
-              <a class="text-button" href="/commerce.html?view=wholesale">Shop wholesale</a>
+        <!-- Homepage rebuild (2026-12-06): hero + welcome rail, Today's
+             Deals (one 6-card row), Shop by Category (4 peach cards),
+             More to love (5-col grid, 3-group filters). The old black
+             hero, SuperBuyer banner, floating rail, left tab and
+             free-shipping strips are gone — the reference has none. -->
+        <div class="hero-row" id="hero-row">
+          <section class="sale-hero" id="sale-hero" aria-label="Big Sale" data-i18n-aria="Big Sale">
+            <div class="sale-hero-inner">
+              <h1 class="sale-hero-headline"><span class="hero-line-1" data-i18n="Big Sale,">Big Sale,</span><span class="hero-line-2" data-i18n="daily deals">daily deals</span></h1>
+              <p class="sale-hero-sub" data-i18n="Shop more. Save more.">Shop more. Save more.</p>
+              <a class="sale-hero-cta" href="/?department=deals#catalogue"><span data-i18n="Shop Now">Shop Now</span> <span aria-hidden="true">→</span></a>
             </div>
-            <div class="hub-row" id="bulk-saver-row"></div>
+            <a class="sale-hero-photo" id="sale-hero-photo" href="/?department=deals#catalogue" aria-label="Top deal"></a>
+            <div class="hero-controls"><span class="hero-dots" id="hero-dots" role="tablist" aria-label="Sale banners"></span></div>
           </section>
-          <section id="buy-again" class="hub-card home-strip" aria-labelledby="buy-again-title" hidden>
-            <div class="section-head">
-              <h2 id="buy-again-title">Buy again</h2>
-              <a class="text-button" href="/commerce.html?view=orders">View orders</a>
+          <aside class="hero-rail" aria-label="Welcome" data-i18n-aria="Welcome">
+            <div class="welcome-card" id="welcome-card">
+              <h2 id="welcome-title" data-i18n="Welcome back!">Welcome back!</h2>
+              <p id="welcome-sub" data-i18n="Sign in to get the best deals and offers.">Sign in to get the best deals and offers.</p>
+              <button type="button" class="solid welcome-signin" id="welcome-signin" data-i18n="Sign In">Sign In</button>
+              <button type="button" class="welcome-register" id="welcome-register" data-i18n="Create Account">Create Account</button>
             </div>
-            <div class="hub-row" id="buy-again-row"></div>
-          </section>
+            <button type="button" class="freeship-card" id="freeship-card">
+              <span class="freeship-icon" data-icon="package" aria-hidden="true"></span>
+              <span class="freeship-copy"><strong data-i18n="Free shipping">Free shipping</strong><span data-i18n="On orders over ৳1,500">On orders over ৳1,500</span></span>
+              <span class="freeship-more" aria-hidden="true">›</span>
+            </button>
+          </aside>
         </div>
-        <script>
-          /* Loop 12 W2: hold the Buy-again strip from the FIRST paint
-             for signed-in users who have ordered before (flag
-             nook-market-buyagain, set by market.js loadBuyAgain()
-             only once it has SEEN non-empty order items, cleared when
-             it resolves empty or 401s). Without this, #catalogue
-             jumped ~530px when renderHomeStrips() unhid the strip
-             late (after GET /orders + per-order details). No token or
-             no flag: stays hidden — users with no orders never see
-             skeletons and never collapse. market.js re-seeds the same
-             skeletons at boot and renderHomeStrips() replaces them
-             with real cards. */
-          try {
-            if (localStorage.getItem("nook-token") && localStorage.getItem("nook-market-buyagain") === "true") {
-              document.getElementById("buy-again").hidden = false;
-              /* Loop 12 coordinator: skeleton height = last measured
-                 tallest real card for this viewport bucket (stored by
-                 market.js renderHomeStrips in nook-market-buyagainCardH),
-                 else the CSS 490/510 — the fixed height left a 32px
-                 @1280 / 68px @390 residual when the strip's tallest
-                 card was shorter than 490px. */
-              var bah = null;
-              try { bah = JSON.parse(localStorage.getItem("nook-market-buyagainCardH") || "null"); } catch (e) {}
-              var bahH = bah && typeof bah[window.innerWidth <= 650 ? "s" : "l"] === "number" ? bah[window.innerWidth <= 650 ? "s" : "l"] : null;
-              var bahStyle = bahH && bahH >= 300 && bahH <= 700 ? ' style="height:' + bahH + 'px"' : "";
-              document.getElementById("buy-again-row").innerHTML = [0, 1, 2].map(function () {
-                return '<article class="strip-card strip-skeleton-card" aria-hidden="true"' + bahStyle + '><span class="skeleton skeleton-media"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-btn"></span></article>';
-              }).join("");
-            }
-          } catch (e) {}
-        </script>
-        <section id="department-tiles" class="department-tiles" aria-label="Shop featured departments" data-i18n-aria="Shop featured departments"></section>
-        <section id="recently-viewed" class="home-strip" aria-labelledby="recently-viewed-title" hidden>
+        <section id="deals" class="deals" aria-labelledby="deals-title">
           <div class="section-head">
-            <h2 id="recently-viewed-title">Recently viewed</h2>
-            <a class="text-button" href="/commerce.html?view=account&amp;tab=recent">View all</a>
+            <h2 id="deals-title">Today’s Deals</h2>
+            <a class="text-button view-all" href="/?department=deals#catalogue"><span data-i18n="View all">View all</span> →</a>
           </div>
-          <div class="strip-row" id="recently-viewed-row"></div>
+          <div class="deals-row" id="deals-row"></div>
         </section>
-        <script>
-          /* Loop 11 coordinator: hold the Recently-viewed strip from the
-             FIRST paint for returning users. The module bundle (market.js)
-             only unhides it ~600ms in, after first paint — returning users
-             saw #catalogue jump ~460px. This classic script runs during
-             parsing, before first paint; the head stylesheets are
-             render-blocking so the skeleton height applies. Fresh users
-             (no recent ids) keep the section hidden: no void. market.js
-             re-seeds the same skeletons at boot and renderHomeStrips()
-             replaces them with real cards. */
-          try {
-            var __rv = JSON.parse(localStorage.getItem("nook-market-recent") || "[]");
-            if (Array.isArray(__rv) && __rv.length) {
-              /* Loop 13 W2: stored-height skeletons, mirroring
-                 buy-again — the fixed 393/373px skeleton is 25px
-                 shorter than long-title real cards @390, so the swap
-                 jumped. A stored tallest-card height (per viewport
-                 bucket, written by renderHomeStrips) makes the
-                 skeletons exactly that tall; no stored value keeps
-                 the natural height. */
-              var __rvh = {};
-              try { __rvh = JSON.parse(localStorage.getItem("nook-market-recentCardH") || "{}"); } catch (e) {}
-              var __rvHeight = __rvh[window.innerWidth <= 650 ? "s" : "l"];
-              var __rvStyle = (typeof __rvHeight === "number" && __rvHeight >= 300 && __rvHeight <= 700) ? ' style="height:' + __rvHeight + 'px"' : "";
-              document.getElementById("recently-viewed").hidden = false;
-              document.getElementById("recently-viewed-row").innerHTML = __rv.slice(0, 10).map(function () {
-                return '<article class="strip-card strip-skeleton-card" aria-hidden="true"' + __rvStyle + '><span class="skeleton skeleton-media"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span><span class="skeleton skeleton-btn"></span></article>';
-              }).join("");
-            }
-          } catch (e) {}
-        </script>
+        <section id="shop-by-category" class="shop-by-category" aria-labelledby="category-title">
+          <div class="section-head">
+            <h2 id="category-title" data-i18n="Shop by Category">Shop by Category</h2>
+            <a class="text-button view-all" href="/commerce.html?view=categories"><span data-i18n="View all">View all</span> →</a>
+          </div>
+          <div class="category-cards" id="category-cards"></div>
+        </section>
         <section id="deals-view" class="deals-view" hidden></section>
         <section
           class="catalogue"
@@ -172,6 +107,7 @@
               <h2 id="catalogue-title">More to love</h2>
               <p id="result-count" role="status"></p>
             </div>
+            <a class="text-button view-all" id="catalogue-view-all" href="/?feed=best#catalogue"><span data-i18n="View all">View all</span> →</a>
             <label class="sort"
               ><span>Sort by</span
               ><select id="sort">
@@ -193,16 +129,11 @@
           ></div>
           <nav class="campaign-browse" id="purchase-modes" aria-label="Purchase modes" data-i18n-aria="Purchase modes" hidden></nav>
           <div class="catalogue-body">
-            <details class="facet-shell" id="facet-shell">
+            <details class="facet-shell" id="facet-shell" open>
               <summary>Search filters</summary>
               <form id="search-facets"></form>
             </details>
             <div class="catalogue-results">
-              <button type="button" class="choice-strip" id="choice-strip" hidden>
-                <span class="choice-badge">Choice</span>
-                <span><strong>Free shipping</strong> — On orders over ৳1,500</span>
-                <span class="choice-strip-more">Our promise ›</span>
-              </button>
               <div class="product-grid" id="product-grid"></div>
               <p class="more-loading" id="more-loading" hidden>Loading more…</p>
               <div id="more-sentinel" aria-hidden="true"></div>
@@ -217,63 +148,50 @@
         </section>
       </main>
     </div>
-    <section class="trending-searches" aria-labelledby="trending-title">
-      <h2 id="trending-title">Popular searches</h2>
-      <p class="trending-chips" id="trending-chips"></p>
-    </section>
     <footer class="site-footer" id="site-footer">
-      <div class="footer-app">
-        <div>
-          <strong data-i18n="Get the Nook app">Get the Nook app</strong>
-          <p data-i18n="Shop deals on the go. Nook has no published app yet — the web store is the full experience for now.">Shop deals on the go. Nook has no published app yet — the web store is the full experience for now.</p>
+      <div class="footer-main">
+        <div class="footer-brand">
+          <a href="/" class="market-logo footer-logo" aria-label="Nook Market home">nook<span>.</span></a>
+          <p class="footer-tagline" data-i18n="Shop Smarter. Live Better.">Shop Smarter. Live Better.</p>
+          <!-- No published app yet: badges are honest "coming soon" text,
+               not store links. -->
+          <p class="footer-app-badges"><span class="app-badge" data-i18n="App Store — coming soon">App Store — coming soon</span><span class="app-badge" data-i18n="Google Play — coming soon">Google Play — coming soon</span></p>
         </div>
-        <span class="footer-app-badges"><span data-i18n="App Store — coming soon">App Store — coming soon</span><span data-i18n="Google Play — coming soon">Google Play — coming soon</span></span>
-      </div>
-      <div class="footer-columns">
-        <nav aria-label="Customer service" data-i18n-aria="Customer service">
-          <h3 data-i18n="Customer service">Customer service</h3>
+        <nav aria-label="Customer Service" data-i18n-aria="Customer Service">
+          <h3 data-i18n="Customer Service">Customer Service</h3>
           <a href="/commerce.html?view=help" data-i18n="Help Center">Help Center</a>
-          <button type="button" class="footer-link-button" id="footer-feedback" data-i18n="Take our feedback survey">Take our feedback survey</button>
+          <a href="/commerce.html?view=orders" data-i18n="Track Order">Track Order</a>
+          <a href="/commerce.html?view=returns-policy" data-i18n="Return & Refund">Return &amp; Refund</a>
+          <a href="/commerce.html?view=help" data-i18n="Contact Us">Contact Us</a>
         </nav>
-        <nav aria-label="Shopping with us" data-i18n-aria="Shopping with us">
-          <h3 data-i18n="Shopping with us">Shopping with us</h3>
-          <a href="/commerce.html?view=protection" data-i18n="Buyer Protection">Buyer Protection</a>
+        <nav aria-label="About Nook" data-i18n-aria="About Nook">
+          <h3 data-i18n="About Nook">About Nook</h3>
+          <a href="/commerce.html?view=help" data-i18n="About Us">About Us</a>
+          <!-- Careers / Press / Blog have no pages yet: plain text, never
+               a dead link. -->
+          <span data-i18n="Careers">Careers</span>
+          <span data-i18n="Press">Press</span>
+          <span data-i18n="Blog">Blog</span>
         </nav>
-        <nav aria-label="Collaborate with us" data-i18n-aria="Collaborate with us">
-          <h3 data-i18n="Collaborate with us">Collaborate with us</h3>
-          <a href="/commerce.html?view=affiliate" data-i18n="Affiliate program">Affiliate program</a>
-          <a href="/commerce.html?view=seller" data-i18n="DS Center">DS Center</a>
-          <a href="/commerce.html?view=seller" data-i18n="Seller Center">Seller Center</a>
+        <nav aria-label="Policies" data-i18n-aria="Policies">
+          <h3 data-i18n="Policies">Policies</h3>
+          <a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a>
+          <a href="/terms.html" data-i18n="Terms of Service">Terms of Service</a>
+          <a href="/seller-terms.html" data-i18n="Seller Terms">Seller Terms</a>
+          <a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a>
+          <a href="/commerce.html?view=returns-policy" data-i18n="Return Policy">Return Policy</a>
         </nav>
-        <div class="footer-pay-col">
-          <h3 data-i18n="Pay with">Pay with</h3>
-          <p class="pay-marks"><span>VISA</span><span>Mastercard</span><span>CUP</span><span>JCB</span><span>AMEX</span></p>
-          <p class="muted"><small data-i18n="No real payment is taken.">No real payment is taken.</small></p>
+        <div class="footer-newsletter">
+          <h3 data-i18n="Stay Connected">Stay Connected</h3>
+          <p data-i18n="Get the latest deals and updates.">Get the latest deals and updates.</p>
+          <form id="newsletter-form" novalidate>
+            <label class="sr-only" for="newsletter-email" data-i18n="Your email address">Your email address</label>
+            <input id="newsletter-email" type="email" name="email" required placeholder="Your email address" data-i18n-placeholder="Your email address" />
+            <button type="submit" aria-label="Subscribe" data-i18n-aria="Subscribe">→</button>
+          </form>
+          <p class="newsletter-note" id="newsletter-note" hidden></p>
+          <!-- No social profiles exist yet: no social icons are shown. -->
         </div>
-        <div class="footer-social">
-          <h3 data-i18n="Stay connected">Stay connected</h3>
-          <p class="social-names"><span>facebook</span><span>twitter</span><span>instagram</span><span>messenger</span><span>whatsapp</span></p>
-          <p class="muted" data-i18n="Nook has no social profiles yet.">Nook has no social profiles yet.</p>
-        </div>
-      </div>
-      <div class="footer-groups">
-        <nav aria-label="Help" data-i18n-aria="Help">
-          <h3 data-i18n="Help">Help</h3>
-          <a href="/commerce.html?view=disputes-reports" data-i18n="Disputes &amp; Reports">Disputes &amp; Reports</a>
-          <a href="/commerce.html?view=returns-policy" data-i18n="Return &amp; refund policy">Return &amp; refund policy</a>
-          <a href="/commerce.html?view=ipr" data-i18n="Report IPR infringement">Report IPR infringement</a>
-          <a href="/commerce.html?view=transparency" data-i18n="Transparency Center">Transparency Center</a>
-        </nav>
-        <nav aria-label="Multi-Language Sites" data-i18n-aria="Multi-Language Sites">
-          <h3 data-i18n="Multi-Language Sites">Multi-Language Sites</h3>
-          <span>English</span><span>Bengali</span>
-        </nav>
-        <nav aria-label="Browse by Category" data-i18n-aria="Browse by Category">
-          <h3 data-i18n="Browse by Category">Browse by Category</h3>
-          <a href="/?feed=best#catalogue" data-i18n="All Popular">All Popular</a>
-          <a href="/#catalogue" data-i18n="Product">Product</a>
-          <a href="/?department=deals#catalogue" data-i18n="Promotion">Promotion</a>
-        </nav>
       </div>
       <div class="footer-seo" id="footer-seo">
         <h3 data-i18n="Nook Market: Your Best Choice for Online Shopping">Nook Market: Your Best Choice for Online Shopping</h3>
@@ -282,7 +200,7 @@
           <h3 data-i18n="What is Nook Market?">What is Nook Market?</h3>
           <p data-i18n="Nook Market brings local stores together in one place, so you can compare everyday finds, daily deals and wholesale prices without visiting a dozen shops. Every store page shows its own products, prices and delivery estimates, and every order is covered by buyer protection while it is on its way to you.">Nook Market brings local stores together in one place, so you can compare everyday finds, daily deals and wholesale prices without visiting a dozen shops. Every store page shows its own products, prices and delivery estimates, and every order is covered by buyer protection while it is on its way to you.</p>
           <h3 data-i18n="Discover Endless Shopping Surprises">Discover Endless Shopping Surprises</h3>
-          <p data-i18n="New deals land every day: SuperDeals with deep discounts, and seasonal sale events with coupon codes you can copy at checkout. Save the products you like and check back — prices and offers change as stores update their stock.">New deals land every day: SuperDeals with deep discounts, and seasonal sale events with coupon codes you can copy at checkout. Save the products you like and check back — prices and offers change as stores update their stock.</p>
+          <p data-i18n="New deals land every day: SuperDeals with deep discounts, and seasonal sale events. Save the products you like and check back — prices and offers change as stores update their stock.">New deals land every day: SuperDeals with deep discounts, and seasonal sale events. Save the products you like and check back — prices and offers change as stores update their stock.</p>
           <h3 data-i18n="Your Source for Everything">Your Source for Everything</h3>
           <p data-i18n="From headphones and sneakers to home décor and beauty, Nook Market covers the everyday categories in one catalogue. Use search filters for price, brand, rating and free shipping, or browse by department when you are still deciding what you need.">From headphones and sneakers to home décor and beauty, Nook Market covers the everyday categories in one catalogue. Use search filters for price, brand, rating and free shipping, or browse by department when you are still deciding what you need.</p>
           <h3 data-i18n="The Everyday Store for Bangladesh">The Everyday Store for Bangladesh</h3>
@@ -290,8 +208,12 @@
         </div>
         <button type="button" class="text-button" id="seo-toggle" aria-expanded="false" data-i18n="View more">View more</button>
       </div>
-      <p class="footer-base"><a href="/commerce.html?view=ipr" data-i18n="IP Protection">IP Protection</a> · <a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a> · <a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a> · <a href="/terms.html" data-i18n="Terms of Use">Terms of Use</a> · <a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a> · <a href="/robots.txt" data-i18n="Robots">Robots</a></p>
-      <p class="footer-copy">© 2026 Nook Market. All rights reserved.</p>
+      <div class="footer-bottom">
+        <p class="footer-base"><a href="/commerce.html?view=ipr" data-i18n="IP Protection">IP Protection</a> · <a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a> · <a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a> · <a href="/terms.html" data-i18n="Terms of Use">Terms of Use</a> · <a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a> · <a href="/robots.txt" data-i18n="Robots">Robots</a></p>
+        <p class="footer-pay"><span>VISA</span><span>Mastercard</span><span>CUP</span><span>JCB</span><span>AMEX</span><small data-i18n="No real payment is taken.">No real payment is taken.</small></p>
+        <p class="footer-copy" data-i18n="© 2026 Nook. All rights reserved.">© 2026 Nook. All rights reserved.</p>
+        <p class="footer-made"><span data-i18n="Made with ♥ in Bangladesh">Made with ♥ in Bangladesh</span> 🇧🇩</p>
+      </div>
     </footer>
     <dialog id="panel" aria-labelledby="panel-title">
       <header class="panel-head">
@@ -305,22 +227,6 @@
       <div id="panel-body" class="panel-body"></div>
     </dialog>
     <div class="toast" id="toast" role="status"></div>
-    <nav class="floating-rail" aria-label="Quick actions" data-i18n-aria="Quick actions">
-      <button type="button" data-panel="cart" aria-label="Open cart"><span data-icon="shopping-cart-simple"></span><span>Cart</span></button>
-      <a href="/commerce.html?view=account" aria-label="Account"><svg class="rail-svg" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128 128a48 48 0 1 0-48-48 48 48 0 0 0 48 48Zm0 16c-35.35 0-96 17.71-96 48v16a8 8 0 0 0 8 8h176a8 8 0 0 0 8-8v-16c0-30.29-60.65-48-96-48Z"/></svg><span>Account</span></a>
-      <a href="/commerce.html?view=account&amp;tab=coupons" aria-label="Coupons"><span data-icon="sparkle"></span><span>Coupons</span></a>
-      <a href="https://www.facebook.com/sharer/sharer.php?u=" id="rail-share-fb" target="_blank" rel="noopener" aria-label="Share this page on Facebook" data-i18n-aria="Share this page on Facebook"><svg class="rail-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg><span>Facebook</span></a>
-      <a href="https://twitter.com/intent/tweet?url=" id="rail-share-x" target="_blank" rel="noopener" aria-label="Share this page on X" data-i18n-aria="Share this page on X"><svg class="rail-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg><span>X</span></a>
-      <a href="https://pinterest.com/pin/create/button/?url=" id="rail-share-pin" target="_blank" rel="noopener" aria-label="Share this page on Pinterest" data-i18n-aria="Share this page on Pinterest"><svg class="rail-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.017 0C5.396 0 .029 5.367.029 11.987c0 5.079 3.158 9.417 7.618 11.162-.105-.949-.199-2.403.041-3.439.219-.937 1.406-5.957 1.406-5.957s-.359-.72-.359-1.781c0-1.663.967-2.911 2.168-2.911 1.024 0 1.518.769 1.518 1.688 0 1.029-.653 2.567-.992 3.992-.285 1.193.6 2.165 1.775 2.165 2.128 0 3.768-2.245 3.768-5.487 0-2.861-2.063-4.869-5.008-4.869-3.41 0-5.409 2.562-5.409 5.199 0 1.033.394 2.143.889 2.741.099.12.112.225.085.345-.09.375-.293 1.199-.334 1.363-.053.225-.172.271-.401.165-1.495-.69-2.433-2.878-2.433-4.646 0-3.776 2.748-7.252 7.92-7.252 4.158 0 7.392 2.967 7.392 6.923 0 4.136-2.607 7.464-6.227 7.464-1.216 0-2.359-.631-2.75-1.378l-.748 2.853c-.271 1.043-1.002 2.35-1.492 3.146C9.57 23.812 10.763 24 12.017 24c6.627 0 11.986-5.367 11.986-11.987C24.003 5.367 18.644 0 12.017 0z"/></svg><span>Pinterest</span></a>
-      <button type="button" id="rail-feedback" aria-label="Send feedback"><svg class="rail-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg><span>Feedback</span></button>
-      <button type="button" id="rail-top" aria-label="Back to top" hidden>↑<span>Top</span></button>
-      <button type="button" id="rail-close" aria-label="Hide quick actions"><span aria-hidden="true">×</span><span>Close</span></button>
-    </nav>
-    <button type="button" class="rail-reopen" id="rail-reopen" aria-label="Show quick actions" hidden>↑<span>Top</span></button>
-    <aside class="left-ad" id="left-ad" aria-label="Top deals" data-i18n-aria="Top deals">
-      <a href="/?department=deals#catalogue"><strong>TOP DEALS</strong><span>SHOP NOW</span></a>
-      <button type="button" id="left-ad-close" aria-label="Dismiss" data-i18n-aria="Dismiss">×</button>
-    </aside>
     <dialog id="choice-dialog" class="choice-dialog commitment-dialog" aria-labelledby="choice-dialog-title">
       <header class="panel-head">
         <h2 id="choice-dialog-title">Nook Commitment</h2>
@@ -331,17 +237,6 @@
         <p><strong>Free shipping</strong></p>
         <p class="commitment-grey">Free shipping on orders over ৳1,500.</p>
         <a class="solid commitment-learn" href="/commerce.html?view=protection">Learn more</a>
-      </div>
-    </dialog>
-    <dialog id="bf-modal" class="choice-dialog bf-modal" aria-labelledby="bf-modal-title">
-      <header class="panel-head bf-modal-head">
-        <h2 id="bf-modal-title">BIG SALE</h2>
-        <form method="dialog"><button class="icon-button bf-close" aria-label="Close" data-i18n-aria="Close"><span data-icon="x"></span></button></form>
-      </header>
-      <div class="panel-body bf-modal-body">
-        <p><strong>SuperDeals</strong></p>
-        <p>Extra savings on today's deals</p>
-        <a class="solid bf-shop" href="/?department=deals#catalogue">Shop now</a>
       </div>
     </dialog>
     <dialog id="feedback-dialog" class="choice-dialog" aria-labelledby="feedback-dialog-title">

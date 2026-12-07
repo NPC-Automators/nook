@@ -1,5 +1,5 @@
 import { api, idempotencyKey } from "./api.js";
-import { label as local, departmentLabel, displayNumber } from "./store-language.js";
+import { label as local, departmentLabel, displayNumber, storeLanguage } from "./store-language.js";
 import { departments, departmentMap } from "./taxonomy.js";
 
 /* NO DEMO DATA: no hardcoded stores. The store registry starts EMPTY
@@ -132,9 +132,24 @@ export const image = (item) => {
    src at all (.product-no-image, storefront.css). A capture-phase
    document error listener covers raw <img>s too (error events do
    not bubble); the data flag keeps a failed fallback from looping. */
+/* Council L2 (S-FE-2): the PDP hero is the one image that must never
+   render as a broken glyph in a grey box — when its remote (Hugging
+   Face) source fails, it swaps to this LOCAL placeholder image instead
+   of the "Image unavailable" text block. A data-URI SVG so it needs no
+   new asset file and can never 404 itself. Hero <img>s opt in with
+   data-nook-hero="1" (main photo, mobile slides, desktop thumbs, zoom). */
+const NOOK_IMG_PLACEHOLDER =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 600'%3E%3Crect width='800' height='600' fill='%23F8F8F9'/%3E%3Cg fill='none' stroke='%23C9C9D1' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='250' y='140' width='300' height='320' rx='28'/%3E%3Ccircle cx='345' cy='245' r='32'/%3E%3Cpath d='M270 430 L385 315 L455 385 L505 335 L530 360'/%3E%3C/g%3E%3C/svg%3E";
 export function nookImgFallback(img) {
   if (!img || img.dataset?.nookFallbackDone) return;
   img.dataset.nookFallbackDone = "1";
+  /* Hero: keep a real <img> showing the local placeholder — the
+     picture frame stays a picture, never a bare grey box. */
+  if (img.dataset?.nookHero) {
+    img.alt = local("Image unavailable");
+    img.src = NOOK_IMG_PLACEHOLDER;
+    return;
+  }
   const span = document.createElement("span");
   span.className = "product-no-image";
   span.setAttribute("role", "img");
@@ -150,7 +165,19 @@ if (typeof window !== "undefined" && !window.__nookImgFallbackInstalled) {
   document.addEventListener(
     "error",
     (e) => {
-      if (e.target?.tagName === "IMG") nookImgFallback(e.target);
+      if (e.target?.tagName === "IMG") {
+        /* Loop 2 fix-up (FX2-FE): a subcategory tile photo that fails
+           (remote HF URL blocked) used to become the "Image unavailable"
+           text block — at 72px in a circle that reads as a broken grey
+           disc. Tiles keep a real image: swap the dead src for the
+           local placeholder (data-URI, can never 404) instead. */
+        if (e.target.closest(".tile-thumb-img") && !e.target.dataset.nookTileFallbackDone) {
+          e.target.dataset.nookTileFallbackDone = "1";
+          e.target.src = NOOK_IMG_PLACEHOLDER;
+          return;
+        }
+        nookImgFallback(e.target);
+      }
     },
     true,
   );
@@ -425,6 +452,10 @@ export const questionsFor = (item) => [
 ];
 
 export const variantsFor = (item) => {
+  /* FX1: a missing product used to throw a raw engine TypeError here
+     (`Cannot read properties of undefined (reading 'category')`) that
+     reached the user as a toast — never crash on a falsy item. */
+  if (!item) return ["As pictured"];
   if (item.category === "footwear")
     return ["EU 39", "EU 40", "EU 41", "EU 42", "EU 43"];
   if (
@@ -524,17 +555,19 @@ const qs = (params = {}) => {
    is none any more). The API list carries no per-product coupon /
    attributes, so those stay null/empty until the detail endpoint (or
    the coupons wallet) supplies them. */
-/* Map one API store row onto the local store shape. The API carries no
-   city/focus/categories, so those stay empty — never invented. */
+/* Map one API store row onto the local store shape. Council L1
+   (S-BE-4 handoff, FX-FE): city/focus/since now map from the API
+   fields when the backend ships them (city, specialties, since) —
+   empty / null until then, never invented. "Example response time"
+   has no source anywhere and is never rendered (see suppliersPage). */
 export function normalizeApiStore(s) {
   return {
     id: s.id,
     name: displayStoreName(s.name),
     slug: s.slug ?? s.id,
-    city: "",
-    focus: "",
+    city: s.city ?? "",
+    focus: s.specialties ?? "",
     categories: [],
-    since: "",
     reply: "",
     initial: String(displayStoreName(s.name) ?? "")
       .split(/\s+/)
@@ -601,10 +634,15 @@ export function normalizeApiProduct(p) {
 
 let catalogPromise = null;
 let catalogLoaded = false;
+/* FX1 (W24-M4): the last ensureCatalog() failure, if any — null on
+   success or before the first attempt. Callers must show an error
+   state when this is set instead of rendering an empty store. */
+let catalogErrorMsg = null;
+export const catalogLoadError = () => catalogErrorMsg;
 
 /* Loop 11 coordinator: whether ensureCatalog() has finished (successfully,
-   even with zero products). renderHomeStrips() needs it to tell "no recent
-   items" apart from "catalogue not hydrated yet". */
+   even with zero products). renderTodayDeals() needs it to tell "no deals"
+   apart from "catalogue not hydrated yet". */
 export const isCatalogLoaded = () => catalogLoaded;
 
 /** Hydrate `products` (and `stores`) from the API — GET /products paged
@@ -619,6 +657,7 @@ export async function ensureCatalog() {
   if (catalogLoaded) return products;
   if (catalogPromise) return catalogPromise;
   catalogPromise = (async () => {
+    catalogErrorMsg = null;
     try {
       // Stores hydrate alongside the catalogue (fired now, awaited
       // below); a stores failure must not fail the catalogue.
@@ -669,9 +708,15 @@ export async function ensureCatalog() {
       for (const item of hydrated) byId.set(item.id, item);
       catalogLoaded = true;
       return products;
-    } catch {
+    } catch (err) {
       // API unreachable — products/stores stay EMPTY (no local fallback,
-      // no demo data); a later call retries the API.
+      // no demo data); a later call retries the API. FX1: record the
+      // failure instead of swallowing it silently, so the page can
+      // show an honest error state rather than an empty store.
+      catalogErrorMsg =
+        err?.status === 0 || err?.code === "network_error"
+          ? "Could not reach the Nook server."
+          : "Could not load the product catalogue.";
       catalogPromise = null;
       return products;
     }
@@ -729,17 +774,44 @@ export async function clearCart() {
    {address_id?, city?, shipping_method?, coupon_codes[]?, use_coins?}.
    doCheckout(payload): POST /checkout {address_id, phone, city?,
    shipping_method?, coupon_codes[]?, use_coins?, payment_method?} with
-   a fresh Idempotency-Key header (crypto.randomUUID() via api.js) —
-   the backend replays the original orders for a repeated key instead
-   of creating a second order. Returns {orders: [...]} (one per store). */
+   a STABLE Idempotency-Key per checkout attempt (see checkoutKeyFor
+   below) — the backend replays the original orders for a repeated key
+   instead of creating a second order. Returns {orders: [...]} (one per store). */
 export async function checkoutPreview(payload) {
   return api(`${API}/checkout/preview`, { method: "POST", body: payload });
 }
-export async function doCheckout(payload) {
+/* FX1 (W12-03/W24-H4): the Idempotency-Key must be STABLE per checkout
+   attempt. doCheckout() used to mint a fresh key on every call, so a
+   double-click (or a retry after a lost response) created two orders —
+   the backend only replays a *repeated* key. One key is kept per
+   attempt signature (the checkout payload + the selected cart lines);
+   it is reused while the signature is unchanged, so a retry replays
+   instead of duplicating, and it is cleared on a confirmed success so
+   a later, different checkout mints a fresh key. A changed cart
+   mints a new key — replaying an old key against a new cart would
+   return the old order. */
+let checkoutAttemptKey = null;
+let checkoutAttemptSignature = null;
+export function checkoutKeyFor(payload, cartSignature) {
+  const signature = JSON.stringify({
+    payload: payload ?? {},
+    cart: cartSignature ?? null,
+  });
+  if (!checkoutAttemptKey || checkoutAttemptSignature !== signature) {
+    checkoutAttemptKey = idempotencyKey();
+    checkoutAttemptSignature = signature;
+  }
+  return checkoutAttemptKey;
+}
+export function clearCheckoutKey() {
+  checkoutAttemptKey = null;
+  checkoutAttemptSignature = null;
+}
+export async function doCheckout(payload, cartSignature) {
   return api(`${API}/checkout`, {
     method: "POST",
     body: payload,
-    headers: { "Idempotency-Key": idempotencyKey() },
+    headers: { "Idempotency-Key": checkoutKeyFor(payload, cartSignature) },
   });
 }
 export async function getOrders(params) {
@@ -987,7 +1059,9 @@ export async function getUnreadCount() {
   return api(`${API}/notifications/unread-count`);
 }
 export async function markNotificationRead(id) {
-  return api(`${API}/notifications/${encodeURIComponent(id)}/read`, {
+  /* Loop 2 fix-up (FX2-FE, BE-2 handoff): pass ?lang=bn so the backend
+     renders the read receipt in Bangla for BN users (defaults to EN). */
+  return api(`${API}/notifications/${encodeURIComponent(id)}/read${qs({ lang: storeLanguage() === "bn" ? "bn" : undefined })}`, {
     method: "POST",
     body: {},
   });
