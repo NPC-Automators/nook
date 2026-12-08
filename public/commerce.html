@@ -6,6 +6,107 @@
     <meta name="theme-color" content="#F45116" />
     <title>Nook Market</title>
     <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Council L9 (FE-4, E7-P2-1): reserve the JS header's space in the
+         static shell. #suite-header is empty until suite.js boots, so the
+         L8 static skeleton painted at y=0 and jumped down by the full
+         header height when the header inserted — CLS 0.1269 on most
+         commerce views @390 under slow paint (0.1908 PDP/help, 0.0753
+         cart; 36/36 sweep runs >0.1). The :empty reservation below is
+         the measured settled header height (EN+BN identical), so main
+         starts at its final y and the rule self-removes the moment
+         storefrontHeader() fills the header — settled layout unchanged.
+         Heights: 113.5px desktop (60 main row + 53.5 nav), 165px at
+         651–1024px (two-row header), 161px at ≤650px, 159px at ≤360px.
+         The simplified header (view=cart or disableNav=YES — mirrors
+         storefrontHeader's simpleHeader condition, no nav row) is
+         60/110/106/104px at the same widths; the inline script below
+         tags <html> pre-paint so the right reserve applies from the
+         first frame. It also sets lang from the stored language
+         pre-paint (storefrontHeader sets the same value at boot), so
+         BN CSS applies to the skeleton instead of flipping at boot. -->
+    <style>
+      /* Council L10 (FE-4, P3-6): static boot skeleton inside the reserve.
+         The reserve used to paint as blank white until suite.js booted
+         (last-empty 4.4–11.3s sequential under council load). The
+         .hdr-boot shapes below are text-free (no wrong-language flash
+         in BN), aria-hidden and pointer-events:none, and absolutely
+         positioned inside the header, so they cannot change its height:
+         the :has() reserve is byte-identical to the :empty reserve it
+         replaces, and storefrontHeader()'s innerHTML swap removes the
+         skeleton in the same frame the real header lands. */
+      #suite-header:empty, #suite-header:has(> .hdr-boot) { min-height: 113.5px; background: var(--store-header, #fff); }
+      #suite-header:has(> .hdr-boot) { position: relative; }
+      html.hdr-simple #suite-header:empty, html.hdr-simple #suite-header:has(> .hdr-boot) { min-height: 60px; }
+      @media (max-width: 1024px) {
+        #suite-header:empty, #suite-header:has(> .hdr-boot) { min-height: 165px; }
+        html.hdr-simple #suite-header:empty, html.hdr-simple #suite-header:has(> .hdr-boot) { min-height: 110px; }
+      }
+      @media (max-width: 650px) {
+        #suite-header:empty, #suite-header:has(> .hdr-boot) { min-height: 161px; }
+        html.hdr-simple #suite-header:empty, html.hdr-simple #suite-header:has(> .hdr-boot) { min-height: 106px; }
+      }
+      @media (max-width: 360px) {
+        #suite-header:empty, #suite-header:has(> .hdr-boot) { min-height: 159px; }
+        html.hdr-simple #suite-header:empty, html.hdr-simple #suite-header:has(> .hdr-boot) { min-height: 104px; }
+      }
+      .hdr-boot {
+        position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+        display: grid; box-sizing: border-box; padding: 8px 12px;
+        grid-template: "logo search acts" 44px "nav nav nav" 1fr / 100px 1fr auto;
+        column-gap: 16px; align-items: center;
+      }
+      .hdr-boot > span { display: block; background: #EAEAEA; border-radius: 8px; }
+      .hb-logo { grid-area: logo; width: 86px; height: 28px; }
+      .hb-search { grid-area: search; height: 44px; border-radius: 999px; }
+      .hdr-boot > .hb-acts { grid-area: acts; display: flex; gap: 12px; background: none; }
+      .hb-acts > span { display: block; width: 32px; height: 32px; border-radius: 50%; background: #EAEAEA; }
+      .hb-nav { grid-area: nav; width: min(720px, 92%); height: 14px; align-self: center; }
+      html.hdr-simple .hb-nav { display: none; }
+      @media (max-width: 1024px) {
+        .hdr-boot { grid-template: "logo acts" 44px "search search" 46px "nav nav" 1fr / 1fr auto; row-gap: 6px; }
+        .hb-search { height: 46px; }
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var params = new URLSearchParams(location.search);
+          if (params.get("view") === "cart" || params.get("disableNav") === "YES") {
+            document.documentElement.classList.add("hdr-simple");
+          }
+          if (localStorage.getItem("nook-market-store-language") === "bn") {
+            document.documentElement.lang = "bn";
+            /* Localize the static skeleton's aria-label the moment it is
+               parsed: a script after <main> races the parser (first
+               sample / first paint can still read English "Loading"
+               under load, and ipr never gets a JS skeleton to replace
+               it). Mutation callbacks run before rendering, so the BN
+               label is in place pre-paint. */
+            var localizeSkeleton = function () {
+              var sk = document.querySelector("#suite-main .skeleton-page");
+              if (sk) {
+                sk.setAttribute("aria-label", "লোড হচ্ছে");
+                return true;
+              }
+              return false;
+            };
+            if (!localizeSkeleton()) {
+              var observer = new MutationObserver(function () {
+                if (localizeSkeleton()) observer.disconnect();
+              });
+              observer.observe(document.documentElement, { childList: true, subtree: true });
+            }
+          }
+        } catch (e) { /* storage unavailable: EN + full reserve, as before */ }
+      })();
+    </script>
+    <link
+      rel="preload"
+      href="/market-assets/jakarta.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="/market-assets/market.css" />
     <link rel="stylesheet" href="/market-assets/suite.css" />
     <link rel="stylesheet" href="/market-assets/storefront.css" />
@@ -13,29 +114,45 @@
     <link rel="stylesheet" href="/market-assets/seller-landing.css" />
     <script type="module" src="/market-assets/suite.js"></script>
     <script type="module" src="/market-assets/help.js"></script>
+    <script type="module" src="/market-assets/contact.js"></script>
     <script type="module" src="/market-assets/api.js"></script>
     <script type="module" src="/market-assets/auth.js"></script>
   </head>
   <body>
     <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled — please enable it and reload.</p></noscript>
     <a class="skip" href="#suite-main" data-i18n="Skip to content">Skip to content</a>
-    <header id="suite-header"></header>
-    <main id="suite-main" class="suite-main" tabindex="-1"></main>
+    <header id="suite-header"><div class="hdr-boot" aria-hidden="true"><span class="hb-logo"></span><span class="hb-search"></span><span class="hb-acts"><span></span><span></span><span></span></span><span class="hb-nav"></span></div></header>
+    <!-- Council L8 (FE-4, E5-P3-2): static skeleton inside main. The only
+         skeleton used to be JS-rendered by suite.js paint() seq 1, so any
+         stall fetching/parsing the 603 KB suite.js module left main
+         completely blank — measured 2.3–4.0 s blank under 3-loader stress
+         and 4.0–7.5 s under 6-loader stress (skeleton first seen 3.7–6.8 s),
+         and 16.2 s once under full council load. This markup is byte-equal
+         to pageSkeleton()'s generic branch (same .skeleton classes, painted
+         by the render-blocking storefront.css already in <head>), so the
+         page shows loading bars from first paint. suite.js paint() seq 1
+         overwrites main.innerHTML with its own skeleton / real content, so
+         the static block never survives boot and never double-renders.
+         Views without a JS skeleton (ipr, help) keep it until their real
+         render lands. Council L9 (FE-4): the aria-label is localized
+         pre-paint by the head inline script (BN users got English
+         "Loading" for the whole boot — and forever on ipr, which has
+         no JS skeleton to replace it). -->
+    <main id="suite-main" class="suite-main" tabindex="-1"><div class="skeleton-page" role="status" aria-label="Loading"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span></div></main>
     <footer class="suite-footer">
-      <div class="app-promo"><span class="footer-app-phone" aria-hidden="true"><svg viewBox="0 0 24 44" width="26" height="48" fill="none" stroke="#fff" stroke-width="1.6"><rect x="1" y="1" width="22" height="42" rx="4"/><rect x="9" y="4" width="6" height="2" rx="1" fill="#fff" stroke="none"/><rect x="4" y="9" width="16" height="24" rx="1.5" stroke="#b0b2b7" stroke-width="1"/><circle cx="12" cy="38" r="1.6" fill="#fff" stroke="none"/></svg></span><div><strong data-i18n="Get the Nook app">Get the Nook app</strong><br /><span data-i18n="Shop deals, track orders and check in for coins on the go. No app store listing exists yet.">Shop deals, track orders and check in for coins on the go. No app store listing exists yet.</span></div><span class="footer-app-badges"><span data-i18n="App Store — coming soon">App Store — coming soon</span><span data-i18n="Google Play — coming soon">Google Play — coming soon</span></span></div>
+      <div class="app-promo"><span class="footer-app-phone" aria-hidden="true"><svg viewBox="0 0 24 44" width="26" height="48" fill="none" stroke="#fff" stroke-width="1.6"><rect x="1" y="1" width="22" height="42" rx="4"/><rect x="9" y="4" width="6" height="2" rx="1" fill="#fff" stroke="none"/><rect x="4" y="9" width="16" height="24" rx="1.5" stroke="#b0b2b7" stroke-width="1"/><circle cx="12" cy="38" r="1.6" fill="#fff" stroke="none"/></svg></span><div><strong data-i18n="Get the Nook app">Get the Nook app</strong></div><span class="footer-app-badges"><span data-i18n="App Store — coming soon">App Store — coming soon</span><span data-i18n="Google Play — coming soon">Google Play — coming soon</span></span></div>
       <div class="footer-trending"><h3 data-i18n="Trending searches">Trending searches</h3><div class="search-chips"><a href="/commerce.html?view=search&amp;q=headphones" data-i18n="headphones">headphones</a><a href="/commerce.html?view=search&amp;q=watch" data-i18n="watch">watch</a><a href="/commerce.html?view=search&amp;q=lipstick" data-i18n="lipstick">lipstick</a><a href="/commerce.html?view=search&amp;q=backpack" data-i18n="backpack">backpack</a><a href="/commerce.html?view=search&amp;q=perfume" data-i18n="perfume">perfume</a><a href="/commerce.html?view=search&amp;q=laptop-sleeve" data-i18n="laptop-sleeve">laptop-sleeve</a><a href="/commerce.html?view=search&amp;q=scarf" data-i18n="scarf">scarf</a></div></div>
       <div class="footer-grid">
-        <div><h3 data-i18n="Customer service">Customer service</h3><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a><a href="/commerce.html?view=orders&amp;tab=returns" data-i18n="Return &amp; refund">Return &amp; refund</a><a href="/commerce.html?view=orders" data-i18n="Track your order">Track your order</a></div>
+        <div><h3 data-i18n="Customer service">Customer service</h3><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/commerce.html?view=contact" data-i18n="Contact">Contact</a><a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a><a href="/commerce.html?view=orders&amp;tab=returns" data-i18n="Return &amp; refund">Return &amp; refund</a><a href="/commerce.html?view=orders" data-i18n="Track your order">Track your order</a></div>
         <div><h3 data-i18n="Shopping with us">Shopping with us</h3><a href="/commerce.html?view=categories" data-i18n="All categories">All categories</a><a href="/?department=deals#catalogue" data-i18n="Today's deals">Today's deals</a><a href="/commerce.html?view=wholesale" data-i18n="Wholesale">Wholesale</a><a href="/commerce.html?view=suppliers" data-i18n="Suppliers">Suppliers</a></div>
         <div><h3 data-i18n="Collaborate with us">Collaborate with us</h3><a href="/commerce.html?view=seller" data-i18n="Sell on Nook">Sell on Nook</a><a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a><a href="/commerce.html?view=seller" data-i18n="Seller Center">Seller Center</a></div>
-        <div><h3 data-i18n="Stay connected">Stay connected</h3><span data-i18n="Nook has no social profiles yet.">Nook has no social profiles yet.</span><h3 data-i18n="Pay with">Pay with</h3><span data-i18n="Cash on delivery · Card · Mobile wallet">Cash on delivery · Card · Mobile wallet</span><span data-i18n="No live payments are collected.">No live payments are collected.</span></div>
+        <div><h3 data-i18n="Pay with">Pay with</h3><span data-i18n="Cash on delivery · Card · Mobile wallet">Cash on delivery · Card · Mobile wallet</span><span data-i18n="No live payments are collected.">No live payments are collected.</span></div>
       </div>
       <p class="footer-seo" data-i18n="Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).">Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).</p>
       <div class="footer-legal"><span data-i18n="Nook Market">Nook Market</span><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a><a href="/commerce.html?view=ipr" data-i18n="Report: IP infringement">Report: IP infringement</a><a href="/commerce.html?view=transparency" data-i18n="Transparency Center">Transparency Center</a><a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a><a href="/terms.html" data-i18n="Terms of Use">Terms of Use</a><a href="/seller-terms.html" data-i18n="Seller Terms">Seller Terms</a><a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a><a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a><a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a><a href="/robots.txt" data-i18n="Robots">Robots</a></div>
     </footer>
-    <dialog id="suite-dialog" aria-labelledby="modal-title">
+    <dialog id="suite-dialog">
       <div class="panel-head">
-        <h2 id="modal-title"></h2>
         <form method="dialog">
           <button class="icon-button" aria-label="Close" data-i18n-aria="Close">×</button>
         </form>

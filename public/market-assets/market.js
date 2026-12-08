@@ -169,6 +169,15 @@ let walletCoupons = null;
    until the fetch resolves instead of dropping/inserting 122px. */
 let couponFetchDone = false;
 let dealsCouponReserved = false;
+/* Council Loop 18 FE-1: a guest signing in IN PLACE on deals had no
+   reserve (guests correctly reserve nothing), so the wallet strip
+   inserted +122px 1.65–3.59s after the submit click — outside the
+   500ms input-exclusion window, CLS 0.0149 EN / 0.01387 BN @390.
+   dealsAuthReserve marks a placeholder pre-reserved at auth submit
+   (see reserveDealsWalletForAuth below) until the post-login wallet
+   fetch settles and renderDealsView swaps it for the real strip (or
+   collapses it for a settled-empty wallet). */
+let dealsAuthReserve = false;
 /* Loop 15 Q2 (P1): active platform coupons from the PUBLIC endpoint
    (no auth) — the only coupon source a logged-out visitor has. The
    wallet API is auth-gated, so without this the Coupon Center told
@@ -535,7 +544,7 @@ const COMMERCE_VIEWS = new Set([
   "samples", "trade", "store", "rfq", "cart", "checkout", "orders",
   "order", "confirmation", "returns-policy", "disputes-reports",
   "ipr", "transparency", "affiliate", "account", "wishlist", "compare",
-  "help", "protection", "seller", "seller-register",
+  "help", "protection", "contact", "seller", "seller-register",
 ]);
 {
   const rootView = new URLSearchParams(location.search).get("view");
@@ -1232,6 +1241,58 @@ function setDealsHTML(view, html) {
   const delta = view.getBoundingClientRect().height - prevH;
   if (delta && prevBottom <= 0 && window.scrollY > 0) window.scrollBy(0, delta);
 }
+/* Council Loop 18 FE-1 (guest→authed in-place login on deals, CLS
+   0.0149 EN / 0.01387 BN @390): pre-reserve the 122px wallet strip
+   when the auth form is SUBMITTED while sitting on deals. auth.js is
+   not this file's to edit, so hook from here: a capture-phase submit
+   listener sees [data-auth-form] before auth.js's own handler runs,
+   and the placeholder insertion lands within the submit click/Enter
+   input-exclusion window. The modal covers the page meanwhile; when
+   the login round-trip + wallet fetch settle (1.65–3.59s later),
+   refreshServerState renders the real carousel into the reserved
+   space at the same height — no catalogue shift. A settled-EMPTY
+   wallet collapses the placeholder in that same render (no permanent
+   void; that one collapse can shift, as the first-load empty-wallet
+   collapse already did, and flag "0" then skips the reserve on later
+   in-place logins in this browser). A guest who closes the modal
+   without signing in (failed/validation/changed mind) gets the
+   placeholder removed on dialog close — again inside the close
+   click/Esc exclusion window, so no void and no counted shift.
+   Register submits reserve too: a new account's wallet is normally
+   empty, so it collapses on settle like the empty case above. */
+function reserveDealsWalletForAuth() {
+  if (dealsAuthReserve || state.category !== "deals" || isLoggedIn()) return;
+  if (displayCoupons().length) return; /* strip already painted */
+  try {
+    if (localStorage.getItem("nook-deals-coupons") === "0") return; /* known-empty */
+  } catch { /* private mode: reserve anyway */ }
+  const view = get("deals-view");
+  if (!view || view.hidden || view.querySelector(".coupon-carousel")) return;
+  const head = view.querySelector(".superdeals-head");
+  if (!head) return;
+  dealsAuthReserve = true;
+  dealsCouponReserved = true;
+  couponFetchDone = false; /* hold placeholder until wallet settles */
+  head.insertAdjacentHTML("afterend", `<div class="coupon-carousel" aria-hidden="true" data-deals-auth-reserve><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
+    <p class="coupon-center-link" aria-hidden="true" data-deals-auth-reserve><span class="skeleton deals-skel-link"></span></p>`);
+}
+function releaseDealsWalletReserve() {
+  if (!dealsAuthReserve) return;
+  dealsAuthReserve = false;
+  dealsCouponReserved = false;
+  couponFetchDone = true; /* guest coupon state was already settled */
+  get("deals-view")?.querySelectorAll("[data-deals-auth-reserve]").forEach((el) => el.remove());
+}
+document.addEventListener("submit", (event) => {
+  if (event.target?.matches?.("[data-auth-form]")) reserveDealsWalletForAuth();
+}, true);
+/* "close" does not bubble; capture on document still receives it.
+   On successful login the token is already set when auth.js closes
+   the dialog, so the reserve survives for the wallet fetch; only a
+   still-guest close releases it. */
+document.addEventListener("close", (event) => {
+  if (event.target?.id === "panel" && !isLoggedIn()) releaseDealsWalletReserve();
+}, true);
 function renderDealsView() {
   const view = get("deals-view");
   const isDeals = state.category === "deals";
@@ -1246,7 +1307,13 @@ function renderDealsView() {
   /* Loop 13 FE-1: coupon presence is unproven until the wallet/public
      fetch settles — hold the skeleton's same-height placeholder
      instead of painting coupon-less and inserting +122px later. */
-  const couponPlaceholder = !coupons.length && !couponFetchDone && dealsCouponReserved && deals.length > 0;
+  const couponPlaceholder = !coupons.length && deals.length > 0 &&
+    ((!couponFetchDone && dealsCouponReserved) || (dealsAuthReserve && !isLoggedIn()));
+  /* Loop 18 FE-1: wallet settled — the auth-submit reserve has done
+     its job (real strip above, or collapse for an empty wallet). A
+     still-guest render (modal open, login in flight) must not clear
+     it even if a guest refresh flipped couponFetchDone meanwhile. */
+  if (couponFetchDone && isLoggedIn()) dealsAuthReserve = false;
   /* Loop 11 FE-1: remember coupon/bundle presence so the next boot's
      skeleton reserves those blocks (see dealsSkeletonHTML). The
      coupon flag only updates once the fetch has settled — the
@@ -1256,12 +1323,18 @@ function renderDealsView() {
      deleted back to unknown. Only a successful wallet fetch counts
      as known-empty (walletCoupons non-null): a failed fetch or a
      guest-empty render deletes the flag, keeping the first-unknown
-     reserve rather than persisting a guess. */
+     reserve rather than persisting a guess. Loop 18 FE-1 exception:
+     a proven "0" survives guest renders — deleting it on the guest
+     deals visit before an in-place login defeated the auth-submit
+     reserve skip, so a known-empty wallet re-reserved and collapsed
+     +122px (CLS 0.0149) on every in-place login. A different account
+     with coupons on this browser then inserts once and flips the
+     flag back to "1" (same one-time tradeoff as Loop 14). */
   try {
-    if (couponFetchDone) {
+    if (couponFetchDone && !dealsAuthReserve) {
       if (coupons.length) localStorage.setItem("nook-deals-coupons", "1");
       else if (walletCoupons) localStorage.setItem("nook-deals-coupons", "0");
-      else localStorage.removeItem("nook-deals-coupons");
+      else if (localStorage.getItem("nook-deals-coupons") !== "0") localStorage.removeItem("nook-deals-coupons");
     }
     if (bundles.length) localStorage.setItem("nook-deals-bundles", "1");
     else localStorage.removeItem("nook-deals-bundles");
@@ -1401,7 +1474,15 @@ function reserveNextFeedPage() {
   const cardH = Math.max(...[...cards].map((c) => c.getBoundingClientRect().height));
   if (!cardH) return;
   const rows = Math.ceil(18 / cols); /* 18 = discovery.js page size */
-  const pageH = Math.ceil(rows * cardH + Math.max(0, rows - 1) * gap);
+  /* Council Loop 17 (FE-1, item 5): rows*gap, not (rows-1)*gap — the
+     appended page also pays the JOINING row-gap between the loaded
+     content and its first row. The old math under-reserved by
+     exactly one gap (8px): on deals @390 EN (uniform 331px cards)
+     the grid outgrew its 6086px reserve to 6094px on the page-2
+     append and shoved .site-footer down 8px mid-scroll (CLS
+     0.00159 deterministic; BN's taller max-card over-reserve hid
+     it). The footer itself never changed height. */
+  const pageH = Math.ceil(rows * cardH + rows * gap);
   const contentH = cards[cards.length - 1].getBoundingClientRect().bottom - grid.getBoundingClientRect().top;
   const oldReserve = parseFloat(grid.style.minHeight) || 0;
   const newReserve = Math.ceil(contentH + pageH);
@@ -2734,6 +2815,11 @@ function refreshServerState() {
       return;
     }
     loggedIn = true;
+    /* Loop 18 FE-1: wallet presence is unproven again until this
+       refresh's getCoupons settles — an in-place login's pre-reserved
+       deals placeholder (dealsAuthReserve) must hold through it, not
+       collapse on a stale guest couponFetchDone=true. */
+    couponFetchDone = false;
     try {
       serverCart = await getCart();
     } catch (err) {

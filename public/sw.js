@@ -63,7 +63,7 @@
    seller pin), FX2b (card-notes wrapper + reserve), FX6 (all 5 CSS
    incl. auth-modal tokens, header collapse, gate centering, legal
    red->orange). Single bump for the whole wave-2 batch. */
-const CACHE_VERSION = "nook-v70"; // Design-audit fix wave (file_1.md) merged onto council Loop 15, 2026-12-08
+const CACHE_VERSION = "nook-v79"; // Register duplicate-email + seller draft sync fixes, 2026-12-08
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
@@ -89,6 +89,7 @@ const SHELL_FILES = [
   "/market-assets/seller-landing.css",
   "/market-assets/auth-modal.css",
   "/market-assets/help.js",
+  "/market-assets/contact.js",
   "/market-assets/pwa.js",
   "/market-assets/shortcuts.js",
   "/favicon.ico",

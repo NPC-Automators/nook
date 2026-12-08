@@ -149,6 +149,7 @@ const labels = {
   "Popular searches": "জনপ্রিয় খোঁজ",
   "Load more": "আরও দেখুন",
   "Loading more…": "আরও লোড হচ্ছে…",
+  "Loading suppliers…": "সরবরাহকারী লোড হচ্ছে…",
   "Shop wholesale": "পাইকারি কিনুন",
   "Top deals": "সেরা অফার",
   /* Loop 13 W1 (P3): the home hero second tile is labelled with the
@@ -378,6 +379,10 @@ const labels = {
   "Retail results": "খুচরা পণ্য",
   "Wholesale results": "পাইকারি পণ্য",
   "Filters": "ফিল্টার",
+  /* Council L5 (S-FE-2, FE-3 handoff): KYC Replace button (seller.js)
+     and the products live-filter hint rendered in English on BN. */
+  "Replace": "প্রতিস্থাপন করুন",
+  "Filters apply as you type — or press Enter / Apply.": "টাইপ করলেই ফিল্টার হবে — অথবা Enter / Apply চাপুন।",
   "Search filters": "অনুসন্ধানের ফিল্টার",
   "Clear": "মুছুন",
   "Department": "বিভাগ",
@@ -491,11 +496,23 @@ const labels = {
   "Remove from compare": "তুলনা থেকে সরান",
   "Add to compare": "তুলনায় যোগ করুন",
   "Browse sample stores by product category.": "পণ্যের বিভাগ অনুযায়ী নমুনা স্টোর দেখুন।",
+  /* Council Loop 3 (FX3-FE-B, P2): the directory now lists only the
+     store(s) with products, so "sample stores" is stale. New subtitle
+     for suite.js:3156 — the call site still uses the old key until
+     its one-line swap lands (suite.js is not this agent's file; the
+     old key stays so the current subtitle keeps its BN translation
+     until then). */
+  "Browse stores with products.": "পণ্য আছে এমন স্টোর দেখুন।",
   "Find suppliers": "সরবরাহকারী খুঁজুন",
   "Search suppliers": "সরবরাহকারী অনুসন্ধান করুন",
   "All locations": "সব অবস্থান",
   "Company, specialty or city": "কোম্পানি, বিশেষত্ব বা শহর",
   "No suppliers found": "কোনো সরবরাহকারী পাওয়া যায়নি",
+  /* Council L4 (S-FE-2): store-404 empty state (suite.js:3172) — was
+     hardcoded English in empty(); the strings already route through
+     local(), only the keys were missing. */
+  "Supplier not found": "সরবরাহকারী পাওয়া যায়নি",
+  "Choose a supplier from the directory.": "ডিরেক্টরি থেকে একজন সরবরাহকারী বেছে নিন।",
   "Try a different keyword or location.": "অন্য কীওয়ার্ড বা অবস্থান দিয়ে চেষ্টা করুন।",
   /* Loop 2 fix-up (FX2-FE): retry buttons (storefront.js / suite.js). */
   "Try again": "আবার চেষ্টা করুন",
@@ -707,6 +724,21 @@ const labels = {
   "Order confirmed": "অর্ডার নিশ্চিত হয়েছে",
   "No items to check out": "চেকআউট করার মতো কোনো পণ্য নেই",
   "Add an item to your cart first.": "প্রথমে কার্টে একটি পণ্য যোগ করুন।",
+  /* Council L3 (S-FE-4): cart/checkout + PDP load-error heading/subcopy
+     (suite.js empty() routes them through local(), but no BN key existed
+     — BN rendered the error in English while the buttons below were Bangla). */
+  "Couldn't load your cart": "আপনার কার্ট লোড করা যায়নি",
+  "Check your connection and try again — your cart is safe.": "আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন — আপনার কার্ট নিরাপদে আছে।",
+  "Check your connection and try again.": "আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।",
+  "Couldn't load this product": "এই পণ্যটি লোড করা যায়নি",
+  /* Council L4 (S-FE-2): followed-stores + orders load-error keys —
+     same class as the L3 cart/PDP keys above; the exact English strings
+     come from the suite.js errorState() calls. BN wording follows the
+     cart keys' pattern ("আপনার কার্ট লোড করা যায়নি"). */
+  "Couldn't load your followed stores": "আপনার অনুসরণ করা স্টোর লোড করা যায়নি",
+  "Check your connection and try again — your followed stores are safe.": "আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন — আপনার অনুসরণ করা স্টোর নিরাপদে আছে।",
+  "Couldn't load your orders": "আপনার অর্ডার লোড করা যায়নি",
+  "Check your connection and try again — your orders are safe.": "আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন — আপনার অর্ডার নিরাপদে আছে।",
   "Sign in to check out. Guest checkout isn't available.": "চেকআউট করতে সাইন ইন করুন। অতিথি হিসেবে চেকআউট করা যায় না।",
   "Sign in to see your orders.": "অর্ডার দেখতে সাইন ইন করুন।",
   "Sign in to see this order.": "এই অর্ডার দেখতে সাইন ইন করুন।",
@@ -861,6 +893,7 @@ const labels = {
   "Deals and promotions": "অফার ও প্রচারণা",
   "Seller messages": "বিক্রেতার মেসেজ",
   "Save settings": "সেটিংস সংরক্ষণ করুন",
+  "Save status": "স্ট্যাটাস সংরক্ষণ করুন",
   "Privacy": "গোপনীয়তা",
   "Your account data — profile, addresses, orders, coins, coupons — lives on Nook's server. This device only holds display choices (language, notification choices, cart selection, recently viewed, followed stores).": "আপনার অ্যাকাউন্টের তথ্য — প্রোফাইল, ঠিকানা, অর্ডার, কয়েন, কুপন — নুকের সার্ভারে থাকে। এই ডিভাইসে শুধু দেখার পছন্দগুলো থাকে (ভাষা, বিজ্ঞপ্তির পছন্দ, কার্টের নির্বাচন, সম্প্রতি দেখা, ফলো করা দোকান)।",
   "Clear my data": "আমার তথ্য মুছুন",
@@ -868,6 +901,27 @@ const labels = {
   "Delete account": "অ্যাকাউন্ট মুছুন",
   "Permanently deletes your Nook account and signs you out. This cannot be undone.": "আপনার নুক অ্যাকাউন্ট স্থায়ীভাবে মুছে দেয় এবং সাইন আউট করে। এটি আর ফেরানো যাবে না।",
   "Delete my account": "আমার অ্যাকাউন্ট মুছুন",
+  /* Council L4 (S-FE-2): delete-account confirm dialog (suite.js
+     delete-account action). Body sentence carries <strong>, so it
+     uses t() at the call site per the L15 W1 convention — only the
+     plain strings live here. "এটি আর ফেরানো যাবে না।" reuses the
+     settings-page key above it. */
+  "Delete my account?": "আমার অ্যাকাউন্ট মুছে ফেলবেন?",
+  "Current password (to confirm)": "বর্তমান পাসওয়ার্ড (নিশ্চিত করতে)",
+  /* Council L5 (S-FE-2, E3-P1-2): buyer password-change form
+     (Settings tab, suite.js). Only plain strings live here; the
+     sentences with <strong> use t() at the call site. */
+  "Change password": "পাসওয়ার্ড পরিবর্তন করুন",
+  "Current password": "বর্তমান পাসওয়ার্ড",
+  "New password": "নতুন পাসওয়ার্ড",
+  "Confirm new password": "নতুন পাসওয়ার্ড আবার লিখুন",
+  "Change my password": "আমার পাসওয়ার্ড পরিবর্তন করুন",
+  "Changing your password signs you out everywhere — you'll need to sign in again with the new password.": "পাসওয়ার্ড পরিবর্তন করলে সব জায়গা থেকে সাইন আউট হয়ে যাবেন — নতুন পাসওয়ার্ড দিয়ে আবার সাইন ইন করতে হবে।",
+  "Password changed — sign in again with your new password.": "পাসওয়ার্ড পরিবর্তন হয়েছে — নতুন পাসওয়ার্ড দিয়ে আবার সাইন ইন করুন।",
+  "New passwords don't match.": "নতুন পাসওয়ার্ড দুটি মিলছে না।",
+  "Enter your current password and a new password.": "আপনার বর্তমান পাসওয়ার্ড ও একটি নতুন পাসওয়ার্ড লিখুন।",
+  "Password must be at least 8 characters.": "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।",
+  "Yes, delete my account": "হ্যাঁ, আমার অ্যাকাউন্ট মুছে ফেলুন",
   "Earn 100 coins to save ৳10 at checkout": "চেকআউটে ৳১০ সাশ্রয় করতে ১০০ কয়েন অর্জন করুন",
   "100 coins = ৳10 off at checkout.": "১০০ কয়েন = চেকআউটে ৳১০ ছাড়।",
   "No check-in streak yet — check in daily to build one. A missed day resets the streak.": "এখনো কোনো চেক-ইন ধারাবাহিকতা নেই — প্রতিদিন চেক-ইন করে গড়ে তুলুন। একদিন মিস করলে ধারাবাহিকতা শেষ হয়ে যাবে।",
@@ -1205,6 +1259,7 @@ const labels = {
   "Coins discount": "কয়েন ছাড়",
   "No real payment was taken.": "কোনো আসল পেমেন্ট নেওয়া হয়নি।",
   "Print invoice": "ইনভয়েস প্রিন্ট করুন",
+  "Full refund if your order doesn’t arrive or isn’t as described — 15 days after delivery for general issues, 90 days for non-receipt.": "অর্ডার না পৌঁছালে বা বিবরণ অনুযায়ী না হলে সম্পূর্ণ রিফান্ড — ডেলিভারির পর সাধারণ সমস্যায় ১৫ দিন, না পেলে ৯০ দিন।",
   "Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook.": "অর্ডার না পৌঁছালে বা বিবরণ অনুযায়ী না হলে সম্পূর্ণ রিফান্ড। ডেলিভারির পর সাধারণ সমস্যায় ১৫ দিন ও না পেলে ৯০ দিন পর্যন্ত সুরক্ষা। নুকে আসলে কোনো পেমেন্ট নেওয়া হয় না।",
   "follower": "জন ফলোয়ার",
   "followers": "জন ফলোয়ার",
@@ -1869,7 +1924,7 @@ const labels = {
   "Disputes:": "বিরোধ:",
   "Documents": "নথি",
   "Draft orders isn’t available yet, so nothing is listed here and nothing can be created yet.": "খসড়া অর্ডার এখনো উপলব্ধ নয়, তাই এখানে কিছু তালিকাভুক্ত হয় না এবং এখনো কিছু তৈরি করা যায় না।",
-  "Dropshipping API": "ড্রপশিপিং API",
+  "Dropshipping API": "ড্রপশিপিং এপিআই",
   "Edit product": "পণ্য সম্পাদনা করুন",
   "Edit team role": "টিমের ভূমিকা সম্পাদনা করুন",
   "Email": "ইমেইল",
@@ -2151,6 +2206,9 @@ const labels = {
   "Stock for this listing — saved to the server on both new and existing products.": "এই তালিকার স্টক — নতুন ও পুরোনো উভয় পণ্যেই সার্ভারে সংরক্ষিত হয়।",
   "Stock history": "স্টকের ইতিহাস",
   "Store URL slug": "দোকানের URL স্লাগ",
+  /* Council L3 (S-FE-4): slug immutability is by design (backend
+     identity) — the step-4 form now says so honestly (seller.js). */
+  "Your store URL stays the same after registration — changing your store name later won't change it.": "রেজিস্ট্রেশনের পর আপনার দোকানের URL একই থাকে — পরে দোকানের নাম বদলালেও এটি বদলাবে না।",
   "Store announcement": "দোকানের ঘোষণা",
   "Store certificate / trade license": "দোকানের সার্টিফিকেট / ট্রেড লাইসেন্স",
   "Store info": "দোকানের তথ্য",
@@ -2366,6 +2424,10 @@ const labels = {
   "Within 12 hours": "১২ ঘণ্টার মধ্যে",
   "Within 24 hours": "২৪ ঘণ্টার মধ্যে",
   "Name, description and city below save to the server. Banner, logo, announcement bar, featured products, store categories and headline are saved in this browser only for now. The live storefront reads them from this browser when present and labels them browser-only; another browser or device won’t see them.": "নিচের নাম, বিবরণ ও শহর সার্ভারে সংরক্ষিত হয়। ব্যানার, লোগো, ঘোষণার বার, বৈশিষ্ট্যযুক্ত পণ্য, দোকানের বিভাগ ও শিরোনাম আপাতত শুধু এই ব্রাউজারেই সংরক্ষিত হয়। লাইভ দোকান এগুলো এই ব্রাউজারে থাকলে এখান থেকে পড়ে এবং ব্রাউজার-শুধু বলে চিহ্নিত করে; অন্য ব্রাউজার বা ডিভাইস এগুলো দেখবে না।",
+  /* Council L3 (S-FE-4): shorter store-profile explainer — same honest
+     fact (banner/logo/etc. live in this browser only), without the
+     demo-flavoured "labels them browser-only" walkthrough. */
+  "Name, description and city below save to the server. Banner, logo, announcement bar, headline, featured products and store categories are kept in this browser only for now — another browser or device won’t see them.": "নিচের নাম, বিবরণ ও শহর সার্ভারে সংরক্ষিত হয়। ব্যানার, লোগো, ঘোষণা বার, শিরোনাম, ফিচার করা পণ্য ও দোকানের বিভাগ আপাতত শুধু এই ব্রাউজারেই থাকে — অন্য ব্রাউজার বা ডিভাইসে সেগুলো দেখা যাবে না।",
   /* Loop 25 F1: wholesale radar/tabs/services + PDP service-commitment BN copy */
   /* Loop 25 R1: wholesale "Try:" prompts — display label only; the
      search query in the href stays the English prompt (names /
@@ -2381,7 +2443,7 @@ const labels = {
   "Shop Radar": "শপ রাডার",
   "Services": "সেবা",
   "Item analysis": "আইটেম বিশ্লেষণ",
-  "RFQ for product sourcing": "পণ্য সোর্সিংয়ের জন্য RFQ",
+  "RFQ for product sourcing": "পণ্য সংগ্রহের জন্য আরএফকিউ",
   "Tips for starting your business": "ব্যবসা শুরুর টিপস",
   "WHOLESALE FEST": "পাইকারি উৎসব",
   "Service commitment": "সেবার অঙ্গীকার",
@@ -2434,6 +2496,7 @@ const labels = {
   "Submit a Report": "রিপোর্ট জমা দিন",
   "Verify identity": "পরিচয় যাচাই করুন",
   "Added to your cart": "আপনার কার্টে যোগ হয়েছে",
+  "Adding to your cart…": "কার্টে যোগ করা হচ্ছে…",
   "Store followed": "দোকানটি ফলো করা হয়েছে",
   "Store unfollowed": "দোকানটি আনফলো করা হয়েছে",
   "All items added to your cart": "সব পণ্য আপনার কার্টে যোগ হয়েছে",
@@ -2526,6 +2589,18 @@ const labels = {
   "Seller information": "বিক্রেতার তথ্য",
   "Shared coupon": "শেয়ার করা কুপন",
   "Nook Market home": "নুক মার্কেট হোম",
+  /* Council L9 (FE-2, E6-P3-1/P3-2): variant name + aria-labels that
+     rendered English in BN. "Subscribe" already carries
+     data-i18n-aria in index.html, so this key fixes it directly;
+     "Sale banners" / "Top deal" (index.html, FE-1) and the two
+     illustration labels (seller.js, FE-3) need their render sites
+     routed through label()/data-i18n-aria — keys ready here. */
+  "Standard": "স্ট্যান্ডার্ড",
+  "Sale banners": "সেল ব্যানার",
+  "Subscribe": "সাবস্ক্রাইব করুন",
+  "Top deal": "সেরা ডিল",
+  "Nook storefront illustration": "নুক স্টোরফ্রন্টের ছবি",
+  "Seller dashboard illustration": "বিক্রেতা ড্যাশবোর্ডের ছবি",
   "Seller Center navigation": "বিক্রেতা কেন্দ্রের নেভিগেশন",
   "Seller Center search": "বিক্রেতা কেন্দ্রে খুঁজুন",
   "Eva automated help": "ইভা স্বয়ংক্রিয় সহায়তা",
@@ -3245,9 +3320,9 @@ const labels = {
   "starts: if you do not reply within 5 days, the dispute escalates to Nook mediation automatically and Nook reviews the evidence and decides, including a refund where one is due. You may propose a partial refund as a counter-offer; it does not settle the dispute by itself — the buyer can accept or reject it.": "শুরু হয়: ৫ দিনের মধ্যে উত্তর না দিলে, বিরোধটি স্বয়ংক্রিয়ভাবে Nook-এর মধ্যস্থতায় চলে যায় এবং Nook প্রমাণ পর্যালোচনা করে সিদ্ধান্ত নেয়, যেখানে প্রযোজ্য সেখানে রিফান্ডসহ। আপনি আংশিক রিফান্ডের প্রস্তাব কাউন্টার-অফার হিসেবে দিতে পারেন; এটি নিজে থেকে বিরোধ মেটায় না — ক্রেতা তা গ্রহণ বা প্রত্যাখ্যান করতে পারেন।",
   "6. Returns and refunds": "৬. ফেরত ও রিফান্ড",
   "For general issues, buyers may return items within": "সাধারণ সমস্যার ক্ষেত্রে, ক্রেতারা",
-  "; for non-receipt, within": "পর্যন্ত পণ্য ফেরত দিতে পারেন; পণ্য না পাওয়ার ক্ষেত্রে,",
+  "; for non-receipt, within": " পর্যন্ত পণ্য ফেরত দিতে পারেন; পণ্য না পাওয়ার ক্ষেত্রে,",
   "3–20 working days": "৩–২০ কর্মদিবসের",
-  ". Refunds are record-only — no real money is returned because none was taken.": "মধ্যে যায়। রিফান্ড শুধুমাত্র রেকর্ড হিসেবে — কোনো আসল টাকা নেওয়া হয়নি বলে কোনো আসল টাকা ফেরত দেওয়া হয় না।",
+  ". Refunds are record-only — no real money is returned because none was taken.": " মধ্যে যায়। রিফান্ড শুধুমাত্র রেকর্ড হিসেবে — কোনো আসল টাকা নেওয়া হয়নি বলে কোনো আসল টাকা ফেরত দেওয়া হয় না।",
   "7. Payouts": "৭. পেআউট",
   "Payouts are made by bKash, Nagad or bank transfer, normally within 1–2 working days of a completed order. Requesting a payout records a pending request — no real money moves.": "পেআউট bKash, Nagad বা ব্যাংক ট্রান্সফারের মাধ্যমে দেওয়া হয়, সাধারণত সম্পন্ন অর্ডারের ১–২ কর্মদিবসের মধ্যে। পেআউটের অনুরোধ করলে একটি মুলতুবি অনুরোধ রেকর্ড হয় — কোনো আসল টাকা লেনদেন হয় না।",
   "8. Email": "৮. ইমেইল",
@@ -3310,14 +3385,108 @@ const labels = {
   "5. If something goes wrong": "৫. কিছু ভুল হলে",
   "(the protection window). If an item does not arrive, arrives damaged, or is not as described, open a dispute from the order within that window. See": "পর্যন্ত সুরক্ষিত থাকে (সুরক্ষার সময়সীমা)। কোনো পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে, সেই সময়সীমার মধ্যে অর্ডার থেকে একটি বিরোধ খুলুন। দেখুন",
   ". See also the ": "। আরও দেখুন",
-  " policy.": "নীতি।",
+  " policy.": " নীতি।",
   "6. Changes and contact": "৬. পরিবর্তন ও যোগাযোগ",
   "We may update this policy when the marketplace changes; the date at the top shows the latest version. Questions about delivery: contact us through the": "মার্কেটপ্লেস বদলালে আমরা এই নীতি আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। ডেলিভারি সম্পর্কে প্রশ্ন থাকলে:",
-  ". An approved refund goes to the buyer’s original payment method within": "পর্যন্ত। অনুমোদিত রিফান্ড ক্রেতার আসল পেমেন্ট মাধ্যমে",
+  ". An approved refund goes to the buyer’s original payment method within": " পর্যন্ত। অনুমোদিত রিফান্ড ক্রেতার আসল পেমেন্ট মাধ্যমে",
   "Every page starts with a skip link: “Skip to products” on the homepage and “Skip to content” on commerce pages. It appears when you press": "প্রতিটি পাতা একটি স্কিপ লিঙ্ক দিয়ে শুরু হয়: হোমপেজে “পণ্যে যান” এবং কমার্স পাতায় “কনটেন্টে যান”। Tab চাপলে এটি দেখা যায়",
   "and jumps straight to the main content, past the header and navigation.": "এবং হেডার ও নেভিগেশন পেরিয়ে সরাসরি মূল কনটেন্টে নিয়ে যায়।",
   "Sellers ship from their own shop or warehouse. A Nook Direct Store ships from the seller’s own warehouse, with Nook helping with pickup and shipping for fast delivery. A Marketplace Store seller packs the order at their own shop and sends it by courier. The seller — not Nook — is responsible for packing and handing the order over.": "বিক্রেতারা নিজেদের দোকান বা গুদাম থেকে পাঠান। Nook Direct Store-এর বিক্রেতা নিজের গুদাম থেকে পাঠান, এবং দ্রুত ডেলিভারির জন্য Nook পিকআপ ও ডেলিভারিতে সাহায্য করে। Marketplace Store-এর বিক্রেতা নিজের দোকানে অর্ডারটি প্যাক করে কুরিয়ারে পাঠান। প্যাক করা ও হস্তান্তরের দায়িত্ব বিক্রেতার — Nook-এর নয়।",
+  /* Info-pages council 2026-12-08 (D2): privacy.html 13-section
+     rewrite — headings, contents and new policy sentences. */
+  "Last updated: 8 December 2026": "সর্বশেষ আপডেট: ৮ ডিসেম্বর ২০২৬",
+  "1. Who We Are": "১. আমরা কারা",
+  "2. Information We Collect": "২. আমরা যে তথ্য সংগ্রহ করি",
+  "3. How We Use Information": "৩. আমরা তথ্য কীভাবে ব্যবহার করি",
+  "4. Orders, Cart and Wishlist Data": "৪. অর্ডার, কার্ট ও উইশলিস্টের তথ্য",
+  "5. Cookies and Local Storage": "৫. কুকি ও লোকাল স্টোরেজ",
+  "6. Messages and Contact Requests": "৬. বার্তা ও যোগাযোগের অনুরোধ",
+  "7. Sharing with Service Providers": "৭. সেবা প্রদানকারীদের সঙ্গে শেয়ার করা",
+  "8. Data Security": "৮. তথ্যের নিরাপত্তা",
+  "9. Data Retention": "৯. তথ্য কতদিন রাখা হয়",
+  "10. Your Choices and Rights": "১০. আপনার পছন্দ ও অধিকার",
+  "11. Children’s Privacy": "১১. শিশুদের গোপনীয়তা",
+  "12. Changes to This Policy": "১২. এই নীতির পরিবর্তন",
+  "13. Contact Us": "১৩. আমাদের সাথে যোগাযোগ",
+  "Nook Market (“Nook”, “we”) is an online marketplace for Bangladesh where independent sellers list products and buyers browse and order. This policy explains what information Nook stores, why, who can see it, and the choices you have.": "Nook Market (“Nook”, “আমরা”) বাংলাদেশের একটি অনলাইন মার্কেটপ্লেস, যেখানে স্বতন্ত্র বিক্রেতারা পণ্য তালিকাভুক্ত করেন এবং ক্রেতারা পণ্য দেখেন ও অর্ডার করেন। এই নীতিতে বলা আছে Nook কী তথ্য সংরক্ষণ করে, কেন করে, কারা তা দেখতে পারে, এবং আপনার কী কী পছন্দ আছে।",
+  "Sellers are independent. When you place an order, the seller of that order receives the details needed to deliver it, as explained in section 7 below.": "বিক্রেতারা স্বতন্ত্র। আপনি অর্ডার দিলে, সেই অর্ডারের বিক্রেতা ডেলিভারির জন্য প্রয়োজনীয় তথ্য পান, যেমনটি নিচের ৭ নম্বর বিভাগে বলা আছে।",
+  "Reviews and product questions you post are stored and shown publicly with the name on your account.": "আপনার পোস্ট করা রিভিউ ও পণ্য সম্পর্কে প্রশ্ন সংরক্ষিত থাকে এবং আপনার অ্যাকাউন্টের নামসহ সর্বজনীনভাবে দেখানো হয়।",
+  "Seller verification.": "বিক্রেতা যাচাইকরণ।",
+  "If you sell on Nook, verification (KYC) asks for document images — NID card front and back, an owner photo, a verification video and a store certificate or trade licence. These documents are private: only you and a Nook reviewer can open them. Buyers are never asked for identity documents.": "আপনি Nook-এ বিক্রি করলে, যাচাইকরণে (KYC) নথির ছবি চাওয়া হয় — NID কার্ডের সামনে ও পেছনে, মালিকের ছবি, একটি যাচাইকরণ ভিডিও এবং দোকানের সার্টিফিকেট বা ট্রেড লাইসেন্স। এই নথিগুলো গোপনীয়: শুধুমাত্র আপনি ও একজন Nook পর্যালোচক সেগুলো খুলতে পারেন। ক্রেতাদের কাছে কখনো পরিচয়পত্র চাওয়া হয় না।",
+  "Nook does not collect real payment card or mobile-wallet details — checkout collects no real payment and no money moves. Nook does not collect your precise location, and does not buy or sell personal data.": "Nook আসল পেমেন্ট কার্ড বা মোবাইল-ওয়ালেটের তথ্য সংগ্রহ করে না — চেকআউটে কোনো আসল পেমেন্ট নেওয়া হয় না এবং কোনো টাকা লেনদেন হয় না। Nook আপনার সুনির্দিষ্ট অবস্থান সংগ্রহ করে না, এবং ব্যক্তিগত তথ্য কেনে বা বেচে না।",
+  "We use your information to run your account, show your cart, wishlist and orders, fulfil and support orders and disputes, verify sellers before they publish, prevent misuse of accounts, and return search results.": "আমরা আপনার তথ্য ব্যবহার করি আপনার অ্যাকাউন্ট চালাতে, আপনার কার্ট, উইশলিস্ট ও অর্ডার দেখাতে, অর্ডার ও বিরোধের ডেলিভারি ও সহায়তায়, প্রকাশের আগে বিক্রেতাদের যাচাই করতে, অ্যাকাউন্টের অপব্যবহার ঠেকাতে, এবং খোঁজের ফলাফল ফেরাতে।",
+  "Nook does not use your personal data for advertising, and does not sell or rent it to anyone.": "Nook আপনার ব্যক্তিগত তথ্য বিজ্ঞাপনের জন্য ব্যবহার করে না, এবং কারও কাছে তা বেচে বা ভাড়া দেয় না।",
+  "Your cart, wishlist, saved searches, coupons, coins and orders are stored on Nook’s server under your account, so they are there when you sign in. Delivery addresses you save are stored with your account and used for the orders you place.": "আপনার কার্ট, উইশলিস্ট, সংরক্ষিত খোঁজ, কুপন, কয়েন ও অর্ডার আপনার অ্যাকাউন্টের অধীনে Nook-এর সার্ভারে সংরক্ষিত থাকে, তাই সাইন ইন করলেই সেগুলো পাওয়া যায়। আপনার সংরক্ষিত ডেলিভারির ঠিকানা আপনার অ্যাকাউন্টের সঙ্গে থাকে এবং আপনার দেওয়া অর্ডারে ব্যবহার হয়।",
+  "Some shopping helpers stay only on your device — for example recently viewed products, followed stores, compare lists and which cart items you selected. Clearing site data removes them; it does not delete your account or orders.": "কিছু কেনাকাটার সহায়ক শুধু আপনার ডিভাইসেই থাকে — যেমন সম্প্রতি দেখা পণ্য, ফলো করা দোকান, তুলনার তালিকা এবং কার্টে কোন পণ্যগুলো বেছেছেন। সাইট ডেটা মুছলে এগুলো চলে যায়; এতে আপনার অ্যাকাউন্ট বা অর্ডার মুছে যায় না।",
+  "Nook does not set advertising or analytics cookies, and no third-party trackers are loaded on Nook pages.": "Nook বিজ্ঞাপন বা অ্যানালিটিক্স কুকি সেট করে না, এবং Nook-এর পাতায় কোনো তৃতীয় পক্ষের ট্র্যাকার লোড হয় না।",
+  "Instead, Nook keeps small items in your browser’s local storage so the site works between visits: your sign-in token, language choice, delivery city, cart selection, notification choices, recently viewed products, followed stores, banners you dismissed, a seller registration draft if you started one, and your Help Center chat history on this device.": "এর বদলে, Nook আপনার ব্রাউজারের লোকাল স্টোরেজে ছোট ছোট জিনিস রাখে, যাতে ভিজিটের মাঝেও সাইটটি কাজ করে: আপনার সাইন-ইন টোকেন, ভাষার পছন্দ, ডেলিভারি শহর, কার্টের বাছাই, নোটিফিকেশন পছন্দ, সম্প্রতি দেখা পণ্য, ফলো করা দোকান, খারিজ করা ব্যানার, বিক্রেতা নিবন্ধনের খসড়া শুরু করে থাকলে তা, এবং এই ডিভাইসে আপনার সহায়তা কেন্দ্রের চ্যাটের ইতিহাস।",
+  "Session storage holds short-lived items for the current tab only, such as scroll position. Clearing Nook’s site data in your browser removes these local items; you will simply be signed out.": "সেশন স্টোরেজে শুধু বর্তমান ট্যাবের জন্য স্বল্পমেয়াদি জিনিস থাকে, যেমন স্ক্রলের অবস্থান। আপনার ব্রাউজারে Nook-এর সাইট ডেটা মুছলে এই স্থানীয় জিনিসগুলো চলে যায়; আপনি শুধু সাইন আউট হয়ে যাবেন।",
+  "Messages you send about an order or a dispute are stored on Nook’s server so the other side and Nook can read and reply to them. Please do not send payment details or identity documents in messages.": "অর্ডার বা বিরোধ সম্পর্কে আপনার পাঠানো বার্তা Nook-এর সার্ভারে সংরক্ষিত থাকে, যাতে অন্য পক্ষ ও Nook সেগুলো পড়তে ও উত্তর দিতে পারে। অনুগ্রহ করে বার্তায় পেমেন্টের তথ্য বা পরিচয়পত্র পাঠাবেন না।",
+  "Help Center answers are produced on the site itself. Your chat history there is kept only in your browser’s local storage on this device, and clearing site data removes it.": "সহায়তা কেন্দ্রের উত্তর সাইটেই তৈরি হয়। সেখানকার আপনার চ্যাটের ইতিহাস শুধু এই ডিভাইসে আপনার ব্রাউজারের লোকাল স্টোরেজে থাকে, এবং সাইট ডেটা মুছলে তা চলে যায়।",
+  "For anything else, contact us through the": "অন্য যেকোনো বিষয়ে, আমাদের সাথে যোগাযোগ করুন",
+  "Your name and delivery address are shown to the seller of an order so it can be delivered. Your public reviews and product questions show the name on your account. Nobody else receives your personal data: Nook does not sell it, rent it, or hand it to advertisers. If the law requires us to share information, we will share only what is required.": "আপনার নাম ও ডেলিভারির ঠিকানা অর্ডারের বিক্রেতাকে দেখানো হয়, যাতে তা ডেলিভারি দেওয়া যায়। আপনার সর্বজনীন রিভিউ ও পণ্য সম্পর্কে প্রশ্নে আপনার অ্যাকাউন্টের নাম দেখায়। আর কেউ আপনার ব্যক্তিগত তথ্য পায় না: Nook তা বেচে না, ভাড়া দেয় না, বা বিজ্ঞাপনদাতাদের হাতে তুলে দেয় না। আইন অনুযায়ী তথ্য শেয়ার করতে হলে, আমরা শুধু যতটুকু দরকার ততটুকুই শেয়ার করব।",
+  "Nook currently has no payment provider, email service, analytics provider or advertising partner connected, so your data is not sent to any of them. If that changes, this policy will be updated to say so.": "Nook-এর সঙ্গে বর্তমানে কোনো পেমেন্ট প্রদানকারী, ইমেইল সেবা, অ্যানালিটিক্স প্রদানকারী বা বিজ্ঞাপন অংশীদার সংযুক্ত নেই, তাই আপনার তথ্য তাদের কারও কাছে পাঠানো হয় না। এটি বদলালে, এই নীতি আপডেট করে তা জানানো হবে।",
+  "Sign-in uses a token stored only in your browser, and passwords are never stored in plain text. Seller verification documents can be opened only by the seller and a Nook reviewer. Changing your password signs you out everywhere.": "সাইন-ইন শুধুমাত্র আপনার ব্রাউজারে সংরক্ষিত একটি টোকেন ব্যবহার করে, এবং পাসওয়ার্ড কখনো সাধারণ লেখায় সংরক্ষিত হয় না। বিক্রেতা যাচাইকরণের নথি শুধুমাত্র বিক্রেতা ও একজন Nook পর্যালোচক খুলতে পারেন। পাসওয়ার্ড বদলালে সব জায়গা থেকে সাইন আউট হয়ে যাবেন।",
+  "Even so, no website is perfectly secure: use a password you do not reuse elsewhere, and sign out on shared devices.": "তবুও, কোনো ওয়েবসাইটই পুরোপুরি নিরাপদ নয়: এমন পাসওয়ার্ড ব্যবহার করুন যা আপনি অন্য কোথাও ব্যবহার করেন না, এবং শেয়ার করা ডিভাইসে সাইন আউট করুন।",
+  "Account and order records are kept while your account exists, so orders, returns and disputes can be looked up. Seller verification documents are kept while the store exists, so its verification status can be checked. Locally stored items in your browser stay until you clear them. Data may be wiped when the database is reset; that is part of running the service.": "অ্যাকাউন্ট ও অর্ডারের রেকর্ড আপনার অ্যাকাউন্ট থাকা পর্যন্ত রাখা হয়, যাতে অর্ডার, ফেরত ও বিরোধ খুঁজে দেখা যায়। বিক্রেতা যাচাইকরণের নথি দোকান থাকা পর্যন্ত রাখা হয়, যাতে তার যাচাইকরণের অবস্থা দেখা যায়। আপনার ব্রাউজারে স্থানীয়ভাবে সংরক্ষিত জিনিসগুলো আপনি না মোছা পর্যন্ত থাকে। ডেটাবেস রিসেট হলে তথ্য মুছে যেতে পারে; এটি সেবা চালানোরই অংশ।",
+  "You can view and update your profile and delivery addresses in your account, and change your password and notification choices in Settings. “Clear my data” in Settings removes device-only data and keeps you signed in; clearing Nook’s site data in your browser also removes the sign-in token.": "আপনি আপনার অ্যাকাউন্টে প্রোফাইল ও ডেলিভারির ঠিকানা দেখতে ও হালনাগাদ করতে পারেন, এবং সেটিংসে পাসওয়ার্ড ও নোটিফিকেশন পছন্দ বদলাতে পারেন। সেটিংসের “আমার তথ্য মুছুন” শুধু ডিভাইসের তথ্য মুছে দেয় এবং আপনি সাইন ইনই থাকেন; আপনার ব্রাউজারে Nook-এর সাইট ডেটা মুছলে সাইন-ইন টোকেনও চলে যায়।",
+  "To delete your account and its data, use": "আপনার অ্যাকাউন্ট ও তার তথ্য মুছতে, ব্যবহার করুন",
+  "Account → Settings → Delete my account": "অ্যাকাউন্ট → সেটিংস → আমার অ্যাকাউন্ট মুছুন",
+  "and confirm with your password. Deletion is permanent, signs you out, and cannot be undone. A store with active orders must finish those orders before the account can be deleted.": "এবং আপনার পাসওয়ার্ড দিয়ে নিশ্চিত করুন। মোছা স্থায়ী, এতে সাইন আউট হয়ে যাবেন, এবং এটি আর ফেরানো যাবে না। সক্রিয় অর্ডার থাকা দোকানকে অ্যাকাউন্ট মোছার আগে সেই অর্ডারগুলো শেষ করতে হবে।",
+  "There is no self-serve data export yet. For a copy of your data, or to ask about correcting information you cannot change yourself, contact us through the": "এখনো নিজে নিজে তথ্য রপ্তানির সুবিধা নেই। আপনার তথ্যের অনুলিপি পেতে, অথবা নিজে বদলাতে পারেন না এমন তথ্য সংশোধনের বিষয়ে জানতে, আমাদের সাথে যোগাযোগ করুন",
+  "Nook is a general marketplace and is not directed at children. Nook does not knowingly collect personal data from children. If you believe a child has given Nook personal data, contact us through the": "Nook একটি সাধারণ মার্কেটপ্লেস এবং শিশুদের জন্য নয়। Nook জেনেশুনে শিশুদের ব্যক্তিগত তথ্য সংগ্রহ করে না। কোনো শিশু Nook-কে ব্যক্তিগত তথ্য দিয়েছে বলে মনে হলে, আমাদের সাথে যোগাযোগ করুন",
+  "and we will look into removing it.": "এবং আমরা তা মুছে ফেলার বিষয়টি দেখব।",
+  "We may update this policy when Nook changes; the date at the top shows the latest version.": "Nook বদলালে আমরা এই নীতি আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়।",
+  "Questions about your data or this policy: contact us through the": "আপনার তথ্য বা এই নীতি সম্পর্কে প্রশ্ন থাকলে: আমাদের সাথে যোগাযোগ করুন",
   "More actions for this review": "এই রিভিউয়ের জন্য আরও পদক্ষেপ",
+  /* Info-pages D3 (2026-12-08): Terms 16-section expansion. */
+  "1. Introduction and acceptance": "১. ভূমিকা ও সম্মতি",
+  "2. Eligibility and use of the website": "২. যোগ্যতা ও ওয়েবসাইটের ব্যবহার",
+  "3. Customer accounts and information": "৩. ক্রেতার অ্যাকাউন্ট ও তথ্য",
+  "4. Product listings, images and descriptions": "৪. পণ্যের তালিকা, ছবি ও বিবরণ",
+  "5. Pricing, discounts and availability": "৫. দাম, ছাড় ও উপলভ্যতা",
+  "6. Cart, checkout and order confirmation": "৬. কার্ট, চেকআউট ও অর্ডার নিশ্চিতকরণ",
+  "7. Payments and payment methods": "৭. পেমেন্ট ও পেমেন্ট মাধ্যম",
+  "8. Shipping and delivery": "৮. ডেলিভারি ও পৌঁছে দেওয়া",
+  "9. Returns, refunds and cancellations": "৯. ফেরত, রিফান্ড ও বাতিল",
+  "10. Seller listings and third-party sellers": "১০. বিক্রেতার তালিকা ও তৃতীয় পক্ষের বিক্রেতা",
+  "11. Reviews, questions and user content": "১১. রিভিউ, প্রশ্ন ও ব্যবহারকারীর কনটেন্ট",
+  "12. Prohibited use": "১২. নিষিদ্ধ ব্যবহার",
+  "13. Intellectual property": "১৩. মেধাস্বত্ব",
+  "14. Limitation of liability": "১৪. দায়ের সীমা",
+  "15. Changes to these terms": "১৫. এই শর্তাবলীর পরিবর্তন",
+  "16. Governing law and contact": "১৬. প্রযোজ্য আইন ও যোগাযোগ",
+  "By using Nook — browsing, creating an account, ordering, or selling — you accept these terms. If you do not accept them, do not use the marketplace. The notice at the top of this page explains what is and is not live today, and it is part of these terms.": "Nook ব্যবহার করে — পণ্য দেখা, অ্যাকাউন্ট তৈরি, অর্ডার করা বা বিক্রি করা — আপনি এই শর্তাবলী মেনে নিচ্ছেন। মেনে না নিলে মার্কেটপ্লেসটি ব্যবহার করবেন না। এই পাতার উপরের বিজ্ঞপ্তিতে আজ কী চালু আছে আর কী নেই তা বলা আছে, এবং সেটি এই শর্তাবলীর অংশ।",
+  "You can browse Nook without an account. Buying and selling need an account (section 3), and checkout currently accepts delivery addresses in Bangladesh only. Sellers must also complete seller verification before their listings can be published (section 10).": "অ্যাকাউন্ট ছাড়াই Nook-এ পণ্য দেখা যায়। কিনতে ও বিক্রি করতে অ্যাকাউন্ট লাগে (বিভাগ ৩), এবং চেকআউটে বর্তমানে শুধু বাংলাদেশের ডেলিভারি ঠিকানা নেওয়া হয়। বিক্রেতাদের তালিকা প্রকাশের আগে বিক্রেতা যাচাই সম্পন্ন করতে হয় (বিভাগ ১০)।",
+  "Use Nook only for lawful purposes and only in the way these terms allow. The information you give — account details, delivery address, listing content — must be accurate and your own to give.": "Nook শুধু বৈধ উদ্দেশ্যে এবং এই শর্তাবলী যেভাবে অনুমতি দেয় সেভাবেই ব্যবহার করুন। আপনি যে তথ্য দেন — অ্যাকাউন্টের তথ্য, ডেলিভারির ঠিকানা, তালিকার কনটেন্ট — তা সঠিক হতে হবে এবং দেওয়ার অধিকার আপনার থাকতে হবে।",
+  "How Nook stores and uses account and order information is described in our": "Nook অ্যাকাউন্ট ও অর্ডারের তথ্য কীভাবে সংরক্ষণ ও ব্যবহার করে তা আমাদের",
+  " explains it.": "-তে বর্ণনা করা আছে।",
+  "Listings, photos and descriptions are provided by sellers. Sellers must describe products honestly, use images that show the actual product, and keep stock information up to date. Nook does not manufacture the products sold by sellers and does not guarantee that every listing is error-free.": "তালিকা, ছবি ও বিবরণ বিক্রেতারাই দেন। বিক্রেতাদের পণ্যের বর্ণনা সত্যভাবে দিতে হবে, আসল পণ্য দেখায় এমন ছবি ব্যবহার করতে হবে, এবং স্টকের তথ্য হালনাগাদ রাখতে হবে। বিক্রেতাদের বিক্রি করা পণ্য Nook তৈরি করে না এবং প্রতিটি তালিকা ভুলমুক্ত হওয়ার নিশ্চয়তা দেয় না।",
+  "If a listing is wrong in a way that matters — a different product, a misleading photo, a description that does not match what arrives — Buyer Protection applies (section 9).": "কোনো তালিকা গুরুত্বপূর্ণভাবে ভুল হলে — ভিন্ন পণ্য, বিভ্রান্তিকর ছবি, বা যা পৌঁছায় তার সঙ্গে না মেলা বিবরণ — ক্রেতা সুরক্ষা প্রযোজ্য হবে (বিভাগ ৯)।",
+  "Prices are shown in taka (BDT). The price, delivery charge and any discount shown at checkout are the figures that apply to that order; the checkout total is the authority on what a promotion pays.": "দাম টাকায় (BDT) দেখানো হয়। চেকআউটে দেখানো দাম, ডেলিভারি চার্জ ও যেকোনো ছাড়ই সেই অর্ডারের ক্ষেত্রে প্রযোজ্য; কোনো প্রমোশন কত দেয় তা চেকআউটের মোট অঙ্কই চূড়ান্তভাবে জানায়।",
+  "A coupon, coin discount or sale price applies only when checkout accepts and shows it for that order, and only under the conditions shown with it (such as a minimum spend or an expiry date). Availability comes from the seller: if an item is out of stock or an order cannot be fulfilled, the seller or Nook will cancel it and say so on the order.": "কুপন, কয়েন ছাড় বা সেলের দাম শুধু তখনই প্রযোজ্য যখন চেকআউট তা সেই অর্ডারের জন্য গ্রহণ করে ও দেখায়, এবং শুধু তার সঙ্গে দেখানো শর্ত অনুযায়ী (যেমন সর্বনিম্ন খরচ বা মেয়াদ শেষের তারিখ)। উপলভ্যতা বিক্রেতার কাছ থেকে আসে: কোনো পণ্য স্টকে না থাকলে বা অর্ডার পূরণ করা না গেলে, বিক্রেতা বা Nook তা বাতিল করবে এবং অর্ডারে তা জানিয়ে দেবে।",
+  "Adding an item to your cart does not reserve it. An order exists once you place it at checkout, and its status — placed, confirmed, shipped, delivered, completed or cancelled — is shown on the order itself. Check the items, quantities, delivery address and total before placing the order.": "কার্টে পণ্য যোগ করলে তা সংরক্ষিত হয় না। চেকআউটে অর্ডার দেওয়ার পরই অর্ডারটি তৈরি হয়, এবং তার অবস্থা — দেওয়া হয়েছে, নিশ্চিত, পাঠানো হয়েছে, ডেলিভারি হয়েছে, সম্পন্ন বা বাতিল — অর্ডারেই দেখানো হয়। অর্ডার দেওয়ার আগে পণ্য, পরিমাণ, ডেলিভারির ঠিকানা ও মোট অঙ্ক যাচাই করে নিন।",
+  "Checkout collects no real payment and no money changes hands; orders are records for testing the marketplace flow.": "চেকআউটে কোনো আসল পেমেন্ট নেওয়া হয় না এবং কোনো টাকা হাতবদল হয় না; অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়া পরীক্ষার রেকর্ড।",
+  "Checkout lists payment methods such as cash on delivery, card, bKash and Nagad so the flow can be recorded end to end. Choosing one records the method on the order only: no real payment is taken, no card or wallet is charged, and no money moves to Nook or to the seller. Do not enter real payment details anywhere Nook asks for a method.": "প্রক্রিয়াটি শুরু থেকে শেষ পর্যন্ত রেকর্ড করা যায় বলে চেকআউটে ক্যাশ অন ডেলিভারি, কার্ড, bKash ও Nagad-এর মতো পেমেন্ট মাধ্যম তালিকাভুক্ত থাকে। একটি বেছে নিলে শুধু মাধ্যমটি অর্ডারে রেকর্ড হয়: কোনো আসল পেমেন্ট নেওয়া হয় না, কোনো কার্ড বা ওয়ালেট থেকে টাকা কাটা হয় না, এবং Nook বা বিক্রেতার কাছে কোনো টাকা যায় না। Nook যেখানে মাধ্যম চায় সেখানে আসল পেমেন্টের তথ্য দেবেন না।",
+  "When real payments begin, this section and the notice at the top of this page will be updated before any money is collected.": "আসল পেমেন্ট শুরু হলে, কোনো টাকা নেওয়ার আগেই এই বিভাগ ও এই পাতার উপরের বিজ্ঞপ্তি আপডেট করা হবে।",
+  "Sellers ship from their own shop or warehouse and are responsible for packing and handing the order over. Delivery times, tracking and availability shown on a listing come from the seller, and the delivery options and charges shown at checkout are estimates for that order — they are not a guaranteed delivery date. Delivery is charged once per order, not per store, unless checkout shows otherwise.": "বিক্রেতারা নিজেদের দোকান বা গুদাম থেকে পাঠান এবং প্যাক করা ও হস্তান্তরের দায়িত্ব তাদেরই। কোনো তালিকায় দেখানো ডেলিভারির সময়, ট্র্যাকিং ও উপলভ্যতা বিক্রেতার কাছ থেকে আসে, এবং চেকআউটে দেখানো ডেলিভারির বিকল্প ও চার্জ সেই অর্ডারের আনুমানিক হিসাব — তা নিশ্চিত ডেলিভারির তারিখ নয়। চেকআউটে অন্যভাবে না দেখালে ডেলিভারি চার্জ প্রতি অর্ডারে একবারই নেওয়া হয়, প্রতি দোকানে নয়।",
+  "Delivery details, estimates and tracking are explained in the": "ডেলিভারির বিবরণ, আনুমানিক সময় ও ট্র্যাকিং ব্যাখ্যা করা আছে",
+  ". If an order does not arrive, Buyer Protection covers non-receipt for 90 days (section 9).": "-তে। কোনো অর্ডার না পৌঁছালে, ক্রেতা সুরক্ষা না পাওয়ার ক্ষেত্রে ৯০ দিন পর্যন্ত প্রযোজ্য (বিভাগ ৯)।",
+  "for general issues, and for 90 days if the item never arrives (the protection window). If an item does not arrive, arrives damaged, or is not as described, open a dispute or return request from the order within that window and attach evidence (photos or a short description of the problem). The seller is expected to respond; if the two sides cannot agree, Nook reviews the evidence and decides, including a refund where one is due.": "সাধারণ সমস্যার জন্য, এবং পণ্য কখনো না পৌঁছালে ৯০ দিন পর্যন্ত সুরক্ষিত থাকে (সুরক্ষার সময়সীমা)। কোনো পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে, সেই সময়সীমার মধ্যে অর্ডার থেকে বিরোধ বা ফেরতের আবেদন খুলুন এবং প্রমাণ সংযুক্ত করুন (ছবি বা সমস্যার সংক্ষিপ্ত বিবরণ)। বিক্রেতার উত্তর দেওয়ার কথা; দুই পক্ষ একমত হতে না পারলে, Nook প্রমাণ পর্যালোচনা করে সিদ্ধান্ত নেয়, যেখানে প্রযোজ্য সেখানে রিফান্ডসহ।",
+  "An approved refund is recorded to the original payment method, and refunds typically take 3–20 working days to reach it once approved, depending on the bank or wallet. While no real payment is taken, refunds are record-only — no real money is returned because none was taken. Full details are in our": "অনুমোদিত রিফান্ড আসল পেমেন্ট মাধ্যমে রেকর্ড করা হয়, এবং অনুমোদনের পর তা পৌঁছাতে সাধারণত ৩–২০ কর্মদিবস লাগে, ব্যাংক বা ওয়ালেটের উপর নির্ভর করে। যতদিন কোনো আসল পেমেন্ট নেওয়া হচ্ছে না, রিফান্ড শুধু রেকর্ড হিসেবেই থাকে — কোনো আসল টাকা নেওয়া হয়নি বলে কোনো আসল টাকা ফেরত দেওয়া হয় না। পুরো বিবরণ আছে আমাদের",
+  " page.": " পাতায়।",
+  "You can cancel your own order while it is still placed or confirmed, from the order itself. Once it has shipped, it can no longer be cancelled — use the return or dispute path above instead.": "আপনার অর্ডার দেওয়া বা নিশ্চিত অবস্থায় থাকলে অর্ডার থেকেই তা বাতিল করতে পারবেন। পাঠানো হয়ে গেলে তা আর বাতিল করা যায় না — তার বদলে উপরের ফেরত বা বিরোধের পথ ব্যবহার করুন।",
+  "Sellers are independent third parties, not Nook. The contract for a product is between the buyer and the seller of that listing; Nook provides the marketplace, the order record and the dispute path in section 9. Seller verification (KYC) is required before a seller's listings can be published.": "বিক্রেতারা স্বতন্ত্র তৃতীয় পক্ষ, Nook নয়। কোনো পণ্যের চুক্তি ক্রেতা ও সেই তালিকার বিক্রেতার মধ্যে; Nook মার্কেটপ্লেস, অর্ডারের রেকর্ড ও ৯ নম্বর বিভাগের বিরোধের পথ দেয়। বিক্রেতার তালিকা প্রকাশের আগে বিক্রেতা যাচাই (KYC) আবশ্যক।",
+  "only. The fee is calculated on the goods subtotal, excluding shipping, and is reversed if an order is refunded. Payouts are recorded by bKash, Nagad or bank transfer, normally within 1–2 working days of a completed order; while no real payment is taken, no real payout money moves. Sellers must describe products honestly, keep stock information up to date, and ship within the time they promise. Seller-specific rules are in our": "শুধুমাত্র। ফি পণ্যের সাবটোটালের উপর হিসাব করা হয়, ডেলিভারি চার্জ বাদে, এবং অর্ডার ফেরত হলে তা ফেরত দেওয়া হয়। পেআউট bKash, Nagad বা ব্যাংক ট্রান্সফারের মাধ্যমে রেকর্ড করা হয়, সাধারণত সম্পন্ন অর্ডারের ১–২ কর্মদিবসের মধ্যে; যতদিন কোনো আসল পেমেন্ট নেওয়া হচ্ছে না, পেআউটের কোনো আসল টাকা লেনদেন হয় না। বিক্রেতাদের পণ্যের বর্ণনা সত্যভাবে দিতে হবে, স্টকের তথ্য হালনাগাদ রাখতে হবে, এবং প্রতিশ্রুত সময়ের মধ্যে পাঠাতে হবে। বিক্রেতা-নির্দিষ্ট নিয়ম আছে আমাদের",
+  " document.": " নথিতে।",
+  "Be honest in listings, reviews, questions and messages. Do not post false reviews, manipulate ratings, mislead buyers about a product, harass other users, or use Nook to collect other people's personal information. Reviews should describe your own genuine experience with the product.": "তালিকা, রিভিউ, প্রশ্ন ও বার্তায় সৎ থাকুন। মিথ্যা রিভিউ দেবেন না, রেটিং কারসাজি করবেন না, কোনো পণ্য সম্পর্কে ক্রেতাদের বিভ্রান্ত করবেন না, অন্য ব্যবহারকারীদের হয়রানি করবেন না, বা অন্য মানুষের ব্যক্তিগত তথ্য সংগ্রহে Nook ব্যবহার করবেন না। রিভিউতে পণ্য সম্পর্কে আপনার নিজের আসল অভিজ্ঞতা বর্ণনা করা উচিত।",
+  "You keep ownership of the photos, descriptions, reviews and other content you upload. By uploading it you give Nook permission to display it on the marketplace and in search results so the listing can be found and sold. Do not upload content you do not have the right to share. Content that breaks these terms may be removed.": "আপনি যে ছবি, বিবরণ, রিভিউ ও অন্যান্য কনটেন্ট আপলোড করেন, তার মালিকানা আপনারই থাকে। আপলোড করে আপনি Nook-কে মার্কেটপ্লেসে ও সার্চের ফলাফলে তা দেখানোর অনুমতি দেন, যাতে তালিকাটি খুঁজে পাওয়া যায় ও বিক্রি হয়। শেয়ার করার অধিকার নেই এমন কনটেন্ট আপলোড করবেন না। এই শর্তাবলী ভঙ্গকারী কনটেন্ট সরিয়ে দেওয়া হতে পারে।",
+  "Do not list counterfeit goods, unsafe or recalled products, illegal items, or anything that infringes someone else's intellectual property. Listings that break this rule may be removed, and repeat offenders may lose their store.": "জাল পণ্য, অনিরাপদ বা প্রত্যাহার করা পণ্য, অবৈধ পণ্য, বা অন্য কারও মেধাস্বত্ব লঙ্ঘন করে এমন কিছু তালিকাভুক্ত করবেন না। এই নিয়ম ভঙ্গকারী তালিকা সরিয়ে দেওয়া হতে পারে, এবং বারবার ভঙ্গকারীরা তাদের দোকান হারাতে পারেন।",
+  "Do not use Nook to defraud buyers or sellers, place orders you do not intend to complete, interfere with the site's security or normal operation, scrape or copy the catalogue to build a competing service, or break any law that applies to you. Accounts used this way may be restricted or closed.": "ক্রেতা বা বিক্রেতাদের প্রতারণা করতে, সম্পন্ন করার ইচ্ছা নেই এমন অর্ডার দিতে, সাইটের নিরাপত্তা বা স্বাভাবিক কার্যক্রমে হস্তক্ষেপ করতে, প্রতিযোগী সেবা বানাতে ক্যাটালগ স্ক্র্যাপ বা কপি করতে, বা আপনার ক্ষেত্রে প্রযোজ্য কোনো আইন ভাঙতে Nook ব্যবহার করবেন না। এভাবে ব্যবহৃত অ্যাকাউন্ট সীমাবদ্ধ বা বন্ধ করা হতে পারে।",
+  "The Nook name, logo and the site's own design and text belong to Nook. Product photos, descriptions and reviews belong to the people who uploaded them (section 11). Nothing in these terms gives you ownership of Nook's or anyone else's intellectual property.": "Nook-এর নাম, লোগো এবং সাইটের নিজস্ব নকশা ও লেখা Nook-এর। পণ্যের ছবি, বিবরণ ও রিভিউ যারা আপলোড করেছেন তাদেরই (বিভাগ ১১)। এই শর্তাবলীর কোনো কিছুই আপনাকে Nook বা অন্য কারও মেধাস্বত্বের মালিকানা দেয় না।",
+  "If you believe a listing infringes your rights, use the “Report IPR infringement” link in the site footer.": "কোনো তালিকা আপনার অধিকার লঙ্ঘন করে বলে মনে হলে, সাইটের ফুটারে থাকা “আইপিআর লঙ্ঘনের প্রতিবেদন” লিঙ্কটি ব্যবহার করুন।",
+  "We may update these terms when the marketplace changes; the date at the top shows the latest version. If you keep using Nook after a change, you accept the updated terms.": "মার্কেটপ্লেস বদলালে আমরা এই শর্তাবলী আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। পরিবর্তনের পরও Nook ব্যবহার চালিয়ে গেলে, আপনি আপডেট করা শর্তাবলী মেনে নিচ্ছেন।",
+  "Nook Market is a marketplace for Bangladesh, operating under Bangladesh law. Questions about these terms: contact us through the": "Nook Market বাংলাদেশের একটি মার্কেটপ্লেস, বাংলাদেশের আইনে পরিচালিত। এই শর্তাবলী সম্পর্কে প্রশ্ন থাকলে:",
 };
 export const label = (value) => t(value, Object.hasOwn(labels, value) ? labels[value] : value);
 /* F100 Loop 11 W5: PDP overview "Key details" line — the detail API
@@ -3539,7 +3708,7 @@ export const joinedProductsLabel = (n) => t(`Joined (${n} products)`, `\u09af\u0
 export const itemsLabel = (n) => t(`${n} item${n === 1 ? "" : "s"}`, `${bnDigits(n)}টি পণ্য`);
 export const departmentsLabel = (n) => t(`${n} department${n === 1 ? "" : "s"}`, `${bnDigits(n)}টি বিভাগ`);
 export const availableForLabel = (stock, name) =>
-  t(`${stock} available for ${name}`, `${bnDigits(stock)}টি উপলব্ধ — ${name} এর জন্য`);
+  t(`${stock} available for ${name}`, `${bnDigits(stock)}টি উপলব্ধ — ${label(name)} এর জন্য`);
 export const followersLabel = (n) =>
   t(n === 1 ? "1 follower" : `${n} followers`, n === 1 ? "১ জন ফলোয়ার" : `${bnDigits(n)} জন ফলোয়ার`);
 /* Loop 17 S1: static-HTML footers (commerce.html / index.html) carry
