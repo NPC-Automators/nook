@@ -14,6 +14,44 @@ export const API_BASE = "";
 
 const TOKEN_KEY = "nook-token";
 
+/* Council L18 FE-2 (E3 P3): GET /auth/me fired twice on every account
+   tab — the commerce header's role revalidation (storefront.js,
+   authRequired: false) and the account profile fetch (suite-data
+   getProfile). Measured on localhost they are SEQUENTIAL, not
+   concurrent: the header request settles ~60 ms in, the profile
+   request starts ~170 ms in (EN 1280; BN 390 gap ~400 ms), because
+   the suite prefetch waits on module load + cart. Pure in-flight
+   dedupe therefore cannot drop the duplicate, so the shared entry
+   also stays reusable for a short window after a SUCCESSFUL settle.
+   Guards that keep it from ever serving a stale user:
+   - the entry is keyed to the exact token string; a different token
+     (login / logout / register / demo-seller swap) never joins it;
+   - setToken()/clearToken() invalidate it outright, and every
+     login/logout/auth-changed path funnels through those two;
+   - PATCH /auth/me (and the session-revoking change-password /
+     delete-account calls) invalidate before AND after, so a GET
+     starting after the mutation always refetches;
+   - only successes are reused after settle — a rejection is shared
+     only while in flight, never replayed to a later caller;
+   - after the window, a sequential GET refetches normally.
+   No other endpoint is deduped.
+   Council L20 FIX-FE2 (E3 P3): the 1500 ms window still expired
+   before the account profile caller arrived on notifications /
+   unknown-tab / coupons loads under council load (auth/me x2,
+   request order auth/me, departments, cart, auth/me). suite.js now
+   kicks the profile fetch in parallel with the cart so it joins
+   this entry early; the window also widens to 5000 ms as the belt
+   for slow module loads. Staleness stays bounded by the window and
+   every same-tab mutation above invalidates outright, so a profile
+   PATCH is never served stale; auth/me carries only
+   id/email/name/phone/role/created_at (no balances). */
+const AUTH_ME_PATH = "/api/v1/auth/me";
+const AUTH_ME_REUSE_MS = 5000;
+let authMeEntry = null;
+function invalidateAuthMe() {
+  authMeEntry = null;
+}
+
 /** Error thrown for any non-2xx backend response. */
 export class ApiError extends Error {
   /**
@@ -40,6 +78,9 @@ export function getToken() {
 
 /** Store a JWT. Does not dispatch events; callers (login/register) do. */
 export function setToken(t) {
+  /* L18 FE-2: a token swap (login/register/demo/refresh) must never
+     let a later GET /auth/me join the previous token's shared entry. */
+  invalidateAuthMe();
   try {
     localStorage.setItem(TOKEN_KEY, t);
   } catch {
@@ -49,6 +90,9 @@ export function setToken(t) {
 
 /** Remove the stored JWT. */
 export function clearToken() {
+  /* L18 FE-2: logout / dead-session clear drops any shared
+     GET /auth/me entry with the token. */
+  invalidateAuthMe();
   try {
     localStorage.removeItem(TOKEN_KEY);
   } catch {
@@ -121,6 +165,17 @@ export async function refreshToken() {
   }
 }
 
+/* Council L6 (S-FE-2, E3-P1-1): not every 401 is a dead session.
+   POST /auth/change-password (and DELETE /auth/account) answer 401
+   "current password is incorrect" when the SUBMITTED password is
+   wrong — the session token is still valid. Treating that like an
+   expired session wipes a good token, pops the sign-in modal and
+   lies "Your session expired". Only a 401 whose message is NOT a
+   credential verdict may clear the session (the genuine session
+   messages are "invalid token", "missing or malformed Authorization
+   header", "user no longer exists"). */
+const CREDENTIAL_401_RE = /current password is incorrect/i;
+
 /* Friendly fallback for errors that carry no usable backend message
    (bare `http_<status>` codes / statusText). Real backend messages are
    kept verbatim — only the technical fallbacks are replaced. */
@@ -145,7 +200,11 @@ function friendlyStatusMessage(status) {
  *   this module has no static import cycle with it). Pass
  *   `authRequired: false` for the login/register calls themselves, so a
  *   failed sign-in surfaces its error in the form instead of reopening
- *   the modal.
+ *   the modal. Council L6 (E3-P1-1): a 401 whose message is a credential
+ *   verdict ("current password is incorrect") is NOT a dead session —
+ *   it is thrown as a plain ApiError with the token intact, so the
+ *   caller can show the server's message instead of signing the user
+ *   out.
  * - Token refresh (FX1): a token with <5 min left is refreshed before
  *   the request; a 401 refreshes once and retries the request once.
  * - Timeouts (FX1, W24-M1): every method is bounded to 30 s (GETs were
@@ -166,7 +225,7 @@ function friendlyStatusMessage(status) {
  *   `skipProactiveRefresh` (default false, internal): the refresh call
  *   itself sets it so a refresh never tries to refresh itself.
  */
-export async function api(path, { method = "GET", body, auth = true, headers = {}, authRequired = true, keepalive = false, skipProactiveRefresh = false, _retried = false } = {}) {
+async function apiRequest(path, { method = "GET", body, auth = true, headers = {}, authRequired = true, keepalive = false, skipProactiveRefresh = false, _retried = false } = {}) {
   const requestHeaders = { ...headers };
   if (body !== undefined) requestHeaders["Content-Type"] = "application/json";
   /* P0-SLOW (W5) follow-up: a 401 with NO token stored is a logged-out
@@ -211,7 +270,17 @@ export async function api(path, { method = "GET", body, auth = true, headers = {
         signal: AbortSignal.timeout(30000),
       });
     } catch (err) {
-      if (method === "GET" && attempt === 0) {
+      /* Council L7 (S-FE-2, FE-4 handoff): a timeout-abort is NOT a
+         transient network blip — the request already consumed its
+         full 30 s budget without an answer (AbortSignal.timeout
+         throws TimeoutError; a torn-down page throws AbortError).
+         Retrying it doubled a hung stats call to ~62 s of skeleton
+         on the affiliate page before the fallback could render.
+         Fail fast on aborts; genuine fast failures (network error,
+         429, 5xx) still retry once. Error code stays network_error
+         so callers' handling is unchanged. */
+      const aborted = err?.name === "TimeoutError" || err?.name === "AbortError";
+      if (method === "GET" && attempt === 0 && !aborted) {
         attempt++;
         await sleep(600);
         continue;
@@ -253,11 +322,18 @@ export async function api(path, { method = "GET", body, auth = true, headers = {
     /* FX1: a 401 with a token is first treated as an expired token,
        not a dead session — refresh once and replay the request once.
        Only if the refresh fails does the session get cleared and the
-       sign-in modal open (the old behaviour). */
-    if (res.status === 401 && authRequired && hadToken && !_retried) {
+       sign-in modal open (the old behaviour).
+       Council L6 (S-FE-2, E3-P1-1): a credential 401 ("current
+       password is incorrect") is NOT an expired token — refreshing
+       and replaying would 401 again on a still-valid token, so skip
+       both the refresh and the session clear and let the caller show
+       the server's message. */
+    const isCredential401 =
+      res.status === 401 && CREDENTIAL_401_RE.test(message);
+    if (res.status === 401 && authRequired && hadToken && !_retried && !isCredential401) {
       const freshToken = await refreshToken().catch(() => null);
       if (freshToken) {
-        return api(path, {
+        return apiRequest(path, {
           method,
           body,
           auth,
@@ -269,7 +345,7 @@ export async function api(path, { method = "GET", body, auth = true, headers = {
         });
       }
     }
-    if (res.status === 401 && authRequired && hadToken) {
+    if (res.status === 401 && authRequired && hadToken && !isCredential401) {
       clearToken();
       window.dispatchEvent(new CustomEvent("nook:auth-required"));
       // Lazy import: api.js must not statically import auth.js.
@@ -284,6 +360,125 @@ export async function api(path, { method = "GET", body, auth = true, headers = {
 
   if (json && typeof json === "object" && "data" in json) return json.data;
   return json;
+}
+
+/**
+ * Public request entry point — same contract as apiRequest above,
+ * plus the L18 FE-2 GET /auth/me sharing described at AUTH_ME_PATH.
+ * The two account-tab callers disagree on 401 handling: the header
+ * role check passes authRequired: false (a background check must
+ * never pop sign-in or clear the session), the profile fetch uses
+ * the default true (a dead session clears + opens sign-in, after a
+ * refresh attempt). Sharing one request must not let either caller
+ * inherit the other's semantics, so the shared request itself runs
+ * with authRequired: false (no clear, no modal, no refresh-retry
+ * inside apiRequest) and this wrapper re-applies the strong
+ * semantics once, only if at least one joined caller asked for
+ * them: refresh once and retry once on 401, else clear the token,
+ * dispatch "nook:auth-required" and open sign-in — exactly what
+ * apiRequest would have done for that caller alone. A header-only
+ * 401 keeps its old behaviour byte for byte (plain ApiError, token
+ * untouched). The token-identity re-check before clearing means a
+ * login that landed while the shared request was in flight can
+ * never be signed out by the previous token's 401.
+ */
+export async function api(path, opts = {}) {
+  const {
+    method = "GET",
+    body,
+    auth = true,
+    headers = {},
+    authRequired = true,
+    keepalive = false,
+  } = opts;
+  /* Mutations that change what GET /auth/me would answer (or revoke
+     the session) are never deduped and drop any shared entry on both
+     sides, so no GET starting after them can join a pre-mutation
+     entry. PATCH /auth/me is the profile save. */
+  const invalidatesAuthMe =
+    (path === AUTH_ME_PATH && method === "PATCH") ||
+    path === "/api/v1/auth/change-password" ||
+    (path === "/api/v1/auth/account" && method === "DELETE");
+  if (invalidatesAuthMe) {
+    invalidateAuthMe();
+    try {
+      return await apiRequest(path, opts);
+    } finally {
+      invalidateAuthMe();
+    }
+  }
+  const dedupeable =
+    path === AUTH_ME_PATH &&
+    method === "GET" &&
+    auth &&
+    body === undefined &&
+    !keepalive &&
+    Object.keys(headers).length === 0;
+  if (!dedupeable) return apiRequest(path, opts);
+
+  const token = getToken();
+  let entry = authMeEntry;
+  const reusable =
+    entry &&
+    entry.token === token &&
+    (entry.settledAt === 0 ||
+      (entry.ok && Date.now() - entry.settledAt <= AUTH_ME_REUSE_MS));
+  if (!reusable) {
+    entry = { token, wantsAuthRequired: false, settledAt: 0, ok: false, promise: null };
+    authMeEntry = entry;
+    entry.promise = (async () => {
+      const sessionDead = () => {
+        clearToken();
+        window.dispatchEvent(new CustomEvent("nook:auth-required"));
+        import("./auth.js")
+          .then((m) => m.showLogin())
+          .catch(() => {});
+      };
+      try {
+        const result = await apiRequest(path, { ...opts, authRequired: false });
+        entry.ok = true;
+        return result;
+      } catch (err) {
+        const isSession401 =
+          err?.status === 401 &&
+          token &&
+          !CREDENTIAL_401_RE.test(err.message ?? "");
+        if (!isSession401) throw err;
+        /* Strong-semantics caller joined: one refresh + one retry,
+           mirroring apiRequest. wantsAuthRequired is read live, so a
+           caller that joined during the refresh still counts. */
+        if (entry.wantsAuthRequired && getToken() === token) {
+          const freshToken = await refreshToken().catch(() => null);
+          if (freshToken) {
+            try {
+              const result = await apiRequest(path, {
+                ...opts,
+                authRequired: false,
+                _retried: true,
+              });
+              entry.ok = true;
+              entry.token = freshToken;
+              return result;
+            } catch (retryErr) {
+              if (
+                retryErr?.status === 401 &&
+                entry.wantsAuthRequired &&
+                getToken() === freshToken
+              )
+                sessionDead();
+              throw retryErr;
+            }
+          }
+        }
+        if (entry.wantsAuthRequired && getToken() === token) sessionDead();
+        throw err;
+      } finally {
+        entry.settledAt = Date.now();
+      }
+    })();
+  }
+  if (authRequired) entry.wantsAuthRequired = true;
+  return entry.promise;
 }
 
 /**

@@ -975,7 +975,20 @@ function bindHomeChrome() {
   });
   get("welcome-register")?.addEventListener("click", () => showRegister());
   get("freeship-card")?.addEventListener("click", () => {
-    get("choice-dialog")?.showModal();
+    /* D1-5 port: dialog strings through i18n (title/Learn more had
+       no dictionary key, so BN showed English). */
+    const dlg = get("choice-dialog");
+    if (dlg) {
+      const title = dlg.querySelector("#choice-dialog-title");
+      if (title) title.textContent = t("Nook Commitment", "নুকের অঙ্গীকার");
+      const strong = dlg.querySelector(".commitment-body strong");
+      if (strong) strong.textContent = local("Free shipping");
+      const grey = dlg.querySelector(".commitment-grey");
+      if (grey) grey.textContent = local("Free shipping on orders over ৳1,500");
+      const learn = dlg.querySelector(".commitment-learn");
+      if (learn) learn.textContent = t("Learn more", "আরও জানুন");
+    }
+    dlg?.showModal();
   });
   /* No newsletter backend exists: say so honestly instead of
      pretending the address was subscribed anywhere. */
@@ -2216,11 +2229,38 @@ function countCart() {
   get("cart-button")?.setAttribute("aria-label", cartLabel);
   document.querySelector("a.market-cart")?.setAttribute("aria-label", cartLabel);
 }
+/* D1-5 port: toast strings through i18n — known messages map
+   EN->BN here (no dictionary keys existed); server messages pass
+   through. D1-14 port: visible promptly, stays ~3.5s (was 2s). */
+const TOAST_BN = {
+  "Sign in to add items to your cart.": "কার্টে পণ্য যোগ করতে সাইন ইন করুন।",
+  "Sign in to save products.": "পণ্য সংরক্ষণ করতে সাইন ইন করুন।",
+  "This product is unavailable.": "এই পণ্যটি এখন পাওয়া যাচ্ছে না।",
+  "Added to your cart": "আপনার কার্টে যোগ হয়েছে",
+  "Cart updated": "কার্ট হালনাগাদ হয়েছে",
+  "Product saved": "পণ্য সংরক্ষিত হয়েছে",
+  "Product removed from saved items": "সংরক্ষিত তালিকা থেকে পণ্য সরানো হয়েছে",
+  "That item is no longer in stock": "ওই পণ্যটি আর স্টকে নেই",
+  "That's the most available": "এর বেশি পাওয়া যাবে না",
+  "Couldn't load this product.": "এই পণ্যটি লোড করা যায়নি।",
+  "Couldn't update your cart. Please try again.": "কার্ট হালনাগাদ করা যায়নি। আবার চেষ্টা করুন।",
+  "Couldn't update your saved products.": "সংরক্ষিত পণ্য হালনাগাদ করা যায়নি।",
+  "Thanks — your feedback was saved on this device.": "ধন্যবাদ — আপনার মতামত এই ডিভাইসে সংরক্ষিত হয়েছে।",
+};
 function announce(message) {
-  get("toast").textContent = message;
-  get("toast").classList.add("visible");
+  const toast = get("toast");
+  toast.textContent = TOAST_BN[message] ? t(message, TOAST_BN[message]) : message;
+  toast.style.transition = "none";
+  toast.style.opacity = "1";
+  toast.style.transform = "translate(-50%, 0)";
+  toast.classList.add("visible");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => get("toast").classList.remove("visible"), 2000);
+  toastTimer = setTimeout(() => {
+    toast.classList.remove("visible");
+    toast.style.transition = "";
+    toast.style.opacity = "";
+    toast.style.transform = "";
+  }, 3500);
 }
 function row(item, extra = "", aside = "", unitPrice = null) {
   return `<div class="line-item">${photo(item)}<div><button type="button" class="product-title" data-product="${item.id}">${esc(item.name)}</button><p class="panel-note">${price(unitPrice ?? item.price)}</p>${extra}</div>${aside}</div>`;

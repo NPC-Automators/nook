@@ -63,35 +63,46 @@
    seller pin), FX2b (card-notes wrapper + reserve), FX6 (all 5 CSS
    incl. auth-modal tokens, header collapse, gate centering, legal
    red->orange). Single bump for the whole wave-2 batch. */
-const CACHE_VERSION = "nook-v82"; // parallel-copy merge: account/Q&A/catalogue timeout+retry, wishlist owner route, cart full header, auth modal 320 fit + forgot, toast BN, 2026-12-09
+/* ACCOUNT-FIX 2026-12-09: v85 — Cloudflare overrides origin no-cache
+   on JS/CSS/sw.js with max-age=14400, so browsers ran pre-fix JS for
+   up to 4h. server.mjs now rewrites HTML asset refs to
+   /market-assets/nook-v85/<file>?v=nook-v85 (path segment defeats
+   this worker's ignoreSearch shell match + the CF cache), pwa.js
+   registers /sw.js?v=nook-v85 with updateViaCache:"none" + update(),
+   and SHELL_FILES below use the same versioned paths. */
+const CACHE_VERSION = "nook-v85"; // Account-fix (asset cache-busting, SW update flow), 2026-12-09
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
+/* Versioned paths (account-fix 2026-12-09): must match the URLs
+   server.mjs rewrites into HTML, so the install-time cache.addAll
+   fetches fresh files instead of Cloudflare's 4h-cached copies. */
+const asset = (name) => `/market-assets/${CACHE_VERSION}/${name}?v=${CACHE_VERSION}`;
 const SHELL_FILES = [
   "/",
   "/index.html",
   "/commerce.html",
-  "/market-assets/market.css",
-  "/market-assets/storefront.css",
-  "/market-assets/suite.css",
-  "/market-assets/market.js",
-  "/market-assets/api.js",
-  "/market-assets/auth.js",
-  "/market-assets/suite-data.js",
-  "/market-assets/discovery.js",
-  "/market-assets/taxonomy.js",
-  "/market-assets/icons.js",
-  "/market-assets/store-language.js",
-  "/market-assets/storefront.js",
-  "/market-assets/catalog.js",
-  "/market-assets/suite.js",
-  "/market-assets/seller.js",
-  "/market-assets/seller-landing.css",
-  "/market-assets/auth-modal.css",
-  "/market-assets/help.js",
-  "/market-assets/contact.js",
-  "/market-assets/pwa.js",
-  "/market-assets/shortcuts.js",
+  asset("market.css"),
+  asset("storefront.css"),
+  asset("suite.css"),
+  asset("market.js"),
+  asset("api.js"),
+  asset("auth.js"),
+  asset("suite-data.js"),
+  asset("discovery.js"),
+  asset("taxonomy.js"),
+  asset("icons.js"),
+  asset("store-language.js"),
+  asset("storefront.js"),
+  asset("catalog.js"),
+  asset("suite.js"),
+  asset("seller.js"),
+  asset("seller-landing.css"),
+  asset("auth-modal.css"),
+  asset("help.js"),
+  asset("contact.js"),
+  asset("pwa.js"),
+  asset("shortcuts.js"),
   "/favicon.ico",
 ];
 
@@ -118,6 +129,14 @@ self.addEventListener("install", (event) => {
            caches below still fill in on later visits. */
       }),
   );
+});
+
+/* pwa.js posts this to a waiting worker so an update activates
+   immediately instead of waiting for every tab to close
+   (account-fix 2026-12-09). Install already skipWaiting()s; this
+   covers workers that reached "waiting" before that ran. */
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {

@@ -3095,6 +3095,12 @@ const GUIDE_SECTIONS = [
 ];
 function guidesPage(params) {
   const q = (params.get("q") ?? "").toLowerCase();
+  /* Seller-support prefill (2026-12-09): the contact endpoint needs a
+     name + email — prefill from the signed-in seller / store, both
+     fields stay editable. Display name only (never the raw stored
+     name) and no invented fallback identity. */
+  const supportName = displayStoreName(apiCache().me?.name ?? cachedStore()?.name ?? "").slice(0, 80);
+  const supportEmail = apiCache().me?.email ?? storeProfile(activeStoreId())?.email ?? "";
   return `<section class="surface pad">
   <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="guides">
   <label>${storeLabel("Search guides")}<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="${storeLabel("e.g. payout, returns, fees")}" maxlength="80"></label><button class="solid" type="submit">${storeLabel("Search")}</button></form>
@@ -3105,7 +3111,7 @@ function guidesPage(params) {
   }).join("")}
   <h3>${storeLabel("Notice Center")}</h3><p class="muted">${storeLabel("No platform notices yet — notices from Nook (policy changes, sale dates, payout updates) will appear here when there are any.")}</p>
   <h3>${storeLabel("Historical rules")}</h3><p class="muted">${storeLabel("No rule changes have been published yet.")}</p>
-  <h3>${storeLabel("Contact Nook seller support")}</h3><form class="suite-form" data-form="seller-support"><label>${storeLabel("Your question")}<textarea name="message" rows="3" required maxlength="500"></textarea></label><button class="solid">${storeLabel("Send to support")}</button><p class="muted">${storeLabel("We reply within 1 working day.")}</p></form></section>`;
+  <h3>${storeLabel("Contact Nook seller support")}</h3><form class="suite-form" data-form="seller-support"><label>${storeLabel("Your name")}<input name="name" required maxlength="80" autocomplete="name" value="${esc(supportName)}"></label><label>${t("Email address", "ইমেইল ঠিকানা")}<input name="email" type="email" required maxlength="200" autocomplete="email" value="${esc(supportEmail)}"></label><label>${storeLabel("Your question")}<textarea name="message" rows="3" required maxlength="2000"></textarea></label><small class="muted">${t("At least 20 characters. Do not include passwords or payment details.", "কমপক্ষে ২০ অক্ষর। পাসওয়ার্ড বা পেমেন্টের তথ্য লিখবেন না।")}</small><button class="solid" type="submit">${storeLabel("Send to support")}</button><p class="muted">${t("Your message goes to Nook's contact inbox. If Nook replies, it will be to the email address above.", "আপনার বার্তা Nook-এর যোগাযোগ ইনবক্সে যাবে। Nook উত্তর দিলে তা উপরের ইমেইল ঠিকানায় পাঠানো হবে।")}</p></form></section>`;
 }
 function dsCentrePage(params) {
   const sub = params.get("sub") ?? "find";
@@ -4396,9 +4402,12 @@ function registerFieldError(fieldName, message, notify) {
    before its POST settles, so the document-submit guard in suite.js
    cannot cover it. */
 let registerBusy = false;
+/* Seller-support in-flight flag — sellerSubmit returns before its
+   POST settles, so suite.js's submit guard cannot cover it. */
+let sellerSupportBusy = false;
 
 /* ---------- submissions ---------- */
-export function sellerSubmit(type, data, { paint, notify, modal }) {
+export function sellerSubmit(type, data, { paint, notify, modal, form }) {
   if (type === "seller-register") {
     const step = Number(data.step || 1);
     const draft = { ...read("seller-register-draft", {}), ...data };
@@ -5387,8 +5396,52 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
   } else if (type === "seller-payment") {
     write("seller-payments", [{ id: data.id || recordId("REC"), f0: data.method, f1: data.provider || "" }, ...list("payments").filter((x) => x.id !== data.id)]);
   } else if (type === "seller-support") {
-    write("seller-support", [{ message: data.message.trim(), at: new Date().toISOString() }, ...read("seller-support", [])]);
-    notify("Support request sent — we reply within 1 working day.");
+    /* Honesty fix (2026-12-09): this used to save to localStorage and
+       toast "sent" — Nook never received anything. It now posts to
+       the real contact inbox (POST /api/v1/contact, topic "selling"
+       from contact.rs TOPICS); the success toast fires ONLY on
+       HTTP 200, any other outcome says plainly it has not been sent
+       and keeps the typed text. Nothing is written to localStorage.
+       Returns false so suite.js shows no interim "Saved." toast and
+       no repaint wipes the form before the POST settles. */
+    const name = (data.name ?? "").trim();
+    const email = (data.email ?? "").trim();
+    const message = (data.message ?? "").trim();
+    if (!name) { notify(t("Enter your name — your message has not been sent.", "আপনার নাম লিখুন — আপনার বার্তা পাঠানো হয়নি।")); return false; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { notify(t("Enter a valid email address — your message has not been sent.", "সঠিক ইমেইল ঠিকানা লিখুন — আপনার বার্তা পাঠানো হয়নি।")); return false; }
+    if ([...message].length < 20) { notify(t("Write at least 20 characters — your message has not been sent.", "কমপক্ষে ২০ অক্ষর লিখুন — আপনার বার্তা পাঠানো হয়নি।")); return false; }
+    if (sellerSupportBusy) return false;
+    sellerSupportBusy = true;
+    const btn = form?.querySelector('button[type="submit"]');
+    const btnLabel = btn?.textContent;
+    /* suite.js re-enables the submitter in its finally right after we
+       return — disable on the next microtask so it sticks. */
+    queueMicrotask(() => { if (btn?.isConnected) { btn.disabled = true; btn.textContent = t("Sending…", "পাঠানো হচ্ছে…"); } });
+    void (async () => {
+      let status = 0;
+      try {
+        const res = await fetch("/api/v1/contact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, email, topic: "selling", message }),
+          signal: AbortSignal.timeout(30000),
+        });
+        status = res.status;
+        await res.text().catch(() => "");
+      } catch { status = 0; }
+      sellerSupportBusy = false;
+      if (btn?.isConnected) { btn.disabled = false; if (btnLabel) btn.textContent = btnLabel; }
+      if (status === 200) {
+        const ta = form?.querySelector('textarea[name="message"]');
+        if (ta) ta.value = "";
+        notify(t("Support request sent — Nook has received it.", "সহায়তার অনুরোধ পাঠানো হয়েছে — Nook তা পেয়েছে।"));
+      } else if (status === 429) {
+        notify(t("Your message has not been sent — too many messages from this connection in the last hour. Please wait and try again later.", "আপনার বার্তা পাঠানো হয়নি — গত এক ঘণ্টায় এই সংযোগ থেকে অনেক বার্তা পাঠানো হয়েছে। অনুগ্রহ করে অপেক্ষা করে পরে আবার চেষ্টা করুন।"));
+      } else {
+        notify(t("Your message has not been sent — please try again. Your text is still in the form.", "আপনার বার্তা পাঠানো হয়নি — অনুগ্রহ করে আবার চেষ্টা করুন। আপনার লেখা এখনো ফর্মেই আছে।"));
+      }
+    })();
+    return false;
   } else return false;
   paint();
   return true;

@@ -149,6 +149,42 @@ export const trendingTermsBn = [
 const trendingPlaceholderTerms = () =>
   storeLanguage() === "bn" ? trendingTermsBn : trendingTerms;
 
+/* Council Loop 18 FE-1 (E5 P3-1): the commerce header squeezes the
+   search input to 115.4px @1025 (avail 91.4 vs need 139.5 EN, 71.8 vs
+   89.8 BN), clipping "Search: Headphones" to "Search: Hea" through
+   ~1070 (longer rotating terms clip further up the band). Shorten to
+   plain "Search"/"খুঁজুন" whenever the full placeholder measurably
+   does not fit the non-home header at ≥1025px — measured against the
+   live input, so every term/width/language that fits keeps the full
+   rotating placeholder exactly as before. The home header
+   (.home-search) and the stacked ≤1024 header are untouched.
+   Council Loop 19 FIX-FE1 (E7 P3): the fit check now runs on every
+   header/width, not just non-home ≥1025px. The ≤650px input font is
+   16px (iOS focus-zoom fix), so the longest EN term ("Search:
+   Kitchen & Dining", ~184px at 16px) no longer fits the 165-171px
+   avail at 360px, and it already clipped at 768px home (160.8px need
+   vs 142px avail at 14px) before this change. Wherever the full
+   placeholder measurably fits it is unchanged — incl. the whole
+   1025-1280 band (avail ≥344px home, commerce already fit-checked)
+   and 390px (avail 185px ≥ ~184px worst term EN, 150.5px BN). */
+let searchPlaceholderAt = 0;
+let placeholderMeasureCtx = null;
+function searchPlaceholderFor(input, term) {
+  const full = t(`Search: ${term}`, `খুঁজুন: ${term}`);
+  if (!input) return full;
+  const style = getComputedStyle(input);
+  const avail = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  if (!(avail > 0)) return full;
+  placeholderMeasureCtx ??= document.createElement("canvas").getContext("2d");
+  placeholderMeasureCtx.font = style.font;
+  return placeholderMeasureCtx.measureText(full).width <= avail ? full : t("Search", "খুঁজুন");
+}
+function applySearchPlaceholder(input) {
+  if (!input || input.value) return;
+  const terms = trendingPlaceholderTerms();
+  input.placeholder = searchPlaceholderFor(input, terms[searchPlaceholderAt % terms.length]);
+}
+
 /* AliExpress top-level order, measured live 29 Nov 2026 (slice 02):
    exactly 25 rows. Each row maps to the Nook department that carries it;
    "Motorcycles & Powersports" has no Nook department of its own and
@@ -294,11 +330,13 @@ let headerDeliveryCallback = null;
 export function storefrontHeader(container, { count = 0, home = false, department = "all" } = {}) {
   container.classList.add("market-header");
   document.documentElement.lang = storeLanguage();
-  /* Simplified header (H-26/H-27): cart page, and any page opened with
+  /* Simplified header (H-26/H-27): only a page opened with
      ?disableNav=YES (SuperDeals immersive link) — no second nav row.
-     The All Categories pill moves into the main row in that mode. */
+     The All Categories pill moves into the main row in that mode.
+     Cart gets the full header + nav like account (parallel-copy
+     D3-02 port). */
   const params = new URLSearchParams(location.search);
-  const simpleHeader = params.get("view") === "cart" || params.get("disableNav") === "YES";
+  const simpleHeader = params.get("disableNav") === "YES";
   const loggedIn = (() => { try { return isLoggedIn(); } catch { return false; } })();
   /* Seller role from the Seller Center's cached profile (seller.js
      caches GET /auth/me in "seller-api-cache"): only a signed-in
@@ -476,6 +514,9 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       <a href="${url("seller")}" class="market-sell">${label("Sell on Nook")}</a>
       <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
     </nav>`}`;
+  /* Loop 18 FE-1: fit the placeholder to the squeezed commerce
+     search input on every header (re)paint — see searchPlaceholderFor. */
+  applySearchPlaceholder(container.querySelector("#search"));
   renderBottomNav(count);
 }
 
@@ -654,6 +695,43 @@ function scheduleReserveRelease(grid, old) {
     }
   }, 120);
 }
+/* Council Loop 20 (FIX-FE1, superdeals fast-scroll strand 270/275):
+   suite.js disarms its infinite scroll after every page load
+   (armed=false) and only re-arms when the IntersectionObserver
+   reports the sentinel NOT intersecting. On a fast scroll that
+   not-intersecting entry can arrive while the fetch is still in
+   flight; loadNext then sets armed=false on completion and no
+   further IO transition ever fires (the sentinel stays above the
+   viewport), so the last page never loads while parked at the
+   bottom — a synthetic scroll event cannot help, suite's fallback
+   also goes through the disarmed loadNext. suite's sentinel CLICK
+   handler is the one path that re-arms (armed=true) before loading,
+   and its loading flag dedupes, so when the sentinel is already
+   above the viewport with pages remaining, click it. Checked on
+   every reserve update (each append), on scroll, and on a short
+   recheck timer while a load is in flight / the click handler is
+   not bound yet (capped per page; an error state stops the timer
+   because its text matches none of the states below). */
+let sentinelNudgeTimer = 0;
+let sentinelNudgeTries = 0;
+let sentinelNudgeNext = 0;
+function nudgePastSentinel() {
+  const sentinel = document.getElementById("infinite-sentinel");
+  if (!sentinel) return;
+  const next = Number(sentinel.dataset.nextPage);
+  const total = Number(sentinel.dataset.totalPages);
+  if (!(next >= 2 && next <= total)) return;
+  if (next !== sentinelNudgeNext) { sentinelNudgeNext = next; sentinelNudgeTries = 0; }
+  if (sentinel.getBoundingClientRect().bottom >= 0) { sentinelNudgeTries = 0; return; }
+  const txt = sentinel.textContent.trim();
+  const ready = txt === "" || txt === "Scroll to load more" || txt === "আরও দেখতে স্ক্রল করুন";
+  const loading = txt === "Loading more…" || txt === "আরও লোড হচ্ছে…";
+  if (ready) sentinel.click();
+  if ((ready || loading) && sentinelNudgeTries < 40 && !sentinelNudgeTimer) {
+    sentinelNudgeTries += 1;
+    sentinelNudgeTimer = setTimeout(() => { sentinelNudgeTimer = 0; nudgePastSentinel(); }, 300);
+  }
+}
 function searchGridTotalCards(sentinel, loaded) {
   const countEl = document.getElementById("result-count");
   if (countEl) {
@@ -757,15 +835,15 @@ function reserveSearchGridPage(grid) {
     lastSearchReserve = Math.max(lastSearchReserve, old);
   }
   /* Jump-to-bottom stall: with the sentinel pinned to the content
-     end, a jump past it leaves it far above the viewport — IO never
+     end, a jump past it leaves it above the viewport — IO never
      intersects and suite's scroll fallback only runs on scroll
      events, which stop firing once parked at the bottom, so loading
-     stalls (measured stuck at 36/275). Nudge suite's own fallback
-     with a synthetic scroll event; its loading flag dedupes, and
-     each append re-checks here, cascading to the last page. */
-  if (sentinel.getBoundingClientRect().bottom < -400) {
-    window.dispatchEvent(new Event("scroll"));
-  }
+     stalls (measured stuck at 36/275, and at 270/275 on Loop 20's
+     fast scroll, where the synthetic scroll event this used to send
+     hit suite's disarmed loadNext and no-oped). nudgePastSentinel
+     re-arms via the sentinel's click handler instead; each append
+     re-checks here, cascading to the last page. */
+  nudgePastSentinel();
 }
 if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
   /* Loop 15 FE-1: BN search h1 stayed raw English ("Dress Shoes")
@@ -804,10 +882,15 @@ if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") 
     reserveSearchGridPage(grid);
   };
   new MutationObserver(checkSearchGrid).observe(document.documentElement, { childList: true, subtree: true });
-  /* Release a leftover last-page reserve once it scrolls off-screen. */
+  /* Release a leftover last-page reserve once it scrolls off-screen.
+     While pages remain, a fast scroll that jumps the sentinel above
+     the viewport must still load the next page (Loop 20 FIX-FE1) —
+     the append-time check in reserveSearchGridPage only runs when a
+     page lands, so check on scroll too. */
   window.addEventListener("scroll", () => {
+    if (document.getElementById("infinite-sentinel")) { nudgePastSentinel(); return; }
     const grid = document.getElementById("search-grid");
-    if (grid?.style.minHeight && !document.getElementById("infinite-sentinel")) reserveSearchGridPage(grid);
+    if (grid?.style.minHeight) reserveSearchGridPage(grid);
   }, { passive: true });
 }
 
@@ -1174,15 +1257,19 @@ export function bindStorefrontHeader(container, onDelivery) {
     }
   });
   /* Rotating search placeholder (H-03): a real subcategory term, cycled
-     while the box is empty and unfocused. */
-  const searchInputEarly = container.querySelector("#search");
-  let placeholderAt = 0;
+     while the box is empty and unfocused. Query the input fresh each
+     tick — the header re-paints on commerce renders, detaching the
+     node captured at bind time. Loop 18 FE-1: applySearchPlaceholder
+     shortens the term when it would clip in the commerce band. */
   setInterval(() => {
-    if (!searchInputEarly || searchInputEarly.value || document.activeElement === searchInputEarly) return;
-    const terms = trendingPlaceholderTerms();
-    placeholderAt = (placeholderAt + 1) % terms.length;
-    searchInputEarly.placeholder = t(`Search: ${terms[placeholderAt]}`, `খুঁজুন: ${terms[placeholderAt]}`);
+    const input = container.querySelector("#search");
+    if (!input || input.value || document.activeElement === input) return;
+    searchPlaceholderAt = (searchPlaceholderAt + 1) % trendingPlaceholderTerms().length;
+    applySearchPlaceholder(input);
   }, 4000);
+  /* Crossing into/out of the squeezed band restores/shortens at once
+     instead of waiting for the next rotation tick. */
+  window.addEventListener("resize", () => applySearchPlaceholder(container.querySelector("#search")));
   drawer.addEventListener("click", (event) => {
     if (event.target === drawer) {
       const { left, top, right, bottom } = drawer.getBoundingClientRect();

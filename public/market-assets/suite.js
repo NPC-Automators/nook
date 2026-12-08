@@ -204,6 +204,20 @@ function signInEmpty(title, noteText) {
    persisted locally). `authedNow` is set by prefetchCommerce before
    every render, so the sync render functions can branch on it. */
 let authedNow = false;
+/* Parallel-copy D3-01 port: no prefetch may hang the page forever.
+   Account/Q&A fetches race an 8s timeout and fall back to an honest
+   error state with retry instead of an endless skeleton. (Main
+   already fetched the account jobs in parallel — Council L7 — the
+   missing half was the bound + error surface.) */
+const FETCH_TIMEOUT_MS = 8000;
+function withTimeout(promise, ms = FETCH_TIMEOUT_MS) {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), ms)),
+  ]);
+}
+let accountLoadError = false;
+let wishlistLoadError = false;
 let serverCart = null, serverOrders = null, serverOrderDetails = {}, serverProfile = null;
 /* Council L2 (S-FE-2): cart-load outcome — a failed GET /cart must
    render a loading/error state, never an empty cart. serverCart stays
@@ -517,17 +531,75 @@ function allCartLines() {
   for (const g of serverCart?.stores ?? []) for (const l of g.lines ?? []) lines.push(l);
   return lines;
 }
+/* Council L20 FIX-FE2 (E2 P2): selection checkboxes were dead —
+   syncCartSelection() re-added EVERY cart line missing from
+   cartSelection on each render, undoing the change handler's delete
+   in the same paint. "Missing from selection" conflated two states:
+   a genuinely new line (seed it selected) and a line the buyer
+   explicitly deselected (leave it deselected). cartSelectionKnown
+   separates them: it remembers every line key the cart has shown,
+   so sync seeds only keys it has never seen. Both sets persist
+   (cart-selection + cart-selection-known) so deselection survives
+   re-renders, qty changes and reloads. Pruning: keys no longer in
+   the cart are forgotten from both sets — a later re-add is a new
+   line and seeds selected — EXCEPT held lines (set aside for
+   checkout): their known/selection state is kept while they are out
+   of the server cart, so restore never resurrects a deselection.
+   When the cart has not loaded yet (serverCart null: first paint,
+   guest, load error) sync is a no-op — pruning against an unknown
+   cart would wipe the persisted deselection before the real cart
+   lands. */
 let cartSelection = new Set(read("cart-selection", []));
+let cartSelectionKnown = new Set(read("cart-selection-known", []));
+function writeCartSelection() {
+  write("cart-selection", [...cartSelection]);
+  write("cart-selection-known", [...cartSelectionKnown]);
+}
 function syncCartSelection() {
+  if (serverCart == null) return;
   const keys = allCartLines().map(cartLineKey);
+  const heldKeys = new Set(heldCartLines().map((h) => `${h.product_id}|${h.variant_id ?? ""}`));
   let changed = false;
-  for (const k of keys) if (!cartSelection.has(k)) { cartSelection.add(k); changed = true; }
-  for (const k of [...cartSelection]) if (!keys.includes(k)) { cartSelection.delete(k); changed = true; }
-  if (changed) write("cart-selection", [...cartSelection]);
+  for (const k of keys)
+    if (!cartSelectionKnown.has(k)) { cartSelectionKnown.add(k); cartSelection.add(k); changed = true; }
+  for (const k of [...cartSelectionKnown])
+    if (!keys.includes(k) && !heldKeys.has(k)) { cartSelectionKnown.delete(k); changed = true; }
+  for (const k of [...cartSelection])
+    if (!keys.includes(k) && !heldKeys.has(k)) { cartSelection.delete(k); changed = true; }
+  if (changed) writeCartSelection();
+}
+/* Partial selection reads as indeterminate on Select-all / store
+   boxes (HTML has no attribute for it — set after paint). Clicking
+   an indeterminate box checks it, so the handlers' checked branch
+   selects the whole group, as before. */
+function syncCartCheckboxIndeterminate() {
+  const lineBoxes = [...main.querySelectorAll("input[data-cart-select]")];
+  if (!lineBoxes.length) return;
+  const allBox = main.querySelector("input[data-cart-select-all]");
+  if (allBox) {
+    const n = lineBoxes.filter((b) => b.checked).length;
+    allBox.indeterminate = n > 0 && n < lineBoxes.length;
+  }
+  for (const section of main.querySelectorAll(".cart-store")) {
+    const storeBox = section.querySelector("input[data-cart-select-store]");
+    if (!storeBox) continue;
+    const boxes = [...section.querySelectorAll("input[data-cart-select]")];
+    const n = boxes.filter((b) => b.checked).length;
+    storeBox.indeterminate = n > 0 && n < boxes.length;
+  }
 }
 function selectedCartLines() {
   syncCartSelection();
   return allCartLines().filter((l) => cartSelection.has(cartLineKey(l)));
+}
+/* L20 FIX-FE2: cart LINES carry no store_id (only the group does),
+   so filtering allCartLines() by l.store_id matched nothing and
+   the store checkbox (and Buy-from-this-Seller) were dead even
+   once selection itself worked. Resolve store -> line keys via
+   the groups. */
+function cartLineKeysForStore(storeId) {
+  const group = (serverCart?.stores ?? []).find((g) => g.store_id === storeId);
+  return (group?.lines ?? []).map(cartLineKey);
 }
 function selectedCartSubtotal() {
   return selectedCartLines().reduce((sum, l) => sum + (l.line_total ?? 0), 0);
@@ -543,8 +615,13 @@ async function holdUnselectedLines(onlyKeys = null) {
     if (keep.has(cartLineKey(line))) continue;
     try {
       await c.store.removeFromCart(line.product_id, line.variant_id ?? undefined);
+      /* L20 FIX-FE2: remember WHY the line is held. Checkout-selected
+         (onlyKeys null) holds lines the buyer deselected — they stay
+         deselected after restore. Buy Now / Buy-from-store (onlyKeys
+         set) force-hold lines the buyer never deselected — restore
+         re-selects those, as before. */
       if (!held.some((h) => h.product_id === line.product_id && (h.variant_id ?? "") === (line.variant_id ?? "")))
-        held.push({ product_id: line.product_id, variant_id: line.variant_id ?? null, qty: line.qty });
+        held.push({ product_id: line.product_id, variant_id: line.variant_id ?? null, qty: line.qty, deselected: onlyKeys === null });
     } catch (e) { notify("Couldn't set aside " + (line.product_name || "an item") + ": " + apiErrorMessage(e)); return false; }
   }
   write("held-cart-lines", held);
@@ -558,10 +635,21 @@ async function restoreHeldLines() {
   const remaining = [];
   heldRestoreFailed = 0;
   for (const h of held) {
-    try { await c.store.addToCart(h.product_id, h.qty, h.variant_id ?? undefined); }
+    try {
+      await c.store.addToCart(h.product_id, h.qty, h.variant_id ?? undefined);
+      /* L20 FIX-FE2: restore the selection state the line had when
+         held — buyer-deselected stays deselected, force-held (Buy
+         Now / Buy-from-store, incl. legacy entries with no flag)
+         comes back selected. Known either way, so the next sync
+         does not re-seed it. */
+      const key = `${h.product_id}|${h.variant_id ?? ""}`;
+      cartSelectionKnown.add(key);
+      if (h.deselected) cartSelection.delete(key); else cartSelection.add(key);
+    }
     catch { remaining.push(h); heldRestoreFailed++; }
   }
   write("held-cart-lines", remaining);
+  writeCartSelection();
   try { const fresh = await c.store.getCart(); syncLocalCart(fresh); serverCart = fresh; } catch { /* next paint refreshes */ }
 }
 
@@ -1035,6 +1123,20 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
     return;
   }
   const s = c.store;
+  /* Council L20 FIX-FE2 (E3 P3): auth/me fired twice on notifications /
+     unknown-tab / coupons loads. The header's role check (boot
+     paintHeader) settles first; the account profile job below only
+     started after the sequential held-lines restore + GET /cart, so
+     under load it arrived after api.js's auth/me reuse window and
+     refetched (overview escaped only by timing). Kick the profile
+     fetch NOW, in parallel with the cart, so it joins the header's
+     in-flight/recent auth/me entry; the account branch awaits this
+     same promise instead of starting a second call. */
+  let earlyProfile = null;
+  if (view === "account" && typeof s.getProfile === "function") {
+    earlyProfile = s.getProfile();
+    earlyProfile.catch(() => {}); /* branch below handles the rejection */
+  }
   /* Council L6 (S-FE-2, E3-P2-2): a fresh visit to the notifications
      tab starts at page 1 — leaving the account view resets the
      loaded-pages count (switching account tabs resets it in the
@@ -1066,7 +1168,7 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
     authedNow &&
     serverCartLoaded &&
     Date.now() - lastCartFetchedAt < 30000;
-  if (!reuseBootCart && typeof s.getCart === "function") { try { serverCart = await s.getCart(); syncLocalCart(serverCart); serverCartLoaded = true; serverCartError = false; lastCartFetchedAt = Date.now(); } catch { serverCartError = true; /* badges keep the previous count; pages show the error state, never an empty cart */ } }
+  if (!reuseBootCart && typeof s.getCart === "function") { try { serverCart = await withTimeout(s.getCart()); syncLocalCart(serverCart); serverCartLoaded = true; serverCartError = false; lastCartFetchedAt = Date.now(); } catch { serverCartError = true; /* badges keep the previous count; pages show the error state, never an empty cart */ } }
   try {
     if (view === "cart") {
       /* Cart already fetched above (W3-N1). */
@@ -1278,7 +1380,10 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
          sequential (each page appends to the last), and the settings /
          coins reads join the batch only when their tab is open. */
       const accountJobs = [];
-      accountJobs.push((async () => { if (typeof s.getProfile === "function") { try { serverProfile = await s.getProfile(); } catch { serverProfile = null; } } })());
+      accountLoadError = false; wishlistLoadError = false;
+      /* L20 FIX-FE2: await the early-kicked profile promise (see
+         earlyProfile above) — never a second getProfile() call. */
+      accountJobs.push((async () => { if (earlyProfile) { try { serverProfile = await earlyProfile; } catch { serverProfile = null; accountLoadError = true; } } else accountLoadError = true; })());
       /* Council L11 FE-2 (E3 pager note): a "Load more" click repaints
          through here, so every pager click also refetched
          unread-count (2 notification requests per click). Paging
@@ -1300,7 +1405,7 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
          serverUnreadFetchedAt) instead of a second unread-count. */
       if (!notifPagerAppend && Date.now() - serverUnreadFetchedAt >= 20000)
         accountJobs.push((async () => { if (typeof s.getUnreadCount === "function") { try { const u = await s.getUnreadCount(); serverUnread = typeof u === "object" ? (u.unread_count ?? 0) : (u ?? 0); serverUnreadFetchedAt = Date.now(); } catch { serverUnread = 0; } } })());
-      if (tab === "saved" || tab === "overview") accountJobs.push((async () => { if (typeof s.getWishlist === "function") { try { const pg = await s.getWishlist(); serverWishlist = Array.isArray(pg) ? pg : (pg?.items ?? []); saved = new Set(serverWishlist.map((w) => w.product_id)); } catch { serverWishlist = []; } } })());
+      if (tab === "saved" || tab === "overview") accountJobs.push((async () => { if (typeof s.getWishlist === "function") { try { const pg = await s.getWishlist(); serverWishlist = Array.isArray(pg) ? pg : (pg?.items ?? []); saved = new Set(serverWishlist.map((w) => w.product_id)); } catch { serverWishlist = []; wishlistLoadError = true; } } })());
       if (tab === "addresses" || tab === "overview") accountJobs.push((async () => { if (typeof s.getAddresses === "function") { try { serverAddresses = await s.getAddresses(); } catch { serverAddresses = []; } } })());
       if (tab === "payment" || tab === "overview") accountJobs.push((async () => { if (typeof s.getPaymentMethods === "function") { try { serverPayments = await s.getPaymentMethods(); } catch { serverPayments = []; } } })());
       if (tab === "coins" || tab === "overview") accountJobs.push((async () => { if (typeof s.getCoins === "function") { try { serverCoins = await s.getCoins(); } catch { serverCoins = null; } } })());
@@ -1340,7 +1445,11 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
          read the server list — the store page is the source of
          truth, so the local cache is overwritten from it here. */
       if (tab === "followed" || tab === "overview") accountJobs.push(syncFollowedStores());
-      await Promise.all(accountJobs);
+      /* D3-01: each job is timeout-bounded; a hung endpoint resolves
+         to its fallback (profile/wishlist set the error flags above
+         via the post-batch check) instead of blocking first paint. */
+      await Promise.all(accountJobs.map((j) => withTimeout(j).catch(() => {})));
+      if (!serverProfile) accountLoadError = true;
       if (tab === "notifications") {
         if (typeof s.getNotifications === "function") {
           try {
@@ -1413,6 +1522,14 @@ const main = $("suite-main"),
    the same paint() a full load runs. Cross-view history steps reload. */
 let p = new URLSearchParams(location.search),
   view = p.get("view") || "categories";
+/* Council L20 FIX-FE2 (E2 P3 cart CLS): commerce.html tags <html>
+   hdr-simple for view=cart AND disableNav=YES, but storefrontHeader
+   now gives cart the FULL header (only disableNav is simple), so
+   the static reserve under-reserved cart by the nav row (MAIN top
+   60→114 @1280, 106→161 @390). suite.css overrides the hdr-simple
+   reserve to the full-header heights; this class marks the one
+   genuinely-simple case so that override leaves it alone. */
+if (p.get("disableNav") === "YES") document.documentElement.classList.add("hdr-simple-real");
 /* Loop 68 FIX-1 (K2): back/forward scroll restoration is the one
    mechanism that can present seller-register already scrolled
    (L68-A probe3: restored scrollY=434, intro hidden under the sticky
@@ -3185,13 +3302,16 @@ async function loadProductQA() {
       : `<p class="muted">${t("Sign in to ask a question about this item.", "এই পণ্য সম্পর্কে প্রশ্ন করতে সাইন ইন করুন।")}</p><button type="button" class="solid" data-do="sign-in">${local("Sign in")}</button>`;
   }
   const empty = `<p class="muted">${t("No questions yet.", "এখনো কোনো প্রশ্ন নেই।")}</p>`;
+  /* D3-10 port: bounded fetch; failure is an error+retry state,
+     never "Loading…" forever and never a fake "No questions yet". */
+  const failed = `<p class="muted" role="alert">${t("Couldn't load questions — check your connection.", "প্রশ্ন লোড করা যায়নি — সংযোগ পরীক্ষা করুন।")}</p><div class="pdp-shortcuts">${button("Try again", "qa-retry", "", "solid")}</div>`;
   try {
     const c = await loadCommerce();
     if (typeof c.api !== "function") {
-      host.innerHTML = empty;
+      host.innerHTML = failed;
       return;
     }
-    const res = await c.api(`/api/v1/products/${encodeURIComponent(item.id)}/qa`);
+    const res = await withTimeout(c.api(`/api/v1/products/${encodeURIComponent(item.id)}/qa`));
     const rows = res?.items ?? res?.questions ?? res?.qa ?? (Array.isArray(res) ? res : []);
     if (!rows.length) {
       host.innerHTML = empty;
@@ -3199,7 +3319,7 @@ async function loadProductQA() {
     }
     host.innerHTML = `<ul class="qa-list">${rows.map((q) => `<li><p><strong>Q:</strong> ${esc(q.question ?? q.q ?? "")}</p>${q.answer ?? q.a ? `<p><strong>A:</strong> ${esc(q.answer ?? q.a)}</p>` : `<p class="muted">${t("Awaiting an answer from the seller.", "বিক্রেতার উত্তরের অপেক্ষায় আছে।")}</p>`}</li>`).join("")}</ul>`;
   } catch {
-    host.innerHTML = empty;
+    if (host.isConnected) host.innerHTML = failed;
   }
 }
 
@@ -3635,6 +3755,13 @@ async function searchPage(params = p) {
   lastFacetState = state;
   const deptId = state.category === "all" ? "" : state.category;
   const res = await findResultsRemote(state, storeFor);
+  /* D2-03 port: catalogue-load failure is NOT "No results" — an
+     error+retry state, without filter/sort chrome implying an
+     empty-but-working catalogue. */
+  if (res?.ok === false || (!res?.rows?.length && catalogLoadError()))
+    return crumb(state.category === "deals" ? "SuperDeals" : "Search results") +
+      heading(state.category === "deals" ? "SuperDeals" : "Search results", "") +
+      `<div data-catalog-error>${errorState("Couldn't load products", "Check your connection and try again — this is a loading problem, not an empty catalogue.", `<div class="pdp-shortcuts">${button("Try again", "catalog-retry", "", "solid")}${actionLink("Browse all products", "/")}</div>`)}</div>`;
   const subject = state.sub || state.query || (deptId ? departmentMap[deptId]?.name ?? deptId : "all products");
   const searchHref = (nextState) =>
     "/commerce.html?view=search&" + stateParams({ ...nextState, page: 1 }).toString();
@@ -5115,7 +5242,7 @@ function addressesTab() {
    local data only (listed in LOCAL_DATA_KEYS); the server account is
    untouched, the user stays signed in. Account deletion is self-serve
    here: DELETE /api/v1/auth/account (confirm modal first). */
-const LOCAL_DATA_KEYS = ["cart-selection", "checkout-address-extras", "checkout-preview", "compare", "compared-suppliers", "delivery-city", "feedback", "followed-stores", "held-cart-lines", "messages", "notif-prefs", "orders", "quotes", "recent", "reports", "returns", "reviews", "saved-for-later", "ship-option", "use-coins", "nook-market-store-language", "ipr-reports", "nook-eva-history", "nook-eva-rating"];
+const LOCAL_DATA_KEYS = ["cart-selection", "cart-selection-known", "checkout-address-extras", "checkout-preview", "compare", "compared-suppliers", "delivery-city", "feedback", "followed-stores", "held-cart-lines", "messages", "notif-prefs", "orders", "quotes", "recent", "reports", "returns", "reviews", "saved-for-later", "ship-option", "use-coins", "nook-market-store-language", "ipr-reports", "nook-eva-history", "nook-eva-rating"];
 function settingsTab() {
   /* FE-2: server prefs win when loaded; the local copy is only the
      fallback while the server fetch fails. */
@@ -5204,7 +5331,9 @@ function accountPage() {
      load, even with an empty wishlist). Boot's catalogue prefetch
      skips saved like every other account tab now; recent is the
      only tab that resolves ids through the catalogue. */
-  if (tab === "saved")
+  if (tab === "saved" && wishlistLoadError && !serverWishlist?.length)
+    content = errorState("Couldn't load your wishlist", "Check your connection and try again.", `<div class="pdp-shortcuts">${button("Try again", "account-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`);
+  else if (tab === "saved")
     content = serverWishlist?.length
       ? `<div class="pdp-shortcuts">${button("Share wishlist", "share-wishlist", "", "solid")}</div><p class="muted"><small>${local("Anyone with the link can see these items — they can't edit your wishlist or see your account.")}</small></p>` + wishlistTiles(serverWishlist)
       : empty("Your wishlist is empty", "Save a product to find it here.", actionLink("Browse products", "/"));
@@ -5278,6 +5407,10 @@ function accountPage() {
           return `<article class="surface supplier-card"><span class="seller-avatar">${esc(displayStoreName(store.name)?.slice(0, 1) ?? store.initial ?? "?")}</span><h2>${esc(displayStoreName(store.name))}</h2><p>${[store.focus ? local(store.focus) : "", store.city ? local(cityOnly(store.city)) : ""].filter(Boolean).join(" · ")}</p><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`;
         }).join("")}</div>`;
     })();
+  else if (accountLoadError && !serverProfile)
+    /* D3-01: profile fetch failed/timed out — heading + error +
+       retry, never an endless skeleton or a nameless overview. */
+    content = errorState("Couldn't load your account", "Check your connection and try again.", `<div class="pdp-shortcuts">${button("Try again", "account-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`);
   else
     content = overviewContent(profile);
   return (
@@ -5303,12 +5436,13 @@ function wishlistTiles(items) {
 let sharedWishlistCache = { user: "", items: null, error: "" };
 async function sharedWishlistPage() {
   const userId = (p.get("user") || "").trim();
-  if (!userId)
-    return (
-      crumb("Shared wishlist") +
-      heading("Shared wishlist", "Wishlist links look like /commerce.html?view=wishlist&user=… — this one has no wishlist in it.") +
-      empty("No wishlist in this link", "Ask the person who shared it for the full link.", actionLink("Browse products", "/"))
-    );
+  if (!userId) {
+    /* Parallel-copy D3-03 port: view=wishlist with no user param was
+       a dead end for the owner (header heart / bookmarks land here).
+       Signed in -> your own wishlist tab; guest -> sign-in gate. */
+    if (authedNow) { location.replace(url("account", { tab: "saved" })); return ""; }
+    return signInEmpty("Wishlist", "Sign in to see your saved products.");
+  }
   if (sharedWishlistCache.user !== userId) sharedWishlistCache = { user: userId, items: null, error: "" };
   /* Loop 19 (V1): user ids are UUIDs — a malformed id ("me") can
      never resolve, so skip the fetch and its console 404; the
@@ -5528,6 +5662,9 @@ async function paint({ bootRepaint = false } = {}) {
       ? footerRect.top
       : null;
   main.innerHTML = pageHTML;
+  /* L20 FIX-FE2: partial cart selection = indeterminate Select-all /
+     store boxes (property only, no HTML attribute). */
+  if (view === "cart") syncCartCheckboxIndeterminate();
   /* Council Loop 1 (S-FE-6, footer hold): release the footer now that
      REAL content has painted — never while the page skeleton is up,
      or the real content landing later would shove the visible footer
@@ -6255,6 +6392,12 @@ document.addEventListener("click", (event) => {
        awaits prefetchCommerce first, so a recovered list renders
        instead of the error state. */
     void paint();
+  } else if (action === "account-retry" || action === "catalog-retry") {
+    /* D3-01/D2-03 port: clean reload re-runs the bounded prefetch /
+       catalogue load. */
+    location.reload();
+  } else if (action === "qa-retry") {
+    void loadProductQA();
   } else if (action === "pdp-retry") {
     /* Council L2 (S-FE-2): the catalogue/detail retry for a failed
        PDP load — a clean boot re-runs both fetches. */
@@ -6791,7 +6934,8 @@ document.addEventListener("click", (event) => {
            exists; selection + hold is the mechanism. */
         const key = item.id + "|" + (chosenVariant?.id ?? "");
         cartSelection = new Set([key]);
-        write("cart-selection", [key]);
+        cartSelectionKnown.add(key);
+        writeCartSelection();
         if (!(await holdUnselectedLines(new Set([key])))) return;
         location.href = url("checkout");
       }
@@ -6852,7 +6996,8 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       try { const resp = await c.store.clearCart(); syncLocalCart(resp); } catch (e) { notify(apiErrorMessage(e)); return; }
       cartSelection = new Set();
-      write("cart-selection", []);
+      cartSelectionKnown = new Set();
+      writeCartSelection();
       notify("Cart cleared");
       paint();
     })();
@@ -6864,10 +7009,10 @@ document.addEventListener("click", (event) => {
   } else if (action === "buy-store") {
     void (async () => {
       if (!(await ensureLoggedIn())) return;
-      const keep = new Set(allCartLines().filter((l) => l.store_id === value).map(cartLineKey));
+      const keep = new Set(cartLineKeysForStore(value));
       if (!keep.size) { notify("Nothing from this seller in your cart."); return; }
       cartSelection = keep;
-      write("cart-selection", [...keep]);
+      writeCartSelection();
       if (!(await holdUnselectedLines(keep))) return;
       location.href = url("checkout");
     })();
@@ -6884,7 +7029,7 @@ document.addEventListener("click", (event) => {
         saved.push({ product_id: line.product_id, variant_id: line.variant_id ?? null, variant_name: line.variant_name ?? null, product_name: line.product_name, qty: line.qty });
       write("saved-for-later", saved);
       cartSelection.delete(value);
-      write("cart-selection", [...cartSelection]);
+      writeCartSelection();
       notify("Saved for later on this device only");
       paint();
     })();
@@ -7374,21 +7519,21 @@ document.addEventListener("change", (event) => {
   if (target.hasAttribute("data-cart-select")) {
     const key = target.getAttribute("data-cart-select");
     if (target.checked) cartSelection.add(key); else cartSelection.delete(key);
-    write("cart-selection", [...cartSelection]);
+    writeCartSelection();
     paint();
   }
   if (target.hasAttribute("data-cart-select-all")) {
     const keys = allCartLines().map(cartLineKey);
     cartSelection = target.checked ? new Set(keys) : new Set();
-    write("cart-selection", [...cartSelection]);
+    writeCartSelection();
     paint();
   }
   if (target.hasAttribute("data-cart-select-store")) {
     const storeId = target.getAttribute("data-cart-select-store");
-    const keys = allCartLines().filter((l) => l.store_id === storeId).map(cartLineKey);
+    const keys = cartLineKeysForStore(storeId);
     if (target.checked) for (const k of keys) cartSelection.add(k);
     else for (const k of keys) cartSelection.delete(k);
-    write("cart-selection", [...cartSelection]);
+    writeCartSelection();
     paint();
   }
   /* PK-E (X-10): the dispute modal shows the return fields (items +

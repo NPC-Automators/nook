@@ -343,6 +343,12 @@ function render(mode) {
       `<p class="panel-note auth-error" role="alert" data-auth-error hidden></p>` +
       `<button class="solid auth-submit" type="submit">${ICON_LOGIN}<span>${isLogin ? local("Sign in") : local("Create account")}</span></button>` +
       `</form>` +
+      // D4-19 port: forgot-password entry (sign-in only) -> existing
+      // help article, which honestly states reset is unavailable
+      // (no email configured). No fake reset flow.
+      (isLogin
+        ? `<p class="panel-note" style="margin:0;text-align:right"><a class="auth-switch-btn" style="text-decoration:none" href="/commerce.html?view=help&article=acct-password">${t("Forgot password?", "পাসওয়ার্ড ভুলে গেছেন?")}</a></p>`
+        : "") +
       // Social login (user order 2026-12-06): shown in BOTH modes, same
       // row — sign-in and register share the primary-button position, so
       // the section sits identically after it. Buttons are coming-soon
