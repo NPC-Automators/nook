@@ -138,10 +138,58 @@
   });
 
   if ("serviceWorker" in navigator) {
+    // Account-fix 2026-12-09: Cloudflare serves /sw.js with
+    // max-age=14400 despite origin no-cache, so a plain register()
+    // can keep an old worker (and its stale shell) for hours.
+    // server.mjs loads this file from a versioned URL
+    // (/market-assets/nook-v85/pwa.js?v=nook-v85); reuse that version
+    // for the worker script URL so each CACHE_VERSION bump is a new
+    // script URL the CF/browser caches have never seen, bypass the
+    // HTTP cache for update checks, and force an update check now.
+    const version = (() => {
+      try {
+        const src = new URL(document.currentScript.src);
+        return (
+          src.searchParams.get("v") ||
+          (src.pathname.match(/\/(nook-v\d+)\//) || [])[1] ||
+          ""
+        );
+      } catch {
+        return "";
+      }
+    })();
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      // A NEW worker took over a page an old one controlled: reload
+      // once so the page runs the new shell, not a mix. First-ever
+      // install (no previous controller) must not reload.
+      if (!hadController || reloading) return;
+      reloading = true;
+      window.location.reload();
+    });
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
-        /* Offline-first is a bonus; the site works without the worker. */
-      });
+      navigator.serviceWorker
+        .register(version ? `/sw.js?v=${version}` : "/sw.js", {
+          updateViaCache: "none",
+        })
+        .then((registration) => {
+          const nudge = (worker) => {
+            if (worker) worker.postMessage({ type: "SKIP_WAITING" });
+          };
+          nudge(registration.waiting);
+          registration.addEventListener("updatefound", () => {
+            const installing = registration.installing;
+            if (!installing) return;
+            installing.addEventListener("statechange", () => {
+              if (installing.state === "installed") nudge(installing);
+            });
+          });
+          return registration.update();
+        })
+        .catch(() => {
+          /* Offline-first is a bonus; the site works without the worker. */
+        });
     });
   }
 })();

@@ -65,28 +65,51 @@ async fn health() -> Json<serde_json::Value> {
     Json(json!({ "status": "ok" }))
 }
 
-/// First `X-Forwarded-For` entry that parses as an IP address, if any.
-/// The frontend proxy (`server.mjs`) appends the TCP peer to the
-/// chain, so the first entry is the client as the outermost proxy
-/// (Pinggy) saw it. Entries that are not bare IPs are skipped, never
-/// trusted blindly.
+/// Real client IP from proxy headers (account-fix 2026-12-09).
+///
+/// Topology: browser → Cloudflare edge → cloudflared (loopback) →
+/// `server.mjs` :3000 → this backend :3001. The old code took the
+/// FIRST `X-Forwarded-For` entry, which is client-supplied and
+/// spoofable (Cloudflare appends the real client to any incoming
+/// chain), so anyone could pick their own rate-limit bucket.
+///
+/// Now, in order:
+/// 1. `CF-Connecting-IP` — set/overwritten by Cloudflare itself, so
+///    a client cannot forge it through the edge. Preferred.
+/// 2. `X-Forwarded-For`, walked from the RIGHT (last trusted hop):
+///    trailing loopback hops are our own proxies (cloudflared /
+///    `server.mjs` appends its TCP peer); the first non-loopback
+///    entry from the right is the client as the outermost trusted
+///    proxy saw it. Spoofed entries a client prepends sit left of
+///    that and are ignored. An all-loopback chain yields `None`
+///    (keep the peer).
 fn forwarded_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    if let Some(cf) = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()) {
+        if let Ok(ip) = cf.trim().parse::<IpAddr>() {
+            return Some(ip);
+        }
+    }
     let xff = headers.get("x-forwarded-for")?.to_str().ok()?;
     xff.split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .find_map(|s| s.parse::<IpAddr>().ok())
+        .filter_map(|s| s.parse::<IpAddr>().ok())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .find(|ip| !ip.is_loopback() && !ip.is_unspecified())
 }
 
 /// FX4 (full scan 2026-12-06, P0-2): every per-IP rate limit was
 /// effectively global because all live traffic arrives via the
 /// frontend proxy on 127.0.0.1, and the backend keyed limits on the
 /// TCP peer. This middleware rewrites the `ConnectInfo` peer to the
-/// real client IP taken from `X-Forwarded-For` — but ONLY when the
-/// TCP peer is loopback (i.e. the trusted local frontend proxy).
-/// A non-loopback peer's `X-Forwarded-For` is ignored outright, so a
-/// direct caller can never spoof another user's IP bucket. When
-/// there is no usable `X-Forwarded-For`, the peer IP is kept as-is.
+/// real client IP (see [`forwarded_client_ip`]: `CF-Connecting-IP`
+/// first, else the last trusted `X-Forwarded-For` hop) — but ONLY
+/// when the TCP peer is loopback (i.e. the trusted local frontend
+/// proxy). A non-loopback peer's proxy headers are ignored outright,
+/// so a direct caller can never spoof another user's IP bucket.
+/// When there is no usable header, the peer IP is kept as-is.
 async fn trusted_proxy_ip(mut req: axum::http::Request<axum::body::Body>, next: Next) -> Response {
     if let Some(peer) = req
         .extensions()
@@ -101,6 +124,34 @@ async fn trusted_proxy_ip(mut req: axum::http::Request<axum::body::Body>, next: 
         }
     }
     next.run(req).await
+}
+
+/// Account-fix 2026-12-09: minimal request log to stdout (the
+/// watchdog redirects it to /tmp/nook-backend.log) — method, path,
+/// status, wall ms, resolved client IP. No query string (draft /
+/// reset tokens ride there), no bodies, no headers, no secrets.
+/// `/health` is skipped: the watchdog polls it every 2 minutes and
+/// it would drown real traffic. Layered INSIDE `trusted_proxy_ip`
+/// so the IP logged is the resolved client, and OUTSIDE the rate
+/// limiters/handlers so 429s and errors are logged too.
+async fn request_log(req: axum::http::Request<axum::body::Body>, next: Next) -> Response {
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    let ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip().to_string())
+        .unwrap_or_else(|| "-".to_string());
+    let start = std::time::Instant::now();
+    let res = next.run(req).await;
+    if path != "/health" {
+        println!(
+            "req method={method} path={path} status={} ms={} ip={ip}",
+            res.status().as_u16(),
+            start.elapsed().as_millis()
+        );
+    }
+    res
 }
 
 /// Council Loop 4 (S-BE-1, E6/E8): store first content swings
@@ -311,9 +362,14 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .layer(middleware::from_fn(
             nook_backend::ratelimit::read_rate_limit,
         ))
-        // FX4 (P0-2): resolve the real client IP from X-Forwarded-For
-        // (trusted only from the loopback proxy) before any handler
-        // extracts ConnectInfo for rate limiting / audit logging.
+        // Account-fix 2026-12-09: request log. Added before
+        // trusted_proxy_ip so it executes after it (layers run in
+        // reverse) and logs the resolved client IP.
+        .layer(middleware::from_fn(request_log))
+        // FX4 (P0-2): resolve the real client IP from
+        // CF-Connecting-IP / X-Forwarded-For (trusted only from the
+        // loopback proxy) before any handler extracts ConnectInfo
+        // for rate limiting / audit logging.
         .layer(middleware::from_fn(trusted_proxy_ip))
         // Council Loop 4 (S-BE-1): Server-Timing on every response so
         // the council can split backend time from render time. Added
@@ -531,11 +587,57 @@ mod tests {
             .unwrap();
         req.extensions_mut()
             .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 51234))));
-        let res = app.oneshot(req).await.unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
         let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
             .await
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&bytes), "127.0.0.1");
+        // Account-fix 2026-12-09: a client-prepended spoofed XFF
+        // entry is ignored — the last non-loopback hop (the client
+        // as Cloudflare saw it) wins, not the first entry.
+        let mut req = axum::http::Request::builder()
+            .method("GET")
+            .uri("/t")
+            .header("x-forwarded-for", "198.51.100.99, 203.0.113.7, 127.0.0.1")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        req.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 51234))));
+        let res = app.clone().oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&bytes), "203.0.113.7");
+        // CF-Connecting-IP (set by Cloudflare, unforgeable through
+        // the edge) beats any XFF chain.
+        let mut req = axum::http::Request::builder()
+            .method("GET")
+            .uri("/t")
+            .header("cf-connecting-ip", "203.0.113.42")
+            .header("x-forwarded-for", "198.51.100.99, 203.0.113.7, 127.0.0.1")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        req.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 51234))));
+        let res = app.clone().oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&bytes), "203.0.113.42");
+        // Non-loopback peer: CF-Connecting-IP is ignored too.
+        let mut req = axum::http::Request::builder()
+            .method("GET")
+            .uri("/t")
+            .header("cf-connecting-ip", "203.0.113.42")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        req.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 10], 51234))));
+        let res = app.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&bytes), "192.0.2.10");
     }
 
     #[tokio::test]
