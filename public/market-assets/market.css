@@ -58,7 +58,7 @@
   box-sizing: border-box;
 }
 /* Council Loop 1 (S-FE-6, home CLS): the header reservation lives in
-   storefront.css (body:has(#sale-hero) #market-header:empty) — it is
+   storefront.css (body:has(#sale-hero) #suite-header:empty) — it is
    the single source of truth, 150px desktop / 196px at ≤760px, and it
    outranks any rule here, so no second reservation is kept. */
 body {
@@ -218,7 +218,9 @@ p {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: end;
+  /* D1-21: centre View-all against the title block (was end-aligned,
+     floating below the title baseline). */
+  align-items: center;
   gap: 14px;
   margin-bottom: 13px;
 }
@@ -267,14 +269,27 @@ p {
    (44h at phone widths via the storefront ≤760px rule). Scoped to
    .rail-head only — .text-button is also an inline auth/search
    button elsewhere and must not grow there. */
-.rail-head .text-button {
+.rail-head .text-button,
+.section-head .view-all {
   min-height: 44px;
 }
 .catalogue {
   margin-top: 25px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
-  scroll-margin-top: 84px;
+  /* Council Loop 5 (SFE1, E1-P3-4): 84px left the "More to love"
+     heading clipped under the sticky header on anchor scroll.
+     D1-24: 210px overshot — once scrolled the nav row collapses and
+     the sticky header is ~96px, so the title landed 233px down with
+     a dead gap. 104px clears the collapsed header by 8px. */
+  scroll-margin-top: 104px;
+  /* Council Loop 13 (FE-1, deals CLS): market.js compensates the
+     scroll itself when the deals block above changes height;
+     browser scroll anchoring double-compensates. */
+  overflow-anchor: none;
+}
+#deals {
+  scroll-margin-top: 104px;
 }
 .catalogue-head {
   margin-bottom: 10px;
@@ -291,6 +306,18 @@ p {
    yet" note under the facet heading — shown by market.js while the
    staged form differs from the applied filters. Warm tint, not red:
    this is a nudge, not an error. */
+/* Loop 15 FE-1 (facet CLS 0.00868): the cue unhides on the first
+   staged input (typing a price), inserting ~86px above the brand
+   group + price fieldset and shoving them down mid-typing — E1
+   measured it as the brand group "expanding". Reserve its space on
+   the home rail (the only surface market.js unhides it on):
+   visibility keeps the exact wrapped height at any width/language,
+   so the cue appears in place and nothing below moves. */
+#search-facets .facet-pending[hidden] {
+  /* !important beats the global [hidden] display:none rule above. */
+  display: block !important;
+  visibility: hidden;
+}
 .facet-pending {
   margin: 0 0 10px;
   padding: 7px 9px;
@@ -347,6 +374,13 @@ p {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
+  /* Council Loop 5 (SFE1, E1-P2-1): the feed reserve sets a min-height
+     on this grid ahead of the next page. Without this, the grid's
+     default align-content:stretch grows every row to fill the reserved
+     space — every card shifts down when the reserve lands and back up
+     when the cards arrive (measured CLS 1.27, cards as shift sources).
+     Rows stay their natural height; the reserve sits empty below them. */
+  align-content: start;
 }
 .product-card {
   background: var(--paper);
@@ -354,6 +388,12 @@ p {
   border-radius: var(--radius);
   overflow: hidden;
   min-width: 0;
+}
+/* Council Loop 5 (SFE1, E1-P2-3): the whole card navigates to the PDP
+   (market.js document click handler) — show the pointer affordance. */
+#product-grid .product-card,
+#deals-row .product-card {
+  cursor: pointer;
 }
 /* Loop 21 W1 (P0): home/deals grid cards are a flex column with the
    seller line pinned to the bottom (margin-top:auto) — price rows
@@ -1005,7 +1045,73 @@ dialog::backdrop {
   scrollbar-width: thin;
 }
 .deals-carousel .strip-card { flex-basis: 190px; }
-.deal-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 4px; }
+/* Council Loop 11 (FE-1, deals CLS P2): the pill wall wrapped to
+   194px @1280 / 644px @390 with a height that depends on department
+   count + language, so no boot skeleton could reserve it exactly.
+   One horizontally-scrolling row (AliExpress pattern) is a fixed
+   44px at every width/language — the skeleton shell seeded at boot
+   (market.js seedDealsSkeleton) then matches the real block height
+   exactly and the catalogue never moves. Right-edge fade = scroll
+   affordance; scrollbar hidden so it can't add height. */
+.deal-pills {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 6px;
+  margin: 14px 0 4px;
+  padding-bottom: 2px;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+}
+.deal-pills::-webkit-scrollbar { display: none; }
+.deal-pill { flex: none; }
+/* Deals skeleton shell (Loop 11 FE-1): same boxes as the real block.
+   Rail skeleton card = clean-card width (same flex-basis steps as
+   .deals-carousel .clean-card below) + skeleton lines (64px) +
+   padding-bottom, totalling card width + 140px EN / +146px BN —
+   the measured clean-card info height in the rail (140/146), so the
+   skeleton rail is exactly the real rail's height at any width. */
+.deals-carousel .deals-skel-card {
+  flex: 0 0 calc((100% - 40px) / 6);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  padding-bottom: 76px;
+  scroll-snap-align: start;
+}
+html[lang="bn"] .deals-carousel .deals-skel-card { padding-bottom: 82px; }
+@media (max-width: 900px) {
+  .deals-carousel .deals-skel-card { flex-basis: calc((100% - 16px) / 3); }
+}
+@media (max-width: 560px) {
+  .deals-carousel .deals-skel-card { flex-basis: calc((100% - 8px) / 2); }
+}
+.deals-skel-pill { display: block; height: 44px; border-radius: 999px; }
+/* Council Loop 11 (FE-1, scroll-append CLS): storefront.js reserves
+   one page of min-height on the commerce #search-grid so appends
+   don't shove .seo-results/footer. Without align-content:start the
+   grid's default stretch grows every row to fill the reserve
+   (market.js learned this at CLS 1.27 — see .product-grid above).
+   market.css loads on commerce.html too, hence the rule here. */
+#search-grid { align-content: start; }
+/* Council Loop 11 (FE-1, scroll-append CLS residual): the commerce
+   infinite-scroll sentinel sits in flow between #search-grid and
+   .seo-results; its "Loading more…" text grows it 0->18px and its
+   removal on the last page shrinks it back, moving seo/footer 18px
+   each way while visible (measured 0.010+0.030 @1280). Absolute
+   positioning takes it out of flow (static position = right after
+   the grid, so IntersectionObserver geometry is unchanged) and the
+   loading text overlays the reserve void instead. overflow-anchor
+   none on seo/footer: storefront.js compensates the scroll itself
+   when the reserve tops up, and browser scroll-anchoring adjusting
+   for the same growth would double-compensate into a shift. */
+#infinite-sentinel { position: absolute; height: 0; overflow: visible; white-space: nowrap; }
+.seo-results, .suite-footer { overflow-anchor: none; }
+/* 50px, not the chip's 48: the real carousel measures 74px
+   (12+48+12 padding + 2 scrollbar), skeleton must total the same. */
+.deals-skel-chip { display: block; flex: none; width: 220px; height: 50px; border-radius: 999px; }
+.deals-skel-link { display: block; width: 240px; height: 44px; }
 .deal-pill {
   border: 1px solid var(--line);
   background: #fff;
@@ -1081,7 +1187,7 @@ body:not(.nook-ready) .site-footer { display: none; }
 .footer-social p { color: var(--muted); }
 .footer-seo { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .footer-seo h3 { font-size: 14px; margin-bottom: 6px; }
-.footer-seo p { color: var(--muted); font-size: 12px; line-height: 1.6; max-width: 900px; }
+.footer-seo p { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .footer-base { padding-top: 14px; font-size: 12px; color: var(--muted); }
 .footer-base a { text-decoration: underline; }
 .floating-rail {
@@ -1197,6 +1303,20 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
 }
 .sale-hero-inner { display: grid; gap: 10px; align-content: center; max-width: 720px; }
 .sale-hero-kicker { font-size: 13px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--on-dark); }
+/* Council Loop 3 (SFE1, dept h1 0x0): .hero-row.title-only (set by
+   applyPageTitleMode in market.js) turns the hero band into a plain
+   page-title band on browse/search pages — the h1 is the visible page
+   heading, everything else in the band hides. The duplicate h2
+   #catalogue-title is hidden by JS at the same time. */
+.hero-row.title-only { grid-template-columns: minmax(0, 1fr); margin-top: 12px; }
+.hero-row.title-only .sale-hero { display: block; min-height: 0; background: none; border-radius: 0; padding: 0; }
+.hero-row.title-only .sale-hero-inner { padding: 0; gap: 0; }
+.hero-row.title-only .sale-hero-headline { font-size: clamp(24px, 2.6vw, 32px); }
+.hero-row.title-only .sale-hero-sub,
+.hero-row.title-only .sale-hero-cta,
+.hero-row.title-only .sale-hero-photo,
+.hero-row.title-only .hero-controls,
+.hero-row.title-only .hero-rail { display: none; }
 .sale-hero-headline { font-size: clamp(28px, 5vw, 56px); line-height: 1.02; letter-spacing: -0.04em; font-weight: 800; }
 .sale-hero-headline a {
   background: linear-gradient(90deg, #FF641F, #F45116);
@@ -1328,16 +1448,25 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
   scroll-snap-type: x mandatory;
 }
 .rail-track .rail-card { scroll-snap-align: start; }
-.rail-arrow {
+/* Council Loop 12 (FE-1, deals card circles): suite.css's PDP
+   .rail-arrow (white bg, loaded after this file on index) overrode
+   the dark bg here while the white chevron color survived — blank
+   white circles. top:50% of the full card height also landed the
+   arrows exactly on the touch-visible Preview bar, clipping its
+   text. The .rail scope beats suite's bare class; top:28% centres
+   the arrows on the card photo at every carousel width, clear of
+   the Preview bar at the photo's bottom edge. */
+.rail .rail-arrow {
   position: absolute;
-  top: 50%;
+  top: 28%;
   transform: translateY(-50%);
   z-index: 2;
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 0;
-  background: rgb(25 25 25 / 0.45);
+  border: 1px solid rgb(255 255 255 / 0.65);
+  background: rgb(25 25 25 / 0.55);
+  box-shadow: 0 2px 8px rgb(25 25 25 / 0.25);
   color: #fff;
   font-size: 20px;
   line-height: 1;
@@ -1348,7 +1477,7 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
   transition: opacity 0.15s;
 }
 .rail:hover .rail-arrow, .rail:focus-within .rail-arrow { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .rail-arrow { opacity: 1; pointer-events: auto; } }
+@media (hover: none) { .rail .rail-arrow { opacity: 1; pointer-events: auto; } }
 .rail-prev { left: 4px; }
 .rail-next { right: 4px; }
 .rail-card {
@@ -1523,6 +1652,17 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
 .coupon-line { color: var(--red-text); font-size: 11px; font-weight: 700; line-height: 1.3; }
 .extra-line { color: var(--muted); font-size: 11px; font-weight: 650; line-height: 1.3; }
 .more-loading { text-align: center; color: var(--muted); font-size: 12px; padding: 14px 0; }
+/* Council Loop 9 (SFE1, E1-P3-1): search CLS 0.042–0.049 @1280 was
+   NOT the grid append (the Loop 5 reserve holds — footer absolute Y
+   never moves) but this line: loadMoreFeed unhides it below the grid,
+   pushing the in-viewport footer down 46px, then hides it on append
+   and the footer jumps back — two ~0.022 shifts. Reserve its height
+   for the whole browse view (visibility, not display) so showing /
+   hiding it moves nothing. Scoped to body.search-view, which is set
+   before first paint on browse loads and where the feed runs; the
+   home view (feed stopped) keeps display:none and no gap. The
+   !important beats the global [hidden] rule above. */
+body.search-view .more-loading[hidden] { display: block !important; visibility: hidden; }
 /* Loop 7 I3 — "Load more" after the auto-append cap: centred button
    under the feed. The global [hidden] rule (display:none !important)
    keeps it hidden until the cap is reached. */
@@ -1674,7 +1814,18 @@ body.reduced-footer .trending-searches { display: none; }
 .coupon-pill { border: 1px solid var(--line); border-radius: 999px; background: #fff; padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .coupon-pill[aria-pressed="true"] { background: #F45116; color: #fff; border-color: #F45116; }
 .coupon-center-link { margin: 4px 0 0; font-size: 13px; }
-.coupon-center-link a { color: var(--red-text); font-weight: 700; }
+/* Council Loop 11 (FE-1, E7 P3): bare inline link measured 242x16 EN /
+   173x17 BN — under the 24px tap minimum. inline-flex + 44px
+   min-height (same treatment as .hero-coupon-more below); the deals
+   skeleton coupon reserve in market.js assumes this 44px link. */
+.coupon-center-link a {
+  color: var(--red-text);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 2px 0;
+}
 /* Loop 25 R1: was 18h (bare line-height) at all widths — the
    hero coupon strip's "Coupon Center ›" link is a section control,
    so it gets the 44px touch minimum; inline-flex keeps the text
@@ -1859,6 +2010,19 @@ body.reduced-footer .trending-searches { display: none; }
 }
 .brand-filter .brand-rest[hidden],
 .brand-filter .facet-radio[hidden] { display: none; }
+/* Loop 15 FE-1 (brand-facet CLS): reserve the brand group's settled
+   height from the first paint (discovery.js renders the shell before
+   brands hydrate), so the price fieldset below it never moves when
+   the list lands. Heights measured settled @1280 EN+BN: home
+   catalogue (#search-facets) 440px, commerce search (.search-facets)
+   636px (larger radios); home @390 is 466px. A scoped set with
+   fewer than 8 brands settles shorter and simply leaves whitespace
+   inside the group box instead of shifting the rail. */
+#search-facets .facet-brand { min-height: 440px; }
+.search-facets .facet-brand { min-height: 636px; }
+@media (max-width: 760px) {
+  #search-facets .facet-brand { min-height: 466px; }
+}
 .brand-more { align-self: flex-start; padding: 4px 0; }
 .brand-none { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 
@@ -1935,6 +2099,18 @@ body.reduced-footer .trending-searches { display: none; }
   overflow: hidden;
   padding: 0;
 }
+/* Council Loop 12 (FE-1, authed home CLS 1280 EN 0.0256/BN 0.0069):
+   the loaded hero photo is 262px + 36px padding = 298px, but before
+   it loads (and for ~12ms on each 6s rotation swap) the hero is
+   only as tall as its text column. The guest rail (299px) masks
+   this; the authed rail is 275px, so the row collapsed 298↔275 on
+   load and on uncached rotations. Reserve the loaded height on
+   desktop; guest row stays 299 (rail), authed row is a constant
+   298 from first paint. Title-only heroes keep min-height:0 via
+   their higher-specificity rule. */
+@media (min-width: 1025px) {
+  .sale-hero { min-height: 298px; }
+}
 .sale-hero-inner {
   display: grid;
   gap: 10px;
@@ -1971,15 +2147,29 @@ body.reduced-footer .trending-searches { display: none; }
   display: grid;
   place-items: center;
   min-height: 250px;
-  padding: 18px;
+  padding: 12px;
   background: radial-gradient(circle at 50% 55%, #FFCF9F 0%, rgba(255, 207, 159, 0) 62%);
 }
 .sale-hero-photo img {
   width: 100%;
   height: 100%;
-  max-height: 220px;
+  /* Council Loop 5 (SFE1, E1-P3-9): the hero photo rendered ~150–220px
+     tall inside a 299px panel (kurta stranded in a large panel). The
+     photo cell is ~263px tall — let the image fill it. */
+  max-height: 262px;
   object-fit: contain;
   mix-blend-mode: multiply;
+}
+/* D1-06: while the catalogue hydrates the photo frame is empty and
+   read as a bare peach glow. Hold a neutral placeholder block in the
+   exact photo slot until the real product lands (same peach-deep
+   token, no new colour). */
+.sale-hero-photo:empty::after {
+  content: "";
+  width: 56%;
+  height: 72%;
+  border-radius: 12px;
+  background: var(--peach-deep);
 }
 .hero-controls {
   position: absolute;
@@ -2002,7 +2192,7 @@ body.reduced-footer .trending-searches { display: none; }
 }
 .welcome-card h2 { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
 .welcome-card p { color: var(--muted); font-size: 13px; margin: 6px 0 14px; }
-.welcome-card .solid { width: 100%; justify-content: center; margin-bottom: 10px; }
+.welcome-card .solid { width: 100%; min-height: 44px; justify-content: center; margin-bottom: 10px; }
 .welcome-register {
   width: 100%;
   min-height: 44px;
@@ -2041,7 +2231,28 @@ body.reduced-footer .trending-searches { display: none; }
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
 }
-.deals-carousel .clean-card { flex: 0 0 190px; }
+/* Council Loop 11 (FE-1, home CLS P3 0.0038 @1280): the seeded
+   skeleton card stood 246px where the real clean card is 310px, so
+   Shop-by-Category + catalogue jumped +64px when Today's Deals
+   landed. Real card height = card width + 128px info at every
+   width/language (measured 181.7->309.7 @1280 EN+BN, 180->308
+   @390); skeleton card = width (square media) + 64px of lines/gaps,
+   so 64px bottom padding makes skeleton == real exactly. */
+#deals-row .skeleton-card { padding-bottom: 64px; }
+/* Council Loop 3 (SFE1, deals rail slices the last card): fixed 190px
+   cards + 8px gaps never divide the track width (6 x 190 + 5 x 8 =
+   1180 > 1140), so the last visible card was always cut mid-title.
+   Size the cards so a whole number fills the track (6 / 3 / 2 per
+   view) and snap each card to the track's start, so the rail never
+   rests on a half card. */
+.deals-carousel .clean-card { flex: 0 0 calc((100% - 40px) / 6); scroll-snap-align: start; }
+/* Council Loop 4 (SFE1, deals rail last card): the whole-number sizing
+   above makes every card start a snap point, but the LAST card's start
+   sits past the max scroll offset, so its fully-in-view position is
+   the track end, not a start snap — give the last card an end-aligned
+   snap point so scrolling to the end always lands with the last card
+   fully inside, never sliced at the viewport edge. */
+.deals-carousel .clean-card:last-child { scroll-snap-align: end; }
 
 /* ---- The ONE clean product card (deals + More to love + deals view) ---- */
 .clean-card {
@@ -2076,7 +2287,7 @@ body.reduced-footer .trending-searches { display: none; }
   padding-top: 6px;
 }
 .clean-card .product-bottom .money { font-size: 15px; }
-.clean-card .old-price { margin-right: auto; font-size: 11px; }
+.clean-card .old-price { margin-right: auto; font-size: 12px; }
 .clean-card .card-cart {
   /* The old global .card-cart rule is position:absolute (it floated the
      button over the photo in the old card). The clean card wants the
@@ -2095,11 +2306,14 @@ body.reduced-footer .trending-searches { display: none; }
 .clean-card .card-cart .glyph { width: 18px; height: 18px; }
 .clean-card .urgency-line { margin-top: 6px; }
 .clean-card .result-action { margin-top: 8px; }
-/* Council Loop 1 F12: the coins line reserves its 15px slot on every
+/* Council Loop 1 F12: the coins line reserves its slot on every
    clean card (empty + aria-hidden when the item is not Choice), so a
-   Choice card never grows its row. line-height:15px pins the slot:
-   with normal line-height the 11px text measured 17px (+2px rows). */
-.clean-card .coins-note { min-height: 15px; margin: 4px 0 0; line-height: 15px; }
+   Choice card never grows its row. line-height:15px pins the text:
+   with normal line-height the 11px text measured 17px (+2px rows).
+   Council Loop 4 (SFE1, P3): the slot is 24px now, not 15px — the
+   out-of-stock "Check availability" button inside it must be a
+   ≥24px tappable, so the reserve grows with it and rows stay even. */
+.clean-card .coins-note { min-height: 24px; margin: 4px 0 0; line-height: 15px; }
 /* Council Loop 1 P3: "Out of stock" badge on the photo (dark pill,
    same 11px/800 badge treatment as .choice-badge) — it lives in the
    fixed-aspect photo area, so it adds no card height. */
@@ -2122,21 +2336,39 @@ body.reduced-footer .trending-searches { display: none; }
 body.search-view .clean-card .product-bottom, .clean-card .product-bottom { flex-wrap: nowrap; gap: 3px; }
 .clean-card .product-bottom .money { flex: none; }
 .clean-card .product-bottom .card-cart { flex: none; }
+/* Council Loop 3 (SFE1, clipped old prices): the 15px sale price and
+   34px cart the clean card was designed with were both overridden in
+   the search view — storefront.css:770 sets the money to 20px
+   (0,3,1 beats this file's 0,3,0) and suite.css .icon-button pins
+   min-width/min-height 44px — so the row (158px) ran out of room
+   and the struck-through price ellipsised to 27px ("৳16,", "৳2…").
+   Restore the designed sizes here, with specificity that wins, and
+   drop the old price to 10px in the narrow search-view row so even
+   6-digit originals fit (66 + 50 + 34 + gaps ≈ 156px < 158px). */
+body.search-view .clean-card .product-bottom .money { font-size: 15px; }
+body.search-view .clean-card .old-price { font-size: 10px; }
+.clean-card .card-cart { min-width: 0; min-height: 0; }
 .clean-card .product-bottom .old-price { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Council Loop 1 P3: "Check availability" as a text link inside the
-   coins-note slot (reserved 15px on every clean card, see F12). It
-   fits the slot exactly (11px / 15px line-height, no padding), so
-   the out-of-stock card stays exactly as tall as any other card. */
+   coins-note slot (reserved 24px on every clean card, see F12).
+   Council Loop 4 (SFE1, P3): the link was 51×15px — below the 24px
+   tappable floor. It is now a 24px inline-block button (4px padding
+   + 16px line-height, border-box), and the slot reserve grew to match,
+   so an out-of-stock card stays exactly as tall as any other card. */
 .clean-card .coins-note .result-action--inline {
-  min-height: 0;
+  display: block;
+  text-align: left;
+  min-height: 24px;
+  margin-top: 0; /* overrides .clean-card .result-action's 8px margin-top,
+    which otherwise inflates this 24px slot to 32px */
   border: 0;
   background: none;
-  padding: 0;
+  padding: 4px 2px;
   border-radius: 0;
   color: var(--red-text);
   font-size: 11px;
   font-weight: 800;
-  line-height: 15px;
+  line-height: 16px;
 }
 .clean-card .coins-note .result-action--inline:hover { text-decoration: underline; }
 
@@ -2155,10 +2387,13 @@ body.search-view .clean-card .product-bottom, .clean-card .product-bottom { flex
   border: 1px solid var(--peach-deep);
   border-radius: 16px;
   padding: 18px;
+  /* Council Loop 6 (SFE1, E1-P1): the whole card is clickable now
+     (market.js click handler) — cursor must say so. */
+  cursor: pointer;
 }
 .category-copy { display: grid; align-content: space-between; gap: 8px; min-width: 0; }
 .category-copy h3 { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
-.category-explore { color: var(--red-text); font-size: 13px; font-weight: 800; white-space: nowrap; }
+.category-explore { color: var(--red-text); font-size: 13px; font-weight: 800; white-space: nowrap; /* Council Loop 5 (SFE1, E7-P3-4): 19.5px tall, under the 24px tap floor. */ display: inline-flex; align-items: center; min-height: 24px; }
 .category-explore:hover { text-decoration: underline; }
 .category-thumbs {
   display: grid;
@@ -2177,14 +2412,20 @@ body.search-view .clean-card .product-bottom, .clean-card .product-bottom { flex
   overflow: hidden;
 }
 .category-thumb img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
+/* D1-08: a failed/missing thumb swaps to the shared no-image tile —
+   size it to the slot so it never reads as a blank white box. */
+.category-thumb .product-no-image { width: 100%; height: 100%; }
 
 /* ---- More to love: home grid is 5 cols; sort + count only in browse ---- */
 body:not(.search-view) .catalogue-body .product-grid {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
 }
-body:not(.search-view) .sort,
-body:not(.search-view) #result-count { display: none; }
+/* D2-01: scoped to the home catalogue head — the unscoped rule leaked
+   into commerce.html (suite.js never adds .search-view there) and hid
+   the search/superdeals result count at every width. */
+body:not(.search-view) .catalogue-head .sort,
+body:not(.search-view) .catalogue-head #result-count { display: none; }
 /* The facet <details> is open on the home view; its "Search filters"
    toggle is a browse affordance — the reference rail is just the
    three groups inside the bordered card. Below 761px the rail starts
@@ -2211,8 +2452,9 @@ body:not(.search-view) #result-count { display: none; }
 .home-facet-group input[type="radio"] {
   appearance: none;
   -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
+  /* Council Loop 5 (SFE1, E7-P3-1): 16px is under the 24px tap floor. */
+  width: 24px;
+  height: 24px;
   flex: none;
   border: 1.5px solid #B9B9C0;
   border-radius: 3px;
@@ -2225,10 +2467,18 @@ body:not(.search-view) #result-count { display: none; }
   background-color: var(--red);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5 6.5 12 13 4.5' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-position: center;
-  background-size: 12px;
+  background-size: 16px;
   background-repeat: no-repeat;
   border-color: var(--red);
 }
+/* Council Loop 3 (SFE1, facet radios 9px above label centre):
+   suite.css:1600 makes every .facet-shell label a single-column grid
+   (0,2,1) — the radio and its text land on separate rows, so the
+   label box is 37px tall with the radio floating at the top. That
+   beats suite.css:2250's own .facet-radio flex rule (0,1,0). Restore
+   the intended one-row flex here; the (1,1,0) id selector wins. */
+#search-facets .facet-radio { display: flex; align-items: center; gap: 7px; }
+#search-facets .facet-radio input { flex: none; margin: 0; }
 
 /* ---- Footer: peach, reference columns + newsletter ---- */
 .site-footer {
@@ -2244,8 +2494,11 @@ body:not(.search-view) #result-count { display: none; }
   border-bottom: 1px solid var(--peach-deep);
 }
 .footer-tagline { color: var(--muted); font-size: 13px; margin: 8px 0 14px; }
-.footer-app-badges { display: flex; gap: 8px; flex-wrap: wrap; }
+.footer-app-badges { display: flex; gap: 8px; flex-wrap: wrap; max-width: 400px; }
 .footer-app-badges span {
+  /* D1-17: equal-width badges (were 176px vs 188px). */
+  flex: 1;
+  text-align: center;
   border: 1px solid #E5C9B8;
   border-radius: 999px;
   background: #fff;
@@ -2260,6 +2513,9 @@ body:not(.search-view) #result-count { display: none; }
 .footer-main nav a,
 .footer-main nav span { display: block; padding: 4px 0; font-size: 13px; color: var(--muted); }
 .footer-main nav a:hover { color: var(--red); }
+/* D1-17: Careers/Press/Blog are plain text (no pages yet) — mute them
+   so they don't read as links. */
+.footer-main nav span { opacity: 0.65; }
 .footer-newsletter p { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
 .footer-newsletter form {
   display: flex;
@@ -2299,6 +2555,10 @@ body:not(.search-view) #result-count { display: none; }
   color: var(--muted);
 }
 .footer-bottom .footer-base { padding-top: 0; }
+/* Council Loop 3 (FX3-FE-B, P3): the bottom-strip links were 15px tall
+   (12px font, no padding) — below the 24px tap target. Inline-flex +
+   min-height lifts them without changing the strip's wrapping. */
+.footer-bottom .footer-base a { display: inline-flex; align-items: center; min-height: 24px; }
 .footer-pay { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .footer-pay span {
   border: 1px solid #E5C9B8;
@@ -2319,6 +2579,7 @@ body:not(.search-view) #result-count { display: none; }
   .hero-row { grid-template-columns: minmax(0, 1fr); }
   .hero-rail { grid-template-columns: 1fr 1fr; }
   .deals-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .deals-carousel .clean-card { flex-basis: calc((100% - 16px) / 3); }
   #category-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .footer-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .footer-newsletter { grid-column: 1 / -1; }
@@ -2332,7 +2593,15 @@ body:not(.search-view) #result-count { display: none; }
   .hero-rail { grid-template-columns: minmax(0, 1fr); }
   .sale-hero { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .sale-hero-photo { min-height: 180px; }
+  /* Council Loop 3 (SFE1, home @390 late hero shift): storefront.css
+     pins the mobile photo to min-height:0, so the empty photo area
+     is 202px (text-column height) and grows to 240px when the first
+     photo lands (200px img + 40px padding) — a ~0.025 shift, and
+     again on late loads. Reserve the loaded 240px up front; the
+     (0,2,0) selector beats storefront.css's (0,1,0) rule. */
+  .sale-hero .sale-hero-photo { min-height: 240px; }
   .sale-hero-photo img { max-height: 180px; }
+  .deals-carousel .clean-card { flex-basis: calc((100% - 8px) / 2); }
   .footer-main { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
@@ -2342,4 +2611,44 @@ body:not(.search-view) #result-count { display: none; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 7px;
   }
+}
+
+/* ---- Design-audit F1 fixes (2026-12-08) ---- */
+/* D1-01: 761-1150px the home grid was fixed at 5 cols beside the facet
+   rail (85px cards at 768px, badges overlapping the heart). Step to
+   3 cols in that band; 5 cols resume at 1151px, existing <=760 rules
+   unchanged. */
+@media (min-width: 761px) and (max-width: 1150px) {
+  body:not(.search-view) .catalogue-body .product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* D1-14: at <=900px welcome + freeship sit side by side and stretch
+   to the taller card (freeship carried ~140px of empty peach at
+   768px). Natural heights instead. */
+@media (max-width: 900px) {
+  .hero-rail { align-items: start; }
+}
+/* D1-09: hero dots are bottom-centre and crossed the Shop Now CTA at
+   390/320px. On phones park them bottom-right over the photo column
+   (its 30px bottom padding already reserves the strip). */
+@media (max-width: 560px) {
+  .sale-hero .hero-controls { left: auto; right: 10px; transform: none; }
+}
+/* D1-16: touch-width hit areas to the 44px floor (filter pills were
+   33px, cart 34px, heart 36px). Visual glyphs unchanged. */
+@media (max-width: 900px) {
+  .filter { min-height: 44px; }
+  .clean-card .save { width: 44px; height: 44px; }
+  .clean-card .card-cart { width: 44px; height: 44px; }
+  .sale-hero .hero-dot { width: 44px; height: 44px; }
+}
+/* D1-11: filter-pill scroller clipped mid-pill with no cue. Inset
+   right shadow + snap so scrollability reads at a glance. */
+@media (max-width: 760px) {
+  .filters {
+    scroll-snap-type: x proximity;
+    box-shadow: inset -28px 0 20px -20px rgb(25 25 25 / 0.25);
+  }
+  .filters .filter { scroll-snap-align: start; }
 }

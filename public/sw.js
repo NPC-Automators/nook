@@ -63,7 +63,7 @@
    seller pin), FX2b (card-notes wrapper + reserve), FX6 (all 5 CSS
    incl. auth-modal tokens, header collapse, gate centering, legal
    red->orange). Single bump for the whole wave-2 batch. */
-const CACHE_VERSION = "nook-v55"; // search-bar restore 2026-12-08 (storefront.js/css are SHELL_FILES; v54 was cut by the council Loop-2 close-out BEFORE this edit, so a fresh bump is required for the fix to reach browsers)
+const CACHE_VERSION = "nook-v70"; // Design-audit fix wave (file_1.md) merged onto council Loop 15, 2026-12-08
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 

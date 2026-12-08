@@ -18,6 +18,7 @@ import {
   productImage,
   read,
   write,
+  remove,
   recordId,
   categoryName,
   stores as baseStores,
@@ -243,6 +244,88 @@ const sellerFetchesAllowed = () => meValidated && isSellerRole();
 /* --- background refresh (throttled: at most once per 30 s per key) --- */
 const lastFetch = {};
 const shouldRefresh = (key) => !lastFetch[key] || Date.now() - lastFetch[key] > 30_000;
+/* Council L5 (SFE3, E4-P1 follow-up, BE-2 handoff): the throttle above
+   is keyed by tab only — a same-tab repaint with changed filter params
+   inside 30 s skipped the refetch entirely and kept painting stale
+   rows. lastFetchParams records the params the last products fetch
+   ran with; a params change always refetches, whatever the clock
+   says. Same-params repaints inside 30 s still skip (no fetch storm
+   during boot), and the existing `lastFetch["tab:products"] = 0`
+   resets (post-mutation) still force a refetch via the clock. */
+const lastFetchParams = {};
+/* Council L5 (SFE3, E4-P1): the ONE mapping from the Products URL
+   params (q/cat/status/sort/page) to the GET /seller/products query —
+   refreshSellerTab fetches with it and productsPage compares the
+   cached stamp against it. A single helper so the two can never drift:
+   the backend takes `category` (not `cat`) and `search` (not `q`), and
+   status values map to the backend's low_stock / out_of_stock. */
+const productsApiQuery = (sp) => {
+  const qs = new URLSearchParams();
+  const q = (sp.get("q") ?? "").trim();
+  if (q) qs.set("search", q.slice(0, 100));
+  const cat = sp.get("cat") ?? "";
+  if (cat) qs.set("category", cat);
+  const st = sp.get("status") ?? "";
+  if (st) qs.set("status", { active: "active", draft: "draft", low: "low_stock", out: "out_of_stock" }[st] ?? st);
+  const sort = sp.get("sort") ?? "";
+  if (sort) qs.set("sort", sort);
+  const pageNum = Math.max(1, Number(sp.get("page") ?? 1) || 1);
+  qs.set("page", String(pageNum));
+  qs.set("per_page", "20");
+  return qs;
+};
+/* Council L5 (SFE3, E4 P3-3): typing in the Products search did
+   nothing until Enter — live-filter with a 700 ms debounce (the form
+   submits on pause, so the URL stays the source of truth and the
+   pager keeps the query). The isConnected guard stops a stale timer
+   firing after an Enter-submit already navigated away. */
+window.nookSellerFilterType = (input) => {
+  clearTimeout(window.nookSellerFilterTimer);
+  window.nookSellerFilterTimer = setTimeout(() => {
+    if (input.isConnected) input.form?.requestSubmit();
+  }, 700);
+};
+/* Council L6 (SFE3, E4-P3-1): the Products filter form was a plain GET
+   form, so every filter change was a full page load — the new page's
+   boot (role check, store fetch) left .seller-content empty for
+   ~0.4–3 s before the skeleton painted, and the change fired two
+   identical seller/products requests (the first aborted by the
+   navigation). Filter changes now navigate in-page, the same pattern
+   suite.js spaTabGo uses for tab links: pushState + repaintSeller()
+   paints the skeleton synchronously inside the submit task, and
+   sellerPage's refreshSellerTab fires exactly one fetch for the new
+   params (its paramsKey guard also dedupes repaints while in flight).
+   Only the Products filter form is intercepted — the bulk-action form
+   (data-form) and the Orders/Inventory filters keep their existing
+   behaviour. Back/forward is handled by suite.js's popstate handler
+   (same view → paint()). */
+document.addEventListener(
+  "submit",
+  (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (form.dataset.form) return; /* data-form submits belong to suite.js */
+    if (new URLSearchParams(location.search).get("view") !== "seller") return;
+    if (form.querySelector('input[name="tab"]')?.value !== "products") return;
+    if (!form.querySelector('select[name="cat"]')) return;
+    event.preventDefault();
+    const next = new URLSearchParams();
+    for (const [k, v] of new FormData(form).entries()) {
+      if (String(v).trim() !== "") next.set(k, String(v));
+    }
+    if (!next.get("view")) next.set("view", "seller");
+    if (!next.get("tab")) next.set("tab", "products");
+    /* Same params (e.g. Apply right after the select's auto-submit):
+       no new history entry — otherwise Back would land on the identical
+       URL and look broken. Repaint anyway (a no-op: the fetch guard
+       skips the refetch and the rows still match). */
+    const nextUrl = "/commerce.html?" + next.toString();
+    if (nextUrl !== location.pathname + location.search) history.pushState(null, "", nextUrl);
+    window.scrollTo(0, 0);
+    repaintSeller();
+  },
+  true,
+);
 async function refreshSellerStore() {
   if (!sellerFetchesAllowed()) return; /* Loop 18 P3-7: never probe seller endpoints on a buyer / unvalidated role — a 403 logs console noise. */
   if (!shouldRefresh("store")) return;
@@ -271,24 +354,47 @@ async function refreshSellerStore() {
 async function refreshSellerTab(tab) {
   if (!sellerFetchesAllowed()) return; /* Loop 18 P3-7: see sellerFetchesAllowed — a stale cached seller role must not fire seller fetches for a buyer. */
   const key = "tab:" + tab;
-  if (!shouldRefresh(key)) return;
+  /* Council L5 (SFE3, E4-P1 follow-up): the 30 s throttle is per-tab,
+     so a params change inside 30 s must still refetch — otherwise a
+     same-tab repaint keeps the previous filter's rows. paramsKey is
+     null for every tab except products. */
+  const paramsKey = tab === "products" ? productsApiQuery(new URLSearchParams(location.search)).toString() : null;
+  if (!shouldRefresh(key) && (paramsKey == null || lastFetchParams[key] === paramsKey)) return;
   lastFetch[key] = Date.now();
+  /* Record the params when the fetch STARTS, not after it lands — a
+     repaint while the fetch is in flight must not fire a duplicate
+     (lastFetchParams is still the previous params until then, so the
+     params-change check would otherwise pass and double-fetch). A
+     failed fetch keeps the pre-existing 30 s throttle either way. */
+  if (paramsKey != null) lastFetchParams[key] = paramsKey;
   try {
     if (tab === "overview") {
-      const [dashboard, analytics, finances, notifications, unreadCount] = await Promise.all([
+      const [dashboard, analytics, finances, notifications, unreadCount, ordersPage1] = await Promise.all([
         api(`${SELLER_API}/dashboard`, { auth: true }),
         api(`${SELLER_API}/analytics`, { auth: true }).catch(() => null),
         api(`${SELLER_API}/finances`, { auth: true }).catch(() => null),
         /* Loop 3 W3: keep the sidebar unread badge live from the real feed.
            Loop 2 fix-up (FX2-FE, BE-2 handoff): ?lang=bn so the backend
-           renders templates in Bangla for BN users (defaults to EN). */
-        api(`/api/v1/notifications?per_page=100${storeLanguage() === "bn" ? "&lang=bn" : ""}`, { auth: true }).catch(() => null),
+           renders templates in Bangla for BN users (defaults to EN).
+           Council L6 (FX6-FE-A): re-fetch pages 1..sellerNotifPage, not
+           page 1 only — a page-1 overwrite here collapsed a loaded tail
+           (665 -> 100) on every Overview visit. */
+        fetchSellerNotificationsFeed().catch(() => null),
         /* Loop 20 P3: the badge must show the TRUE unread count, not the
            unread rows inside one loaded page (the feed caps at 100/page,
            so the old badge saturated). GET /unread-count is the source. */
         api(`/api/v1/notifications/unread-count`, { auth: true }).catch(() => null),
+        /* Council L6 (SFE3, E4-P1): the Overview's recent orders are the
+           same orders the Manage drawer needs — fetch page 1 here too,
+           so every Overview action (Manage, ship, confirm, cancel,
+           print slip) works in a cold session without an Orders-tab
+           visit first. Only when the Orders cache is still empty: never
+           overwrite a live filtered/paged Orders cache with unfiltered
+           page 1 (that would flash wrong-filter rows on the Orders tab
+           until its own refetch lands). */
+        api(`${SELLER_API}/orders?page=1&per_page=20`, { auth: true }).catch(() => null),
       ]);
-      saveApiCache({ dashboard, ...(analytics ? { analytics } : {}), ...(finances ? { finances } : {}), ...(notifications ? { notifications } : {}), ...(unreadCount ? { notificationsUnreadCount: unreadCount.unread_count ?? null } : {}) });
+      saveApiCache({ dashboard, ...(analytics ? { analytics } : {}), ...(finances ? { finances } : {}), ...(notifications ? { notifications } : {}), ...(unreadCount ? { notificationsUnreadCount: unreadCount.unread_count ?? null } : {}), ...(ordersPage1 && !cacheReady("orders") ? { orders: ordersPage1?.items ?? ordersPage1 ?? [], ordersTotal: ordersPage1?.total ?? null, ordersPage: ordersPage1?.page ?? 1, ordersTotalPages: ordersPage1?.total_pages ?? null } : {}) });
     } else if (tab === "products") {
       /* L4-B P1-3: paginated like Orders (20/page, `page` from the
          URL) and filtered on the SERVER (search/department/status/
@@ -298,18 +404,8 @@ async function refreshSellerTab(tab) {
          loaded page, not the store. `counts` is the whole-store
          Active/Draft/Low-stock/Out-of-stock from the same response. */
       const sp = new URLSearchParams(location.search);
-      const qs = new URLSearchParams();
-      const q = (sp.get("q") ?? "").trim();
-      if (q) qs.set("search", q.slice(0, 100));
-      const cat = sp.get("cat") ?? "";
-      if (cat) qs.set("category", cat);
-      const st = sp.get("status") ?? "";
-      if (st) qs.set("status", { active: "active", draft: "draft", low: "low_stock", out: "out_of_stock" }[st] ?? st);
-      const sort = sp.get("sort") ?? "";
-      if (sort) qs.set("sort", sort);
+      const qs = productsApiQuery(sp);
       const pageNum = Math.max(1, Number(sp.get("page") ?? 1) || 1);
-      qs.set("page", String(pageNum));
-      qs.set("per_page", "20");
       const page = await api(`${SELLER_API}/products?${qs}`, { auth: true });
       saveApiCache({
         products: page?.items ?? page ?? [],
@@ -317,6 +413,12 @@ async function refreshSellerTab(tab) {
         productsPage: page?.page ?? pageNum,
         productsTotalPages: page?.total_pages ?? null,
         productsCounts: page?.counts ?? null,
+        /* Council L5 (SFE3, E4-P1): stamp the rows with the exact
+           query they were fetched for — productsPage renders cached
+           rows only when the stamp matches the current URL, so a
+           filtered page never paints the previous filter's rows
+           while its own fetch is still in flight. */
+        productsQuery: qs.toString(),
       });
     } else if (tab === "inventory") {
       /* L4-B P1-3: same pagination as Orders; low/out filters run on
@@ -435,8 +537,11 @@ async function refreshSellerTab(tab) {
          Loop 20 P3: also fetch the true unread count (the feed is
          paged at 100/page, so counting loaded rows saturates). */
       const [feed, unreadCount, notifOrders, notifDisputes] = await Promise.all([
-        /* Loop 2 fix-up (FX2-FE, BE-2 handoff): ?lang=bn (see above). */
-        api(`/api/v1/notifications?per_page=100${storeLanguage() === "bn" ? "&lang=bn" : ""}`, { auth: true }),
+        /* Loop 2 fix-up (FX2-FE, BE-2 handoff): ?lang=bn (see above).
+           Council L6 (FX6-FE-A): re-fetch pages 1..sellerNotifPage, not
+           page 1 only — a page-1 overwrite here collapsed a loaded tail
+           (665 -> 100) on every tab revisit / mark-read refetch. */
+        fetchSellerNotificationsFeed(),
         api(`/api/v1/notifications/unread-count`, { auth: true }).catch(() => null),
         /* Loop 23 F2: the feed's titles embed raw order UUIDs (order_id
            is null on the feed), so resolving them to NK numbers needs
@@ -506,6 +611,21 @@ const mapApiOrder = (o) => ({
   payment: o.payment_method ?? "—", status: o.status, createdAt: o.placed_at ?? "",
   itemCount: o.item_count ?? 0, refundTotal: o.refund_total ?? 0, _api: true,
 });
+/* Council L6 (SFE3, E6-P2-3): order city in BN — "Dhaka" renders as
+   ঢাকা. Segments are localised individually so "Dhaka, Bangladesh"
+   becomes "ঢাকা, বাংলাদেশ"; unknown values fall back to themselves
+   via storeLabel(). */
+const localCity = (city) =>
+  String(city ?? "")
+    .split(",")
+    .map((s) => storeLabel(s.trim()))
+    .filter(Boolean)
+    .join(", ");
+/* Council L7 (SFE3, E4-P3-1 / E6-P3-1): stored payment codes ("cod")
+   rendered raw in the seller orders table + drawer. Mirror of
+   suite.js:809 paymentMethodLabel — seller.js can't import it (suite.js
+   imports seller.js; circular). Same mapping, same dictionary keys. */
+const sellerPaymentMethodLabel = (m) => ({ cod: storeLabel("Cash on delivery"), bkash: "bKash", nagad: "Nagad", card: storeLabel("Card") })[String(m ?? "").toLowerCase()] ?? storeLabel(String(m ?? "—"));
 const mapApiOrderDetail = (d) => ({
   id: d.id, number: d.order_number, buyer: d.recipient ?? "Buyer", city: d.city ?? "",
   phone: d.phone ?? "", address: d.address ?? d.city ?? "",
@@ -685,16 +805,23 @@ const markRegisterDraftLost = () => {
 };
 const clearRegisterDraftLost = () => {
   registerDraftLost = false;
-  try { localStorage.removeItem("seller-register-draft-lost"); } catch { /* ignore */ }
+  try { remove("seller-register-draft-lost"); } catch { /* ignore */ }
+};
+/* Council L4 SFE3 P3: the draft-lost banner had no dismiss — the ×
+   hides it for this tab session (sessionStorage). The draft itself is
+   untouched; registration continues from the saved answers. */
+const draftLostBannerDismissed = () => {
+  try { return sessionStorage.getItem("seller-register-draft-lost-dismissed") === "1"; } catch { return false; }
 };
 const draftLostBanner = () => {
+  if (draftLostBannerDismissed()) return "";
   if (!registerDraftLost && !read("seller-register-draft-lost", false)) return "";
   /* Council L1 F10: the old copy said the draft "expired" and offered
      only a restart that wiped everything typed. The server row is not
      expired — this browser just lost the token — and the local draft
      still holds every answer, so registration can finish here. Offer a
      re-sync first; restart stays as the escape hatch. */
-  return `<p class="demo-note" role="alert">${t("Nook couldn't sync your saved draft — your answers are still saved in this browser, and you can finish registration here.", "Nook আপনার সংরক্ষিত খসড়া সিঙ্ক করতে পারেনি — আপনার উত্তরগুলো এখনো এই ব্রাউজারে সংরক্ষিত আছে, আর আপনি এখানেই নিবন্ধন শেষ করতে পারবেন।")} <button class="solid" type="button" data-do="seller-register-retry-sync" data-value="">${t("Try syncing again", "আবার সিঙ্ক করার চেষ্টা করুন")}</button> <button class="quiet" type="button" data-do="seller-register-restart" data-value="">${t("Restart registration", "আবার শুরু করুন")}</button></p>`;
+  return `<p class="demo-note" role="alert">${t("Nook couldn't sync your saved draft — your answers are still saved in this browser, and you can finish registration here.", "Nook আপনার সংরক্ষিত খসড়া সিঙ্ক করতে পারেনি — আপনার উত্তরগুলো এখনো এই ব্রাউজারে সংরক্ষিত আছে, আর আপনি এখানেই নিবন্ধন শেষ করতে পারবেন।")} <button class="solid" type="button" data-do="seller-register-retry-sync" data-value="">${t("Try syncing again", "আবার সিঙ্ক করার চেষ্টা করুন")}</button> <button class="quiet" type="button" data-do="seller-register-restart" data-value="">${t("Restart registration", "আবার শুরু করুন")}</button> <button class="quiet" type="button" data-do="seller-register-dismiss-draft-banner" data-value="" aria-label="${t("Dismiss", "বন্ধ করুন")}" title="${t("Dismiss", "বন্ধ করুন")}">×</button></p>`;
 };
 async function loadRegisterDraft(email) {
   if (!email) return;
@@ -802,7 +929,13 @@ function validateKycFile(kind, file) {
   if (meta.type === "video" && !/^video\/(mp4|webm)$/.test(file.type || "")) return `${storeLabel("Verification video")} must be MP4 or WebM.`;
   return null;
 }
-const fmtBytes = (n) => (n >= 1024 * 1024 ? (n / (1024 * 1024)).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+/* Council L13 (FE-3, E4 P3): KYC file sizes leaked Latin digits in BN
+   (document rows + upload status notes) — Bangla digits in BN, EN
+   unchanged. bnDigits is a plain digit map, so "1.5" → "১.৫". */
+const fmtBytes = (n) => {
+  const num = n >= 1024 * 1024 ? (n / (1024 * 1024)).toFixed(1) : String(Math.max(1, Math.round(n / 1024)));
+  return t(num, bnDigits(num)) + (n >= 1024 * 1024 ? " MB" : " KB");
+};
 const cachedKyc = () => apiCache().kyc ?? cachedStore()?.kyc ?? null;
 const kycStatus = () => cachedKyc()?.status ?? "pending";
 const kycApproved = () => kycStatus() === "approved";
@@ -906,8 +1039,21 @@ const shortFileName = (name) => {
   return m ? `${m[1]}….${m[2]}` : (name ?? "—");
 };
 function kycDocRow(doc) {
-  return `<tr><td>${esc(storeLabel(KYC_KIND_LABEL[doc.kind] ?? doc.kind))}</td><td>${esc(shortFileName(doc.file_name))}</td><td>${fmtBytes(doc.size_bytes ?? 0)}</td><td>${doc.created_at ? fmtDate(doc.created_at) : "—"}</td><td><button class="quiet" type="button" data-do="seller-kyc-view" data-value="${esc(doc.id)}">${storeLabel("View")}</button></td></tr>`;
+  return `<tr><td>${esc(storeLabel(KYC_KIND_LABEL[doc.kind] ?? doc.kind))}</td><td>${esc(shortFileName(doc.file_name))}</td><td>${fmtBytes(doc.size_bytes ?? 0)}</td><td>${doc.created_at ? fmtDate(doc.created_at) : "—"}</td><td><button class="quiet" type="button" data-do="seller-kyc-view" data-value="${esc(doc.id)}">${storeLabel("View")}</button></td><td><button class="quiet" type="button" data-do="seller-kyc-replace" data-value="${esc(doc.kind)}">${storeLabel("Replace")}</button></td></tr>`;
 }
+/* Council L5 (SFE3, E4 P3-4): an approved seller had no per-document
+   re-upload entry — the docs table offered View only, and the only
+   replace path was the file input buried in the "Upload / re-upload"
+   section below. Replace scrolls to that input and opens the file
+   picker for the same kind (no upload happens until the seller picks
+   a file; the existing nookKycUpload validation + POST then runs). */
+window.nookKycReplace = (kind) => {
+  const input = document.querySelector(`input[data-kyc-kind="${kind}"]`);
+  if (!input) return;
+  input.scrollIntoView({ block: "center" });
+  input.focus({ preventScroll: true });
+  input.click();
+};
 function verificationPage() {
   const kyc = cachedKyc();
   void refreshKyc();
@@ -919,7 +1065,7 @@ function verificationPage() {
      enabled next to "Already approved — no resubmission needed." */
   const canResubmit = kyc?.can_resubmit === true && status !== "approved" && status !== "under_review";
   const uploadedKinds = new Set(docs.map((d) => d.kind));
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Verification (KYC)")}</h2><span>${badge(label, status === "rejected" || status === "pending")}</span></div>
+  return `<section class="surface pad"><div class="small-heading seller-heading-actions"><span>${badge(label, status === "rejected" || status === "pending")}</span></div>
   <p class="muted">${esc(storeLabel(hint))} ${status === "approved" ? storeLabel("Your store is created now — your listings are live.") : storeLabel("Your store is created now and drafts can be prepared at once — publishing goes live after verification is approved.")}</p>
   <dl class="facts">
     <div><dt>${storeLabel("Status")}</dt><dd>${esc(storeLabel(label))}</dd></div>
@@ -930,7 +1076,7 @@ function verificationPage() {
   </dl>
   ${!kyc ? `<p class="muted">${storeLabel("Loading verification status…")}</p>` : ""}
   <h3>${storeLabel("Documents")}</h3>
-  ${docs.length ? table(["Document", "File", "Size", "Uploaded", "View"], docs.map(kycDocRow)) : `<p class="muted">${storeLabel("No documents uploaded yet.")}</p>`}
+  ${docs.length ? table(["Document", "File", "Size", "Uploaded", "View", "Replace"], docs.map(kycDocRow)) : `<p class="muted">${storeLabel("No documents uploaded yet.")}</p>`}
   <h3>${storeLabel("Upload / re-upload")}</h3>
   <p class="muted">${storeLabel("Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence.")}</p>
   ${KYC_KINDS.map((meta) => {
@@ -1101,14 +1247,23 @@ const labels = Object.fromEntries(groups.flatMap(([, tabs]) => tabs));
 const route = (tab, extra = {}) => url("seller", { tab, ...extra });
 const btn = (label, action, value) =>
   `<button class="quiet" type="button" data-do="${action}" data-value="${esc(value)}">${esc(storeLabel(label))}</button>`;
+/* D5-21: shell/alert icons are inline SVG in the landing's stroke style
+   (24 viewBox, 1.9 stroke, round caps) instead of emoji/unicode glyphs;
+   currentColor keeps each host's existing colour, labels unchanged. */
+const sellerIcon = (paths) =>
+  `<svg class="seller-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+const bellIcon = sellerIcon(`<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>`);
+const alertIcon = sellerIcon(`<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>`);
+const menuIcon = sellerIcon(`<path d="M4 6h16M4 12h16M4 18h16"/>`);
+const chevIcon = sellerIcon(`<path d="m6 9 6 6 6-6"/>`);
 /* L2-FE4: status pills must never split mid-word at 390px ("Canc /
    elled") — nowrap keeps "Cancelled" on one line; the .table-wrap
    scrolls horizontally. Durable fix belongs in suite.css
    (.suite-badge { white-space: nowrap }) — FE-2 handoff. */
 const badge = (label, red = false) =>
   `<span class="suite-badge ${red ? "red" : ""}" style="white-space:nowrap">${esc(storeLabel(label))}</span>`;
-const table = (heads, rows) =>
-  `<div class="table-wrap"><table class="commerce-table"><thead><tr>${heads.map((h) => "<th>" + esc(storeLabel(h)) + "</th>").join("")}</tr></thead><tbody>${rows.map((row) => typeof row === "string" ? row : "<tr>" + row.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("")}</tbody></table></div>`;
+const table = (heads, rows, minWidth = 0, wrapClass = "") =>
+  `<div class="table-wrap${wrapClass ? ` ${wrapClass}` : ""}"><table class="commerce-table"${minWidth ? ` style="min-width:${minWidth}px"` : ""}><thead><tr>${heads.map((h) => "<th>" + esc(storeLabel(h)) + "</th>").join("")}</tr></thead><tbody>${rows.map((row) => typeof row === "string" ? row : "<tr>" + row.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("")}</tbody></table></div>`;
 /* ^ L4-B P0-1: rows may be pre-rendered `<tr>` strings (the KYC docs
    table passes `docs.map(kycDocRow)`, and kycDocRow returns a string)
    or the usual per-cell arrays — both render. Before this, a string
@@ -1205,7 +1360,13 @@ const activeStore = () => {
      Settings name inputs must show the raw name, otherwise an
      unsuspecting Save PATCHes the masked value and renames the store
      in the DB. Never render rawName as visible text. */
-  if (s) return { id: s.id, name: displayStoreName(s.name), rawName: s.name, slug: s.slug, type: s.store_type === "direct" ? "Nook Direct Store" : "Marketplace Store", rating: s.rating, feedback: s.feedback ?? null, followers: s.followers, follow_count: s.follow_count, city: s.address ?? "", description: s.description ?? "", payoutMethod: s.payout_method, payoutDetail: s.payout_account, phone: s.phone, initial: storeInitials(displayStoreName(s.name)) };
+  if (s) return { id: s.id, name: displayStoreName(s.name), rawName: s.name, slug: s.slug, type: s.store_type === "direct" ? "Nook Direct Store" : "Marketplace Store", rating: s.rating, feedback: s.feedback ?? null, followers: s.followers, follow_count: s.follow_count, city: s.address ?? "", description: s.description ?? "", payoutMethod: s.payout_method, payoutDetail: s.payout_account, phone: s.phone, initial: storeInitials(displayStoreName(s.name)),
+    /* Council L5 (SFE3, E4 P3-1): `since` is the year the business
+       started — the API view already carries it (explicit stores.since,
+       else the join year from created_at; 2026 for the demo store).
+       The old mapping dropped it, so the profile form fell back to an
+       invented "2018" while the storefront showed the true 2026. */
+    since: s.since ?? null, createdAt: s.created_at ?? "" };
   const id = activeStoreId();
   const reg = registeredStores().find((s) => s.id === id);
   if (reg) return reg;
@@ -1416,20 +1577,28 @@ export function sellerPage(params) {
     };
     const storeIcon = (color) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5 5.2 4h13.6L20 9.5"/><path d="M4 9.5h16v9.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19Z"/><path d="M9.5 20.5v-6h5v6"/><path d="M4 12.5h16"/></svg>`;
     return `<div class="seller-landing slr">
-    <section class="slr-hero"><div class="slr-hero-copy"><h1>${heroTitle}</h1><p>${storeLabel("Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only.")}</p><p class="slr-hero-actions"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-sign-in" data-value="">${storeLabel("Sign in")} →</button><button class="slr-btn slr-btn-secondary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register")}</button></p></div><div class="slr-hero-art" aria-hidden="true"><svg viewBox="0 0 380 210" width="100%" height="100%" role="img" aria-label="Nook storefront illustration"> <title>Nook storefront illustration</title> <!-- ===== BACKGROUND LAYER (farthest) ===== --> <circle cx="190" cy="104" r="88" fill="#FFD8C6" opacity="0.5"/> <circle cx="66" cy="42" r="24" fill="#FFE9DF"/> <circle cx="326" cy="176" r="20" fill="#FFE9DF"/> <circle cx="84" cy="30" r="3" fill="#FFD8C6"/> <circle cx="352" cy="180" r="3" fill="#FFD8C6"/> <!-- sparkles --> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(58 58)" fill="#FF641F"/> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(296 28) scale(0.8)" fill="#E8490B"/> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(352 88) scale(0.7)" fill="#FF641F" opacity="0.8"/> <!-- ===== GROUND SHADOW ===== --> <ellipse cx="196" cy="182" rx="110" ry="9" fill="#E8490B" opacity="0.10"/> <!-- ===== STOREFRONT — MIDGROUND ===== --> <!-- extrusion back layer (offset down-right) --> <rect x="110" y="54" width="160" height="126" rx="10" fill="#F3D9CC"/> <!-- main body --> <rect x="104" y="48" width="160" height="126" rx="10" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <!-- sign band --> <rect x="104" y="48" width="160" height="30" rx="10" fill="#F45116"/> <rect x="104" y="68" width="160" height="10" fill="#F45116"/> <text x="184" y="70" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="20" font-weight="800" fill="#ffffff">nook.</text> <!-- awning — extruded: dark offset layer behind striped front --> <rect x="104" y="86" width="168" height="24" rx="4" fill="#E8490B" opacity="0.35"/> <g> <rect x="100" y="82" width="24" height="20" fill="#FF641F"/> <rect x="124" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="148" y="82" width="24" height="20" fill="#FF641F"/> <rect x="172" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="196" y="82" width="24" height="20" fill="#FF641F"/> <rect x="220" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="244" y="82" width="24" height="20" fill="#FF641F"/> <!-- scalloped bottom edge --> <circle cx="112" cy="102" r="12" fill="#FF641F"/> <circle cx="136" cy="102" r="12" fill="#FFE9DF"/> <circle cx="160" cy="102" r="12" fill="#FF641F"/> <circle cx="184" cy="102" r="12" fill="#FFE9DF"/> <circle cx="208" cy="102" r="12" fill="#FF641F"/> <circle cx="232" cy="102" r="12" fill="#FFE9DF"/> <circle cx="256" cy="102" r="12" fill="#FF641F"/> </g> <rect x="104" y="112" width="160" height="4" fill="#E8490B" opacity="0.12"/> <!-- windows --> <rect x="116" y="122" width="42" height="36" rx="5" fill="#FFE9DF" stroke="#F0D5C8" stroke-width="1.5"/> <rect x="222" y="122" width="42" height="36" rx="5" fill="#FFE9DF" stroke="#F0D5C8" stroke-width="1.5"/> <!-- mini bar chart in left window --> <rect x="124" y="146" width="6" height="8" rx="1" fill="#FF641F"/> <rect x="133" y="140" width="6" height="14" rx="1" fill="#F45116"/> <rect x="142" y="134" width="6" height="20" rx="1" fill="#E8490B"/> <!-- product + shelf in right window --> <circle cx="236" cy="136" r="6" fill="#FF641F"/> <circle cx="252" cy="140" r="3" fill="#FFD8C6"/> <rect x="226" y="148" width="34" height="3" rx="1.5" fill="#F0D5C8"/> <!-- door --> <rect x="170" y="122" width="40" height="52" rx="7" fill="#F45116"/> <rect x="178" y="130" width="24" height="18" rx="3" fill="#FFE9DF" opacity="0.9"/> <circle cx="202" cy="152" r="2.5" fill="#ffffff"/> <!-- ===== FOREGROUND — FLOATING CARDS ===== --> <!-- order card (left, closest layer) --> <ellipse cx="57" cy="147" rx="42" ry="5" fill="#E8490B" opacity="0.12"/> <rect x="14" y="98" width="88" height="46" rx="10" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <circle cx="31" cy="113" r="9" fill="#F45116"/> <path d="M27 113 l3 3 l5 -6" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/> <text x="46" y="111" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#19191F">${storeLanguage() === "bn" ? "অর্ডার" : "Order"}</text> <text x="46" y="126" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#E8490B">৳${storeLanguage() === "bn" ? bnDigits("1,250") : "1,250"}</text> <rect x="46" y="133" width="30" height="3" rx="1.5" fill="#FFE9DF"/> <!-- coin with taka (top right, floating) --> <ellipse cx="320" cy="76" rx="26" ry="5" fill="#E8490B" opacity="0.12"/> <circle cx="324" cy="54" r="20" fill="#E8490B"/> <circle cx="318" cy="50" r="20" fill="#FF641F" stroke="#ffffff" stroke-width="3"/> <circle cx="318" cy="50" r="14" fill="none" stroke="#ffffff" stroke-width="1.5" opacity="0.5"/> <text x="318" y="58" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="22" font-weight="800" fill="#ffffff">৳</text> <!-- notification card (right, mid layer) --> <ellipse cx="330" cy="156" rx="32" ry="4.5" fill="#E8490B" opacity="0.12"/> <rect x="298" y="120" width="64" height="34" rx="9" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <path d="M309 132 h10 l-1 10 h-8 z" fill="#FF641F"/> <path d="M311 132 a3 3 0 0 1 6 0" stroke="#E8490B" stroke-width="1.5" fill="none"/> <rect x="324" y="132" width="26" height="4" rx="2" fill="#F3D9CC"/> <rect x="324" y="140" width="18" height="4" rx="2" fill="#FFE9DF"/> <circle cx="354" cy="116" r="11" fill="#F45116" stroke="#ffffff" stroke-width="2.5"/> <text x="354" y="120" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="800" fill="#ffffff">${storeLanguage() === "bn" ? bnDigits("3") : "3"}</text> </svg></div></section>
+    <section class="slr-hero"><div class="slr-hero-copy"><h1>${heroTitle}</h1><p>${storeLabel("Sign in to manage your store — or open a new one. No listing fee; a 5% marketplace fee applies to completed orders only.")}</p><p class="slr-hero-actions"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-sign-in" data-value="">${storeLabel("Sign in")} →</button><button class="slr-btn slr-btn-secondary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register")}</button></p></div><div class="slr-hero-art" aria-hidden="true"><svg viewBox="0 0 380 210" width="100%" height="100%" role="img" aria-label="${esc(storeLabel("Nook storefront illustration"))}"> <title>${esc(storeLabel("Nook storefront illustration"))}</title> <!-- ===== BACKGROUND LAYER (farthest) ===== --> <circle cx="190" cy="104" r="88" fill="#FFD8C6" opacity="0.5"/> <circle cx="66" cy="42" r="24" fill="#FFE9DF"/> <circle cx="326" cy="176" r="20" fill="#FFE9DF"/> <circle cx="84" cy="30" r="3" fill="#FFD8C6"/> <circle cx="352" cy="180" r="3" fill="#FFD8C6"/> <!-- sparkles --> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(58 58)" fill="#FF641F"/> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(296 28) scale(0.8)" fill="#E8490B"/> <path d="M0 -6 L1.5 -1.5 L6 0 L1.5 1.5 L0 6 L-1.5 1.5 L-6 0 L-1.5 -1.5 Z" transform="translate(352 88) scale(0.7)" fill="#FF641F" opacity="0.8"/> <!-- ===== GROUND SHADOW ===== --> <ellipse cx="196" cy="182" rx="110" ry="9" fill="#E8490B" opacity="0.10"/> <!-- ===== STOREFRONT — MIDGROUND ===== --> <!-- extrusion back layer (offset down-right) --> <rect x="110" y="54" width="160" height="126" rx="10" fill="#F3D9CC"/> <!-- main body --> <rect x="104" y="48" width="160" height="126" rx="10" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <!-- sign band --> <rect x="104" y="48" width="160" height="30" rx="10" fill="#F45116"/> <rect x="104" y="68" width="160" height="10" fill="#F45116"/> <text x="184" y="70" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="20" font-weight="800" fill="#ffffff">nook.</text> <!-- awning — extruded: dark offset layer behind striped front --> <rect x="104" y="86" width="168" height="24" rx="4" fill="#E8490B" opacity="0.35"/> <g> <rect x="100" y="82" width="24" height="20" fill="#FF641F"/> <rect x="124" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="148" y="82" width="24" height="20" fill="#FF641F"/> <rect x="172" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="196" y="82" width="24" height="20" fill="#FF641F"/> <rect x="220" y="82" width="24" height="20" fill="#FFE9DF"/> <rect x="244" y="82" width="24" height="20" fill="#FF641F"/> <!-- scalloped bottom edge --> <circle cx="112" cy="102" r="12" fill="#FF641F"/> <circle cx="136" cy="102" r="12" fill="#FFE9DF"/> <circle cx="160" cy="102" r="12" fill="#FF641F"/> <circle cx="184" cy="102" r="12" fill="#FFE9DF"/> <circle cx="208" cy="102" r="12" fill="#FF641F"/> <circle cx="232" cy="102" r="12" fill="#FFE9DF"/> <circle cx="256" cy="102" r="12" fill="#FF641F"/> </g> <rect x="104" y="112" width="160" height="4" fill="#E8490B" opacity="0.12"/> <!-- windows --> <rect x="116" y="122" width="42" height="36" rx="5" fill="#FFE9DF" stroke="#F0D5C8" stroke-width="1.5"/> <rect x="222" y="122" width="42" height="36" rx="5" fill="#FFE9DF" stroke="#F0D5C8" stroke-width="1.5"/> <!-- mini bar chart in left window --> <rect x="124" y="146" width="6" height="8" rx="1" fill="#FF641F"/> <rect x="133" y="140" width="6" height="14" rx="1" fill="#F45116"/> <rect x="142" y="134" width="6" height="20" rx="1" fill="#E8490B"/> <!-- product + shelf in right window --> <circle cx="236" cy="136" r="6" fill="#FF641F"/> <circle cx="252" cy="140" r="3" fill="#FFD8C6"/> <rect x="226" y="148" width="34" height="3" rx="1.5" fill="#F0D5C8"/> <!-- door --> <rect x="170" y="122" width="40" height="52" rx="7" fill="#F45116"/> <rect x="178" y="130" width="24" height="18" rx="3" fill="#FFE9DF" opacity="0.9"/> <circle cx="202" cy="152" r="2.5" fill="#ffffff"/> <!-- ===== FOREGROUND — FLOATING CARDS ===== --> <!-- order card (left, closest layer) --> <ellipse cx="57" cy="147" rx="42" ry="5" fill="#E8490B" opacity="0.12"/> <rect x="14" y="98" width="88" height="46" rx="10" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <circle cx="31" cy="113" r="9" fill="#F45116"/> <path d="M27 113 l3 3 l5 -6" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/> <text x="46" y="111" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#19191F">${storeLanguage() === "bn" ? "অর্ডার" : "Order"}</text> <text x="46" y="126" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#E8490B">৳${storeLanguage() === "bn" ? bnDigits("1,250") : "1,250"}</text> <rect x="46" y="133" width="30" height="3" rx="1.5" fill="#FFE9DF"/> <!-- coin with taka (top right, floating) --> <ellipse cx="320" cy="76" rx="26" ry="5" fill="#E8490B" opacity="0.12"/> <circle cx="324" cy="54" r="20" fill="#E8490B"/> <circle cx="318" cy="50" r="20" fill="#FF641F" stroke="#ffffff" stroke-width="3"/> <circle cx="318" cy="50" r="14" fill="none" stroke="#ffffff" stroke-width="1.5" opacity="0.5"/> <text x="318" y="58" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="22" font-weight="800" fill="#ffffff">৳</text> <!-- notification card (right, mid layer) --> <ellipse cx="330" cy="156" rx="32" ry="4.5" fill="#E8490B" opacity="0.12"/> <rect x="298" y="120" width="64" height="34" rx="9" fill="#ffffff" stroke="#F0D5C8" stroke-width="1.5"/> <path d="M309 132 h10 l-1 10 h-8 z" fill="#FF641F"/> <path d="M311 132 a3 3 0 0 1 6 0" stroke="#E8490B" stroke-width="1.5" fill="none"/> <rect x="324" y="132" width="26" height="4" rx="2" fill="#F3D9CC"/> <rect x="324" y="140" width="18" height="4" rx="2" fill="#FFE9DF"/> <circle cx="354" cy="116" r="11" fill="#F45116" stroke="#ffffff" stroke-width="2.5"/> <text x="354" y="120" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="800" fill="#ffffff">${storeLanguage() === "bn" ? bnDigits("3") : "3"}</text> </svg></div></section>
     <section class="slr-section"><h2>${storeLabel("Choose your store type")}</h2><p class="muted">${storeLabel("Pick the store type that fits how you sell — you choose it in step 2 of registration.")}</p><div class="slr-types" role="group" aria-label="${esc(storeLabel("Choose your store type"))}">${typeCard("Nook Direct Store", "slr-type-icon-orange", storeIcon("#F45116"), "Nook Direct Store", "Own warehouse + fast delivery.")}${typeCard("Marketplace Store", "slr-type-icon-purple", storeIcon("#7046E8"), "Marketplace Store", "Standard — zero listing fee, low commission.")}</div><p class="slr-types-cta"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register — Open a Store")}</button></p></section>
     <section class="slr-section"><h2>${storeLabel("Start selling in 6 steps")}</h2><ol class="slr-steps"><li class="is-first"><span class="slr-step-num" aria-hidden="true">${t("1", bnDigits(1))}</span><span class="slr-step-text"><strong>${storeLabel("Account")}</strong><span>${storeLabel("Create your seller account")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">${t("2", bnDigits(2))}</span><span class="slr-step-text"><strong>${storeLabel("Store type")}</strong><span>${storeLabel("Store type, name and payout")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">${t("3", bnDigits(3))}</span><span class="slr-step-text"><strong>${storeLabel("Agreement")}</strong><span>${storeLabel("I have read and agree to Nook's Seller Terms")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">${t("4", bnDigits(4))}</span><span class="slr-step-text"><strong>${storeLabel("Store info")}</strong><span>${storeLabel("Store name, slug and city")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">${t("5", bnDigits(5))}</span><span class="slr-step-text"><strong>${storeLabel("Payout & setup")}</strong><span>${storeLabel("Payout method and shipping")}</span></span></li><li><span class="slr-step-num" aria-hidden="true">${t("6", bnDigits(6))}</span><span class="slr-step-text"><strong>${storeLabel("Verification (KYC)")}</strong><span>${storeLabel("Upload your NID and info")}</span></span></li></ol><p class="muted">${storeLabel("Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.")}</p></section>
     <section class="slr-section"><h2>${storeLabel("Why sell on Nook")}</h2><div class="slr-benefits"><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 11 3.8A2 2 0 0 0 9.6 3.2H4a1 1 0 0 0-1 1v5.6c0 .5.2 1 .6 1.4l9.6 9.6a2 2 0 0 0 2.8 0l4.6-4.6a2 2 0 0 0 0-2.8Z"/><circle cx="7.5" cy="7.7" r="1.3" fill="#F45116" stroke="none"/></svg></span><h3>${storeLabel("No listing fee")}</h3><p>${storeLabel("List as many products as you like — Nook charges nothing to list.")}</p></article><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.6"/><circle cx="17" cy="17" r="2.6"/></svg></span><h3>${storeLabel("5% fee on completed orders only")}</h3><p>${storeLabel("No annual service fee. The 5% marketplace fee applies to the goods total of completed orders only — shipping excluded.")}</p></article><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="8" width="17" height="4"/><path d="M5 12v7a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7"/><path d="M12 8v12.5"/><path d="M12 8s-4.5.3-4.5-2.2C7.5 3.5 10 3 11 4.5 11.7 5.6 12 8 12 8Zm0 0s4.5.3 4.5-2.2C16.5 3.5 14 3 13 4.5 12.3 5.6 12 8 12 8Z"/></svg></span><h3>${storeLabel("Coupons, campaigns and Nook Choice")}</h3><p>${storeLabel("Grow with store coupons, campaigns and Nook Choice for eligible products.")}</p></article><article><span class="slr-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#F45116" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"/><path d="M3.5 19.5c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.6c2.6.3 4.4 1.9 4.9 4.9"/></svg></span><h3>${storeLabel("Sell to local customers")}</h3><p>${storeLabel("Reach buyers across Bangladesh — bKash, Nagad and bank-transfer payouts in 1–2 working days.")}</p></article></div></section>
-    <section class="slr-banner slr-banner-sell"><div class="slr-banner-copy"><h2>${storeLabel("Start selling now")}</h2><p>${storeLabel("Open your store in six quick steps — verification (KYC) unlocks publishing once approved.")}</p><p><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register — open a store")}</button></p></div><div class="slr-banner-art" aria-hidden="true"><svg viewBox="0 0 260 120" width="100%" height="100%" role="img" aria-label="Seller dashboard illustration"><rect x="8" y="34" width="86" height="66" rx="5" fill="#fff" stroke="#F3D9CC" stroke-width="1.5"/><rect x="8" y="34" width="86" height="14" rx="5" fill="#F45116"/><rect x="8" y="42" width="86" height="6" fill="#F45116"/><path d="M8 48h86l-5 12H13Z" fill="#FF641F"/><path d="M24 48l-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Z" fill="#fff"/><rect x="40" y="66" width="22" height="34" rx="2" fill="#FFE3D4" stroke="#F45116" stroke-width="1.5"/><rect x="112" y="14" width="140" height="92" rx="8" fill="#fff" stroke="#F3D9CC" stroke-width="1.5"/><rect x="124" y="26" width="62" height="8" rx="4" fill="#FFE3D4"/><rect x="124" y="42" width="116" height="6" rx="3" fill="#F8F8F9"/><rect x="124" y="54" width="96" height="6" rx="3" fill="#F8F8F9"/><rect x="124" y="66" width="106" height="6" rx="3" fill="#F8F8F9"/><rect x="124" y="82" width="10" height="14" rx="2" fill="#FFB08A"/><rect x="138" y="76" width="10" height="20" rx="2" fill="#FF641F"/><rect x="152" y="68" width="10" height="28" rx="2" fill="#F45116"/><path d="M196 62l14-12 12-8 14-10" fill="none" stroke="#E8490B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M236 32h-9l9 9Z" fill="#E8490B"/><path d="M112 104l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="#FF641F"/></svg></div></section>
+    <section class="slr-banner slr-banner-sell"><div class="slr-banner-copy"><h2>${storeLabel("Start selling now")}</h2><p>${storeLabel("Open your store in six quick steps — verification (KYC) unlocks publishing once approved.")}</p><p><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Register — open a store")}</button></p></div><div class="slr-banner-art" aria-hidden="true"><svg viewBox="0 0 260 120" width="100%" height="100%" role="img" aria-label="${esc(storeLabel("Seller dashboard illustration"))}"><rect x="8" y="34" width="86" height="66" rx="5" fill="#fff" stroke="#F3D9CC" stroke-width="1.5"/><rect x="8" y="34" width="86" height="14" rx="5" fill="#F45116"/><rect x="8" y="42" width="86" height="6" fill="#F45116"/><path d="M8 48h86l-5 12H13Z" fill="#FF641F"/><path d="M24 48l-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Zm13 0-2.6 12h9l2.6-12Z" fill="#fff"/><rect x="40" y="66" width="22" height="34" rx="2" fill="#FFE3D4" stroke="#F45116" stroke-width="1.5"/><rect x="112" y="14" width="140" height="92" rx="8" fill="#fff" stroke="#F3D9CC" stroke-width="1.5"/><rect x="124" y="26" width="62" height="8" rx="4" fill="#FFE3D4"/><rect x="124" y="42" width="116" height="6" rx="3" fill="#F8F8F9"/><rect x="124" y="54" width="96" height="6" rx="3" fill="#F8F8F9"/><rect x="124" y="66" width="106" height="6" rx="3" fill="#F8F8F9"/><rect x="124" y="82" width="10" height="14" rx="2" fill="#FFB08A"/><rect x="138" y="76" width="10" height="20" rx="2" fill="#FF641F"/><rect x="152" y="68" width="10" height="28" rx="2" fill="#F45116"/><path d="M196 62l14-12 12-8 14-10" fill="none" stroke="#E8490B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M236 32h-9l9 9Z" fill="#E8490B"/><path d="M112 104l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="#FF641F"/></svg></div></section>
     <section class="slr-section"><h2>${storeLabel("Seller success stories")}</h2><p class="muted">${storeLabel("No seller success stories have been published yet — stories from Nook sellers will appear here when they are.")}</p><div class="slr-empty"><span class="slr-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#92929A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 3v1.5"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4.5"/></svg></span><p>${storeLabel("Stories will appear here when published.")}</p></div></section>
-    <section class="slr-banner slr-banner-shoppers"><span class="slr-shoppers-icon" aria-hidden="true"><svg viewBox="0 0 48 32" width="46" height="32" fill="none" stroke="#F45116" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="9" r="5"/><path d="M4 29c.8-5.4 4.6-8.5 10-8.5s9.2 3.1 10 8.5"/><circle cx="35" cy="11" r="4"/><path d="M28 21.5c2.8.6 5 2.4 5.7 5.5M38 21.5c3 .6 5.2 2.6 5.8 5.5"/></svg></span><div class="slr-banner-copy"><h2>${storeLabel("Shoppers are waiting to visit your store")}</h2><p>${storeLabel("Open your store in six quick steps — verification (KYC) unlocks publishing once approved.")}</p></div><p class="slr-shoppers-cta"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Start selling now")}</button></p></section></div>`;
+    <section class="slr-banner slr-banner-shoppers"><span class="slr-shoppers-icon" aria-hidden="true"><svg viewBox="0 0 48 32" width="46" height="32" fill="none" stroke="#F45116" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="9" r="5"/><path d="M4 29c.8-5.4 4.6-8.5 10-8.5s9.2 3.1 10 8.5"/><circle cx="35" cy="11" r="4"/><path d="M28 21.5c2.8.6 5 2.4 5.7 5.5M38 21.5c3 .6 5.2 2.6 5.8 5.5"/></svg></span><div class="slr-banner-copy"><h2>${storeLabel("Shoppers are waiting to visit your store")}</h2><p>${storeLabel("Open your store in six quick steps.")}</p></div><p class="slr-shoppers-cta"><button class="slr-btn slr-btn-primary" type="button" data-do="seller-landing-register" data-value="">${storeLabel("Start selling now")}</button></p></section></div>`;
   }
   /* Role not known yet (loadMe() is resolving it in the background):
      show a neutral loading state, NEVER the full Seller Center shell —
      the shell's store comes from a baseStores[0] fallback and would
      present another store as if it were yours. */
-  if (gate === "unknown")
-    return `<section class="surface pad" id="seller-gate-loading"><h1>${storeLabel("Seller Center")}</h1><p class="muted">${storeLabel("Checking your account…")}</p></section>`;
+  if (gate === "unknown") {
+    /* D5-01: paint the shell's shape (sidebar groups + heading +
+       metric/row placeholders) while the role resolves, so loading
+       never reads as a blank/broken page. Skeleton only — no store
+       name, counts or links are shown before the gate resolves. */
+    const skelNav = groups.map(([gtitle, tabs]) => `<nav aria-hidden="true"><p>${storeLabel(gtitle)}</p>${tabs.map(() => `<span class="seller-skel-bar seller-skel-nav"></span>`).join("")}</nav>`).join("");
+    const skelCards = Array.from({ length: 4 }, () => `<article class="surface metric"><span class="seller-skel-bar" style="width:60%"></span><span class="seller-skel-bar seller-skel-value"></span><span class="seller-skel-bar" style="width:45%"></span></article>`).join("");
+    const skelRows = Array.from({ length: 4 }, () => `<div class="seller-skel-row"><span class="seller-skel-bar seller-skel-thumb"></span><span class="seller-skel-bar" style="width:34%"></span><span class="seller-skel-bar" style="width:18%"></span><span class="seller-skel-bar" style="width:12%"></span></div>`).join("");
+    return `<div class="seller-layout" id="seller-gate-loading" aria-busy="true"><aside class="surface seller-sidebar" aria-hidden="true"><div class="seller-brand-wrap"><div class="seller-brand seller-brand-pending"><span class="seller-avatar"></span><div><span class="seller-brand-bar seller-brand-name"></span><span class="seller-brand-bar seller-brand-sub"></span></div></div></div><div class="seller-nav-groups">${skelNav}</div></aside><section class="seller-content"><div class="suite-heading"><div><h1>${storeLabel("Seller Center")}</h1><p class="muted" role="status">${storeLabel("Checking your account…")}</p></div></div><div class="metric-grid seller-skel" aria-hidden="true">${skelCards}</div><section class="surface pad" aria-hidden="true"><div class="seller-skel">${skelRows}</div></section></section></div>`;
+  }
   const tab = params.get("tab");
   const current = Object.hasOwn(labels, tab) ? tab : "overview";
   void refreshSellerTab(current);
@@ -1472,7 +1641,7 @@ export function sellerPage(params) {
   const unread = apiCache().notificationsUnreadCount ?? (cachedNotifications() ?? []).filter((n) => !n.read).length; /* Loop 20 P3: true unread count from GET /notifications/unread-count when known; the loaded page's rows are only the fallback (the feed is paged at 100). */
   const ratingText = storeRatingText(store);
   const followersText = followersLabel(storeFollowCount(store));
-  return `<div class="seller-layout"><aside class="surface seller-sidebar" aria-label="${storeLabel("Seller Center navigation")}">${store.pending ? `<div class="seller-brand seller-brand-pending" aria-busy="true"><span class="seller-avatar"></span><div><span class="seller-brand-bar seller-brand-name"></span><span class="seller-brand-bar seller-brand-sub"></span></div></div>` : `<div class="seller-brand"><span class="seller-avatar" ${storeExtras.logo ? `style="background-image:url('${esc(storeExtras.logo)}');background-size:cover;color:transparent"` : ""}>${esc(store.initial ?? storeInitials(store.name))}</span><div><strong>${esc(store.name)}</strong><small>${esc(storeLabel(store.type ?? "Marketplace Store"))} · ${ratingText} · ${followersText}</small><small><a href="${url("store", { id: store.id })}" style="display:inline-flex;align-items:center;min-height:44px">${storeLabel("View storefront")} ↗</a>${owned.length > 1 ? ` · <a href="${storeLabel("#")}" data-do="seller-switch-store" data-value="">${storeLabel("Switch store")}</a>` : ""}</small></div></div>`}<button type="button" class="seller-nav-toggle" aria-expanded="false" aria-controls="seller-nav-groups" onclick="var l=this.closest('.seller-layout');var o=l.classList.toggle('seller-nav-open');this.setAttribute('aria-expanded',o?'true':'false')">☰ ${storeLabel("Menu")} <span class="seller-nav-chev" aria-hidden="true">⌄</span></button><div class="seller-nav-groups" id="seller-nav-groups">${groups.map(([gtitle, tabs]) => `<nav aria-label="${esc(storeLabel(gtitle))}"><p>${storeLabel(gtitle)}</p>${tabs.map(([id, name]) => `<a href="${route(id)}" aria-current="${id === current ? "page" : "false"}">${storeLabel(name)}${id === "messages" && inboxThreads().some((t) => t.unread) ? " ●" : ""}${id === "notifications" && unread ? ` (${displayNumber(unread)})` : ""}</a>`).join("")}</nav>`).join("")}</div><p class="muted seller-side-foot"><a href="${url("seller-register")}" style="display:inline-flex;align-items:center;min-height:44px">+ ${storeLabel("Open a store")}</a></p></aside><section class="seller-content"><div class="suite-heading"><div><h1>${storeLabel(title)}</h1><p>${store.pending ? "" : esc(store.name) + " · "}${storeLabel("Manage your store.")}</p></div><div class="pdp-shortcuts"><a class="quiet" href="${route("notifications")}">🔔 ${storeLabel("Notifications")}${unread ? ` (${displayNumber(unread)})` : ""}</a><a class="quiet" href="/">${storeLabel("View marketplace")} ↗</a></div></div>${showWelcome ? `<p class="seller-welcome">${showWelcome}</p>` : ""}${kycBannerHTML()}<form class="seller-filters seller-search" action="/commerce.html" role="search" aria-label="${storeLabel("Seller Center search")}"><input type="hidden" name="view" value="seller"><label>${storeLabel("Search Seller Center")}<input type="search" name="adminq" value="${esc(query)}" placeholder="${storeLabel("Products, orders, messages, coupons or payouts")}" maxlength="120" required></label><button class="solid" type="submit">${storeLabel("Search workspace")}</button></form>${query ? adminSearch(query) : content(current, params)}</section></div>`;
+  return `<div class="seller-layout"><aside class="surface seller-sidebar" aria-label="${storeLabel("Seller Center navigation")}"><div class="seller-brand-wrap">${store.pending ? `<div class="seller-brand seller-brand-pending" aria-busy="true"><span class="seller-avatar"></span><div><span class="seller-brand-bar seller-brand-name"></span><span class="seller-brand-bar seller-brand-sub"></span></div></div>` : `<div class="seller-brand"><span class="seller-avatar" ${storeExtras.logo ? `style="background-image:url('${esc(storeExtras.logo)}');background-size:cover;color:transparent"` : ""}>${esc(store.initial ?? storeInitials(store.name))}</span><div><strong>${esc(store.name)}</strong><small>${esc(storeLabel(store.type ?? "Marketplace Store"))} · ${ratingText} · ${followersText}</small><small><a href="${url("store", { id: store.id })}" style="display:inline-flex;align-items:center;min-height:44px">${storeLabel("View storefront")} ↗</a>${owned.length > 1 ? ` · <a href="${storeLabel("#")}" data-do="seller-switch-store" data-value="">${storeLabel("Switch store")}</a>` : ""}</small></div></div>`}<button type="button" class="seller-nav-toggle" aria-expanded="false" aria-controls="seller-nav-groups" onclick="var l=this.closest('.seller-layout');var o=l.classList.toggle('seller-nav-open');this.setAttribute('aria-expanded',o?'true':'false')">${menuIcon} ${storeLabel("Menu")} <span class="seller-nav-chev" aria-hidden="true">${chevIcon}</span></button></div><div class="seller-nav-groups" id="seller-nav-groups">${groups.map(([gtitle, tabs]) => `<nav aria-label="${esc(storeLabel(gtitle))}"><p>${storeLabel(gtitle)}</p>${tabs.map(([id, name]) => `<a href="${route(id)}" aria-current="${id === current ? "page" : "false"}">${storeLabel(name)}${id === "messages" && inboxThreads().some((t) => t.unread) ? " ●" : ""}${id === "notifications" && unread ? ` (${displayNumber(unread)})` : ""}</a>`).join("")}</nav>`).join("")}</div><p class="muted seller-side-foot"><a href="${url("seller-register")}" style="display:inline-flex;align-items:center;min-height:44px">+ ${storeLabel("Open a store")}</a></p></aside><section class="seller-content"><div class="suite-heading"><div><h1>${storeLabel(title)}</h1><p>${store.pending ? "" : esc(store.name) + " · "}${storeLabel("Manage your store.")}</p></div><div class="pdp-shortcuts"><a class="quiet" href="${route("notifications")}">${bellIcon} ${storeLabel("Notifications")}${unread ? ` (${displayNumber(unread)})` : ""}</a><a class="quiet" href="/">${storeLabel("View marketplace")} ↗</a></div></div>${showWelcome ? `<p class="seller-welcome">${showWelcome}</p>` : ""}${kycBannerHTML()}<form class="seller-filters seller-search seller-search-hook" action="/commerce.html" role="search" aria-label="${storeLabel("Seller Center search")}"><input type="hidden" name="view" value="seller"><label>${storeLabel("Search Seller Center")}<input type="search" name="adminq" value="${esc(query)}" placeholder="${storeLabel("Products, orders, messages, coupons or payouts")}" maxlength="120" required></label><button class="solid" type="submit">${storeLabel("Search workspace")}</button></form>${query ? adminSearch(query) : content(current, params)}</section></div>`;
 }
 
 /* Loop 5 G2: Seller Center search — products are searched on the
@@ -1584,25 +1753,41 @@ window.nookRegisterCountry = (select) => {
   citySel.value = next;
 };
 
-/* Step-4 slug auto-fill (2026-12-06 full scan W09): the slug field's
-   placeholder promises "auto from name" — derive it live from the store
-   name (lowercase, spaces→hyphens, invalid chars stripped, via
-   slugify). Only while the slug is empty or still holds the last auto
-   value: a manually typed slug (marked touched, or surviving a repaint
-   as a draft value different from the last auto value) is never
-   overwritten. Bangla-only names have no Latin slug to derive — the
-   submit flow generates one for those, as before. */
+/* Step-4 slug auto-fill (2026-12-06 full scan W09; Council L4 SFE3
+   P2): the slug field's placeholder promises "auto from name" — derive
+   it live from the store name (lowercase, spaces→hyphens, invalid
+   chars stripped, via slugify) on every keystroke, while the slug is
+   still auto-generated. A Bangla-only name regenerates the slugify()
+   fallback (store-xxxxxx — the same fallback the submit flow generates
+   for such names); clearing the name clears the slug. Only while the
+   slug is empty or still holds the last auto value: a manually typed
+   slug (marked touched, or surviving a repaint as a draft value
+   different from the last auto value) is never overwritten. */
 window.nookSlugFromName = (nameInput) => {
   const form = nameInput?.closest("form");
   const slugInput = form?.querySelector('input[name="slug"]');
   if (!slugInput) return;
-  if (!/[a-z0-9]/i.test(nameInput.value)) return;
-  /* Empty slug always refills (clearing it is asking for auto again);
-     a non-empty slug only follows the name while it still holds the
-     last auto value — a manually typed slug (marked touched, or kept
-     as a draft value across a repaint) is never overwritten. */
+  /* Council L4 SFE3 P2 (stale slug, carried since L2): the old early
+     return on a name with no Latin letters froze the slug at the last
+     Latin value — renaming to a Bangla-only name, or clearing the name,
+     left the old slug standing. A hand-edited slug stays frozen
+     (checked first, so it survives even a cleared name); anything
+     still auto-generated follows the name on every keystroke. */
   if (slugInput.value !== "" && (slugInput.dataset.touched || slugInput.value !== lastAutoSlug)) return;
-  const auto = slugify(nameInput.value);
+  const name = nameInput.value;
+  if (!name.trim()) {
+    slugInput.value = "";
+    delete slugInput.dataset.touched;
+    lastAutoSlug = "";
+    return;
+  }
+  /* Bangla-only name: slugify() falls back to a random store-xxxxxx.
+     Keep the one already generated while the name stays non-Latin so
+     the field doesn't flicker through a new random value per keystroke;
+     it regenerates once on the transition into a non-Latin name. */
+  let auto;
+  if (!/[a-z0-9]/i.test(name) && /^store-[a-z0-9]+$/.test(lastAutoSlug)) auto = lastAutoSlug;
+  else auto = slugify(name);
   slugInput.value = auto;
   delete slugInput.dataset.touched;
   lastAutoSlug = auto;
@@ -1667,7 +1852,7 @@ const catpickMatches = (selected, query) => {
   const q = (query ?? "").trim().toLowerCase();
   return departments.filter(([k, l], di) => {
     if (selected.has(k)) return false;
-    if (!q) return true;
+    if (!q) return false; /* D5-03: no 46-tag wall before typing */
     return l.toLowerCase().includes(q) || departmentLabel(l, di).toLowerCase().includes(q);
   }).map(([k]) => k);
 };
@@ -1678,12 +1863,16 @@ const renderCatpickTags = (box, query) => {
   const selected = new Set([...box.querySelectorAll("[data-catpick-hidden] input")].map((i) => i.name.replace(/^catplan_/, "")));
   const keys = catpickMatches(selected, query);
   tagsEl.innerHTML = keys.map(catpickTagHTML).join("");
-  if (emptyEl) emptyEl.hidden = keys.length > 0;
+  if (emptyEl) emptyEl.hidden = keys.length > 0 || !(query ?? "").trim();
 };
 window.nookCatpickSearch = (input) => {
   const box = input?.closest("[data-catpick]");
   if (input) catpickQuery = input.value; /* Council L1: keep the module copy in sync so a repaint re-renders on the same query */
   if (box) renderCatpickTags(box, input.value);
+};
+const syncCatpickSelected = (box) => {
+  const row = box.querySelector("[data-catpick-selected]");
+  if (row) row.hidden = !box.querySelector("[data-catpick-chips]")?.children.length;
 };
 window.nookCatpickAdd = (btn) => {
   const box = btn?.closest("[data-catpick]");
@@ -1697,6 +1886,7 @@ window.nookCatpickAdd = (btn) => {
   input.value = "on";
   hidden.appendChild(input);
   box.querySelector("[data-catpick-chips]")?.insertAdjacentHTML("beforeend", catpickChipHTML(key));
+  syncCatpickSelected(box);
   renderCatpickTags(box, box.querySelector("[data-catpick-search]")?.value ?? "");
 };
 window.nookCatpickRemove = (btn) => {
@@ -1705,6 +1895,7 @@ window.nookCatpickRemove = (btn) => {
   if (!box || !key) return;
   box.querySelector(`[data-catpick-hidden] input[name="catplan_${key}"]`)?.remove();
   btn.closest(".catpick-chip")?.remove();
+  syncCatpickSelected(box);
   renderCatpickTags(box, box.querySelector("[data-catpick-search]")?.value ?? "");
 };
 const catpickSelectedKeys = (draft) => departments.filter(([k]) => (draft["catplan_" + k] ?? "") === "on").map(([k]) => k);
@@ -1713,8 +1904,8 @@ const catpickFieldsetHTML = (draft) => {
   return `<fieldset><legend>${storeLabel("Category enrollment — departments you plan to sell in")}</legend>` +
     `<p class="muted">${storeLabel("Search and tap a category to add it. They are saved with your store on registration.")}</p>` +
     `<div class="catpick" data-catpick>` +
-    `<div class="catpick-selected"><span class="catpick-selected-label">${storeLabel("Selected")}</span><span class="catpick-chips" data-catpick-chips>${[...selected].map(catpickChipHTML).join("")}</span></div>` +
     `<input type="search" data-catpick-search placeholder="${esc(storeLabel("Search categories…"))}" value="${esc(catpickQuery)}" oninput="window.nookCatpickSearch(this)" autocomplete="off" aria-label="${esc(storeLabel("Search categories…"))}">` +
+    `<div class="catpick-selected" data-catpick-selected${selected.size ? "" : " hidden"}><span class="catpick-selected-label">${storeLabel("Selected")}</span><span class="catpick-chips" data-catpick-chips>${[...selected].map(catpickChipHTML).join("")}</span></div>` +
     `<div class="catpick-tags" data-catpick-tags>${catpickMatches(selected, catpickQuery).map(catpickTagHTML).join("")}</div>` +
     `<p class="muted catpick-empty" data-catpick-empty hidden>${storeLabel("No categories found")}</p>` +
     `<span data-catpick-hidden>${[...selected].map((k) => `<input type="hidden" name="catplan_${k}" value="on">`).join("")}</span>` +
@@ -1844,7 +2035,7 @@ export function sellerRegisterPage(params) {
     <label>${storeLabel("Phone (BD mobile)")}<input name="phone" required maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.phone ?? "")}"></label>
     <label>${storeLabel("Password")}<input name="password" type="password" required minlength="8" maxlength="80" value="${esc(draft.password ?? "")}"><small class="muted">${storeLabel("At least 8 characters. Your password is only sent when you finish step 5 — never in a saved draft.")}</small></label>
     <label>${storeLabel("Confirm password")}<input name="passwordConfirm" type="password" required minlength="8" maxlength="80" value="${esc(draft.passwordConfirm ?? "")}"><small class="muted">${storeLabel("Must match the password above.")}</small></label>
-    <fieldset><legend>${storeLabel("Seller type")}</legend><label class="facet-check"><input type="radio" name="sellerType" value="Individual" ${draft.sellerType !== "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display='none'"> ${storeLabel("Individual")}</label><label class="facet-check"><input type="radio" name="sellerType" value="Business" ${draft.sellerType === "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display=''"> ${storeLabel("Business")}</label></fieldset>
+    <fieldset><legend>${storeLabel("Seller type")}</legend><label class="facet-check"><input type="radio" name="sellerType" value="Individual" style="width:24px;height:24px;flex:none" ${draft.sellerType !== "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display='none'"> ${storeLabel("Individual")}</label><label class="facet-check"><input type="radio" name="sellerType" value="Business" style="width:24px;height:24px;flex:none" ${draft.sellerType === "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display=''"> ${storeLabel("Business")}</label></fieldset>
     <fieldset id="biz-fields" style="display:${draft.sellerType === "Business" ? "" : "none"}"><legend>${storeLabel("Business details (business sellers only)")}</legend>
     <p class="muted">${storeLabel("Business details are saved with your store on registration.")}</p>
     <label>${storeLabel("Company name")}<input name="companyName" maxlength="120" value="${esc(draft.companyName ?? "")}"></label>
@@ -1853,44 +2044,44 @@ export function sellerRegisterPage(params) {
     <label>${storeLabel("Legal representative — full name")}<input name="repName" maxlength="80" value="${esc(draft.repName ?? "")}"></label>
     <label>${storeLabel("Legal representative — ID / passport number")}<input name="repId" maxlength="40" value="${esc(draft.repId ?? "")}"></label>
     <label class="facet-check"><input type="checkbox" name="brandAuth" ${draft.brandAuth ? "checked" : ""}> ${storeLabel("I sell other brands and have brand authorisation for them")}</label></fieldset>
-    <button class="solid">${storeLabel("Continue →")}</button></form>`;
+    <div class="seller-form-actions">${back}<button class="solid">${storeLabel("Continue →")}</button></div></form>`;
   else if (step === 2) body = `<form class="suite-form" data-form="seller-register" novalidate><input type="hidden" name="step" value="2">
-    <label class="seller-type-card" style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px"><input type="radio" name="storeType" value="Nook Direct Store" ${draft.storeType !== "Marketplace Store" ? "checked" : ""} style="margin-top:3px"><span><strong>${storeLabel("Nook Direct Store")}</strong><span class="muted">${storeLabel("Own warehouse + fast delivery.")}</span></span></label>
-    <label class="seller-type-card" style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px"><input type="radio" name="storeType" value="Marketplace Store" ${draft.storeType === "Marketplace Store" ? "checked" : ""} style="margin-top:3px"><span><strong>${storeLabel("Marketplace Store")}</strong><span class="muted">${storeLabel("Standard — zero listing fee, low commission.")}</span></span></label>
+    <label class="seller-type-card" style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px"><input type="radio" name="storeType" value="Nook Direct Store" ${draft.storeType !== "Marketplace Store" ? "checked" : ""} style="margin-top:3px;width:24px;height:24px;flex:none"><span><strong>${storeLabel("Nook Direct Store")}</strong><span class="muted">${storeLabel("Own warehouse + fast delivery.")}</span></span></label>
+    <label class="seller-type-card" style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px"><input type="radio" name="storeType" value="Marketplace Store" ${draft.storeType === "Marketplace Store" ? "checked" : ""} style="margin-top:3px;width:24px;height:24px;flex:none"><span><strong>${storeLabel("Marketplace Store")}</strong><span class="muted">${storeLabel("Standard — zero listing fee, low commission.")}</span></span></label>
     <p class="muted">${storeLabel("Pick carefully — the wrong type may need a fresh application.")}</p>
-    <fieldset><legend>${storeLabel("What will you sell?")}</legend><label class="facet-check"><input type="radio" name="brandType" value="Own brand" ${draft.brandType !== "Other brands" && draft.brandType !== "Both" ? "checked" : ""}> ${storeLabel("My own brand")}</label><label class="facet-check"><input type="radio" name="brandType" value="Other brands" ${draft.brandType === "Other brands" ? "checked" : ""}> ${storeLabel("Other brands (brand authorisation needed)")}</label><label class="facet-check"><input type="radio" name="brandType" value="Both" ${draft.brandType === "Both" ? "checked" : ""}> ${storeLabel("Both")}</label></fieldset>
+    <fieldset><legend>${storeLabel("What will you sell?")}</legend><label class="facet-check"><input type="radio" name="brandType" value="Own brand" style="width:24px;height:24px;flex:none" ${draft.brandType !== "Other brands" && draft.brandType !== "Both" ? "checked" : ""}> ${storeLabel("My own brand")}</label><label class="facet-check"><input type="radio" name="brandType" value="Other brands" style="width:24px;height:24px;flex:none" ${draft.brandType === "Other brands" ? "checked" : ""}> ${storeLabel("Other brands (brand authorisation needed)")}</label><label class="facet-check"><input type="radio" name="brandType" value="Both" style="width:24px;height:24px;flex:none" ${draft.brandType === "Both" ? "checked" : ""}> ${storeLabel("Both")}</label></fieldset>
     ${catpickFieldsetHTML(draft)}
     <p class="muted">${storeLabel("Nook charges no annual service fee — only the 5% marketplace fee on completed orders.")}</p>
-    <button class="solid">${storeLabel("Continue →")}</button></form>`;
+    <div class="seller-form-actions">${back}<button class="solid">${storeLabel("Continue →")}</button></div></form>`;
   else if (step === 3) body = `<form class="suite-form" data-form="seller-register" novalidate><input type="hidden" name="step" value="3">
     <div class="seller-terms"><h3>${storeLabel("Seller Terms — summary")}</h3><ul><li><strong>${storeLabel("Fees:")}</strong> ${storeLabel("5% marketplace fee on the goods total of completed orders (shipping excluded). No listing fee.")}</li><li><strong>${storeLabel("Verification:")}</strong> ${storeLabel("KYC verification is required before your listings can be published.")}</li><li><strong>${storeLabel("Disputes:")}</strong> ${storeLabel("a buyer dispute starts a 5-day seller-response clock — no reply by then escalates the dispute to Nook mediation.")}</li><li><strong>${storeLabel("Returns:")}</strong> ${storeLabel("15-day returns for general issues (90 days for non-receipt); refund to the original payment method within 3–20 working days.")}</li><li><strong>${storeLabel("Prohibited items:")}</strong> ${storeLabel("no counterfeit, unsafe, or illegal goods.")}</li><li><strong>${storeLabel("Payouts:")}</strong> ${storeLabel("bKash, Nagad, or bank transfer, in 1–2 working days.")}</li></ul><p><a href="/seller-terms.html">${storeLabel("Read the full Seller Terms ↗")}</a></p></div>
     <label class="facet-check"><input type="checkbox" name="agreed" ${draft.agreed ? "checked" : ""}> ${storeLabel("I have read and agree to Nook's Seller Terms")}</label>
-    <button class="solid">${storeLabel("Continue →")}</button></form>`;
+    <div class="seller-form-actions">${back}<button class="solid">${storeLabel("Continue →")}</button></div></form>`;
   else if (step === 4) body = `<form class="suite-form" data-form="seller-register" novalidate><input type="hidden" name="step" value="4">
     <label>${storeLabel("Store name")}<input name="storeName" required minlength="3" maxlength="40" value="${esc(draft.storeName ?? "")}" oninput="window.nookSlugFromName(this)"></label>
-    <label>${storeLabel("Store URL slug")}<input name="slug" maxlength="40" placeholder="${esc(t("auto from name", "নাম থেকে স্বয়ংক্রিয়"))}" value="${esc(draft.slug ?? "")}" oninput="this.dataset.touched='1'"><small class="muted">${storeLabel("Lowercase letters, numbers and hyphens only.")}</small></label>
+    <label>${storeLabel("Store URL slug")}<input name="slug" maxlength="40" placeholder="${esc(t("auto from name", "নাম থেকে স্বয়ংক্রিয়"))}" value="${esc(draft.slug ?? "")}" oninput="this.dataset.touched='1'"><small class="muted">${storeLabel("Lowercase letters, numbers and hyphens only.")} ${storeLabel("Your store URL stays the same after registration — changing your store name later won't change it.")}</small></label>
     <label>${storeLabel("Main department")}<select name="department">${departments.map(([k, l], di) => `<option value="${k}" ${k === (draft.department ?? departments[0][0]) ? "selected" : ""}>${esc(departmentLabel(l, di))}</option>`).join("")}</select></label>
     <label>${storeLabel("City")}<select name="city">${step4Cities(draft.city).map((c) => `<option value="${c}" ${c === draft.city ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select></label>
     <label>${storeLabel("Short description")}<textarea name="description" rows="3" maxlength="200">${esc(draft.description ?? "")}</textarea></label>
     <p class="muted">${storeLabel("Your store certificate / trade license is uploaded in the next step — Verification (KYC).")}</p>
-    <button class="solid">${storeLabel("Continue →")}</button></form>`;
+    <div class="seller-form-actions">${back}<button class="solid">${storeLabel("Continue →")}</button></div></form>`;
   else if (step === 5) {
     const templates = shippingTemplates();
     body = `<form class="suite-form" data-form="seller-register" novalidate><input type="hidden" name="step" value="5">
     <fieldset><legend>${storeLabel("Payout method")}</legend>
-    <label class="facet-check"><input type="radio" name="payoutMethod" value="bKash" ${draft.payoutMethod !== "Nagad" && draft.payoutMethod !== "Bank transfer" ? "checked" : ""}> bKash</label>
-    <label class="facet-check"><input type="radio" name="payoutMethod" value="Nagad" ${draft.payoutMethod === "Nagad" ? "checked" : ""}> Nagad</label>
-    <label class="facet-check"><input type="radio" name="payoutMethod" value="Bank transfer" ${draft.payoutMethod === "Bank transfer" ? "checked" : ""}> ${storeLabel("Bank transfer")}</label></fieldset>
-    <label>${storeLabel("Mobile number (bKash / Nagad)")}<input name="payoutMobile" maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.payoutMobile ?? "")}"><small class="muted">${storeLabel("Required when the payout method is bKash or Nagad.")}</small></label>
-    <label>${storeLabel("Bank name")}<input name="bankName" maxlength="80" value="${esc(draft.bankName ?? "")}"></label>
+    <label class="facet-check"><input type="radio" name="payoutMethod" style="width:24px;height:24px;flex:none" value="bKash" ${draft.payoutMethod !== "Nagad" && draft.payoutMethod !== "Bank transfer" ? "checked" : ""} onclick="document.getElementById('payout-mobile').style.display='';document.getElementById('payout-bank').style.display='none'"> bKash</label>
+    <label class="facet-check"><input type="radio" name="payoutMethod" style="width:24px;height:24px;flex:none" value="Nagad" ${draft.payoutMethod === "Nagad" ? "checked" : ""} onclick="document.getElementById('payout-mobile').style.display='';document.getElementById('payout-bank').style.display='none'"> Nagad</label>
+    <label class="facet-check"><input type="radio" name="payoutMethod" style="width:24px;height:24px;flex:none" value="Bank transfer" ${draft.payoutMethod === "Bank transfer" ? "checked" : ""} onclick="document.getElementById('payout-mobile').style.display='none';document.getElementById('payout-bank').style.display=''"> ${storeLabel("Bank transfer")}</label></fieldset>
+    <div class="payout-group" id="payout-mobile" style="display:${draft.payoutMethod === "Bank transfer" ? "none" : ""}"><label>${storeLabel("Mobile number (bKash / Nagad)")}<input name="payoutMobile" maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.payoutMobile ?? "")}"><small class="muted">${storeLabel("Required when the payout method is bKash or Nagad.")}</small></label></div>
+    <div class="payout-group" id="payout-bank" style="display:${draft.payoutMethod === "Bank transfer" ? "" : "none"}"><label>${storeLabel("Bank name")}<input name="bankName" maxlength="80" value="${esc(draft.bankName ?? "")}"></label>
     <label>${storeLabel("Account name")}<input name="accountName" maxlength="80" value="${esc(draft.accountName ?? "")}"></label>
-    <label>${storeLabel("Account number")}<input name="accountNumber" maxlength="17" value="${esc(draft.accountNumber ?? "")}"><small class="muted">${storeLabel("Required for bank transfer payout — 10–17 digits.")}</small></label>
+    <label>${storeLabel("Account number")}<input name="accountNumber" maxlength="17" value="${esc(draft.accountNumber ?? "")}"><small class="muted">${storeLabel("Required for bank transfer payout — 10–17 digits.")}</small></label></div>
     <p class="muted">${storeLabel("Payouts are not live yet — requesting a payout records a pending request, no real money moves.")}</p>
     <h3>${storeLabel("Shop setup checklist")}</h3>
     <label class="facet-check"><input type="checkbox" name="firstCoupon" ${draft.firstCoupon ? "checked" : ""}> ${storeLabel("Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)")}</label>
     <label class="facet-check"><input type="checkbox" name="choiceOn" ${draft.choiceOn ? "checked" : ""}> ${storeLabel("Turn on Nook Choice for eligible products")}</label>
-    <label>${storeLabel("Shipping template")}<select name="shippingTemplate">${templates.length ? templates.map((t) => `<option value="${esc(t.id)}" ${t.id === draft.shippingTemplate ? "selected" : ""}>${esc(t.name)}</option>`).join("") : `<option value="" disabled selected>${storeLabel("No shipping templates yet")}</option>`}</select></label>
-    <button class="solid">${storeLabel("Open my store")}</button></form>`;
+    ${templates.length === 1 ? `<p class="muted">${storeLabel("Shipping template")}: <strong>${esc(storeLabel(templates[0].name))}</strong></p><input type="hidden" name="shippingTemplate" value="${esc(templates[0].id)}">` : `<label>${storeLabel("Shipping template")}<select name="shippingTemplate">${templates.length ? templates.map((t) => `<option value="${esc(t.id)}" ${t.id === draft.shippingTemplate ? "selected" : ""}>${esc(t.name)}</option>`).join("") : `<option value="" disabled selected>${storeLabel("No shipping templates yet")}</option>`}</select></label>`}
+    <div class="seller-form-actions">${back}<button class="solid">${storeLabel("Open my store")}</button></div></form>`;
   } else {
     /* Step 6 — Verification (KYC). The store already exists (step 5
        returned the token); each file uploads on selection via
@@ -1910,15 +2101,15 @@ export function sellerRegisterPage(params) {
       const st = kycUploadState[meta.kind];
       return `<div data-kyc-row style="padding:12px 0"><label style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px">${esc(storeLabel(meta.label))}${done ? uploadedSuffixLabel() : ""}<input type="file" data-kyc-kind="${meta.kind}" accept="${meta.acceptAttr}" onchange="window.nookKycUpload(this)" ${registered ? "" : "disabled"}><small class="muted">${meta.type === "video" ? storeLabel("MP4 or WebM, max 50 MB, advised ≤ 60 s.") : storeLabel("JPG, PNG or WebP, max 5 MB.")}</small></label><p class="muted" data-kyc-status>${st ? esc(st.state === "error" ? storeLabel("Error — ") + st.message : st.state === "uploading" ? storeLabel("Uploading ") + (st.name ?? "") + "…" : storeLabel("Uploaded — ") + (st.name ?? "")) : done ? storeLabel("Uploaded.") : storeLabel("Not uploaded yet.")}</p></div>`;
     }).join("")}
-    <button class="solid">${storeLabel("Continue to Seller Center")}</button>
+    <div class="seller-form-actions">${back}<button class="solid">${storeLabel("Continue to Seller Center")}</button></div>
     <p class="muted"><button class="quiet" type="button" data-do="seller-kyc-skip" data-value="">${storeLabel("Upload later from Seller Center")}</button> ${storeLabel("— skipping does not block your store; you can finish verification any time from the Verification (KYC) tab.")}</p></form>`;
   }
   return `<div class="seller-register"><div class="suite-heading"><div><h1>${storeLabel("Sell on Nook")}</h1><p>${storeLabel("Open your store in six quick steps.")}</p></div><a class="quiet" href="/">${storeLabel("Back to marketplace ↗")}</a></div>
-  <section class="surface pad"><h2>${storeLabel("Start selling in 6 steps")}</h2>${sellerStepsDiagramHTML()}<p class="muted">${storeLabel("Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.")}</p>
-  <h3>${storeLabel("Seller success stories")}</h3><p class="muted">${storeLabel("No seller success stories have been published yet — stories from Nook sellers will appear here when they are.")}</p></section>
+  ${step === 1 ? `<section class="surface pad"><h2>${storeLabel("Start selling in 6 steps")}</h2>${sellerStepsDiagramHTML()}<p class="muted">${storeLabel("Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.")}</p>
+  <h3>${storeLabel("Seller success stories")}</h3><p class="muted">${storeLabel("No seller success stories have been published yet — stories from Nook sellers will appear here when they are.")}</p></section>` : ""}
   ${step === 6 && getToken() ? `<p class="seller-demo-note">${storeLabel("Your store is created now. You can prepare draft listings right away; publishing goes live after verification (KYC) is approved.")} <button class="quiet" type="button" data-do="seller-dismiss-note" data-value="">${storeLabel("Dismiss")}</button></p>` : ""}
   ${draftLostBanner()}
-  ${pill}<section class="surface pad seller-step">${body}${back}</section>
+  ${pill}<section class="surface pad seller-step">${body}</section>
   ${step === 4 && draft.storeName ? `<section class="surface pad"><h2>${storeLabel("Review summary")}</h2><dl class="facts"><div><dt>${storeLabel("Account")}</dt><dd>${esc(draft.name ?? "")} · ${esc(draft.email ?? "")} · ${esc(draft.phone ?? "")} (${esc(storeLabel(draft.sellerType ?? "Individual"))})</dd></div><div><dt>${storeLabel("Store type")}</dt><dd>${esc(storeLabel(draft.storeType ?? ""))}</dd></div><div><dt>${storeLabel("Store")}</dt><dd>${esc(draft.storeName)} · ${esc(draft.department ?? "")} · ${esc(storeLabel(draft.city ?? ""))}</dd></div></dl></section>` : ""}</div>`;
 }
 
@@ -1936,6 +2127,15 @@ function stats() {
     [storeLabel("Pending orders"), d ? displayNumber(d.pending_orders) : "—", storeLabel("Placed + confirmed")],
   ].map(([name, val, note]) => `<article class="surface metric"><span>${name}</span><strong>${val}</strong><small>${d ? note : storeLabel("Loading…")}</small></article>`).join("")}</div>`;
 }
+/* D5-18: peak + today values as visible text (bar titles are
+   unreachable on touch); reuses the translated "Today" label. */
+const chartValuesHTML = (data, peak) => {
+  if (!data.length) return "";
+  const peakDay = data.reduce((a, d) => (d.sales > a.sales ? d : a), data[0]);
+  const last = data[data.length - 1];
+  const day = (d) => t(d.date.slice(5), bnDigits(d.date.slice(5)));
+  return `<p class="muted seller-chart-values">${t("Peak", "সর্বোচ্চ")}: ${cash(peak)} (${day(peakDay)}) · ${storeLabel("Today")}: ${cash(last.sales)}</p>`;
+};
 function trend(days = 14) {
   const data = (cachedAnalytics()?.sales_by_day ?? []).slice(-Math.min(days, 14));
   /* F100 L2 W1: while analytics is still loading, the old code rendered
@@ -1945,7 +2145,7 @@ function trend(days = 14) {
   /* Loop 20 P3: only the ranges the API actually reports are offered
      (7d/14d) — the old 30d button promised a month the API never
      returns (it reports the last 14 days only). */
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Sales")} — ${storeLabel("last")} ${displayNumber(data.length || 14)} ${storeLabel("days")}</h2><span class="pdp-shortcuts">${[7, 14].map((n) => `<a class="quiet" href="${route("overview", { days: n })}">${t(`${n}d`, `${bnDigits(n)}দিন`)}</a>`).join("")}</span></div><p class="muted">${storeLabel("Sales data covers the last 14 days only — longer ranges are not available yet.")}</p>${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="${storeLabel("Sales chart")}, ${storeLabel("last")} ${displayNumber(data.length)} ${storeLabel("days")}">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${i === data.length - 1 ? storeLabel("Today") : d.date.slice(5)}</small></div>`).join("")}</div><p class="muted">${storeLabel("Gross placed orders (before fees and refunds).")}</p>` : `<p class="muted">${storeLabel("No sales yet — the chart fills in as orders arrive.")}</p>`}</section>`;
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Sales")} — ${storeLabel("last")} ${displayNumber(data.length || 14)} ${storeLabel("days")}</h2><span class="pdp-shortcuts">${[7, 14].map((n) => `<a class="quiet" href="${route("overview", { days: n })}"${n === days ? ` aria-current="true"` : ""}>${t(`${n}d`, `${bnDigits(n)}দিন`)}</a>`).join("")}</span></div><p class="muted">${storeLabel("Sales data covers the last 14 days only — longer ranges are not available yet.")}</p>${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="${storeLabel("Sales chart")}, ${storeLabel("last")} ${displayNumber(data.length)} ${storeLabel("days")}">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${i === data.length - 1 ? storeLabel("Today") : t(d.date.slice(5), bnDigits(d.date.slice(5)))}</small></div>`).join("")}</div>${chartValuesHTML(data, peak)}<p class="muted">${storeLabel("Gross placed orders (before fees and refunds).")}</p>` : `<p class="muted">${storeLabel("No sales yet — the chart fills in as orders arrive.")}</p>`}</section>`;
 }
 function overviewPage(params) {
   const days = [7, 14].includes(Number(params.get("days"))) ? Number(params.get("days")) : 14;
@@ -1971,22 +2171,28 @@ function overviewPage(params) {
     [storeLabel("Today's orders"), analytics ? displayNumber(todaysOrders) : "—", analytics ? storeLabel("Today · Asia/Dhaka") : storeLabel("Loading…")],
     [storeLabel("Available balance (net, completed orders)"), balance ? cash(balance.available_balance) : "—", balance ? storeLabel("Completed orders, after the 5% fee") : storeLabel("Loading…")],
   ].map(([name, val, note]) => `<article class="surface metric"><span>${name}</span><strong>${val}</strong><small>${note}</small></article>`).join("")}</div>`
-    + (alerts.length ? `<section class="surface pad seller-alerts">${alerts.map(([text, tab]) => `<a class="seller-alert" href="${route(tab)}">⚠ ${esc(text)} ›</a>`).join("")}</section>` : "")
+    + (alerts.length ? `<section class="surface pad seller-alerts">${alerts.map(([text, tab]) => `<a class="seller-alert" href="${route(tab)}">${alertIcon}<span>${esc(text)}</span><span aria-hidden="true">›</span></a>`).join("")}</section>` : "")
     + trend(days)
     + `<section class="surface pad"><h2>${storeLabel("Store tasks")}</h2><div class="task-links"><a href="${storeLabel("#")}" data-do="seller-product-edit" data-value="">${storeLabel("Add product")} <span>↗</span></a><a href="${route("orders")}">${storeLabel("Review orders")} <span>↗</span></a><a href="${route("messages")}">${storeLabel("Answer messages")} <span>↗</span></a><a href="${route("discounts")}">${storeLabel("Create coupon")} <span>↗</span></a><a href="${route("finances")}">${storeLabel("View payouts")} <span>↗</span></a></div></section>`
     + `<div class="split seller-overview"><section class="surface pad"><h2>${storeLabel("Recent orders")}</h2>${cacheReady("dashboard") ? ordersTable(recent.slice(0, 5), true) : sellerSkelRows("Loading…", 3)}</section><section class="surface pad"><h2>${storeLabel("Top products this week")}</h2>${!cacheReady("analytics") ? sellerSkelNotes("Loading…", 3) : top.length ? top.map((p) => `<p class="seller-top"><span>${esc(p.name)}</span><strong>${displayNumber(p.qty ?? 0)} ${storeLabel("sold")} · ${cash(p.revenue ?? 0)}</strong></p>`).join("") : `<p class="muted">${storeLabel("No sales yet.")}</p>`}</section></div>`;
 }
 function ordersTable(entries, withBuyer = false) {
+  /* Council L3 (S-FE-4): Recent orders is the only caller — its 5 columns
+     squeezed into 390px (order numbers wrapped 3–4 lines) while the Orders
+     tab scrolled. A 640px floor makes this table scroll the same way:
+     540px still wrapped "NK-20261201-0126" to 2 lines (verified live);
+     640px gives the order-number column room for one line. */
   return entries.length
     ? table(
         withBuyer ? ["Order", "Buyer", "Total", "Status", "Action"] : ["Order", "Destination", "Total", "Status", "Action"],
         entries.map((x) => [
           esc(x.number ?? x.id),
-          withBuyer ? esc((x.buyer ?? "Buyer") + " · " + x.city) : esc(x.city),
+          withBuyer ? esc(x.buyer ?? "Buyer") + " · " + esc(localCity(x.city)) : esc(localCity(x.city)),
           cash(x.total),
           badge(apiOrderLabel(orderStatus(x)), ["placed", "confirmed"].includes(orderStatus(x))),
           btn("Manage", "seller-order", x.id),
         ]),
+        640,
       )
     : blank("orders");
 }
@@ -2027,6 +2233,13 @@ async function loadDiagnosis(filter, page) {
   }
   repaintSeller();
 }
+/* Council Loop 3 (FX3-FE-B, P2): same glyph+label treatment FE-2
+   applied in suite-data.js — the bare-text span was stripped by the
+   storefront.js no-image sweep (it wipes the text of any
+   .product-no-image span without an inline <svg>), so the tile showed
+   glyph-only. The inline glyph keeps the sweep off and the
+   .img-fallback-label child (suite.css) keeps the words visible. */
+const NO_IMAGE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>`;
 function productThumb(p) {
   const dataUrl = (p.photos ?? []).find((x) => String(x).startsWith("data:"));
   // 2026-11-29 audit: image URLs are seller-controlled — escape them
@@ -2039,7 +2252,7 @@ function productThumb(p) {
      exist, so every thumbnail 404d. A product with no image gets the
      honest "Image unavailable" placeholder, never a broken image. */
   const url = p.image_path && /^(?:\/|https?:\/\/)/.test(String(p.image_path)) ? p.image_path : null;
-  return url ? `<img src="${esc(url)}" alt="" loading="lazy">` : `<span class="product-no-image" role="img" aria-label="${storeLabel("Image unavailable")}">${storeLabel("Image unavailable")}</span>`;
+  return url ? `<img src="${esc(url)}" alt="" loading="lazy">` : `<span class="product-no-image" role="img" aria-label="${storeLabel("Image unavailable")}">${NO_IMAGE_SVG}<span class="img-fallback-label">${storeLabel("Image unavailable")}</span></span>`;
 }
 function productsPage(params) {
   /* L4-B P1-3: rows arrive already filtered + sorted + paged from the
@@ -2051,11 +2264,18 @@ function productsPage(params) {
   const status = params.get("status") ?? "";
   const sort = params.get("sort") ?? "newest";
   const rows = sellerListings();
+  /* Council L5 (SFE3, E4-P1): render cached rows ONLY when they were
+     fetched for these exact URL params. Otherwise the loading skeleton
+     shows until the matching fetch lands — the old code painted the
+     previous filter's rows (e.g. Jewelry under ?cat=footwear) for as
+     long as the new fetch took. The counts chips are whole-store in
+     every response, so they may render from any cache. */
+  const rowsMatch = (apiCache().productsQuery ?? "") === productsApiQuery(params).toString();
   const pageNum = Math.max(1, Number(params.get("page") ?? apiCache().productsPage ?? 1) || 1);
   const totalPages = apiCache().productsTotalPages ?? 1;
   const total = apiCache().productsTotal ?? null;
   const counts = apiCache().productsCounts ?? null;
-  const chip = (label, n) => `<span class="suite-badge">${esc(storeLabel(label))}: ${n}</span>`;
+  const chip = (label, n) => `<span class="suite-badge">${esc(storeLabel(label))}: ${typeof n === "number" ? displayNumber(n) : n}</span>`;
   /* Chips count the WHOLE store (backend `counts`), not the loaded
      page. Loop 6 H2: the old fallback computed page-local counts
      (ignoring variants) until the first counts response landed, so
@@ -2078,7 +2298,7 @@ function productsPage(params) {
     const totalPages = data?.total_pages ?? 1;
     const items = data?.items ?? [];
     const diagParams = { sub: "diagnosis", ...(filter !== "needs_work" ? { diag: filter } : {}) };
-    const chip = (label, n) => `<span class="suite-badge">${esc(storeLabel(label))}: ${n}</span>`;
+    const chip = (label, n) => `<span class="suite-badge">${esc(storeLabel(label))}: ${typeof n === "number" ? displayNumber(n) : n}</span>`;
     const filterLink = (v, l) => `<a class="quiet" href="${route("products", { sub: "diagnosis", ...(v !== "needs_work" ? { diag: v } : {}) })}">${storeLabel(l)}</a>`;
     const pager = `<nav class="orders-pager"><span>${storeLabel("Page")} ${displayNumber(diagPage)} ${storeLabel("of")} ${displayNumber(totalPages)}${data ? ` · ${displayNumber(data.total)} ${storeLabel(data.total === 1 ? "listing" : "listings")}` : ""}</span>${diagPage > 1 ? `<a class="quiet" href="${route("products", { ...diagParams, page: diagPage - 1 })}">${storeLabel("← Prev")}</a>` : ""}${diagPage < totalPages ? `<a class="quiet" href="${route("products", { ...diagParams, page: diagPage + 1 })}">${storeLabel("Next →")}</a>` : ""}</nav>`;
     /* Loop 9 K2: the default needs_work filter on a healthy store used
@@ -2101,34 +2321,45 @@ function productsPage(params) {
     ${counts ? `<p>${chip("Needs work", counts.needs_work)} ${chip("Fair", counts.fair)} ${chip("Good", counts.good)} ${chip("Total", counts.total)}</p>` : ""}
     <p>${filterLink("needs_work", "Needs work")} · ${filterLink("fair", "Fair")} · ${filterLink("good", "Good")} · ${filterLink("all", "All")}</p>
     ${diagnosisState.loading || diagnosisState.key !== key ? sellerSkelRows("Loading diagnosis…") : diagnosisState.error ? `<p class="muted">${storeLabel("Diagnosis failed:")} ${esc(diagnosisState.error)}</p>` : ""}
-    ${data ? (items.length ? table(["Product", "Quality", "Missing", "Fix"], items.map((d) => [esc(d.name), `<span class="suite-badge ${d.label === "Good" ? "" : "red"}">${storeLabel(d.label)} ${d.score}</span>`, esc((d.missing ?? []).join("; ") || storeLabel("Nothing missing")), btn("Fix listing", "seller-product-edit", d.id)])) : diagnosisEmpty) : ""}
+    ${data ? (items.length ? table(["Product", "Quality", "Missing", "Fix"], items.map((d) => [esc(d.name), `<span class="suite-badge ${d.label === "Good" ? "" : "red"}">${storeLabel(d.label)} ${displayNumber(d.score)}</span>`, esc((d.missing ?? []).join("; ") || storeLabel("Nothing missing")), btn("Fix listing", "seller-product-edit", d.id)])) : diagnosisEmpty) : ""}
     ${pager}</section>`;
   }
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Products")}</h2><div class="pdp-shortcuts">${btn("Add product", "seller-product-edit", "")}<button class="quiet" type="button" data-do="seller-bulk-upload" data-value="">${storeLabel("Bulk upload")}</button><button class="quiet" type="button" data-do="seller-bulk-price" data-value="">${storeLabel("Bulk price change")}</button><button class="quiet" type="button" data-do="seller-material-centre" data-value="">${storeLabel("Material Center")}</button><button class="quiet" type="button" data-do="seller-export-products" data-value="">${storeLabel("Export CSV")}</button></div></div>
+  /* Council L5 (SFE3, E4 P3-2): the 8-column table ran 1490–1573px
+     in a 949px wrapper at 1280 — Status/Actions off-screen right,
+     Quality hint cut at the wrapper edge. Desktop-only fixed layout
+     with wrapping cells (same shape as the Returns/Disputes tables);
+     below 851px the table keeps scrolling inside its card, mask fade
+     and all. The style rides with this page's markup — suite.css is
+     FE-2's file — and is scoped to .products-table, so no other
+     table moves. */
+  const productsTableStyle = `<style>@media (min-width:851px){.products-table .commerce-table{table-layout:fixed;width:100%}.products-table .commerce-table :is(th,td){white-space:normal;overflow-wrap:break-word}.products-table .commerce-table th:nth-child(1){width:36px}.products-table .commerce-table th:nth-child(3){width:88px}.products-table .commerce-table th:nth-child(4){width:140px}.products-table .commerce-table th:nth-child(5){width:52px}.products-table .commerce-table th:nth-child(6){width:118px}.products-table .commerce-table th:nth-child(7){width:84px}.products-table .commerce-table th:nth-child(8){width:190px}.products-table .commerce-table td:nth-child(4){white-space:nowrap}.products-table.table-wrap{-webkit-mask-image:none;mask-image:none}}</style>`;
+  return `<section class="surface pad"><div class="small-heading seller-heading-actions"><div class="pdp-shortcuts">${btn("Add product", "seller-product-edit", "")}<button class="quiet" type="button" data-do="seller-bulk-upload" data-value="">${storeLabel("Bulk upload")}</button><button class="quiet" type="button" data-do="seller-bulk-price" data-value="">${storeLabel("Bulk price change")}</button><button class="quiet" type="button" data-do="seller-material-centre" data-value="">${storeLabel("Material Center")}</button><button class="quiet" type="button" data-do="seller-export-products" data-value="">${storeLabel("Export CSV")}</button></div></div>
   <p>${chipsHtml} ${cachedKyc() && !kycApproved() ? `<small class="muted">${storeLabel("Publishing needs approved verification (KYC) — until then listings save as Draft. See the Verification (KYC) tab.")}</small>` : ""}</p>
   <p><a class="quiet" href="${route("products", { sub: "diagnosis" })}">${storeLabel("Product diagnosis — needs-work list")} ›</a></p>
   <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="products">
-  <label>${storeLabel("Search")}<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="${storeLabel("Name or SKU")}" maxlength="120"></label>
-  <label>${storeLabel("Department")}<select name="cat"><option value="">${storeLabel("All departments")}</option>${departments.map(([k, l], di) => `<option value="${k}" ${k === cat ? "selected" : ""}>${esc(departmentLabel(l, di))}</option>`).join("")}</select></label>
-  <label>${storeLabel("Status")}<select name="status"><option value="">${storeLabel("All")}</option>${[["active", "Active"], ["draft", "Draft"], ["low", "Low stock"], ["out", "Out of stock"]].map(([v, l]) => `<option value="${v}" ${v === status ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
-  <label>${storeLabel("Sort")}<select name="sort">${[["newest", "Newest"], ["price-asc", "Price low → high"], ["price-desc", "Price high → low"], ["bestsellers", "Best sellers"]].map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
+  <label>${storeLabel("Search")}<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="${storeLabel("Name or SKU")}" maxlength="120" oninput="window.nookSellerFilterType(this)"></label>
+  <label>${storeLabel("Department")}<select name="cat" onchange="this.form.requestSubmit()"><option value="">${storeLabel("All departments")}</option>${departments.map(([k, l], di) => `<option value="${k}" ${k === cat ? "selected" : ""}>${esc(departmentLabel(l, di))}</option>`).join("")}</select></label>
+  <label>${storeLabel("Status")}<select name="status" onchange="this.form.requestSubmit()"><option value="">${storeLabel("All")}</option>${[["active", "Active"], ["draft", "Draft"], ["low", "Low stock"], ["out", "Out of stock"]].map(([v, l]) => `<option value="${v}" ${v === status ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
+  <label>${storeLabel("Sort")}<select name="sort" onchange="this.form.requestSubmit()">${[["newest", "Newest"], ["price-asc", "Price low → high"], ["price-desc", "Price high → low"], ["bestsellers", "Best sellers"]].map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
   <button class="solid" type="submit">${storeLabel("Apply")}</button></form>
+  <p class="muted"><small>${storeLabel("Filters apply as you type — or press Enter / Apply.")}</small></p>
+  ${productsTableStyle}
   <form class="suite-form" data-form="seller-products-bulk"><input type="hidden" name="action" id="bulk-action" value=""><input type="hidden" name="ids" id="bulk-ids" value="">
   <div class="seller-bulkbar"><button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=sel]:checked')].map(x=>x.value);if(!ids.length){alert('${storeLabel("Select at least one product.")}');return}document.getElementById('bulk-ids').value=ids.join(',');document.getElementById('bulk-action').value='publish';this.closest('form').requestSubmit()">${storeLabel("Publish selected")}</button>
   <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=sel]:checked')].map(x=>x.value);if(!ids.length){alert('${storeLabel("Select at least one product.")}');return}document.getElementById('bulk-ids').value=ids.join(',');document.getElementById('bulk-action').value='draft';this.closest('form').requestSubmit()">${storeLabel("Move to draft")}</button>
   <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=sel]:checked')].map(x=>x.value);if(!ids.length){alert('${storeLabel("Select at least one product.")}');return}if(!confirm('${storeLabel("Delete the selected listings?")}'))return;document.getElementById('bulk-ids').value=ids.join(',');document.getElementById('bulk-action').value='delete';this.closest('form').requestSubmit()">${storeLabel("Delete selected")}</button></div>
-  ${!cacheReady("products") ? sellerSkelRows("Loading products…") : rows.length ? table(["", "Product", "Category", "Price", "Stock", "Quality", "Status", "Actions"], rows.map((p) => {
+  ${!cacheReady("products") || !rowsMatch ? sellerSkelRows("Loading products…") : rows.length ? table(["", "Product", "Category", "Price", t("Stock", "স্টক"), "Quality", "Status", "Actions"], rows.map((p) => {
     const qs = rowQuality(p);
     const st = !p.published ? "Draft" : p.stock === 0 ? "Out of stock" : p.stock <= 5 ? "Low stock" : "Active";
     return [`<input type="checkbox" name="sel" value="${esc(p.id)}" aria-label="${t(`Select ${esc(p.name)}`, `${esc(p.name)} নির্বাচন করুন`)}">`,
       `<div class="seller-product">${productThumb(p)}<strong>${esc(p.name)}</strong><small class="muted">${esc(String(p.id).slice(0, 8).toUpperCase())}</small></div>`,
       esc(categoryName(p)),
-      p.original && p.original > p.price ? `<span class="seller-sale">${cash(p.price)}</span> <s class="muted">${cash(p.original)}</s> <span class="seller-sale">−${Math.round((1 - p.price / p.original) * 100)}%</span>` : cash(p.price),
-      esc(p.stock),
-      `<span class="suite-badge ${qs.label === "Good" ? "" : "red"}">${storeLabel(qs.label)} ${qs.score}</span><br><small class="muted">${esc(storeLabel(qs.hint))}</small>`,
+      `<span style="white-space:nowrap">${p.original && p.original > p.price ? `<span class="seller-sale">${cash(p.price)}</span> <s class="muted">${cash(p.original)}</s> <span class="seller-sale">−${displayNumber(Math.round((1 - p.price / p.original) * 100))}%</span>` : cash(p.price)}</span>`,
+      displayNumber(p.stock),
+      `<span class="suite-badge ${qs.label === "Good" ? "" : "red"}" title="${esc(storeLabel(qs.hint))}">${storeLabel(qs.label)} ${displayNumber(qs.score)}</span>`,
       badge(st, st !== "Active"),
       btn("Edit", "seller-product-edit", p.id) + (p.published ? ` <a href="${url("product", { id: p.id })}">${storeLabel("View")}</a>` : "") + " " + btn("Duplicate", "seller-duplicate", p.id) + " " + btn("Delete", "seller-delete", p.id)];
-  })) : blank("products") + `<p><button class="solid" type="button" data-do="seller-product-edit" data-value="">${storeLabel("Add your first product")}</button></p>`}</form>${pager}</section>`;
+  }), 0, "products-table") : blank("products") + `<p><button class="solid" type="button" data-do="seller-product-edit" data-value="">${storeLabel("Add your first product")}</button></p>`}</form>${rowsMatch ? pager : ""}</section>`;
 }
 
 /* ---------- inventory (§7) ---------- */
@@ -2147,15 +2378,15 @@ function inventoryPage(params) {
   const total = apiCache().inventoryTotal ?? null;
   const pageParams = { ...(query ? { q: query } : {}), ...(filter !== "all" ? { filter } : {}) };
   const pager = `<nav class="orders-pager"><span>${storeLabel("Page")} ${displayNumber(pageNum)} ${storeLabel("of")} ${displayNumber(totalPages)}${total != null ? ` · ${displayNumber(total)} ${storeLabel(total === 1 ? "product" : "products")}` : ""}</span>${pageNum > 1 ? `<a class="quiet" href="${route("inventory", { ...pageParams, page: pageNum - 1 })}">${storeLabel("← Prev")}</a>` : ""}${pageNum < totalPages ? `<a class="quiet" href="${route("inventory", { ...pageParams, page: pageNum + 1 })}">${storeLabel("Next →")}</a>` : ""}</nav>`;
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Inventory")}</h2><span>${total != null ? resultCount(total) : resultCount(rows.length)}</span></div>
+  return `<section class="surface pad"><div class="small-heading seller-heading-actions"><span>${total != null ? resultCount(total) : resultCount(rows.length)}</span></div>
   <form class="seller-filters" role="search" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="inventory">
   <label>${storeLabel("Search products")}<input type="search" name="q" value="${esc(query)}" placeholder="${storeLabel("Search by product name")}" maxlength="120"></label>
   <label>${storeLabel("Filter")}<select name="filter"><option value="all">${storeLabel("All stock")}</option><option value="low" ${filter === "low" ? "selected" : ""}>${storeLabel("Low stock")}</option><option value="out" ${filter === "out" ? "selected" : ""}>${storeLabel("Out of stock")}</option></select></label><button class="solid" type="submit">${storeLabel("Apply")}</button>${query || filter !== "all" ? `<a class="quiet" href="${route("inventory")}">${storeLabel("Clear")}</a>` : ""}</form>
   ${!cacheReady("inventory") ? sellerSkelRows("Loading inventory…") : rows.length ? table(["Product", "SKU", "Available", "Low-stock at", "Status", "Actions"], rows.map((r) => {
     const st = r.stock === 0 ? "Out of stock" : r.low_stock ? "Low stock" : "In stock";
-    const variants = (r.variants ?? []).length ? `<br><small class="muted">${r.variants.map((v) => esc(v.name) + " (" + v.stock + ")").join(" · ")}</small>` : "";
+    const variants = (r.variants ?? []).length ? `<br><small class="muted">${r.variants.map((v) => esc(t(v.name, bnDigits(v.name))) + " (" + displayNumber(v.stock) + ")").join(" · ")}</small>` : "";
     return [`<div class="seller-product"><strong>${esc(r.name)}</strong></div>${variants}`,
-      esc(String(r.product_id).slice(0, 8).toUpperCase()), esc(r.stock), esc(r.low_stock_threshold),
+      esc(String(r.product_id).slice(0, 8).toUpperCase()), displayNumber(r.stock), displayNumber(r.low_stock_threshold),
       badge(st, st !== "In stock"),
       btn("Adjust", "seller-stock", r.product_id) + " " + btn("Threshold", "seller-threshold", r.product_id) + " " + btn("History", "seller-stock-history", r.product_id)];
   })) : blank("inventory")}${pager}</section>`;
@@ -2180,28 +2411,28 @@ function ordersPage(params) {
   const counts = (s) => entries.filter((o) => orderStatus(o) === s).length;
   const pageParams = { ...(query ? { q: query } : {}), ...(selected ? { status: selected } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(pay ? { pay } : {}) };
   const pager = `<nav class="orders-pager"><span>${storeLabel("Page")} ${displayNumber(pageNum)} ${storeLabel("of")} ${displayNumber(totalPages)}${total != null ? ` · ${displayNumber(total)} ${storeLabel(total === 1 ? "order" : "orders")}` : ""}</span>${pageNum > 1 ? `<a class="quiet" href="${route("orders", { ...pageParams, page: pageNum - 1 })}">${storeLabel("← Prev")}</a>` : ""}${pageNum < totalPages ? `<a class="quiet" href="${route("orders", { ...pageParams, page: pageNum + 1 })}">${storeLabel("Next →")}</a>` : ""}</nav>`;
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Orders")}</h2><span>${resultCount(entries.length)}</span></div>
-  <p class="muted">${storeLabel("On this page")}: ${apiOrderLabel("placed")} (${counts("placed")}) · ${apiOrderLabel("confirmed")} (${counts("confirmed")}) · ${apiOrderLabel("shipped")} (${counts("shipped")}) · ${apiOrderLabel("delivered")} (${counts("delivered")}) · ${apiOrderLabel("completed")} (${counts("completed")}) · ${apiOrderLabel("cancelled")} (${counts("cancelled")})</p>
+  return `<section class="surface pad"><div class="small-heading seller-heading-actions"><span>${resultCount(entries.length)}</span></div>
+  <p class="muted">${storeLabel("On this page")}: ${apiOrderLabel("placed")} (${displayNumber(counts("placed"))}) · ${apiOrderLabel("confirmed")} (${displayNumber(counts("confirmed"))}) · ${apiOrderLabel("shipped")} (${displayNumber(counts("shipped"))}) · ${apiOrderLabel("delivered")} (${displayNumber(counts("delivered"))}) · ${apiOrderLabel("completed")} (${displayNumber(counts("completed"))}) · ${apiOrderLabel("cancelled")} (${displayNumber(counts("cancelled"))})</p>
   <p class="muted">${storeLabel("Search, status and dates are filtered on the server. Packing slips print from the order detail — use “Manage” on an order, then “Print packing slip”.")}</p>
   <form class="seller-filters" role="search" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="orders">
   <label>${storeLabel("Order search")}<input type="search" name="q" value="${esc(query)}" placeholder="${storeLabel("Order number, product or buyer name")}" maxlength="120"></label>
   <label>${storeLabel("Status")}<select name="status"><option value="">${storeLabel("All statuses")}</option>${ORDER_STATUSES.map((s) => `<option value="${s}" ${s === selected ? "selected" : ""}>${apiOrderLabel(s)}</option>`).join("")}</select></label>
   <label>${storeLabel("From")}<input type="date" name="from" value="${esc(from)}"></label>
   <label>${storeLabel("To")}<input type="date" name="to" value="${esc(to)}"></label>
-  <label>${storeLabel("Payment (this page only)")}<select name="pay"><option value="">${storeLabel("All payments")}</option>${["bKash", "Nagad", "Cash on delivery", "Card"].map((m) => `<option ${m === pay ? "selected" : ""}>${m}</option>`).join("")}</select></label>
+  <label>${storeLabel("Payment (this page only)")}<select name="pay"><option value="">${storeLabel("All payments")}</option>${["bkash", "nagad", "cod", "card"].map((m) => `<option value="${m}" ${m === pay ? "selected" : ""}>${esc(sellerPaymentMethodLabel(m))}</option>`).join("")}</select></label>
   <button class="solid" type="submit">${storeLabel("Apply filters")}</button><a class="quiet" href="${route("orders")}">${storeLabel("Clear")}</a></form>
   <form class="suite-form" data-form="seller-orders-bulk"><input type="hidden" name="action" id="obulk-action" value=""><input type="hidden" name="ids" id="obulk-ids" value="">
   <div class="seller-bulkbar"><label>${storeLabel("Courier")} <select name="courier" onchange="document.getElementById('obulk-error').hidden=true"><option value="">—</option>${COURIERS.map((c) => `<option>${c}</option>`).join("")}</select></label>
-  <label>${storeLabel("Tracking number")} <input name="tracking" maxlength="40" placeholder="${storeLabel("Shared tracking no. for selected orders")}" oninput="document.getElementById('obulk-error').hidden=true"></label>
+  <label>${storeLabel("Tracking number")} <input name="tracking" maxlength="40" placeholder="${storeLabel("Tracking number")}" oninput="document.getElementById('obulk-error').hidden=true"></label>
   <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=osel]:checked')].map(x=>x.value);if(!ids.length){alert('${storeLabel("Select at least one order.")}');return}document.getElementById('obulk-ids').value=ids.join(',');document.getElementById('obulk-action').value='ship';this.closest('form').requestSubmit()">${storeLabel("Mark shipped")}</button>
   <button class="quiet" type="button" onclick="var ids=[...document.querySelectorAll('input[name=osel]:checked')].map(x=>x.value);if(!ids.length){alert('${storeLabel("Select at least one order.")}');return}document.getElementById('obulk-ids').value=ids.join(',');document.getElementById('obulk-action').value='export';this.closest('form').requestSubmit()">${storeLabel("Export CSV")}</button></div>
   <p class="bulk-error" id="obulk-error" role="alert" hidden></p>
   ${!cacheReady("orders") ? sellerSkelRows("Loading orders…") : entries.length ? table(["", "Order", "Buyer", "Items", "Total", "Payment", "Status", "Action"], entries.map((x) => {
     const st = orderStatus(x);
     return [`<input type="checkbox" name="osel" value="${esc(x.id)}" aria-label="${t(`Select ${esc(x.number ?? x.id)}`, `${esc(x.number ?? x.id)} নির্বাচন করুন`)}">`,
-      esc(x.number ?? x.id), esc((x.buyer ?? "Buyer") + " · " + x.city),
+      esc(x.number ?? x.id), esc(x.buyer ?? "Buyer") + " · " + esc(localCity(x.city)),
       esc(itemsLabel(x.itemCount ?? 0)),
-      cash(x.total), esc(x.payment ?? "—"),
+      cash(x.total), esc(sellerPaymentMethodLabel(x.payment)),
       badge(apiOrderLabel(st), ["placed", "confirmed"].includes(st)),
       btn("Manage", "seller-order", x.id)];
   })) : blank("orders")}${pager}</form></section>`;
@@ -2217,7 +2448,7 @@ function orderDetailHTML(order) {
   const tracking = order.trackingNumber
     ? (order.carrier ? `${order.carrier} ${order.trackingNumber}` : order.trackingNumber)
     : trackingNote ? trackingNote.replace(/^.*tracking:\s*/, "") : "";
-  const lines = (order.items ?? []).map((it) => `<li>${esc(it.name)} × ${it.qty} — ${cash(it.unitPrice * it.qty)}</li>`).join("");
+  const lines = (order.items ?? []).map((it) => `<li>${esc(it.name)} × ${displayNumber(it.qty)} — ${cash(it.unitPrice * it.qty)}</li>`).join("");
   const shipFee = order.shippingFee ?? (order.city === "Dhaka" ? 60 : 120);
   const steps = ["Placed", "Confirmed", "Shipped", "Delivered"];
   const idx = { placed: 0, confirmed: 1, shipped: 2, delivered: 3, completed: 3, cancelled: -1 }[order.status] ?? 0;
@@ -2245,7 +2476,7 @@ function orderDetailHTML(order) {
     : order.status === "cancelled"
       ? `<p class="muted">${esc(storeLabel("This order was cancelled."))}</p>`
       : "";
-  return `<dl class="facts"><div><dt>${storeLabel("Buyer")}</dt><dd>${esc(order.buyer ?? "Buyer")} · ${esc(order.phone ?? "—")}</dd></div><div><dt>${storeLabel("Address")}</dt><dd>${esc(order.address ?? order.city)}</dd></div><div><dt>${storeLabel("Status")}</dt><dd>${esc(st)}</dd></div><div><dt>${storeLabel("Payment")}</dt><dd>${esc(order.payment ?? "—")}</dd></div><div><dt>${storeLabel("Marketplace fee (5%)")}</dt><dd>${feeRow ? cash(feeRow.fee) + " — " + storeLabel("5% of the goods total after refunds, taken from completed orders only") : storeLabel("No fee recorded for this order yet — the 5% fee applies to completed orders only")}</dd></div><div><dt>${storeLabel("Tracking")}</dt><dd>${tracking ? esc(tracking) : ["shipped", "delivered", "completed"].includes(order.status) ? storeLabel("Shipped — no tracking number recorded") : storeLabel("Not shipped yet")}</dd></div></dl>
+  return `<dl class="facts"><div><dt>${storeLabel("Buyer")}</dt><dd>${esc(order.buyer ?? "Buyer")} · ${esc(order.phone ?? "—")}</dd></div><div><dt>${storeLabel("Address")}</dt><dd>${esc(order.address ?? order.city)}</dd></div><div><dt>${storeLabel("Status")}</dt><dd>${esc(st)}</dd></div><div><dt>${storeLabel("Payment")}</dt><dd>${esc(sellerPaymentMethodLabel(order.payment))}</dd></div><div><dt>${storeLabel("Marketplace fee (5%)")}</dt><dd>${feeRow ? cash(feeRow.fee) + " — " + storeLabel("5% of the goods total after refunds, taken from completed orders only") : storeLabel("No fee recorded for this order yet — the 5% fee applies to completed orders only")}</dd></div><div><dt>${storeLabel("Tracking")}</dt><dd>${tracking ? esc(tracking) : ["shipped", "delivered", "completed"].includes(order.status) ? storeLabel("Shipped — no tracking number recorded") : storeLabel("Not shipped yet")}</dd></div></dl>
   <ul>${lines}</ul><p>${storeLabel("Shipping")} ${cash(shipFee)} · ${storeLabel("Total")} <strong>${cash(order.total)}</strong></p>
   <ol class="timeline">${steps.map((s, i) => `<li>${i <= idx ? `<strong>${storeLabel(s)}</strong>` : storeLabel(s)}</li>`).join("")}</ol>
   ${shippedNote}<div class="pdp-shortcuts">${orderActionsHTML}</div>`;
@@ -2271,10 +2502,10 @@ function returnsPage(params) {
   const openDisputes = allDisputes.filter((d) => ["Open", "Waiting on buyer"].includes(d.status));
   const policy = read("seller-return-policy", "15-day returns for general issues (90 days for non-receipt) — buyer returns the item in original condition; refund to the original payment method within 3–20 working days."); // default translated at render via storeLabel(policy)
   if (sub === "disputes") {
-    return `<section class="surface pad disputes-table"><div class="small-heading"><h2>${storeLabel("Returns & disputes")}</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">${storeLabel("Returns")}</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">${storeLabel("Disputes")} (${openCount} ${storeLabel("open")})</a></div></div>
+    return `<section class="surface pad disputes-table"><div class="small-heading seller-heading-actions"><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">${storeLabel("Returns")}</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">${storeLabel("Disputes")} (${displayNumber(openCount)} ${storeLabel("open")})</a></div></div>
     ${!cacheReady("disputes") ? sellerSkelRows("Loading disputes…", 4) : allDisputes.length ? table(["Dispute", "Order", "Buyer", "Reason", "Status", "Action"], allDisputes.map((d) => [esc(String(d.id).slice(0, 8)), esc(d.orderNumber ?? orderNumberFor(d.orderId)), esc(d.buyer), esc(d.reason), badge(d.status, ["Open", "Waiting on buyer"].includes(d.status)), btn("Open dispute", "seller-dispute", d.id)])) : blank("disputes")}</section>`;
   }
-  return `<section class="surface pad returns-table"><div class="small-heading"><h2>${storeLabel("Returns & disputes")}</h2><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">${storeLabel("Returns")}</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">${storeLabel("Disputes")} (${openCount} ${storeLabel("open")})</a></div></div>
+  return `<section class="surface pad returns-table"><div class="small-heading seller-heading-actions"><div class="pdp-shortcuts"><a class="quiet" href="${route("returns")}">${storeLabel("Returns")}</a><a class="quiet" href="${route("returns", { sub: "disputes" })}">${storeLabel("Disputes")} (${displayNumber(openCount)} ${storeLabel("open")})</a></div></div>
   <p class="muted">${storeLabel("Return policy")}: ${esc(storeLabel(policy))} <button class="quiet" type="button" data-do="seller-edit-policy" data-value="">${storeLabel("Edit policy")}</button></p>
   <h3>${storeLabel("Open disputes — need a reply")}</h3>
   <p class="muted">${storeLabel("Every open dispute is listed here, whatever its type — refund-only disputes included. A dispute with no reply within 5 days escalates to Nook mediation.")}</p>
@@ -2296,22 +2527,22 @@ function promotionsPage(params) {
   if (sub === "coupons") {
     return head + `<p class="muted">${storeLabel("Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved.")}</p>
     <div class="pdp-shortcuts">${btn("Create coupon", "seller-coupon-new", "")}</div>
-    ${!cacheReady("coupons") ? sellerSkelRows("Loading coupons…", 4) : coupons.length ? table(["Code", "Off", "Min subtotal", "Used", "Valid", "Limit", "Status", "Actions"], coupons.map((c) => [
-      esc(c.f0), c.kind === "percent" ? esc(c.percent) + "%" : cash(c.off), cash(Number(c.minSpend || 0)), String(c.used ?? 0),
+    <div class="seller-cls-reserve">${!cacheReady("coupons") ? sellerSkelRows("Loading coupons…", 4) : coupons.length ? table(["Code", "Off", "Min subtotal", "Used", "Valid", "Limit", "Status", "Actions"], coupons.map((c) => [
+      esc(c.f0), c.kind === "percent" ? displayNumber(c.percent) + "%" : cash(c.off), cash(Number(c.minSpend || 0)), displayNumber(c.used ?? 0),
       esc(c.expiresAt ? fmtDate(c.expiresAt) : storeLabel("No expiry")),
       "—", badge(c.active ? "Active" : "Paused", !c.active),
       btn("Edit", "seller-coupon-edit", c.id) + " " + btn("Share", "seller-coupon-share", c.f0) + " " + btn(c.active ? "Pause" : "Activate", "seller-coupon-toggle", c.id) + " " + btn("Delete", "seller-coupon-delete", c.id),
-    ])) : blank("coupons")}</section>`;
+    ])) : blank("coupons")}</div></section>`;
   }
   if (sub === "sale") {
     return head + `<p class="muted">${storeLabel("Store sales are saved in this browser only for now — no sale banner appears on the live storefront yet.")}</p>
     <div class="pdp-shortcuts">${btn("Create store sale", "seller-sale-new", "")}</div>
-    ${promos.sales.length ? table(["Sale", "Off", "Applies to", "Dates", "Status", "Action"], promos.sales.map((s) => [esc(s.name), esc(s.off) + "%", esc(s.scope), esc(fmtDate(s.start) + " → " + fmtDate(s.end)), badge(s.active ? "Active" : "Ended", !s.active), btn(s.active ? "End sale" : "Delete", "seller-sale-toggle", s.id)])) : blank("store sales")}</section>`;
+    ${promos.sales.length ? table(["Sale", "Off", "Applies to", "Dates", "Status", "Action"], promos.sales.map((s) => [esc(s.name), displayNumber(s.off) + "%", esc(s.scope), esc(fmtDate(s.start) + " → " + fmtDate(s.end)), badge(s.active ? "Active" : "Ended", !s.active), btn(s.active ? "End sale" : "Delete", "seller-sale-toggle", s.id)])) : blank("store sales")}</section>`;
   }
   if (sub === "bundles") {
     return head + `<p class="muted">${storeLabel("Bundle deals are saved in this browser only for now — no “Bundle deal” tag appears on product pages or in the cart yet.")}</p>
     <div class="pdp-shortcuts">${btn("Create bundle deal", "seller-bundle-new", "")}</div>
-    ${promos.bundles.length ? table(["Deal", "Buy", "Off", "Products", "Action"], promos.bundles.map((b) => [esc(b.name), esc(b.qty), esc(b.off) + "%", esc((b.products ?? []).length + " products"), btn("Edit", "seller-bundle-edit", b.id) + " " + btn("Delete", "seller-bundle-delete", b.id)])) : blank("bundle deals")}</section>`;
+    ${promos.bundles.length ? table(["Deal", "Buy", "Off", "Products", "Action"], promos.bundles.map((b) => [esc(b.name), displayNumber(b.qty), displayNumber(b.off) + "%", displayNumber((b.products ?? []).length) + " " + storeLabel("products"), btn("Edit", "seller-bundle-edit", b.id) + " " + btn("Delete", "seller-bundle-delete", b.id)])) : blank("bundle deals")}</section>`;
   }
   if (sub === "campaigns") {
     /* Loop 3 (W4): the old code hard-coded campaign dates ("Nook Big
@@ -2364,8 +2595,8 @@ function storeProfilePage() {
   const rating = liveRating != null ? t(liveRating.toFixed(1), bnDigits(liveRating.toFixed(1))) : "—";
   const followers = storeFollowCount(store);
   const banners = [["black", "Black"], ["red", "Nook red"], ["grey", "Dark grey"]];
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Store profile")}</h2><a class="quiet" href="${url("store", { id: store.id })}">${storeLabel("Preview storefront ↗")}</a></div>
-  <p class="muted">${storeLabel("Name, description and city below save to the server. Banner, logo, announcement bar, featured products, store categories and headline are saved in this browser only for now. The live storefront reads them from this browser when present and labels them browser-only; another browser or device won’t see them.")}</p>
+  return `<section class="surface pad"><div class="small-heading seller-heading-actions"><a class="quiet" href="${url("store", { id: store.id })}">${storeLabel("Preview storefront ↗")}</a></div>
+  <p class="muted">${storeLabel("Name, description and city below save to the server. Banner, logo, announcement bar, headline, featured products and store categories are kept in this browser only for now — another browser or device won’t see them.")}</p>
   <p>${storeLabel("Verification")}: <strong>${esc(storeLabel(kycStatusChip(cachedKyc()).label))}</strong> — ${esc(storeLabel(kycStatusChip(cachedKyc()).hint))} <a class="quiet" href="${route("verification")}">${storeLabel("Verification (KYC)")} ›</a></p>
   ${extras.banner && extras.banner.startsWith("data:") ? `<img class="seller-banner" src="${extras.banner}" alt="${storeLabel("Store banner preview")}">` : `<div class="seller-banner seller-banner-${extras.banner || "black"}">${esc(store.name)}</div>`}
   <form class="suite-form" data-form="seller-store-profile">
@@ -2374,7 +2605,7 @@ function storeProfilePage() {
   <label>${storeLabel("Headline")}<input name="headline" maxlength="120" value="${esc(extras.headline ?? store.headline ?? "")}"></label>
   <label>${storeLabel("Description")}<textarea name="description" rows="3" maxlength="500">${esc(store.description ?? "")}</textarea></label>
   <label>${storeLabel("City")}<select name="city">${CITIES.map((c) => `<option value="${c}" ${c === (store.city ?? "").replace(", Bangladesh", "") ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select></label>
-  <label>${storeLabel("In business since (year)")}<input name="since" type="number" min="2000" max="2026" value="${esc(store.since ?? "2018")}"></label>
+  <label>${storeLabel("In business since (year)")}<input name="since" type="number" min="2000" max="${new Date().getFullYear()}" value="${esc(store.since ?? (store.createdAt ? String(new Date(store.createdAt).getFullYear()) : ""))}"></label>
   <label>${storeLabel("Reply time")}<select name="reply">${["Within 1 hour", "Within 6 hours", "Within 12 hours", "Within 24 hours"].map((r) => `<option value="${r}" ${r === store.reply ? "selected" : ""}>${storeLabel(r)}</option>`).join("")}</select></label>
   <label>${storeLabel("Logo colour")}<select name="logoColor">${["#19191F", "#F45116", "#018942"].map((c) => `<option value="${c}" ${c === (extras.logoColor ?? "#19191F") ? "selected" : ""}>${c}</option>`).join("")}</select></label>
   ${uploadField("logoData", "Logo image (stored in your browser only)")}
@@ -2390,7 +2621,7 @@ function storeProfilePage() {
 function storeCategoriesPage() {
   const extras = read("seller-store", {});
   const cats = extras.storeCategories ?? [];
-  return `<section class="surface pad seller-short-tab"><div class="small-heading"><h2>${storeLabel("Store categories")}</h2>${btn("New category", "seller-storecat-new", "")}</div>
+  return `<section class="surface pad seller-short-tab"><div class="small-heading seller-heading-actions">${btn("New category", "seller-storecat-new", "")}</div>
   <p class="muted">${storeLabel("Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there).")}</p>
   ${cats.length ? table(["Category", "Products", "Action"], cats.map((c) => [esc(c.name), esc((c.products ?? []).length + " products"), btn("Edit", "seller-storecat-edit", c.id) + " " + btn("Delete", "seller-storecat-delete", c.id)])) : blank("store categories")}</section>`;
 }
@@ -2410,13 +2641,13 @@ function analyticsPage(params) {
   const peak = Math.max(1, ...data.map((d) => d.sales));
   const top = a?.top_products ?? [];
   const byStatus = a?.orders_by_status ?? [];
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Sales overview")}</h2><span class="pdp-shortcuts">${[7, 14].map((n) => `<a class="quiet" href="${route("analytics", { days: n })}">${n}d</a>`).join("")}</span></div>
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Sales overview")}</h2><span class="pdp-shortcuts">${[7, 14].map((n) => `<a class="quiet" href="${route("analytics", { days: n })}"${n === days ? ` aria-current="true"` : ""}>${t(`${n}d`, `${bnDigits(n)}দিন`)}</a>`).join("")}</span></div>
   <p class="muted">${storeLabel("Sales data covers the last 14 days only — there is no 30-day or 90-day view yet.")}</p>
   <p class="muted">${storeLabel("No sales-report export for the selected range yet — export the products, orders and transactions CSVs separately from their own pages.")}</p>
-  <div class="metric-grid">${[[totalSalesLabel(shownDays || 14), cash(sales), storeLabel("Gross placed orders · goods + shipping, before fees and refunds; all non-cancelled orders")], [storeLabel("Orders"), orders, lastDaysPlacedLabel(shownDays || 14)], [storeLabel("Average order value"), cash(aov), aovNoteLabel(shownDays || 14)], [storeLabel("Conversion rate"), "—", conversionNoteLabel(shownDays || 14)]].map(([n, v, note]) => `<article class="surface metric"><span>${n}</span><strong>${v}</strong><small>${note}</small></article>`).join("")}</div>
-  ${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="${storeLabel("Sales chart")}, ${storeLabel("last")} ${shownDays} ${storeLabel("days")}">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${d.date.slice(5)}</small></div>`).join("")}</div><p class="muted">${storeLabel("Gross placed orders (before fees and refunds).")}</p>` : `<p class="muted">${storeLabel("No sales yet — the chart fills in as orders arrive.")}</p>`}</section>
-  <div class="split seller-overview"><section class="surface pad"><h2>${storeLabel("Top products")}</h2>${top.length ? table(["#", "Product", "Units", "Revenue"], top.map((p, i) => [String(i + 1), esc(p.name), esc(p.qty ?? 0), cash(p.revenue ?? 0)])) : blank("top products")}</section>
-  <section class="surface pad"><h2>${storeLabel("Orders by status")}</h2>${byStatus.length ? table(["Status", "Orders"], byStatus.map((s) => [esc(apiOrderLabel(s.status)), esc(s.count)])) : blank("orders by status")}</section></div>
+  <div class="metric-grid">${[[totalSalesLabel(shownDays || 14), cash(sales), storeLabel("Gross placed orders · goods + shipping, before fees and refunds; all non-cancelled orders")], [storeLabel("Orders"), displayNumber(orders), lastDaysPlacedLabel(shownDays || 14)], [storeLabel("Average order value"), cash(aov), aovNoteLabel(shownDays || 14)], [storeLabel("Conversion rate"), "—", conversionNoteLabel(shownDays || 14)]].map(([n, v, note]) => `<article class="surface metric"><span>${n}</span><strong>${v}</strong><small>${note}</small></article>`).join("")}</div>
+  ${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="${storeLabel("Sales chart")}, ${storeLabel("last")} ${displayNumber(shownDays)} ${storeLabel("days")}">${data.map((d, i) => `<div title="${t(d.date, bnDigits(d.date))} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${i === data.length - 1 ? storeLabel("Today") : t(d.date.slice(5), bnDigits(d.date.slice(5)))}</small></div>`).join("")}</div>${chartValuesHTML(data, peak)}<p class="muted">${storeLabel("Gross placed orders (before fees and refunds).")}</p>` : `<p class="muted">${storeLabel("No sales yet — the chart fills in as orders arrive.")}</p>`}</section>
+  <div class="split seller-overview"><section class="surface pad"><h2>${storeLabel("Top products")}</h2>${top.length ? table(["#", "Product", "Units", "Revenue"], top.map((p, i) => [displayNumber(i + 1), esc(p.name), displayNumber(p.qty ?? 0), cash(p.revenue ?? 0)])) : blank("top products")}</section>
+  <section class="surface pad"><h2>${storeLabel("Orders by status")}</h2>${byStatus.length ? table(["Status", "Orders"], byStatus.map((s) => [esc(apiOrderLabel(s.status)), displayNumber(s.count ?? 0)])) : blank("orders by status")}</section></div>
   <section class="surface pad"><h2>${storeLabel("Traffic & search")}</h2><p class="muted">${storeLabel("Traffic sources and top search terms aren’t available yet. Per-product views, click-through rate and conversion are not shown either — the Top products table shows units and revenue only.")}</p></section>`;
 }
 
@@ -2458,11 +2689,11 @@ function customersPage(params) {
   <p class="muted">${storeLabel("Buyers from your orders")}${ordersTotal != null && ordersTotal > orders.length ? showingBuyersLabel(orders.length, ordersTotal) : ""}. ${storeLabel("Segments are by order count: New (1 order), Regular (2–4), VIP (5+).")}</p>
   <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="customers">
   <label>${storeLabel("Segment")}<select name="seg"><option value="">${storeLabel("All segments")}</option>${["New", "Regular", "VIP"].map((s) => `<option value="${s}" ${s === seg ? "selected" : ""}>${storeLabel(s)}</option>`).join("")}</select></label><button class="solid" type="submit">${storeLabel("Apply")}</button></form>
-  ${!cacheReady("customerOrders") ? sellerSkelRows("Loading customers…", 4) : rows.length ? table(["Customer", "City", "Orders", "Total spent", "Last order", "Segment", "Notes", "Action"], rows.map((c) => [
-    esc(c.name), esc(c.city), esc(c.orders), cash(c.spent), c.lastOrder ? fmtDate(c.lastOrder) : "—",
+  <div class="seller-cls-reserve">${!cacheReady("customerOrders") ? sellerSkelRows("Loading customers…", 4) : rows.length ? table(["Customer", "City", "Orders", "Total spent", "Last order", "Segment", "Notes", "Action"], rows.map((c) => [
+    esc(c.name), esc(localCity(c.city)), displayNumber(c.orders), cash(c.spent), c.lastOrder ? fmtDate(c.lastOrder) : "—",
     badge(c.segment, c.segment === "VIP"),
     esc(notes[c.name] || "—"),
-    btn("Edit notes", "seller-customer-notes", c.name) + " " + `<a class="quiet" href="${route("orders", { q: c.name })}">${storeLabel("View orders")}</a>`])) : `<p class="muted">${storeLabel("No customers yet — buyers will appear here after their first order.")}</p>`}</section>`;
+    btn("Edit notes", "seller-customer-notes", c.name) + " " + `<a class="quiet" href="${route("orders", { q: c.name })}">${storeLabel("View orders")}</a>`])) : `<p class="muted">${storeLabel("No customers yet — buyers will appear here after their first order.")}</p>`}</div></section>`;
 }
 function reviewsPage() {
   const replies = read("seller-feedback-replies", {});
@@ -2486,11 +2717,18 @@ function reviewsPage() {
     const s = Math.max(0, Math.min(5, Math.round(Number(n) || 0)));
     return "★".repeat(s) + "☆".repeat(5 - s);
   };
+  /* Council L15 (FE-3, E4 P3-3): Reviews CLS 0.0644 @BN1280 — the
+     3-row skeleton (~120px) swapped for 6 review articles + reply
+     forms (~1,500px), pushing the footer through the viewport.
+     .seller-reviews-list (seller-landing.css) reserves desktop height
+     around skeleton AND loaded list alike, so the footer starts below
+     the fold and never shifts; loaded content taller than the reserve
+     just grows past it. */
   return `<section class="surface pad"><h2>${storeLabel("Store reviews")}</h2><p class="muted">${storeLabel("Latest buyer reviews of this store.")}</p>
   <p><strong>${esc(ratingLine)}</strong></p>
   <dl class="facts"><div><dt>${storeLabel("Item as described")}</dt><dd>—</dd></div><div><dt>${storeLabel("Communication")}</dt><dd>—</dd></div><div><dt>${storeLabel("Shipping speed")}</dt><dd>—</dd></div><div><dt>${storeLabel("Positive feedback")}</dt><dd>—</dd></div></dl>
   <p class="muted">${storeLabel("The 3-dimension breakdown (Item as described / Communication / Shipping speed) and positive-feedback % aren’t available yet — reviews are never aggregated to store level.")}</p>
-  ${!cacheReady("sellerReviews") ? sellerSkelNotes("Loading reviews…", 3) : !reviews.length ? `<p class="muted">${storeLabel("No reviews yet — reviews from buyers will appear here.")}</p>` : `${reviews.map((r) => `<article class="seller-review"><span class="stars">${starsFor(r.rating)}</span>${r.title ? ` <strong>${esc(r.title)}</strong>` : ""}${r.verified_purchase ? ` ${badge("Verified purchase")}` : ""}<p>${esc(r.body ?? "")}</p><small class="muted"><a class="quiet" href="${url("product", { id: r.product_id })}">${esc(r.product_name ?? "Product")} ↗</a> — ${esc(r.buyer_name ?? "Buyer")}${r.created_at ? ` · ${fmtDate(r.created_at)}` : ""}${r.helpful_count ? ` · ${helpfulLabel(r.helpful_count)}` : ""}</small>${replies[r.id] ? `<p class="seller-reply"><strong>${storeLabel("Seller reply:")}</strong> ${esc(replies[r.id])}</p>` : ""}<form class="suite-form" data-form="seller-feedback-reply"><input type="hidden" name="index" value="${esc(r.id)}"><label>${storeLabel("Reply")}<textarea name="reply" rows="2" maxlength="300" required>${esc(replies[r.id] ?? "")}</textarea></label><button class="quiet">${storeLabel("Save reply")}</button></form><small class="muted">${storeLabel("Replies are saved in this browser only — buyers don’t see them yet.")}</small></article>`).join("")}${total != null && total > shown ? `<p class="muted">${showingReviewsLabel(shown, total)}</p>` : ""}`}</section>`;
+  <div class="seller-reviews-list">${!cacheReady("sellerReviews") ? sellerSkelNotes("Loading reviews…", 3) : !reviews.length ? `<p class="muted">${storeLabel("No reviews yet — reviews from buyers will appear here.")}</p>` : `${reviews.map((r) => `<article class="seller-review"><span class="stars">${starsFor(r.rating)}</span>${r.title ? ` <strong>${esc(r.title)}</strong>` : ""}${r.verified_purchase ? ` ${badge("Verified purchase")}` : ""}<p>${esc(r.body ?? "")}</p><small class="muted"><a class="quiet" href="${url("product", { id: r.product_id })}">${esc(r.product_name ?? "Product")} ↗</a> — ${esc(r.buyer_name ?? "Buyer")}${r.created_at ? ` · ${fmtDate(r.created_at)}` : ""}${r.helpful_count ? ` · ${helpfulLabel(r.helpful_count)}` : ""}</small>${replies[r.id] ? `<p class="seller-reply"><strong>${storeLabel("Seller reply:")}</strong> ${esc(replies[r.id])}</p>` : ""}<form class="suite-form" data-form="seller-feedback-reply"><input type="hidden" name="index" value="${esc(r.id)}"><label>${storeLabel("Reply")}<textarea name="reply" rows="2" maxlength="300" required>${esc(replies[r.id] ?? "")}</textarea></label><button class="quiet">${storeLabel("Save reply")}</button></form><small class="muted">${storeLabel("Replies are saved in this browser only — buyers don’t see them yet.")}</small></article>`).join("")}${total != null && total > shown ? `<p class="muted">${showingReviewsLabel(shown, total)}</p>` : ""}`}</div></section>`;
 }
 
 /* ---------- Q&A (Loop 9 K2) ----------
@@ -2504,7 +2742,7 @@ function qaPage() {
   const shown = questions?.length ?? 0;
   return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Questions & Answers")}</h2><span>${total != null ? resultCount(total) : ""}</span></div>
   <p class="muted">${storeLabel("Questions buyers asked about your products. Seller replies aren’t available yet — you can view the question on the product page.")}</p>
-  ${!cacheReady("sellerQuestions") ? sellerSkelNotes("Loading questions…", 3) : !questions.length ? `<p class="muted">${storeLabel("No questions yet — buyer questions about your products will appear here.")}</p>` : `${questions.map((q) => `<article class="seller-review"><p><strong>${esc(q.question ?? "")}</strong></p><small class="muted"><a class="quiet" href="${url("product", { id: q.product_id })}${storeLabel("#")}${storeLabel("product")}-tabs">${esc(q.product_name ?? "Product")} ↗</a> — ${esc(q.asker_name ?? "Buyer")}${q.created_at ? ` · ${fmtDate(q.created_at)}` : ""}</small><p>${badge("Awaiting an answer from the seller", true)}</p></article>`).join("")}${total != null && total > shown ? `<p class="muted">${showingQuestionsLabel(shown, total)}</p>` : ""}`}</section>`;
+  <div class="seller-cls-reserve">${!cacheReady("sellerQuestions") ? sellerSkelNotes("Loading questions…", 3) : !questions.length ? `<p class="muted">${storeLabel("No questions yet — buyer questions about your products will appear here.")}</p>` : `${questions.map((q) => `<article class="seller-review"><p><strong>${esc(q.question ?? "")}</strong></p><small class="muted"><a class="quiet" href="${url("product", { id: q.product_id })}${storeLabel("#")}${storeLabel("product")}-tabs">${esc(q.product_name ?? "Product")} ↗</a> — ${esc(q.asker_name ?? "Buyer")}${q.created_at ? ` · ${fmtDate(q.created_at)}` : ""}</small><p>${badge("Awaiting an answer from the seller", true)}</p></article>`).join("")}${total != null && total > shown ? `<p class="muted">${showingQuestionsLabel(shown, total)}</p>` : ""}`}</div></section>`;
 }
 
 /* ---------- finances (§15) ---------- */
@@ -2572,19 +2810,30 @@ const shippingTemplates = () => {
   write("seller-shipping-templates-seeded", true);
   return seeded;
 };
+/* Council L15 (FE-3, E4 P3-2): the seeded default template + handling
+   options rendered raw English in BN ("Standard delivery / Dhaka ৳60 ·
+   1–2 days", "1 day"). Localise at render only — stored values stay
+   English so saved templates/settings keep matching. Unknown seller
+   names/zones/windows fall back to themselves via storeLabel()/the
+   window pattern check. */
+const shippingZoneLabel = (zone) => t(zone, { Dhaka: "ঢাকা", "Outside Dhaka": "ঢাকার বাইরে" }[zone] ?? storeLabel(zone));
+const shippingWindowLabel = (window_) => /^\d+(–\d+)? days?$/.test(String(window_ ?? "").trim())
+  ? t(window_, bnDigits(String(window_).replace(/days?/, "দিন")))
+  : window_;
+const handlingLabel = (h) => t(h, { "Same day": "একই দিনে", "1 day": "১ দিন", "2 days": "২ দিন" }[h] ?? h);
 function shippingPage() {
   const data = shippingTemplates();
   const settings = read("seller-shipping-settings", { handling: "1 day", shipFrom: "Dhaka", note: "" });
   return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Shipping templates")}</h2>${btn("Add template", "seller-template-new", "")}</div>
   ${data.length ? table(["Template", "Zones", "Free over", "Default", "Action"], data.map((t) => [
-    esc(t.name),
-    (t.zones ?? []).map((z) => esc(z.zone + " ৳" + z.rate + " · " + z.window)).join("<br>"),
+    esc(storeLabel(t.name)),
+    (t.zones ?? []).map((z) => esc(shippingZoneLabel(z.zone)) + " " + cash(z.rate) + " · " + esc(shippingWindowLabel(z.window))).join("<br>"),
     t.freeOver ? cash(t.freeOver) : storeLabel("Never"),
     t.isDefault ? badge("Default") : "—",
     btn("Edit", "seller-template-edit", t.id) + " " + btn("Delete", "seller-template-delete", t.id)])) : blank("shipping templates")}</section>
   <section class="surface pad"><h2>${storeLabel("Courier partners")}</h2><p class="muted">${storeLabel("No live courier connection exists — a courier is chosen per order and the tracking number is recorded on the order (Orders → Manage).")}</p></section>
   <section class="surface pad"><h2>${storeLabel("Delivery settings")}</h2><form class="suite-form" data-form="seller-shipping-settings">
-  <label>${storeLabel("Handling time")}<select name="handling">${["Same day", "1 day", "2 days"].map((h) => `<option ${h === settings.handling ? "selected" : ""}>${h}</option>`).join("")}</select></label>
+  <label>${storeLabel("Handling time")}<select name="handling">${["Same day", "1 day", "2 days"].map((h) => `<option value="${h}" ${h === settings.handling ? "selected" : ""}>${handlingLabel(h)}</option>`).join("")}</select></label>
   <label>${storeLabel("Ship from (city)")}<select name="shipFrom">${CITIES.map((c) => `<option value="${c}" ${c === settings.shipFrom ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select></label>
   <label>${storeLabel("Note shown to buyers")}<textarea name="note" rows="2" maxlength="200">${esc(settings.note)}</textarea></label>
   <button class="solid">${storeLabel("Save delivery settings")}</button></form></section>`;
@@ -2613,19 +2862,51 @@ function performancePage() {
    feed; the badge reads the true unread count from
    GET /api/v1/notifications/unread-count (see refreshSellerTab). */
 let notificationsLoadingMore = false;
+/* Council L6 (FX6-FE-A, E3-P2-2): how many notification pages the
+   Seller Center tab has loaded (100 rows each) — mirrors the buyer
+   tab's notifPage in suite.js. The Loop 20 append-on-click pager
+   reached 665 inside one visit, but any refetch (Overview prefetch,
+   tab revisit, mark-read) overwrote the merged cache with page 1
+   only, collapsing the tail back to 100. Every notifications fetch
+   now re-fetches pages 1..sellerNotifPage, so the loaded tail
+   survives repaints. Deliberately NOT reset on tab leave (unlike the
+   buyer tab): the Overview prefetch shares this feed, and resetting
+   would collapse the tail on every Overview visit. Persisted in
+   localStorage (like the feed cache itself) so a full reload also
+   re-fetches the loaded pages instead of collapsing to page 1 — the
+   in-memory counter alone died on every reload. */
+let sellerNotifPage = Math.max(1, Number(read("seller-notifications-pages", 1)) || 1);
+async function fetchSellerNotificationsFeed() {
+  const lang = storeLanguage() === "bn" ? "&lang=bn" : "";
+  const first = await api(`/api/v1/notifications?page=1&per_page=100${lang}`, { auth: true });
+  const seen = new Set((first?.items ?? []).map((n) => n.id));
+  const items = [...(first?.items ?? [])];
+  let total = first?.total ?? items.length;
+  let totalPages = first?.total_pages ?? 1;
+  for (let pg = 2; pg <= sellerNotifPage && pg <= totalPages; pg++) {
+    const nxt = await api(`/api/v1/notifications?page=${pg}&per_page=100${lang}`, { auth: true });
+    for (const n of nxt?.items ?? []) if (!seen.has(n.id)) { seen.add(n.id); items.push(n); }
+    total = nxt?.total ?? total;
+    totalPages = nxt?.total_pages ?? totalPages;
+  }
+  return { ...(first ?? {}), items, total, page: Math.min(sellerNotifPage, totalPages), per_page: 100, total_pages: totalPages };
+}
 async function loadMoreNotifications() {
   if (notificationsLoadingMore || !sellerFetchesAllowed()) return;
   const feed = apiCache().notifications ?? null;
-  const nextPage = (feed?.page ?? 1) + 1;
-  if (feed?.total_pages != null && nextPage > feed.total_pages) return;
+  if (feed?.total_pages != null && sellerNotifPage >= feed.total_pages) return;
   notificationsLoadingMore = true;
   try {
-    const res = await api(`/api/v1/notifications?page=${nextPage}&per_page=100${storeLanguage() === "bn" ? "&lang=bn" : ""}`, { auth: true });
-    const seen = new Set((feed?.items ?? []).map((n) => n.id));
-    const merged = [...(feed?.items ?? []), ...((res?.items ?? []).filter((n) => !seen.has(n.id)))];
-    saveApiCache({ notifications: { ...(res ?? {}), items: merged, page: res?.page ?? nextPage } });
+    sellerNotifPage += 1;
+    write("seller-notifications-pages", sellerNotifPage);
+    saveApiCache({ notifications: await fetchSellerNotificationsFeed() });
     repaintSeller();
-  } catch { /* leave the loaded pages up; the button stays for retry */ }
+  } catch {
+    /* Leave the loaded pages up; roll the counter back so the next
+       click retries the page that failed instead of skipping it. */
+    sellerNotifPage = Math.max(1, sellerNotifPage - 1);
+    write("seller-notifications-pages", sellerNotifPage);
+  }
   notificationsLoadingMore = false;
 }
 function notificationsPage() {
@@ -2655,8 +2936,19 @@ function notificationsPage() {
     if (id && num) orderNumById.set(String(id).toLowerCase(), num);
   }
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-  const resolveUuids = (text) => {
+  /* Council L7 (SFE3, E6-P3-4): notification titles embed the raw store
+     name ("Demo Store-এ নতুন অর্ডার…"). Same display-only scrub as the
+     store-name sweep (displayStoreName strips a leading "Demo ") —
+     replace the store's raw name with its display name in title/body
+     text at render time. DB untouched. */
+  const scrubStoreName = (text) => {
     let out = String(text ?? "");
+    const raw = activeStore()?.rawName ?? "";
+    if (raw) out = out.split(raw).join(displayStoreName(raw));
+    return out.replace(/Demo Store/g, "Store");
+  };
+  const resolveUuids = (text) => {
+    let out = scrubStoreName(text);
     out = out.replace(/on order\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi,
       (_, id) => { const num = orderNumById.get(String(id).toLowerCase()); return num ? "on order " + num : "on an order"; });
     out = out.replace(UUID_RE, (m) => orderNumById.get(String(m).toLowerCase()) ?? "\u2026");
@@ -2666,12 +2958,12 @@ function notificationsPage() {
     const num = n.order_id ? orderNumById.get(String(n.order_id).toLowerCase()) ?? allOrders().find((o) => o.id === n.order_id)?.number : null;
     return `<a class="seller-note ${n.read ? "" : "unread"}" href="${esc(n.target_url || route("overview"))}" data-do="seller-notification-read" data-value="${esc(n.id)}"><span>${n.read ? "○" : "●"}</span><span><strong>${esc(resolveUuids(n.title))}</strong>${n.body ? ` — ${esc(resolveUuids(n.body))}` : ""}<small>${fmtDate(n.created_at)}${n.order_id && num ? ` · ${storeLabel("Order")} ${esc(num)}` : ""}</small></span></a>`;
   };
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Notifications")}</h2><button class="quiet" type="button" data-do="seller-mark-all-read" data-value="">${storeLabel("Mark all read")}</button></div>
-  ${unreadTotal != null ? `<p class="muted">${unreadTotal} ${storeLabel("unread")}${total != null ? ` ${storeLabel("of")} ${total} ${storeLabel("notifications")}` : ""}.</p>` : ""}
+  return `<section class="surface pad"><div class="small-heading seller-heading-actions"><button class="quiet" type="button" data-do="seller-mark-all-read" data-value="">${storeLabel("Mark all read")}</button></div>
+  ${unreadTotal != null ? `<p class="muted">${displayNumber(unreadTotal)} ${storeLabel("unread")}${total != null ? ` ${storeLabel("of")} ${displayNumber(total)} ${storeLabel("notifications")}` : ""}.</p>` : ""}
   ${!cacheReady("notifications") ? sellerSkelNotes("Loading notifications…") : ""}
   ${today.length ? `<h3>${storeLabel("Today")}</h3>${today.map(row).join("")}` : ""}${earlier.length ? `<h3>${storeLabel("Earlier")}</h3>${earlier.map(row).join("")}` : ""}${cacheReady("notifications") && !notes.length ? blank("notifications") : ""}
-  ${total != null && shown < total ? `<p class="muted">${storeLabel("Showing the newest")} ${shown} ${storeLabel("of")} ${total} ${storeLabel("notifications")}.</p><div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-notifications-more" data-value="">${storeLabel("Load older notifications")}</button></div>` : ""}
-  ${total != null && shown >= total && total > 0 ? `<p class="muted">${storeLabel("Showing all")} ${total} ${storeLabel("notifications")}.</p>` : ""}</section>`;
+  ${total != null && shown < total ? `<p class="muted">${storeLabel("Showing the newest")} ${displayNumber(shown)} ${storeLabel("of")} ${displayNumber(total)} ${storeLabel("notifications")}.</p><div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-notifications-more" data-value="">${storeLabel("Load older notifications")}</button></div>` : ""}
+  ${total != null && shown >= total && total > 0 ? `<p class="muted">${storeLabel("Showing all")} ${displayNumber(total)} ${storeLabel("notifications")}.</p>` : ""}</section>`;
 }
 
 /* ---------- marketing (§19) — writes seller-marketing so Ad labels appear ---------- */
@@ -2682,7 +2974,7 @@ function saveMarketingCampaigns(all) {
 }
 function marketingPage() {
   const campaigns = marketingCampaigns();
-  return `<section class="surface pad seller-short-tab"><div class="small-heading"><h2>${storeLabel("Marketing")}</h2>${btn("Create campaign", "seller-campaign-new", "")}</div>
+  return `<section class="surface pad seller-short-tab"><div class="small-heading seller-heading-actions">${btn("Create campaign", "seller-campaign-new", "")}</div>
   <p class="muted">${storeLabel("A live (Active) campaign adds an “Ad” label to this store's listings in this browser only.")}</p>
   ${campaigns.length ? table(["Campaign", "Type", "Audience", "Budget", "Dates", "Status", "Results", "Actions"], campaigns.map((c) => [
     esc(c.f0), esc(c.type ?? "Featured listing"), esc(c.audience ?? "All shoppers"), cash(Number(c.budget || 0)),
@@ -2758,7 +3050,7 @@ function staffPage() {
      implies an invitation goes out, for a feature that does not exist.
      The action is disabled with a plain note instead; the handler
      stays for roles saved earlier in this browser. */
-  return `<section class="surface pad seller-short-tab"><div class="small-heading"><h2>${storeLabel("Users & permissions")}</h2><button class="solid" type="button" disabled title="${storeLabel("Team invitations aren't available yet")}">${storeLabel("Add team role")}</button></div>
+  return `<section class="surface pad seller-short-tab"><div class="small-heading seller-heading-actions"><button class="solid" type="button" disabled title="${storeLabel("Team invitations aren't available yet")}">${storeLabel("Add team role")}</button></div>
   <p class="muted">${storeLabel("Team invitations aren't available yet — there is no way to invite anyone to this store, so no invitation is sent and no teammate can be added yet. Any roles listed below were saved in this browser only.")}</p>
   ${roles.length ? table(["Name", "Role", "Permissions", "Action"], roles.map((r) => [esc(r.f0), esc(r.f1), esc((r.perms ?? []).join(", ") || "—"), btn("Edit permissions", "seller-staff-edit", r.id)])) : blank("team roles")}</section>`;
 }
@@ -2768,14 +3060,14 @@ function domainsPage() {
      <slug>.nook.example — .example can never resolve, and the button
      saved it as "Connected". Custom domains aren't available yet, so
      the offer is gone; anything saved here stays in this browser only. */
-  return `<section class="surface pad seller-short-tab"><div class="small-heading"><h2>${storeLabel("Domains")}</h2>${btn("Add domain", "seller-domain-new", "")}</div>
+  return `<section class="surface pad seller-short-tab"><div class="small-heading seller-heading-actions">${btn("Add domain", "seller-domain-new", "")}</div>
   <p class="muted">${storeLabel("Custom domains aren't available yet — there is no domain connection on Nook, so a domain saved here stays in this browser only; no DNS is changed and nothing goes live. Your store keeps its Nook address for now.")}</p>
   ${domains.length ? table(["Domain", "Status", "Action"], domains.map((d) => [esc(d.f0), badge(d.status ?? "Pending DNS", (d.status ?? "Pending DNS") !== "Connected"), btn("Remove", "seller-domain-delete", d.id)])) : blank("domains")}</section>`;
 }
 function paymentsPage() {
   const methods = list("payments");
   const profile = storeProfile(activeStoreId());
-  return `<section class="surface pad seller-short-tab"><div class="small-heading"><h2>${storeLabel("Payments")}</h2><div class="pdp-shortcuts">${btn("Edit payout method", "seller-payout-edit", "")}${btn("Add payment method", "seller-payment-new", "")}</div></div>
+  return `<section class="surface pad seller-short-tab"><div class="small-heading seller-heading-actions"><div class="pdp-shortcuts">${btn("Edit payout method", "seller-payout-edit", "")}${btn("Add payment method", "seller-payment-new", "")}</div></div>
   <p class="muted">${storeLabel("Payout method")}: ${esc(profile ? profile.payoutMethod + " · " + (profile.payoutDetail ?? "") : "—")}</p>
   <p class="muted">${storeLabel("Nook fee: 5% of completed orders. No listing fee.")}</p>
   ${methods.length ? table(["Payment method", "Provider", "Action"], methods.map((m) => [esc(m.f0), esc(m.f1 ?? "—"), btn("Edit", "seller-payment-edit", m.id) + " " + btn("Delete", "seller-payment-delete", m.id)])) : blank("payment configurations")}</section>`;
@@ -2794,7 +3086,7 @@ const GUIDE_SECTIONS = [
 ];
 function guidesPage(params) {
   const q = (params.get("q") ?? "").toLowerCase();
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Seller guides & policies")}</h2></div>
+  return `<section class="surface pad">
   <form class="seller-filters" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="guides">
   <label>${storeLabel("Search guides")}<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="${storeLabel("e.g. payout, returns, fees")}" maxlength="80"></label><button class="solid" type="submit">${storeLabel("Search")}</button></form>
   ${GUIDE_SECTIONS.map(([section, items]) => {
@@ -2813,7 +3105,7 @@ function dsCentrePage(params) {
      has no products or could not be reached — the sections below say so
      instead of rendering empty grids. */
   const noCatalog = catalogProducts.length === 0;
-  const head = `<section class="surface pad"><h2>${storeLabel("DS Centre")}</h2><p class="muted">${storeLabel("Make dropshipping easy with Winning Products on Nook.")}</p><p class="muted">${storeLabel("Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s).")}</p><div class="pdp-shortcuts">${tabs.map(([v, l]) => `<a class="quiet" href="${route("ds-centre", { sub: v })}">${storeLabel(l)}</a>`).join("")}</div></section>`;
+  const head = `<section class="surface pad"><p class="muted">${storeLabel("Make dropshipping easy with Winning Products on Nook.")}</p><p class="muted">${storeLabel("Prices in BDT · Ship to: Bangladesh. Need a product sourced? Ask Nook seller support from the Guides tab — Nook has no dropshipping sourcing email (AliExpress’s ds-sourcing@ / ds-center@ addresses are theirs, not Nook’s).")}</p><div class="pdp-shortcuts">${tabs.map(([v, l]) => `<a class="quiet" href="${route("ds-centre", { sub: v })}">${storeLabel(l)}</a>`).join("")}</div></section>`;
   const goAnalyze = (id) => route("ds-centre", { sub: "analysis", product: id });
   const winCard = (p) => `<article class="mini-card"><a href="${url("product", { id: p.id })}"><div class="mini-image">${productImage(p, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(p))}</small><h3>${esc(p.name)}</h3><small class="muted">${soldLabel(p.sold ?? 0)}</small></div></a><p><a class="quiet" href="${goAnalyze(p.id)}">${storeLabel("Go to analyze ↗")}</a></p></article>`;
   const card = (p) => `<article class="mini-card"><a href="${url("product", { id: p.id })}"><div class="mini-image">${productImage(p, "", 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(p))}</small><h3>${esc(p.name)}</h3><span class="money">${cash(p.price)}</span> <small class="muted">${soldLabel(p.sold ?? 0)}${p.freeShipping ? " · " + storeLabel("Free shipping over ৳1,500") : ""}</small></div></a><p><a class="quiet" href="${goAnalyze(p.id)}">${storeLabel("Go to analyze ↗")}</a></p></article>`;
@@ -2888,20 +3180,44 @@ function dsCentrePage(params) {
   <section class="surface pad"><h2>${storeLabel("Ordering from a supplier")}</h2><p class="muted">${storeLabel("The DS Centre is research only — it doesn’t place supplier orders or sync tracking back. To order from a supplier, place the order yourself with the customer’s shipping address, pay, then copy the tracking number back to your store. For a quote, use the ")}<a class="quiet" href="${route("b2b")}">${storeLabel("Wholesale & B2B quote inbox ↗")}</a>${storeLabel(". “Hot” / “Growth” tags don’t exist yet — the catalogue carries no order-velocity data.")}</p></section>`;
 }
 function developerPage() {
+  /* Council L15 (FE-3, E4 P3-2): section bodies were raw English in BN.
+     Each section carries [title, EN body, BN body]; endpoint paths,
+     methods and field names stay Latin in both (they are identifiers),
+     the prose around them is Bangla in BN mode. */
   const sections = [
-    ["Seller API", "Seller Center talks to the Nook backend at /api/v1/seller with a Bearer JWT (from seller registration)."],
-    ["Products", "List, create, and update products. GET /api/v1/seller/products · POST /api/v1/seller/products · PATCH /api/v1/seller/products/{id}"],
-    ["Inventory", "Stock levels and variant stock. GET /api/v1/seller/inventory · PATCH /api/v1/seller/inventory/{product_id}"],
-    ["Orders", "List orders, update status, add tracking. GET /api/v1/seller/orders · PATCH /api/v1/seller/orders/{id}/status"],
-    ["Disputes", "GET /api/v1/seller/disputes · POST /api/v1/seller/disputes/{id}/reply · POST /api/v1/seller/disputes/{id}/resolve"],
-    ["Finances & analytics", "GET /api/v1/seller/finances (gross, 5% fee, net, refunded_total, withdrawn_total, per-order refunded/net) · POST /api/v1/seller/finances/withdraw (no real money moves) · GET /api/v1/seller/finances/withdrawals (paginated history) · DELETE /api/v1/seller/finances/withdrawals/{id-or-reference} (pending only, keeps the row as cancelled) · GET /api/v1/seller/analytics"],
-    ["Coupons", "GET /api/v1/seller/coupons (each row carries used redemption count + is_select) · POST /api/v1/seller/coupons · PATCH /api/v1/seller/coupons/{id} · DELETE /api/v1/seller/coupons/{id} (hard-deletes when never used, deactivates — code stays reserved — when already used)"],
-    ["Notifications", "GET /api/v1/notifications (own feed, newest first) · GET /api/v1/notifications/unread-count · POST /api/v1/notifications/{id}/read · POST /api/v1/notifications/read-all — a seller gets a notification when an order is placed on their store"],
-    ["Product images (upload)", "POST /api/v1/seller/products/{id}/images — multipart field “image”, JPG/PNG/WebP only, max 5 MB → 201 {url, filename, size_bytes, content_type}. Served at GET /uploads/<file>. Seller role, own product only."],
-    ["Verification (KYC)", "GET /api/v1/seller/kyc · POST /api/v1/seller/kyc/documents (multipart fields “kind” + “file”; images JPG/PNG/WebP ≤ 5 MB, video MP4/WebM ≤ 50 MB → 201, no file path or URL in the response) · GET /api/v1/seller/kyc/documents/{id}/file (owner or admin only) · POST /api/v1/seller/kyc/resubmit. Publishing a product (status active) needs KYC approved — otherwise 403 “seller verification (KYC) is required before publishing products”; drafts are always allowed."],
+    ["Seller API",
+      "Seller Center talks to the Nook backend at /api/v1/seller with a Bearer JWT (from seller registration).",
+      "Seller Center, Bearer JWT দিয়ে (বিক্রেতা নিবন্ধন থেকে পাওয়া) /api/v1/seller ঠিকানায় Nook ব্যাকএন্ডের সঙ্গে যোগাযোগ করে।"],
+    ["Products",
+      "List, create, and update products. GET /api/v1/seller/products · POST /api/v1/seller/products · PATCH /api/v1/seller/products/{id}",
+      "পণ্যের তালিকা দেখুন, তৈরি করুন ও হালনাগাদ করুন। GET /api/v1/seller/products · POST /api/v1/seller/products · PATCH /api/v1/seller/products/{id}"],
+    ["Inventory",
+      "Stock levels and variant stock. GET /api/v1/seller/inventory · PATCH /api/v1/seller/inventory/{product_id}",
+      "স্টকের পরিমাণ ও ভ্যারিয়েন্টের স্টক। GET /api/v1/seller/inventory · PATCH /api/v1/seller/inventory/{product_id}"],
+    ["Orders",
+      "List orders, update status, add tracking. GET /api/v1/seller/orders · PATCH /api/v1/seller/orders/{id}/status",
+      "অর্ডারের তালিকা দেখুন, অবস্থা হালনাগাদ করুন, ট্র্যাকিং যোগ করুন। GET /api/v1/seller/orders · PATCH /api/v1/seller/orders/{id}/status"],
+    ["Disputes",
+      "GET /api/v1/seller/disputes · POST /api/v1/seller/disputes/{id}/reply · POST /api/v1/seller/disputes/{id}/resolve",
+      "GET /api/v1/seller/disputes · POST /api/v1/seller/disputes/{id}/reply · POST /api/v1/seller/disputes/{id}/resolve"],
+    ["Finances & analytics",
+      "GET /api/v1/seller/finances (gross, 5% fee, net, refunded_total, withdrawn_total, per-order refunded/net) · POST /api/v1/seller/finances/withdraw (no real money moves) · GET /api/v1/seller/finances/withdrawals (paginated history) · DELETE /api/v1/seller/finances/withdrawals/{id-or-reference} (pending only, keeps the row as cancelled) · GET /api/v1/seller/analytics",
+      "GET /api/v1/seller/finances (মোট, ৫% ফি, নিট, refunded_total, withdrawn_total, প্রতি অর্ডারে refunded/net) · POST /api/v1/seller/finances/withdraw (আসল টাকা নড়ে না) · GET /api/v1/seller/finances/withdrawals (পেজ অনুযায়ী ইতিহাস) · DELETE /api/v1/seller/finances/withdrawals/{id-or-reference} (শুধু অপেক্ষমাণ, সারিটি বাতিল হিসেবে থাকে) · GET /api/v1/seller/analytics"],
+    ["Coupons",
+      "GET /api/v1/seller/coupons (each row carries used redemption count + is_select) · POST /api/v1/seller/coupons · PATCH /api/v1/seller/coupons/{id} · DELETE /api/v1/seller/coupons/{id} (hard-deletes when never used, deactivates — code stays reserved — when already used)",
+      "GET /api/v1/seller/coupons (প্রতিটি সারিতে ব্যবহৃত সংখ্যা + is_select থাকে) · POST /api/v1/seller/coupons · PATCH /api/v1/seller/coupons/{id} · DELETE /api/v1/seller/coupons/{id} (কখনো ব্যবহার না হলে পুরোপুরি মুছে যায়, ব্যবহার হয়ে থাকলে নিষ্ক্রিয় হয় — কোডটি সংরক্ষিত থাকে)"],
+    ["Notifications",
+      "GET /api/v1/notifications (own feed, newest first) · GET /api/v1/notifications/unread-count · POST /api/v1/notifications/{id}/read · POST /api/v1/notifications/read-all — a seller gets a notification when an order is placed on their store",
+      "GET /api/v1/notifications (নিজের ফিড, নতুন আগে) · GET /api/v1/notifications/unread-count · POST /api/v1/notifications/{id}/read · POST /api/v1/notifications/read-all — দোকানে অর্ডার এলে বিক্রেতা একটি বিজ্ঞপ্তি পান"],
+    ["Product images (upload)",
+      "POST /api/v1/seller/products/{id}/images — multipart field “image”, JPG/PNG/WebP only, max 5 MB → 201 {url, filename, size_bytes, content_type}. Served at GET /uploads/<file>. Seller role, own product only.",
+      "POST /api/v1/seller/products/{id}/images — multipart ফিল্ড “image”, শুধু JPG/PNG/WebP, সর্বোচ্চ ৫ MB → ২০১ {url, filename, size_bytes, content_type}। GET /uploads/<file> ঠিকানায় পাওয়া যায়। বিক্রেতার ভূমিকা, শুধু নিজের পণ্য।"],
+    ["Verification (KYC)",
+      "GET /api/v1/seller/kyc · POST /api/v1/seller/kyc/documents (multipart fields “kind” + “file”; images JPG/PNG/WebP ≤ 5 MB, video MP4/WebM ≤ 50 MB → 201, no file path or URL in the response) · GET /api/v1/seller/kyc/documents/{id}/file (owner or admin only) · POST /api/v1/seller/kyc/resubmit. Publishing a product (status active) needs KYC approved — otherwise 403 “seller verification (KYC) is required before publishing products”; drafts are always allowed.",
+      "GET /api/v1/seller/kyc · POST /api/v1/seller/kyc/documents (multipart ফিল্ড “kind” + “file”; ছবি JPG/PNG/WebP ≤ ৫ MB, ভিডিও MP4/WebM ≤ ৫০ MB → ২০১, উত্তরে কোনো ফাইলের পথ বা URL থাকে না) · GET /api/v1/seller/kyc/documents/{id}/file (শুধু মালিক বা অ্যাডমিন) · POST /api/v1/seller/kyc/resubmit। পণ্য প্রকাশ করতে (অবস্থা active) KYC অনুমোদন লাগবে — না হলে ৪০৩ “seller verification (KYC) is required before publishing products”; খসড়া সবসময় অনুমোদিত।"],
   ];
-  return `<section class="surface pad"><h2>${storeLabel("Developer & API")}</h2><p class="muted">${storeLabel("Reference for Nook’s seller APIs. No calls are made from this page.")}</p>
-  ${sections.map(([t, b]) => `<h3>${esc(storeLabel(t))}</h3><p><code>${esc(b)}</code></p>`).join("")}
+  return `<section class="surface pad"><p class="muted">${storeLabel("Reference for Nook’s seller APIs. No calls are made from this page.")}</p>
+  ${sections.map(([title, en, bn]) => `<h3>${esc(storeLabel(title))}</h3><p><code>${esc(t(en, bn))}</code></p>`).join("")}
   <h3>${storeLabel("Example")}</h3><pre class="seller-code">curl -H "Authorization: Bearer &lt;token&gt;" \
   /api/v1/seller/products</pre>
   <p class="muted">${storeLabel("Never put a real token in a listing or a shared file.")}</p>
@@ -3333,8 +3649,18 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     writeRegisterDraft({});
     try { localStorage.removeItem("nook-market-seller-register-draft-lost"); } catch { /* ignore */ }
     registerDraftLost = false;
+    try { sessionStorage.removeItem("seller-register-draft-lost-dismissed"); } catch { /* ignore */ }
     saveApiCache({ registerDraft: null });
     location.href = url("seller-register", { step: 1 });
+    return true;
+  }
+  if (action === "seller-register-dismiss-draft-banner") {
+    /* Council L4 SFE3 P3: hide the draft-lost banner for this tab
+       session only — the draft itself is untouched and registration
+       continues from the saved answers. A fresh registration (restart
+       above) clears the flag so a later loss shows the banner again. */
+    try { sessionStorage.setItem("seller-register-draft-lost-dismissed", "1"); } catch { /* ignore */ }
+    repaintSeller();
     return true;
   }
   if (action === "seller-dismiss-note") {
@@ -3358,6 +3684,10 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
       }),
       { notify, paint },
     );
+    return true;
+  }
+  if (action === "seller-kyc-replace") {
+    window.nookKycReplace(value);
     return true;
   }
   if (action === "seller-kyc-view") {
@@ -3650,10 +3980,14 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const hist = read("seller-stock-history", {})[value] ?? [];
     modal(storeLabel("Stock history"), hist.length ? `<ul>${hist.map((h) => `<li>${fmtDate(h.at)} — ${esc(h.text)}</li>`).join("")}</ul>` : blank("stock history"));
   } else if (action === "seller-order") {
+    /* Council L6 (SFE3, E4-P1): the Overview never populated the orders
+       cache, so a cold-session Manage silently returned false. Fetch
+       the order on click instead of gating on the cache — the drawer
+       opens from any tab, cold or warm. The number is only a title;
+       fall back to the short id while the row isn't cached yet. */
     const row = allOrders().find((o) => o.id === value);
-    if (!row) return false;
-    /* F100 L4 W1 (X1): skeleton bars while the order + finances fetch is in flight. */
-    modal(storeLabel("Manage") + " " + row.number, sellerSkelNotes("Loading order…", 4));
+    const titleNum = row?.number ?? orderNumberFor(value);
+    modal(storeLabel("Manage") + " " + titleNum, sellerSkelNotes("Loading order…", 4));
     /* FE-2 (S9): fetch finances alongside the order so the per-order
        5% fee can render in the detail view. */
     Promise.all([
@@ -3672,9 +4006,12 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
           ? { courier: order.carrier ?? "", tracking: order.trackingNumber }
           : { courier: parts[0] ?? "", tracking: parts.slice(1).join(" ") };
         const allowed = orderTransitionsFrom(order.status);
-        modal(storeLabel("Manage") + " " + order.number, orderDetailHTML(order) + `<form class="suite-form" data-form="seller-order"><input type="hidden" name="id" value="${esc(order.id)}"><label>${storeLabel("Order status")}<select name="status">${allowed.map((s) => `<option value="${esc(s)}" ${order.status === s ? "selected" : ""}>${esc(apiOrderLabel(s))}</option>`).join("")}</select></label><label>Courier<select name="courier"><option value="">—</option>${COURIERS.map((c) => `<option ${c === tracking.courier ? "selected" : ""}>${c}</option>`).join("")}</select></label><label>Tracking number<input name="tracking" maxlength="40" value="${esc(tracking.tracking)}"></label><button class="solid">Save status</button></form>`);
+        /* Council L8 (SFE3): "Save status" dict entry now exists at
+           store-language.js:896, so it goes through storeLabel() like
+           the other drawer labels. */
+        modal(storeLabel("Manage") + " " + order.number, orderDetailHTML(order) + `<form class="suite-form" data-form="seller-order"><input type="hidden" name="id" value="${esc(order.id)}"><label>${storeLabel("Order status")}<select name="status">${allowed.map((s) => `<option value="${esc(s)}" ${order.status === s ? "selected" : ""}>${esc(apiOrderLabel(s))}</option>`).join("")}</select></label><label>${storeLabel("Courier")}<select name="courier"><option value="">—</option>${COURIERS.map((c) => `<option ${c === tracking.courier ? "selected" : ""}>${c}</option>`).join("")}</select></label><label>${storeLabel("Tracking number")}<input name="tracking" maxlength="40" value="${esc(tracking.tracking)}"></label><button class="solid">${storeLabel("Save status")}</button></form>`);
       })
-      .catch((err) => modal(storeLabel("Manage") + " " + row.number, `<p class="muted">${esc(apiErrMessage(err))}</p>`));
+      .catch((err) => modal(storeLabel("Manage") + " " + titleNum, `<p class="muted">${esc(apiErrMessage(err))}</p>`));
   } else if (action === "seller-ship") {
     /* Loop 23 F2: an already-shipped order can't be shipped again. */
     const shipSt = orderStatus(allOrders().find((o) => o.id === value) ?? {});
@@ -3682,7 +4019,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
       notify("This order can't be marked shipped — it is already " + apiOrderLabel(shipSt).toLowerCase() + ".");
       return true;
     }
-    modal(storeLabel("Mark shipped") + " — " + orderNumberFor(value), `<form class="suite-form" data-form="seller-ship"><input type="hidden" name="id" value="${esc(value)}"><label>Courier<select name="courier" required>${COURIERS.map((c) => `<option>${c}</option>`).join("")}</select></label><label>Tracking number<input name="tracking" required maxlength="40" placeholder="e.g. TRK88412093"></label><button class="solid">${storeLabel("Mark shipped")}</button></form>`);
+    modal(storeLabel("Mark shipped") + " — " + orderNumberFor(value), `<form class="suite-form" data-form="seller-ship"><input type="hidden" name="id" value="${esc(value)}"><label>${storeLabel("Courier")}<select name="courier" required>${COURIERS.map((c) => `<option>${c}</option>`).join("")}</select></label><label>${storeLabel("Tracking number")}<input name="tracking" required maxlength="40" placeholder="${t("e.g. TRK88412093", "যেমন TRK৮৮৪১২০৯৩")}"></label><button class="solid">${storeLabel("Mark shipped")}</button></form>`);
   } else if (action === "seller-confirm-order") {
     /* Loop 22 Y2 P2: placed → confirmed had no UI path — the timeline,
        the Overview "Placed + confirmed" count and the Orders status

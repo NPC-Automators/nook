@@ -5,36 +5,95 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Page not found · Nook Market</title>
   <link rel="icon" href="/favicon.ico">
+  <script>
+    /* Council Loop 12 FE-4: same bn-pending pre-paint guard as the legal
+       pages (Loop 11 FE-4). This HTML is static English and the
+       store-language module swaps Bangla in after first paint. For BN
+       readers, hide the body before first paint (visibility keeps the
+       layout reserved, so no shift on reveal); the inline script at the
+       end of body applies this page's Bangla labels synchronously and
+       reveals before first paint. Failsafe reveals after 4s if
+       localization never runs, so the page can never stay blank.
+       EN is untouched. */
+    try {
+      if (localStorage.getItem("nook-market-store-language") === "bn") {
+        document.documentElement.lang = "bn";
+        document.documentElement.classList.add("bn-pending");
+        setTimeout(function () { document.documentElement.classList.remove("bn-pending"); }, 4000);
+      }
+    } catch (e) {}
+  </script>
   <style>
+    @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
     * { box-sizing: border-box; }
+    html.bn-pending body { visibility: hidden; }
     body {
       margin: 0; min-height: 100vh; display: grid; place-items: center;
       background: #fff; color: #191919;
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-family: Jakarta, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       padding: 24px;
     }
     main { text-align: center; max-width: 480px; }
     .code { font-size: 72px; font-weight: 800; color: #F45116; line-height: 1; margin: 0; }
     h1 { font-size: 24px; margin: 16px 0 8px; }
     p { color: #606472; margin: 0 0 24px; line-height: 1.5; }
-    a {
-      display: inline-block; background: #191919; color: #fff; text-decoration: none;
+    .wordmark {
+      display: inline-block; color: #191919; text-decoration: none;
+      font-size: 28px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 28px;
+    }
+    .wordmark span { color: #F45116; }
+    a.cta {
+      display: inline-flex; align-items: center; min-height: 44px;
+      background: linear-gradient(135deg, #FF641F, #F45116); color: #fff; text-decoration: none;
       padding: 12px 24px; border-radius: 999px; font-weight: 600;
     }
-    a:hover { background: #000; }
+    a.cta:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
   </style>
 </head>
 <body>
   <main>
+    <a class="wordmark" href="/" aria-label="Nook Market">nook<span>.</span></a>
     <p class="code">404</p>
     <h1><span data-i18n="Page not found">Page not found</span></h1>
     <p><span data-i18n="This page doesn’t exist on Nook Market. It may have moved, or the link may be mistyped.">This page doesn&rsquo;t exist on Nook Market. It may have moved, or the link may be mistyped.</span></p>
-    <a href="/"><span data-i18n="Back to Nook Market">Back to Nook Market</span></a>
+    <a class="cta" href="/"><span data-i18n="Back to Nook Market">Back to Nook Market</span></a>
   </main>
+  <script>
+    /* Council Loop 12 FE-4: Bangla for this page's data-i18n nodes, in
+       document order, copied from the store-language.js dictionary.
+       Applied synchronously at parse end (body still hidden by the head
+       script), so BN readers get Bangla at first paint with no EN flash,
+       no reflow and no wait for the module; the module below then
+       re-applies the same labels as a no-op and stays authoritative.
+       If nodes are added/removed without regenerating this list, the
+       length guard skips it and the module path localizes as before. */
+    try {
+      if (document.documentElement.classList.contains("bn-pending")) {
+        var bnLabels = ["পৃষ্ঠা পাওয়া যায়নি","এই পাতাটি Nook Market-এ নেই। এটি সরানো হয়ে থাকতে পারে, অথবা লিঙ্কটি ভুল টাইপ করা হয়ে থাকতে পারে।","Nook Market-এ ফিরে যান"];
+        var bnNodes = document.querySelectorAll("[data-i18n]");
+        if (bnNodes.length === bnLabels.length) {
+          bnNodes.forEach(function (el, i) { el.textContent = bnLabels[i]; });
+          document.title = "পৃষ্ঠা পাওয়া যায়নি · Nook Market";
+          document.documentElement.classList.remove("bn-pending");
+        }
+      }
+    } catch (e) {}
+  </script>
   <script type="module">
-    import { applyStaticLabels, label, storeLanguage } from "/market-assets/store-language.js";
-    applyStaticLabels(document);
-    if (storeLanguage() === "bn") document.title = label(document.title);
+    import { applyStaticLabels, bnDigits, label, storeLanguage } from "/market-assets/store-language.js";
+    try {
+      applyStaticLabels(document);
+    } finally {
+      document.documentElement.classList.remove("bn-pending");
+    }
+    /* Council L3 (S-FE-4): <html lang> was hardcoded "en" even in BN mode
+       (store-language.js sets it on import, but say so explicitly here so
+       the 404 page is Bangla for screen readers / SEO, not just visually). */
+    document.documentElement.lang = storeLanguage();
+    if (storeLanguage() === "bn") {
+      document.title = label(document.title);
+      document.querySelector(".code").textContent = bnDigits(404);
+    }
   </script>
 </body>
 </html>

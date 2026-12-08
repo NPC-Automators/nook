@@ -11,7 +11,8 @@
 // SOCIAL LOGIN (user order 2026-12-06 ~13:30, voice): Google/GitHub/Apple
 // buttons ARE rendered, as coming-soon placeholders — OAuth is not wired
 // yet (testing phase, implement later). They never attempt auth: click
-// shows a small "Social login coming soon" note inside the modal.
+// shows a small "Social login coming soon" note inside the modal plus
+// the page toast with the same message (Council L4 SFE3 P3).
 // Imports api.js; api.js only ever imports this module lazily (inside its
 // 401 handler), so there is no static import cycle.
 //
@@ -24,7 +25,7 @@
 // untouched; only this modal stopped exposing them.
 
 import { isLoggedIn, login, register } from "./api.js";
-import { label as local, storeLanguage } from "./store-language.js";
+import { label as local, storeLanguage, t } from "./store-language.js";
 
 // Demo seller credentials (slice B1). DEMO ONLY — clearly fake `.demo`
 // domain; never use in production. Must match backend/src/seed.rs.
@@ -106,9 +107,58 @@ function findDialog() {
 
 let currentMode = null; // "login" | "register" | null — guards double-open.
 let lastFocused = null; // element that opened the modal — focus returns here on close.
+/* Council L5 (SFE3, E8-P3-1): what the shared dialog's labelling was
+   BEFORE auth re-pointed it — restored on close. render() empties the
+   panel-head title (#panel-title / #modal-title) and sets
+   aria-labelledby="auth-form-title"; the old close restore re-pointed
+   at the (still empty) panel title, and skipped entirely when no
+   #panel-title element existed yet (auth as the first dialog use),
+   leaving labelledby stuck at "auth-form-title" — an id that vanishes
+   when the next dialog use rewrites the body. Saved only on entry
+   into auth (currentMode null → mode), never on a login↔register
+   switch while the dialog is already auth. */
+let prevDialogLabelledby = null; // null = the dialog carried no aria-labelledby
+let prevPanelTitleText = null; // null = no panel-head title element existed
+let authLabelSaved = false; // true only between an auth entry and its close
 let backdropBound = false; // backdrop-click handler is attached once per dialog.
 let trapBound = false; // Tab-trap handler is attached once per dialog.
 let socialNoteTimer = null; // hides the "social login coming soon" note again.
+let socialToastTimer = null; // hides the social coming-soon toast again.
+let socialToastHome = null; // where #toast / #suite-toast lived before the modal borrowed it.
+/* Council L4 SFE3 P3: the social click must also fire the page toast
+   (#toast on index, #suite-toast on commerce) with the localised
+   coming-soon message — the note inside the modal was the only
+   feedback, so the click read as a dead button. A modal <dialog>
+   paints in the top layer, above the fixed page toast, so while the
+   modal is open the toast node is borrowed into the dialog (it paints
+   above the backdrop there) and put back where it lived when the
+   dialog closes — otherwise the toast would fire invisibly behind the
+   scrim. No OAuth is attempted. */
+function showSocialSoonToast() {
+  const toast = document.getElementById("toast") ?? document.getElementById("suite-toast");
+  if (!toast) return;
+  const found = findDialog();
+  if (found?.dialog?.open && toast.parentElement !== found.dialog) {
+    socialToastHome = { parent: toast.parentElement, next: toast.nextSibling };
+    found.dialog.appendChild(toast);
+  }
+  toast.textContent = local("Social login coming soon");
+  toast.classList.add("visible");
+  clearTimeout(socialToastTimer);
+  socialToastTimer = setTimeout(() => {
+    toast.classList.remove("visible");
+    restoreSocialToast();
+  }, 2400);
+}
+function restoreSocialToast() {
+  if (!socialToastHome) return;
+  const toast = document.getElementById("toast") ?? document.getElementById("suite-toast");
+  if (toast && socialToastHome.parent) {
+    if (socialToastHome.next) socialToastHome.parent.insertBefore(toast, socialToastHome.next);
+    else socialToastHome.parent.appendChild(toast);
+  }
+  socialToastHome = null;
+}
 /* Council L1 P3: overflow:hidden on <html>/<body> blocks wheel/touch
    scrolling but NOT a programmatic window.scrollTo() — Chrome lets JS
    scroll an overflow:hidden document (verified in headless + full
@@ -159,6 +209,51 @@ function trapAuthTab(event) {
   }
 }
 
+/* Council L13 (FE-3, E3 P2): backend auth errors reached the modal as
+   raw English ("unauthorized: invalid email or password") even in BN
+   mode — showError had no localisation for server messages, only the
+   client-side validation strings went through local(). Map every
+   message the login/register path can actually return (backend
+   routes/auth.rs + auth.rs password policy + error.rs envelope +
+   api.js friendly fallbacks) to an EN/BN pair. Keys are the message
+   after the envelope prefix is stripped, lowercased. The map lives
+   here, not in store-language.js labels, because these strings are
+   server wire format, not UI copy keys. Unknown messages fall through
+   unchanged (capitalised), so a new backend error still shows. */
+const AUTH_ERRORS = {
+  /* Council L14 (FE-3): a malformed-envelope 401 (no error.message)
+     surfaces api.js's statusText fallback, the bare word
+     "Unauthorized" — without this key it showed raw English in BN.
+     In the sign-in/register modal a bare 401 is a credential verdict,
+     so map it to the same copy as the real backend message. */
+  "unauthorized": ["Invalid email or password", "ভুল ইমেইল বা পাসওয়ার্ড।"],
+  "invalid email or password": ["Invalid email or password", "ভুল ইমেইল বা পাসওয়ার্ড।"],
+  "invalid email address": ["Invalid email address.", "সঠিক ইমেইল ঠিকানা লিখুন।"],
+  "name must not be empty": ["Name must not be empty.", "নাম খালি রাখা যাবে না।"],
+  "password must be at least 8 characters": ["Password must be at least 8 characters.", "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।"],
+  "password must be at most 128 characters": ["Password must be at most 128 characters.", "পাসওয়ার্ড সর্বোচ্চ ১২৮ অক্ষরের হতে পারে।"],
+  "password is too common; choose a less predictable password": ["Password is too common; choose a less predictable password.", "এই পাসওয়ার্ডটি খুবই সাধারণ; কম অনুমানযোগ্য পাসওয়ার্ড বেছে নিন।"],
+  "phone must be a bd mobile number (01xxxxxxxxx)": ["Phone must be a BD mobile number (01XXXXXXXXX).", "ফোন নম্বরটি বাংলাদেশি মোবাইল নম্বর হতে হবে (০১XXXXXXXXX)।"],
+  "could not create the account with the provided details.": ["Could not create the account with the provided details.", "দেওয়া তথ্য দিয়ে অ্যাকাউন্ট তৈরি করা যায়নি।"],
+  "a record with that unique value already exists": ["Could not create the account with the provided details.", "দেওয়া তথ্য দিয়ে অ্যাকাউন্ট তৈরি করা যায়নি।"],
+  "too many failed attempts; try again later": ["Too many failed attempts; try again later.", "অনেকবার ব্যর্থ চেষ্টা হয়েছে; পরে আবার চেষ্টা করুন।"],
+  "too many requests; try again later": ["Too many requests; try again later.", "অনেক বেশি অনুরোধ হয়েছে; পরে আবার চেষ্টা করুন।"],
+  "too many tries — please wait a moment and try again.": ["Too many tries — please wait a moment and try again.", "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।"],
+  "nook is having trouble right now — please try again in a moment.": ["Nook is having trouble right now — please try again in a moment.", "নুক এখন সমস্যায় আছে — কিছুক্ষণ পর আবার চেষ্টা করুন।"],
+  "could not reach the nook server.": ["Could not reach the Nook server.", "নুক সার্ভারে পৌঁছানো যায়নি।"],
+  "failed to fetch": ["Could not reach the Nook server.", "নুক সার্ভারে পৌঁছানো যায়নি।"],
+  "internal error": ["Internal error.", "অভ্যন্তরীণ ত্রুটি হয়েছে। আবার চেষ্টা করুন।"],
+};
+function localAuthError(message) {
+  /* Strip the backend envelope prefix — including the multi-word ones
+     ("bad request:", "too many requests:") the old /^[a-z_]+: / missed. */
+  const clean = String(message || "").trim()
+    .replace(/^(unauthorized|bad request|conflict|forbidden|not found|too many requests|method not allowed|internal error):\s*/i, "");
+  const pair = AUTH_ERRORS[clean.toLowerCase()];
+  if (pair) return t(pair[0], pair[1]);
+  return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : message;
+}
+
 function render(mode) {
   const found = findDialog();
   if (!found || !found.dialog || !found.body) return false;
@@ -166,10 +261,25 @@ function render(mode) {
   // Already showing this exact form — leave it (and any typed input) alone.
   if (dialog.open && currentMode === mode) return true;
   const wasOpen = dialog.open;
+  /* Council L5 (SFE3, E8-P3-1): save the dialog's labelling BEFORE
+     auth rewrites it — only on entry into auth, so a login↔register
+     switch keeps the pre-auth values saved at the first open. */
+  if (currentMode === null) {
+    prevDialogLabelledby = dialog.getAttribute("aria-labelledby");
+    prevPanelTitleText = title ? title.textContent : null;
+    authLabelSaved = true;
+  }
   currentMode = mode;
   const isLogin = mode === "login";
   const isBn = storeLanguage() === "bn";
-  if (title) title.textContent = isLogin ? local("Sign in to Nook") : local("Create your Nook account");
+  /* Council L3 (S-FE-4): the dialog's panel-head h2 (#panel-title /
+     #modal-title) duplicated the visible .auth-form-title text while
+     hidden (display:none under .panel-head) — the dialog carried two h2s
+     with the same title. The shared dialog still needs the element (the
+     cart drawer etc. write into it), so keep it but empty, and label the
+     dialog by the visible form title instead. Restored on close. */
+  if (title) title.textContent = "";
+  dialog.setAttribute("aria-labelledby", "auth-form-title");
 
   /* Brand heading: BN word order differs ("নুকে আবার স্বাগতম"), so BN
      renders as one plain local() string while EN keeps the reference's
@@ -184,7 +294,7 @@ function render(mode) {
       `<div class="auth-brand-blob" aria-hidden="true"></div>` +
       `<div class="auth-brand-logo">nook<span class="auth-dot">.</span></div>` +
       `<h2 class="auth-brand-heading">${brandHeading}</h2>` +
-      `<p class="auth-brand-desc">${local("Sign in to continue your shopping journey with the best deals.")}</p>` +
+      `<p class="auth-brand-desc">${isLogin ? local("Sign in to continue your shopping journey with the best deals.") : (isBn ? "সেরা ডিলসহ আপনার কেনাকাটার যাত্রা শুরু করতে অ্যাকাউন্ট তৈরি করুন।" : "Create your account to start your shopping journey with the best deals.")}</p>` +
       `<div class="auth-features">` +
         `<div class="auth-feature"><span class="auth-feature-icon">${ICON_BOLT}</span><span>${local("Exclusive Deals")}</span></div>` +
         `<div class="auth-feature"><span class="auth-feature-icon">${ICON_SHIELD}</span><span>${local("Secure & Trusted")}</span></div>` +
@@ -194,14 +304,14 @@ function render(mode) {
     `</aside>` +
     `<div class="auth-form-col">` +
       `<button class="auth-close" type="button" data-auth-close aria-label="${local("Close")}">${ICON_X}</button>` +
-      `<h2 class="auth-form-title">${isLogin ? local("Sign in to Nook") : local("Create your Nook account")}</h2>` +
+      `<h2 class="auth-form-title" id="auth-form-title">${isLogin ? local("Sign in to Nook") : local("Create your Nook account")}</h2>` +
       `<p class="auth-form-sub">${isLogin ? local("Enter your details to continue") : local("Create your account to start shopping")}</p>` +
       `<form class="suite-form" data-auth-form="${mode}">` +
       (isLogin
         ? ""
         : `<label><span class="auth-field-label">${local("Full name")}</span><span class="auth-input-wrap auth-input-wrap--plain"><input name="name" type="text" autocomplete="name" required maxlength="70" placeholder="${local("Your name")}"></span></label>`) +
-      `<label><span class="auth-field-label">${ICON_ENVELOPE}${local("Email")}</span><span class="auth-input-wrap">${ICON_ENVELOPE}<input name="email" type="email" autocomplete="email" required maxlength="120" placeholder="you@example.com"></span></label>` +
-      `<label><span class="auth-field-label">${ICON_LOCK}${local("Password")}</span><span class="auth-input-wrap">${ICON_LOCK}<input name="password" type="password" autocomplete="${isLogin ? "current-password" : "new-password"}" required minlength="8" maxlength="128" placeholder="${local("At least 8 characters")}"><button class="auth-pw-toggle" type="button" data-auth-pw-toggle aria-label="${local("Show password")}" aria-pressed="false">${ICON_EYE}</button></span></label>` +
+      `<label><span class="auth-field-label">${local("Email")}</span><span class="auth-input-wrap">${ICON_ENVELOPE}<input name="email" type="email" autocomplete="email" required maxlength="120" placeholder="you@example.com"></span></label>` +
+      `<label><span class="auth-field-label">${local("Password")}</span><span class="auth-input-wrap">${ICON_LOCK}<input name="password" type="password" autocomplete="${isLogin ? "current-password" : "new-password"}" required minlength="8" maxlength="128" placeholder="${local("At least 8 characters")}"><button class="auth-pw-toggle" type="button" data-auth-pw-toggle aria-label="${local("Show password")}" aria-pressed="false">${ICON_EYE}</button></span></label>` +
       (isLogin
         ? ""
         : `<label><span class="auth-field-label">${local("Phone (optional)")}</span><span class="auth-input-wrap auth-input-wrap--plain"><input name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="01XXXXXXXXX"></span></label>`) +
@@ -212,8 +322,8 @@ function render(mode) {
       // row — sign-in and register share the primary-button position, so
       // the section sits identically after it. Buttons are coming-soon
       // placeholders (no OAuth wired yet): the title/tooltip and the
-      // aria-label say "coming soon", click shows the muted note below,
-      // never attempts auth. They are deliberately NOT disabled (a
+      // aria-label say "coming soon", click shows the muted note below
+      // plus the page toast, never attempts auth. They are deliberately NOT disabled (a
       // disabled button could not be clicked to show the note, and
       // aria-disabled would mislead assistive tech about a button that
       // does act) — the coming-soon affordance is the tooltip + note.
@@ -266,11 +376,11 @@ function render(mode) {
   const form = body.querySelector("[data-auth-form]");
   const errorEl = body.querySelector("[data-auth-error]");
   const showError = (message) => {
-    /* T1 (Loop 17 P3): the backend prefixes auth failures with its
-       status ("unauthorized: invalid email or password") — strip that
-       prefix so the user-facing error reads like a sentence. */
-    const clean = String(message || "").replace(/^[a-z_]+: /, "");
-    errorEl.textContent = clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : message;
+    /* T1 (Loop 17 P3): strip the backend status prefix so the error
+       reads like a sentence. Council L13 (FE-3): known backend auth
+       errors are also localised via localAuthError (BN in BN mode);
+       client-side strings already arrive localised and pass through. */
+    errorEl.textContent = localAuthError(message);
     errorEl.hidden = false;
   };
 
@@ -296,16 +406,19 @@ function render(mode) {
 
   // Social buttons: coming-soon placeholders (user order 2026-12-06).
   // No OAuth is wired, so a click must never attempt auth, navigate, or
-  // throw — it shows the small muted note for a few seconds instead.
+  // throw — it shows the small muted note for a few seconds and fires
+  // the page toast with the same localised message instead.
   // Buttons stay focusable/clickable on purpose (a disabled button could
   // not show the note); the title/tooltip + aria-label say "coming soon".
   body.querySelectorAll("[data-social]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const note = body.querySelector("[data-social-note]");
-      if (!note) return;
-      note.hidden = false;
-      clearTimeout(socialNoteTimer);
-      socialNoteTimer = setTimeout(() => { note.hidden = true; }, 2600);
+      if (note) {
+        note.hidden = false;
+        clearTimeout(socialNoteTimer);
+        socialNoteTimer = setTimeout(() => { note.hidden = true; }, 2600);
+      }
+      showSocialSoonToast();
     });
   });
 
@@ -402,9 +515,45 @@ document.addEventListener("close", (event) => {
   if (found && event.target === found.dialog) {
     currentMode = null;
     found.dialog.classList.remove("auth-premium");
+    /* Council L5 (SFE3, E8-P3-1): hand the dialog's labelling back.
+       The old restore re-pointed aria-labelledby at the panel-head
+       title while it was still empty (render() emptied it and nothing
+       put the text back), and skipped entirely when no title element
+       existed — leaving labelledby stuck at "auth-form-title", an id
+       that vanishes when the next dialog use rewrites the body. So:
+       restore the saved title text, then restore the saved labelledby
+       — or drop the attribute when the dialog had none (commerce's
+       #suite-dialog carries none in its static markup). Runs only
+       for a close that follows an auth entry (authLabelSaved), never
+       for an unrelated dialog close. */
+    if (authLabelSaved) {
+      if (found.title && prevPanelTitleText != null) found.title.textContent = prevPanelTitleText;
+      /* Council L6 (SFE3, E3-P3): restore the saved labelledby ONLY
+         when every id it names still exists in the DOM — index.html's
+         #panel carries a static aria-labelledby="panel-title", but
+         #panel-title is created lazily by market.js panelTitle() on
+         first panel open, so restoring it after an auth-first-use
+         close pointed at a missing id (R2's "null" was the same dialog
+         on commerce, which carries no static labelledby at all). A
+         dangling reference is worse than none: drop ids with no live
+         element, and drop the attribute entirely when none survive.
+         The next panel use re-derives its own labelling (market.js
+         panelTitle() creates the title; suite.js modal() re-derives
+         labelledby on every open and clears it on close). */
+      const liveIds = String(prevDialogLabelledby ?? "")
+        .split(/\s+/)
+        .filter((id) => id && document.getElementById(id));
+      if (liveIds.length) found.dialog.setAttribute("aria-labelledby", liveIds.join(" "));
+      else found.dialog.removeAttribute("aria-labelledby");
+      authLabelSaved = false;
+    }
     document.body.classList.remove("auth-modal-open");
     document.documentElement.classList.remove("auth-modal-open");
     authScrollLockY = null; /* release the scroll guard */
+    /* Council L4 SFE3: put the page toast back where it lived if a
+       social click borrowed it into the dialog, so later page toasts
+       still show in their normal spot. */
+    restoreSocialToast();
     /* Council L1 F8: restore focus to the VISIBLE trigger — the header
        .market-account button — not the dropdown item that opened the
        modal (hidden after close, so the old lastFocused.focus() fell

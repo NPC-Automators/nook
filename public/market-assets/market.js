@@ -157,6 +157,18 @@ let couponCodes = [];
 /* GET /coupons wallet, normalised (null = not loaded / logged out).
    An empty array means the API wallet is genuinely empty. */
 let walletCoupons = null;
+/* Council Loop 13 (FE-1, deals scroll CLS 0.14455): coupon presence is
+   only known after the wallet/public fetch, which used to land in
+   refreshServerState AFTER the deals view had painted coupon-less —
+   the carousel+link then inserted +122px above the catalogue
+   (122/844 = 0.14455 with the catalogue filling the viewport, the
+   0.01661 strip detach at the top). couponFetchDone flips when that
+   fetch settles (early boot fetch or refreshServerState);
+   dealsCouponReserved records that the deals skeleton reserved the
+   coupon block, so renderDealsView holds a same-height placeholder
+   until the fetch resolves instead of dropping/inserting 122px. */
+let couponFetchDone = false;
+let dealsCouponReserved = false;
 /* Loop 15 Q2 (P1): active platform coupons from the PUBLIC endpoint
    (no auth) — the only coupon source a logged-out visitor has. The
    wallet API is auth-gated, so without this the Coupon Center told
@@ -246,6 +258,35 @@ function normalisePublicCoupons(raw) {
     }))
     .sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0));
 }
+/* Wallet rows -> tile shape. Shared by refreshServerState() and the
+   early boot coupon fetch (Loop 13 FE-1) so both produce identical
+   coupons and the second fetch never changes the deals height. */
+function normaliseWalletCoupons(wallet) {
+  return (Array.isArray(wallet) ? wallet : [])
+    .filter((coupon) => coupon.active !== false)
+    .map((coupon) => ({
+      code: coupon.code,
+      /* Percent codes pay their percent; a baked flat `off` on a
+         percent code is ignored (same rule as checkout). */
+      percent: coupon.kind === "percent" ? coupon.percent || 0 : 0,
+      off: coupon.kind === "percent" ? 0 : coupon.off || 0,
+      min: coupon.min_spend || 0,
+      cap: coupon.max_discount ?? null,
+      /* D-07: carry the expiry through so wallet coupons can show
+         "Valid until …" like catalogue coupons. */
+      expires_at: coupon.expires_at ?? null,
+      scope: coupon.scope || "sitewide",
+      product: coupon.product_id ?? null,
+      productName: coupon.product_id
+        ? (byIdOf(coupon.product_id)?.name ?? coupon.product_id)
+        : null,
+      store: coupon.store_id ?? null,
+      storeName: coupon.store_id
+        ? (stores.find((store) => store.id === coupon.store_id)?.name ?? coupon.store_id)
+        : null,
+    }))
+    .sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0));
+}
 /* PK-F-B coupon types + Coupon Center tiles. Slice B3: the backend
    DOES carry a type — `stacking_type` ("platform" | "store" |
    "select") and `is_select` on wallet coupons (coupons.rs: a coupon
@@ -283,6 +324,18 @@ function couponDeptsOf(coupon) {
    copyCode() flow: clipboard + "Copied" feedback + live server
    validation when signed in. Expiry shows as "Valid until <date>"
    wherever expires_at exists (wallet coupons carry it, D-07). */
+/* Council L5 (S-FE-2, E6-P3-4): the demo-scrubbed display name of the
+   only store is the generic word "Store" — in BN the locative
+   "স্টোরে" already says "at the store", so "Store স্টোরে" reads
+   doubled. When the name is that generic word, BN shows just the
+   locative; a real store name keeps "X স্টোরে". EN is unchanged. */
+const storeScopeSuffix = (name) => {
+  /* A slug/id ("demo-store") resolves to the store's display name
+     first — a slug must never leak into buyer-facing copy. */
+  const store = stores.find((s) => s.id === name || s.slug === name);
+  const shown = displayStoreName(store?.name ?? name);
+  return t(` · at ${esc(shown)}`, shown === "Store" ? " · স্টোরে" : ` · ${esc(shown)} স্টোরে`);
+};
 function couponTileHTML(coupon) {
   const type = couponTypeOf(coupon);
   const deal = coupon.percent ? pctOffLabel(coupon.percent) : coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : "";
@@ -303,7 +356,7 @@ function couponTileHTML(coupon) {
       <span class="coupon-type-badge coupon-type--${type}">${local(type === "store" ? "Store" : type === "select" ? "Select" : "Platform")}</span>
       ${deal ? `<strong>${esc(deal)}</strong>` : ""}
       ${coupon.min ? `<small>${t(`on orders ${price(coupon.min)}+`, `${price(coupon.min)}+ অর্ডারে`)}</small>` : ""}
-      ${coupon.product ? `<small>${t(`on ${esc(productName)}`, `${esc(productName)} পণ্যে`)}</small>` : storeName ? `<small>${t(`at ${esc(storeName)}`, `${esc(storeName)} স্টোরে`)}</small>` : ""}
+      ${coupon.product ? `<small>${t(`on ${esc(productName)}`, `${esc(productName)} পণ্যে`)}</small>` : storeName ? `<small>${storeScopeSuffix(storeName)}</small>` : ""}
       ${coupon.cap ? `<small>${t(`max ${price(coupon.cap)} off`, `সর্বোচ্চ ${price(coupon.cap)} ছাড়`)}</small>` : ""}
       ${coupon.expires_at ? `<small>${t(`Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, `${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`)}</small>` : ""}
       <code>${t("Code: ", "কোড: ")}${esc(coupon.code)}</code>
@@ -433,7 +486,25 @@ document.querySelectorAll("[data-icon]").forEach((el) => {
 
 const panel = get("panel");
 const body = get("panel-body");
-const title = get("panel-title");
+/* Council Loop 4 (SFE1, P3): #panel-title no longer exists in the static
+   markup (empty 0×0 h2 shell at rest) — the panel title is created on
+   first open, so the dialog has a real visible title + aria-labelledby
+   target when open and no empty heading when closed. */
+function panelTitle() {
+  let el = get("panel-title");
+  if (el) return el;
+  el = document.createElement("h2");
+  el.id = "panel-title";
+  panel.querySelector(".panel-head")?.prepend(el);
+  /* Council L6 (FX6-FE-A, E3-P3): the dialog used to carry a static
+     aria-labelledby="panel-title" in index.html, but no such element
+     exists until this function creates it — a dangling reference at
+     page load and after any auth-first-use close. Label the dialog
+     here, when the target exists; the h2 persists after creation, so
+     the reference stays live for every later panel use. */
+  panel.setAttribute("aria-labelledby", "panel-title");
+  return el;
+}
 const compact = matchMedia("(max-width: 760px)");
 let state = searchState(new URLSearchParams(location.search));
 /* SFE1 (Council Loop 2): /?view=seller-register is a commerce view —
@@ -441,8 +512,38 @@ let state = searchState(new URLSearchParams(location.search));
    it silently rendered the homepage, so a shopper following the link
    saw the home feed with no hint the view was ignored. Route it to
    the real view (same query string) before anything paints. */
-if (new URLSearchParams(location.search).get("view") === "seller-register") {
-  location.replace("/commerce.html" + location.search);
+/* SFE1 (Council Loop 4): /?view=wholesale-category is a commerce view —
+   suite.js routes it to wholesaleCategoryPage. On this page it silently
+   rendered the homepage, so a shopper following the link saw the home
+   feed with no hint the view was ignored. Route it to the real view
+   (same query string) before anything paints — same one-line pattern
+   as seller-register above. */
+/* Council Loop 5 (SFE1, E6-P2-3): the two one-line redirects above
+   covered only seller-register + wholesale-category — every other
+   commerce view (cart/checkout/account/orders/store/deals/wholesale/
+   help, …) still silently rendered the home h1 on this page. Extend
+   the pattern to every commerce view suite.js routes (its pages map),
+   same query string, before anything paints. Two views are NOT
+   redirected: coupons (this page renders the Coupon Center itself,
+   PK-F-B) and search (/?view=search&q=… renders real results here —
+   verified live 2026-12-08). "deals" has no commerce route
+   (suite.js routes SuperDeals as view=superdeals); it goes to this
+   page's own deals catalogue instead, /?department=deals#catalogue. */
+const COMMERCE_VIEWS = new Set([
+  "categories", "superdeals", "wholesale-cat", "wholesale-category",
+  "department", "product", "global", "wholesale", "suppliers",
+  "samples", "trade", "store", "rfq", "cart", "checkout", "orders",
+  "order", "confirmation", "returns-policy", "disputes-reports",
+  "ipr", "transparency", "affiliate", "account", "wishlist", "compare",
+  "help", "protection", "seller", "seller-register",
+]);
+{
+  const rootView = new URLSearchParams(location.search).get("view");
+  if (rootView === "deals") {
+    location.replace("/?department=deals#catalogue");
+  } else if (rootView && COMMERCE_VIEWS.has(rootView)) {
+    location.replace("/commerce.html" + location.search);
+  }
 }
 /* SFE1 (Council Loop 2, zero-result CLS): the catalogue title is set
    in render() only after the first fetch — a long query title wraps
@@ -450,6 +551,71 @@ if (new URLSearchParams(location.search).get("view") === "seller-register") {
    sort + filters + facet down (measured 0.16 shift). The title is
    fully determined by state, so compute it here and paint it at boot;
    render() reuses the same helper, so the two can never drift. */
+/* Council Loop 3 (SFE1, dept h1 0x0): browse/search pages retitle the
+   hero h1 to the catalogue title (Loop 2) but leave it inside the
+   hidden hero-row, so the page has no visible h1 — the visible
+   heading is the h2 #catalogue-title. Title mode keeps the hero-row
+   in layout as a plain page-title band (photo/rail/CTA hidden by
+   .hero-row.title-only in market.css), hides the duplicate h2, and
+   points the catalogue section's aria-labelledby at the h1. Called
+   at boot (before first paint, so no shift) and on every render
+   (back/forward + in-place navigation included); the home view
+   restores the full hero. */
+function applyPageTitleMode(isBrowseView, isCoupons) {
+  const heroRow = get("hero-row");
+  const titleMode = isBrowseView && !isCoupons;
+  heroRow.hidden = isCoupons;
+  heroRow.classList.toggle("title-only", titleMode);
+  const titleEl = get("catalogue-title");
+  if (titleEl) titleEl.hidden = titleMode;
+  get("catalogue")?.setAttribute("aria-labelledby", titleMode ? "page-title" : "catalogue-title");
+  if (titleMode) {
+    const headline = document.querySelector(".sale-hero-headline");
+    const lines = headline?.querySelectorAll("span");
+    if (lines?.[0]) lines[0].textContent = pageTitleText();
+    if (lines?.[1]) lines[1].textContent = "";
+  }
+}
+/* The visible h1 on a browse page: the catalogue title — except the
+   deals route, whose catalogue grid is titled "Recommended" while the
+   page itself is SuperDeals. */
+const pageTitleText = () =>
+  state.category === "deals" ? local("SuperDeals") : catalogueTitleText(state);
+/* Council Loop 6 (SFE1, E1-P3-3): home/search <title> never
+   localized — BN showed the English static title while the h1 was
+   Bangla. Commerce pages title from their (localized) h1; mirror
+   that here: home titles from the hero headline, browse views from
+   the catalogue title, both suffixed with the localized brand.
+   EN home keeps the exact static title it always had. */
+function syncDocumentTitle(homeVisible) {
+  const brand = local("Nook Market");
+  document.title = homeVisible
+    ? t("Nook Market — Daily deals and everyday finds", `${local("Big Sale — daily deals")} · ${brand}`)
+    : `${pageTitleText()} · ${brand}`;
+}
+/* Council Loop 6 (SFE1, E7-P1): zero-result load CLS 0.45 @390
+   (0.23 @1280) — the fallback rail un-hid #deals ABOVE #catalogue
+   late (~4–6 s, after the fetch), shoving the whole catalogue down.
+   The rail now docks INSIDE the catalogue (appended to
+   .catalogue-results, below the empty-state message) when a browse
+   view matches nothing: the catalogue head, result count and sort
+   never move, and the rail only grows content downward below them.
+   Any other render moves the section back to its home spot above
+   #shop-by-category and re-applies the normal hidden rules, so the
+   home view and with-results browses are unchanged. */
+let dealsSectionHome = null;
+function placeDealsSection(asFallback) {
+  const section = get("deals");
+  if (!section) return;
+  if (!dealsSectionHome) dealsSectionHome = { parent: section.parentNode, next: section.nextSibling };
+  if (asFallback) {
+    const results = document.querySelector(".catalogue-results");
+    if (results && section.parentNode !== results) results.appendChild(section);
+    section.hidden = !hasDealCards;
+  } else if (section.parentNode !== dealsSectionHome.parent) {
+    dealsSectionHome.parent.insertBefore(section, dealsSectionHome.next);
+  }
+}
 function catalogueTitleText(st) {
   const { query, category, sub } = st;
   return query
@@ -458,7 +624,9 @@ function catalogueTitleText(st) {
       ? local("Recommended")
       : category === "all"
         ? local("More to love")
-        : sub || departmentLabel(categories[category]?.[0] ?? departmentMap[category].name, departments.findIndex(([id]) => id === category));
+        : /* Loop 15 FE-1: BN h1/title showed the raw English sub
+             ("Dress Shoes"); sub names are in the dictionary. */
+          (sub ? local(sub) : "") || departmentLabel(categories[category]?.[0] ?? departmentMap[category].name, departments.findIndex(([id]) => id === category));
 }
 /* PK-C (S-02): the Choice toggle used to live only in the module
    variable choiceOnly, never in the URL. state.choice is the single
@@ -466,7 +634,7 @@ function catalogueTitleText(st) {
    round-trips it; choiceOnly is kept in sync for the pre-filter
    option findResultsRemote() already merges from state. */
 choiceOnly = state.choice;
-const header = get("market-header");
+const header = get("suite-header");
 const searchOptions = new Set([...Object.keys(departmentMap), "deals"]);
 /* PK-H (#17): neutral skeleton cards fill the grid while the first
    catalogue fetch is in flight — replaced by real cards (or the
@@ -515,7 +683,7 @@ if (!bootIsBrowse && !bootIsCouponsView) {
    in the browse column count, so none of that pops in with the
    results either. */
 if (bootIsBrowse || bootIsCouponsView) {
-  get("hero-row").hidden = true;
+  applyPageTitleMode(bootIsBrowse, bootIsCouponsView);
   get("deals").hidden = true;
   get("shop-by-category").hidden = true;
   get("catalogue-view-all").hidden = true;
@@ -533,7 +701,19 @@ if (bootIsBrowse || bootIsCouponsView) {
      at its final height; render() keeps the count (see below). */
   if (bootIsBrowse) get("product-grid").innerHTML = skeletonGridHTML(12);
 }
-storefrontHeader(header, { home: true, department: state.category });
+/* Council Loop 11 (FE-1, deals CLS P2): seed the deals skeleton shell
+   NOW, in the same synchronous boot block as the catalogue skeletons,
+   so the catalogue's first paint is already below the full-height
+   deals block. renderDealsView() later swaps skeleton -> real at the
+   same height. See dealsSkeletonHTML for the box-matching rules. */
+if (state.category === "deals" && !bootIsCouponsView) seedDealsSkeleton();
+/* Council Loop 3 (SFE1, P3): the deals route is a commerce view — its
+   sibling view=superdeals renders the commerce header, so the route
+   takes it too instead of the home header (utility bar + home nav).
+   Deep links repaint at boot; in-place filter navigation inside the
+   view keeps the boot header (bindStorefrontHeader is not
+   idempotent — re-painting would duplicate its drawer/menu). */
+storefrontHeader(header, { home: state.category !== "deals", department: state.category });
 bindStorefrontHeader(header);
 /* Council Loop 1 (S-FE-6, home CLS): the header reservation is the
    :empty rule in storefront.css — it self-removes the moment this
@@ -590,6 +770,18 @@ translateHomeStatic();
    with the module, so this is synchronous and costs nothing. render()
    still re-runs it after each render for dynamically-added [data-i18n]. */
 applyStaticLabels(document);
+/* Loop 11 round 2 (R4 authed home CLS 0.00745): settle the welcome
+   card NOW, at module scope — loggedIn is known synchronously from
+   the stored token, but renderWelcomeCard() only ran via
+   renderHero() after the catalogue fetch, so a signed-in shopper
+   first painted the guest card (206px) and it resized to the authed
+   card (181px) seconds later, shoving freeship/deals up. */
+renderWelcomeCard();
+/* Council Loop 3 (SFE1): applyStaticLabels() just rewrote the h1
+   spans to the home hero copy (they carry data-i18n) — re-apply the
+   page title on browse views, so a slow first render never shows the
+   wrong title in the band. render() re-titles again after the fetch. */
+if (bootIsBrowse) applyPageTitleMode(bootIsBrowse, bootIsCouponsView);
 document.querySelector(".skip").textContent = local("Skip to products");
 document.querySelector("#facet-shell > summary").textContent = local("Search filters");
 document.querySelector(".sort > span").textContent = local("Sort by");
@@ -629,9 +821,15 @@ const hasLocalImage = (item) => {
   const src = image(item);
   return src.startsWith("/uploads/") || src.startsWith("/market-assets/") || src.startsWith("data:");
 };
+/* Council Loop 3 (SFE1): the lipstick's swatch is baked into its photo
+   (dark square, top-right of the lipstick) — it shows on the hero
+   slide AND the first Today's Deals card. Exclude the product from
+   both hero surfaces until its photo is replaced; the product itself
+   stays listed and buyable. */
+const HERO_EXCLUDED_IDS = new Set(["c3c39a2d-4e6f-4239-b253-416952cfb1dd"]);
 function heroProductPool() {
   return [...catalog]
-    .filter((item) => stockFor(item) > 0 && hasLocalImage(item))
+    .filter((item) => stockFor(item) > 0 && hasLocalImage(item) && !HERO_EXCLUDED_IDS.has(item.id))
     .sort((a, b) => (b.discount || 0) - (a.discount || 0) || salesFor(b) - salesFor(a))
     .slice(0, 3);
 }
@@ -664,12 +862,14 @@ function ensureHeroControls() {
     });
   }
   if (dots.childElementCount !== heroSlides.length) {
-    dots.innerHTML = heroSlides.map((_, i) => `<button type="button" class="hero-dot" role="tab" data-slide="${i}" aria-label="${t("Sale banner", "ছাড়ের ব্যানার")} ${displayNumber(i + 1)}"><span></span></button>`).join("");
+    dots.innerHTML = heroSlides.map((_, i) => `<button type="button" class="hero-dot" data-slide="${i}" aria-label="${t("Sale banner", "ছাড়ের ব্যানার")} ${displayNumber(i + 1)}"><span></span></button>`).join("");
   }
   dots.querySelectorAll(".hero-dot").forEach((dot, i) => {
     const current = i === heroSlideIdx;
-    dot.setAttribute("aria-current", current ? "true" : "false");
-    dot.setAttribute("aria-selected", current ? "true" : "false");
+    /* D1-23: dots are plain buttons (no tabpanel exists, so the old
+       role=tab/aria-selected pattern was invalid). */
+    if (current) dot.setAttribute("aria-current", "true");
+    else dot.removeAttribute("aria-current");
     dot.classList.toggle("is-active", current);
   });
 }
@@ -731,13 +931,29 @@ function renderWelcomeCard() {
   const register = get("welcome-register");
   const sub = get("welcome-sub");
   if (!signin || !register) return;
+  /* Swap the data-i18n keys with the text (same pattern as
+     gateWelcomeTitle in index.html): applyStaticLabels() runs at
+     boot and at the top of every render(), and with the guest keys
+     left in place it reverted the authed copy, which renderHero()
+     then re-applied after the catalogue fetch — the card resized
+     206→181px seconds after first paint (authed home CLS 0.00745,
+     Loop 11 R4). With keys swapped, every pass writes the same
+     final copy and the boot call below settles the card pre-paint. */
   if (loggedIn) {
+    signin.dataset.i18n = "My Account";
     signin.textContent = local("My Account");
-    if (sub) sub.textContent = local("You're signed in — your orders, coins and wishlist are saved.");
+    if (sub) {
+      sub.dataset.i18n = "You're signed in — your orders, coins and wishlist are saved.";
+      sub.textContent = local(sub.dataset.i18n);
+    }
     register.hidden = true;
   } else {
+    signin.dataset.i18n = "Sign In";
     signin.textContent = local("Sign In");
-    if (sub) sub.textContent = local("Sign in to get the best deals and offers.");
+    if (sub) {
+      sub.dataset.i18n = "Sign in to get the best deals and offers.";
+      sub.textContent = local(sub.dataset.i18n);
+    }
     register.hidden = false;
   }
 }
@@ -793,22 +1009,40 @@ function renderDepartmentTiles() {
           return true;
         })
         .slice(0, 4)
-        .map((item) => `<a class="category-thumb" href="/commerce.html?view=product&id=${item.id}" aria-label="${esc(item.name)}">${photo(item)}</a>`)
-        .join("");
-      if (!thumbs) return "";
+        .map((item) => `<a class="category-thumb" href="/commerce.html?view=product&id=${item.id}" aria-label="${esc(item.name)}">${photo(item)}</a>`);
+      if (!thumbs.length) return "";
+      /* D1-08: always 4 slots — a group with 3 local-image subs left
+         an empty 4th cell (Home & Living). Pad with the shared
+         no-image tile, aria-hidden (not a link, no fake product). */
+      while (thumbs.length < 4)
+        thumbs.push(`<span class="category-thumb" aria-hidden="true">${noImageTile()}</span>`);
       return `
-  <article class="category-card">
+  <article class="category-card" tabindex="0" aria-label="${esc(local(tileTitle))}">
     <div class="category-copy">
       <h3>${local(tileTitle)}</h3>
       <a class="category-explore" href="${categoryUrl(group)}">${local("Explore now")} →</a>
     </div>
-    <div class="category-thumbs">${thumbs}</div>
+    <div class="category-thumbs">${thumbs.join("")}</div>
   </article>`;
     })
     .filter(Boolean)
     .join("");
   hasDeptTiles = Boolean(tiles);
-  get("category-cards").innerHTML = tiles;
+  const cardsBox = get("category-cards");
+  cardsBox.innerHTML = tiles;
+  /* D1-08: the whole card is click-handled; make it keyboard
+     operable too (Enter/Space follows the card's Explore link,
+     same target as the click handler). Bound once. */
+  if (!cardsBox.dataset.keyBound) {
+    cardsBox.dataset.keyBound = "1";
+    cardsBox.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const card = event.target.closest?.(".category-card");
+      if (!card || event.target !== card) return;
+      const link = card.querySelector(".category-explore");
+      if (link) { event.preventDefault(); location.href = link.href; }
+    });
+  }
 }
 /* L22-Y1 (P2): sold counts use the shared translated soldLabel from
    store-language.js ("266 sold" / "৫০০০+ বিক্রি") instead of a local
@@ -854,13 +1088,25 @@ function cleanCardHTML(item) {
      so "Check availability" wrapped to a second line there.) Bulk
      cards keep their full-width "See wholesale pricing" button: every
      bulk card has it, so bulk rows stay even too. */
+  /* Council Loop 7 (SFE1, E1-P2): the home/search card had NO preview
+     button — cleanCardHTML never emitted .card-hover, so [data-preview]
+     / showQuickView was dead code on index.html (the CSS + handler
+     survived the homepage rebuild, the button did not). The span below
+     restores it, matching the commerce .rich-card: same .card-hover
+     overlay (hover-reveal on desktop, always visible on touch via
+     market.css), same "See preview" label, same data-preview
+     delegation. No "Similar items" button — index has no similar-items
+     handler, so it would be dead. Out-of-stock cards keep it too
+     (commerce does); showQuickView reports unavailability instead of
+     adding. */
   return `
     <article class="product-card clean-card">
       <div class="product-visual">
         <button class="product-photo" type="button" data-product="${item.id}" aria-label="${t(`View ${esc(item.name)}`, `${esc(item.name)} দেখুন`)}">${photo(item)}</button>
         ${item.discount || item.choice || stock === 0 ? `<span class="card-badges">${item.discount ? `<span class="offer">−${displayNumber(item.discount)}%</span>` : ""}${item.choice ? `<span class="choice-badge">${local("Nook Choice")}</span>` : ""}${stock === 0 ? `<span class="oos-badge">${local("Out of stock")}</span>` : ""}</span>` : ""}
         ${isPromotedLocal(item) ? `<span class="ad-label">${t("Ad", "বিজ্ঞাপন")}</span>` : ""}
-        <button class="icon-button save" type="button" data-save="${item.id}">${visual("heart")}</button>
+        <button class="icon-button save" type="button" data-save="${item.id}" aria-label="${t(`Save ${esc(item.name)}`, `${esc(item.name)} পছন্দের তালিকায় রাখুন`)}">${visual("heart")}</button>
+        <span class="card-hover"><button type="button" class="preview-btn" data-preview="${item.id}">${local("See preview")}</button></span>
       </div>
       <div class="product-info">
         <h3><button class="product-title" type="button" data-product="${item.id}"><span class="product-title-text">${esc(item.name)}</span></button></h3>
@@ -885,7 +1131,7 @@ async function renderTodayDeals() {
      products is the same array the snapshot is assigned from, so
      after the sync above the two are identical. */
   const deals = [...products]
-    .filter((item) => item.discount > 0 && stockFor(item) > 0 && hasLocalImage(item))
+    .filter((item) => item.discount > 0 && stockFor(item) > 0 && hasLocalImage(item) && !HERO_EXCLUDED_IDS.has(item.id))
     .sort((a, b) => (b.discount || 0) - (a.discount || 0) || salesFor(b) - salesFor(a))
     .slice(0, 6);
   hasDealCards = deals.length > 0;
@@ -910,29 +1156,131 @@ function dealPills() {
     })
     .join("");
 }
+/* Council Loop 11 (FE-1, deals CLS P2: 0.43 @1280 / 0.77 @390):
+   #deals-view was empty+hidden (zero reserve) until renderDealsView
+   ran after full catalogue hydration, inserting head+pills+rail
+   ABOVE the already-painted catalogue and shoving it +673..+1151px.
+   Seed a skeleton shell at boot (and on in-place entry in render())
+   whose boxes are the real block's boxes: real head/subhead markup
+   (height auto-matches; only the % figure is a placeholder), the
+   fixed-height single-row pill strip (market.css), and rail skeleton
+   cards sized card-width+140/146px like the real clean cards. The
+   catalogue therefore paints at its final Y and the swap moves
+   nothing.
+   Coupon carousel + bundle rail presence is only known after the
+   coupon fetch / hydration. Bundles reserve from the previous
+   render's localStorage flag. Coupons (Loop 13 FE-1): the wallet
+   fetch used to land after this skeleton swapped to the real block
+   coupon-less, inserting +122px above the catalogue mid-scroll
+   (CLS 0.14455 @390). So while the coupon fetch is unresolved the
+   block reserves for a signed-in shopper (wallet may hold coupons)
+   or when a previous render proved coupons exist (flag), and
+   renderDealsView holds the placeholder until the fetch settles.
+   A signed-in shopper whose wallet is empty sees the placeholder
+   collapse once when the fetch resolves (scroll-compensated when
+   the deals view is above the viewport). Council Loop 14 (FE-1):
+   that settled-empty result now persists as flag "0" (known-empty)
+   and later loads skip the reserve entirely — before, isLoggedIn()
+   bypassed the flag, so a known-empty wallet re-reserved and
+   re-collapsed 122px (CLS 0.0156–0.0172 at the top) on every load.
+   Flag "1" = known non-empty, absent = first-unknown: both keep
+   the reserve above, so non-empty and first-load behaviour is
+   unchanged. If a coupon lands in a known-empty wallet between
+   loads, the carousel inserts once (+122px, deep-scroll
+   compensated by setDealsHTML) and the flag flips back to "1".
+   Guests don't reserve — public coupons are empty today; if they
+   return, the same compensation covers the deep-scroll insertion. */
+function dealsSkeletonHTML() {
+  const couponFlag = (() => { try { return localStorage.getItem("nook-deals-coupons"); } catch { return null; } })();
+  const reserveCoupons = displayCoupons().length > 0 ||
+    (!couponFetchDone && couponFlag !== "0" && (isLoggedIn() || couponFlag === "1"));
+  dealsCouponReserved = reserveCoupons;
+  const reserveBundles = (() => { try { return localStorage.getItem("nook-deals-bundles") === "1"; } catch { return false; } })();
+  const skelCard = `<article class="deals-skel-card skeleton-card" aria-hidden="true"><span class="skeleton skeleton-media"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span></article>`;
+  const rail = `<div class="rail" aria-hidden="true"><div class="rail-body"><div class="rail-track deals-carousel">${skelCard.repeat(6)}</div></div></div>`;
+  return `
+    <header class="superdeals-head">
+      <h2>${visual("lightning")} ${local("SuperDeals")} <span>— ${t("Up to …% off", "…% পর্যন্ত ছাড়")}</span></h2>
+      <p class="superdeals-sub">${local("Limited-time deals")}</p>
+    </header>
+    ${reserveCoupons ? `<div class="coupon-carousel" aria-hidden="true"><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
+    <p class="coupon-center-link" aria-hidden="true"><span class="skeleton deals-skel-link"></span></p>` : ""}
+    <div class="deal-pills" aria-hidden="true">${[110, 90, 130, 100, 120, 95].map((w) => `<span class="deal-pill deals-skel-pill skeleton" style="width:${w}px"></span>`).join("")}</div>
+    <h3 class="deals-subhead">${local("Today's deals")}</h3>
+    ${rail}
+    ${reserveBundles ? `<h3 class="deals-subhead">${local("Bundle deals")}</h3>${rail}` : ""}`;
+}
+function seedDealsSkeleton() {
+  const view = get("deals-view");
+  if (!view || view.dataset.state) return;
+  view.dataset.state = "skeleton";
+  view.hidden = false;
+  view.setAttribute("aria-busy", "true");
+  view.innerHTML = dealsSkeletonHTML();
+}
+/* Swap the deals block, compensating the scroll by the height delta
+   when the whole block sits above the viewport: the catalogue under
+   the shopper's eyes then never moves (Loop 13 FE-1 — the +122px
+   coupon insertion / placeholder collapse was CLS 0.14455 deep in
+   the catalogue). Same-frame scrollBy is not a layout shift. When
+   the block is visible the change paints where the shopper can see
+   it and no compensation applies. */
+function setDealsHTML(view, html) {
+  const prevH = view.hidden ? 0 : view.getBoundingClientRect().height;
+  const prevBottom = view.hidden ? 1 : view.getBoundingClientRect().bottom;
+  view.innerHTML = html;
+  const delta = view.getBoundingClientRect().height - prevH;
+  if (delta && prevBottom <= 0 && window.scrollY > 0) window.scrollBy(0, delta);
+}
 function renderDealsView() {
   const view = get("deals-view");
   const isDeals = state.category === "deals";
   view.hidden = !isDeals;
   if (!isDeals) return;
+  view.dataset.state = "ready";
+  view.removeAttribute("aria-busy");
   const deals = catalog.filter((item) => item.discount >= 25 && stockFor(item) > 0);
   const shown = dealDept === "all" ? deals : deals.filter((item) => item.category === dealDept);
   const bundles = catalog.filter((item) => item.bundle || bundleFor(item));
   const coupons = displayCoupons().slice(0, 6);
-  if (!deals.length && !bundles.length && !coupons.length) {
-    view.innerHTML = `<p class="empty">No deals yet.</p>`;
+  /* Loop 13 FE-1: coupon presence is unproven until the wallet/public
+     fetch settles — hold the skeleton's same-height placeholder
+     instead of painting coupon-less and inserting +122px later. */
+  const couponPlaceholder = !coupons.length && !couponFetchDone && dealsCouponReserved && deals.length > 0;
+  /* Loop 11 FE-1: remember coupon/bundle presence so the next boot's
+     skeleton reserves those blocks (see dealsSkeletonHTML). The
+     coupon flag only updates once the fetch has settled — the
+     pre-wallet render used to clear it, breaking the reserve.
+     Loop 14 FE-1: a settled EMPTY wallet persists as "0"
+     (known-empty, skip the reserve next load) instead of being
+     deleted back to unknown. Only a successful wallet fetch counts
+     as known-empty (walletCoupons non-null): a failed fetch or a
+     guest-empty render deletes the flag, keeping the first-unknown
+     reserve rather than persisting a guess. */
+  try {
+    if (couponFetchDone) {
+      if (coupons.length) localStorage.setItem("nook-deals-coupons", "1");
+      else if (walletCoupons) localStorage.setItem("nook-deals-coupons", "0");
+      else localStorage.removeItem("nook-deals-coupons");
+    }
+    if (bundles.length) localStorage.setItem("nook-deals-bundles", "1");
+    else localStorage.removeItem("nook-deals-bundles");
+  } catch { /* private mode: reserve just stays absent-state */ }
+  if (!deals.length && !bundles.length && !coupons.length && !couponPlaceholder) {
+    setDealsHTML(view, `<p class="empty">No deals yet.</p>`);
     return;
   }
   const top = topDiscount();
-  view.innerHTML = `
+  setDealsHTML(view, `
     ${deals.length ? `<header class="superdeals-head">
       <h2 id="deals-view-title">${visual("lightning")} ${local("SuperDeals")} <span>— ${t(`Up to ${displayNumber(top)}% off`, `${displayNumber(top)}% পর্যন্ত ছাড়`)}</span></h2>
       <p class="superdeals-sub">${local("Limited-time deals")}</p>
     </header>` : ""}
     ${coupons.length ? `<div class="coupon-carousel" aria-label="${local("Deal coupons")}">
-      ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : pctOffLabel(coupon.percent)}${coupon.product ? t(` · on ${esc(coupon.productName)}`, ` · ${esc(coupon.productName)} পণ্যে`) : coupon.store ? t(` · at ${esc(displayStoreName(coupon.storeName ?? coupon.store))}`, ` · ${esc(displayStoreName(coupon.storeName ?? coupon.store))} স্টোরে`) : coupon.min ? t(` · over ${price(coupon.min)}`, ` · ${price(coupon.min)}-এর বেশি অর্ডারে`) : coupon.cap ? t(` · max ${price(coupon.cap)} off`, ` · সর্বোচ্চ ${price(coupon.cap)} ছাড়`) : ""}${coupon.expires_at ? t(` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, ` · ${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`) : ""} <button type="button" data-copy="${esc(coupon.code)}">${local("Copy")}</button></span>`).join("")}
+      ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : pctOffLabel(coupon.percent)}${coupon.product ? t(` · on ${esc(coupon.productName)}`, ` · ${esc(coupon.productName)} পণ্যে`) : coupon.store ? storeScopeSuffix(coupon.storeName ?? coupon.store) : coupon.min ? t(` · over ${price(coupon.min)}`, ` · ${price(coupon.min)}-এর বেশি অর্ডারে`) : coupon.cap ? t(` · max ${price(coupon.cap)} off`, ` · সর্বোচ্চ ${price(coupon.cap)} ছাড়`) : ""}${coupon.expires_at ? t(` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, ` · ${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`) : ""} <button type="button" data-copy="${esc(coupon.code)}">${local("Copy")}</button></span>`).join("")}
     </div>
-    <p class="coupon-center-link"><a href="/?view=coupons#catalogue">${local("See all coupons in the Coupon Center")} ›</a></p>` : ""}
+    <p class="coupon-center-link"><a href="/?view=coupons#catalogue">${local("See all coupons in the Coupon Center")} ›</a></p>` : couponPlaceholder ? `<div class="coupon-carousel" aria-hidden="true"><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
+    <p class="coupon-center-link" aria-hidden="true"><span class="skeleton deals-skel-link"></span></p>` : ""}
     ${deals.length ? `<div class="deal-pills" role="group" aria-label="${local("Deal categories")}">${dealPills()}</div>
     <h3 class="deals-subhead">${local("Today's deals")}</h3>
     <div class="rail"><div class="rail-body">
@@ -944,7 +1292,31 @@ function renderDealsView() {
       <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous bundle deals")}">‹</button>
       <div class="rail-track deals-carousel">${bundles.map((item) => cleanCardHTML(item)).join("")}</div>
       <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next bundle deals")}">›</button>
-    </div></div>` : ""}`;
+    </div></div>` : ""}`);
+}
+/* Loop 13 FE-1: start the wallet/public coupon fetch at boot, in
+   parallel with catalogue hydration, instead of after two renders in
+   refreshServerState — coupon presence is then usually known before
+   the deals view first paints, and the placeholder (if still up)
+   swaps to the real block at the same height. On failure this stays
+   unresolved: refreshServerState owns auth/error state and marks
+   couponFetchDone when its own attempt settles, so the placeholder
+   never sticks. refreshServerState still re-fetches later; identical
+   normalisation means no height change. */
+let couponFetchStarted = false;
+async function fetchCouponsEarly() {
+  if (couponFetchStarted || couponFetchDone) return;
+  couponFetchStarted = true;
+  try {
+    if (isLoggedIn()) walletCoupons = normaliseWalletCoupons(await getCoupons());
+    else publicCoupons = normalisePublicCoupons(await getPublicCoupons());
+  } catch {
+    return;
+  }
+  couponFetchDone = true;
+  const view = get("deals-view");
+  if (state.category === "deals" && isCatalogLoaded() && view?.dataset.state === "ready")
+    renderDealsView();
 }
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -999,9 +1371,64 @@ function stopFeed() {
   get("more-loading").hidden = true;
   hideMoreLoad();
 }
+/* Council Loop 5 (SFE1, E1-P2-1): scroll-phase CLS 0.29–0.47 @1280.
+   The infinite-scroll append grows the grid by a whole page, shoving
+   the in-viewport pagination + footer down by that height in one
+   frame. Reserve the next page's height on the grid BEFORE the cards
+   land, so the footer never moves. The reserve is exactly one page
+   ahead — never a multi-page void — and is topped up by the same
+   amount on every append. Cards are near-uniform (fixed aspect-ratio
+   photo, 2-line title clamp, 90px notes reserve), so the appended
+   page fills its reserve; any ≤1-row overshoot on the last partial
+   page stays as a small gap rather than a shift (the reserve is
+   deliberately never removed at feed end). Two lessons from the
+   first attempt (measured CLS 1.27): (1) the grid's default
+   align-content:stretch grew every ROW to fill the reserve — fixed by
+   align-content:start on .product-grid in market.css; (2) reserving
+   in the scroll observer moved the footer while it was already in
+   view (0.46) — so the first page is reserved at render time
+   (footer still below the fold), and this function only tops up. The
+   reserve is always recomputed from the live content height (last
+   card's bottom), never stacked on the previous min-height, so an
+   over-estimate can't accumulate across pages. */
+function reserveNextFeedPage() {
+  const grid = get("product-grid");
+  const cards = grid.querySelectorAll(".product-card");
+  if (!cards.length) return;
+  const cs = getComputedStyle(grid);
+  const cols = Math.max(1, cs.gridTemplateColumns.split(" ").filter(Boolean).length);
+  const gap = parseFloat(cs.rowGap) || 0;
+  const cardH = Math.max(...[...cards].map((c) => c.getBoundingClientRect().height));
+  if (!cardH) return;
+  const rows = Math.ceil(18 / cols); /* 18 = discovery.js page size */
+  const pageH = Math.ceil(rows * cardH + Math.max(0, rows - 1) * gap);
+  const contentH = cards[cards.length - 1].getBoundingClientRect().bottom - grid.getBoundingClientRect().top;
+  const oldReserve = parseFloat(grid.style.minHeight) || 0;
+  const newReserve = Math.ceil(contentH + pageH);
+  /* Capture footer visibility BEFORE the reserve grows (afterwards
+     it reads as off-screen — the exact case needing compensation). */
+  const footerRect = get("site-footer")?.getBoundingClientRect();
+  const footerVisible = Boolean(footerRect && footerRect.top < window.innerHeight && footerRect.bottom > 0);
+  grid.style.minHeight = `${newReserve}px`;
+  /* Council Loop 11 (FE-1, scroll-append CLS): the top-up above moves
+     everything below the grid down by the delta. Normally the
+     sentinel triggers it while the footer is still below the fold,
+     but a fast scroll / jump to the bottom (or a delayed fetch) can
+     park the footer in the viewport first — then the top-up itself
+     is the shift (deals full-scroll residual 0.11). If the footer is
+     visible, compensate the scroll by the same delta in the same
+     frame: the footer's viewport position never changes, the reserve
+     void grows above it, and the append fills it. Only for top-ups
+     (oldReserve > 0, delta ≈ one page), never the first reserve. */
+  const delta = newReserve - oldReserve;
+  if (oldReserve > 0 && delta > 0 && window.scrollY > 0 && footerVisible) {
+    window.scrollBy(0, delta);
+  }
+}
 async function loadMoreFeed(manual = false) {
   if (feedLoading || feedPage >= feedPages) return;
   if (feedCapped && !manual) return;
+  reserveNextFeedPage();
   feedLoading = true;
   get("more-loading").hidden = false;
   try {
@@ -1419,6 +1846,7 @@ async function render() {
      results land). Same height in, same height out. */
   const grid = get("product-grid");
   const keepCount = grid.querySelectorAll(".product-card, .skeleton-card").length;
+  grid.style.minHeight = ""; /* Loop 5 (SFE1, E1-P2-1): a stale feed reserve from the previous result set would hold the new grid tall. */
   grid.innerHTML = skeletonGridHTML(Math.min(18, Math.max(6, keepCount || 6)));
   grid.setAttribute("aria-busy", "true");
   /* Council Loop 1 (S-FE-6, F15): translate the static chrome before
@@ -1426,6 +1854,25 @@ async function render() {
      above already did it once; this covers re-renders (language
      switches, filter changes) at the earliest point in this render. */
   applyStaticLabels(document);
+  /* Council Loop 4 (SFE1, search CLS 0.022–0.030): applyStaticLabels()
+     just reset the hero headline spans to the 2-line home copy (they
+     carry data-i18n) — and the headline is only retitled to the final
+     1-line browse title AFTER the awaited fetch below, so the title
+     band collapses 2→1 lines when results land and the catalogue
+     jumps up ~18px (measured SECTION.catalogue 0.0209 @390, the same
+     shift behind the zero-result remainder). Retitle it NOW, before
+     the fetch, so the band is already at its final 1-line height
+     while results load; the post-fetch retitle below re-sets the same
+     text (no-op). Browse test mirrors render()'s isBrowse below;
+     on the home view the hero keeps its 2-line copy untouched. */
+  if (state.query || state.category !== "all" || state.order !== "featured" ||
+    state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
+    state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk) {
+    const earlyHeadline = document.querySelector(".sale-hero-headline");
+    const earlyLines = earlyHeadline?.querySelectorAll("span");
+    if (earlyLines?.[0]) earlyLines[0].textContent = pageTitleText();
+    if (earlyLines?.[1]) earlyLines[1].textContent = "";
+  }
   let fetched;
   try {
     fetched = await findResultsRemote(state, storeFor, { choiceOnly, dealDept });
@@ -1477,7 +1924,8 @@ async function render() {
      view, and the catalogue grid below stays hidden. */
   const isCouponsView = new URLSearchParams(location.search).get("view") === "coupons";
   const homeVisible = !isBrowse && !isCouponsView;
-  get("hero-row").hidden = !homeVisible;
+  applyPageTitleMode(isBrowse, isCouponsView);
+  syncDocumentTitle(homeVisible);
   renderHero();
   startHeroRotation();
   /* Council Loop 1 (S-FE-6, F3/F2): the grid used to wait for the FULL
@@ -1488,6 +1936,10 @@ async function render() {
      hydration, swapping skeleton → real at the same height. */
   get("deals").hidden = !homeVisible;
   get("shop-by-category").hidden = !homeVisible;
+  /* Loop 11 FE-1: in-place entry into deals (filter click before
+     hydration finished) gets the same skeleton shell in this
+     synchronous paint block, before the grid below repaints. */
+  if (isDealsView) seedDealsSkeleton();
   get("catalogue").hidden = isCouponsView;
   get("catalogue-view-all").hidden = !homeVisible;
   /* Reduced footer variant on SuperDeals-type pages (homepage footer
@@ -1534,6 +1986,39 @@ async function render() {
     const brandGroup = facets.querySelector(".facet-brand");
     if (brandGroup) brandGroup.hidden = true;
   }
+  /* Council Loop 10 (FE-1, BN facet CLS residual 0.005): the async
+     scope pass below hides the "Quality & trust" (rating) group when
+     nothing in the result set is rated ★★★★+, ~0.5–1s after the heal
+     render paints it — the Brand group below jumps up 135px
+     (measured y755→620 @1280, CLS 0.00504; EN+BN both, intermittent
+     only by paint timing). The scope pass only runs once the
+     catalogue is hydrated, so at this synchronous paint point the
+     client walk can already prove the same end state: scoped view,
+     no rating filter active, rated★★★★ count 0, and at least one
+     real brand (else the scope pass early-returns and leaves the
+     rating group visible — that end state is preserved). Hide now,
+     in the same block as the facet paint; the scope pass then finds
+     it hidden and moves nothing. If the walk finds a rated product
+     the group stays and the scope pass decides as before. */
+  if (!homeVisible && total > 0 && !state.rating && isCatalogLoaded() && products.length) {
+    let rated4 = 0;
+    let hasBrand = false;
+    const firstPage = findResults(products, { ...state, page: 1 }, storeFor);
+    for (let page = 1; page <= firstPage.pages && !rated4; page++) {
+      const rows = page === 1 ? firstPage.rows : findResults(products, { ...state, page }, storeFor).rows;
+      for (const item of rows ?? []) {
+        if (ratingFor(item) >= 4) rated4 += 1;
+        const brand = (item?.brand ?? "").toLowerCase();
+        if (brand && brand !== "nook choice" && brand !== "generic") hasBrand = true;
+      }
+    }
+    if (!rated4 && hasBrand) {
+      const ratingGroup = [...facets.querySelectorAll(".facet-group")].find(
+        (g) => g.querySelector('input[name="rating"][value="4"]'),
+      );
+      if (ratingGroup) ratingGroup.hidden = true;
+    }
+  }
   /* D10-M5: scope the Brand facet to the current result set (full
      facet only — the home facet already lists live top brands).
      Async fire-and-forget: the grid must not wait on facet counts. */
@@ -1555,7 +2040,7 @@ async function render() {
   if (heroHeadline) {
     const heroLines = heroHeadline.querySelectorAll("span");
     if (!homeVisible) {
-      if (heroLines[0]) heroLines[0].textContent = get("catalogue-title").textContent;
+      if (heroLines[0]) heroLines[0].textContent = pageTitleText();
       if (heroLines[1]) heroLines[1].textContent = "";
     } else {
       if (heroLines[0]) heroLines[0].textContent = local("Big Sale,");
@@ -1569,7 +2054,14 @@ async function render() {
         ? t(`${start + 1}–${start + matches.length} of ${total} results`, `${displayNumber(total)}টি ফলাফলের মধ্যে ${displayNumber(start + 1)}–${displayNumber(start + matches.length)}`)
         : t("0 results", "কোনো ফলাফল নেই");
   get("result-pages").innerHTML = pageLinks(state, pages);
-  get("result-pages").hidden = !isBrowse;
+  /* Council Loop 5 (SFE1, E1-P3-6): three pagination mechanisms on
+     one list — infinite scroll + Load more + numbered Next nav. One
+     coherent pattern: the feed appends as you scroll, and Load more
+     takes over after the auto-append cap. The numbered nav is the odd
+     one out (its links reload the page as a fresh view while the feed
+     appends below), so it stays hidden; the markup is still rendered
+     for any future use. */
+  get("result-pages").hidden = true;
   document
     .querySelectorAll(".filter[data-category]")
     .forEach((button) =>
@@ -1588,6 +2080,12 @@ async function render() {
   markSaved();
   if (homeVisible || isCouponsView || !matches.length) stopFeed();
   else startFeed(pages);
+  /* Council Loop 5 (SFE1, E1-P2-1): reserve the next feed page NOW,
+     at first paint — the footer is still below the fold here, so the
+     reserve costs no shift, and the first append then fills
+     already-reserved space. Browse views only (the home feed was not
+     flagged, and its 10-card grid reserves differently). */
+  if (!homeVisible && !isCouponsView && matches.length && pages > 1) reserveNextFeedPage();
   /* Phase 2 (hydration-dependent, after the grid has painted): the
      deals row, category tiles and deals view need the hydrated
      catalogue. They swap skeleton → real cards at the same height, so
@@ -1603,6 +2101,21 @@ async function render() {
     get("deals").hidden = isCatalogLoaded() && !hasDealCards;
     get("shop-by-category").hidden = isCatalogLoaded() && !hasDeptTiles;
   }
+  /* Council Loop 5 (SFE1, E1-P2-2): a zero-result search is a dead end
+     with the suggestion rail hidden — renderTodayDeals() filled
+     #deals-row with 6 real cards above, but the section stays hidden
+     on every browse view. Show it as the fallback rail when the search
+     matched nothing and the rail has cards. (E1-P2-4: on a browse WITH
+     results the hidden rail's 6 cards only inflate global
+     .product-card counts — "39 cards" for a 33-result grid, "9" for a
+     3-result ADIDAS filter — while the grid itself always equals the
+     API total, so clear them; the rail serves no purpose while
+     hidden.) */
+  if (!homeVisible && total === 0) placeDealsSection(true);
+  else {
+    placeDealsSection(false);
+    if (!homeVisible) get("deals-row").innerHTML = "";
+  }
   renderDealsView();
   renderCouponCenterView(isCouponsView);
   document.body.classList.add("nook-ready");
@@ -1613,10 +2126,14 @@ function countCart() {
   const count = serverCart ? Number(serverCart.item_count ?? 0) : 0;
   get("cart-count").textContent = displayNumber(count);
   updateBottomNavCart(count);
-  get("cart-button").setAttribute(
-    "aria-label",
-    t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`),
-  );
+  /* Council Loop 3 (SFE1): the commerce header (deals route) renders
+     the cart as a link with no #cart-button — only the home header's
+     button carries the id. Update whichever cart control is present;
+     the unguarded lookup used to throw at boot and kill the whole
+     module before the first render. */
+  const cartLabel = t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`);
+  get("cart-button")?.setAttribute("aria-label", cartLabel);
+  document.querySelector("a.market-cart")?.setAttribute("aria-label", cartLabel);
 }
 function announce(message) {
   get("toast").textContent = message;
@@ -1733,17 +2250,17 @@ function show(which) {
   if (!panel.open) restoreFocus = document.activeElement;
   mode = which;
   if (which === "cart") {
-    title.textContent = local("Your cart");
+    panelTitle().textContent = local("Your cart");
     renderCart();
   } else if (which === "orders") {
-    title.textContent = "Orders & returns";
+    panelTitle().textContent = "Orders & returns";
     body.innerHTML =
       '<p>Track your orders, delivery updates and returns.</p><a class="solid" href="/commerce.html?view=orders">View orders</a>';
   } else if (which === "account") {
-    title.textContent = "Your account";
+    panelTitle().textContent = "Your account";
     body.innerHTML = `<p class="panel-note">${loggedIn ? "Your saved products, orders and account settings live here." : "Sign in to save products and see your orders."}</p><div class="detail-actions"><button type="button" class="solid" data-panel="saved">${visual("heart")} Saved products</button><a class="solid" href="/commerce.html?view=account">Account center</a></div>`;
   } else if (which === "saved") {
-    title.textContent = "Saved products";
+    panelTitle().textContent = "Saved products";
     renderSaved();
   }
   if (!panel.open) panel.showModal();
@@ -1770,7 +2287,7 @@ function showQuickView(id) {
   const max = Math.max(1, Math.min(99, stock || 99));
   const store = storeFor(item);
   mode = "quickview";
-  title.textContent = local("Quick view");
+  panelTitle().textContent = local("Quick view");
   body.innerHTML = `<div class="qv-home">
     <div class="qv-home-photo">${photo(item)}</div>
     <h3 class="qv-home-name">${esc(item.name)}</h3>
@@ -1843,7 +2360,43 @@ document.addEventListener("click", async (event) => {
   const control = event.target.closest(
     "[data-panel],[data-preview],[data-product],[data-category],[data-save],[data-add],[data-minus]",
   );
-  if (!control) return;
+  if (!control) {
+    /* Council Loop 5 (SFE1, E1-P2-3): cards were clickable only via
+       the image / title button — a click on the card body, price row
+       or title padding did nothing, with cursor:auto everywhere. The
+       whole card navigates to the PDP now. This runs only when the
+       click hit no control above, so save / add-to-cart / preview
+       buttons keep their own behaviour (closest() finds them first).
+       Same destination as the title button, bulk mode included. */
+    const card = event.target.closest("#product-grid .product-card, #deals-row .product-card");
+    const productBtn = card?.querySelector("[data-product]");
+    if (productBtn) {
+      location.href = `/commerce.html?view=product&id=${encodeURIComponent(productBtn.dataset.product)}${state.bulk ? "&mode=bulk" : ""}`;
+    }
+    /* Council Loop 6 (SFE1, E1-P1): home Shop-by-Category cards were
+       clickable only via the tiny "Explore now" link / thumbnails —
+       a centre or H3 click did nothing, cursor:auto. Same whole-card
+       pattern as the product cards above and the categories-page
+       .department-card (suite.js): a plain left-click anywhere else
+       on the card follows the card's own Explore link. Inner links
+       (thumbnails, Explore) keep their own targets — the
+       closest("a[href]") guard skips them — and modified clicks are
+       left alone. */
+    if (
+      event.button === 0 &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey
+    ) {
+      const deptCard = event.target.closest("#category-cards .category-card");
+      const deptLink = deptCard?.querySelector(".category-explore");
+      if (deptCard && deptLink && !event.target.closest("a[href],button,input,select,textarea")) {
+        location.href = deptLink.href;
+      }
+    }
+    return;
+  }
   const d = control.dataset;
   if (d.panel) show(d.panel);
   else if (d.preview) showQuickView(d.preview);
@@ -2108,7 +2661,7 @@ document.addEventListener("click", async (event) => {
     const rail = arrow.closest(".rail");
     const track = rail?.querySelector(".rail-track");
     if (!track) return;
-    const card = track.querySelector(".rail-card, .strip-card");
+    const card = track.querySelector(".rail-card, .strip-card, .clean-card");
     const step = (card?.getBoundingClientRect().width ?? 190) + 8;
     const max = track.scrollWidth - track.clientWidth;
     if (arrow.hasAttribute("data-rail-next")) {
@@ -2175,6 +2728,7 @@ function refreshServerState() {
       } catch {
         publicCoupons = [];
       }
+      couponFetchDone = true; /* Loop 13 FE-1: placeholder may resolve */
       countCart();
       await render();
       return;
@@ -2198,35 +2752,12 @@ function refreshServerState() {
     }
     markSaved();
     try {
-      const wallet = await getCoupons();
-      walletCoupons = (Array.isArray(wallet) ? wallet : [])
-        .filter((coupon) => coupon.active !== false)
-        .map((coupon) => ({
-          code: coupon.code,
-          /* Percent codes pay their percent; a baked flat `off` on a
-             percent code is ignored (same rule as checkout). */
-          percent: coupon.kind === "percent" ? coupon.percent || 0 : 0,
-          off: coupon.kind === "percent" ? 0 : coupon.off || 0,
-          min: coupon.min_spend || 0,
-          cap: coupon.max_discount ?? null,
-          /* D-07: carry the expiry through so wallet coupons can show
-             "Valid until …" like catalogue coupons. */
-          expires_at: coupon.expires_at ?? null,
-          scope: coupon.scope || "sitewide",
-          product: coupon.product_id ?? null,
-          productName: coupon.product_id
-            ? (byIdOf(coupon.product_id)?.name ?? coupon.product_id)
-            : null,
-          store: coupon.store_id ?? null,
-          storeName: coupon.store_id
-            ? (stores.find((store) => store.id === coupon.store_id)?.name ?? coupon.store_id)
-            : null,
-        }))
-        .sort((a, b) => (b.off || 0) - (a.off || 0) || (b.percent || 0) - (a.percent || 0));
+      walletCoupons = normaliseWalletCoupons(await getCoupons());
     } catch (err) {
       if (err?.status === 401) loggedIn = false;
       walletCoupons = null;
     }
+    couponFetchDone = true; /* Loop 13 FE-1: placeholder may resolve */
     await render();
     if (mode === "cart") renderCart();
     if (mode === "saved") renderSaved();
@@ -2324,6 +2855,7 @@ async function initCatalog() {
      are simply absent, and a failed hydration leaves honest empty
      states. */
   const catalogBg = ensureCatalog();
+  void fetchCouponsEarly(); /* Loop 13 FE-1: parallel with hydration */
   const deptsBg = refreshDepartments();
   await render();
   try {

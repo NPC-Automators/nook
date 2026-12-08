@@ -7,14 +7,33 @@
     <meta name="description" content="Nook Market Privacy Policy — what data Nook stores, what it never sells, and how to delete your data." />
     <title>Privacy Policy — Nook Market</title>
     <link rel="icon" href="/favicon.ico" />
+    <script>
+      /* Council Loop 11 FE-4 (E5 P3-1): legal HTML is static English and the
+         store-language module swaps Bangla in after first paint, reflowing
+         the page (BN CLS 0.019-0.064). For BN readers, hide the body before
+         first paint (visibility keeps the layout reserved, so no shift on
+         reveal); the inline script at the end of body applies this page's
+         Bangla labels synchronously and reveals before first paint.
+         Failsafe reveals after 4s if localization never runs, so the page
+         can never stay blank. EN is untouched. */
+      try {
+        if (localStorage.getItem("nook-market-store-language") === "bn") {
+          document.documentElement.lang = "bn";
+          document.documentElement.classList.add("bn-pending");
+          setTimeout(function () { document.documentElement.classList.remove("bn-pending"); }, 4000);
+        }
+      } catch (e) {}
+    </script>
     <style>
+      @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
       :root { --red: #F45116; --ink: #191919; --muted: #5c5c5c; --line: #e8e8e8; --soft: #FFF1E9; }
       * { box-sizing: border-box; }
-      body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
+      html.bn-pending body { visibility: hidden; }
+      body { margin: 0; font-family: Jakarta, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
       .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; }
       .skip:focus { left: 8px; top: 8px; }
-      header { border-bottom: 1px solid var(--line); padding: 14px 20px; }
-      header a { color: var(--red); font-weight: 700; text-decoration: none; }
+      header { border-bottom: 1px solid var(--line); padding: 4px 20px; }
+      header a { display: inline-flex; align-items: center; min-height: 44px; color: var(--red); font-weight: 700; text-decoration: none; }
       main { max-width: 720px; margin: 0 auto; padding: 24px 20px 64px; }
       h1 { font-size: 28px; line-height: 1.25; margin: 8px 0 4px; }
       h2 { font-size: 19px; margin: 32px 0 8px; }
@@ -24,8 +43,12 @@
       .notice strong { color: var(--red); }
       code { background: #f4f4f4; padding: 1px 5px; border-radius: 4px; font-size: 14px; }
       a { color: var(--red); }
-      footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; color: var(--muted); font-size: 14px; }
-      footer a { margin: 0 8px; }
+      /* Council Loop 6 (SFE4, E5-P3-1/E7-P3-2): in-body links were 20px
+         tall (15px font, 0 padding). Pad to the 24px tap floor, same
+         pattern as the footer links (28px) — footer untouched. */
+      main a { display: inline-flex; align-items: center; min-height: 24px; }
+      footer { border-top: 1px solid var(--line); padding: 12px 20px; text-align: center; color: var(--muted); font-size: 14px; }
+      footer a { display: inline-flex; align-items: center; min-height: 44px; margin: 0 8px; }
       @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
     </style>
   </head>
@@ -96,10 +119,35 @@
       <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a>
     </footer>
           
+    <script>
+      /* Council Loop 11 FE-4: Bangla for this page's data-i18n nodes, in
+         document order, copied from the store-language.js dictionary.
+         Applied synchronously at parse end (body still hidden by the head
+         script), so BN readers get Bangla at first paint with no EN flash,
+         no reflow and no wait for the 415KB module; the module below then
+         re-applies the same labels as a no-op and stays authoritative.
+         If nodes are added/removed without regenerating this list, the
+         length guard skips it and the module path localizes as before. */
+      try {
+        if (document.documentElement.classList.contains("bn-pending")) {
+          var bnLabels = ["গোপনীয়তা নীতিতে এড়িয়ে যান","← Nook Market-এ ফিরে যান","গোপনীয়তা নীতি","সর্বশেষ আপডেট: ২৯ নভেম্বর ২০২৬","Nook আপনার ব্যক্তিগত তথ্য কারও কাছে বিক্রি করে না।","Nook একটি মার্কেটপ্লেস: এখনো কোনো আসল পেমেন্ট নেওয়া হয় না, তাই Nook কখনো আসল পেমেন্টের তথ্য সংগ্রহ করে না।","১. আমরা যা সংরক্ষণ করি","অ্যাকাউন্টের তথ্য।","নিবন্ধনের সময় আমরা আপনার নাম, ইমেইল ঠিকানা ও একটি ঐচ্ছিক ফোন নম্বর সংরক্ষণ করি। আপনার পাসওয়ার্ড শুধুমাত্র এমন আকারে সংরক্ষিত হয় যা পড়ে বের করা যায় না, এবং তা কখনো আপনার ব্রাউজারে সংরক্ষিত হয় না।","অর্ডার ও ঠিকানা।","ডেলিভারির ঠিকানা, অর্ডার, বিরোধ এবং অর্ডার সম্পর্কে আপনার পাঠানো বার্তা সংরক্ষিত থাকে, যাতে অর্ডারটি ডেলিভারি দেওয়া ও সহায়তা করা যায়।","Nook-এ আপনার কার্যকলাপ।","আপনার কার্ট, উইশলিস্ট, সংরক্ষিত খোঁজ, কুপন ও কয়েন, এবং আপনার চালানো খোঁজগুলো — ফলাফল ফেরাতে একটি খোঁজ Nook-এর নিজস্ব সার্ভারে পাঠাতে হয়।","আপনার ডিভাইসে (localStorage)।","Nook আপনার ব্রাউজারের লোকাল স্টোরেজে ছোট ছোট জিনিস রাখে, যাতে ভিজিটের মাঝেও সাইটটি কাজ করে: আপনার সাইন-ইন টোকেন (","), আপনার ভাষার পছন্দ, আপনার ডেলিভারি শহর, কার্টে কোন পণ্যগুলো বেছেছেন, এবং কোন নোটিশ বা ব্যানার খারিজ করেছেন। আপনার ব্রাউজারের সাইট ডেটা মুছলে এগুলো চলে যায়; আপনি শুধু সাইন আউট হয়ে যাবেন।","২. আমরা যা সংগ্রহ করি না","Nook আসল পেমেন্ট কার্ড বা মোবাইল-ওয়ালেটের তথ্য সংগ্রহ করে না — চেকআউটে কোনো আসল পেমেন্ট নেওয়া হয় না এবং কোনো টাকা লেনদেন হয় না। Nook সরকারি পরিচয়পত্রের নম্বর চায় না, এবং ব্যক্তিগত তথ্য কেনে বা বেচে না।","৩. আপনার তথ্য কারা দেখে","আপনার নাম ও ডেলিভারির ঠিকানা অর্ডারের বিক্রেতাকে দেখানো হয়, যাতে তা ডেলিভারি দেওয়া যায়। আপনার সর্বজনীন রিভিউতে আপনার অ্যাকাউন্টের নাম দেখায়। আর কেউ আপনার ব্যক্তিগত তথ্য পায় না: Nook তা বেচে না, ভাড়া দেয় না, বা বিজ্ঞাপনদাতাদের হাতে তুলে দেয় না। আইন অনুযায়ী তথ্য শেয়ার করতে হলে, আমরা শুধু যতটুকু দরকার ততটুকুই শেয়ার করব।","৪. কতদিন রাখা হয়","অ্যাকাউন্ট ও অর্ডারের রেকর্ড আপনার অ্যাকাউন্ট থাকা পর্যন্ত রাখা হয়, যাতে অর্ডার, ফেরত ও বিরোধ খুঁজে দেখা যায়। আপনার ব্রাউজারে স্থানীয়ভাবে সংরক্ষিত জিনিসগুলো আপনি না মোছা পর্যন্ত থাকে। ডেটাবেস রিসেট হলে তথ্য মুছে যেতে পারে; এটি সেবা চালানোরই অংশ।","৫. আপনার তথ্য মোছা","স্থানীয় তথ্য:","আপনার ব্রাউজার সেটিংসে Nook-এর সাইট ডেটা মুছুন (অথবা এই সাইটের জন্য আপনার ব্রাউজারের “ব্রাউজিং ডেটা মুছুন” অপশনটি ব্যবহার করুন)। এতে সাইন-ইন টোকেন ও স্থানীয়ভাবে সংরক্ষিত সব পছন্দ একসাথে মুছে যায়।","অ্যাকাউন্টের তথ্য:","আপনার অ্যাকাউন্ট ও তার তথ্য মুছে ফেলার অনুরোধ করুন","সহায়তা কেন্দ্র","সহায়তা কেন্দ্রের যোগাযোগের পথের মাধ্যমে। অ্যাকাউন্টের সেটিংস ট্যাব চালু হলে, একই অনুরোধ সেখানেও “আমার তথ্য মুছুন” হিসেবে পাওয়া যাবে।","৬. নিরাপত্তা","সাইন-ইন শুধুমাত্র আপনার ব্রাউজারে সংরক্ষিত একটি টোকেন ব্যবহার করে, এবং পাসওয়ার্ড কখনো সাধারণ লেখায় সংরক্ষিত হয় না। তবুও, কোনো ওয়েবসাইটই পুরোপুরি নিরাপদ নয়: এমন পাসওয়ার্ড ব্যবহার করুন যা আপনি অন্য কোথাও ব্যবহার করেন না, এবং শেয়ার করা ডিভাইসে সাইন আউট করুন।","৭. পরিবর্তন ও যোগাযোগ","Nook বদলালে আমরা এই নীতি আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। আপনার তথ্য সম্পর্কে প্রশ্ন থাকলে:","সহায়তা কেন্দ্র","-এর মাধ্যমে আমাদের সাথে যোগাযোগ করুন। আরও দেখুন আমাদের","ব্যবহারের শর্তাবলি","ও","অ্যাক্সেসিবিলিটি বিবৃতি","।","নুক মার্কেট","ব্যবহারের শর্তাবলি","বিক্রেতার শর্তাবলি","গোপনীয়তা নীতি","অ্যাক্সেসিবিলিটি","সহায়তা কেন্দ্র"];
+          var bnNodes = document.querySelectorAll("[data-i18n]");
+          if (bnNodes.length === bnLabels.length) {
+            bnNodes.forEach(function (el, i) { el.textContent = bnLabels[i]; });
+            document.title = "গোপনীয়তা নীতি — Nook Market";
+            document.documentElement.classList.remove("bn-pending");
+          }
+        }
+      } catch (e) {}
+    </script>
     <script type="module">
       import { applyStaticLabels, label, storeLanguage } from "/market-assets/store-language.js";
-      applyStaticLabels(document);
-      if (storeLanguage() === "bn") document.title = label(document.title);
+      try {
+        applyStaticLabels(document);
+        if (storeLanguage() === "bn") document.title = label(document.title);
+      } finally {
+        document.documentElement.classList.remove("bn-pending");
+      }
     </script>
   </body>
 </html>

@@ -23,7 +23,7 @@
  *   Speed Packages, index question links, "More questions") are NOT
  *   copied: all of them work here. */
 import { isLoggedIn } from "./api.js";
-import { label as local, t, bnDigits } from "./store-language.js";
+import { label as local, t, bnDigits, storeLanguage } from "./store-language.js";
 import {
   getOrders,
   getOrder,
@@ -59,7 +59,12 @@ const fmtDate = (iso) => String(iso ?? "").slice(0, 10) || "—";
 /* ---- Static article bodies (HTML). Every claim is grounded in real
    Nook behaviour: the returns policy page, the Rust backend routes,
    or the absence of a feature (stated as such). ---- */
-const A = (title, group, keywords, body) => ({ title, group, keywords, body });
+const A = (title, group, keywords, body, bodyBn) => ({ title, group, keywords, body, bodyBn });
+/* Council L3 (S-FE-4): every static article carries a Bangla body
+   (bodyBn, 5th A() arg). BN renders it; EN — and any article still
+   missing one — falls back to the English body. */
+const articleBody = (a) =>
+  storeLanguage() === "bn" && a?.bodyBn ? a.bodyBn : (a?.body ?? "");
 
 const ARTICLES = {
   /* Popular solutions — interactive order pickers (no static text). */
@@ -105,6 +110,8 @@ const ARTICLES = {
     "seller no response not replying silent ignores messages",
     `<p>If a seller does not reply to your message, open a dispute from the order and describe what you asked. Once a dispute is open, the seller has <strong>5 days</strong> to respond — the deadline shows on the dispute. If the seller still does not respond within 5 days, the dispute escalates to Nook mediation automatically, or you can escalate it yourself any time from the Disputes tab. The seller may also propose a partial refund (a counter-offer), which you can accept or reject.</p>
      <p>Open a dispute from <a href="/commerce.html?view=orders">Orders &amp; returns</a> — pick the order, choose <strong>Open dispute</strong>, and write what happened. Do not open a second dispute for the same order while one is already open. There is no 48-hour reply rule on Nook — the only response deadline is the 5-day dispute clock.</p>`,
+    `<p>বিক্রেতা আপনার বার্তার উত্তর না দিলে, অর্ডার থেকে একটি বিরোধ খুলে আপনি কী জানতে চেয়েছিলেন তা লিখুন। বিরোধ খোলা হলে বিক্রেতার উত্তর দিতে <strong>৫ দিন</strong> সময় থাকে — সময়সীমাটি বিরোধের পৃষ্ঠায় দেখা যায়। বিক্রেতা ৫ দিনের মধ্যে উত্তর না দিলে বিরোধটি নিজে থেকেই Nook-এর মধ্যস্থতায় চলে যায়, অথবা আপনি যেকোনো সময় বিরোধ ট্যাব থেকে নিজেই সেটি বাড়িয়ে দিতে পারেন। বিক্রেতা আংশিক রিফান্ডের প্রস্তাবও (পাল্টা প্রস্তাব) দিতে পারেন, যা আপনি মেনে নিতে বা প্রত্যাখ্যান করতে পারেন।</p>
+     <p><a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a> থেকে বিরোধ খুলুন — অর্ডারটি বেছে <strong>বিরোধ খুলুন</strong> চাপুন এবং কী ঘটেছে তা লিখুন। একই অর্ডারের জন্য একটি বিরোধ খোলা থাকতে দ্বিতীয় বিরোধ খুলবেন না। Nook-এ ৪৮ ঘণ্টার মধ্যে উত্তরের কোনো নিয়ম নেই — উত্তরের একমাত্র সময়সীমা হলো বিরোধের ৫ দিনের ঘড়ি।</p>`,
   ),
   "product-issue": A(
     "Product Issue",
@@ -113,6 +120,9 @@ const ARTICLES = {
     `<p>If a product arrives damaged, faulty, or different from the listing, report it from the order: open <a href="/commerce.html?view=orders">Orders &amp; returns</a>, pick the order, and choose <strong>Open dispute</strong> (or <strong>Request a return</strong> on a delivered order). Pick the items, the reason, and whether you want a refund only or a return &amp; refund. Add photos of the problem as evidence where the dispute form asks for them.</p>
      <p>Buyer Protection covers delivered orders for <strong>15 days after delivery</strong> for general issues (and <strong>90 days</strong> for non-receipt). Report the issue inside that window.</p>
      <p>Nook does not publish a product-recall list yet. If a product you bought is recalled by its maker, report it the same way — through a dispute on the order — and stop using the item.</p>`,
+    `<p>পণ্য ক্ষতিগ্রস্ত, ত্রুটিপূর্ণ বা তালিকার সঙ্গে না মিলে পৌঁছালে অর্ডার থেকে জানান: <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a> খুলে অর্ডারটি বেছে <strong>বিরোধ খুলুন</strong> চাপুন (ডেলিভারি হওয়া অর্ডারে <strong>ফেরতের আবেদন করুন</strong>)। পণ্যগুলো, কারণ, এবং শুধু রিফান্ড চান নাকি ফেরত ও রিফান্ড চান তা বেছে নিন। বিরোধের ফরম যেখানে চায় সেখানে সমস্যার ছবি প্রমাণ হিসেবে যোগ করুন।</p>
+     <p>ক্রেতা সুরক্ষা ডেলিভারি হওয়া অর্ডারে সাধারণ সমস্যার জন্য ডেলিভারির পর <strong>১৫ দিন</strong> (আর না পাওয়ার ক্ষেত্রে <strong>৯০ দিন</strong>) পর্যন্ত প্রযোজ্য। এই সময়ের মধ্যে সমস্যাটি জানান।</p>
+     <p>Nook এখনো পণ্য প্রত্যাহারের (recall) কোনো তালিকা প্রকাশ করে না। আপনার কেনা কোনো পণ্য তার প্রস্তুতকারক প্রত্যাহার করলে একইভাবে জানান — অর্ডারের বিরোধের মাধ্যমে — এবং পণ্যটি ব্যবহার বন্ধ করুন।</p>`,
   ),
   "speed-packages": A(
     "Speed Packages",
@@ -120,6 +130,8 @@ const ARTICLES = {
     "speed package fast delivery express quick shipping",
     `<p>Track a package from <a href="/commerce.html?view=orders">My Orders</a> — open the order and choose <strong>Track order</strong>. The order page shows its current status and status history, plus the carrier and tracking number the seller set when they shipped it — you can check that number on the courier's own website. Nook itself doesn't issue tracking numbers; the seller adds the carrier and tracking number when marking the order shipped.</p>
      <p>Return status updates after the seller confirms they received a returned item.</p>`,
+    `<p><a href="/commerce.html?view=orders">আমার অর্ডার</a> থেকে প্যাকেজ ট্র্যাক করুন — অর্ডারটি খুলে <strong>অর্ডার ট্র্যাক করুন</strong> বেছে নিন। অর্ডারের পৃষ্ঠায় এর বর্তমান অবস্থা ও অবস্থার ইতিহাস, সাথে বিক্রেতা পাঠানোর সময় যে কুরিয়ার ও ট্র্যাকিং নম্বর দিয়েছেন তা দেখা যায় — সেই নম্বরটি কুরিয়ারের নিজের ওয়েবসাইটে যাচাই করতে পারেন। Nook নিজে ট্র্যাকিং নম্বর দেয় না; বিক্রেতা অর্ডার পাঠানো হিসেবে চিহ্নিত করার সময় কুরিয়ার ও ট্র্যাকিং নম্বর যোগ করেন।</p>
+     <p>বিক্রেতা ফেরত পাওয়া পণ্য পেয়েছেন বলে নিশ্চিত করার পর ফেরতের অবস্থা হালনাগাদ হয়।</p>`,
   ),
   "find-account": {
     title: "Find Account",
@@ -133,12 +145,14 @@ const ARTICLES = {
     "Account management",
     "violation records appeal penalty banned account strike",
     `<p>Nook does not keep violation records for buyer accounts, and there is no appeal flow. If your account stops working, sign out and sign back in; if the problem stays, the account itself has no penalty record to check.</p>`,
+    `<p>Nook ক্রেতাদের অ্যাকাউন্টের জন্য লঙ্ঘনের রেকর্ড রাখে না, এবং আপিল করার কোনো উপায়ও নেই। অ্যাকাউন্ট কাজ করা বন্ধ করলে সাইন আউট করে আবার সাইন ইন করুন; সমস্যা থেকে গেলে অ্যাকাউন্টের কোনো শাস্তির রেকর্ড নেই যা দেখা যাবে।</p>`,
   ),
   "acct-delete": A(
     "How do I delete my account?",
     "Account management",
     "delete account remove close my account erase data",
     `<p>Yes — delete your account from <a href="/commerce.html?view=account&tab=settings">Account → Settings → Delete my account</a>. You confirm once, and the account is permanently deleted and you are signed out. This cannot be undone.</p>`,
+    `<p>হ্যাঁ — <a href="/commerce.html?view=account&tab=settings">অ্যাকাউন্ট → সেটিংস → আমার অ্যাকাউন্ট মুছুন</a> থেকে আপনার অ্যাকাউন্ট মুছুন। একবার নিশ্চিত করলেই অ্যাকাউন্টটি স্থায়ীভাবে মুছে যায় এবং আপনি সাইন আউট হয়ে যান। এটি আর ফেরানো যায় না।</p>`,
   ),
   "acct-find": {
     title: "How can I find my account?",
@@ -151,6 +165,7 @@ const ARTICLES = {
     "Account management",
     "forgot password reset password change password locked out",
     `<p>Password reset exists on the server, but no email is configured yet, so no reset email can be sent — reset is unavailable until email delivery is added. If you cannot sign in, you will need to create a new account with a different email address for now.</p>`,
+    `<p>সার্ভারে পাসওয়ার্ড রিসেট আছে, কিন্তু এখনো কোনো ইমেইল সেট করা হয়নি, তাই কোনো রিসেট ইমেইল পাঠানো যায় না — ইমেইল পাঠানো চালু না হওয়া পর্যন্ত রিসেট করা যাবে না। সাইন ইন করতে না পারলে আপাতত অন্য ইমেইল ঠিকানা দিয়ে নতুন অ্যাকাউন্ট খুলতে হবে।</p>`,
   ),
   "acct-register": A(
     "How do I register on Nook?",
@@ -158,24 +173,29 @@ const ARTICLES = {
     "register sign up create account new account join",
     `<p>Choose <strong>Sign in</strong> in the header, then <strong>Create an account</strong> in the sign-in dialog. You need a name, an email address and a password. Your cart, wishlist, orders and coins are saved to the account once you are signed in.</p>
      <p><button type="button" class="solid" data-help-signin>Create an account</button></p>`,
+    `<p>হেডারে <strong>সাইন ইন</strong> বেছে, তারপর সাইন-ইন ডায়ালগে <strong>অ্যাকাউন্ট তৈরি করুন</strong> চাপুন। আপনার নাম, ইমেইল ঠিকানা ও পাসওয়ার্ড লাগবে। সাইন ইন করলে আপনার কার্ট, পছন্দের তালিকা, অর্ডার ও কয়েন অ্যাকাউন্টে সংরক্ষিত হয়।</p>
+     <p><button type="button" class="solid" data-help-signin>অ্যাকাউন্ট তৈরি করুন</button></p>`,
   ),
   "acct-manage": A(
     "How do I manage my account?",
     "Account management",
     "manage account settings profile account center",
     `<p>Open <a href="/commerce.html?view=account">Account center</a>. It has 11 tabs: Overview, Wishlist, Profile, Addresses, Payment, Notifications, My Coupons, My Coins, Followed stores, Recently viewed and Settings. Your name and profile details live under the Profile tab.</p>`,
+    `<p><a href="/commerce.html?view=account">অ্যাকাউন্ট সেন্টার</a> খুলুন। এতে ১১টি ট্যাব আছে: সংক্ষিপ্ত বিবরণ, পছন্দের তালিকা, প্রোফাইল, ঠিকানা, পেমেন্ট, বিজ্ঞপ্তি, আমার কুপন, আমার কয়েন, ফলো করা দোকান, সম্প্রতি দেখা এবং সেটিংস। আপনার নাম ও প্রোফাইলের তথ্য প্রোফাইল ট্যাবে থাকে।</p>`,
   ),
   "acct-unsubscribe": A(
     "How do I unsubscribe from email notifications?",
     "Account management",
     "unsubscribe email notifications stop emails marketing",
     `<p>Nook does not send marketing emails, so there is nothing to unsubscribe from. Order updates appear in <a href="/commerce.html?view=account&tab=notifications">Notifications</a> in your account instead of by email.</p>`,
+    `<p>Nook কোনো মার্কেটিং ইমেইল পাঠায় না, তাই আনসাবস্ক্রাইব করার মতো কিছু নেই। অর্ডারের হালনাগাদ ইমেইলের বদলে আপনার অ্যাকাউন্টের <a href="/commerce.html?view=account&tab=notifications">বিজ্ঞপ্তি</a>তে আসে।</p>`,
   ),
   "acct-verify": A(
     "How to pass account verification?",
     "Account management",
     "account verification verify identity id check pass verification",
     `<p>Nook has no identity-verification step for buyers. Signing in with your email and password is the only check. If sign-in fails, check the email and password; there is no document upload or code check to pass.</p>`,
+    `<p>ক্রেতাদের জন্য Nook-এ পরিচয় যাচাইয়ের কোনো ধাপ নেই। ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করাই একমাত্র যাচাই। সাইন ইন না হলে ইমেইল ও পাসওয়ার্ড ঠিক আছে কি না দেখুন; পাস করতে কোনো নথি আপলোড বা কোড যাচাইয়ের দরকার নেই।</p>`,
   ),
   /* Ordering & payment */
   "order-change": A(
@@ -183,42 +203,49 @@ const ARTICLES = {
     "Ordering & payment",
     "change order details address color size variant edit order",
     `<p>An order cannot be changed after it is placed — not the address, colour, size or anything else. If the order has not shipped yet, <a href="${articleUrl("cancel")}">cancel it</a> and place a new order with the right details. If it has already shipped, it can no longer be cancelled or changed.</p>`,
+    `<p>অর্ডার দেওয়ার পর তা আর বদলানো যায় না — ঠিকানা, রং, সাইজ বা অন্য কিছুই নয়। অর্ডারটি এখনো না পাঠানো হলে <a href="${articleUrl("cancel")}">বাতিল করুন</a> এবং সঠিক তথ্য দিয়ে নতুন অর্ডার দিন। ইতিমধ্যে পাঠানো হয়ে গেলে তা আর বাতিল বা বদলানো যায় না।</p>`,
   ),
   "order-address": A(
     "How do I save and manage my shipping address before payment?",
     "Ordering & payment",
     "save manage shipping address delivery address add address",
     `<p>Open <a href="/commerce.html?view=account&tab=addresses">Account center → Addresses</a> to add, set as default, or remove addresses. At checkout, pick an address from the delivery address list — the default address is pre-filled.</p>`,
+    `<p><a href="/commerce.html?view=account&tab=addresses">অ্যাকাউন্ট সেন্টার → ঠিকানা</a> খুলে ঠিকানা যোগ করুন, ডিফল্ট করুন বা মুছুন। চেকআউটে ডেলিভারির ঠিকানার তালিকা থেকে একটি ঠিকানা বেছে নিন — ডিফল্ট ঠিকানাটি আগে থেকেই ভরা থাকে।</p>`,
   ),
   "order-cancelled-why": A(
     "Why was my order canceled?",
     "Ordering & payment",
     "why order canceled cancelled closed reason",
     `<p>An order is cancelled either by you (from the order, before it ships) or by the seller. Open the order in <a href="/commerce.html?view=orders">Orders &amp; returns</a> — its status history shows when it was cancelled. Cancelled orders stay visible in your order list with their items and total.</p>`,
+    `<p>অর্ডার বাতিল হয় আপনি নিজে (পাঠানোর আগে, অর্ডার থেকে) অথবা বিক্রেতা বাতিল করলে। <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ অর্ডারটি খুলুন — এর অবস্থার ইতিহাসে কখন বাতিল হয়েছে তা দেখা যায়। বাতিল হওয়া অর্ডারগুলো পণ্য ও মোট অঙ্কসহ আপনার অর্ডারের তালিকায় দেখা যায়।</p>`,
   ),
   "order-bonus": A(
     "Bonus related questions",
     "Ordering & payment",
     "bonus balance bonus points bonus credit",
     `<p>Nook has no Bonus balance. Rewards on Nook are <strong>coins</strong>: check in daily for +20 coins, earn +5 when a delivery is confirmed, and earn +5 for each review you post (once per review). 100 coins are worth ৳10 off at checkout. See <a href="${articleUrl("coupon-coins")}">How do coins work?</a></p>`,
+    `<p>Nook-এ কোনো বোনাস ব্যালান্স নেই। Nook-এ পুরস্কার হলো <strong>কয়েন</strong>: প্রতিদিন চেক-ইনে +২০ কয়েন, ডেলিভারি নিশ্চিত হলে +৫, এবং প্রতিটি রিভিউ পোস্ট করলে +৫ (প্রতি রিভিউতে একবার)। ১০০ কয়েন চেকআউটে ৳১০ ছাড়ের সমান। দেখুন <a href="${articleUrl("coupon-coins")}">কয়েন কীভাবে কাজ করে?</a></p>`,
   ),
   "order-verifying": A(
     "Why does the order status say “Payment being verified”?",
     "Ordering & payment",
     "payment being verified payment pending verification",
     `<p>Nook does not use a “Payment being verified” status. Orders on Nook go Placed → Confirmed → Shipped → Delivered → Completed. No real money moves on Nook, so no order waits on a payment check. If an order stays on Placed, the seller has not confirmed it yet.</p>`,
+    `<p>Nook-এ “পেমেন্ট যাচাই হচ্ছে” বলে কোনো অবস্থা নেই। Nook-এ অর্ডার যায়: অর্ডার হয়েছে → নিশ্চিত করা হয়েছে → পাঠানো হয়েছে → ডেলিভারি হয়েছে → সম্পন্ন। Nook-এ কোনো আসল টাকা লেনদেন হয় না, তাই কোনো অর্ডার পেমেন্ট যাচাইয়ের জন্য অপেক্ষা করে না। কোনো অর্ডার “অর্ডার হয়েছে” অবস্থায় থাকলে বিক্রেতা এখনো তা নিশ্চিত করেননি।</p>`,
   ),
   "order-cant-place": A(
     "Why can't I place an order?",
     "Ordering & payment",
     "cannot place order checkout fails order not placing",
     `<p>Check these, in order:</p><ol><li>You must be <strong>signed in</strong> — checkout needs an account.</li><li>Your cart must contain at least one <strong>available</strong> item. Items that went out of stock are marked unavailable and are not checked out.</li><li>A delivery address and a payment choice are required at checkout (no real money moves).</li></ol><p>If all three are true and checkout still fails, the order may have been placed already — check <a href="/commerce.html?view=orders">Orders &amp; returns</a> before trying again, so you do not order twice.</p>`,
+    `<p>এগুলো ক্রমানুসারে দেখুন:</p><ol><li>আপনাকে <strong>সাইন ইন</strong> থাকতে হবে — চেকআউটে অ্যাকাউন্ট লাগে।</li><li>কার্টে অন্তত একটি <strong>উপলব্ধ</strong> পণ্য থাকতে হবে। স্টক শেষ হয়ে যাওয়া পণ্যে উপলব্ধ নয় বলে চিহ্ন থাকে এবং সেগুলো চেকআউট হয় না।</li><li>চেকআউটে ডেলিভারির ঠিকানা ও পেমেন্টের পছন্দ দরকার (কোনো আসল টাকা লেনদেন হয় না)।</li></ol><p>তিনটিই ঠিক থাকার পরও চেকআউট না হলে অর্ডারটি হয়তো ইতিমধ্যে দেওয়া হয়ে গেছে — দুবার অর্ডার না করতে আবার চেষ্টা করার আগে <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a> দেখে নিন।</p>`,
   ),
   "order-closed": A(
     "My order was closed. What can I do?",
     "Ordering & payment",
     "order closed what to do closed order reopen",
     `<p>A closed order is a cancelled order — it cannot be reopened. Open it in <a href="/commerce.html?view=orders">Orders &amp; returns</a> to see its status history and what it contained. To buy the items again, use <strong>Reorder</strong> on the order, or add them to the cart from the product pages.</p>`,
+    `<p>বন্ধ অর্ডার মানেই বাতিল হওয়া অর্ডার — এটি আর খোলা যায় না। <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ খুলে এর অবস্থার ইতিহাস ও এতে কী ছিল তা দেখুন। পণ্যগুলো আবার কিনতে অর্ডারে <strong>আবার অর্ডার করুন</strong> ব্যবহার করুন, অথবা পণ্যের পৃষ্ঠা থেকে কার্টে যোগ করুন।</p>`,
   ),
   /* Shipping & delivery */
   "ship-pickup": A(
@@ -226,36 +253,42 @@ const ARTICLES = {
     "Shipping & delivery",
     "pick up item pickup point collection locker store pickup",
     `<p>Nook has no pickup points. Every order is delivered to the address on the order. Check the delivery address on the order detail page in <a href="/commerce.html?view=orders">Orders &amp; returns</a>.</p>`,
+    `<p>Nook-এ পণ্য তোলার কোনো পয়েন্ট নেই। প্রতিটি অর্ডার অর্ডারে থাকা ঠিকানায় ডেলিভারি হয়। <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ অর্ডারের বিস্তারিত পৃষ্ঠায় ডেলিভারির ঠিকানা দেখুন।</p>`,
   ),
   "ship-fast": A(
     "Fast Delivery Policy",
     "Shipping & delivery",
     "fast delivery policy express delivery guarantee",
     `<p>Nook has no Fast Delivery programme and no delivery-speed guarantee. The delivery estimate for an order is shown on its order detail page (“Get it by”). Delivery speed depends on the seller and the shipping method chosen at checkout.</p>`,
+    `<p>Nook-এ দ্রুত ডেলিভারির কোনো প্রোগ্রাম নেই এবং ডেলিভারির গতির কোনো নিশ্চয়তাও নেই। অর্ডারের ডেলিভারির আনুমানিক সময় অর্ডারের বিস্তারিত পৃষ্ঠায় (“কবে পাবেন”) দেখা যায়। ডেলিভারির গতি বিক্রেতা ও চেকআউটে বেছে নেওয়া শিপিং পদ্ধতির উপর নির্ভর করে।</p>`,
   ),
   "ship-tracking-change": A(
     "Why does the shipment Tracking number change into a new one which shared with other orders?",
     "Shipping & delivery",
     "tracking number changed shared tracking number different",
     `<p>Nook does not issue carrier tracking numbers at all — there is no tracking number to change or share. The order status shown in <a href="/commerce.html?view=orders">Orders &amp; returns</a> is the tracking record for a Nook order.</p>`,
+    `<p>Nook কুরিয়ারের ট্র্যাকিং নম্বর আদৌ দেয় না — তাই বদলানো বা ভাগ করে দেওয়ার মতো কোনো ট্র্যাকিং নম্বর নেই। <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ দেখানো অর্ডারের অবস্থাই Nook অর্ডারের ট্র্যাকিং রেকর্ড।</p>`,
   ),
   "ship-when": A(
     "When will I receive my order?",
     "Shipping & delivery",
     "when will i receive my order delivery date arrival",
     `<p>Each order shows its own estimate: open the order in <a href="/commerce.html?view=orders">Orders &amp; returns</a> and look for “Get it by” on the order detail page. The estimate depends on the seller and the shipping method. If the date has passed and the order is not delivered, use the <a href="${articleUrl("track")}">Track Parcel</a> picker to check its current status.</p>`,
+    `<p>প্রতিটি অর্ডারে নিজের আনুমানিক সময় দেওয়া থাকে: <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ অর্ডারটি খুলে অর্ডারের বিস্তারিত পৃষ্ঠায় “কবে পাবেন” দেখুন। আনুমানিক সময় বিক্রেতা ও শিপিং পদ্ধতির উপর নির্ভর করে। তারিখ পেরিয়ে গেলেও অর্ডার ডেলিভারি না হলে বর্তমান অবস্থা দেখতে <a href="${articleUrl("track")}">পার্সেল ট্র্যাক করুন</a> পিকারটি ব্যবহার করুন।</p>`,
   ),
   "ship-seller-ship": A(
     "When will seller ship the goods?",
     "Shipping & delivery",
     "when will seller ship goods dispatch ship date",
     `<p>Orders placed now get a ship-by deadline: <strong>ship by 3 days after the order was placed</strong>. The deadline shows on the order detail page. (Older orders placed before the deadline rule may have none.) The seller confirms the order and then ships it; the order status changes to Shipped when they do. An order still unshipped past its ship-by date is auto-cancelled. If an order sits on Placed with no movement, open a dispute — once a dispute is open the seller has 5 days to respond.</p>`,
+    `<p>এখন দেওয়া অর্ডারে পাঠানোর সময়সীমা থাকে: অর্ডার দেওয়ার <strong>৩ দিনের মধ্যে পাঠাতে হবে</strong>। সময়সীমাটি অর্ডারের বিস্তারিত পৃষ্ঠায় দেখা যায়। (সময়সীমার নিয়ম চালুর আগে দেওয়া পুরোনো অর্ডারে এটি নাও থাকতে পারে।) বিক্রেতা প্রথমে অর্ডারটি নিশ্চিত করেন, তারপর পাঠান; পাঠালে অর্ডারের অবস্থা “পাঠানো হয়েছে” হয়। পাঠানোর তারিখ পেরিয়ে গেলেও না পাঠানো অর্ডার নিজে থেকেই বাতিল হয়ে যায়। কোনো অর্ডার “অর্ডার হয়েছে” অবস্থায় আটকে থাকলে বিরোধ খুলুন — বিরোধ খোলা হলে বিক্রেতার উত্তর দিতে ৫ দিন সময় থাকে।</p>`,
   ),
   "ship-faster": A(
     "How to make my packages arrive faster?",
     "Shipping & delivery",
     "make packages arrive faster quicker delivery speed up",
     `<p>Nook has no faster-delivery option to pick at checkout, and delivery speed cannot be changed after an order is placed. The estimate shown on the order detail page is the one the seller and shipping method give. For a future order, check the estimate before you pay.</p>`,
+    `<p>Nook-এ চেকআউটে বেছে নেওয়ার মতো দ্রুত ডেলিভারির কোনো অপশন নেই, এবং অর্ডার দেওয়ার পর ডেলিভারির গতি বদলানো যায় না। অর্ডারের বিস্তারিত পৃষ্ঠায় দেখানো আনুমানিক সময়টিই বিক্রেতা ও শিপিং পদ্ধতি অনুযায়ী নির্ধারিত। পরের অর্ডারের জন্য পেমেন্টের আগে আনুমানিক সময়টি দেখে নিন।</p>`,
   ),
   /* Returns */
   "return-dropped": A(
@@ -263,30 +296,35 @@ const ARTICLES = {
     "Returns",
     "dropped off package returned not returned status not updated",
     `<p>The return status updates only when the seller confirms they received the package. If the status still has not updated after the seller confirms receipt, check the dispute for the order in <a href="/commerce.html?view=orders&tab=disputes">Orders &amp; returns → Disputes</a> and reply there.</p>`,
+    `<p>বিক্রেতা প্যাকেজটি পেয়েছেন বলে নিশ্চিত করার পরই ফেরতের অবস্থা হালনাগাদ হয়। বিক্রেতা পাওয়া নিশ্চিত করার পরও অবস্থা হালনাগাদ না হলে <a href="/commerce.html?view=orders&tab=disputes">অর্ডার ও ফেরত → বিরোধ</a>-এ অর্ডারের বিরোধটি দেখুন এবং সেখানে উত্তর দিন।</p>`,
   ),
   "return-label": A(
     "How to use this Free returns label/QR code?",
     "Returns",
     "free returns label qr code print label return shipping",
     `<p>Nook issues no printable return label or QR code. Return instructions come through the dispute on the order: open <a href="/commerce.html?view=orders&tab=disputes">Orders &amp; returns → Disputes</a>, and follow what the seller writes there. If the seller has not written return instructions, reply in the dispute and ask for them.</p>`,
+    `<p>Nook ছাপানো যায় এমন ফেরতের লেবেল বা QR কোড দেয় না। ফেরতের নির্দেশনা অর্ডারের বিরোধের মাধ্যমে আসে: <a href="/commerce.html?view=orders&tab=disputes">অর্ডার ও ফেরত → বিরোধ</a> খুলে বিক্রেতা সেখানে যা লিখেছেন তা অনুসরণ করুন। বিক্রেতা ফেরতের নির্দেশনা না লিখে থাকলে বিরোধে উত্তর দিয়ে চেয়ে নিন।</p>`,
   ),
   "return-categories": A(
     "What are the detailed categories and items?",
     "Returns",
     "free return categories items exclusions not eligible return",
     `<p>Free returns do not apply to these categories:</p><div class="policy-table-wrap"><table class="commerce-table policy-table"><thead><tr><th scope="col">Category</th><th scope="col">Examples</th></tr></thead><tbody><tr><td>Formal clothing</td><td>Dresses, suits, formal attire</td></tr><tr><td>Hair</td><td>Human hair wigs</td></tr><tr><td>Accessories &amp; luggage</td><td>Shoes, bags &amp; luggage</td></tr><tr><td>Electronics</td><td>Phones, laptops, tablets, projectors, 3D printers, earphones, smart watches, gaming consoles</td></tr></tbody></table></div><p>Other items can be returned within the 15-day Buyer Protection window after delivery (90 days for non-receipt) — see the <a href="/commerce.html?view=returns-policy">Return &amp; refund policy</a>.</p>`,
+    `<p>এই বিভাগগুলোতে বিনামূল্যে ফেরত প্রযোজ্য নয়:</p><div class="policy-table-wrap"><table class="commerce-table policy-table"><thead><tr><th scope="col">বিভাগ</th><th scope="col">উদাহরণ</th></tr></thead><tbody><tr><td>ফরমাল পোশাক</td><td>ড্রেস, স্যুট, ফরমাল পোশাক</td></tr><tr><td>চুল</td><td>মানুষের চুলের উইগ</td></tr><tr><td>অনুষঙ্গ ও লাগেজ</td><td>জুতা, ব্যাগ ও লাগেজ</td></tr><tr><td>ইলেকট্রনিকস</td><td>ফোন, ল্যাপটপ, ট্যাবলেট, প্রজেক্টর, 3D প্রিন্টার, ইয়ারফোন, স্মার্ট ঘড়ি, গেমিং কনসোল</td></tr></tbody></table></div><p>অন্যান্য পণ্য ডেলিভারির পর ১৫ দিনের ক্রেতা সুরক্ষা সময়ের মধ্যে ফেরত দেওয়া যায় (না পাওয়ার ক্ষেত্রে ৯০ দিন) — দেখুন <a href="/commerce.html?view=returns-policy">ফেরত ও রিফান্ড নীতি</a>।</p>`,
   ),
   "return-cancel": A(
     "How can I cancel my return request?",
     "Returns",
     "cancel return request withdraw return undo return",
     `<p>Once a return request (a dispute) is open, there is no cancel button for it on Nook. The seller's response decides it: if the seller declines the return, the request ends; if they accept it, follow the return instructions. Reply in the dispute in <a href="/commerce.html?view=orders&tab=disputes">Orders &amp; returns → Disputes</a> if you no longer want to return the item.</p>`,
+    `<p>ফেরতের আবেদন (একটি বিরোধ) খোলা হলে Nook-এ তা বাতিল করার কোনো বোতাম নেই। বিক্রেতার উত্তরে সিদ্ধান্ত হয়: বিক্রেতা ফেরত প্রত্যাখ্যান করলে আবেদনটি শেষ হয়ে যায়; মেনে নিলে ফেরতের নির্দেশনা অনুসরণ করুন। পণ্যটি আর ফেরত দিতে না চাইলে <a href="/commerce.html?view=orders&tab=disputes">অর্ডার ও ফেরত → বিরোধ</a>-এ বিরোধে উত্তর দিন।</p>`,
   ),
   "return-add-cancel": A(
     "How to add or cancel some return items?",
     "Returns",
     "add cancel return items change return items partial return",
     `<p>Return items are chosen when the dispute is opened — pick the items, the reason, and refund-only or return &amp; refund at that point. After the dispute is open, items cannot be added or removed from it. If you need to return a different item from the same order, that is a separate dispute, and only one open dispute per order is allowed — so settle the first one before opening another.</p>`,
+    `<p>বিরোধ খোলার সময়ই ফেরতের পণ্য বেছে নেওয়া হয় — তখনই পণ্য, কারণ এবং শুধু রিফান্ড নাকি ফেরত ও রিফান্ড তা ঠিক করুন। বিরোধ খোলার পর এতে পণ্য যোগ বা বাদ দেওয়া যায় না। একই অর্ডারের অন্য কোনো পণ্য ফেরত দিতে হলে সেটি আলাদা বিরোধ, এবং প্রতি অর্ডারে একবারে একটি মাত্র খোলা বিরোধ থাকতে পারে — তাই প্রথমটি মিটিয়ে তারপর আরেকটি খুলুন।</p>`,
   ),
   /* Refunds */
   "refund-request": {
@@ -301,42 +339,49 @@ const ARTICLES = {
     "Refunds",
     "refund not received delay refund completed where is refund",
     `<p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method after the refund is approved — the time depends on the bank or wallet, not on Nook. Check the refund in the <a href="${articleUrl("refund")}">Refund Progress</a> picker first: if it shows no refund in progress for the order, no refund was started. Note that no real money moves on Nook.</p>`,
+    `<p>রিফান্ড অনুমোদনের পর আসল পেমেন্ট মাধ্যমে পৌঁছাতে সাধারণত <strong>৩–২০ কর্মদিবস</strong> লাগে — সময়টি ব্যাংক বা ওয়ালেটের উপর নির্ভর করে, Nook-এর উপর নয়। প্রথমে <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে অর্ডারের রিফান্ড দেখুন: সেখানে কোনো রিফান্ড চলমান না দেখালে কোনো রিফান্ড শুরুই হয়নি। মনে রাখবেন, Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
   ),
   "refund-installment": A(
     "Refund Policy for Installment Payments",
     "Refunds",
     "installment payments refund emi refund policy",
     `<p>Nook has no installment payments, so there is no installment-refund policy. Orders are paid in one go at checkout (no real money moves), and refunds follow the normal rule: 3–20 working days to the original payment method once approved.</p>`,
+    `<p>Nook-এ কিস্তিতে পেমেন্ট নেই, তাই কিস্তির রিফান্ডের নীতিও নেই। চেকআউটে অর্ডারের পুরো টাকা একবারে দেওয়া হয় (কোনো আসল টাকা লেনদেন হয় না), এবং রিফান্ড স্বাভাবিক নিয়মে হয়: অনুমোদনের পর আসল পেমেন্ট মাধ্যমে ৩–২০ কর্মদিবস।</p>`,
   ),
   "refund-korea-bank": A(
     "Not applicable to Nook: Bank code & swift code reference for Korea bank transfer only",
     "Refunds",
     "bank code swift code korea bank transfer reference",
     `<p>Nook does not pay refunds by bank transfer, in Korea or anywhere else. Refunds go back to the original payment method, and no real money moves on Nook, so no bank codes or SWIFT references apply.</p>`,
+    `<p>Nook কোরিয়ায় বা অন্য কোথাও ব্যাংক ট্রান্সফারে রিফান্ড দেয় না। রিফান্ড আসল পেমেন্ট মাধ্যমেই ফেরত যায়, এবং Nook-এ কোনো আসল টাকা লেনদেন হয় না, তাই কোনো ব্যাংক কোড বা SWIFT রেফারেন্স প্রযোজ্য নয়।</p>`,
   ),
   "refund-arn": A(
     "What is ARN?",
     "Refunds",
     "arn acquirer reference number refund reference bank",
     `<p>ARN stands for Acquirer Reference Number — a reference your bank can use to trace a card refund. Nook issues no ARN: no real money moves on Nook, so no real card refund — and no ARN — is ever created. If a refund shows as approved in the <a href="${articleUrl("refund")}">Refund Progress</a> picker, allow 3–20 working days for it to reach the original payment method.</p>`,
+    `<p>ARN মানে Acquirer Reference Number — আপনার ব্যাংক কার্ডের রিফান্ড খুঁজতে যে রেফারেন্স ব্যবহার করতে পারে। Nook কোনো ARN দেয় না: Nook-এ কোনো আসল টাকা লেনদেন হয় না, তাই কোনো আসল কার্ড রিফান্ড — এবং কোনো ARN — কখনো তৈরি হয় না। <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে রিফান্ড অনুমোদিত দেখালে আসল পেমেন্ট মাধ্যমে পৌঁছাতে ৩–২০ কর্মদিবস সময় দিন।</p>`,
   ),
   "refund-issues": A(
     "Refund issues",
     "Refunds",
     "refund issues refund problem refund wrong amount",
     `<p>Most refund problems are one of these:</p><ul><li><strong>No refund started:</strong> a refund only starts when a dispute is resolved in your favour or the seller agrees to it. Check the <a href="${articleUrl("refund")}">Refund Progress</a> picker for the order.</li><li><strong>Still waiting:</strong> refunds take 3–20 working days after approval.</li><li><strong>Wrong amount:</strong> the refund amount is shown on the dispute once it is resolved — check it in <a href="/commerce.html?view=orders&tab=disputes">Orders &amp; returns → Disputes</a>.</li></ul><p>No real money moves on Nook.</p>`,
+    `<p>বেশিরভাগ রিফান্ড সমস্যা এর মধ্যে একটি:</p><ul><li><strong>রিফান্ড শুরু হয়নি:</strong> বিরোধ আপনার পক্ষে মিটলে বা বিক্রেতা রাজি হলেই রিফান্ড শুরু হয়। অর্ডারের <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকার দেখুন।</li><li><strong>এখনো অপেক্ষায়:</strong> অনুমোদনের পর রিফান্ড পৌঁছাতে ৩–২০ কর্মদিবস লাগে।</li><li><strong>ভুল অঙ্ক:</strong> বিরোধ মিটে গেলে রিফান্ডের অঙ্ক বিরোধে দেখা যায় — <a href="/commerce.html?view=orders&tab=disputes">অর্ডার ও ফেরত → বিরোধ</a>-এ দেখুন।</li></ul><p>Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
   ),
   "refund-when": A(
     "When will I get my refund?",
     "Refunds",
     "when will i get my refund refund time how long refund",
     `<p>Once a refund is approved, it typically takes <strong>3–20 working days</strong> to reach the original payment method, depending on the bank or wallet. Check whether a refund is in progress for your order with the <a href="${articleUrl("refund")}">Refund Progress</a> picker. No real money moves on Nook.</p>`,
+    `<p>রিফান্ড অনুমোদন হলে আসল পেমেন্ট মাধ্যমে পৌঁছাতে সাধারণত ৩–২০ কর্মদিবস লাগে, ব্যাংক বা ওয়ালেট অনুযায়ী। আপনার অর্ডারে রিফান্ড চলছে কি না তা <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে দেখুন। Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
   ),
   "coupon-not-received": A(
     "Coupon not received",
     "Refunds",
     "coupon not received missing coupon where is my coupon",
     `<p>Coupons you own are listed in <a href="/commerce.html?view=account&tab=coupons">Account center → Coupons</a>. Deal codes shown on the homepage or SuperDeals are copy-codes, not wallet coupons — copy the code and enter it at checkout; they never appear in the wallet. A code that does not apply at checkout will tell you why there (minimum spend, scope, or expiry).</p>`,
+    `<p>আপনার কুপনগুলো <a href="/commerce.html?view=account&tab=coupons">অ্যাকাউন্ট সেন্টার → কুপন</a>-এ তালিকাভুক্ত থাকে। হোমপেজ বা সুপারডিলসে দেখানো ডিল কোডগুলো ওয়ালেট কুপন নয়, কপি-কোড — কোডটি কপি করে চেকআউটে লিখুন; এগুলো কখনো ওয়ালেটে দেখা যায় না। চেকআউটে যে কোড কাজ করে না সেটি সেখানেই কারণ জানিয়ে দেয় (সর্বনিম্ন খরচ, প্রযোজ্য পরিসর, বা মেয়াদ)।</p>`,
   ),
   /* Searching & communicating */
   "contact-seller": A(
@@ -344,18 +389,21 @@ const ARTICLES = {
     "Searching & communicating",
     "contact seller message seller chat seller talk to seller",
     `<p>Seller messaging isn't available on Nook yet — there is no message centre, and the Message buttons have been removed. For anything that needs an answer, open a dispute from the order: once a dispute is open the seller has 5 days to respond, and the dispute escalates to Nook mediation if they don't.</p>`,
+    `<p>Nook-এ বিক্রেতাকে বার্তা পাঠানোর উপায় এখনো নেই — কোনো মেসেজ সেন্টার নেই, এবং বার্তার বোতামগুলো সরিয়ে দেওয়া হয়েছে। উত্তরের প্রয়োজন হলে অর্ডার থেকে বিরোধ খুলুন: বিরোধ খোলা হলে বিক্রেতার উত্তর দিতে ৫ দিন সময় থাকে, আর উত্তর না দিলে বিরোধটি Nook-এর মধ্যস্থতায় চলে যায়।</p>`,
   ),
   "find-item": A(
     "How can I find a specific item?",
     "Searching & communicating",
     "find specific item search product find product",
     `<p>Use the search box in the header — type the product name, brand, or a keyword. Narrow results with the department filter, the price filter, or the sort order. Each product page also shows related items from the same store.</p>`,
+    `<p>হেডারের সার্চ বক্স ব্যবহার করুন — পণ্যের নাম, ব্র্যান্ড বা মূল শব্দ লিখুন। বিভাগের ফিল্টার, দামের ফিল্টার বা সাজানোর ক্রম দিয়ে ফলাফল ছোট করুন। প্রতিটি পণ্যের পৃষ্ঠায় একই দোকানের সম্পর্কিত পণ্যও দেখা যায়।</p>`,
   ),
   "seller-reliable": A(
     "How can I check if a seller is reliable?",
     "Searching & communicating",
     "check seller reliable trustworthy seller rating feedback",
     `<p>Open the store page: it shows the store's rating (when it has one), follower count, and feedback history — buyer reviews for the store with an average rating and a positive-feedback share. The product reviews on each listing are another signal. There is no 48-hour reply rule to judge a seller by; the dispute on an order carries a 5-day seller-response clock.</p>`,
+    `<p>দোকানের পৃষ্ঠা খুলুন: সেখানে দোকানের রেটিং (থাকলে), ফলোয়ার সংখ্যা ও ফিডব্যাকের ইতিহাস দেখা যায় — দোকানের জন্য ক্রেতাদের রিভিউ, গড় রেটিং ও ইতিবাচক ফিডব্যাকের হারসহ। প্রতিটি পণ্যের রিভিউও আরেকটি ইঙ্গিত। বিক্রেতাকে যাচাই করার জন্য ৪৮ ঘণ্টার উত্তরের কোনো নিয়ম নেই; অর্ডারের বিরোধে বিক্রেতার উত্তরের জন্য ৫ দিনের ঘড়ি থাকে।</p>`,
   ),
   /* Coupons & promotions */
   "coupon-apply": A(
@@ -363,36 +411,42 @@ const ARTICLES = {
     "Coupons & promotions",
     "apply coupon codes discounts promo code use coupon checkout",
     `<p>Enter the code at checkout, in the coupon field. Up to <strong>3 codes can stack</strong> (the server checks each one, and the checkout total is the authority on what each code pays). Codes from your <a href="/commerce.html?view=account&tab=coupons">Coupons wallet</a> and copy-codes from deal tiles both work there.</p>`,
+    `<p>চেকআউটে কুপনের ঘরে কোডটি লিখুন। একসাথে সর্বোচ্চ <strong>৩টি কোড ব্যবহার করা যায়</strong> (সার্ভার প্রতিটি যাচাই করে, এবং প্রতিটি কোড কত ছাড় দেয় তা চেকআউটের মোট অঙ্কই চূড়ান্তভাবে জানায়)। আপনার <a href="/commerce.html?view=account&tab=coupons">কুপন ওয়ালেটের</a> কোড ও ডিল টাইলের কপি-কোড — দুটোই সেখানে কাজ করে।</p>`,
   ),
   "coupon-why-not": A(
     "Why can't I use some coupon codes?",
     "Coupons & promotions",
     "why cannot use coupon code invalid coupon expired not working",
     `<p>A code fails for one of these reasons, and checkout tells you which: the order is below the code's <strong>minimum spend</strong>, the code is for a different <strong>store or product</strong> than what is in the cart, the code has <strong>expired</strong>, or it was <strong>already redeemed</strong>. The wallet shows each code's terms next to it.</p>`,
+    `<p>কোড কাজ না করার কারণগুলোর একটি, এবং চেকআউটে কোনটি তা জানিয়ে দেওয়া হয়: অর্ডারটি কোডের <strong>সর্বনিম্ন খরচের</strong> নিচে, কোডটি কার্টের পণ্য বা দোকানের জন্য নয়, কোডের <strong>মেয়াদ শেষ হয়ে গেছে</strong>, অথবা এটি <strong>ইতিমধ্যে ব্যবহার করা হয়েছে</strong>। ওয়ালেটে প্রতিটি কোডের পাশে তার শর্তাবলি দেখা যায়।</p>`,
   ),
   "coupon-get": A(
     "How can I get coupon codes and other discounts?",
     "Coupons & promotions",
     "get coupon codes discounts where coupons free coupons",
     `<p>Coupons you own live in <a href="/commerce.html?view=account&tab=coupons">Account center → Coupons</a>. On a store page, use the <strong>Collect</strong> button on a coupon tile to save it to your wallet. Deal codes are also shown as copy-code tiles on the homepage sale hero and the SuperDeals page — copy the code and enter it at checkout. There is no separate “claim” button on those tiles: copying the code is how you take it.</p>`,
+    `<p>আপনার কুপনগুলো <a href="/commerce.html?view=account&tab=coupons">অ্যাকাউন্ট সেন্টার → কুপন</a>-এ থাকে। দোকানের পৃষ্ঠায় কুপন টাইলে <strong>সংগ্রহ করুন</strong> বোতাম চাপলে সেটি ওয়ালেটে সংরক্ষিত হয়। হোমপেজের সেল হিরো ও সুপারডিলস পৃষ্ঠায় ডিল কোড কপি-কোড টাইল হিসেবেও দেখা যায় — কোডটি কপি করে চেকআউটে লিখুন। সেসব টাইলে আলাদা “দাবি করুন” বোতাম নেই: কোডটি কপি করাই সেটি নেওয়ার উপায়।</p>`,
   ),
   "coupon-affiliate": A(
     "Do you have an Affiliate Program?",
     "Coupons & promotions",
     "affiliate program earn commission promote products referral",
     `<p>Yes — Nook has a buyer-facing affiliate programme (invite-only pilot). Sign up from the <a href="/commerce.html?view=affiliate">Affiliate page</a> with your name, email and channel; approval is manual, and your affiliate code shows in your account once approved. You earn commission on sales made through your code — the rate is set per campaign, so no fixed rate is promised here.</p>`,
+    `<p>হ্যাঁ — Nook-এ ক্রেতাদের জন্য অ্যাফিলিয়েট প্রোগ্রাম আছে (শুধু আমন্ত্রণে, পরীক্ষামূলক)। <a href="/commerce.html?view=affiliate">অ্যাফিলিয়েট পৃষ্ঠা</a> থেকে নাম, ইমেইল ও চ্যানেল দিয়ে সাইন আপ করুন; অনুমোদন হাতে হয়, এবং অনুমোদনের পর আপনার অ্যাফিলিয়েট কোড অ্যাকাউন্টে দেখা যায়। আপনার কোডের মাধ্যমে হওয়া বিক্রিতে আপনি কমিশন পান — হার প্রতিটি ক্যাম্পেইনে ঠিক করা হয়, তাই এখানে কোনো নির্দিষ্ট হার দেওয়া হয়নি।</p>`,
   ),
   "coupon-coins": A(
     "How do coins work?",
     "Coupons & promotions",
     "how do coins work coins earn coins spend coins wallet",
     `<p>Coins are Nook's reward currency. Earn <strong>+20 coins</strong> from the daily check-in in <a href="/commerce.html?view=account&tab=coins">Account center → Coins</a>, <strong>+5 coins</strong> when a delivery is confirmed, and <strong>+5 coins</strong> for each review you post (once per review you write — editing a review doesn't pay again). Spend them at checkout: <strong>100 coins are worth ৳10 off</strong>, up to half of the order subtotal. Your balance is in the Coins wallet — coins are not combined with a cash value anywhere else.</p>`,
+    `<p>কয়েন Nook-এর পুরস্কারের মুদ্রা। আয় করুন: <a href="/commerce.html?view=account&tab=coins">অ্যাকাউন্ট সেন্টার → কয়েন</a>-এ প্রতিদিন চেক-ইনে <strong>+২০ কয়েন</strong>, ডেলিভারি নিশ্চিত হলে <strong>+৫ কয়েন</strong>, এবং প্রতিটি রিভিউ পোস্ট করলে <strong>+৫ কয়েন</strong> (লেখা প্রতি রিভিউতে একবার — রিভিউ সম্পাদনা করলে আবার পাওয়া যায় না)। চেকআউটে খরচ করুন: <strong>১০০ কয়েন ৳১০ ছাড়ের সমান</strong>, অর্ডারের সাবটোটালের অর্ধেক পর্যন্ত। আপনার ব্যালান্স কয়েন ওয়ালেটে আছে — কয়েন অন্য কোনো নগদ মূল্যের সঙ্গে মেশানো হয় না।</p>`,
   ),
   "coupon-combine": A(
     "Can coins be combined with other discounts?",
     "Coupons & promotions",
     "coins combined discounts stack coins coupon together",
     `<p>Yes. Coins and coupon codes can be used together at checkout — tick “use coins” and enter your coupon codes, and the checkout preview shows both discounts before you pay. Coins are worth ৳10 per 100 coins, up to half of the order subtotal.</p>`,
+    `<p>হ্যাঁ। চেকআউটে কয়েন ও কুপন কোড একসাথে ব্যবহার করা যায় — “কয়েন ব্যবহার করুন” টিক দিন এবং কুপন কোড লিখুন, পেমেন্টের আগে চেকআউটের প্রিভিউতে দুটি ছাড়ই দেখা যাবে। কয়েনের মূল্য ১০০ কয়েনে ৳১০, অর্ডারের সাবটোটালের অর্ধেক পর্যন্ত।</p>`,
   ),
   /* Feedback */
   "feedback-leave": A(
@@ -400,18 +454,21 @@ const ARTICLES = {
     "Feedback",
     "leave feedback write review rate product review",
     `<p>Open the product page and choose <strong>Write a review</strong> in the reviews section. Pick a star rating, write what you thought, and post it. Reviews are shown on the product page once posted.</p>`,
+    `<p>পণ্যের পৃষ্ঠা খুলে রিভিউ বিভাগে <strong>রিভিউ লিখুন</strong> বেছে নিন। তারকার রেটিং দিন, আপনার মতামত লিখুন এবং পোস্ট করুন। পোস্ট করার পর রিভিউগুলো পণ্যের পৃষ্ঠায় দেখা যায়।</p>`,
   ),
   "feedback-change": A(
     "How do I change feedback?",
     "Feedback",
     "change feedback edit review update review correct review",
     `<p>Yes — open the product page, find your own review in the reviews section and choose <strong>Edit</strong>. You can change the star rating, title and text; only your own reviews show the Edit button, and the server refuses edits to anyone else's review.</p>`,
+    `<p>হ্যাঁ — পণ্যের পৃষ্ঠা খুলে রিভিউ বিভাগে আপনার নিজের রিভিউটি খুঁজে <strong>সম্পাদনা করুন</strong> বেছে নিন। তারকার রেটিং, শিরোনাম ও লেখা বদলাতে পারেন; শুধু আপনার নিজের রিভিউতেই “সম্পাদনা করুন” বোতাম দেখা যায়, এবং সার্ভার অন্য কারও রিভিউ সম্পাদনা করতে দেয় না।</p>`,
   ),
   "feedback-hidden": A(
     "Why my feedback is not displayed?",
     "Feedback",
     "feedback not displayed review missing review not showing",
     `<p>Reviews appear on the product page once posted, newest first. If yours is missing, check that you posted it while signed in to this account — reviews posted while signed out are not saved. A review on the wrong product page will not show on the one you are looking at.</p>`,
+    `<p>পোস্ট করার পর রিভিউগুলো পণ্যের পৃষ্ঠায় নতুন থেকে পুরোনো ক্রমে দেখা যায়। আপনারটি না দেখা গেলে যাচাই করুন যে এই অ্যাকাউন্টে সাইন ইন থাকা অবস্থায় পোস্ট করেছিলেন কি না — সাইন আউট অবস্থায় পোস্ট করা রিভিউ সংরক্ষিত হয় না। ভুল পণ্যের পৃষ্ঠায় দেওয়া রিভিউ আপনি যে পৃষ্ঠাটি দেখছেন সেটিতে দেখা যাবে না।</p>`,
   ),
   /* Rules & Policies */
   "rules-abuse": A(
@@ -419,30 +476,35 @@ const ARTICLES = {
     "Rules & Policies",
     "abuse of reporting rules false reports misuse report",
     `<p>Nook has no published Abuse of Reporting rules yet. Reports are made from the <a href="/commerce.html?view=disputes-reports">Disputes &amp; Reports</a> page. Reports that are not genuine are ignored; repeated misuse can lead to the report feature being unavailable for the account.</p>`,
+    `<p>Nook-এ রিপোর্টিংয়ের অপব্যবহার নিয়ে এখনো কোনো প্রকাশিত নিয়ম নেই। রিপোর্ট করা হয় <a href="/commerce.html?view=disputes-reports">বিরোধ ও প্রতিবেদন</a> পৃষ্ঠা থেকে। সত্য নয় এমন রিপোর্ট উপেক্ষা করা হয়; বারবার অপব্যবহার করলে অ্যাকাউন্টের জন্য রিপোর্টের সুবিধা বন্ধ হয়ে যেতে পারে।</p>`,
   ),
   "rules-quarantine": A(
     "Notice on Quarantine-Subject Items",
     "Rules & Policies",
     "quarantine subject items restricted items prohibited notice",
     `<p>Nook publishes no quarantine-subject items list. What cannot be sold on Nook is covered in the <a href="/terms.html">Terms of Use</a>. If a listing looks unsafe or illegal, report it from the <a href="/commerce.html?view=disputes-reports">Disputes &amp; Reports</a> page.</p>`,
+    `<p>Nook কোনো কোয়ারেন্টিন-সংক্রান্ত পণ্যের তালিকা প্রকাশ করে না। Nook-এ কী বিক্রি করা যায় না তা <a href="/terms.html">ব্যবহারের শর্তাবলি</a>-তে আছে। কোনো তালিকা অনিরাপদ বা অবৈধ মনে হলে <a href="/commerce.html?view=disputes-reports">বিরোধ ও প্রতিবেদন</a> পৃষ্ঠা থেকে রিপোর্ট করুন।</p>`,
   ),
   "rules-promo-benefits": A(
     "Promotion Benefits Terms & Conditions",
     "Rules & Policies",
     "promotion benefits terms conditions promo benefits",
     `<p>Nook has no published Promotion Benefits terms yet. The promotions that exist are the ones shown on the site — deal prices, coupons and coins — and each of those states its own terms where it appears (minimum spend, expiry, stacking at checkout).</p>`,
+    `<p>Nook-এ এখনো কোনো প্রকাশিত প্রমোশন সুবিধার শর্তাবলি নেই। যেসব প্রমোশন আছে সেগুলোই সাইটে দেখা যায় — ডিলের দাম, কুপন ও কয়েন — এবং প্রতিটি যেখানে দেখা যায় সেখানেই নিজের শর্ত জানায় (সর্বনিম্ন খরচ, মেয়াদ, চেকআউটে একসাথে ব্যবহার)।</p>`,
   ),
   "rules-promo-terms": A(
     "Promotional Terms & Conditions",
     "Rules & Policies",
     "promotional terms conditions sale terms promo terms",
     `<p>Nook has no published Promotional terms document yet. Sale prices, coupons and coin rewards work as described on the pages that show them, and the checkout total is always the authority on what a promotion pays. The site's general rules are in the <a href="/terms.html">Terms of Use</a>.</p>`,
+    `<p>Nook-এ এখনো কোনো প্রকাশিত প্রমোশনাল শর্তাবলির নথি নেই। সেলের দাম, কুপন ও কয়েন পুরস্কার যেসব পৃষ্ঠায় দেখা যায় সেখানে বর্ণনা অনুযায়ীই কাজ করে, এবং কোনো প্রমোশন কত দেয় তা চেকআউটের মোট অঙ্কই সবসময় চূড়ান্তভাবে জানায়। সাইটের সাধারণ নিয়ম <a href="/terms.html">ব্যবহারের শর্তাবলি</a>-তে আছে।</p>`,
   ),
   "rules-coupon-terms": A(
     "Coupons Terms & Conditions",
     "Rules & Policies",
     "coupons terms conditions coupon rules voucher terms",
     `<p>Coupon rules on Nook: up to 3 codes stack at checkout; each code is checked by the server against its minimum spend, scope (sitewide, store or product) and expiry; an already-redeemed code cannot be used again. See <a href="${articleUrl("coupon-apply")}">How can I apply coupon codes</a> and <a href="${articleUrl("coupon-why-not")}">Why can't I use some coupon codes?</a></p>`,
+    `<p>Nook-এ কুপনের নিয়ম: চেকআউটে সর্বোচ্চ ৩টি কোড একসাথে ব্যবহার করা যায়; প্রতিটি কোড সার্ভার তার সর্বনিম্ন খরচ, প্রযোজ্য পরিসর (সাইটজুড়ে, দোকান বা পণ্য) ও মেয়াদের বিপরীতে যাচাই করে; ইতিমধ্যে ব্যবহার করা কোড আবার ব্যবহার করা যায় না। দেখুন <a href="${articleUrl("coupon-apply")}">কুপন কোড কীভাবে ব্যবহার করবেন</a> এবং <a href="${articleUrl("coupon-why-not")}">কিছু কুপন কোড কেন ব্যবহার করা যায় না?</a></p>`,
   ),
   /* Tax & invoice */
   "tax-invoice": A(
@@ -450,30 +512,35 @@ const ARTICLES = {
     "Tax & invoice",
     "invoice receipt get invoice download receipt bill",
     `<p>Open the order in <a href="/commerce.html?view=orders">Orders &amp; returns</a> and choose <strong>Invoice</strong> on the order detail page. The invoice shows the order number, items, totals and payment method. Cancelled orders are marked as cancelled on the invoice.</p>`,
+    `<p><a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ অর্ডারটি খুলে অর্ডারের বিস্তারিত পৃষ্ঠায় <strong>ইনভয়েস</strong> বেছে নিন। ইনভয়েসে অর্ডার নম্বর, পণ্য, মোট অঙ্ক ও পেমেন্টের মাধ্যম দেখা যায়। বাতিল হওয়া অর্ডার ইনভয়েসে বাতিল হিসেবে চিহ্নিত থাকে।</p>`,
   ),
   "tax-nz": A(
     "Not applicable to Nook: Notice on New Zealand GST Tax",
     "Tax & invoice",
     "new zealand gst tax nz tax",
     `<p>Not applicable to Nook. Nook sells in Bangladesh only and does not handle New Zealand GST.</p>`,
+    `<p>Nook-এর ক্ষেত্রে প্রযোজ্য নয়। Nook শুধু বাংলাদেশে বিক্রি করে এবং নিউজিল্যান্ডের GST দেখে না।</p>`,
   ),
   "tax-astep": A(
     "Not applicable to Nook: What is the US Sales Tax Exemption Program (ASTEP)?",
     "Tax & invoice",
     "us sales tax exemption program astep america tax exempt",
     `<p>Not applicable to Nook. Nook sells in Bangladesh only; there is no US sales-tax exemption programme.</p>`,
+    `<p>Nook-এর ক্ষেত্রে প্রযোজ্য নয়। Nook শুধু বাংলাদেশে বিক্রি করে; যুক্তরাষ্ট্রের সেলস-ট্যাক্স ছাড়ের কোনো প্রোগ্রাম নেই।</p>`,
   ),
   "tax-korea": A(
     "Not applicable to Nook: Tax Policy on South Korea",
     "Tax & invoice",
     "tax policy south korea korean tax",
     `<p>Not applicable to Nook. Nook sells in Bangladesh only and does not handle South Korean tax.</p>`,
+    `<p>Nook-এর ক্ষেত্রে প্রযোজ্য নয়। Nook শুধু বাংলাদেশে বিক্রি করে এবং দক্ষিণ কোরিয়ার কর দেখে না।</p>`,
   ),
   "tax-eu": A(
     "Not applicable to Nook: Tax Policy on European Union",
     "Tax & invoice",
     "tax policy european union eu tax vat europe",
     `<p>Not applicable to Nook. Nook sells in Bangladesh only and does not handle European Union tax.</p>`,
+    `<p>Nook-এর ক্ষেত্রে প্রযোজ্য নয়। Nook শুধু বাংলাদেশে বিক্রি করে এবং ইউরোপীয় ইউনিয়নের কর দেখে না।</p>`,
   ),
 };
 
@@ -681,7 +748,7 @@ async function renderPickedOrder(kind, orderId, host) {
             .join("") +
           `<p><a href="/commerce.html?view=orders&tab=disputes">${local("View in Disputes")}</a></p>`
         : `<h3>${local("Return this order")}</h3>
-           <p>${t("Returns are opened from the order itself. On the order page, choose <strong>Request a return</strong> (delivered orders) or <strong>Open dispute</strong>, pick the items and the reason, and choose refund-only or return & refund. Buyer Protection covers delivered orders for 15 days after delivery (90 days for non-receipt).", "রিটার্ন অর্ডার থেকেই খোলা হয়। অর্ডারের পৃষ্ঠায় <strong>রিটার্নের অনুরোধ করুন</strong> (ডেলিভারি হওয়া অর্ডার) অথবা <strong>বিরোধ খুলুন</strong> বেছে নিন, পণ্য ও কারণ বেছে নিন, এবং শুধু ফেরত অথবা রিটার্ন ও ফেরত বেছে নিন। ক্রেতা সুরক্ষা ডেলিভারি হওয়া অর্ডারে ডেলিভারির পর ১৫ দিন (না পাওয়ার ক্ষেত্রে ৯০ দিন) পর্যন্ত প্রযোজ্য।")}</p>
+           <p>${t("Returns are opened from the order itself. On the order page, choose <strong>Request a return</strong> (delivered orders) or <strong>Open dispute</strong>, pick the items and the reason, and choose refund-only or return & refund. Buyer Protection covers delivered orders for 15 days after delivery (90 days for non-receipt).", "ফেরত অর্ডার থেকেই খোলা হয়। অর্ডারের পৃষ্ঠায় <strong>ফেরতের আবেদন করুন</strong> (ডেলিভারি হওয়া অর্ডার) অথবা <strong>বিরোধ খুলুন</strong> বেছে নিন, পণ্য ও কারণ বেছে নিন, এবং শুধু রিফান্ড অথবা ফেরত ও রিফান্ড বেছে নিন। ক্রেতা সুরক্ষা ডেলিভারি হওয়া অর্ডারে ডেলিভারির পর ১৫ দিন (না পাওয়ার ক্ষেত্রে ৯০ দিন) পর্যন্ত প্রযোজ্য।")}</p>
            <p><a class="solid" href="/commerce.html?view=order&id=${esc(o.id)}">${local("Open the order to start a return")}</a></p>`);
   } else if (kind === "refund") {
     host.innerHTML =
@@ -761,9 +828,9 @@ function helpHomeHTML() {
     </form>
     <div class="help-search-results" id="help-search-results" hidden></div>
     <p class="help-quick">${local("Quick links:")}
-      <a href="${articleUrl("track")}">${local("I haven't received my goods")}</a> ·
-      <a href="${articleUrl("refund")}">${local("Refund issues")}</a> ·
-      <a href="${articleUrl("product-issue")}">${local("Not satisfied with the product")}</a>
+      <span class="help-quick-item"><a href="${articleUrl("track")}">${local("I haven't received my goods")}</a> ·</span>
+      <span class="help-quick-item"><a href="${articleUrl("refund")}">${local("Refund issues")}</a> ·</span>
+      <span class="help-quick-item"><a href="${articleUrl("product-issue")}">${local("Not satisfied with the product")}</a></span>
     </p>
   </section>
   <section class="help-section" aria-labelledby="help-popular">
@@ -828,7 +895,7 @@ function renderSearchResults(query) {
 function articleHTML(id) {
   const a = ARTICLES[id];
   if (!a) {
-    return `<div class="help-root" data-help-root>${crumbHTML([[local("Article not found")]])}<p class="help-empty">${local("This help article does not exist.")} <a href="${helpUrl()}">${local("Back to the Help Center")}</a></p></div>`;
+    return `<div class="help-root" data-help-root>${crumbHTML([[local("Article not found")]])}<h1>${local("Article not found")}</h1><p class="help-empty">${local("This help article does not exist.")} <a href="${helpUrl()}">${local("Back to the Help Center")}</a></p></div>`;
   }
   let body = "";
   if (a.kind === "picker") {
@@ -842,7 +909,7 @@ function articleHTML(id) {
       </div>
       <div class="help-recovery-detail" id="help-recovery-detail"></div>`;
   } else {
-    body = `<div class="help-article-body">${a.body}</div>`;
+    body = `<div class="help-article-body">${articleBody(a)}</div>`;
   }
   return `<div class="help-root" data-help-root>
     ${crumbHTML([[local(a.group), helpUrl({ section: "index" })], [local(a.title)]])}
@@ -889,6 +956,51 @@ function indexHTML() {
       <p><a class="quiet" href="${helpUrl({ section: "eva" })}">${local("Ask Eva — automated help")}</a></p>
     </div>
   </div>
+</div>`;
+}
+
+
+/* Council L3 (S-FE-4): ?view=help&section=shipping|refund|returns|orders
+   used to fall through to the help home — a deep link that shows the home
+   is a dead link. Map the section slug to its article group and render
+   that group's page. Unknown sections still show the home. */
+const SECTION_GROUPS = {
+  shipping: "Shipping & delivery",
+  delivery: "Shipping & delivery",
+  refund: "Refunds",
+  refunds: "Refunds",
+  returns: "Returns",
+  return: "Returns",
+  orders: "Ordering & payment",
+  ordering: "Ordering & payment",
+  payment: "Ordering & payment",
+  account: "Account management",
+  coupons: "Coupons & promotions",
+  promotions: "Coupons & promotions",
+  feedback: "Feedback",
+  rules: "Rules & Policies",
+  policies: "Rules & Policies",
+  tax: "Tax & invoice",
+  invoice: "Tax & invoice",
+  searching: "Searching & communicating",
+  communicating: "Searching & communicating",
+  seller: "Searching & communicating",
+};
+const sectionGroup = (section) => {
+  const key = String(section ?? "").trim().toLowerCase();
+  if (SECTION_GROUPS[key]) return SECTION_GROUPS[key];
+  const g = GROUPS.find(([name]) => name.toLowerCase() === key);
+  return g ? g[0] : null;
+};
+function sectionHTML(group) {
+  const [, ids] = GROUPS.find(([g]) => g === group) ?? [];
+  return `<div class="help-root" data-help-root>
+  ${crumbHTML([[local("All categories"), helpUrl({ section: "index" })], [local(group)]])}
+  <h1>${esc(local(group))}</h1>
+  <div class="help-index-main">
+    <ul>${(ids ?? []).map((id) => `<li><a href="${articleUrl(id)}">${esc(local(articleTitle(id)))}</a></li>`).join("")}</ul>
+  </div>
+  <p><a href="${helpUrl()}">${local("← Back to the Help Center")}</a></p>
 </div>`;
 }
 
@@ -1299,6 +1411,12 @@ function evaBindPillWatchers() {
     style.id = "eva-pill-hide-style";
     style.textContent = [
       ".eva-pill { transition: opacity .18s ease, visibility .18s ease; }",
+      /* Council L3 (S-FE-4): the wrapper itself kept pointer-events:auto
+         while the pill was hidden, so the invisible 141x47 wrapper ate
+         taps on controls underneath ("Mark as read"). The wrapper never
+         takes taps; only the visible pill and the open panel do. */
+      "#eva-widget { pointer-events: none; }",
+      "#eva-widget .eva-pill, #eva-widget .eva-panel { pointer-events: auto; }",
       "#eva-widget.eva-pill-hidden .eva-pill { opacity: 0; visibility: hidden; pointer-events: none; }",
       "@media (prefers-reduced-motion: reduce) { .eva-pill { transition: none; } }",
     ].join("\n");
@@ -1324,6 +1442,36 @@ function evaBindPillWatchers() {
       debounce = setTimeout(evaSyncPillVisibility, 150);
     });
     obs.observe(main, { childList: true, subtree: true });
+  }
+  /* Council L5 (SFE4, E1-P3-5): the site footer lives OUTSIDE
+     #suite-main, so the main observer above never sees it paint.
+     The pill mounts hidden and the first sync shows it while the
+     footer is still empty; when the footer (trending chips) paints
+     after the last 5s re-check, nothing re-syncs and the pill stays
+     visible over the chips. Observe the whole body but react only
+     to mutations that touch a footer — its late arrival, a repaint
+     replacing the node, inner paints, or attribute changes — and
+     re-sync on those. The filter keeps the cost to one cheap tag
+     check per record; the sync itself stays debounced at 150ms. */
+  if (typeof MutationObserver === "function" && document.body) {
+    let fDebounce = 0;
+    const fSchedule = () => {
+      evaTextDirty = true;
+      clearTimeout(fDebounce);
+      fDebounce = setTimeout(evaSyncPillVisibility, 150);
+    };
+    const touchesFooter = (n) => {
+      if (!n || n.nodeType !== 1) return false;
+      return n.tagName === "FOOTER" || n.closest?.("footer") || n.querySelector?.("footer");
+    };
+    const bodyObs = new MutationObserver((muts) => {
+      for (const m of muts) {
+        if (touchesFooter(m.target)) { fSchedule(); return; }
+        for (const n of m.addedNodes) if (touchesFooter(n)) { fSchedule(); return; }
+        for (const n of m.removedNodes) if (touchesFooter(n)) { fSchedule(); return; }
+      }
+    });
+    bodyObs.observe(document.body, { childList: true, subtree: true, attributes: true });
   }
   window.addEventListener("load", evaSyncPillVisibility);
   /* Late layout shifts (images) can move a control under the pill. */
@@ -1361,22 +1509,158 @@ function mountEvaWidget() {
   evaSyncPillVisibility();
 }
 
-/* ---- Take over the help view after suite.js paints ---- */
-function mountHelp() {
+/* ---- Help tap targets + affiliate channel localisation (L5 SFE4) ---- */
+/* Council L5 (SFE4, E7 P3-2): help nav links measured 16–21px tall
+   (quick links, "More topics", index/search-result links) — below the
+   24px tap floor. Help has no CSS file of its own (its rules live in
+   market.css, owned elsewhere), so this module injects one small
+   <style> for its own nav links. In-article body links are left
+   alone: they are inline in flowing text, and a 24px box there would
+   re-space every paragraph. */
+let helpTapCssDone = false;
+function ensureHelpTapCSS() {
+  if (helpTapCssDone || !document.head) return;
+  helpTapCssDone = true;
+  const style = document.createElement("style");
+  style.id = "help-tap-css";
+  style.textContent = [
+    ".help-root .help-quick a,",
+    ".help-root .help-crumb a,",
+    ".help-root .help-faq-head > a,",
+    ".help-root .help-faq-topic p a,",
+    ".help-root .help-popular-btn,",
+    ".help-root .help-index-group li a,",
+    ".help-root .help-index-main > ul li a,",
+    ".help-root .help-search-results li a,",
+    ".help-root .help-more p a,",
+    ".help-root > p > a {",
+    "  display: inline-flex; align-items: center; min-height: 24px;",
+    "}",
+    ".help-root .help-index-group li a,",
+    ".help-root .help-index-main > ul li a,",
+    ".help-root .help-search-results li a {",
+    "  padding: 2px 0;",
+    "}",
+    /* D4-16: separator stays attached to its link (never stranded at a
+       line start/end) and the centred lines balance; popular buttons
+       stretch to equal row height with centred labels. */
+    ".help-root .help-quick { text-wrap: balance; }",
+    ".help-root .help-quick-item { white-space: nowrap; }",
+    ".help-root .help-popular { align-items: stretch; }",
+    ".help-root .help-popular-btn { display: flex; align-items: center; justify-content: center; height: 100%; text-align: center; }",
+  ].join("\n");
+  document.head.append(style);
+}
+
+/* Council L5 (SFE4, E5-P2-1): the affiliate page (rendered by
+   suite.js, outside this module's files) lists its 8 channel types
+   as raw English strings — in the info block and in the
+   register-interest <select> — on a fully Bangla page. The channel
+   VALUES must stay English (the backend validates the signup against
+   the English list), so this localizes only the displayed text, in
+   BN only, re-applying after every suite.js repaint. Hand-translated;
+   each label was checked to read naturally in Bangla. The text-node
+   pass also catches the channel name inside the post-submit confirm
+   and the enrolled-section sentences for signed-in affiliates. */
+const AFFILIATE_CHANNEL_BN = {
+  Influencer: "ইনফ্লুয়েন্সার",
+  "Chat groups": "চ্যাট গ্রুপ",
+  "Content / blog sites": "কনটেন্ট / ব্লগ সাইট",
+  "Coupon sites": "কুপন সাইট",
+  "Price comparison sites": "মূল্য তুলনা সাইট",
+  "Cashback sites": "ক্যাশব্যাক সাইট",
+  "Networks and agencies": "নেটওয়ার্ক ও এজেন্সি",
+  "Deal sites": "ডিল সাইট",
+};
+function localizeAffiliateChannels() {
+  if (storeLanguage() !== "bn") return;
+  for (const li of document.querySelectorAll(".pkf-channels li")) {
+    const bn = AFFILIATE_CHANNEL_BN[li.textContent.trim()];
+    if (bn) li.textContent = bn;
+  }
+  for (const opt of document.querySelectorAll('select[name="channel"] option')) {
+    const bn = AFFILIATE_CHANNEL_BN[opt.textContent.trim()];
+    if (bn) opt.textContent = bn;
+  }
+  /* Any other visible occurrence of a channel name on the affiliate
+     page (confirm / enrolled sentences) — exact-token replacement
+     only, so nothing else on the page can be touched. */
   const main = $("suite-main");
-  /* Only replace suite.js output once it has actually painted —
-     mounting over an empty <main> would be wiped by paint(). */
-  if (!main || !main.innerHTML.trim() || main.querySelector("[data-help-root]")) return false;
-  const section = p.get("section") || "";
-  const article = p.get("article") || "";
+  if (!main) return;
+  const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    let v = node.nodeValue;
+    for (const [en, bn] of Object.entries(AFFILIATE_CHANNEL_BN)) {
+      if (v.includes(en)) v = v.split(en).join(bn);
+    }
+    if (v !== node.nodeValue) node.nodeValue = v;
+  }
+}
+let affiliateWatchObs = null;
+function watchAffiliate() {
+  if (affiliateWatchObs) return;
+  const main = $("suite-main");
+  if (!main) return;
+  localizeAffiliateChannels();
+  affiliateWatchObs = new MutationObserver(() => {
+    /* Stay armed across SPA view switches: only act on the
+       affiliate view, so other commerce views pay nothing. */
+    if (new URLSearchParams(location.search).get("view") !== "affiliate") return;
+    localizeAffiliateChannels();
+  });
+  affiliateWatchObs.observe(main, { childList: true, subtree: true });
+}
+
+/* ---- Take over the help view after suite.js paints ---- */
+/* Council L4 (S-FE-4, E7 P3-1): the old mount waited for suite.js to
+   paint the FAQ first, then replaced it — and gave up after ~8s. If
+   suite.js paint stalls or dies (its boot swallows paint errors),
+   <main> stayed empty forever: verified live — with the paint dead,
+   main measured 0 chars at 2s/10s/16s and the article never mounted.
+   The article content is static (pickers self-load after paint), so
+   mount it as soon as #suite-main exists, painted or not. A later
+   suite.js paint() that wipes it is re-mounted at once by the
+   persistent watcher below — the wipe/re-mount is one microtask, so
+   the page never ships an empty <main>. Params are re-read from the
+   live URL on every mount (SPA tab switches change them without a
+   reload). */
+function mountHelp() {
+  const q = new URLSearchParams(location.search);
+  if ((q.get("view") || "categories") !== "help") return false;
+  const main = $("suite-main");
+  if (!main || main.querySelector("[data-help-root]")) return false;
+  const section = q.get("section") || "";
+  const article = q.get("article") || "";
   let html;
   if (article) html = articleHTML(article);
   else if (section === "eva") html = evaFullHTML();
   else if (section === "records") html = recordsHTML();
   else if (section === "index") html = indexHTML();
-  else html = helpHomeHTML();
+  else if (section) {
+    const g = sectionGroup(section);
+    html = g ? sectionHTML(g) : helpHomeHTML();
+  } else html = helpHomeHTML();
   main.innerHTML = html;
   document.title = `${main.querySelector("h1")?.textContent ?? local("Help Center")} · Nook Market`;
+  /* Council L5 (SFE4, E5-P1): restore the search query + focus the
+     re-paint just destroyed, before the user types the next char. */
+  const searchInput = $("help-search");
+  if (searchInput) {
+    if (helpSearchQuery) {
+      searchInput.value = helpSearchQuery;
+      renderSearchResults(helpSearchQuery);
+    }
+    if (helpSearchFocused) {
+      searchInput.focus({ preventScroll: true });
+      try {
+        searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+      } catch {
+        /* setSelectionRange can throw on some input types; search is fine. */
+      }
+    }
+  }
   /* Picker articles and service records load live data after the paint. */
   const pickerHost = $("help-picker");
   if (pickerHost) renderPicker(pickerHost.dataset.helpPicker, pickerHost);
@@ -1385,25 +1669,59 @@ function mountHelp() {
   return true;
 }
 
+/* Council L5 (SFE4, E5-P1): the help root is re-painted when the boot
+   catalogue prefetch lands, and the repaint replaces the #help-search
+   node — a query typed in the first seconds was lost with focus.
+   Keep the query + focus in module state (the delegated input/focus
+   listeners below maintain them) and give them back to the re-mounted
+   input at once, so early typing is never lost. */
+let helpSearchQuery = "";
+let helpSearchFocused = false;
+
+/* Re-mount whenever suite.js repaints #suite-main without our root
+   (late first paint, re-paint after sign-in, SPA tab switch). Stays
+   armed for the life of the page while the URL is still view=help;
+   disconnects once navigation leaves the help view. */
+let helpWatchObs = null;
+function watchHelpMain() {
+  if (helpWatchObs) return;
+  const main = $("suite-main");
+  if (!main) return;
+  helpWatchObs = new MutationObserver(() => {
+    if (new URLSearchParams(location.search).get("view") !== "help") {
+      helpWatchObs.disconnect();
+      helpWatchObs = null;
+      return;
+    }
+    mountHelp();
+  });
+  helpWatchObs.observe(main, { childList: true });
+}
+
 function boot() {
   mountEvaWidget();
+  ensureHelpTapCSS();
+  /* Council L5 (SFE4, E5-P2-1): arm the affiliate localizer on every
+     commerce load — it no-ops unless the view is affiliate, so SPA
+     switches into the view are covered too. */
+  watchAffiliate();
   if (view !== "help") return;
-  if (mountHelp()) return;
-  /* suite.js paints asynchronously — wait for its content, then
-     replace it. Give up after ~8s so a stuck paint is not hidden. */
+  if (mountHelp()) {
+    watchHelpMain();
+    return;
+  }
+  /* #suite-main is static HTML so this is only a fallback (e.g. the
+     node was replaced) — keep trying briefly, then rely on the
+     watcher. */
   let tries = 0;
   const timer = setInterval(() => {
     tries += 1;
-    if (mountHelp() || tries > 32) clearInterval(timer);
+    if (mountHelp() || tries > 120) {
+      clearInterval(timer);
+      watchHelpMain();
+    }
   }, 250);
-  const main = $("suite-main");
-  if (main) {
-    const obs = new MutationObserver(() => {
-      if (mountHelp()) obs.disconnect();
-    });
-    obs.observe(main, { childList: true });
-    setTimeout(() => obs.disconnect(), 9000);
-  }
+  watchHelpMain();
 }
 
 /* ---- Events (delegated; survives suite.js repaints) ---- */
@@ -1437,7 +1755,7 @@ document.addEventListener("click", async (event) => {
       } else if (a?.kind === "recovery") {
         box.innerHTML = `<p><a class="solid" href="${articleUrl(qid)}">Open account recovery options</a></p>`;
       } else {
-        box.innerHTML = a?.body ?? "";
+        box.innerHTML = articleBody(a);
       }
     }
     return;
@@ -1530,7 +1848,34 @@ document.addEventListener("submit", (event) => {
 
 document.addEventListener("input", (event) => {
   const input = event.target.closest("#help-search");
-  if (input) renderSearchResults(input.value);
+  if (input) {
+    /* Council L5 (SFE4, E5-P1): remember every keystroke so a
+       repaint can give the query back to the new input node. */
+    helpSearchQuery = input.value;
+    renderSearchResults(input.value);
+  }
+});
+
+/* Council L5 (SFE4, E5-P1): track whether the help search had focus.
+   The boot repaint blurs the input ~1ms BEFORE it replaces the node,
+   so a focusout handler that reads isConnected synchronously sees the
+   node still connected and wrongly clears the flag — then mountHelp()
+   restores the query but not the focus, and the rest of the typing
+   goes nowhere (reproduced 11/12 forced-race runs: val kept the
+   partial query, focus stayed lost). Defer the clear by 50ms and
+   re-check then: if the node was replaced meanwhile it is detached
+   and the flag stays set, so the re-mount restores focus. A genuine
+   tab-away leaves the node connected and still clears the flag. */
+document.addEventListener("focusin", (event) => {
+  if (event.target?.id === "help-search") helpSearchFocused = true;
+});
+document.addEventListener("focusout", (event) => {
+  if (event.target?.id !== "help-search") return;
+  const node = event.target;
+  setTimeout(() => {
+    if (!node.isConnected) return;
+    if (document.activeElement !== node) helpSearchFocused = false;
+  }, 50);
 });
 
 document.addEventListener("change", (event) => {

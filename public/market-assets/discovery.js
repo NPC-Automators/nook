@@ -1,6 +1,6 @@
 import { label, t, displayNumber, bnDigits } from "./store-language.js";
 import { departments, departmentMap, normalizeApiDepartments, applyApiDepartments } from "./taxonomy.js";
-import { esc, stores, read, bulkUnitPrice, products, ensureCatalog } from "./suite-data.js";
+import { esc, stores, read, bulkUnitPrice, products, ensureCatalog, storeFor, isCatalogLoaded } from "./suite-data.js";
 import { getApi, noteApiError, fetchCatalogPage } from "./catalog.js";
 
 const known = new Set(departments.map(([id]) => id));
@@ -60,7 +60,12 @@ const size = 18;
 const aliases = {
   sneakers: "sneaker|trainer",
   "sport shoes": "sports shoes",
-  "bags & handbags": "bag",
+  /* Loop 15 FE-1: word boundaries — bare "ring" matched every
+     earring (Rings showed 13 earrings + 3 rings) and bare "bag"
+     matched the Baggit brand. */
+  rings: "\\brings?\\b",
+  earrings: "\\bearrings?\\b",
+  "bags & handbags": "\\bbags?\\b|handbags?|wallets?",
   "sarees & kurtas": "sari|kurta",
   shirts: "\\bshirt",
   "t-shirts & polos": "tee|polo|t-shirt",
@@ -322,17 +327,22 @@ export function resolveSubId(dept, sub) {
   return dept ? `${dept}-${slugSub(value)}` : value;
 }
 /* Normalise a ?sub= URL value to the display name the rest of the UI
-   uses, accepting either form; "" when it matches nothing in the
-   department (an id for this department is kept as-is so the exact-id
-   match in findResults still applies). */
+   uses, accepting either form. Loop 15 FE-1 (P2): the old version
+   dropped any sub that was not in the department's CURRENT children
+   list — but API-only subs (women Bottoms/Dresses, footwear Flats,
+   men Clothing, …) only join that list after refreshDepartments()
+   merges GET /departments, so a cold load silently dropped the sub
+   and landed on the WHOLE department ("1–18 of 42" for Bottoms,
+   whose real total is 10), then the boot repaint sometimes flipped
+   it to the real subtotal. An explicit ?sub= is the shopper's
+   stated filter: keep it (id form resolves to its display name when
+   known). A genuinely unknown sub now honestly returns 0 results
+   with its chip visible to clear, instead of pretending the whole
+   department was asked for. */
 export function normalizeSubParam(dept, raw) {
-  const value = String(raw ?? "");
+  const value = String(raw ?? "").trim().slice(0, 80);
   if (!value || !dept) return "";
-  const name = resolveSubName(dept, value);
-  if ((departmentMap[dept]?.children ?? []).includes(name)) return name;
-  if ((departmentMap[dept]?.children ?? []).includes(value)) return value;
-  if (value.startsWith(dept + "-")) return value;
-  return "";
+  return resolveSubName(dept, value);
 }
 export function searchState(params) {
   const cat = params.get("department");
@@ -340,7 +350,16 @@ export function searchState(params) {
   const maxRaw = number(params.get("max"));
   const brandRaw = (params.get("brand") || "").slice(0, 30);
   return {
-    category: known.has(cat) || groupIds.has(cat) || cat === "deals" ? cat : "all",
+    /* Loop 15 FE-1: `known` is frozen at module load from the local
+       taxonomy, but refreshDepartments() merges API-only departments
+       (music, …) into departmentMap afterwards. Without the dynamic
+       check those departments parsed as "all" — which is how the
+       categories page linked music/CDs: subResultCounts() ran it as
+       an unfiltered search (725 > 0) and linked a dead end. */
+    category:
+      known.has(cat) || departmentMap[cat] || groupIds.has(cat) || cat === "deals"
+        ? cat
+        : "all",
     sub: normalizeSubParam(cat, params.get("sub")),
     /* Loop 6 (H3): `?search=` is an alias for `?q=` — a shared or
        bookmarked `/?search=shoes` URL used to render the unfiltered
@@ -444,7 +463,10 @@ export function filterChips(state, hrefFor) {
     return t(`Under ৳${fmt(max)}`, `৳${displayNumber(Number(max))}-এর নিচে`);
   };
   if (state.sub)
-    chips.push({ label: state.sub, next: { ...state, sub: "" } });
+    /* Loop 15 FE-1: sub names have dictionary entries (Jeans → জিন্স);
+       the chip was raw English in BN. label() is identity in EN and
+       for unknown names. */
+    chips.push({ label: label(state.sub), next: { ...state, sub: "" } });
   if (state.brand)
     chips.push({ label: state.brand, next: { ...state, brand: "" } });
   if (state.seller) {
@@ -550,15 +572,104 @@ export function filterChips(state, hrefFor) {
    not in a per-render bind call no caller would remember. */
 const BRAND_POPULAR_COUNT = 8;
 function brandFilterHTML(state) {
-  if (!brands.length) return "";
-  const counts = new Map();
-  for (const item of products) {
-    if (!item?.brand) continue;
-    counts.set(item.brand, (counts.get(item.brand) ?? 0) + 1);
+  /* Loop 15 FE-1 (brand-facet CLS): render the group shell from
+     first paint; market.css reserves its settled height so the
+     real list swaps in without moving anything below it. */
+  const brandShell = `<details class="facet-group facet-brand" open aria-busy="true"><summary>${label("Brand")}</summary><div class="facet-options brand-filter" aria-hidden="true"></div></details>`;
+  if (!brands.length) return brandShell;
+  /* D2-04: on a scoped view (query/category/any filter) the counts and
+     the brand set must come from the current result set, not the whole
+     catalogue — global counts offered brands with 0 results here.
+     Scoped at render time (brand cleared, every other filter kept, so
+     alternative brands in this result set stay selectable); the
+     suite/market DOM post-passes then find nothing to change. Only
+     settled catalogue data may scope it: before hydration the group
+     stays absent (as it already did while `brands` was empty) instead
+     of painting global counts that later pop out. Case variants merge
+     (Fila/FILA = one option, best casing kept), programme brands are
+     excluded unless selected — matching the post-passes' end state. */
+  const isScopedView =
+    state.query ||
+    (state.category && state.category !== "all") ||
+    state.sub ||
+    state.brand ||
+    state.seller ||
+    state.rating ||
+    state.deal ||
+    state.freeship ||
+    state.choice ||
+    state.stock ||
+    state.bulk ||
+    (state.min !== "" && state.min != null) ||
+    (state.max !== "" && state.max != null) ||
+    Object.values(state.attrs ?? {}).some((values) => values.length);
+  let ranked;
+  if (isScopedView) {
+    if (!isCatalogLoaded() || !products.length) return brandShell;
+    const scoped = new Map();
+    /* Query tokens are re-matched against name/brand/description only:
+       findResults()' haystack also carries the department display name,
+       so q=watch matched all 62 "Jewelry, Watches & Accessories" items
+       client-side while the server grid shows 5 — the exact D2-04
+       dead-brand list. Name/brand/description is what the server
+       search matches, so every brand offered here has a real result.
+       (Exact server counts still need the suite post-pass to use the
+       server set like market.js does; this render must not paint
+       dead brands in the meantime.) */
+    const tokens = normText(state.query).split(/\s+/).filter(Boolean);
+    const queryHit = (item) => {
+      if (!tokens.length) return true;
+      const words = normText(`${item.name} ${item.brand ?? ""} ${item.description ?? ""}`)
+        .split(/[^a-z0-9]+/).filter(Boolean);
+      const stem = (w) => (w.length > 1 && w.endsWith("s") ? w.slice(0, -1) : w);
+      return tokens.every((token) =>
+        words.some((hay) =>
+          hay === token ||
+          stem(hay) === stem(token) ||
+          (Math.min(hay.length, token.length) >= 4 &&
+            (hay.startsWith(token) || token.startsWith(hay)))) ||
+        (querySynonyms[token] ?? []).some((alt) =>
+          words.some((hay) => hay === alt || stem(hay) === stem(alt))));
+    };
+    const first = findResults(products, { ...state, brand: "", query: "", page: 1 }, storeFor);
+    for (let page = 1; page <= first.pages; page++) {
+      const res = page === 1 ? first : findResults(products, { ...state, brand: "", query: "", page }, storeFor);
+      for (const item of res.rows) {
+        if (!queryHit(item)) continue;
+        if (!item?.brand) continue;
+        const key = item.brand.toLowerCase();
+        const hit = scoped.get(key);
+        if (hit) {
+          hit.count += 1;
+          hit.casings.set(item.brand, (hit.casings.get(item.brand) ?? 0) + 1);
+          hit.brand = [...hit.casings.entries()].sort(
+            (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+          )[0][0];
+        } else {
+          scoped.set(key, { brand: item.brand, count: 1, casings: new Map([[item.brand, 1]]) });
+        }
+      }
+    }
+    ranked = [...scoped.values()]
+      .filter(({ brand }) =>
+        !["nook choice", "generic"].includes(brand.toLowerCase()) ||
+        brand.toLowerCase() === state.brand?.toLowerCase())
+      .map(({ brand, count }) => ({ brand, count }))
+      .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand));
+    /* A selected brand with no rows in the scoped set stays visible. */
+    if (state.brand && !ranked.some(({ brand }) => brand.toLowerCase() === state.brand.toLowerCase()))
+      ranked.push({ brand: state.brand, count: 0 });
+    if (!ranked.length) return "";
+  } else {
+    const counts = new Map();
+    for (const item of products) {
+      if (!item?.brand) continue;
+      counts.set(item.brand, (counts.get(item.brand) ?? 0) + 1);
+    }
+    ranked = brands
+      .map((brand) => ({ brand, count: counts.get(brand) ?? 0 }))
+      .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand));
   }
-  const ranked = brands
-    .map((brand) => ({ brand, count: counts.get(brand) ?? 0 }))
-    .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand));
   /* L24 W1 (W4-7): "Nook Choice" is a programme, not a brand (it
      already has its own Deals & discounts facet), and "Generic" is
      the unbranded fallback value — neither belongs in "Popular
@@ -587,7 +698,7 @@ function brandFilterHTML(state) {
 <p class="brand-group-label" data-brand-popular-label>${t("Popular brands", "জনপ্রিয় ব্র্যান্ড")}</p>
 ${popular.map(radio).join("")}
 <div class="brand-rest" data-brand-rest${selectedInRest ? ' data-expanded="1"' : " hidden"}>${rest.map(radio).join("")}</div>
-<button type="button" class="text-button brand-more" data-brand-more data-show-all="${esc(showAll)}" data-show-less="${esc(showLess)}" aria-expanded="${selectedInRest ? "true" : "false"}">${selectedInRest ? showLess : showAll}</button>
+<button type="button" class="text-button brand-more" data-brand-more${rest.length ? "" : " hidden"} data-show-all="${esc(showAll)}" data-show-less="${esc(showLess)}" aria-expanded="${selectedInRest ? "true" : "false"}">${selectedInRest ? showLess : showAll}</button>
 <p class="brand-none" data-brand-none hidden></p>
 </div></details>`;
 }
@@ -669,7 +780,7 @@ export function searchFilters(state, opts = {}) {
      Only stores with >= 1 product are offered — plus the currently
      selected seller, so an explicitly chosen store is never dropped
      mid-search. */
-  return `${chips}<div class="small-heading"><h3>${label("Filters")}</h3><button type="button" class="text-button" data-search-clear>${label("Clear")}</button></div>
+  return `${chips}<div class="small-heading facet-head"><h3>${label("Filters")}</h3><button type="button" class="text-button facet-clear" data-search-clear>${label("Clear")}</button></div>
  <p class="facet-pending" data-facet-pending hidden>${t("Selection not applied yet — press Apply filters to update the results.", "নির্বাচন এখনো প্রয়োগ হয়নি — ফলাফল আপডেট করতে ফিল্টার প্রয়োগ করুন চাপুন।")}</p>
  <details class="facet-group" open><summary>${label("Deals & discounts")}</summary><div class="facet-options">
  <label class="facet-check"><input type="checkbox" name="deals" value="1" ${state.deal ? "checked" : ""}> ${label("Sale")}</label>
@@ -679,15 +790,15 @@ export function searchFilters(state, opts = {}) {
  <label class="facet-radio"><input type="radio" name="rating" value="0" ${!state.rating ? "checked" : ""}> ${label("All")}</label>
  <label class="facet-radio"><input type="radio" name="rating" value="4" ${state.rating === 4 ? "checked" : ""}> ★★★★ &amp; ${label("up")}</label></div></details>
  ${brandHtml}
- <label>${label("Seller")}<select name="seller"><option value="">${label("All sellers")}</option>${stores.filter((s) => (s.product_count ?? 0) > 0 || s.id === state.seller).map((s) => `<option value="${s.id}" ${s.id === state.seller ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+ <details class="facet-group facet-seller" open><summary>${label("Seller")}</summary><div class="facet-options"><label class="facet-seller-label"><span class="sr-only">${label("Seller")}</span><select class="facet-seller-select" name="seller"><option value="">${label("All sellers")}</option>${stores.filter((s) => (s.product_count ?? 0) > 0 || s.id === state.seller).map((s) => `<option value="${s.id}" ${s.id === state.seller ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label></div></details>
  ${attrHtml}
- <fieldset><legend>${label("Price (BDT)")}</legend><div class="facet-options">${PRICE_PRESETS.map(
+ <fieldset class="facet-group facet-price"><legend>${label("Price (BDT)")}</legend><div class="facet-options">${PRICE_PRESETS.map(
    (p) =>
      /* Loop 7 (I2): preset labels go through label() — "Under ৳500"
         was hardcoded English while the rail heading translated. */
      `<label class="facet-radio"><input type="radio" name="preset" value="${p.value}" ${preset === p.value ? "checked" : ""}> ${esc(label(p.label))}</label>`,
  ).join("")}</div><div class="range-input"><input aria-label="${label("Minimum price")}" name="min" min="0" type="number" placeholder="${label("Min")}" value="${state.min}"><input aria-label="${label("Maximum price")}" name="max" min="0" type="number" placeholder="${label("Max")}" value="${state.max}"></div><button class="solid price-ok">${label("OK")}</button></fieldset>
- <label class="facet-check"><input type="checkbox" name="stock" value="1" ${state.stock ? "checked" : ""}> ${label("In stock")}</label><button class="solid">${label("Apply filters")}</button>`;
+ <div class="facet-apply-bar"><label class="facet-check"><input type="checkbox" name="stock" value="1" ${state.stock ? "checked" : ""}> ${label("In stock")}</label><button class="solid">${label("Apply filters")}</button></div>`;
 }
 export function applyFilters(state, form) {
   const f = new FormData(form),
@@ -946,17 +1057,20 @@ export function findResults(products, state, sellerOf) {
 }
 export function pageLinks(state, pages) {
   if (pages <= 1) return "";
+  /* Council L5 (S-FE-2, E6-P2-1): page numbers and Prev/Next go
+     through the BN helpers — the nav aria-label was already Bangla
+     while the visible links stayed Latin ("1 … 16", "Next ›"). */
   return [
     state.page > 1
-      ? `<a href="${esc(urlState({ ...state, page: state.page - 1 }))}" data-result-page="${state.page - 1}">‹ Previous</a>`
+      ? `<a href="${esc(urlState({ ...state, page: state.page - 1 }))}" data-result-page="${state.page - 1}">${label("‹ Previous")}</a>`
       : "",
     ...Array.from(
       { length: pages },
       (_, i) =>
-        `<a href="${esc(urlState({ ...state, page: i + 1 }))}" data-result-page="${i + 1}" aria-current="${state.page === i + 1 ? "page" : "false"}">${i + 1}</a>`,
+        `<a href="${esc(urlState({ ...state, page: i + 1 }))}" data-result-page="${i + 1}" aria-current="${state.page === i + 1 ? "page" : "false"}">${t(String(i + 1), bnDigits(i + 1))}</a>`,
     ),
     state.page < pages
-      ? `<a href="${esc(urlState({ ...state, page: state.page + 1 }))}" data-result-page="${state.page + 1}">Next ›</a>`
+      ? `<a href="${esc(urlState({ ...state, page: state.page + 1 }))}" data-result-page="${state.page + 1}">${label("Next ›")}</a>`
       : "",
   ].join("");
 }
@@ -1034,7 +1148,12 @@ export async function findResultsRemote(
     state.deal ||
     state.bulk ||
     Object.values(state.attrs ?? {}).some((values) => values.length);
-  if (needsHydrated) {
+  const hydrated = async () => {
+    /* Sub matching resolves stored ids through the departments map
+       (home-home-d-cor → "Home Décor"); make sure that map has landed
+       before the predicate runs — shared/cached, so this is free
+       after boot's own refreshDepartments(). */
+    if (state.sub) await refreshDepartments().catch(() => {});
     await ensureCatalog();
     let pool = products;
     if (choice) pool = pool.filter((item) => item.choice);
@@ -1048,7 +1167,8 @@ export async function findResultsRemote(
         pool = pool.filter((item) => item.category === dealDept);
     }
     return { ...findResults(pool, state, sellerOf), source: "api", ok: true };
-  }
+  };
+  if (needsHydrated) return hydrated();
   const query = {
     ...(state.query ? { q: state.query } : {}),
     ...(state.category !== "all" ? { category: state.category } : {}),
@@ -1076,6 +1196,27 @@ export async function findResultsRemote(
        mirror that instead of rendering a false empty page. */
     state.page = Math.max(1, page.total_pages);
     page = await fetchCatalogPage({ ...query, page: state.page });
+  }
+  /* Loop 15 FE-1 (P2, subcategory dead-ends): 22/109 category links
+     landed on "No results". Root cause: the categories page links
+     TAXONOMY sub names (women Jeans, footwear Dress Shoes,
+     accessories Rings…) because subResultCounts() — the local
+     findResults() predicate, exact-sub OR name-alias — finds real
+     products for them, but the search page sent the name to the
+     API's ?sub=, which only matches the STORED sub (women-bottoms,
+     footwear-formal-shoes, accessories-jewelry), so it returned 0
+     for products that exist (API q= totals: Dress Shoes 8, Sandals
+     11, Rings 16, Jeans 10). The API stays authoritative when it has
+     an exact-sub result set (Bottoms 10, Shirts 3, Sneakers 28…);
+     only an API-empty sub/query search falls back to the same
+     predicate that justified linking it, so link and landing can
+     never disagree about emptiness again. The query arm covers the
+     trending chip q=laptop-sleeve (API 0; the predicate's
+     hyphen-folded token matches the laptop-sleeve product). A
+     genuinely empty search still returns the API's honest 0. */
+  if (page.ok && page.total === 0 && (state.sub || state.query)) {
+    const local = await hydrated();
+    if (local.total > 0) return local;
   }
   return {
     total: page.total,

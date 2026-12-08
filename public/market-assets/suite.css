@@ -219,6 +219,17 @@
 .suite-form .solid:hover {
   background: linear-gradient(135deg, #F45116, #E8490B);
 }
+/* Council L3 (FX3-FE-A): a disabled primary must read as disabled
+   from the stylesheet — the seller KYC Resubmit button used an
+   inline opacity stopgap (seller.js:941); this rule replaces it.
+   The plain .solid:disabled covers primaries outside .suite-main /
+   .suite-form (e.g. Seller Center, rendered inside commerce.html). */
+.suite-main .solid:disabled,
+.suite-form .solid:disabled,
+.solid:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
 .suite-badge {
   display: inline-flex;
   align-items: center;
@@ -235,6 +246,57 @@
 .suite-badge.red {
   color: var(--red-dark);
   background: var(--red-soft);
+}
+/* Council L4 (S-FE-2): .suite-badge sets display:inline-flex, which
+   overrides the UA [hidden] rule — a badge hidden for a non-discounted
+   variant (PDP price at/above MRP) must actually disappear. */
+.suite-badge[hidden] { display: none; }
+/* Council L5 (S-FE-2, E2-P1-2): same class of rule for a struck MRP
+   hidden when the shown price is at/above it — the <s> rules below
+   (.pdp-price s, .mini-copy s) set colour/size only, but state the
+   [hidden] win explicitly so a future display rule cannot revive it. */
+.pdp-price s[hidden], .mini-copy s[hidden], .rich-price s[hidden], .qv-price-box s[hidden] { display: none; }
+/* Council L4 (S-FE-2): PDP @390 full-scroll CLS 0.11–0.14 — the sticky
+   header's category-nav collapse (storefront.css FX6:
+   body:not(.nav-at-top) .market-nav { max-height: 0 }) shrinks the
+   header 161px → 106px on scroll and expands it back at scrollY<=8;
+   the expand at the top moves MAIN 55px with no scroll-anchoring
+   compensation (scrollY can't go below 0) — one 0.048–0.065 shift per
+   return-to-top (measured 0.0477 twice, earring 390 EN; E2's 0.0652
+   is the same 55px at full impact). The collapse itself is free on
+   the way down (anchoring compensates); the expand at the top is not.
+   Hold the nav row: the category nav stays visible in the sticky
+   header while scrolling, so the header never changes height and
+   MAIN never moves. Higher specificity than the storefront.css rule
+   (suite.css loads FIRST, so an identical selector would lose).
+   This intentionally retires the FX6 collapse — nav-always-visible
+   is the CLS-safe form; if the collapse is wanted back it needs a
+   reserved-height form, not max-height:0. */
+body:not(.nav-at-top) .market-header .market-nav {
+  max-height: 56px;
+  min-height: 46px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  opacity: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+  pointer-events: auto;
+}
+/* Council L4 (S-FE-2): PDP inline links were 15–21px tall (E8) —
+   below the 24px tap floor. Inline-flex + min-height:24px on the
+   PDP's inline links only; rail-card links are block cards and are
+   NOT touched. Rows grow 3–9px; no layout break (verified live). */
+.pdp-info .meta-row a,
+.pdp-info .review-link a,
+.pdp .buy-soldby a,
+.pdp .service-commitment a,
+.pdp .buy-service a,
+.store-card-main .store-rating-line a,
+#suite-main .suite-block .small-heading a,
+.pdp-belongs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
 }
 /* L12 P5: persistent bulk-ship validation error in the seller orders
    bulk bar (the 2.4s toast alone was missed). */
@@ -277,6 +339,21 @@
    are compact cards with both actions, not a ~500px void with one
    pill. The heading above already carries the explanation. */
 #suite-main > .surface.empty-suite.gate-card { min-height: 0; max-width: 560px; margin-inline: auto; padding: 28px 24px; }
+/* Council L3 (S-FE-2): load-error states are the same void in
+   another guise (1229×464 @1280, 366×490 @390 on cart/checkout) —
+   compact like the gates. Used via errorState() in suite.js. */
+#suite-main > .surface.empty-suite.error-card { min-height: 0; max-width: 560px; margin-inline: auto; padding: 28px 24px; }
+/* Council L3 (S-FE-2): the "Image unavailable" fallback block
+   (.product-no-image, storefront.css) zeroes its own font-size, so
+   the words were invisible — a grey box with a glyph. The copy rides
+   in this child, which sets its own size; the ::before glyph stays
+   above it (grid auto-placement stacks the two rows, centred). */
+.product-no-image .img-fallback-label { font-size: 12px; line-height: 1.4; color: #66666F; text-align: center; padding: 0 8px; overflow-wrap: anywhere; }
+/* Council L3 (S-FE-2): PDP wishlist button carries a heart icon next
+   to the label (was text-only); the glyph mask inherits the button
+   colour like the zoom label's icon. */
+.pdp-wishlist-btn { display: inline-flex; align-items: center; gap: 6px; }
+.pdp-wishlist-btn .glyph { width: 16px; height: 16px; }
 .gate-card .gate-actions { justify-content: center; flex-wrap: wrap; }
 .empty-suite p {
   margin-block: 6px 14px;
@@ -337,6 +414,7 @@
 .department-card {
   padding: 15px;
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
 .department-card header {
   border-bottom: 1px solid var(--line);
@@ -397,14 +475,20 @@
   padding: 4px;
   background: #fff;
   overflow: hidden;
+  position: relative;
+  min-height: 0;
 }
 .pdp-thumb[aria-pressed="true"] {
   border-color: var(--ink);
   outline: 1px solid var(--ink);
 }
 .pdp-thumb img {
-  width: 100%;
-  height: 100%;
+  /* L10 FE-2: absolute inside the aspect-ratio box — intrinsic
+     image size must never grow the thumb (see .pdp-slide). */
+  position: absolute;
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
   object-fit: contain;
 }
 .thumb-zoom {
@@ -423,8 +507,14 @@
   padding: 22px;
 }
 .pdp-photo img {
-  width: 100%;
-  height: 100%;
+  /* L10 FE-2 (P2-1): absolute inside the aspect-ratio .pdp-photo
+     box (22px padding) so a late-loading hero cannot grow the
+     gallery column and shove the sections below it — the desktop
+     twin of the mobile .pdp-slide reserve. */
+  position: absolute;
+  inset: 22px;
+  width: calc(100% - 44px);
+  height: calc(100% - 44px);
   min-height: 0;
   object-fit: contain;
   mix-blend-mode: multiply;
@@ -484,6 +574,11 @@
 .review-link a {
   color: var(--red-deep);
   text-decoration: underline;
+  /* Council L11 FE-2 (E2 P3-2): "1 Review" rendered as "1Review" —
+     the DOM text is correct, but Jakarta's space at 12px measures
+     only ~2.1px (BN ~3.1px) under a continuous underline, so the
+     gap reads as missing. Widen the word gap to a visible ~3.5px. */
+  word-spacing: 0.12em;
 }
 .stars {
   color: var(--ink);
@@ -1250,6 +1345,26 @@
   font-size: 12px;
   margin: 4px 0 0;
 }
+/* Council L7 (S-FE-2, E3-P3-4): the toast is fixed at bottom:12px
+   with z-index 4 (market.css) while the mobile bottom nav is fixed
+   at bottom:0 with z-index 90 (storefront.css, ≤760px) — at 390px the
+   toast slid UNDER the nav and its lower half was hidden. Lift it
+   above the 56px nav (68px = nav + 12px gap, plus safe-area) and
+   above the nav layer (95), still below dialogs (100) so a transient
+   confirmation keeps waiting behind an open dialog, as designed. */
+@media (max-width: 760px) {
+  .toast {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    z-index: 95;
+  }
+}
+/* Council L7 (S-FE-2, E2-P3-2): the Add-to-cart button is no longer
+   `disabled` while its POST is in flight (a disabled button swallows
+   the click entirely) — aria-disabled + .is-adding marks it instead,
+   so a re-click reaches the queue guard. */
+.is-adding {
+  opacity: 0.55;
+}
 /* Loop 18 (L18-B P3): a scrollable table with no affordance reads as
    clipped — e.g. Recent orders at 390px, where Status is cut at the
    card edge. Scroll-shadow: a soft shadow sits at the right edge
@@ -1855,8 +1970,22 @@ button.solid[data-do="confirm-receipt"]:hover {
    sat ~15px below the label's centre on single-line payment rows.
    Native-size radio, vertically centred on the label — the whole label
    row stays the click target, so the touch target does not shrink.
-   Delivery rows (multi-line labels) centre the same way and read fine. */
-.ship-option-row input[type="radio"] { flex: 0 0 auto; width: 18px; height: 18px; min-height: 0; margin: 0; }
+   Delivery rows (multi-line labels) centre the same way and read fine.
+   Council L5 (S-FE-2, E7-P3-6): 18px is below the 24px tap floor —
+   the box is 24px now; the row is flex + align-items:center, so the
+   dot stays centred on single- and multi-line rows alike. */
+.ship-option-row input[type="radio"] { flex: 0 0 auto; width: 24px; height: 24px; min-height: 0; margin: 0; }
+/* Council L5 (S-FE-2, E7-P3-6): checkout checkboxes were 13×13
+   ("make default", "use coins", "remember payment"). 24px, scoped
+   to the checkout form + the coins toggle so the seller wizards'
+   native-size boxes (Loop 15/17 rules above) are untouched.
+   Specificity note: the first version of this rule lost to the Loop
+   15 rule (.suite-form label.facet-check input, (0,3,2)) on width —
+   measured 13×24 — so this version carries the form attribute +
+   label for (0,4,2). */
+.suite-form[data-form="checkout"] label.facet-check input[type="checkbox"],
+.suite-form[data-form="checkout-address"] label.facet-check input[type="checkbox"],
+#use-coins { flex: 0 0 auto; width: 24px; height: 24px; min-width: 24px; min-height: 0; margin: 0; }
 /* W10 (full-scan 2026-12-06): checkout delivery-option + payment-method
    radios and search-filter radios had no accent-color, so Chromium drew
    the browser-default blue dot. Theme orange, matching .facet-check. */
@@ -1868,7 +1997,13 @@ button.solid[data-do="confirm-receipt"]:hover {
 .suite-form .ship-option-row { display: flex; }
 .pdp-thumb-video { display: flex; align-items: center; justify-content: center; background: var(--ink); color: #fff; font-size: 11px; font-weight: 800; min-height: 64px; }
 .pdp-video { width: 100%; border-radius: 10px; background: #19191F; }
-.store-card { margin-top: 20px; padding: 16px 18px; display: grid; gap: 12px; }
+.store-card { margin-top: 20px; padding: 16px 18px; display: grid; gap: 12px;
+  /* L10 FE-2 (P2-1 scroll-phase CLS): the card grows 207->228px
+     @390 when the live feedback summary lands on the secondary
+     repaint, shoving FBT + tabs down 21px under a scrolled reader
+     (CLS 0.0161 measured). Reserve the settled height. */
+  min-height: 215px; }
+@media (max-width: 760px) { .store-card { min-height: 228px; } }
 .store-card-main { display: flex; gap: 12px; align-items: center; }
 .store-card h2 { margin: 0; }
 .store-rating-line { margin-top: 4px; font-size: 12px; }
@@ -1981,6 +2116,29 @@ button.solid[data-do="confirm-receipt"]:hover {
 /* checkout extras */
 .applied-coupons { list-style: none; display: grid; gap: 6px; margin: 10px 0; padding: 0; }
 .applied-coupons li { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; background: var(--ax-cream); border-radius: 6px; padding: 7px 9px; }
+/* Council L14 FE-2 (E2 P3): coupon remove/reapply CLS (0.143
+   cumulative @390 BN) — reserve the space each state occupies.
+   The empty "No coupons applied." row is exactly one applied-row
+   tall (Remove button 60px + 7px padding top/bottom = 74px), the
+   origin note keeps its measured height once shown (inline
+   min-height from suite.js; border-box so it matches offsetHeight),
+   and the promo status / placeable lines hold their line(s) while
+   empty instead of growing when text lands. */
+.applied-coupons li,
+#applied-coupons .no-coupons-row { box-sizing: border-box; min-height: 74px; }
+#applied-coupons .no-coupons-row {
+  display: flex;
+  align-items: center;
+  margin: 10px 0;
+  padding: 7px 9px;
+  background: var(--ax-cream);
+  border-radius: 6px;
+  border-bottom: 0;
+  font-size: 12px;
+}
+#coupon-origin-note { box-sizing: border-box; }
+#coupon-status { display: block; min-height: 2.8em; }
+#checkout-placeable { display: block; min-height: 1.4em; }
 .clipped-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
 .protection-box { margin-top: 14px; }
 .protection-box h2 { font-size: 14px; }
@@ -2071,6 +2229,12 @@ body:has(#eva-widget) .suite-footer { padding-bottom: 80px; }
      because the empty track contributes 0 to fit-content sizing).
      Stretch the column children so the bars get the full width. */
   .review-histogram { align-items: stretch; }
+  /* Council L3 (FX3-FE-A): at phone widths the histogram labels (star
+     number / count) sat 8px from the bar on 2px-tall rows — tight to
+     read and to tap. Widen the row gap and give each row breathing
+     room; the bars keep full width. */
+  .hist-bars { gap: 8px; }
+  .hist-row { gap: 12px; padding: 5px 0; }
   /* F100-L6 W4: the reviews .small-heading row (heading + "Write a review"
      + note) did not wrap, squeezing the button to 66px wide / 3 lines @390.
      Scoped to PDP tab content so other .small-heading rows are untouched. */
@@ -2339,10 +2503,17 @@ html { scroll-padding-top: 130px; }
 .variant-out { opacity: 0.45; text-decoration: line-through; cursor: not-allowed; }
 .size-guide-link { display: inline-flex; align-items: center; font-size: 11px; padding: 10px 6px; min-height: 44px; }
 /* Frequently Bought Together (P-14, Nook's own version). */
-.fbt-block { margin-top: 20px; }
+.fbt-block { margin-top: 20px; min-height: 291px; }
+/* L10 FE-2: FBT reserve while the catalogue loads (see fbtHTML) —
+   settled block height, so insertion on repaint shifts nothing.
+   The real block carries the same min-height and the thumb a fixed
+   height: a companion image that fails swaps to a 66px fallback
+   span (vs 90px img), which otherwise shrinks the row and moves
+   .fbt-total / the button / .pdp-tabs under a scrolled reader. */
+@media (max-width: 760px) { .fbt-block { min-height: 460px; } }
 .fbt-items { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
 .fbt-item { display: grid; gap: 4px; width: 150px; font-size: 12px; color: var(--ink); }
-.fbt-item .fbt-thumb { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: #fff; }
+.fbt-item .fbt-thumb { display: grid; place-items: center; height: 104px; border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: #fff; overflow: hidden; }
 .fbt-item img { width: 100%; height: 90px; object-fit: contain; }
 .fbt-plus { font-size: 20px; font-weight: 800; color: var(--muted); }
 .fbt-total { font-size: 13px; margin: 6px 0 10px; }
@@ -2368,6 +2539,16 @@ html { scroll-padding-top: 130px; }
 /* Loop 25 R1: 32px arrows were below the 44px touch minimum at
    desktop widths too (the old ≤650px rule only fixed phones) — the
    base is 44px at all widths now, so that media query is gone. */
+/* Council L11 FE-2b (PDP scroll-footer CLS): skeleton mini-cards
+   reserve the catalogue rails at settled size while data loads
+   (suite.js pdpSkelCard). Copy height = settled .mini-copy
+   (category + 2-line name + price + padding: card 250px @390 /
+   269px @1280 with the aspect-ratio image); the horizontal
+   also-like rail's 190px cards settle taller (322px section
+   @390 / 327px @1280), so its skeleton copy is taller. */
+.pdp-skel-copy { display: grid; gap: 8px; align-content: start; height: 111px; box-sizing: border-box; }
+.pdp-rail .pdp-skel-copy { height: 128px; }
+.pdp-skel-card { pointer-events: none; }
 .pdp-belongs { font-size: 12px; color: var(--muted); margin: 18px 0 4px; }
 .pdp-belongs a { color: var(--red-deep); font-weight: 750; }
 /* Reviews: photo strip, chips, sort row, pager (P-15/P-19/P-20). */
@@ -2583,6 +2764,16 @@ html { scroll-padding-top: 130px; }
 .scheme-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .scheme-badges span { border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 700; background: var(--surface, #fff); }
 .account-tabs { flex-wrap: wrap; }
+/* Council L14 FE-2 (E3 P3): account tabs measured 38px tall @1280
+   (44px @390 via the mobile rules) — under the 44px touch target.
+   min-height + centred flex makes every account tab 44px at any
+   width; PDP/wholesale section-tabs keep their compact height. */
+.account-tabs a {
+  min-height: 44px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+}
 
 /* ---- PK-H (#15): mobile PDP — swipeable gallery + sticky buy bar ---- */
 .pdp-gallery-mobile {
@@ -2616,6 +2807,20 @@ html { scroll-padding-top: 130px; }
   .pdp-swipe::-webkit-scrollbar {
     display: none;
   }
+  /* Council L10 FE-2 (P2-1 PDP CLS @390): the slide height must be
+     reserved BEFORE the hero image loads and must not change when it
+     lands or when paint() re-renders the gallery. The old
+     aspect-ratio:1.35 reserve (258px @390) lost to the image's
+     intrinsic height (sweater 449px slide / washer 544px / earring
+     272px), so .pdp-gallery-foot + .pdp-info jumped +191/+286/+14px
+     on load, stacking per repaint (CLS 0.082-0.296 slow-paint).
+     No per-product dimensions exist in the API (images carry only
+     id/url/position), so the reserve is a fixed square gallery
+     (AliExpress/Daraz mobile PDP form): aspect-ratio:1 capped at
+     520px for the 651-760px band, and the <img> is absolutely
+     positioned inside the padding box so its intrinsic size can
+     never grow the slide. object-fit:contain letterboxes portrait
+     and landscape photos inside the same reserved box. */
   .pdp-slide {
     flex: 0 0 100%;
     scroll-snap-align: start;
@@ -2623,14 +2828,20 @@ html { scroll-padding-top: 130px; }
     border: 0;
     background: transparent;
     padding: 22px;
-    aspect-ratio: 1.35;
+    aspect-ratio: 1;
+    max-height: min(92vw, 520px);
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
     display: grid;
     place-items: center;
     min-width: 0;
   }
   .pdp-slide img {
-    width: 100%;
-    height: 100%;
+    position: absolute;
+    inset: 22px;
+    width: calc(100% - 44px);
+    height: calc(100% - 44px);
     object-fit: contain;
     mix-blend-mode: multiply;
   }
@@ -2764,3 +2975,518 @@ html { scroll-padding-top: 130px; }
    empty viewport below it. The card now fills most of the viewport
    (no fake content, no invented features — the copy is unchanged). */
 .phase3-placeholder { min-height: clamp(320px, 55vh, 560px); }
+
+/* ---- Council L10 FE-2 (P3-3): commerce header 1025-1279px ----
+   storefront.css gives <=1024px a two-row tablet header and
+   >=1025px the full desktop row, but the desktop row's fixed
+   actions (logo+delivery+app+language+account+wishlist+orders+
+   cart, search at its 160px floor) measure 1048px EN / 1070px BN:
+   document overflow +23px EN (1025-1047) / +45px BN (1025-1069),
+   cart clipped, and the nav row (1398/1412px of links) scrolls
+   with "Sell on Nook" off-screen through 1279px. Compact band,
+   same treatment the tablet band already uses: the app-download
+   action hides (footer app block remains), freeing ~126px so the
+   search track grows past its floor and every action fits; the
+   nav compacts (the 1120-1320px rule, extended down) with a
+   content-width All Categories pill, and Sell on Nook sticks to
+   the visible right edge while categories scroll under it.
+   Header height is unchanged (single main row + nav row,
+   114-115px), so the commerce.html :empty reserve and the
+   slow-paint CLS hold. suite.css loads BEFORE storefront.css, so
+   these selectors carry body .market-header for specificity. */
+@media (min-width: 1025px) and (max-width: 1279px) {
+  body .market-header .market-app-wrap { display: none; }
+  body .market-header .market-header-main { gap: 6px; }
+  /* Simple (cart/checkout) header: the All Categories pill shares
+     the main row here (158px EN / 123px BN) — even with the app
+     action hidden the row measured 1090/1075px at 1025px, cart
+     clipped. Icon-only pill in this band, exactly as the tablet
+     band already does; paintHeader stamps the aria-label. */
+  body .market-header .market-header-main .all-categories-btn {
+    width: auto;
+    min-width: 44px;
+    padding: 0 10px;
+    justify-content: center;
+  }
+  body .market-header .market-header-main .all-categories-btn span { display: none; }
+  body .market-header .market-nav { gap: 0; }
+  body .market-header .market-nav :is(a, button) {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+  body .market-header .market-nav .all-categories-btn {
+    width: auto;
+    padding-inline: 14px;
+  }
+  body .market-header .market-nav .market-sell {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: #fff;
+    box-shadow: -14px 0 16px 6px #fff;
+    border-left: 1px solid var(--line);
+  }
+}
+
+/* Council L11 FE-2 (E5 P3-2): in the 1025-1120 sub-band the commerce
+   nav (scrollWidth 1135 EN / 1114 BN @1025) still overflowed its
+   scroller, so the sticky Sell link sat ON TOP of the More button at
+   rest (elementFromPoint at More's centre returned Sell, EN
+   1025-1100 / BN 1025-1070; More only reachable after scrolling the
+   nav). Compact the row until it fits outright: the All Categories
+   pill goes icon+caret only (its text span stays in the a11y tree,
+   visually hidden, so the button keeps its name) and nav items lose
+   2px of inline padding each side. That frees ~140px EN / ~105px BN,
+   more than the 110/89px overflow, so More and Sell both sit in the
+   visible row at rest with no scrolling. Scoped with :has(.market-sell)
+   so the home header (no Sell link, More already clear) is untouched.
+   Header height is unchanged (same single nav row). */
+@media (min-width: 1025px) and (max-width: 1120px) {
+  body .market-header:has(.market-sell) .market-nav :is(a, button) {
+    padding-inline: 4px;
+  }
+  body .market-header:has(.market-sell) .market-nav .all-categories-btn {
+    position: relative;
+    min-width: 44px;
+    padding-inline: 8px;
+    justify-content: center;
+  }
+  body .market-header:has(.market-sell) .market-nav .all-categories-btn span:not(.nav-caret) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* ===== Design-audit fixes F2 (2026-12-08, file_1.md refinement) =====
+   Suite.css parts of audits D1-D5. No palette/layout redesign: every
+   colour below is an existing token, every change is alignment,
+   spacing, target size, or a reserved line slot. JS/markup parts of
+   mixed rows stay with F3/F4. */
+
+/* D1-05: mobile home facet Apply stretched to a giant ellipse by the
+   2-col form grid; keep it a normal 44px pill spanning the form. */
+.facet-shell .solid { align-self: start; min-height: 44px; }
+@media (max-width: 760px) {
+  .facet-shell form .solid { grid-column: 1 / -1; }
+}
+
+/* D2-01: market.css hides #result-count off the home search view;
+   commerce pages render it inside #suite-main, where it must show.
+   Two IDs outrank the leaked home rule; home has no #suite-main. */
+#suite-main #result-count { display: block; }
+
+/* D2-21: one catalogue H1 size (search / wholesale-cat / department)
+   and a slimmer department banner. */
+.suite-main h1.search-title { font-size: 28px; }
+.landing-banner { padding: 20px; }
+.suite-main .landing-banner h1 { font-size: 28px; }
+
+/* D2-08: sticky facet rail taller than the viewport — cap + scroll. */
+.search-facets {
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+/* D2-09: Seller gets the same box as the other facet groups, its
+   select goes full width, radio/checkbox rows share one height
+   (radios were inflated by the generic 44px input rule), and the
+   Clear button reaches a 44px target. */
+.search-facets > label:has(> select[name="seller"]) {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.search-facets > label:has(> select[name="seller"]) select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.search-facets :is(.facet-check, .facet-radio) { min-height: 32px; }
+.search-facets :is(.facet-check, .facet-radio) input {
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+}
+.search-facets .small-heading .text-button {
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+}
+/* F3 markup hooks for the same rows: seller group + apply bar. */
+.facet-seller-label { display: block; }
+.facet-seller-select { width: 100%; min-width: 0; min-height: 44px; }
+.facet-apply-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.facet-apply-bar .solid { min-height: 44px; justify-content: center; }
+/* D2-03/D2-13: collapse the rail behind the Filters toggle up to
+   900px (761-900 was the squeezed 157px-card band), hide the
+   duplicate in-panel heading, keep Apply reachable as a sticky
+   footer of the open panel, and give the toggle a chevron. */
+@media (max-width: 900px) {
+  .search-layout { grid-template-columns: minmax(0, 1fr); }
+  .search-facets {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .search-filters-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 10px 18px;
+    margin-bottom: 12px;
+    border: 1px solid var(--ink);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .search-filters-toggle::after {
+    content: "⌄";
+    margin-left: auto;
+    line-height: 1;
+  }
+  .search-filters-toggle[aria-expanded="true"] {
+    background: var(--red);
+    color: var(--surface);
+  }
+  .search-filters-toggle[aria-expanded="true"]::after { transform: rotate(180deg); }
+  .search-layout:not(.facets-open) .search-facets { display: none; }
+  .search-facets > .small-heading h3 { display: none; }
+  .search-facets > .small-heading { justify-content: flex-end; margin-bottom: 0; }
+  .search-facets > button.solid:last-child,
+  .search-facets > .facet-apply-bar {
+    position: sticky;
+    bottom: 12px;
+    z-index: 2;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .search-facets > .facet-apply-bar {
+    justify-content: space-between;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    padding: 8px 0;
+  }
+}
+
+/* D2-10: sort pills reach 44px and scroll in one row on phones
+   instead of wrapping to an orphan second row. */
+.sort-link { display: inline-flex; align-items: center; min-height: 36px; }
+@media (max-width: 760px) {
+  .sort-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, var(--ink) calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to right, var(--ink) calc(100% - 24px), transparent);
+  }
+  .sort-toolbar::-webkit-scrollbar { display: none; }
+  .sort-link { flex: 0 0 auto; min-height: 44px; }
+}
+
+/* D2-12/D3: rich-card line slots so price/save/ship baselines line
+   up across a row; absent tagline/save rows reserve their slot. */
+.rich-tagline { line-height: 1.35; min-height: 1.35em; }
+.rich-meta { line-height: 1.35; min-height: 1.35em; }
+.rich-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-height: 22px;
+}
+.rich-price s, .discount-pct { white-space: nowrap; }
+.rich-card .save-line { line-height: 1.35; min-height: 1.35em; margin: 0; }
+.coins-note, .ship-note { line-height: 1.35; min-height: 1.35em; }
+.rich-copy:not(:has(> .rich-tagline)) > .rich-meta { margin-top: calc(1.35em + 3px); }
+.rich-copy:not(:has(> .save-line)) > :is(.coins-note, .ship-note, .muted) { margin-top: calc(1.35em + 3px); }
+.rich-image img { object-position: center; background: var(--tile); }
+@media (max-width: 760px) {
+  .rich-meta, .ship-note, .rich-copy > .muted {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    min-height: 2.7em;
+  }
+  .rich-copy > .muted { font-size: 11px; line-height: 1.35; }
+}
+
+/* D2-14: pager links reach a usable target (Prev/Next is F3). */
+.pager a { display: inline-flex; align-items: center; min-height: 44px; }
+/* D2-18: wholesale "Try:" suggestion links. */
+.biz-prompts a { display: inline-flex; align-items: center; min-height: 32px; padding-inline: 2px; }
+/* D2-19: department subcategory links (higher specificity than the
+   later storefront.css 24px rule). */
+.directory-grid .department-card div a { min-height: 32px; }
+/* D2-20: wholesale nav scroll cue, 44px tile arrows, 2-line tile
+   labels so baselines match. */
+.wholesale-nav {
+  -webkit-mask-image: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent);
+}
+.wholesale-nav a { display: inline-flex; align-items: center; min-height: 44px; }
+.tile-arrow { width: 44px; height: 44px; }
+:is(.tile-row-tile, .landing-tile) > span:last-child {
+  line-height: 1.35;
+  min-height: 2.7em;
+}
+/* D2-16: store tab row scrolls instead of wrapping mid-label. */
+@media (max-width: 640px) {
+  .store-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .store-tabs::-webkit-scrollbar { display: none; }
+  .store-tabs button { flex: 0 0 auto; white-space: nowrap; min-height: 44px; }
+}
+
+/* D3 PDP: size-guide gap, readable review/meta spacing, SKU off
+   narrow phones, equal FBT cards with centred "+" signs. */
+.size-guide-link { margin-left: 8px; vertical-align: middle; }
+.review-link, .meta-row { letter-spacing: normal; word-spacing: 0.06em; }
+@media (max-width: 480px) {
+  .review-link span[title^="SKU"] { display: none; }
+}
+.fbt-items { align-items: stretch; }
+.fbt-item { grid-template-rows: auto 2.7em auto; align-content: start; }
+.fbt-item > span:not(.fbt-thumb) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.35;
+  min-height: 2.7em;
+}
+.fbt-plus { align-self: center; }
+.fbt-thumb .product-no-image { width: 100%; height: 90px; }
+/* D3 PDP tablet: keep the buy box beside the info column in the
+   651-850px band instead of dropping it full-width below the fold. */
+@media (min-width: 651px) and (max-width: 850px) {
+  .pdp {
+    grid-template-columns: minmax(205px, 1fr) minmax(205px, 1fr) minmax(195px, 0.8fr);
+    gap: 14px;
+  }
+  .pdp .buy-box { grid-column: auto; }
+}
+
+/* D3 cart/checkout: 40px+ cart targets, readable heading/summary
+   spacing, sticky summary rail clear of the sticky header, and a
+   two-column checkout form on desktop. */
+.cart-line .quiet { min-height: 40px; padding: 6px 10px; }
+.cart-line .qty-stepper .quiet { width: 40px; min-height: 40px; padding: 0; }
+.cart-line .qty-stepper input { min-height: 40px; }
+.cart-line > .cart-check, .cart-select-row .facet-check {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+}
+.suite-heading :is(h1, p), .order-summary p { word-spacing: 0.05em; letter-spacing: normal; }
+@media (min-width: 851px) {
+  .summary-split > aside.order-summary {
+    position: sticky;
+    top: 130px;
+    align-self: start;
+    max-height: calc(100vh - 146px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .suite-form[data-form="checkout"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .suite-form[data-form="checkout"] > :is(p, fieldset, button),
+  .suite-form[data-form="checkout"] > label:has(> select[name="country"]),
+  .suite-form[data-form="checkout"] > label:has(> input[name="address"]),
+  .suite-form[data-form="checkout"] > label:has(> input[name="apt"]) { grid-column: 1 / -1; }
+  .suite-form[data-form="checkout"] > label.facet-check { align-self: end; min-height: 44px; }
+}
+.orders-tabs a { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* D4-01: account tabs — one scrollable row up to 900px, 44px
+   targets, active tab distinct by colour as well as underline. */
+.account-tabs a { color: var(--muted); display: inline-flex; align-items: center; min-height: 44px; }
+.account-tabs a[aria-current="page"] { color: var(--red); border-color: var(--red); }
+@media (max-width: 900px) {
+  .section-tabs.account-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, var(--ink) calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to right, var(--ink) calc(100% - 24px), transparent);
+  }
+  .section-tabs.account-tabs::-webkit-scrollbar { display: none; }
+  .account-tabs a { flex: 0 0 auto; }
+}
+/* D4-02: overview section headings clear the tile row; shortcut
+   tiles go 4-across on desktop so the 4th is not orphaned. */
+.supplier-grid + h3 { margin-top: 20px; margin-bottom: 10px; }
+@media (min-width: 1024px) {
+  .supplier-grid:has(> .account-tile) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 651px) and (max-width: 1023px) {
+  .supplier-grid:has(> .account-tile) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* D2-15/D4-03: mini cards — flex column, 2-line title reserve,
+   actions pinned to the card foot, readable category label. */
+.mini-card { display: flex; flex-direction: column; }
+.mini-card > a { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.mini-copy { display: flex; flex-direction: column; flex: 1; }
+.mini-copy small { font-size: 11px; }
+.mini-copy h3 {
+  line-height: 1.4;
+  min-height: 2.8em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mini-card .wishlist-actions { margin-top: auto; padding: 0 8px 10px; }
+/* D4-04: account forms cap at a readable column (checkout keeps its
+   two-column form; seller register caps wider below). */
+.pad .suite-form:not([data-form="checkout"]):not([data-form="checkout-address"]) { max-width: 640px; }
+/* D4-06: legend sits on the fieldset border with a surface backing,
+   settings check rows reach 44px, delete-account reads destructive
+   in the existing red-soft treatment. */
+.ship-options-field legend { background: var(--surface); padding: 0 6px; }
+.suite-form[data-form="settings"] .facet-check { min-height: 44px; }
+button[data-do="delete-account"] {
+  background: var(--red-soft);
+  color: var(--red-dark);
+  border-color: var(--red-soft);
+}
+button[data-do="delete-account"]:hover { border-color: var(--red); }
+/* D4-07/D3 guest gates: plain empty states get the same compact
+   card as gates/errors instead of a 58vh void. */
+#suite-main > .surface.empty-suite {
+  min-height: 0;
+  max-width: 560px;
+  margin-inline: auto;
+  padding: 28px 24px;
+}
+/* D4-12: coins balance on one baseline; streak no longer boldest. */
+.coins-balance { display: flex; align-items: baseline; gap: 6px; }
+.coins-balance strong { line-height: 1; }
+.coins-streak { font-weight: 600; color: var(--muted); }
+/* D4-13: gate action pair at equal width. */
+.gate-actions > * { flex: 1 1 150px; max-width: 190px; min-height: 44px; }
+/* D4-08: slimmer policy banner (copy/emoji removal is F3). */
+.policy-banner { padding: 20px; }
+/* D4-19: compare table scroll cue + centred Remove under its image. */
+.compare-table th img { margin-inline: auto; }
+.compare-table th .quiet { display: flex; margin-inline: auto; }
+@media (max-width: 760px) {
+  .surface.table-wrap:has(.compare-table):not(.scrolled-end) {
+    -webkit-mask-image: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent);
+  }
+}
+
+/* D5-05: seller-register form column caps at 720px in its card. */
+.seller-register .pad .suite-form[data-form="seller-register"] { max-width: 720px; }
+/* D5-08/D5-24: wizard helper text and sidebar meta at readable
+   sizes; brand meta may wrap as designed lines. */
+.seller-register .suite-form small,
+.seller-register small.muted { font-size: 12px; line-height: 1.45; }
+.seller-brand small { font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.seller-sidebar nav p { font-size: 11px; }
+/* D5-03 (tag height part): category tags reach 44px. */
+.seller-register .catpick-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+/* D5-07: register radio/checkbox groups stack as 44px rows; the
+   selected store-type card uses the landing orange border. */
+.seller-register .suite-form fieldset { display: grid; gap: 4px; min-width: 0; }
+.seller-register .suite-form label.facet-check {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+}
+.seller-type-card:has(input:checked) { border-color: var(--red); background: var(--red-soft); }
+/* D5-09: KYC rows — fixed label column, status aligned under the
+   input column, disabled file inputs visibly greyed. The row label
+   carries an inline display:flex, hence the one !important. */
+[data-kyc-row] > label {
+  display: grid !important;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 16px;
+}
+[data-kyc-row] input[type="file"]:disabled { opacity: 0.55; }
+[data-kyc-status] { margin: 4px 0 0 236px; }
+@media (max-width: 640px) {
+  [data-kyc-row] > label { grid-template-columns: minmax(0, 1fr); }
+  [data-kyc-status] { margin-left: 0; }
+}
+/* D5-10: Seller Terms link target. */
+.seller-terms a { display: inline-flex; align-items: center; min-height: 44px; }
+/* D5-11: brand stays pinned while the sidebar nav scrolls. */
+@media (min-width: 769px) {
+  .seller-sidebar .seller-brand {
+    position: sticky;
+    top: -10px;
+    z-index: 2;
+    background: var(--surface);
+    padding-top: 10px;
+    margin-top: -10px;
+  }
+}
+/* D5-14: metric labels reserve two lines so values align; the 7th
+   card spans the empty 8th slot; skeleton/loaded heights match. */
+.metric { align-content: start; min-height: 126px; }
+.metric > span { line-height: 1.3; min-height: 2.6em; }
+@media (min-width: 851px) {
+  .metric-grid > .metric:last-child:nth-child(7) { grid-column: span 2; }
+}
+@media (max-width: 650px) {
+  .metric-grid > .metric:last-child:nth-child(7) { grid-column: span 2; }
+}
+/* D5-15 (CSS part): tighter seller table cells help Actions fit. */
+.seller-content .commerce-table :is(th, td) { padding-inline: 6px; }
+/* D5-16: many-action seller headings stack on phones. */
+@media (max-width: 640px) {
+  .seller-content .small-heading:has(> .pdp-shortcuts > :nth-child(3)) { flex-wrap: wrap; }
+  .seller-content .small-heading:has(> .pdp-shortcuts > :nth-child(3)) > h2 { flex: 1 1 100%; }
+  .seller-content .small-heading:has(> .pdp-shortcuts > :nth-child(3)) > .pdp-shortcuts { flex: 1 1 100%; }
+}
+/* D5-17: bulk-action buttons keep a fixed 44px height instead of
+   stretching to the field row; tracking field gets room. */
+.seller-bulkbar { align-items: center; }
+.seller-bulkbar :is(button, .quiet, .solid) {
+  align-self: center;
+  height: 44px;
+  min-height: 44px;
+  flex: none;
+}
+.seller-bulkbar label:has(> input[name="tracking"]) { flex: 1 1 260px; }
+.seller-bulkbar label:has(> input[name="tracking"]) input { width: 100%; }
+/* D5-19: thin/empty seller tabs cap at a compact card, copy at top. */
+.seller-content :is(.seller-short-tab, .phase3-placeholder) { min-height: 180px; }
+.seller-content .seller-short-tab.seller-empty-center,
+.seller-content .phase3-placeholder.seller-empty-center { justify-content: flex-start; }
+/* D5-20: open mobile seller nav as a two-column list per group. */
+@media (max-width: 768px) {
+  .seller-layout.seller-nav-open .seller-sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .seller-layout.seller-nav-open .seller-sidebar nav p { grid-column: 1 / -1; }
+  .seller-layout.seller-nav-open .seller-sidebar nav a { display: flex; }
+}

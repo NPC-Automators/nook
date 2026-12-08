@@ -7,14 +7,33 @@
     <meta name="description" content="Nook Market Seller Terms — the rules for selling on Nook, a marketplace for Bangladesh." />
     <title>Seller Terms — Nook Market</title>
     <link rel="icon" href="/favicon.ico" />
+    <script>
+      /* Council Loop 11 FE-4 (E5 P3-1): legal HTML is static English and the
+         store-language module swaps Bangla in after first paint, reflowing
+         the page (BN CLS 0.019-0.064). For BN readers, hide the body before
+         first paint (visibility keeps the layout reserved, so no shift on
+         reveal); the inline script at the end of body applies this page's
+         Bangla labels synchronously and reveals before first paint.
+         Failsafe reveals after 4s if localization never runs, so the page
+         can never stay blank. EN is untouched. */
+      try {
+        if (localStorage.getItem("nook-market-store-language") === "bn") {
+          document.documentElement.lang = "bn";
+          document.documentElement.classList.add("bn-pending");
+          setTimeout(function () { document.documentElement.classList.remove("bn-pending"); }, 4000);
+        }
+      } catch (e) {}
+    </script>
     <style>
+      @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
       :root { --red: #F45116; --ink: #191919; --muted: #5c5c5c; --line: #e8e8e8; --soft: #FFF1E9; }
       * { box-sizing: border-box; }
-      body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
+      html.bn-pending body { visibility: hidden; }
+      body { margin: 0; font-family: Jakarta, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
       .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; }
       .skip:focus { left: 8px; top: 8px; }
-      header { border-bottom: 1px solid var(--line); padding: 14px 20px; }
-      header a { color: var(--red); font-weight: 700; text-decoration: none; }
+      header { border-bottom: 1px solid var(--line); padding: 4px 20px; }
+      header a { display: inline-flex; align-items: center; min-height: 44px; color: var(--red); font-weight: 700; text-decoration: none; }
       main { max-width: 720px; margin: 0 auto; padding: 24px 20px 64px; }
       h1 { font-size: 28px; line-height: 1.25; margin: 8px 0 4px; }
       h2 { font-size: 19px; margin: 32px 0 8px; }
@@ -23,8 +42,12 @@
       .notice { background: var(--soft); border: 1px solid #FFE3D4; border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
       .notice strong { color: var(--red); }
       a { color: var(--red); }
-      footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; color: var(--muted); font-size: 14px; }
-      footer a { margin: 0 8px; }
+      /* Council Loop 6 (SFE4, E5-P3-1/E7-P3-2): in-body links were 20px
+         tall (15px font, 0 padding). Pad to the 24px tap floor, same
+         pattern as the footer links (28px) — footer untouched. */
+      main a { display: inline-flex; align-items: center; min-height: 24px; }
+      footer { border-top: 1px solid var(--line); padding: 12px 20px; text-align: center; color: var(--muted); font-size: 14px; }
+      footer a { display: inline-flex; align-items: center; min-height: 44px; margin: 0 8px; }
       @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
     </style>
   </head>
@@ -92,10 +115,35 @@
       <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a>
     </footer>
           
+    <script>
+      /* Council Loop 11 FE-4: Bangla for this page's data-i18n nodes, in
+         document order, copied from the store-language.js dictionary.
+         Applied synchronously at parse end (body still hidden by the head
+         script), so BN readers get Bangla at first paint with no EN flash,
+         no reflow and no wait for the 415KB module; the module below then
+         re-applies the same labels as a no-op and stays authoritative.
+         If nodes are added/removed without regenerating this list, the
+         length guard skips it and the module path localizes as before. */
+      try {
+        if (document.documentElement.classList.contains("bn-pending")) {
+          var bnLabels = ["বিক্রেতার শর্তাবলীতে এড়িয়ে যান","← Nook Market-এ ফিরে যান","বিক্রেতার শর্তাবলি","সর্বশেষ আপডেট: ৩০ নভেম্বর ২০২৬","অনুগ্রহ করে মনে রাখবেন।","Nook Market বাংলাদেশের একটি মার্কেটপ্লেস। এখানে এখনো কোনো আসল পেমেন্ট নেওয়া হয় না — কোনো আসল টাকা লেনদেন হয় না, এবং এখানে দেওয়া অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়।","১. কারা বিক্রি করতে পারেন","Nook অ্যাকাউন্ট আছে এমন যেকেউ Seller Center থেকে দোকান খুলতে পারেন। আপনি নিজের নামে বা আপনার ব্যবসার নামে বিক্রি করেন, এবং নিজের তালিকা, স্টক ও ডেলিভারির জন্য আপনিই দায়ী। একজন ব্যক্তি অন্য কারও সেজে অ্যাকাউন্ট চালাতে পারবেন না।","২. ফি","কোনো তালিকাভুক্তির ফি বা বার্ষিক সেবা ফি নেই। Nook চার্জ করে","সম্পন্ন অর্ডারের পণ্যের মোট মূল্যের উপর ৫% মার্কেটপ্লেস ফি","— ফি পণ্যের সাবটোটালের উপর হিসাব করা হয়, ডেলিভারি চার্জ বাদে, এবং অর্ডার ফেরত হলে তা ফেরত দেওয়া হয়।","৩. প্রকাশের আগে যাচাইকরণ (KYC)","নিবন্ধন করলেই আপনার দোকান খুলে যায়, এবং আপনি সাথে সাথে খসড়া তালিকা তৈরি করতে পারেন।","প্রকাশনা চালু হয় শুধুমাত্র আপনার যাচাইকরণ (KYC) অনুমোদিত হওয়ার পর","— Seller Center-এর Verification (KYC) ট্যাব থেকে আপনার NID কার্ড, মালিকের ছবি, যাচাইকরণ ভিডিও এবং দোকানের সার্টিফিকেট / ট্রেড লাইসেন্স আপলোড করুন। যাচাইকরণ এড়িয়ে গেলে আপনার দোকান আটকায় না, তবে অনুমোদন না হওয়া পর্যন্ত আপনার তালিকাগুলো অপ্রকাশিত থাকে। কোনো NID নম্বর সংগ্রহ করা হয় না — কার্ডের ছবিই প্রমাণ। নথিগুলো গোপনীয়: শুধুমাত্র আপনি ও একজন Nook পর্যালোচক সেগুলো খুলতে পারেন।","৪. তালিকা","পণ্যের বর্ণনা সত্যভাবে দিন, স্টকের তথ্য হালনাগাদ রাখুন, এবং প্রতিশ্রুত সময়ের মধ্যে পাঠান। তালিকায় অন্যথা না বলা থাকলে, পেমেন্টের ২ কর্মদিবসের মধ্যে পাঠানোর ঘোষণা দিন। জাল পণ্য, অনিরাপদ বা প্রত্যাহার করা পণ্য, অবৈধ পণ্য, বা অন্য কারও মেধাস্বত্ব লঙ্ঘন করে এমন কিছু তালিকাভুক্ত করবেন না। এই নিয়ম ভঙ্গকারী তালিকা সরিয়ে দেওয়া হতে পারে, এবং বারবার ভঙ্গকারীরা তাদের দোকান হারাতে পারেন।","৫. অর্ডার, বিরোধ ও ১৫ দিনের সুরক্ষা সময়সীমা","প্রতিটি অর্ডার","ডেলিভারি থেকে ১৫ দিন","পর্যন্ত সুরক্ষিত থাকে (সুরক্ষার সময়সীমা)। কোনো ক্রেতা বিরোধ খুললে — পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে — একটি","৫ দিনের বিক্রেতা-উত্তরের সময়সীমা","শুরু হয়: ৫ দিনের মধ্যে উত্তর না দিলে, বিরোধটি স্বয়ংক্রিয়ভাবে Nook-এর মধ্যস্থতায় চলে যায় এবং Nook প্রমাণ পর্যালোচনা করে সিদ্ধান্ত নেয়, যেখানে প্রযোজ্য সেখানে রিফান্ডসহ। আপনি আংশিক রিফান্ডের প্রস্তাব কাউন্টার-অফার হিসেবে দিতে পারেন; এটি নিজে থেকে বিরোধ মেটায় না — ক্রেতা তা গ্রহণ বা প্রত্যাখ্যান করতে পারেন।","৬. ফেরত ও রিফান্ড","সাধারণ সমস্যার ক্ষেত্রে, ক্রেতারা","১৫ দিন"," পর্যন্ত পণ্য ফেরত দিতে পারেন; পণ্য না পাওয়ার ক্ষেত্রে,","৯০ দিন"," পর্যন্ত। অনুমোদিত রিফান্ড ক্রেতার আসল পেমেন্ট মাধ্যমে","৩–২০ কর্মদিবসের"," মধ্যে যায়। রিফান্ড শুধুমাত্র রেকর্ড হিসেবে — কোনো আসল টাকা নেওয়া হয়নি বলে কোনো আসল টাকা ফেরত দেওয়া হয় না।","৭. পেআউট","পেআউট bKash, Nagad বা ব্যাংক ট্রান্সফারের মাধ্যমে দেওয়া হয়, সাধারণত সম্পন্ন অর্ডারের ১–২ কর্মদিবসের মধ্যে। পেআউটের অনুরোধ করলে একটি মুলতুবি অনুরোধ রেকর্ড হয় — কোনো আসল টাকা লেনদেন হয় না।","৮. ইমেইল","এখনো কোনো যাচাইকরণ ইমেইল পাঠানো হয় না — Nook-এর কোনো ইমেইল সেবা সংযুক্ত নেই। নিবন্ধনের সময় আপনার ইমেইল ঠিকানা শুধুমাত্র ফরম্যাটের জন্য যাচাই করা হয়।","৯. পরিবর্তন ও যোগাযোগ","মার্কেটপ্লেস বদলালে আমরা এই শর্তাবলী আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। পরিবর্তনের পরও Nook-এ বিক্রি চালিয়ে গেলে, আপনি আপডেট করা শর্তাবলী মেনে নিচ্ছেন। এই শর্তাবলী সম্পর্কে প্রশ্ন থাকলে:","সহায়তা কেন্দ্র","-এর মাধ্যমে আমাদের সাথে যোগাযোগ করুন। আরও দেখুন আমাদের","ব্যবহারের শর্তাবলি","ও","গোপনীয়তা নীতি","।","নুক মার্কেট","ব্যবহারের শর্তাবলি","বিক্রেতার শর্তাবলি","গোপনীয়তা নীতি","অ্যাক্সেসিবিলিটি","সহায়তা কেন্দ্র"];
+          var bnNodes = document.querySelectorAll("[data-i18n]");
+          if (bnNodes.length === bnLabels.length) {
+            bnNodes.forEach(function (el, i) { el.textContent = bnLabels[i]; });
+            document.title = "বিক্রেতার শর্তাবলি — Nook Market";
+            document.documentElement.classList.remove("bn-pending");
+          }
+        }
+      } catch (e) {}
+    </script>
     <script type="module">
       import { applyStaticLabels, label, storeLanguage } from "/market-assets/store-language.js";
-      applyStaticLabels(document);
-      if (storeLanguage() === "bn") document.title = label(document.title);
+      try {
+        applyStaticLabels(document);
+        if (storeLanguage() === "bn") document.title = label(document.title);
+      } finally {
+        document.documentElement.classList.remove("bn-pending");
+      }
     </script>
   </body>
 </html>

@@ -7,14 +7,33 @@
     <meta name="description" content="Nook Market accessibility statement — keyboard shortcuts, skip links, reduced-motion support, and how to report an access problem." />
     <title>Accessibility — Nook Market</title>
     <link rel="icon" href="/favicon.ico" />
+    <script>
+      /* Council Loop 11 FE-4 (E5 P3-1): legal HTML is static English and the
+         store-language module swaps Bangla in after first paint, reflowing
+         the page (BN CLS 0.019-0.064). For BN readers, hide the body before
+         first paint (visibility keeps the layout reserved, so no shift on
+         reveal); the inline script at the end of body applies this page's
+         Bangla labels synchronously and reveals before first paint.
+         Failsafe reveals after 4s if localization never runs, so the page
+         can never stay blank. EN is untouched. */
+      try {
+        if (localStorage.getItem("nook-market-store-language") === "bn") {
+          document.documentElement.lang = "bn";
+          document.documentElement.classList.add("bn-pending");
+          setTimeout(function () { document.documentElement.classList.remove("bn-pending"); }, 4000);
+        }
+      } catch (e) {}
+    </script>
     <style>
+      @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
       :root { --red: #F45116; --ink: #191919; --muted: #5c5c5c; --line: #e8e8e8; --soft: #FFF1E9; }
       * { box-sizing: border-box; }
-      body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
+      html.bn-pending body { visibility: hidden; }
+      body { margin: 0; font-family: Jakarta, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
       .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; }
       .skip:focus { left: 8px; top: 8px; }
-      header { border-bottom: 1px solid var(--line); padding: 14px 20px; }
-      header a { color: var(--red); font-weight: 700; text-decoration: none; }
+      header { border-bottom: 1px solid var(--line); padding: 4px 20px; }
+      header a { display: inline-flex; align-items: center; min-height: 44px; color: var(--red); font-weight: 700; text-decoration: none; }
       main { max-width: 720px; margin: 0 auto; padding: 24px 20px 64px; }
       h1 { font-size: 28px; line-height: 1.25; margin: 8px 0 4px; }
       h2 { font-size: 19px; margin: 32px 0 8px; }
@@ -26,8 +45,12 @@
       th { background: #fafafa; }
       kbd { background: #f4f4f4; border: 1px solid #d8d8d8; border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; font-family: inherit; font-size: 13px; white-space: nowrap; }
       a { color: var(--red); }
-      footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; color: var(--muted); font-size: 14px; }
-      footer a { margin: 0 8px; }
+      /* Council Loop 6 (SFE4, E5-P3-1/E7-P3-2): in-body links were 20px
+         tall (15px font, 0 padding). Pad to the 24px tap floor, same
+         pattern as the footer links (28px) — footer untouched. */
+      main a { display: inline-flex; align-items: center; min-height: 24px; }
+      footer { border-top: 1px solid var(--line); padding: 12px 20px; text-align: center; color: var(--muted); font-size: 14px; }
+      footer a { display: inline-flex; align-items: center; min-height: 44px; margin: 0 8px; }
       @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
     </style>
   </head>
@@ -89,10 +112,35 @@
       <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a>
     </footer>
           
+    <script>
+      /* Council Loop 11 FE-4: Bangla for this page's data-i18n nodes, in
+         document order, copied from the store-language.js dictionary.
+         Applied synchronously at parse end (body still hidden by the head
+         script), so BN readers get Bangla at first paint with no EN flash,
+         no reflow and no wait for the 415KB module; the module below then
+         re-applies the same labels as a no-op and stays authoritative.
+         If nodes are added/removed without regenerating this list, the
+         length guard skips it and the module path localizes as before. */
+      try {
+        if (document.documentElement.classList.contains("bn-pending")) {
+          var bnLabels = ["অ্যাক্সেসিবিলিটি বিবৃতিতে এড়িয়ে যান","← Nook Market-এ ফিরে যান","অ্যাক্সেসিবিলিটি বিবৃতি","সর্বশেষ আপডেট: ২৯ নভেম্বর ২০২৬","Nook Market সবার জন্য ব্যবহারযোগ্য হওয়ার লক্ষ্য রাখে — যারা কীবোর্ড দিয়ে চলাচল করেন, স্ক্রিন রিডার ব্যবহার করেন, বা কম মোশন পছন্দ করেন, তাদেরসহ। AliExpress-এর মূল সাইটে (aliexpress.com) কোনো অ্যাক্সেসিবিলিটি বিবৃতির পাতা নেই; এই পাতাটি Nook-এর সেটিকে ছাড়িয়ে যাওয়া, এবং আমরা এটি উন্নত করতেই থাকি।","কীবোর্ড শর্টকাট","এগুলো হোমপেজ ও কমার্স পাতায় কাজ করে। সার্চ বক্স, ফর্ম ফিল্ড বা অন্য কোনো টেক্সট ইনপুটে টাইপ করার সময় শর্টকাটগুলো উপেক্ষা করা হয়।","কী","এটি যা করে","হেডারের সার্চ বক্সে ফোকাস করুন","হেডারের সার্চ বক্সে ফোকাস করুন (বিকল্প)","কার্ট খুলুন","কীবোর্ড-শর্টকাটের তালিকা খুলুন","খোলা ডায়ালগ, প্যানেল বা মেনু বন্ধ করুন; সার্চ বক্সে ফোকাস থাকলে সেখান থেকে সরে আসুন","তারপর","সার্চের পরামর্শগুলোর মধ্যে চলাচল করুন, তারপর হাইলাইট করা পরামর্শটি খুলুন","লিঙ্ক, বোতাম ও ফর্ম ফিল্ডের মধ্যে চলাচল করুন","পাতার ফুটারে থাকা “কীবোর্ড শর্টকাট” বোতামটি যেকোনো সময় একই তালিকা খোলে।","স্কিপ লিঙ্ক","প্রতিটি পাতা একটি স্কিপ লিঙ্ক দিয়ে শুরু হয়: হোমপেজে “পণ্যে যান” এবং কমার্স পাতায় “কনটেন্টে যান”। Tab চাপলে এটি দেখা যায়","এবং হেডার ও নেভিগেশন পেরিয়ে সরাসরি মূল কনটেন্টে নিয়ে যায়।","কম মোশন","Nook আপনার সিস্টেমের reduced-motion সেটিং মেনে চলে। “Reduce motion” চালু থাকলে, সাইটের অ্যানিমেশন — হিরো ও ডিল-রেলের মোশনসহ — কমিয়ে দেওয়া হয় বা বন্ধ করে দেওয়া হয়।","আমরা এখনো যা নিয়ে কাজ করছি","Nook একটি মার্কেটপ্লেস এবং অ্যাক্সেসিবিলিটি নিয়ে কাজ চলমান। কিছু নিয়ন্ত্রণ সরু স্ক্রিনে এখনো ছোট, এবং কিছু পাতা এখনো ৩২০px প্রস্থে যাচাই করা হচ্ছে। Nook-এর কোনো অংশ ব্যবহার করা আপনার জন্য কঠিন হলে, আমাদের জানান — নিচে দেখুন — আমরা তা ঠিক করব অথবা একই কাজের অন্য কোনো উপায় দেব।","অ্যাক্সেসের সমস্যা জানান","Nook-এ কোনো বাধার মুখে পড়লে — কীবোর্ড দিয়ে পৌঁছানো যায় না এমন কোনো নিয়ন্ত্রণ, পড়া যায় না এমন কোনো লেখা, বা অন্য কিছু — অনুগ্রহ করে আমাদের জানান","সহায়তা কেন্দ্র","-এর মাধ্যমে। কোন পাতায় ছিল, আপনি কী করতে চাইছিলেন, এবং কোন ডিভাইস বা সহায়ক প্রযুক্তি ব্যবহার করেন, তা জানান, এবং আমরা বিষয়টি দেখব।","আরও দেখুন আমাদের","ব্যবহারের শর্তাবলি","ও","গোপনীয়তা নীতি","।","নুক মার্কেট","ব্যবহারের শর্তাবলি","বিক্রেতার শর্তাবলি","গোপনীয়তা নীতি","অ্যাক্সেসিবিলিটি","সহায়তা কেন্দ্র"];
+          var bnNodes = document.querySelectorAll("[data-i18n]");
+          if (bnNodes.length === bnLabels.length) {
+            bnNodes.forEach(function (el, i) { el.textContent = bnLabels[i]; });
+            document.title = "অ্যাক্সেসিবিলিটি — Nook Market";
+            document.documentElement.classList.remove("bn-pending");
+          }
+        }
+      } catch (e) {}
+    </script>
     <script type="module">
       import { applyStaticLabels, label, storeLanguage } from "/market-assets/store-language.js";
-      applyStaticLabels(document);
-      if (storeLanguage() === "bn") document.title = label(document.title);
+      try {
+        applyStaticLabels(document);
+        if (storeLanguage() === "bn") document.title = label(document.title);
+      } finally {
+        document.documentElement.classList.remove("bn-pending");
+      }
     </script>
   </body>
 </html>

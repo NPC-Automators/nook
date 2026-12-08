@@ -251,7 +251,9 @@ body:not(.nav-at-top) .market-nav { max-height: 0; min-height: 0; padding-top: 0
   /* "More" panel geometry (X-13): ~170px, right-aligned under the button. */
   width: 170px;
   min-width: 170px;
-  max-height: min(70vh, 560px);
+  /* D1-12: 560px clipped the last item mid-row (content 584px). */
+  max-height: min(80vh, 600px);
+  scrollbar-width: thin;
   overflow-y: auto;
   background: #fff;
   border: 1px solid #EAEAEA;
@@ -345,6 +347,9 @@ dialog.market-drawer[open] {
   padding: 4px 0;
 }
 .mega-list::-webkit-scrollbar { width: 4px; }
+/* D1-03: bottom fade so the clipped mid-row department reads as
+   "scroll for more", not a cut-off panel. */
+.mega-list { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
 .mega-list::-webkit-scrollbar-thumb { background: #66666F; border-radius: 4px; }
 .mega-row {
   display: flex;
@@ -462,11 +467,14 @@ dialog.market-drawer[open] {
   display: grid;
   place-items: center;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  /* D1-03: 4/3 grey tiles with a lone generic icon read as empty
+     placeholders; a shallower tile keeps the same design with far
+     less void. */
+  aspect-ratio: 16 / 10;
   background: #F8F8F9;
   border-radius: 10px;
 }
-.mega-tile-img .glyph { width: 28px; height: 28px; color: #66666F; }
+.mega-tile-img .glyph { width: 24px; height: 24px; color: #66666F; }
 .mega-tile:hover .mega-tile-img { background: #EAEAEA; }
 .mega-tile:hover span:last-child { color: var(--ax-red); }
 .mega-brand-tiles {
@@ -1031,7 +1039,10 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
    filename-keyword only, or that a filename had no usable keywords. */
 .search-image-note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .search-suggest button .glyph { width: 16px; height: 16px; color: #66666F; }
-.search-suggest button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* D1-04: flex:1 also matched the icon's span.glyph, growing it and
+   centring the label with ~180px dead space left of it. Label only. */
+.search-suggest button span:not(.glyph) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.search-suggest button .glyph { flex: none; }
 .search-suggest button small { color: var(--ax-red); font-weight: 800; }
 .flag-bd {
   flex: none;
@@ -1136,16 +1147,20 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 }
 .account-signin:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
 .account-register {
+  /* D1-12: was plain centred grey text (read as disabled) under the
+     orange Sign-in pill — now a real secondary pill, same width. */
   display: block;
+  border: 1px solid #EAEAEA;
+  border-radius: 999px;
   /* L15LOGIN: same width/margin as the Sign in pill above it — it was
      width:100% with no margin, so its edges sat 6px left/right of the
      pill (732.6/276 vs 738.6/264). */
   width: calc(100% - 12px);
-  margin: 2px 6px 0;
-  border: 0;
-  background: none;
-  color: #66666F;
-  padding: 6px;
+  margin: 6px 6px 0;
+  background: #fff;
+  color: #19191F;
+  font-weight: 700;
+  padding: 10px;
   font-size: 13px;
   text-align: center;
   cursor: pointer;
@@ -1221,7 +1236,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 .language-panel .language-choices { display: flex; gap: 4px; margin: 14px 0 0; padding: 4px; background: #FEF3EE; border-radius: 12px; }
 .language-panel .language-choices button { flex: 1; border: 0; border-radius: 9px; background: transparent; padding: 10px 8px; font-size: 14px; font-weight: 700; color: #1C1C1C; cursor: pointer; }
 .language-panel .language-choices button[aria-pressed="true"] { background: #F45116; color: #fff; box-shadow: 0 3px 10px rgba(244, 81, 22, .35), 0 1px 3px rgba(244, 81, 22, .25); }
-.language-panel .language-save { width: 100%; height: 44px; margin-top: 14px; border-radius: 12px; font-size: 15px; box-shadow: 0 6px 16px -4px rgba(244, 81, 22, .45); }
+.language-panel .language-save { width: 100%; height: 44px; justify-content: center; text-align: center; margin-top: 14px; border-radius: 12px; font-size: 15px; box-shadow: 0 6px 16px -4px rgba(244, 81, 22, .45); }
 .app-badges { display: grid; gap: 6px; }
 .app-badge {
   display: block;
@@ -1281,7 +1296,9 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   cursor: pointer;
 }
 .search-image-upload:hover { background: #E8490B; }
-.search-image-panel .panel-note { margin: 10px 0 0; font-size: 12px; color: #66666F; }
+/* D1-28: the filename-keywords-only limitation was small grey text
+   users miss before uploading — same copy, readable treatment. */
+.search-image-panel .panel-note { margin: 10px 0 0; font-size: 13px; font-weight: 650; color: #19191F; background: #FFF1E9; border-radius: 8px; padding: 8px 10px; }
 /* Trending tier heading in the suggestions dropdown (H-06). */
 .suggest-group {
   margin: 6px 10px 2px;
@@ -1291,7 +1308,9 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   text-transform: uppercase;
   color: #66666F;
 }
-.mega-brands { border-top: 1px solid #EAEAEA; padding: 12px 16px; }
+/* D1-03: brand cloud clipped mid-row at the panel bottom — cap it
+   with its own thin scroll instead of overflowing the menu. */
+.mega-brands { border-top: 1px solid #EAEAEA; padding: 12px 16px; max-height: 176px; overflow-y: auto; scrollbar-width: thin; }
 .mega-brands h4 { font-size: 13px; font-weight: 800; margin: 0 0 8px; color: #19191F; }
 .mega-brand-list { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .mega-brand-list a { font-size: 13px; color: #66666F; padding: 2px 0; }
@@ -1769,12 +1788,18 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
    ~106px as the old ~130px pin did. box-sizing is border-box
    (market.css), so this cannot overflow. */
 @media (min-width: 761px) {
+  /* D1-02: the floating rail this clearance protected is never
+     created in the current tree (no .floating-rail element on any
+     page), so content sat 40px left / 100px right at every desktop
+     width and never aligned with the header. Symmetric gutters
+     matching the workspace clamp; .sale-hero drops out of the list
+     (it lives inside .workspace — the old rule also padded 100px of
+     dead space inside the hero itself). */
   .workspace,
-  .sale-hero,
   .trending-searches,
   .site-footer {
-    padding-right: 100px;
-    padding-left: 40px;
+    padding-right: clamp(10px, 1.1vw, 24px);
+    padding-left: clamp(10px, 1.1vw, 24px);
   }
 }
 
@@ -2388,7 +2413,7 @@ html[lang="bn"] .rail-reopen::after {
    data later renders shorter. Values are the measured settled heights
    at the verification widths (1280 + 390, EN + BN); mid-widths are
    approximate and may leave a small residual jump there. */
-body:has(#sale-hero) #market-header:empty { min-height: 142px; }
+body:has(#sale-hero) #suite-header:empty { min-height: 142px; }
 .hero-coupon-tiles:empty { min-height: 133px; }
 /* F100-L11 W2 (verify round 1): the bundle rail takes a grid cell while
    it is still empty, so the 2-column .todays-deals grid wraps the
@@ -2451,7 +2476,7 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 }
 @media (max-width: 850px) {
   /* Header wraps taller and department tiles go 2-column here. */
-  body:has(#sale-hero) #market-header:empty { min-height: 150px; }
+  body:has(#sale-hero) #suite-header:empty { min-height: 150px; }
   #department-tiles:empty { min-height: 621px; }
   html[lang="bn"] #department-tiles:empty { min-height: 645px; }
 }
@@ -2461,7 +2486,7 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
      8px gap that collapsed at first paint (measured +0.0074 @390).
      Reserve the pre-font height, as on desktop (142px); the font
      growth to 196px is a ~0.003 residual. */
-  body:has(#sale-hero) #market-header:empty { min-height: 188px; }
+  body:has(#sale-hero) #suite-header:empty { min-height: 188px; }
 }
 @media (max-width: 480px) {
   /* Coupon tiles wrap to two rows once the hero inner drops below
@@ -2762,14 +2787,135 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
    edge at 390px — even when it fits, the Sell link ends 8px from
    the viewport edge, and E6 reproduced it clipped mid-glyph in BN
    twice (fallback-font widths). At <=400px buy real headroom: drop
-   the globe-only language button (the ৳ BDT button opens the same
-   language/currency panel, and the header flag icon is the language
-   control), and tighten the type and spacing. Nothing is removed
-   that isn't reachable another way on the same screen. */
+   the ৳ BDT button (it opens the same language panel as the globe
+   button, and the panel has no currency section any more) and
+   tighten the type and spacing. Council Loop 5 (SFE1, E1-P1):
+   Loop 2 dropped the GLOBE button here instead — which left no
+   language trigger at all on the home/search header at 390 (the
+   commerce header's flag button doesn't exist on this header, and
+   ৳ BDT reads as currency, not language). The globe stays now; the
+   BDT button is the one that goes. */
 @media (max-width: 400px) {
   .utility-bar { padding: 4px 8px; gap: 6px; font-size: 11px; }
-  .utility-bar .utility-item[data-header="language"][aria-label] { display: none; }
+  .utility-bar .utility-item[data-header="language"]:not([aria-label]) { display: none; }
+  .utility-bar .utility-item[data-header="language"][aria-label] { min-width: 24px; justify-content: center; }
+  .utility-bar .utility-item[data-header="language"][aria-label] .utility-caret { display: none; }
   .utility-bar .utility-div { display: none; }
   .utility-item,
   .utility-right a { padding: 2px 4px; font-size: 11px; }
 }
+
+/* Council Loop 4 (SFE1, wholesale-category subcat rail): the 110px
+   tiles never divided the row width (9.4 tiles @1280, 2.35 @390), so
+   the tile at the right edge always sat half off with its label cut
+   mid-word ("Bev…/Appl…", "কা…"). Size the tiles so a whole number
+   fills the row — 3 across on phones, 6 on tablets, 10 on desktop —
+   and snap the row to tile starts, so it never rests on a half tile
+   after an arrow/drag scroll either. The last tile gets an end-aligned
+   snap point so max scroll lands with it fully inside. Specificity
+   (0,2,0) beats suite.css's (0,1,0) tile rules; this file loads after
+   suite.css on commerce.html, so source order agrees too. */
+.tile-row-wrap .tile-row { scroll-snap-type: x mandatory; }
+.tile-row .tile-row-tile { scroll-snap-align: start; }
+.tile-row .tile-row-tile:last-child { scroll-snap-align: end; }
+.tile-row .tile-row-tile { flex: 0 0 calc((100% - 24px) / 3); }
+@media (min-width: 760px) {
+  .tile-row .tile-row-tile { flex: 0 0 calc((100% - 60px) / 6); }
+}
+@media (min-width: 1150px) {
+  .tile-row .tile-row-tile { flex: 0 0 calc((100% - 108px) / 10); }
+}
+
+/* Council Loop 4 (FX4-FE-B, FE-4 handoff): the empty #modal-title h2
+   was removed from commerce.html (suite.js modal() is null-guarded now,
+   FX4-FE-A). The close <form> is now the only .panel-head child, and
+   space-between would push it to the left — pin it right so every
+   commerce dialog keeps its × where it was. Scoped to #suite-dialog;
+   the home #panel is untouched (its h2 is re-created on open). */
+#suite-dialog .panel-head form { margin-left: auto; }
+
+/* ==================================================================
+   Council Loop 5, SFE1. Appended last so these win at equal
+   specificity (this file loads after suite.css on commerce.html).
+   ================================================================== */
+/* E7-P2-1 — Categories page tap floor: dept titles were 22–23px and
+   sub-category links 18px (126/149 under 24px EN, 138/149 BN @390).
+   The links are the only tap targets on the card, so raise them to
+   the 24px floor. Whole-card clickability needs suite.js (FE-2) —
+   see the fix report handoff.
+   Council Loop 7 (SFE1, E1-P3-1 / E7-P3-1): this h2 rule set
+   min-height only — the Loop 6 fix gave min-width to the div links
+   below but not to this one, so the BN "বই" title link stayed
+   19.3px wide (2 glyphs, padding 2px 0, no horizontal padding)
+   while the other five were exactly 24×24. min-width + horizontal
+   padding lift it to the floor in both languages; EN titles were
+   already wider, so nothing changes there. */
+.department-card h2 a { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; min-width: 24px; padding: 2px 4px; }
+/* Council Loop 6 (SFE1, E1-P3-2 / E7-P3-1): BN sub-category links
+   were 18–23.8px wide at 390 (টপ 19.4, বুট 18, বই 19.3, শার্ট 22.1,
+   ঘড়ি 23.3, স্কার্ট 23.8) — under the 24px tap floor by width,
+   heights already 24. min-width lifts the short words to the floor;
+   EN links are already wider, so nothing changes there. */
+.department-card div a { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; min-width: 24px; padding: 3px 2px; }
+/* E7-P3-1 — filter inputs 13×13 (search/zero facets, browser-default
+   checkbox) — raise to the 24px floor. suite.css sets no size on
+   .facet-check input, so this (0,2,1) wins. The label is a flex row,
+   so the 24px input lifts single-line labels to 24px too. Applies to
+   the market search/zero facets and the commerce search facets alike
+   (both pages load this file). The search facet's radios live under
+   .facet-radio, not .facet-check — cover them too (same 13px box). */
+.facet-check input[type="checkbox"],
+.facet-check input[type="radio"],
+.facet-radio input[type="radio"] { width: 24px; height: 24px; min-width: 24px; flex: none; }
+.facet-shell .facet-check { min-height: 24px; }
+/* E7-P3-5 — breadcrumb "Home" link 23.1px wide @390, 0.9px under the
+   floor (suite.css already gives it min-height:24px). */
+.crumb a { min-width: 24px; justify-content: center; }
+
+/* ---- Design-audit F1 fixes (2026-12-08) ---- */
+/* D1-11: category nav scroller clipped mid-word with no cue at
+   768/390/320. Inset right shadow + snap (no mask: mask-image would
+   make the nav the containing block for the fixed More menu). */
+@media (max-width: 1024px) {
+  .market-nav {
+    scroll-snap-type: x proximity;
+    box-shadow: inset -28px 0 20px -20px rgb(25 25 25 / 0.25);
+  }
+  .market-nav :is(a, button) { scroll-snap-align: start; }
+}
+/* D1-03 (mobile): the brand cloud under the department list pushed
+   the flyout below the fold and clipped at the panel bottom. The
+   flyout carries its own Shop By Brand tiles, so hide the cloud in
+   the stacked layout. */
+@media (max-width: 900px) {
+  .mega-brands { display: none !important; }
+  .mega-flyout-tiles, .mega-recommended { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* D1-16: utility-bar targets were 28px tall on touch widths. */
+@media (max-width: 900px) {
+  .utility-item, .utility-right a { min-height: 40px; }
+}
+/* D1-19: BN hero headline wrapped to 3 lines at 320px, pushing the
+   CTA into the dots. Slightly smaller BN headline on phones. */
+@media (max-width: 560px) {
+  html[lang="bn"] .sale-hero-headline { font-size: 24px; }
+}
+/* D2-16: seller-info values started at ~50% width, far from their
+   labels (suite.css .facts 0.64fr/1fr). Fixed label column instead. */
+.seller-info .facts > div { grid-template-columns: 180px minmax(0, 1fr); }
+@media (max-width: 560px) {
+  .seller-info .facts > div { grid-template-columns: 120px minmax(0, 1fr); }
+}
+/* D2-16: hot-deals / recently-viewed carousel cards are not in
+   .store-grid, so their photo kept the tall 1.24 aspect and the
+   product sat small with badges detached above it. Square photo
+   like the store grid cards. */
+[data-store-carousel] .product-visual { aspect-ratio: 1; min-height: 0; background: #fff; }
+[data-store-carousel] .product-photo { aspect-ratio: 1; height: 100%; }
+/* D2-16: store tab row wrapped badly at 320px ("Store / Home" two
+   lines, chevron dropped). One nowrap scrollable row instead. */
+.store-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.store-tabs::-webkit-scrollbar { display: none; }
+.store-tabs :is(button, span) { flex: none; white-space: nowrap; }
+/* D2-18: wholesale "Try:" suggestion links were 18px tall. */
+.biz-prompts a { display: inline-flex; align-items: center; min-height: 32px; padding: 2px 4px; }

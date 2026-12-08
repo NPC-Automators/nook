@@ -279,6 +279,13 @@ const deptIcon = (id) => deptIcons[id] ?? "squares-four";
 
 let megaOpen = false;
 let headerContainer = null;
+/* Council Loop 3 (FX3-FE-B, P3): bindStorefrontHeader() idempotency
+   state — see the guard at the top of that function. The delivery
+   callback is kept module-level so a re-bind that only refreshes it
+   still reaches the drawer's submit handler (which used to close over
+   the first call's `onDelivery` parameter). */
+let headerBindState = null;
+let headerDeliveryCallback = null;
 
 /* The "More" dropdown holds the eight non-bar departments in
    `moreLinks` above (X-14, Loop 1 W4) — no duplicates of the bar, and
@@ -309,7 +316,14 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
      header; commerce pages keep the existing header exactly. The
      utility-bar buttons reuse the delegated data-header handlers
      (delivery dialog, language panel), so no new wiring is needed. */
-  const homeHeader = home && !simpleHeader;
+  const homeHeader = home && !simpleHeader && department !== "deals";
+  /* Council Loop 3 (S-FE-3, P3): the deals route (/?department=deals)
+     is a commerce catalogue view — the same SuperDeals catalogue as
+     commerce.html?view=superdeals — so it carries the commerce header
+     (Sign in / Register, SuperDeals nav) like every other catalogue
+     view, not the homepage header (utility bar, Account / Wishlist,
+     Today's-Deals nav). Only the header chrome changes; the route's
+     catalogue rendering is untouched. */
   /* "More" holds the reference nav's leftovers: every AE top-level
      department not already in the bar (bar groups cover tech/phones/
      computers/gaming, women/men/footwear/girls/boys, home/furniture/
@@ -359,16 +373,17 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
           ${departments.map(([key, name], index) => `<option value="${key}" ${key === department ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("")}
         </select>
         <label class="sr-only" for="search">${label("Search products")}</label>
-        <input id="search" type="search" name="q" placeholder="${esc(trendingPlaceholderTerms()[0])}" maxlength="140" autocomplete="off">
+        <input id="search" type="search" name="q" placeholder="${esc(t(`Search: ${trendingPlaceholderTerms()[0]}`, `খুঁজুন: ${trendingPlaceholderTerms()[0]}`))}" maxlength="140" autocomplete="off" role="combobox" aria-controls="search-suggest" aria-expanded="false" aria-autocomplete="list">
         <button type="button" class="search-image" data-header="image-search" aria-label="${t("Search by image", "ছবি দিয়ে খুঁজুন")}">${cameraSvg}</button>
         <button type="submit" aria-label="${label("Search")}">${icon("magnifying-glass")}</button>
-        <div class="search-suggest" id="search-suggest" hidden></div>
+        <div class="search-suggest" id="search-suggest" role="listbox" aria-label="${label("Search suggestions")}" hidden></div>
         <div class="search-image-panel" id="search-image-panel" hidden>
           <div class="search-image-panel-head"><h2>${t("Search by image", "ছবি দিয়ে খুঁজুন")}</h2><button type="button" data-image-panel="close" aria-label="${label("Close")}">×</button></div>
           <div class="search-image-drop" data-image-panel="drop"><p>${t("Drag an image here", "এখানে একটি ছবি টেনে আনুন")}</p><button type="button" class="search-image-upload" data-image-panel="upload">${t("Upload a photo", "ছবি আপলোড করুন")}</button></div>
           <p class="panel-note">${t("Tip: paste an image with CTRL+V. Image search matches filename keywords only — no image recognition.", "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।")}</p>
         </div>
-      </form>`;
+      </form>
+      <p class="search-image-note" role="status" hidden></p>`;
   container.innerHTML = `
     ${utilityBarHTML}
     <div class="market-header-main${homeHeader ? " home-header-main" : ""}">
@@ -410,7 +425,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
         </div>
       </div>
       <div class="market-account-wrap${loggedIn ? " authed" : ""}">
-        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false">${userSvg}${homeHeader ? `<span>${label("Account")}</span><span class="account-caret" aria-hidden="true">⌄</span>` : `<span><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span>`}</button>
+        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false" aria-label="${label("Account")}">${userSvg}${homeHeader ? `<span>${label("Account")}</span><span class="account-caret" aria-hidden="true">⌄</span>` : `<span><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span>`}</button>
         <div class="account-menu" hidden>
           <div class="account-auth">
             <button type="button" class="account-signin" data-account="sign-in">${label("Sign in")}</button>
@@ -447,7 +462,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       </div>
       <a class="market-header-action market-wishlist" href="${url("account", { tab: "saved" })}" aria-label="${label("Wish List")}">${icon("heart")}${homeHeader ? `<span>${label("Wishlist")}</span>` : ""}</a>
       ${homeHeader ? "" : `<a class="market-header-action market-orders" href="${url("orders")}"><span><small>${label("Returns")}</small><strong>${label("& Orders")}</strong></span></a>`}
-      ${home
+      ${homeHeader
         ? `<button type="button" class="market-header-action market-cart" id="cart-button" data-panel="cart" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></button>`
         : `<a class="market-header-action market-cart" href="${url("cart")}" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></a>`}
     </div>
@@ -490,14 +505,20 @@ function bottomNavActive() {
    big price (56px) and the home hero strip (43px) at first paint, and
    body padding-bottom only clears the page END. The sticky header
    already carries the same destinations at the top. The nav returns
-   as soon as the user scrolls (threshold 8px); pages too short to
-   scroll keep the nav, since nothing can hide under it by scrolling.
+   as soon as the user scrolls (threshold 8px).
+   Council Loop 3 (FX3-FE-B, P2): the toggle used to ALSO require the
+   page to be scrollable — on a transiently short page (zero-result
+   search before the footer lands) the header nav row collapsed
+   (storefront.css:183) and re-expanded when the page grew, a 0.0424
+   CLS shift at 390. It now depends on scroll position only: at
+   scrollY 0 the user is at the top, so the nav shows. On a page too
+   short to scroll the bottom nav stays hidden at the top — the sticky
+   header carries the same destinations.
    Synced from renderBottomNav (every repaint), scroll, resize, and a
    ResizeObserver (image loads change scrollHeight after paint). */
 let bottomNavAtTopBound = false;
 function syncBottomNavAtTop() {
-  const scrollable = document.documentElement.scrollHeight > window.innerHeight + 4;
-  document.body.classList.toggle("nav-at-top", scrollable && window.scrollY <= 8);
+  document.body.classList.toggle("nav-at-top", window.scrollY <= 8);
 }
 export function renderBottomNav(count = 0) {
   const active = bottomNavActive();
@@ -522,7 +543,7 @@ export function renderBottomNav(count = 0) {
   const html = items
     .map(
       (item) =>
-        `<a href="${item.href}"${item.id === active ? ' aria-current="page"' : ""}>${item.glyph}<span>${label(item.label)}</span>${item.id === "cart" ? `<b class="bottom-nav-badge" id="bottom-nav-cart-count" aria-hidden="true"${count ? "" : " hidden"}>${displayNumber(count)}</b>` : ""}</a>`,
+        `<a href="${item.href}" aria-label="${label(item.label)}"${item.id === active ? ' aria-current="page"' : ""}>${item.glyph}<span>${label(item.label)}</span>${item.id === "cart" ? `<b class="bottom-nav-badge" id="bottom-nav-cart-count" aria-hidden="true"${count ? "" : " hidden"}>${displayNumber(count)}</b>` : ""}</a>`,
     )
     .join("");
   if (!nav) {
@@ -562,7 +583,249 @@ export function skeletonGridHTML(count = 6) {
   ).join("");
 }
 
+/* Council Loop 11 (FE-1, scroll-append CLS P2): commerce infinite
+   scroll (search / wholesale-category / superdeals, suite.js
+   bindInfiniteScroll) appends each page into #search-grid with no
+   reserve, so .seo-results + footer below it are shoved down a page
+   height whenever an append lands while they are in the viewport —
+   measured wholesale-category BN full-scroll 0.298, superdeals
+   scroll 0.42/0.19. suite.js is FE-2's file this loop, so the
+   reserve lives here (storefront.js is imported by both shells).
+   A one-page reserve + top-up was tried first and measured worse:
+   top-ups move seo/footer whenever they are in view, and scroll
+   compensation to cancel that is itself counted as shift when the
+   growth and the scroll land between the same pair of painted
+   frames (jump-to-bottom + instant client-side append cascade:
+   0.657; gradual cascade up to 3.88). So instead reserve the
+   ESTIMATED FULL height up front: seo/footer sit at their final
+   position from first paint and appends only fill the void above
+   them — nothing below the grid ever moves. Total cards come from
+   the result-count text (BN digits normalised), card height from
+   the tallest first-page card; the estimate errs tall, and the
+   leftover is released on the last page only while seo is below
+   the fold. The sentinel is absolute (market.css) and its top is
+   pinned to the actual content end on every update, so suite's
+   IntersectionObserver / scroll fallback trigger geometry tracks
+   loaded content, not the void bottom — gradual scrolling still
+   loads ahead, and a jump to the bottom still cascades.
+   Loop 11 round 2 (R1 re-scan, wholesale gradual 390 BN 2/4 FAIL
+   0.93/0.56): the reserve itself was never late or under — timeline
+   probes show it set before scrolling (7662px) — the shift was the
+   RELEASE. Wholesale-cat has no #result-count, so the total falls
+   back to totalPages×18 (36 vs the real 25) and the leftover is
+   ~2718px; the old release guard only checked seo was below the
+   fold BEFORE releasing, so when the delayed last page landed with
+   the shopper scrolled deep into the void, releasing yanked
+   seo/footer UP into the viewport (prevRect off-screen → in view,
+   counted in full). Release was then made partial and post-position
+   checked, but Loop 12 (wholesale jump 1280 BN 1/2, CLS 0.656)
+   showed a partial release at the bottom still races: the shrink
+   was computed against one scroll position and painted against
+   another (scroll clamp / a following jump), yanking seo/footer
+   into view. Release is now FULL-ONLY and deferred: the whole
+   leftover comes off only when seo would still sit ≥200px below
+   the fold AFTER the shrink, and only once the scroll position
+   has been stable for 120ms (re-checked at fire time). Until then
+   the leftover stays as void — scrolling back up eventually makes
+   the full release safe off-screen, which is the same end state
+   the partial releases reached, without any mid-void shrink. */
+let lastSearchReserve = 0;
+let reserveReleaseTimer = 0;
+function scheduleReserveRelease(grid, old) {
+  if (reserveReleaseTimer) return;
+  const sy = window.scrollY;
+  reserveReleaseTimer = setTimeout(() => {
+    reserveReleaseTimer = 0;
+    if (!grid.isConnected || document.getElementById("infinite-sentinel")) return;
+    if ((parseFloat(grid.style.minHeight) || 0) !== old) return;
+    /* Scroll moved since scheduling: re-evaluate from the new
+       position instead of painting a shrink computed for the old
+       one (the Loop 12 race). */
+    if (Math.abs(window.scrollY - sy) > 1) { reserveSearchGridPage(grid); return; }
+    const cards = [...grid.children];
+    const contentH = cards.length
+      ? cards[cards.length - 1].getBoundingClientRect().bottom - grid.getBoundingClientRect().top
+      : 0;
+    const leftover = old - contentH;
+    const below = document.querySelector(".seo-results") || document.querySelector(".suite-footer, footer");
+    if (leftover <= 1 || (below && below.getBoundingClientRect().top - window.innerHeight - 200 >= leftover)) {
+      grid.style.minHeight = "";
+      lastSearchReserve = 0;
+    }
+  }, 120);
+}
+function searchGridTotalCards(sentinel, loaded) {
+  const countEl = document.getElementById("result-count");
+  if (countEl) {
+    const text = countEl.textContent.replace(/[\u09E6-\u09EF]/g, (d) => String(d.charCodeAt(0) - 0x09e6));
+    const nums = (text.match(/\d+/g) || []).map(Number);
+    const total = nums.length ? Math.max(...nums) : 0;
+    if (total >= loaded && total <= 10000) return total;
+  }
+  const pages = Number(sentinel.dataset.totalPages) || 0;
+  return pages > 0 ? pages * 18 : loaded;
+}
+function reserveSearchGridPage(grid) {
+  /* Suite repaint replaces the grid element mid-scroll: restore the
+     prior reserve BEFORE any getBoundingClientRect below forces
+     layout on the collapsed page — that forced layout clamps the
+     scroll position and seo/footer re-enter the viewport as a
+     counted shift. */
+  if (!grid.style.minHeight && lastSearchReserve > 0 && window.scrollY > 0) {
+    grid.style.minHeight = `${lastSearchReserve}px`;
+  }
+  const sentinel = document.getElementById("infinite-sentinel");
+  const below = document.querySelector(".seo-results") || document.querySelector(".suite-footer, footer");
+  if (!sentinel) {
+    /* Last page landed: release the leftover estimate FULL-ONLY,
+       deferred until the scroll position is stable, and only when
+       seo/footer stay ≥200px below the fold AFTER the shrink (see
+       header note — partial mid-void shrinks raced the scroll
+       position on wholesale jump, Loop 12 CLS 0.656). Otherwise the
+       leftover stays as a gap above seo and the scroll listener
+       below retries as the shopper scrolls back up. */
+    const old = parseFloat(grid.style.minHeight) || 0;
+    if (old > 0) {
+      lastSearchReserve = Math.max(lastSearchReserve, old);
+      const cards = [...grid.children];
+      const contentH = cards.length
+        ? cards[cards.length - 1].getBoundingClientRect().bottom - grid.getBoundingClientRect().top
+        : 0;
+      const leftover = old - contentH;
+      if (leftover <= 1) {
+        grid.style.minHeight = "";
+        lastSearchReserve = 0;
+      } else if (below && below.getBoundingClientRect().top - window.innerHeight - 200 >= leftover) {
+        scheduleReserveRelease(grid, old);
+      }
+    }
+    return;
+  }
+  const cards = [...grid.children];
+  if (!cards.length) return;
+  const cs = getComputedStyle(grid);
+  const cols = Math.max(1, cs.gridTemplateColumns.split(" ").filter(Boolean).length);
+  const gap = parseFloat(cs.rowGap) || 0;
+  const cardH = Math.max(...cards.map((c) => c.getBoundingClientRect().height));
+  if (!cardH) return;
+  const contentH = cards[cards.length - 1].getBoundingClientRect().bottom - grid.getBoundingClientRect().top;
+  /* Pin the sentinel to the loaded-content end (see header note).
+     Grid and sentinel are siblings sharing an offsetParent. */
+  sentinel.style.top = `${Math.round(grid.offsetTop + contentH)}px`;
+  /* Loop 15 FE-1 (P3): the old estimate — tallest first-page card ×
+     (rows + 2) — systematically over-reserved (superdeals leftover
+     1,335px @1280 EN, 3,598px @390 BN), and the one release that
+     landed with seo in view shifted 0.033. Estimate from the MEAN
+     row height of the loaded page instead (rows grouped by offsetTop,
+     row height = tallest card in the row — the grid's own geometry),
+     plus ONE safety row: outgrowing the reserve near the end would
+     move seo/footer then, and growth cannot be guarded the way
+     release can. Measured against the settled superdeals grid this
+     lands ~0.7k/2.1k tall instead of 1.3k/3.6k, still never under. */
+  const rowHeights = new Map();
+  for (const card of cards) {
+    const top = card.offsetTop;
+    rowHeights.set(top, Math.max(rowHeights.get(top) ?? 0, card.getBoundingClientRect().height));
+  }
+  const meanRowH = rowHeights.size
+    ? [...rowHeights.values()].reduce((sum, h) => sum + h, 0) / rowHeights.size
+    : cardH;
+  const totalRows = Math.ceil(searchGridTotalCards(sentinel, cards.length) / cols) + 1;
+  const estimated = Math.ceil(totalRows * meanRowH + Math.max(0, totalRows - 1) * gap);
+  const old = parseFloat(grid.style.minHeight) || 0;
+  /* Freeze the estimate after first paint: recomputing it as taller
+     cards arrive (or padding a page ahead of content) grows the
+     reserve near the end and moves seo/footer in view (measured
+     single 0.33/0.25 shift at cascade end). Afterwards the reserve
+     grows only by actual content excess over the estimate. */
+  const desired = old > 0 && sentinel.dataset.nextPage !== "2"
+    ? Math.max(old, Math.ceil(contentH))
+    : estimated;
+  if (sentinel.dataset.nextPage === "2" && window.scrollY === 0) {
+    /* Fresh paint at the top: set the full reserve before seo has
+       painted at any other position. */
+    if (desired !== old) grid.style.minHeight = `${desired}px`;
+    lastSearchReserve = desired;
+    return;
+  }
+  /* Afterwards the reserve only ever grows (estimate refinement);
+     shrinking it in view would move seo/footer. */
+  if (desired > old + 1) {
+    grid.style.minHeight = `${desired}px`;
+    lastSearchReserve = desired;
+  } else {
+    lastSearchReserve = Math.max(lastSearchReserve, old);
+  }
+  /* Jump-to-bottom stall: with the sentinel pinned to the content
+     end, a jump past it leaves it far above the viewport — IO never
+     intersects and suite's scroll fallback only runs on scroll
+     events, which stop firing once parked at the bottom, so loading
+     stalls (measured stuck at 36/275). Nudge suite's own fallback
+     with a synthetic scroll event; its loading flag dedupes, and
+     each append re-checks here, cascading to the last page. */
+  if (sentinel.getBoundingClientRect().bottom < -400) {
+    window.dispatchEvent(new Event("scroll"));
+  }
+}
+if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
+  /* Loop 15 FE-1: BN search h1 stayed raw English ("Dress Shoes")
+     although every sub name is in the dictionary — suite.js renders
+     the title from state.sub without label(), and that file is not
+     FE-1's this loop. Same DOM-sweep pattern as the reserve below
+     (and swapNoImageText above): when the painted .search-title is
+     exactly the ?sub= value, swap in its dictionary label; the
+     document title (derived from the h1) is fixed the same way.
+     The header search box keeps the English term on purpose — it is
+     the live query value, and submitting the Bangla label as q=
+     would dead-end. */
+  const localizeSearchTitle = () => {
+    if (storeLanguage() !== "bn") return;
+    const sub = new URLSearchParams(location.search).get("sub");
+    if (!sub) return;
+    const localized = label(sub);
+    if (!localized || localized === sub) return;
+    const title = document.querySelector(".search-title");
+    if (title && title.textContent.trim() === sub)
+      title.textContent = localized;
+    if (document.title.startsWith(sub + " ·"))
+      document.title = localized + document.title.slice(sub.length);
+  };
+  let lastGrid = null;
+  let lastCount = -1;
+  const checkSearchGrid = () => {
+    localizeSearchTitle();
+    const grid = document.getElementById("search-grid");
+    if (!grid) { lastGrid = null; lastCount = -1; return; }
+    const count = grid.children.length;
+    const sentinelGone = !document.getElementById("infinite-sentinel");
+    if (grid === lastGrid && count === lastCount && !sentinelGone) return;
+    lastGrid = grid;
+    lastCount = count;
+    reserveSearchGridPage(grid);
+  };
+  new MutationObserver(checkSearchGrid).observe(document.documentElement, { childList: true, subtree: true });
+  /* Release a leftover last-page reserve once it scrolls off-screen. */
+  window.addEventListener("scroll", () => {
+    const grid = document.getElementById("search-grid");
+    if (grid?.style.minHeight && !document.getElementById("infinite-sentinel")) reserveSearchGridPage(grid);
+  }, { passive: true });
+}
+
 export function bindStorefrontHeader(container, onDelivery) {
+  if (typeof onDelivery === "function") headerDeliveryCallback = onDelivery;
+  /* Council Loop 3 (FX3-FE-B, P3): idempotent — in-place navigation
+     into deals re-paints the header via storefrontHeader() and then
+     re-binds, and a second bind used to append a second drawer +
+     mega-menu (duplicate #mega-menu), a second setInterval, and a
+     second copy of every document/window listener, so one click
+     toggled menus twice. The listeners are delegated from the
+     container / document, so the first bind keeps serving every
+     repaint; a re-bind on the same header is a no-op beyond the
+     delivery callback above. (A bind on a DIFFERENT container still
+     builds fresh nodes, as before — one header per document, so that
+     path never runs in practice.) */
+  if (headerBindState?.container === container) return;
+  headerBindState = { container };
   headerContainer = container;
   const drawer = document.createElement("dialog");
   drawer.className = "market-drawer delivery-dialog";
@@ -866,36 +1129,34 @@ export function bindStorefrontHeader(container, onDelivery) {
     void revalidateHeaderRole();
   });
   void revalidateHeaderRole();
-  /* Loop 14 (L14-C P3): the search department <select> above is
-     painted from the static taxonomy — all 47 departments, 18 of
-     them empty — while the site claims 29 departments with products.
-     Rebuild it from the live GET /departments sub-counts once they
-     land, keeping only departments with >= 1 product (plus the
-     current selection, so an explicitly chosen department is never
-     dropped mid-search). departmentLabel() takes the TAXONOMY index
-     for its Bangla label, so the original index is carried through
-     the filter. On a failed fetch the full taxonomy list stays — no
-     regression. */
+  /* Council Loop 4 (SFE1, deals-header parity): the search department
+     <select> is painted at boot from the static taxonomy (42 rows),
+     but the API appends 5 more departments (industrial, kindle,
+     movies, music, prime) via refreshDepartments() — the commerce
+     header re-paints after that merge and carries the full 49, while
+     this header kept the boot list. Rebuild the select from the
+     merged list once it lands, keeping the current selection, so
+     both headers carry the same full 49 options. (Loop 14 used to
+     trim this to the 29 non-empty departments; parity requires the
+     full list, as commerce already shows it.) departmentLabel()
+     takes the TAXONOMY index for its Bangla label — the API rows sit
+     at the end of the merged list, in the same order the dictionary
+     expects. On a failed fetch the boot list stays — no regression. */
   void (async () => {
     const select = container.querySelector("#search-department");
     if (!select) return;
     let res;
     try { res = await refreshDepartments(); } catch { return; }
     if (!res?.ok) return;
-    const nonEmpty = new Set(
-      [...(res.subCounts ?? new Map()).entries()]
-        .filter(([, n]) => (n ?? 0) > 0)
-        .map(([key]) => key.split("|")[0]),
-    );
     const current = select.value || department || "all";
-    const keep = departments
-      .map(([key, name], index) => [key, name, index])
-      .filter(([key]) => nonEmpty.has(key) || key === current);
-    if (keep.length === departments.length) return; // nothing to trim
+    if (select.options.length === departments.length + 2) return; // already full
+    /* Whitespace mirrors the storefrontHeader() template exactly (newlines
+       + indentation around the static options), so the rebuilt select is
+       byte-identical to the commerce header's, not just option-identical. */
     select.innerHTML =
-      `<option value="all">${label("All")}</option>` +
-      `<option value="deals" ${current === "deals" ? "selected" : ""}>${label("Today's deals")}</option>` +
-      keep.map(([key, name, index]) => `<option value="${key}" ${key === current ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("");
+      `\n          <option value="all">${label("All")}</option>\n          <option value="deals" ${current === "deals" ? "selected" : ""}>${label("Today's deals")}</option>\n          ` +
+      departments.map(([key, name], index) => `<option value="${key}" ${key === current ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("") +
+      `\n        `;
     select.value = current;
   })();
   /* Keyboard shortcuts (H-07): Alt+/ focuses search, Shift+Alt+C opens
@@ -920,7 +1181,7 @@ export function bindStorefrontHeader(container, onDelivery) {
     if (!searchInputEarly || searchInputEarly.value || document.activeElement === searchInputEarly) return;
     const terms = trendingPlaceholderTerms();
     placeholderAt = (placeholderAt + 1) % terms.length;
-    searchInputEarly.placeholder = terms[placeholderAt];
+    searchInputEarly.placeholder = t(`Search: ${terms[placeholderAt]}`, `খুঁজুন: ${terms[placeholderAt]}`);
   }, 4000);
   drawer.addEventListener("click", (event) => {
     if (event.target === drawer) {
@@ -936,7 +1197,7 @@ export function bindStorefrontHeader(container, onDelivery) {
     if (!deliveryCities.includes(city)) return;
     write("delivery-city", city);
     container.querySelector("[data-delivery-label]").textContent = label(city);
-    onDelivery?.(city);
+    headerDeliveryCallback?.(city);
     drawer.close();
   });
   /* Search by image (demo): no image recognition exists — the file name's
@@ -978,15 +1239,26 @@ export function bindStorefrontHeader(container, onDelivery) {
   });
   /* One-line note under the search box (role=status so it is announced).
      Shown immediately when a filename yields no keywords, and after the
-     next page load (via sessionStorage) when filename keywords were used. */
-  const imageNote = document.createElement("p");
-  imageNote.className = "search-image-note";
-  imageNote.setAttribute("role", "status");
-  imageNote.hidden = true;
-  container.querySelector("#search-form")?.after(imageNote);
+     next page load (via sessionStorage) when filename keywords were used.
+     Council Loop 4 (SFE1, deals-header parity): the note element lives
+     in the storefrontHeader() markup now (so a commerce repaint keeps
+     it) — bind reuses it, creating one only if the markup lacks it.
+     showImageNote re-queries the live element each time: on commerce
+     bind runs before the first paintHeader(), so a node captured here
+     would be detached after the repaint. */
+  const imageNoteEl = () => container.querySelector(".search-image-note");
+  if (!imageNoteEl()) {
+    const created = document.createElement("p");
+    created.className = "search-image-note";
+    created.setAttribute("role", "status");
+    created.hidden = true;
+    container.querySelector("#search-form")?.after(created);
+  }
   const showImageNote = (text) => {
-    imageNote.textContent = text;
-    imageNote.hidden = false;
+    const el = imageNoteEl();
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
   };
   try {
     const pending = sessionStorage.getItem("nook-image-search-note");
@@ -1324,9 +1596,18 @@ const storeTabs = ["home", "blackfriday", "feedback", "all-items"];
 function storeStateFromUrl() {
   const params = new URLSearchParams(location.search);
   const tab = params.get("tab");
+  /* Council Loop 7 (SFE1, E8-P2): the store search lived only in
+     in-page state — ?view=store&q=shoe AND ?view=store&SearchText=shoe
+     both landed on the home tab with the full 725-product catalogue
+     and no search input visible, so a shared/bookmarked store-search
+     URL silently did nothing. Accept q= as an alias for the existing
+     SearchText param (syncUrl below normalizes back to SearchText),
+     and a query forces the all-items tab, the only tab that renders
+     the search input. */
+  const query = params.get("SearchText") ?? params.get("q") ?? "";
   return {
-    tab: storeTabs.includes(tab) ? tab : "home",
-    query: params.get("SearchText") ?? "",
+    tab: query ? "all-items" : storeTabs.includes(tab) ? tab : "home",
+    query,
     sort: [...storeSorts.map(([key]) => key), "price_desc"].includes(params.get("sort")) ? params.get("sort") : "best",
     page: Math.max(1, Number(params.get("page")) || 1),
     category: params.get("category") ?? "",
@@ -1431,6 +1712,13 @@ function storeGridBlocksHTML(rows, state) {
     if (i + STORE_BLOCK_SIZE < rows.length)
       html += `<p style="text-align:center;margin:16px 0;"><button type="button" class="quiet" data-store-more>${label("View more deals")}</button></p>`;
   }
+  /* Council Loop 3 (FX3-FE-B, P2): with the catalogue walk on demand,
+     the last loaded block is not the end of the store — when more
+     pages exist server-side, offer the same View-more button; the
+     click handler starts the walk and the nook:store-items-ready
+     repaint grows the grid when it lands. */
+  if (state._storeHasMore && shown.length >= rows.length)
+    html += `<p style="text-align:center;margin:16px 0;"><button type="button" class="quiet" data-store-more>${label("View more deals")}</button></p>`;
   return html;
 }
 /* Store banner/logo/announcement from the seller's browser-only extras
@@ -1463,9 +1751,13 @@ function storeLogoHTML(store) {
 }
 /* Black bar (ST-01): logo, name, centred rating/followers line (the
    reviews part links to the Feedback tab), "+ FOLLOW" / "✓ FOLLOWING",
-   grey "Search in this store" pill. (FE-2: the old "Contact Now" link
-   is gone — it pointed at the account page and no seller messaging
-   exists.) The followers
+   grey "Search in this store" pill — Council Loop 5 (SFE1, E8-P3-6):
+   the pill hid the search input behind one extra tap, so it now
+   reads as a search box itself (white, bordered, magnifier icon)
+   instead of a dark action button; it still switches to the
+   all-items tab and focuses the real input on click. (FE-2: the old
+   "Contact Now" link is gone — it pointed at the account page and no
+   seller messaging exists.) The followers
    figure is the store detail's real follow_count (rows in
    store_follows); tier shows only when the API provides one (NULL
    for existing stores — never invented). FE-1: the headline rating
@@ -1495,7 +1787,7 @@ function storeBarHTML(store, follow) {
     <p style="margin:0;text-align:center;"><button type="button" data-store-tab="feedback" title="${label("See store feedback")}" style="background:none;border:0;display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 10px;color:#fff;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;">${esc(stats)}</button></p>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#19191F;min-height:44px;padding:12px 18px;font-size:13px;font-weight:800;cursor:pointer;">${followed ? label("✓ FOLLOWING") : label("+ FOLLOW")}</button>
-      <button type="button" data-store-search-pill style="flex:none;border:0;border-radius:999px;background:#202124;color:#fff;min-height:44px;padding:12px 14px;font-size:13px;font-weight:700;cursor:pointer;">${label("Search in this store")}</button>
+      <button type="button" data-store-search-pill style="flex:none;display:inline-flex;align-items:center;gap:8px;border:1px solid #8A8A92;border-radius:999px;background:#fff;color:#55555F;min-height:44px;padding:12px 14px;font-size:13px;font-weight:650;cursor:pointer;text-align:left;">${icon("magnifying-glass")}${label("Search in this store")}</button>
     </div>
   </section>
   <p data-store-follow-note hidden role="status" style="background:#FFF7F2;border:1px solid #FFE3D4;border-radius:8px;padding:8px 12px;margin:0 0 14px;font-size:13px;"></p>`;
@@ -1542,10 +1834,34 @@ function storeTabsHTML(tab, items) {
    ?coupon= share-link landing (sharedCouponHTML + the
    data-store-collect handler) stays — its 404 path already says
    honestly when a shared code doesn't exist. */
+/* Council Loop 11 (FE-1, E8 P3): suite.js paints twice per load, so
+   bindStorefrontPage ran twice and each bind's fresh _follow state
+   fired its own follow-status GET (measured x2 authed, 4/4). Same
+   module-level cache as fetchStoreFeedback below: in-flight promise
+   sharing + 10s TTL keyed by store id, so one load costs exactly 1
+   call. Failures / signed-out are never cached. Follow/unfollow
+   updates the cached entry in place (see the data-store-follow
+   handler) so the button state stays fresh within the TTL. */
+const storeFollowCache = new Map();
+function fetchStoreFollowStatus(store) {
+  const cached = storeFollowCache.get(store.id);
+  if (cached) {
+    if (cached.data && Date.now() - cached.at < 10_000) return Promise.resolve(cached.data);
+    if (cached.promise) return cached.promise;
+  }
+  const promise = fetchStoreFollowStatusUncached(store);
+  if (storeFollowCache.size > 20) storeFollowCache.clear();
+  storeFollowCache.set(store.id, { at: Date.now(), promise });
+  promise.then((data) => {
+    if (data.ok) storeFollowCache.set(store.id, { at: Date.now(), data });
+    else storeFollowCache.delete(store.id);
+  });
+  return promise;
+}
 /* Slice B4: GET /stores/:id/follow-status — {followed, follow_count}
    for this user. Signed out → signedIn:false (the button opens the
    sign-in modal instead of calling the endpoint). */
-async function fetchStoreFollowStatus(store) {
+async function fetchStoreFollowStatusUncached(store) {
   const signedIn = (() => { try { return isLoggedIn(); } catch { return false; } })();
   if (!signedIn) return { ok: false, signedIn: false };
   const apiFn = getApi();
@@ -1620,20 +1936,28 @@ function storeSortRowHTML(state) {
    products — loading the rest…" while partial, the plain total once
    everything is in. The total is the store detail's real
    product_count, never the loaded-so-far length. */
-function storeCountLine(store, items) {
+function storeCountLine(store, items, restLoading = true) {
   const total = Number(store?.product_count) || 0;
   const loaded = items.length;
   if (total > 0 && loaded < total)
-    return t(
-      `Showing ${displayNumber(loaded)} of ${displayNumber(total)} products — loading the rest…`,
-      `${bnDigits(total)}টি পণ্যের মধ্যে ${bnDigits(loaded)}টি দেখানো হচ্ছে — বাকিগুলো লোড হচ্ছে…`,
-    );
+    /* Council Loop 3 (FX3-FE-B, P2): the "loading the rest…" tail is
+       only true while the on-demand walk is actually in flight — with
+       the walk deferred, the honest line is just the partial count. */
+    return restLoading
+      ? t(
+          `Showing ${displayNumber(loaded)} of ${displayNumber(total)} products — loading the rest…`,
+          `${bnDigits(total)}টি পণ্যের মধ্যে ${bnDigits(loaded)}টি দেখানো হচ্ছে — বাকিগুলো লোড হচ্ছে…`,
+        )
+      : t(
+          `Showing ${displayNumber(loaded)} of ${displayNumber(total)} products`,
+          `${bnDigits(total)}টি পণ্যের মধ্যে ${bnDigits(loaded)}টি দেখানো হচ্ছে`,
+        );
   return itemsLabel(loaded);
 }
 function storeHomeHTML(store, items, state) {
   /* Same "N items" count the all-items tab shows (no filters on Home,
      so the total is the store's item count). */
-  return `${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}<p class="store-count">${storeCountLine(store, items)}</p>${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
+  return `${recentlyViewedHTML(items)}${hotDealsHTML(items)}${featuredHTML(items)}${storeSortRowHTML(state)}<p class="store-count">${storeCountLine(store, items, state._storeRestLoading)}</p>${storeGridBlocksHTML(sortStoreItems(items, state.sort), state)}`;
 }
 function storeBlackFridayHTML(store, items, state) {
   return `<section aria-label="${label("Big Sale")}" style="background:#19191F;color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:14px;">
@@ -1673,7 +1997,29 @@ const pageNumButtons = (nums, page, attr) => {
    for — photos, reviewer country, variant/attribute lines, follow-up
    comments, DSR dimensions — renders as an honest disabled chip or
    "Not rated yet", never invented. */
-async function fetchStoreFeedback(store) {
+/* Council Loop 9 (SFE1, E8-P3-1): suite.js paints twice per load, so
+   bindStorefrontPage runs twice and each bind's fresh _fb state fired
+   its own feedback-summary + feedback fetch (measured 2+2 every load).
+   Same module-level cache as fetchStoreSearchResults below: in-flight
+   promise sharing + 10s TTL, so one load costs exactly 1+1 calls.
+   Failures are never cached — the next demand retries. */
+const storeFeedbackCache = new Map();
+function fetchStoreFeedback(store) {
+  const cached = storeFeedbackCache.get(store.id);
+  if (cached) {
+    if (cached.data && Date.now() - cached.at < 10_000) return Promise.resolve(cached.data);
+    if (cached.promise) return cached.promise;
+  }
+  const promise = fetchStoreFeedbackUncached(store);
+  if (storeFeedbackCache.size > 20) storeFeedbackCache.clear();
+  storeFeedbackCache.set(store.id, { at: Date.now(), promise });
+  promise.then((data) => {
+    if (data.ok) storeFeedbackCache.set(store.id, { at: Date.now(), data });
+    else storeFeedbackCache.delete(store.id);
+  });
+  return promise;
+}
+async function fetchStoreFeedbackUncached(store) {
   try {
     const summary = await getStoreFeedbackSummary(store.id);
     const total = summary?.total_feedback ?? 0;
@@ -1704,6 +2050,21 @@ async function fetchStoreFeedback(store) {
 }
 function storeFeedbackHTML(store, items, state) {
   const fb = state._fb ?? { status: "idle", reviews: [], summary: null };
+  /* Council Loop 6 (SFE1, E8-P1-1): this tab printed the raw store
+     description — for the seed demo store that is the marker sentence
+     "Demo store for Nook — clearly demo data, no real products.",
+     which leaked visibly. Scrub at RENDER time only (stored data
+     untouched), same display-layer rule as displayStoreName: drop the
+     demo-marker sentence; a real description — including any real copy
+     after the marker — still renders. Also strips the HF
+     catalogue-provenance tail, the same scrub suite.js applies to
+     product copy. */
+  const displayStoreDescription = (text) =>
+    String(text ?? "")
+      .replace(/^Demo store for Nook\s*[—–-]\s*clearly demo data, no real products\.?\s*/i, "")
+      .replace(/\s*Product from the [^()]*catalogue \(Hugging Face [^)]*, row \d+\)\.?\s*$/, "")
+      .trim();
+  const desc = displayStoreDescription(store.description);
   /* FE-1: headline rating is the live feedback mean (summary first,
      then the detail's embedded feedback, then the catalogue rating). */
   const summary = fb.summary ?? store.feedback ?? null;
@@ -1713,7 +2074,7 @@ function storeFeedbackHTML(store, items, state) {
       : (store.rating ?? null);
   const left = `<section aria-label="${label("Store credibility")}" style="flex:0 0 260px;">
     <h2 style="margin:0 0 4px;font-size:18px;">${esc(store.name)}</h2>
-    ${store.description ? `<p class="muted" style="font-size:13px;">${esc(store.description)}</p>` : ""}
+    ${desc ? `<p class="muted" style="font-size:13px;">${esc(desc)}</p>` : ""}
     <p style="font-size:13px;"><strong>${label("Store Credibility")}</strong> <span class="muted" title="No credibility-details page exists yet (Phase 3).">${label("Details")}</span></p>
     <p style="margin:8px 0;font-size:28px;font-weight:800;">${rating === null ? label("Not rated yet") : `${t(rating.toFixed(1), bnDigits(rating.toFixed(1)))} ${label("store rating")}`}</p>
     <dl style="margin:0;font-size:13px;">
@@ -1805,12 +2166,30 @@ function storeFeedbackHTML(store, items, state) {
 function storeAllItemsHTML(store, items, state) {
   const cats = storeCategoryList(items);
   const q = (state.query ?? "").toLowerCase();
-  let filtered = items.filter((item) => {
+  /* Council Loop 7 (SFE1, E8-P2): a store search used to filter the
+     LOCALLY loaded catalogue — counts were partial until the page
+     walk finished, and the match set was language-dependent (EN
+     "shoe" matched all 75 footwear items via the display category
+     name "Shoes & Footwear"; BN matched only 31 name hits, because
+     the Bangla category name holds no Latin "shoe"). When the server
+     search below has resolved, its items ARE the result set: the
+     server's q= is the same matcher the global search uses (33 for
+     shoe, both languages), complete and language-independent. Sort /
+     chip / category / brand refinements still apply client-side over
+     that set, exactly as they did over the walked catalogue. While
+     the server search is still loading (or errored), fall back to
+     the old client filter over whatever is loaded — the count line
+     then carries the "loading the rest…" suffix, as before. */
+  const searchDone = Boolean(q) && state._search?.status === "done" && state._search.query === state.query.trim();
+  const searchLoading = Boolean(q) && state._search?.status === "loading";
+  const baseItems = searchDone ? state._search.items : items;
+  let filtered = baseItems.filter((item) => {
     if (!categoryMatches(item, state.category, cats)) return false;
     if (state.brand && item.brand !== state.brand) return false;
     if (state.chip === "freeship" && !item.freeShipping) return false;
     if (state.chip === "blackfriday" && !item.discount) return false;
     if (!q) return true;
+    if (searchDone) return true;
     return item.name.toLowerCase().includes(q)
       || (item.brand ?? "").toLowerCase().includes(q)
       || categoryName(item).toLowerCase().includes(q);
@@ -1856,7 +2235,7 @@ function storeAllItemsHTML(store, items, state) {
         ${chipBtn("new", label("New Arrivals"))}
         ${chipBtn("topselling", label("Top Selling"))}
         ${chipBtn("blackfriday", label("Sale"))}
-        <p class="store-count">${itemsLabel(filtered.length)}${items.length < (Number(store?.product_count) || 0) ? ` · ${t("loading the rest…", "বাকিগুলো লোড হচ্ছে…")}` : ""}</p>
+        <p class="store-count">${itemsLabel(filtered.length)}${(searchLoading || (state._storeRestLoading && items.length < (Number(store?.product_count) || 0))) ? ` · ${t("loading the rest…", "বাকিগুলো লোড হচ্ছে…")}` : ""}</p>
       </div>
       ${rows.length
         ? `<div class="store-grid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr));">${rows.map(storeCardHTML).join("")}</div>`
@@ -1898,14 +2277,18 @@ function sellerInfoHTML(store) {
   const rows = [];
   if (store.tier) rows.push([label("Tier"), esc(store.tier)]);
   if (store.since) rows.push([label("Seller since"), esc(storeLanguage() === "bn" ? bnDigits(String(store.since).slice(0, 10)) : String(store.since).slice(0, 10))]);
-  if (store.country) rows.push([label("Country"), esc(store.country)]);
+  if (store.country) rows.push([label("Country"), esc(label(store.country))]);
   /* Council Loop 1 fix-up (FX1, R4 1c): the API ships city +
      specialties and normalizeApiStore maps them (city / focus), but
      the card never painted them. One row each, omitted when empty —
      never invented. "Specialties" has no store-language key, so t()
-     carries the Bangla inline ("বিশেষত্ব"); City uses label() ("শহর"). */
-  if (store.city) rows.push([label("City"), esc(cityOnly(store.city))]);
-  if (store.focus) rows.push([t("Specialties", "বিশেষত্ব"), esc(store.focus)]);
+     carries the Bangla inline ("বিশেষত্ব"); City uses label() ("শহর").
+     Council Loop 4 (SFE1, P3): the VALUES were still Latin in BN
+     ("শহর | Dhaka") — run them through label() too, so a known city /
+     country renders in Bangla (ঢাকা, বাংলাদেশ); unknown values fall
+     back to themselves via label(), never invented. */
+  if (store.city) rows.push([label("City"), esc(label(cityOnly(store.city)))]);
+  if (store.focus) rows.push([t("Specialties", "বিশেষত্ব"), esc(label(store.focus))]);
   if (typeof store.product_count === "number" && store.product_count > 0)
     rows.push([label("Products"), displayNumber(store.product_count)]);
   const followN =
@@ -1921,7 +2304,7 @@ function sellerInfoHTML(store) {
   if (fbRating !== null) rows.push([label("Rating"), t(`${fbRating.toFixed(1)} / 5`, bnDigits(`${fbRating.toFixed(1)} / 5`))]);
   if (typeof store.feedback?.positive_pct === "number")
     rows.push([label("Positive feedback"), t(`${Math.round(store.feedback.positive_pct)}%`, `${bnDigits(Math.round(store.feedback.positive_pct))}%`)]);
-  return `<section class="surface pad" aria-label="${label("Seller information")}" style="margin-bottom:14px;"><h2 style="margin:0 0 8px;font-size:16px;">${label("Seller info")}</h2>${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<p class="muted">${label("No seller details listed yet.")}</p>`}</section>`;
+  return `<section class="surface pad seller-info" aria-label="${label("Seller information")}" style="margin-bottom:14px;"><h2 style="margin:0 0 8px;font-size:16px;">${label("Seller info")}</h2>${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : `<p class="muted">${label("No seller details listed yet.")}</p>`}</section>`;
 }
 /* Shared-coupon landing (Loop 3, W4): seller Share links carry
    ?coupon=CODE, but nothing ever read it — the parameter was dead.
@@ -2030,6 +2413,68 @@ export function bindStorefrontPage(container, store, items) {
     _follow: { status: "idle", signedIn: false, followed: false },
     _collected: new Set(),
     _sharedCoupon: sharedCouponCode ? { status: "idle", code: sharedCouponCode } : null,
+    /* Council Loop 7 (SFE1, E8-P2): server-side store search —
+       GET /api/v1/stores/:id/products?q=… (BE-2 contract, verified
+       live: total 33 for q=shoe, same matcher as global search).
+       {query, status, items, total, totalPages}; storeAllItemsHTML
+       renders from .items once status is "done". */
+    _search: { query: "", status: "idle", items: [], total: 0, totalPages: 1 },
+  };
+  /* Server store search, debounced 300ms from the last keystroke /
+     paint so fast typing fires one fetch, not one per key. The fetch
+     itself is fetchStoreSearchResults() (module scope, below) — its
+     shared cache dedupes the two binds of one load. Stale responses
+     (query changed mid-flight) are dropped by the sequence + query
+     guard; a failure falls back to the client filter in
+     storeAllItemsHTML (status "error" — the render falls back to the
+     walked catalogue, never to an empty state). */
+  let searchTimer = 0;
+  let searchSeq = 0;
+  const runStoreSearch = (query) => {
+    const seq = ++searchSeq;
+    state._search = { query, status: "loading", items: [], total: 0, totalPages: 1 };
+    /* Repaint so the count line carries the "loading the rest…"
+       suffix while the server search is in flight; the scheduler
+       no-ops on this paint (same query, status loading). */
+    paint();
+    fetchStoreSearchResults(store.id, query)
+      .then((res) => {
+        if (seq !== searchSeq || state.query.trim() !== query) return;
+        state._search = { query, status: "done", items: res.items, total: res.total, totalPages: res.totalPages };
+        paint();
+      })
+      .catch((error) => {
+        if (seq !== searchSeq || state.query.trim() !== query) return;
+        noteApiError(error);
+        state._search = { query, status: "error", items: [], total: 0, totalPages: 1 };
+        /* E8-P3-2: the error fallback renders the walked catalogue —
+           start the walk now that it is actually needed. */
+        ensureStoreItemsLoaded(store.id);
+        paint();
+      });
+  };
+  /* Council Loop 9 (SFE1, E8-P3-2): with an active query the server
+     search already returns the complete result set and the render
+     runs over state._search.items — walking detail pages 2..N then
+     is pure waste (deep link measured 9 store calls / 546,585 B vs
+     2 calls / 92,978 B search-first). Gate every walk trigger on
+     no-active-query; the walk starts lazily when the query clears,
+     on all-items with no query, on View-more, or on search error
+     (the error fallback renders the walked catalogue). */
+  const maybeWalkStoreItems = () => {
+    if (!(state.query ?? "").trim() || state._search.status === "error")
+      ensureStoreItemsLoaded(store.id);
+  };
+  const scheduleStoreSearch = () => {
+    if (state.tab !== "all-items") return;
+    const query = (state.query ?? "").trim();
+    if (!query) {
+      if (state._search.status !== "idle") state._search = { query: "", status: "idle", items: [], total: 0, totalPages: 1 };
+      return;
+    }
+    if (state._search.query === query && (state._search.status === "done" || state._search.status === "loading")) return;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => runStoreSearch(query), 300);
   };
   const syncUrl = () => {
     try {
@@ -2037,6 +2482,11 @@ export function bindStorefrontPage(container, store, items) {
       u.searchParams.set("tab", state.tab);
       if (state.tab === "all-items" && state.query) u.searchParams.set("SearchText", state.query);
       else u.searchParams.delete("SearchText");
+      /* Council Loop 7 (SFE1, E8-P2): q= is accepted as an input
+         alias only — SearchText is the canonical store-search param,
+         so drop q= once the URL is synced (a ?view=store&q=shoe deep
+         link still loads the search; it just normalizes). */
+      u.searchParams.delete("q");
       if (state.category) u.searchParams.set("category", state.category);
       else u.searchParams.delete("category");
       /* Loop 20 W1 (P3): the brand filter was state-only — a reload
@@ -2050,7 +2500,64 @@ export function bindStorefrontPage(container, store, items) {
     } catch {}
   };
   const paint = () => {
+    /* Council Loop 5 (SFE1, E8-P3-6): the repaint replaces the whole
+       storefront DOM — a focused store-search input loses focus to
+       <body>. The background items walk (and the coupon resolve
+       below) repaint after the "Search in this store" pill has
+       already focused the input, so the focus never stuck (measured
+       lost at 300ms). Remember + restore it across every repaint.
+       Council Loop 8 (SFE1, E1-P1): focus restore alone was NOT
+       enough — paint() rebuilt the input node on every keystroke
+       (sameNode=false 24/24) and the restored focus put the caret
+       at position 0, so the next typed char inserted at the front
+       ("sh" + "o" -> "osh", 10/24 scrambled, worst in BN). The
+       live input node is therefore NEVER re-created while it has
+       focus: it is lifted out before the innerHTML write and
+       swapped back in place of the fresh node, so node identity,
+       value, caret and focus all survive every repaint (keystroke,
+       search resolve, items-walk landing, follow/coupon resolve).
+       While focused the live input is the source of truth for the
+       query — sync state from it first so the debounced search
+       schedules the typed text, not a stale state value. */
+    const liveSearch = container.querySelector("[data-store-search]");
+    const searchWasFocused = liveSearch === document.activeElement;
+    let searchSel = null;
+    if (liveSearch) {
+      try { searchSel = { start: liveSearch.selectionStart, end: liveSearch.selectionEnd }; } catch { searchSel = null; }
+      if (searchWasFocused) state.query = liveSearch.value;
+    }
+    /* Council Loop 3 (FX3-FE-B, P2): the all-items tab IS the full
+       catalogue view — any paint of it (tab switch, deep link with
+       ?tab=all-items, search/paging/sort inside it) is a demand for
+       the remaining pages, so the on-demand walk starts here. The
+       home tab never triggers it: its View-more button is the demand
+       there instead. */
+    if (state.tab === "all-items") maybeWalkStoreItems();
+    /* Council Loop 7 (SFE1, E8-P2): a query in the all-items tab is
+       a demand for the server search (debounced inside the
+       scheduler; no-op when the same query is already done/loading). */
+    scheduleStoreSearch();
+    /* Council Loop 3 (FX3-FE-B, P2): the rest of the catalogue loads
+       on demand now — refresh the render flags from the walk state on
+       every paint, so the count lines stay honest ("Showing 100 of
+       725" vs "…loading the rest…") and the grid offers a View-more
+       that fetches the remaining pages. */
+    const rest = storeRestState(store.id);
+    state._storeHasMore = rest.hasMore;
+    state._storeRestLoading = rest.loading;
     container.innerHTML = storefrontPageHTML(store, items, state);
+    if (searchWasFocused && liveSearch) {
+      /* E1-P1: swap the live node back in place of the fresh one —
+         same node, same value, same caret. Detaching a focused node
+         drops focus to <body>, so re-focus and restore the exact
+         selection (not the end — a mid-word edit keeps its place). */
+      const fresh = container.querySelector("[data-store-search]");
+      if (fresh && fresh !== liveSearch) fresh.replaceWith(liveSearch);
+      if (liveSearch.isConnected) {
+        if (document.activeElement !== liveSearch) liveSearch.focus();
+        if (searchSel) { try { liveSearch.setSelectionRange(searchSel.start, searchSel.end); } catch {} }
+      }
+    }
     wireStoreHover(container);
     /* Loop 3 (W4): resolve the shared ?coupon=CODE against the
        server (GET /coupons/:code — auth required, 404 for unknown /
@@ -2106,6 +2613,10 @@ export function bindStorefrontPage(container, store, items) {
   const goTab = (tab) => {
     state = { ...state, tab, page: 1, blocks: 1, fbPage: 1 };
     if (tab !== "all-items") state = { ...state, category: "", brand: "", chip: "" };
+    /* Council Loop 3 (FX3-FE-B, P2): the all-items tab is the full
+       catalogue view — switching to it is a demand for the remaining
+       pages, so the on-demand walk starts here. */
+    if (tab === "all-items") maybeWalkStoreItems();
     syncUrl();
     paint();
   };
@@ -2246,6 +2757,12 @@ export function bindStorefrontPage(container, store, items) {
       apiFn(`/api/v1/stores/${encodeURIComponent(store.id)}/follow`, { method: following ? "DELETE" : "POST", auth: true })
         .then((res) => {
           state._follow = { status: "done", signedIn: true, followed: Boolean(res?.followed), follow_count: res?.follow_count };
+          /* Loop 11 FE-1: keep the module cache in step so a re-bind
+             within the TTL paints the new state, not the stale one. */
+          storeFollowCache.set(store.id, {
+            at: Date.now(),
+            data: { ok: true, signedIn: true, followed: Boolean(res?.followed), follow_count: res?.follow_count },
+          });
           if (note) note.hidden = true;
           paint();
         })
@@ -2311,20 +2828,38 @@ export function bindStorefrontPage(container, store, items) {
       const key = sortBtn.dataset.storeSort;
       const next = key === "price" ? (state.sort === "price" ? "price_desc" : "price") : key;
       state = { ...state, sort: next, chip: "", page: 1 };
+      /* Council Loop 3 (FX3-FE-B, P2): a sort is catalogue-wide — it
+         must rank the whole store, not just the loaded page. With an
+         active query the search set is already complete (E8-P3-2). */
+      maybeWalkStoreItems();
       syncUrl();
       paint();
       return;
     }
     const pageBtn = event.target.closest("[data-store-page]");
-    if (pageBtn) { state = { ...state, page: Number(pageBtn.dataset.storePage) }; paint(); return; }
+    if (pageBtn) {
+      state = { ...state, page: Number(pageBtn.dataset.storePage) };
+      /* Council Loop 3 (FX3-FE-B, P2): paging through the catalogue
+         needs the full page count, not just the loaded pages. With an
+         active query the search set is already complete (E8-P3-2). */
+      maybeWalkStoreItems();
+      paint();
+      return;
+    }
     if (event.target.closest("[data-store-goto-go]")) {
       const input = container.querySelector("[data-store-goto]");
       state = { ...state, page: Number(input?.value) || 1 };
+      maybeWalkStoreItems();
       paint();
       return;
     }
     if (event.target.closest("[data-store-more]")) {
       state = { ...state, blocks: state.blocks + 1 };
+      /* Council Loop 3 (FX3-FE-B, P2): the last loaded block is
+         exhausted — this click is the demand that starts the
+         on-demand catalogue walk; the nook:store-items-ready repaint
+         grows the grid when the remaining pages land. */
+      if (STORE_BLOCK_SIZE * state.blocks >= items.length) ensureStoreItemsLoaded(store.id);
       paint();
       container.querySelector(`[data-store-block="${state.blocks}"]`)?.scrollIntoView({ block: "nearest" });
     }
@@ -2336,12 +2871,28 @@ export function bindStorefrontPage(container, store, items) {
   });
   container.addEventListener("input", (event) => {
     if (!event.target.matches("[data-store-search]")) return;
-    state = { ...state, query: event.target.value, page: 1 };
+    /* Council Loop 8 (SFE1, E1-P1): remember the caret where the
+       buyer left it — the old code forced it to the end after every
+       keystroke, which breaks mid-word edits. paint() reuses the
+       live node and restores the selection; this re-asserts it after
+       paint returns, so a repaint from either bind can never move
+       the caret. */
+    const typed = event.target;
+    let caret = null;
+    try { caret = { start: typed.selectionStart, end: typed.selectionEnd }; } catch { caret = null; }
+    state = { ...state, query: typed.value, page: 1 };
+    /* Council Loop 9 (SFE1, E8-P3-2): a typed query is served by the
+       server search over the whole catalogue — no walk. Clearing the
+       query is the demand for the full all-items catalogue, so the
+       walk starts then (once-guarded). */
+    if (!typed.value.trim()) ensureStoreItemsLoaded(store.id);
     syncUrl();
     paint();
     const input = container.querySelector("[data-store-search]");
-    input?.focus();
-    input?.setSelectionRange(input.value.length, input.value.length);
+    if (input) {
+      if (document.activeElement !== input) input.focus();
+      if (caret) { try { input.setSelectionRange(caret.start, caret.end); } catch {} }
+    }
   });
   container.addEventListener("keydown", (event) => {
     if (event.target.matches("[data-store-goto]") && event.key === "Enter") {
@@ -2630,7 +3181,11 @@ function positionLanguagePanel(container, anchor) {
   panel.hidden = false;
   const w = panel.offsetWidth || 290;
   const top = Math.round(r.bottom + 8);
-  let left = Math.round(r.right - w);
+  /* D1-13: right-aligning to the trigger clamped the panel to x=8
+     while the English trigger sits at x=189 — visually detached.
+     Left-align under the trigger instead (clamp below still keeps
+     it inside the viewport for right-side triggers). */
+  let left = Math.round(r.left);
   left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
   /* V2 caret: point the panel's ::before caret at the trigger's
      centre (clamped inside the panel) instead of a fixed offset. */
@@ -2685,11 +3240,16 @@ function closeMoreMenu(container) {
    paint — the store page sat on skeleton until all 8 pages landed,
    on top of boot's 8-page global catalogue prefetch (18 API calls /
    load, first content 2.1-3.8s). It now returns after page 1: the
-   store header + first products paint immediately, and pages 2..N
-   load in the background (concurrent, same as before) into the SAME
-   items array, then fire a "nook:store-items-ready" event so the
-   storefront repaints with the full list. Counts stay honest while
-   partial (storeCountLine: "Showing 100 of 725 products").
+   store header + first products paint immediately.
+   Council Loop 3 (FX3-FE-B, P2): pages 2..N no longer fire in the
+   background on every store load (7 extra calls for a buyer who may
+   never scroll past page 1). The walk is stored in storeRestWalks
+   and started on demand by ensureStoreItemsLoaded() — View more /
+   store search / paging / sort — pushing into the SAME items array
+   and firing the same "nook:store-items-ready" repaint. Counts stay
+   honest while partial (storeCountLine: "Showing 100 of 725
+   products", without the "loading the rest…" tail until the walk
+   actually starts).
    Council Loop 2 (S-FE-3, P1-2): on failure the two cases are now
    told apart. A 404 means the store genuinely doesn't exist ->
    store:null, and the caller may honestly say "Supplier not found".
@@ -2697,8 +3257,25 @@ function closeMoreMenu(container) {
    load-error sentinel store (_loadError:true) with loadError:true,
    NEVER store:null — the storefront renders a retry state instead
    of claiming an existing supplier doesn't exist. Page 1 is retried
-   once after 800ms (a 429 burst usually clears). Errors are never
-   cached. */
+   on a ladder (800ms, then 2500ms) — see below. Errors are never
+   cached.
+   Council Loop 3 (S-FE-3, P2): the first load of a MISSING store
+   misdiagnosed it as a connection failure. Two causes, both in this
+   function. (1) When boot's 8-page catalogue walk failed first it
+   tripped the API client's 30s back-off, so getApi() returned null
+   and this function returned the load-error sentinel WITHOUT EVER
+   ASKING the server whether the store exists — a 404 was never
+   attempted. The entry now clears the back-off for ONE deliberate
+   attempt at the page's primary data (same justification as the
+   user-initiated retry in bindStorefrontPage below: one attempt, not
+   a storm; a fresh status-0 failure re-trips the back-off via
+   noteApiError in the catch, so storm protection is restored
+   immediately). (2) The old single 800ms retry lost to a 429 burst
+   that outlasted it — the ladder below retries twice, so a burst
+   that clears within ~3.3s still reaches the real 404 (or the real
+   store) on the FIRST load. A 404 stays final at every step: it is
+   never retried, and a failed ladder still reports load-error, never
+   not-found. */
 /* City is a city, never a street address: some stores carry the full
    address in the city field ("House 2, Road 2, Banani, Dhaka,
    Bangladesh"). Take the last comma segment, dropping a trailing
@@ -2743,6 +3320,85 @@ export async function fetchStoresList() {
 }
 const storePageCache = new Map();
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/* Council Loop 7 (SFE1, E8-P2): server store search —
+   GET /api/v1/stores/:id/products?q=… (BE-2 contract: the endpoint
+   already supports q=, total 33 for q=shoe on demo-store, 0 on
+   test-mart-bd proving the scoping; the STORE endpoint itself
+   silently ignores q=, so the /products sub-endpoint is the only
+   correct call). Fetches ALL matching pages (per_page=100, parallel
+   after page 1) so the existing client sort / chip / category / brand
+   refinements and numbered pagination keep working over the complete
+   result set. Module-level cache, same 10s TTL + in-flight promise
+   sharing as storePageCache: suite.js paints twice, so
+   bindStorefrontPage runs twice per load and each bind schedules its
+   own search — without the shared cache the same q= fetch fired
+   twice per deep-linked load (measured 2). A failure clears the
+   entry so the next demand retries. */
+const storeSearchCache = new Map();
+/* Council Loop 8 (SFE1, E1-P1): newest query asked for per store.
+   A search the buyer has already typed past must not keep fetching
+   its remaining pages (q=s alone is ~7 pages of junk once the buyer
+   is at "shoe") — the caller drops the stale response anyway. */
+const storeSearchLatest = new Map();
+function fetchStoreSearchResults(storeId, query) {
+  storeSearchLatest.set(storeId, query);
+  const key = `${storeId}\n${query}`;
+  const cached = storeSearchCache.get(key);
+  if (cached) {
+    if (cached.data && Date.now() - cached.at < 10_000) return Promise.resolve(cached.data);
+    if (cached.promise) return cached.promise;
+  }
+  const apiFn = getApi();
+  if (!apiFn) return Promise.reject(new Error("no api"));
+  const fetchSearchPage = (page) =>
+    apiFn(
+      `/api/v1/stores/${encodeURIComponent(storeId)}/products?q=${encodeURIComponent(query)}&page=${page}&per_page=100`,
+      { auth: false },
+    );
+  const promise = (async () => {
+    const first = await fetchSearchPage(1);
+    const totalPages = first.total_pages ?? 1;
+    const items = [...(first.items ?? []).map(normalizeApiProduct)];
+    /* E1-P1: superseded while page 1 was in flight — stop here.
+       The partial result is flagged incomplete and never cached, so
+       re-typing the same query later fetches the full set. */
+    const superseded = storeSearchLatest.get(storeId) !== query;
+    if (totalPages > 1 && !superseded) {
+      const rest = await Promise.all(
+        Array.from({ length: totalPages - 1 }, (_, i) => fetchSearchPage(i + 2)),
+      );
+      for (const page of rest) items.push(...(page.items ?? []).map(normalizeApiProduct));
+    }
+    return { items, total: first.total ?? items.length, totalPages, complete: !superseded || totalPages <= 1 };
+  })();
+  if (storeSearchCache.size > 20) storeSearchCache.clear();
+  storeSearchCache.set(key, { at: Date.now(), promise });
+  promise.then((data) => {
+    if (data.complete) storeSearchCache.set(key, { at: Date.now(), data });
+    else storeSearchCache.delete(key);
+  }).catch(() => storeSearchCache.delete(key));
+  return promise;
+}
+/* Council Loop 3 (FX3-FE-B, P2): on-demand store-catalogue walk.
+   fetchStorePageData() records pages 2..N here instead of firing
+   them — one entry per store: the page-1 items array the walk pushes
+   into, the result object whose loadedAll flips when it lands, and
+   the starter closure. bindStorefrontPage() reads the state (to
+   render the remote View-more button and honest count lines) and
+   starts the walk when the buyer asks for more catalogue. */
+const storeRestWalks = new Map();
+export function storeRestState(storeId) {
+  const walk = storeRestWalks.get(storeId);
+  if (!walk) return { hasMore: false, loading: false };
+  return { hasMore: !walk.result.loadedAll, loading: walk.started && !walk.result.loadedAll };
+}
+export function ensureStoreItemsLoaded(storeId) {
+  const walk = storeRestWalks.get(storeId);
+  if (!walk || walk.started || walk.result.loadedAll) return false;
+  walk.started = true;
+  void walk.loadRest();
+  return true;
+}
 function loadErrorStore(storeId) {
   return {
     id: storeId,
@@ -2760,7 +3416,35 @@ function loadErrorStore(storeId) {
   };
 }
 export async function fetchStorePageData(storeId, opts = {}) {
-  const apiFn = getApi();
+  /* Council Loop 5 (SFE1, E7-P2-2): the store page fires
+     GET /api/v1/stores/null → 404, twice per load. The literal "null"
+     is a missing id (suite.js storePage() passes p.get("id") — a
+     ?view=store&slug=… link has no id param, so it stringifies to
+     "null"). Never send that request: a missing/blank/"null" id is a
+     not-found, same shape as the API 404 below, so the caller falls
+     back to its local merchant exactly as it does today. (The real
+     fix for slug links — p.get("id") || p.get("slug") — is a one-liner
+     in suite.js:3413, FE-2.) */
+  if (
+    storeId === null ||
+    storeId === undefined ||
+    String(storeId).trim() === "" ||
+    String(storeId) === "null" ||
+    String(storeId) === "undefined"
+  ) {
+    return { source: "api", ok: false, store: null, items: [], notFound: true };
+  }
+  /* Council Loop 3 (S-FE-3, P2): never declare a load error without
+     asking the server once. A null apiFn means the 30s back-off is
+     active (usually tripped by boot's catalogue walk failing first);
+     returning the sentinel here misdiagnosed a genuinely-missing
+     store as a connection failure. Clear it for one deliberate
+     attempt — a fresh status-0 failure re-trips it below. */
+  let apiFn = getApi();
+  if (!apiFn) {
+    clearApiBackoff();
+    apiFn = getApi();
+  }
   if (!apiFn)
     return { source: "api", ok: false, store: loadErrorStore(storeId), items: [], loadError: true };
   if (opts.force) storePageCache.delete(storeId);
@@ -2770,21 +3454,22 @@ export async function fetchStorePageData(storeId, opts = {}) {
     if (cached.promise) return cached.promise;
   }
   const fetchFirstPage = async () => {
-    try {
-      return await apiFn(
-        `/api/v1/stores/${encodeURIComponent(storeId)}?page=1&per_page=100`,
-        { auth: false },
-      );
-    } catch (error) {
-      /* One retry for a transient failure (429 burst, brief 5xx):
-         a 404 is final — the store genuinely doesn't exist. */
-      if (error?.status === 404) throw error;
-      await sleepMs(800);
-      return apiFn(
-        `/api/v1/stores/${encodeURIComponent(storeId)}?page=1&per_page=100`,
-        { auth: false },
-      );
+    /* Council Loop 3 (S-FE-3, P2): retry transient failures on a
+       ladder — 800ms, then 2500ms (worst case ~3.3s, only while every
+       attempt fails). A 404 is final and is never retried; the last
+       transient error is what the caller reports. */
+    const pageUrl = `/api/v1/stores/${encodeURIComponent(storeId)}?page=1&per_page=100`;
+    let lastError;
+    for (const delay of [0, 800, 2500]) {
+      if (delay) await sleepMs(delay);
+      try {
+        return await apiFn(pageUrl, { auth: false });
+      } catch (error) {
+        if (error?.status === 404) throw error;
+        lastError = error;
+      }
     }
+    throw lastError;
   };
   const promise = (async () => {
     const first = await fetchFirstPage();
@@ -2798,35 +3483,42 @@ export async function fetchStorePageData(storeId, opts = {}) {
     const total = first.products?.total ?? items.length;
     const result = { source: "api", ok: true, store, items, total, totalPages, loadedAll: totalPages <= 1 };
     if (totalPages > 1) {
-      /* Pages 2..N load in the background into the same items array
-         (same order as before — only WHEN they arrive changes), then
-         the storefront repaints. A background failure leaves the
-         page-1 items in place with the honest partial count. */
-      const entry = storePageCache.get(storeId);
-      if (!entry?.bgStarted) {
-        if (entry) entry.bgStarted = true;
-        (async () => {
-          try {
-            const rest = await Promise.all(
-              Array.from({ length: totalPages - 1 }, (_, i) =>
-                apiFn(
-                  `/api/v1/stores/${encodeURIComponent(storeId)}?page=${i + 2}&per_page=100`,
-                  { auth: false },
-                ),
+      /* Pages 2..N load ON DEMAND into the same items array (same
+         order as before — only WHEN they arrive changes), then the
+         storefront repaints. The walk is recorded here and started by
+         ensureStoreItemsLoaded() when the buyer asks for more
+         catalogue (View more / store search / paging / sort). A walk
+         failure leaves the page-1 items in place with the honest
+         partial count, and clears `started` so the next demand
+         retries instead of stranding the store at page 1. */
+      const loadRest = async () => {
+        try {
+          const rest = await Promise.all(
+            Array.from({ length: totalPages - 1 }, (_, i) =>
+              apiFn(
+                `/api/v1/stores/${encodeURIComponent(storeId)}?page=${i + 2}&per_page=100`,
+                { auth: false },
               ),
+            ),
+          );
+          for (const page of rest)
+            items.push(...(page.products?.items ?? []).map(normalizeApiProduct));
+          result.loadedAll = true;
+          try {
+            window.dispatchEvent(
+              new CustomEvent("nook:store-items-ready", { detail: { storeId } }),
             );
-            for (const page of rest)
-              items.push(...(page.products?.items ?? []).map(normalizeApiProduct));
-            result.loadedAll = true;
-            try {
-              window.dispatchEvent(
-                new CustomEvent("nook:store-items-ready", { detail: { storeId } }),
-              );
-            } catch {}
-          } catch (error) {
-            noteApiError(error);
-          }
-        })();
+          } catch {}
+        } catch (error) {
+          const walk = storeRestWalks.get(storeId);
+          if (walk) walk.started = false;
+          noteApiError(error);
+        }
+      };
+      storeRestWalks.set(storeId, { totalPages, items, result, started: false, loadRest });
+      if (storeRestWalks.size > 20) {
+        const oldest = storeRestWalks.keys().next().value;
+        if (oldest !== storeId) storeRestWalks.delete(oldest);
       }
     }
     return result;
@@ -2838,10 +3530,21 @@ export async function fetchStorePageData(storeId, opts = {}) {
     storePageCache.set(storeId, { at: Date.now(), data });
     return data;
   } catch (error) {
-    storePageCache.delete(storeId);
     noteApiError(error);
-    if (error?.status === 404)
-      return { source: "api", ok: false, store: null, items: [], notFound: true };
+    if (error?.status === 404) {
+      /* Council Loop 7 (SFE1, E8-P3): a 404 is final — cache the
+         not-found for the same 10s TTL as a hit, so the second boot
+         paint reuses it instead of issuing an identical GET. The old
+         delete() here is why the store-404 fetched the endpoint twice
+         per load (suite.js paints twice; each paint re-ran the fetch
+         because the cache had been cleared). Transient failures still
+         delete the entry below, so a retry re-attempts; force:true
+         still bypasses via the delete above. */
+      const notFound = { source: "api", ok: false, store: null, items: [], notFound: true };
+      storePageCache.set(storeId, { at: Date.now(), data: notFound });
+      return notFound;
+    }
+    storePageCache.delete(storeId);
     return { source: "api", ok: false, store: loadErrorStore(storeId), items: [], loadError: true };
   }
 }
