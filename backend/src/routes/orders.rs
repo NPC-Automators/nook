@@ -1662,6 +1662,10 @@ pub(crate) async fn sweep_overdue_orders(pool: &SqlitePool) -> Result<u64> {
 struct SweepResult {
     auto_cancelled_orders: u64,
     escalated_disputes: u64,
+    /// Products whose stored `rating`/`reviews_count` drifted from the
+    /// live review rows and were healed by the sweep (full-scan
+    /// 2026-12-06, FX3 — the self-heal for W05-H1 drift).
+    products_ratings_recomputed: u64,
 }
 
 /// POST /api/v1/orders/maintenance/sweep — run the ship-by
@@ -1670,7 +1674,10 @@ struct SweepResult {
 /// able to trigger it. Both sweeps are idempotent and only ever touch
 /// orders/disputes that meet the documented rules. There is no
 /// background worker; check-on-read covers the same sweeps on the
-/// order/dispute reads.
+/// order/dispute reads. The sweep also heals drifted product
+/// rating/review counts (see `recompute_all_product_ratings`) — the
+/// one maintenance hook that can repair counts after a direct-DB
+/// review cleanup.
 async fn maintenance_sweep(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -1678,9 +1685,12 @@ async fn maintenance_sweep(
     require_role(&auth, &[ROLE_ADMIN])?;
     let auto_cancelled = sweep_overdue_orders(&state.pool).await?;
     let escalated = crate::routes::disputes::escalate_overdue_disputes(&state.pool).await?;
+    let ratings_recomputed =
+        crate::routes::products::recompute_all_product_ratings(&state.pool).await?;
     Ok(Json(ApiResponse::new(SweepResult {
         auto_cancelled_orders: auto_cancelled,
         escalated_disputes: escalated,
+        products_ratings_recomputed: ratings_recomputed,
     })))
 }
 
@@ -1823,20 +1833,13 @@ async fn delete_order(
     }))))
 }
 
-/// Restore stock + refund coins for a cancelled order, inside the
-/// caller's transaction. Shared by the buyer cancel below and by the
-/// seller cancel in `routes::seller` (B3-03 / B4-02): FX-B4 calls this
-/// after its own atomic status flip, so both cancel paths restore the
-/// same way. Variant stock is restored by `variant_id` when stored
-/// (B3-11); when that id matches 0 rows the (product_id, name) match
-/// is the fallback — for legacy rows written before migration 005
-/// added the column, and for variants renamed after the order was
-/// placed. `sold` is decremented by the restored quantity.
-pub(crate) async fn restore_cancelled_order(
+/// Restore product + variant stock and decrement `sold` for one order's
+/// items, inside the caller's transaction. Stock-only: no coin movement.
+/// Shared by [`restore_cancelled_order`] and by
+/// [`restore_orders_for_deleted_user`].
+async fn restore_order_stock(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     order_id: &str,
-    user_id: &str,
-    coins_used: i64,
 ) -> Result<()> {
     let items = sqlx::query(
         "SELECT product_id, variant_id, variant_name, qty FROM order_items WHERE order_id = ?",
@@ -1889,6 +1892,52 @@ pub(crate) async fn restore_cancelled_order(
             }
         }
     }
+    Ok(())
+}
+
+/// Restore stock for a user whose account is being hard-deleted.
+/// `delete_account` (routes::auth) hard-deletes the buyer's orders and
+/// their `order_items` rows; without this, every still-open order
+/// (`placed`/`confirmed`) permanently drains the seller's stock and
+/// inflates `sold`. Call it inside the account-delete transaction
+/// BEFORE the `order_items` rows are deleted — afterwards there is
+/// nothing left to restore from. Only open orders restore:
+/// shipped/delivered/completed orders already consumed their stock
+/// legitimately, cancelled orders already restored theirs. No coin
+/// refund: the user's `coins_ledger` rows are deleted with the
+/// account, so a refund would credit a deleted user.
+pub(crate) async fn restore_orders_for_deleted_user(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: &str,
+) -> Result<()> {
+    let order_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM orders WHERE user_id = ? AND status IN ('placed', 'confirmed')",
+    )
+    .bind(user_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for oid in &order_ids {
+        restore_order_stock(tx, oid).await?;
+    }
+    Ok(())
+}
+
+/// Restore stock + refund coins for a cancelled order, inside the
+/// caller's transaction. Shared by the buyer cancel below and by the
+/// seller cancel in `routes::seller` (B3-03 / B4-02): FX-B4 calls this
+/// after its own atomic status flip, so both cancel paths restore the
+/// same way. Variant stock is restored by `variant_id` when stored
+/// (B3-11); when that id matches 0 rows the (product_id, name) match
+/// is the fallback — for legacy rows written before migration 005
+/// added the column, and for variants renamed after the order was
+/// placed. `sold` is decremented by the restored quantity.
+pub(crate) async fn restore_cancelled_order(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    order_id: &str,
+    user_id: &str,
+    coins_used: i64,
+) -> Result<()> {
+    restore_order_stock(tx, order_id).await?;
     // Refund coins spent on this order (recorded in coins_used, coin units).
     if coins_used > 0 {
         let balance = coins_balance(&mut **tx, user_id).await?;
