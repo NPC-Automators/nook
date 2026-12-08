@@ -22,6 +22,10 @@
     <link rel="stylesheet" href="/market-assets/suite.css" />
     <link rel="stylesheet" href="/market-assets/storefront.css" />
     <link rel="stylesheet" href="/market-assets/auth-modal.css" />
+    <!-- D1 console port: no /favicon.ico file exists, so the
+         browser's default request 404'd on every homepage load.
+         Inline SVG icon in the existing brand colour. -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23F45116'/%3E%3Ctext x='32' y='45' font-family='sans-serif' font-size='38' font-weight='800' fill='%23fff' text-anchor='middle'%3En%3C/text%3E%3C/svg%3E" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#F45116" />
     <script type="module" src="/market-assets/market.js" blocking="render"></script>
@@ -65,7 +69,21 @@
               <p class="sale-hero-sub" data-i18n="Shop more. Save more.">Shop more. Save more.</p>
               <a class="sale-hero-cta" href="/?department=deals#catalogue"><span data-i18n="Shop Now">Shop Now</span> <span aria-hidden="true">→</span></a>
             </div>
-            <a class="sale-hero-photo" id="sale-hero-photo" href="/?department=deals#catalogue" aria-label="Top deal"></a>
+            <a class="sale-hero-photo" id="sale-hero-photo" href="/?department=deals#catalogue" aria-label="Top deal" data-i18n-aria="Top deal"></a>
+            <script>
+              /* Council Loop 20 (FIX-FE1): BN shoppers heard the static
+                 English "Top deal" aria-label until market.js loaded
+                 and renderHeroProducts set "সেরা ডিল: <name>". Localize
+                 at parse time, before first paint (same pattern as the
+                 welcome-card script below; the BN string mirrors
+                 store-language.js). data-i18n-aria keeps it correct on
+                 language switch; renderHeroProducts still appends the
+                 product name once the catalogue lands. EN unchanged. */
+              try {
+                if (localStorage.getItem("nook-market-store-language") === "bn")
+                  document.getElementById("sale-hero-photo").setAttribute("aria-label", "সেরা ডিল");
+              } catch (e) {}
+            </script>
             <div class="hero-controls"><span class="hero-dots" id="hero-dots" role="group" aria-label="Sale banners" data-i18n-aria="Sale banners"></span></div>
           </section>
           <aside class="hero-rail" aria-label="Welcome" data-i18n-aria="Welcome">
@@ -232,7 +250,10 @@
         </div>
         <button type="button" class="text-button" id="seo-toggle" aria-expanded="false" data-i18n="View more">View more</button>
       </div>
-      <div class="footer-bottom">
+      <!-- footer-legal: shortcuts.js appends its hint into
+           .footer-legal when present; without it the hint orphaned
+           on its own row under the footer (D1-9 port). -->
+      <div class="footer-bottom footer-legal">
         <p class="footer-base"><a href="/commerce.html?view=ipr" data-i18n="IP Protection">IP Protection</a> · <a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a> · <a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a> · <a href="/terms.html" data-i18n="Terms of Use">Terms of Use</a> · <a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a> · <a href="/robots.txt" data-i18n="Robots">Robots</a></p>
         <p class="footer-pay"><span>VISA</span><span>Mastercard</span><span>CUP</span><span>JCB</span><span>AMEX</span><small data-i18n="No real payment is taken.">No real payment is taken.</small></p>
         <p class="footer-copy" data-i18n="© 2026 Nook. All rights reserved.">© 2026 Nook. All rights reserved.</p>
@@ -252,14 +273,14 @@
     <div class="toast" id="toast" role="status"></div>
     <dialog id="choice-dialog" class="choice-dialog commitment-dialog" aria-labelledby="choice-dialog-title">
       <header class="panel-head">
-        <h2 id="choice-dialog-title">Nook Commitment</h2>
+        <h2 id="choice-dialog-title" data-i18n="Nook Commitment">Nook Commitment</h2>
         <form method="dialog"><button class="icon-button" aria-label="Close" data-i18n-aria="Close"><span data-icon="x"></span></button></form>
       </header>
       <div class="panel-body commitment-body">
         <p class="commitment-truck"><span data-icon="package" aria-hidden="true"></span></p>
         <p><strong>Free shipping</strong></p>
-        <p class="commitment-grey">Free shipping on orders over ৳1,500.</p>
-        <a class="solid commitment-learn" href="/commerce.html?view=protection">Learn more</a>
+        <p class="commitment-grey" data-i18n="Free shipping on orders over ৳1,500">Free shipping on orders over ৳1,500</p>
+        <a class="solid commitment-learn" href="/commerce.html?view=protection" data-i18n="Learn more">Learn more</a>
       </div>
     </dialog>
     <dialog id="feedback-dialog" class="choice-dialog" aria-labelledby="feedback-dialog-title">

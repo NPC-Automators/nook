@@ -2474,24 +2474,58 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
   #superdeals-rail:empty,
   #bargain-rail:empty { min-height: 262px; }
 }
+@media (max-width: 900px) {
+  /* Council Loop 17 round 2 (FE-1): tablet home CLS 0.022 — the empty
+     reserve (150px ≤850, 142px base at 851–900) sat below the settled
+     header. (Trace later showed the header fill was not the counted
+     shift — see the .sale-hero reserve below — but reserve must equal
+     settled regardless.) Settled
+     height measured EN+BN identical across the band: 761–900px =
+     161.5px (utility strip 48 + main row 60 + nav 53.5; the strip is
+     48px here vs 36px above 900px, D1-16). Reserve exactly that.
+     Scoped body:has(#sale-hero) = index.html home only; commerce.html
+     carries its own inline #suite-header reserve and has no #sale-hero,
+     so commerce/suite pages are untouched. Desktop base reserve
+     (142px vs settled 149.5px ≥901) is unchanged — CLS 0 measured
+     there, the header fills before the hero shift registers. */
+  body:has(#sale-hero) #suite-header:empty { min-height: 161.5px; }
+}
 @media (max-width: 850px) {
-  /* Header wraps taller and department tiles go 2-column here. */
-  body:has(#sale-hero) #suite-header:empty { min-height: 150px; }
+  /* Department tiles go 2-column here. */
   #department-tiles:empty { min-height: 621px; }
   html[lang="bn"] #department-tiles:empty { min-height: 645px; }
 }
 @media (max-width: 760px) {
-  /* Council Loop 1 (S-FE-6): the mobile header settles at 196px but
-     paints at 188px before the webfont loads — reserving 196 left an
-     8px gap that collapsed at first paint (measured +0.0074 @390).
-     Reserve the pre-font height, as on desktop (142px); the font
-     growth to 196px is a ~0.003 residual. */
-  body:has(#sale-hero) #suite-header:empty { min-height: 188px; }
+  /* Council Loop 17 round 2 (FE-1): supersedes the Loop 1 188px
+     pre-font reserve. The header now settles at 207.5px here (utility
+     48 + two-row main 106 + nav 53.5, EN+BN identical, all min-height
+     driven) and fills in one step straight to 207.5px — no pre-font
+     intermediate height in the sampled sequence. The 188px reserve
+     left a 19.5px hero shove worth CLS ~0.020 at 651/700px (at
+     390/360 it happened to register 0). Reserve the settled height. */
+  body:has(#sale-hero) #suite-header:empty { min-height: 207.5px; }
 }
 @media (max-width: 480px) {
   /* Coupon tiles wrap to two rows once the hero inner drops below
      ~430px (two 210px tiles + gap). */
   .hero-coupon-tiles:empty { min-height: 222px; }
+}
+@media (min-width: 561px) and (max-width: 900px) {
+  /* Council Loop 17 round 2 (FE-1): the actual tablet CLS mover.
+     Retuning the header reserve above to the settled height left CLS
+     bit-identical (0.02202 @768), proving the header fill (~t300ms)
+     was never the shift. Timeline trace: at nook-ready (~t700ms) the
+     hero photo lands — img capped at 262px + 24px photo padding =
+     286px — and .sale-hero grows 250px (its min-height) → 286px;
+     the vertically-centred inner shoves H1/sub/CTA down 18px, the
+     whole 0.022. Measured 250→286 at every width 561–900, EN+BN.
+     Outside the band it is already masked: ≤560 the photo reserves
+     240px (img 200+40), ≥901 the hero stretches to the 301px rail
+     (≥1025 min-height 298px) before the photo lands. Reserve the
+     loaded 286px here so the hero is final-height from first paint;
+     settled layout unchanged. Title-only heroes keep min-height:0
+     via their higher-specificity rule in market.css. */
+  .sale-hero { min-height: 286px; }
 }
 /* F100-L11 W2 (verify round 1): the dots/arrows row (.hero-controls,
    58px + 24px row gap) is built by JS (ensureHeroControls, market.js —
@@ -2730,7 +2764,10 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
   .home-header-main .market-search { grid-column: 1 / -1; grid-row: 2; height: 46px; }
   .home-header-main .market-account > span { display: none; }
   .home-header-main .market-account > svg { display: block; width: 24px; height: 24px; }
-  .home-header-main .market-wishlist > span { display: none; }
+  /* D1-1 port (audit High): hide the label span only — the heart
+     icon is also a <span> (.glyph mask), and the unscoped rule hid
+     it too, leaving a blank 44px box at <=760px. */
+  .home-header-main .market-wishlist > span:not(.glyph) { display: none; }
   .home-header-main .market-cart > strong { display: none; }
   .home-header-main .market-header-action { min-height: 44px; min-width: 44px; justify-content: center; }
 }
@@ -2798,7 +2835,9 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 @media (max-width: 400px) {
   .utility-bar { padding: 4px 8px; gap: 6px; font-size: 11px; }
   .utility-bar .utility-item[data-header="language"]:not([aria-label]) { display: none; }
-  .utility-bar .utility-item[data-header="language"][aria-label] { min-width: 24px; justify-content: center; }
+  /* Loop 17 FE-1 item 6: 44px, not 24px — this selector outranks the
+     ≤900px utility min-width below, so the floor must live here too. */
+  .utility-bar .utility-item[data-header="language"][aria-label] { min-width: 44px; justify-content: center; }
   .utility-bar .utility-item[data-header="language"][aria-label] .utility-caret { display: none; }
   .utility-bar .utility-div { display: none; }
   .utility-item,
@@ -2891,9 +2930,21 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
   .mega-brands { display: none !important; }
   .mega-flyout-tiles, .mega-recommended { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-/* D1-16: utility-bar targets were 28px tall on touch widths. */
+/* D1-16: utility-bar targets were 28px tall on touch widths.
+   Council Loop 17 (FE-1, item 6): 40px still under the 44px comfort
+   floor, and the short items were narrow too (language 24px, Track
+   ~32–37px, Help ~33–39px @390/360). Raise every strip target to
+   ≥44×44 at touch widths. The bar itself must NOT grow: home header
+   height (207.5px @390/360) and its empty-header reserves
+   (#suite-header:empty 188px ≤760 / 150px ≤850, above) are tuned
+   to the 48px strip (40px target + 4px bar padding ×2), so the bar
+   padding drops to 2px vertical in the same band — 44+2+2 = 48px,
+   header height and reserves unchanged. Width growth (~38px total
+   @390) is absorbed by the strip's empty middle (≥137px free
+   @360 EN+BN, measured). */
 @media (max-width: 900px) {
-  .utility-item, .utility-right a { min-height: 40px; }
+  .utility-bar { padding-top: 2px; padding-bottom: 2px; }
+  .utility-item, .utility-right a { min-height: 44px; min-width: 44px; justify-content: center; }
 }
 /* D1-19: BN hero headline wrapped to 3 lines at 320px, pushing the
    CTA into the dots. Slightly smaller BN headline on phones. */
@@ -2919,3 +2970,62 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 .store-tabs :is(button, span) { flex: none; white-space: nowrap; }
 /* D2-18: wholesale "Try:" suggestion links were 18px tall. */
 .biz-prompts a { display: inline-flex; align-items: center; min-height: 32px; padding: 2px 4px; }
+/* Council Loop 16 FE-1 (P3, E1 §3): superdeals gradual-scroll CLS
+   ~0.027 — every shift source was #infinite-sentinel. The node is
+   already reused (suite.js only swaps its textContent); the shift
+   is storefront.js pinning its `top` to the loaded-content end on
+   each append, which moves a VISIBLE 106-140x34px text box
+   ("Scroll to load more" / final "You've seen all results.") into
+   a new viewport position per page. market.css already takes it
+   out of flow (position:absolute, height:0), but suite.css loads
+   after market.css and re-adds padding:16px 0 / min-height:20px /
+   font-size:12px, so the box paints. storefront.css loads after
+   suite.css: collapse the sentinel to a 1x1 transparent box here.
+   IntersectionObserver (rootMargin 400px) and suite's scroll
+   fallback key off its top edge, unchanged; the status text stays
+   in the DOM for assistive tech (role="status"), it just no
+   longer paints — so it can no longer shift. Trade-off: the
+   visible loading/end message and its click-to-load target go
+   away; scroll/IO loading is unaffected. */
+#infinite-sentinel {
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Council Loop 19 FIX-FE1 (E7 P3): every text-like input/select was
+   <16px, so iOS Safari auto-zooms on focus and does not zoom back.
+   Raise to 16px at phone widths only — <=650px, the existing
+   stacked-header breakpoint (search on its own full-width row,
+   placeholder avail 445px @650 / 185px @390 EN+BN). Deliberately NOT
+   extended to 768px: home placeholder avail there is 142px vs need
+   139.5px at the current 14px EN (2.5px slack); at 16px the need is
+   ~159px and it would clip. iOS phones are <=430 CSS px, so <=650
+   covers them with margin; 651-768px tablets keep desktop sizes and
+   the 1025-1280 desktop band is untouched. Header search row height
+   is fixed (46px), sort/facet controls already min-height:44px at
+   touch widths, so no header-height or CLS change. No
+   maximum-scale=1 (that would break pinch zoom / a11y). */
+@media (max-width: 650px) {
+  .market-search input,
+  .market-search select,
+  .store-search input,
+  .store-goto input,
+  .market-destination select,
+  .facet-shell select,
+  .facet-shell input[type="number"] { font-size: 16px; }
+}
+
+/* Parallel-copy D1-15 port: account menu on phones covered most of
+   the screen; cap + internal scroll, 44px menu targets. */
+.account-menu a { min-height: 44px; }
+.account-register { min-height: 44px; }
+@media (max-width: 650px) {
+  .account-menu { max-height: min(calc(100dvh - 76px), 560px); overflow-y: auto; }
+}

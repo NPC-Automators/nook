@@ -1003,6 +1003,21 @@ dialog::backdrop {
 .superdeals-head h2 { font-size: clamp(22px, 2.4vw, 32px); letter-spacing: -.03em; }
 .superdeals-head h2 span { color: var(--ax-super); }
 .superdeals-head p { margin-top: 6px; color: var(--on-dark); font-size: 13px; }
+/* Council Loop 19 (FIX-FE1 round 2, deals CLS 0.004818 @360 EN): the
+   skeleton head's placeholder ("Up to …% off") is ~10px narrower than
+   the real two-digit figure ("Up to 55% off"), so at phone widths the
+   skeleton h2 fits one line (33px) while the real h2 wraps to two
+   (66px) — head 94.5→127.5px on the skeleton→ready swap, shoving the
+   catalogue +33px. Measured 1px sweeps 2026-12-08: real h2 wraps at
+   ≤368px EN / ≤362px BN (390 fits, exactness untouched). Reserve the
+   second line on the SKELETON h2 only inside those bands; the ready
+   h2 wraps naturally to the same 66px and nothing moves. */
+@media (max-width: 368px) {
+  html[lang="en"] #deals-view[data-state="skeleton"] .superdeals-head h2 { min-height: 3em; }
+}
+@media (max-width: 362px) {
+  html[lang="bn"] #deals-view[data-state="skeleton"] .superdeals-head h2 { min-height: 3em; }
+}
 .coupon-carousel {
   display: flex;
   gap: 8px;
@@ -1071,7 +1086,18 @@ dialog::backdrop {
    .deals-carousel .clean-card below) + skeleton lines (64px) +
    padding-bottom, totalling card width + 140px EN / +146px BN —
    the measured clean-card info height in the rail (140/146), so the
-   skeleton rail is exactly the real rail's height at any width. */
+   skeleton rail is exactly the real rail's height at any width.
+   Council Loop 17 (FE-1, item 4): that info height is breakpoint-
+   dependent, not just language-dependent. Measured rail
+   .product-info: 140px EN+BN above 900px, but 150px EN / 156px BN
+   at ≤900px (the D1-16 44px card-cart row grows the info block;
+   BN adds 6px more). The old flat 76/82px padding therefore
+   over-reserved BN desktop by 6px (dvH 565→559) and under-reserved
+   phones by 10px in both languages (525→535 EN, 531→541 BN).
+   Skeleton geometry: media is card-width−2 (borders), lines+gaps
+   are 66px, so padding-bottom = info − 64px. Desktop EN+BN: 76px.
+   ≤900px: 86px EN, 92px BN. Authed wallet deals share the same
+   rail, so they inherit the exact reserve too. */
 .deals-carousel .deals-skel-card {
   flex: 0 0 calc((100% - 40px) / 6);
   border: 1px solid var(--line);
@@ -1080,9 +1106,32 @@ dialog::backdrop {
   padding-bottom: 76px;
   scroll-snap-align: start;
 }
-html[lang="bn"] .deals-carousel .deals-skel-card { padding-bottom: 82px; }
 @media (max-width: 900px) {
-  .deals-carousel .deals-skel-card { flex-basis: calc((100% - 16px) / 3); }
+  .deals-carousel .deals-skel-card { flex-basis: calc((100% - 16px) / 3); padding-bottom: 86px; }
+  html[lang="bn"] .deals-carousel .deals-skel-card { padding-bottom: 92px; }
+}
+/* Council Loop 20 (FIX-FE1, deals @768 BN skeleton 603.48 → ready
+   597.48, CLS 0.000563): the BN +6px info height only holds while
+   the rail card is narrow enough for the coins note to wrap.
+   Measured 1px sweep 2026-12-09: BN .product-info is 156px at
+   ≤613px (390/360 exactness untouched) and 150px — same as EN —
+   from 614px through 900px, so the BN skeleton padding drops back
+   to the EN 86px in that band and the reserve is exact. */
+@media (min-width: 614px) and (max-width: 900px) {
+  html[lang="bn"] .deals-carousel .deals-skel-card { padding-bottom: 86px; }
+}
+/* Council Loop 19 (FIX-FE1 round 2, deals CLS 0.0015 @1025 BN): the
+   Loop 17 "140px above 900px" info height only holds once the rail
+   card is wide enough for the coins note to fit its 24px slot. Below
+   that the note wraps (30px) and info is 146px — measured 1px sweeps
+   2026-12-08: EN info 146 at 901–1020px, BN (longer note) 146 at
+   901–1222px, 140 above each edge (1280 exactness untouched). The
+   skeleton padding follows: 82px (= 146 − 64) inside those bands. */
+@media (min-width: 901px) and (max-width: 1020px) {
+  .deals-carousel .deals-skel-card { padding-bottom: 82px; }
+}
+@media (min-width: 901px) and (max-width: 1222px) {
+  html[lang="bn"] .deals-carousel .deals-skel-card { padding-bottom: 82px; }
 }
 @media (max-width: 560px) {
   .deals-carousel .deals-skel-card { flex-basis: calc((100% - 8px) / 2); }
@@ -2651,4 +2700,35 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
     box-shadow: inset -28px 0 20px -20px rgb(25 25 25 / 0.25);
   }
   .filters .filter { scroll-snap-align: start; }
+}
+
+/* Council Loop 19 FIX-FE1 (E7 P3): iOS Safari focus-zoom fix, market.css
+   half — same <=650px phone-only scope and rationale as the
+   storefront.css block (768px placeholder slack is only 2.5px EN, so
+   tablets/desktop keep their sizes; no maximum-scale=1). Newsletter
+   form height is unchanged: input 13px*1.5+20px padding = 39.5px ->
+   16px*1.5+20px = 44px, exactly the submit button's min-height. */
+@media (max-width: 650px) {
+  .search input,
+  .sort select,
+  .brand-search input,
+  .footer-newsletter input,
+  .help-search input,
+  .help-order-lookup input,
+  .eva-composer input,
+  .feedback-label textarea { font-size: 16px; }
+}
+
+/* Parallel-copy D1-14 port: toast z-index 4 sat below the header,
+   rail and bottom nav. Raise above the shell, below dialogs. */
+.toast { z-index: 95; }
+/* D1-9 port guard: .footer-legal (index.html, for shortcuts.js)
+   also matches suite.css commerce-footer rules (loaded after this
+   file) — restore the home footer's own row layout. */
+.site-footer .footer-bottom.footer-legal {
+  justify-content: space-between;
+  border-top: 0;
+  padding-top: 16px;
+  column-gap: 24px;
+  row-gap: 0;
 }

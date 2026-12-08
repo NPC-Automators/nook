@@ -7,6 +7,36 @@
   --gutter: clamp(12px, 2vw, 28px);
   font-family: Jakarta, system-ui, sans-serif;
 }
+/* Council L20 FIX-FE2 (E2 P3 cart-load CLS 0.021@1280 / 0.035@390):
+   commerce.html's static shell tags <html> hdr-simple for view=cart
+   and reserves the SIMPLE header height (60/110/106/104px), but
+   storefrontHeader now gives cart the FULL header + nav row (only
+   ?disableNav=YES is simple), so MAIN jumped 60→114 @1280 /
+   106→161 @390 when the real header landed (11/14 cart loads).
+   suite.css is render-blocking in <head> after that inline shell
+   style, so overriding the hdr-simple reserve to the full-header
+   heights here applies from the first paint. The genuinely-simple
+   disableNav case is marked hdr-simple-real by suite.js and keeps
+   the shell's simple reserve. Heights mirror commerce.html's
+   non-simple reserve exactly; settled layout is unchanged (the
+   :has(> .hdr-boot) reserve self-removes when the header fills).
+   Proper long-term fix: commerce.html should tag hdr-simple only
+   for disableNav — then this override can go. */
+html.hdr-simple:not(.hdr-simple-real) #suite-header:empty,
+html.hdr-simple:not(.hdr-simple-real) #suite-header:has(> .hdr-boot) { min-height: 113.5px; }
+html.hdr-simple:not(.hdr-simple-real) .hb-nav { display: block; }
+@media (max-width: 1024px) {
+  html.hdr-simple:not(.hdr-simple-real) #suite-header:empty,
+  html.hdr-simple:not(.hdr-simple-real) #suite-header:has(> .hdr-boot) { min-height: 165px; }
+}
+@media (max-width: 650px) {
+  html.hdr-simple:not(.hdr-simple-real) #suite-header:empty,
+  html.hdr-simple:not(.hdr-simple-real) #suite-header:has(> .hdr-boot) { min-height: 161px; }
+}
+@media (max-width: 360px) {
+  html.hdr-simple:not(.hdr-simple-real) #suite-header:empty,
+  html.hdr-simple:not(.hdr-simple-real) #suite-header:has(> .hdr-boot) { min-height: 159px; }
+}
 .suite-nav {
   background: #fff;
   border-bottom: 1px solid var(--line);
@@ -3489,4 +3519,104 @@ button[data-do="delete-account"]:hover { border-color: var(--red); }
   }
   .seller-layout.seller-nav-open .seller-sidebar nav p { grid-column: 1 / -1; }
   .seller-layout.seller-nav-open .seller-sidebar nav a { display: flex; }
+}
+
+/* Council Loop 17 FE-2 (items 1, 8, 9, 10).
+   Item 1 root cause: .mini-image is a flex item of .mini-card > a
+   (flex column), so its automatic minimum size (min-height:auto)
+   is its content size. The img is width/height:100%, but once a
+   square 800x800 product image lands, the img's intrinsic ratio at
+   the content width (152px @390 grid) becomes the flex item's
+   min-content height, overriding the aspect-ratio:1.28 box
+   (131px -> 168px incl. padding; card 264 -> 300 grid, 272 -> 365
+   in the 190px PDP rail). min-height:0 + flex:none lets the
+   aspect-ratio box stand before and after load on every surface
+   using .mini-card (PDP rails/grids, wishlist, seller cards,
+   skeleton cards). display:block on the img drops the inline
+   baseline gap inside the reserved box. */
+.mini-image { min-height: 0; flex: none; }
+.mini-image img { display: block; }
+/* Items 8+9: in-body text links on the policy surfaces
+   (transparency / affiliate / returns-policy / ipr via
+   .policy-body + .pkf-list) and the orders protection box were
+   18-20px tall, under the 24px minimum. inline-flex + min-height
+   grows only the hit box; pill links (.quiet/.solid, already
+   44px) are excluded so their shape is untouched. */
+.policy-body a:not(.quiet):not(.solid),
+.pkf-list a:not(.quiet):not(.solid),
+.protection-box a:not(.quiet):not(.solid) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  vertical-align: middle;
+}
+/* Item 10: seller-tab first load released the footer (nook-ready)
+   while the tab skeleton was still up; on inventory @1280 the
+   skeleton main (783px) left a 2-4px footer sliver in the 900px
+   viewport, and the real table (main 1961px) shoved it out of
+   view (CLS 0.00409 EN / 0.00205 BN). Hold the footer while a
+   seller tab skeleton is mounted, same philosophy as the
+   body:not(.nook-ready) hold above: it appears once real content
+   lands, below the fold on tall tabs, and appearance alone is
+   not a layout shift on short ones. Scoped to .seller-skel, so
+   no other suite page's footer is affected. */
+body:has(#suite-main .seller-skel[aria-busy="true"]) .suite-footer { display: none; }
+/* Item 10 (products half): the 35px thumb img is a flex item and
+   shrank to 23-32px beside the product name; when the image 404s,
+   the onerror fallback swaps in .product-no-image (width/height
+   100%, min-height 40px, wrapping label), growing .seller-product
+   36px -> 65-72px inside a constant 105px row, so the centred
+   block moved (CLS 0.00132 EN / 0.00118 BN @1280). Pin thumb and
+   fallback to the same 35x35 non-shrinking footprint (same
+   pattern as .cart-line .product-no-image); the fallback label
+   cannot fit 35px and is hidden visually - the span's aria-label
+   still names it. */
+.seller-product img { flex: none; }
+.seller-product .product-no-image {
+  width: 35px;
+  height: 35px;
+  min-height: 35px;
+  flex: none;
+  overflow: hidden;
+}
+.seller-product .product-no-image .img-fallback-label { display: none; }
+/* Item 1 (skeleton half): .pdp-skel-copy's fixed height (111px,
+   rail 128px) never applied - .mini-copy{flex:1} sets flex-basis
+   0%, so the copy box sized to its skeleton lines (93px grid /
+   121px rail @390) against a settled copy of 121px at 390 and
+   1280, EN and BN. Skeleton grid cards were 236px vs settled
+   264px @390 (249 vs 277 @1280); the rail matched only by
+   accident. flex:none + the measured settled copy height makes
+   skeleton = settled on both surfaces (image box already exact
+   via aspect-ratio). Cards with a badge/sample line settle ~16px
+   taller than the skeleton; that residual is pre-existing. */
+.pdp-skel-copy { flex: none; height: 121px; }
+.pdp-rail .pdp-skel-copy { height: 121px; }
+
+/* Council Loop 19 FE-2 (E5 P2): a long unbroken help-search query
+   echoed in the "No help articles match" line (help.js .help-empty,
+   styled in market.css) had no wrapping and blew the page width
+   (200 chars = scrollWidth 1468 @390). anywhere breaks the echoed
+   string inside the card; normal words still wrap normally. The
+   results list gets the same guard for long article titles. */
+.help-root .help-empty,
+.help-root .help-search-results {
+  overflow-wrap: anywhere;
+}
+/* Council Loop 19 FE-2 (E7 P3): text-like inputs under 16px make
+   iOS Safari auto-zoom on focus (checkout 13, cart qty 11, orders
+   14, newsletter 13, brand search 12, PDP qty 12). 16px at mobile
+   widths only (850px = existing suite breakpoint; desktop keeps
+   its sizes). Scoped to suite surfaces: seller main is excluded
+   (FE-3 owns seller/auth), the header search lives outside
+   #suite-main (FE-1 owns it). #suite-main ID specificity beats the
+   later storefront.css; brand-search/newsletter ride along by
+   class/ID. min-height:44px already on these controls, so heights
+   do not grow. No maximum-scale (pinch zoom stays). */
+@media (max-width: 850px) {
+  #suite-main:not(.seller-main) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select, textarea),
+  body .brand-search input,
+  #newsletter-email {
+    font-size: 16px;
+  }
 }

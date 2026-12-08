@@ -111,6 +111,10 @@ dialog.auth-premium :focus-visible {
   pointer-events: none;
 }
 .auth-brand > * { position: relative; z-index: 1; }
+/* D4-20 port root cause: the rule above out-tied .auth-brand-blob's
+   position:absolute, leaving the 300px blob in flow and pushing the
+   logo down the panel. Decor stays out of flow. */
+.auth-brand > .auth-brand-blob { position: absolute; z-index: 0; }
 
 .auth-brand-logo {
   font-family: Bricolage, Jakarta, system-ui, sans-serif;
@@ -280,7 +284,8 @@ dialog.auth-premium .suite-form input:not([type="hidden"]) {
 }
 dialog.auth-premium .suite-form input:not([type="hidden"])::placeholder { color: var(--faint, #92929A); }
 dialog.auth-premium .suite-form .auth-input-wrap--plain input:not([type="hidden"]) {
-  padding-left: 16px;
+  /* D4-23 port: entered text starts at the same x as icon fields. */
+  padding-left: 46px;
   padding-right: 16px;
 }
 dialog.auth-premium .suite-form input:not([type="hidden"]):focus {
@@ -290,9 +295,9 @@ dialog.auth-premium .suite-form input:not([type="hidden"]):focus {
 }
 .auth-pw-toggle {
   position: absolute;
-  right: 8px;
-  width: 40px;
-  height: 40px;
+  right: 2px;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -435,6 +440,7 @@ dialog.auth-premium .auth-mode-login .auth-social { gap: 22px; margin-bottom: 8p
 dialog.auth-premium .auth-switch-btn {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
   gap: 4px;
   border: 0;
   background: transparent;
@@ -443,7 +449,7 @@ dialog.auth-premium .auth-switch-btn {
   font-size: 15px;
   font-weight: 700;
   cursor: pointer;
-  padding: 0;
+  padding: 10px 4px;
 }
 dialog.auth-premium .auth-switch-btn:hover { text-decoration: underline; }
 dialog.auth-premium .auth-switch-btn svg { width: 16px; height: 16px; }
@@ -456,12 +462,26 @@ dialog.auth-premium .auth-switch-btn svg { width: 16px; height: 16px; }
   .auth-form-col { padding: 40px; }
 }
 @media (max-width: 860px) {
-  .auth-brand { padding: 32px; }
-  .auth-brand-heading { font-size: 36px; margin-top: 40px; }
-  .auth-brand-desc { font-size: 16px; }
-  .auth-features { margin-top: 28px; }
-  .auth-form-col { padding: 32px; }
-  .auth-form-title { font-size: 28px; }
+  /* D4-20 port: tablet columns align at the top and the register
+     form fits the cap without an inner scrollbar. */
+  .auth-brand { padding: 28px; }
+  .auth-brand-heading { font-size: 34px; margin-top: 28px; }
+  .auth-brand-desc { font-size: 15px; margin-top: 14px; }
+  .auth-features { margin-top: 20px; }
+  .auth-feature-icon { width: 40px; height: 40px; }
+  .auth-illustration svg { width: min(220px, 100%); }
+  .auth-form-col { padding: 28px 32px; gap: 8px; }
+  .auth-mode-register .auth-form-col { justify-content: flex-start; }
+  .auth-form-title { font-size: 27px; }
+  .auth-form-sub { font-size: 15px; }
+  dialog.auth-premium .suite-form { gap: 8px; }
+  dialog.auth-premium .suite-form label { gap: 6px; }
+  dialog.auth-premium .suite-form input:not([type="hidden"]) {
+    height: 52px;
+    min-height: 52px;
+  }
+  dialog.auth-premium .suite-form .auth-submit { height: 54px; min-height: 54px; }
+  .auth-social { gap: 8px; }
 }
 
 /* ---------- mobile: single column, brand strip on top ---------- */
@@ -477,31 +497,48 @@ dialog.auth-premium .auth-switch-btn svg { width: 16px; height: 16px; }
     min-height: 0;
     animation: none;
   }
+  /* D4-18 port: compact brand strip (logo + heading on one row)
+     and a tighter form rhythm so register fits a 700px-tall
+     viewport without scrolling; dialog scroll stays as fallback. */
   .auth-brand {
-    padding: 24px 24px 20px;
-    padding-top: calc(24px + env(safe-area-inset-top, 0px));
+    padding: 14px 20px 10px;
+    padding-top: calc(14px + env(safe-area-inset-top, 0px));
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 12px;
   }
   .auth-brand::before,
   .auth-brand::after,
   .auth-brand-blob { display: none; }
-  .auth-brand-logo { font-size: 28px; }
-  .auth-brand-heading { font-size: 26px; margin-top: 18px; }
+  .auth-brand-logo { font-size: 24px; }
+  .auth-brand-heading { font-size: 22px; margin-top: 0; }
   .auth-brand-desc,
   .auth-features,
   .auth-illustration { display: none; }
   .auth-form-col {
-    padding: 24px;
-    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    padding: 12px 20px 12px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     overflow-y: visible;
+    gap: 7px;
   }
-  .auth-close { width: 44px; height: 44px; top: 14px; right: 14px; }
-  .auth-form-title { font-size: 26px; padding-right: 48px; }
-  .auth-form-sub { font-size: 15px; }
+  .auth-close { width: 44px; height: 44px; top: 10px; right: 10px; }
+  .auth-form-title { font-size: 24px; padding-right: 48px; }
+  .auth-form-sub { font-size: 14px; }
+  dialog.auth-premium .suite-form { gap: 7px; margin-top: 0; }
+  dialog.auth-premium .suite-form label { gap: 4px; }
+  dialog.auth-premium .suite-form input:not([type="hidden"]) {
+    height: 48px;
+    min-height: 48px;
+  }
+  dialog.auth-premium .suite-form .auth-submit { height: 50px; min-height: 50px; }
+  .auth-social { gap: 8px; }
+  .auth-switch { font-size: 14px; }
   /* Mobile login: tighter rhythm so the single-column sheet stays compact. */
-  dialog.auth-premium .auth-mode-login .auth-form-col { gap: 12px; }
-  dialog.auth-premium .auth-mode-login .auth-form-sub { margin-bottom: 12px; }
-  dialog.auth-premium .auth-mode-login .suite-form { gap: 14px; margin-bottom: 8px; }
-  dialog.auth-premium .auth-mode-login .auth-social { gap: 14px; margin-bottom: 4px; }
+  dialog.auth-premium .auth-mode-login .auth-form-col { gap: 8px; }
+  dialog.auth-premium .auth-mode-login .auth-form-sub { margin-bottom: 8px; }
+  dialog.auth-premium .auth-mode-login .suite-form { gap: 10px; margin-bottom: 4px; }
+  dialog.auth-premium .auth-mode-login .auth-social { gap: 10px; margin-bottom: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -74,8 +74,10 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
-#suite-dialog[open] { animation: seller-dialog-in 0.18s ease-out; }
-#suite-dialog[open]::backdrop { animation: seller-backdrop-in 0.18s ease-out; }
+/* D4-22 port: the centred auth modal has its own entry animation
+   (auth-modal.css); the drawer slide clipped it at 320px. */
+#suite-dialog[open]:not(.auth-premium) { animation: seller-dialog-in 0.18s ease-out; }
+#suite-dialog[open]:not(.auth-premium)::backdrop { animation: seller-backdrop-in 0.18s ease-out; }
 
 /* ============ Animation: hover states (seller UI) ============
    Every seller hover rule (.quiet:hover, .solid:hover, sidebar nav
@@ -659,3 +661,36 @@ input[type="file"]::file-selector-button {
    the card width; plain forms keep the cap. */
 .seller-content section.pad form.suite-form[data-form="seller-products-bulk"],
 .seller-content section.pad form.suite-form[data-form="seller-orders-bulk"] { max-width: none; }
+
+/* ============ Council L19 FIX-FE3 (E7 P3): iOS focus zoom ============
+   Seller text-like inputs measured 13px (register, inherited from
+   suite.css .suite-form label{font-size:13px} + input{font:inherit})
+   and 12px (center search/filter selects) at 390/360 — under 16px,
+   iOS Safari auto-zooms on focus and does not zoom back. This sheet
+   is loaded on commerce.html AFTER suite.css, so a scoped override
+   here wins without touching suite.css (FE2's file this wave).
+   Mobile widths only (<=850px, same breakpoint FE2 used for the suite
+   part of this fix); desktop sizes unchanged. No maximum-scale.
+   #suite-main prefix: suite.css .seller-filters :is(input,select)
+   {font:inherit} is (0,3,1) and beat a plain .seller-content select
+   (0,1,1) — filter selects stayed 12px in first verification.
+   Excludes radio/checkbox/file/color/range (no text entry, no zoom);
+   inputs with no type attribute (much of seller.js) are text and are
+   covered by the :not() chain. form[data-form^="seller-"] also covers
+   seller forms rendered into the shared dialog. */
+@media (max-width: 850px) {
+  #suite-main .seller-register input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="color"]):not([type="range"]),
+  #suite-main .seller-register select,
+  #suite-main .seller-register textarea,
+  #suite-main .seller-content input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="color"]):not([type="range"]),
+  #suite-main .seller-content select,
+  #suite-main .seller-content textarea,
+  #suite-main .seller-landing input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="color"]):not([type="range"]),
+  #suite-main .seller-landing select,
+  #suite-main .seller-landing textarea,
+  form[data-form^="seller-"] input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="color"]):not([type="range"]),
+  form[data-form^="seller-"] select,
+  form[data-form^="seller-"] textarea {
+    font-size: 16px;
+  }
+}
