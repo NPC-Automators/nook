@@ -517,6 +517,7 @@ fn scrub_draft_data(data: &serde_json::Value) -> serde_json::Value {
 
 async fn save_draft(
     State(state): State<AppState>,
+    ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<DraftRequest>,
 ) -> Result<Json<ApiResponse<DraftResponse>>> {
     if !(1..=5).contains(&req.step) {
@@ -539,25 +540,51 @@ async fn save_draft(
     .await?;
     // Backend phase, F-01: a draft is keyed by e-mail AND a secret
     // token minted by the backend on first save. A caller who only
-    // knows the e-mail can neither read nor overwrite the draft:
+    // knows the e-mail can neither read nor overwrite a FRESH draft:
     // wrong/missing token → 404 (never 403, so the response does not
     // confirm a draft exists). No rows yet → mint a fresh token here
-    // and return it, so the browser can keep presenting it. A row
-    // with a NULL token (only possible pre-migration 026, which
-    // backfills every row) is treated as locked, not adoptable.
-    let stored_token: Option<Option<String>> =
-        sqlx::query_scalar("SELECT token FROM seller_drafts WHERE email = ? LIMIT 1")
-            .bind(&email)
-            .fetch_optional(&state.pool)
-            .await?;
+    // and return it, so the browser can keep presenting it.
+    // 2026-12-08: a draft untouched for 24h+ whose token this browser
+    // no longer holds (cleared storage / another device / lost save
+    // response) used to 404 forever, stranding the seller in a sync
+    // error loop. Such a stale draft is reset instead: old rows are
+    // deleted and a fresh token minted for the answers just submitted.
+    // Reads still require the token, so nothing is disclosed; the
+    // only loss is day-old form answers the owner cannot reach anyway.
+    let stored: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT token, MAX(updated_at) FROM seller_drafts WHERE email = ? GROUP BY email",
+    )
+    .bind(&email)
+    .fetch_optional(&state.pool)
+    .await?;
+    let stale = stored
+        .as_ref()
+        .and_then(|(_, updated)| updated.as_deref())
+        .map(|updated| {
+            chrono::NaiveDateTime::parse_from_str(updated, "%Y-%m-%d %H:%M:%S")
+                .map(|ts| ts < chrono::Utc::now().naive_utc() - chrono::Duration::hours(24))
+                .unwrap_or(false)
+        })
+        .unwrap_or(false);
+    let stored_token = stored.map(|(token, _)| token);
     let token = match stored_token {
-        Some(Some(t)) => {
-            if req.token.as_deref() != Some(t.as_str()) {
-                return Err(ApiError::NotFound("draft not found".into()));
+        Some(Some(t)) if req.token.as_deref() == Some(t.as_str()) => t,
+        Some(_) if stale => {
+            sqlx::query("DELETE FROM seller_drafts WHERE email = ?")
+                .bind(&email)
+                .execute(&state.pool)
+                .await?;
+            if let Some(ip) = ip.as_ref() {
+                check_rate_window(
+                    "seller-draft",
+                    &ip.0.ip().to_string(),
+                    REGISTER_PER_HOUR,
+                    std::time::Duration::from_secs(3600),
+                )?;
             }
-            t
+            Uuid::new_v4().to_string()
         }
-        Some(None) => return Err(ApiError::NotFound("draft not found".into())),
+        Some(_) => return Err(ApiError::NotFound("draft not found".into())),
         None => Uuid::new_v4().to_string(),
     };
     let scrubbed = scrub_draft_data(&req.data);
@@ -6613,6 +6640,7 @@ mod tests {
         let state = test_state(pool);
         let saved = save_draft(
             State(state.clone()),
+            None,
             Json(DraftRequest {
                 step: 1,
                 email: "Draft@nook.test".into(),
@@ -6648,6 +6676,7 @@ mod tests {
         assert!(matches!(err, ApiError::NotFound(_)));
         let err = save_draft(
             State(state.clone()),
+            None,
             Json(DraftRequest {
                 step: 1,
                 email: "draft@nook.test".into(),
@@ -6673,6 +6702,7 @@ mod tests {
         let big = "x".repeat(70 * 1024);
         let err = save_draft(
             State(state.clone()),
+            None,
             Json(DraftRequest {
                 step: 2,
                 email: "draft@nook.test".into(),
@@ -6717,6 +6747,7 @@ mod tests {
         let state = test_state(pool);
         let saved = save_draft(
             State(state.clone()),
+            None,
             Json(DraftRequest {
                 step: 1,
                 email: "draft@nook.test".into(),
@@ -6730,6 +6761,7 @@ mod tests {
         let token = saved.data.token.clone().expect("first save mints a token");
         let _ = save_draft(
             State(state.clone()),
+            None,
             Json(DraftRequest {
                 step: 4,
                 email: "draft@nook.test".into(),

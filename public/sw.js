@@ -63,7 +63,7 @@
    seller pin), FX2b (card-notes wrapper + reserve), FX6 (all 5 CSS
    incl. auth-modal tokens, header collapse, gate centering, legal
    red->orange). Single bump for the whole wave-2 batch. */
-const CACHE_VERSION = "nook-v79"; // Register duplicate-email + seller draft sync fixes, 2026-12-08
+const CACHE_VERSION = "nook-v82"; // parallel-copy merge: account/Q&A/catalogue timeout+retry, wishlist owner route, cart full header, auth modal 320 fit + forgot, toast BN, 2026-12-09
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 

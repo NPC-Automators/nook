@@ -27,6 +27,30 @@
 import { isLoggedIn, login, register } from "./api.js";
 import { label as local, storeLanguage, t } from "./store-language.js";
 
+/* Council L19 FIX-FE3 (E7 P3): iOS focus zoom. Auth inputs are 15px
+   (auth-modal.css dialog.auth-premium .suite-form input) — under 16px,
+   iOS Safari auto-zooms on focus and does not zoom back. The proper
+   home for this rule is auth-modal.css, but that file is outside this
+   fix wave's ownership and seller-landing.css is not loaded on
+   index.html / wholesale pages where this modal also opens, so the
+   mobile-only override is injected here (auth.js loads everywhere the
+   modal can open, before it is ever rendered — no layout shift; the
+   input height is fixed at 56px). Same selector as auth-modal.css, so
+   the later-in-head style wins the tie. Move into auth-modal.css as
+   @media (max-width: 850px) when that file is next owned. Desktop
+   unchanged; no maximum-scale. */
+if (!document.getElementById("auth-input-16px")) {
+  const authInputStyle = document.createElement("style");
+  authInputStyle.id = "auth-input-16px";
+  authInputStyle.textContent =
+    "@media (max-width: 850px) {" +
+    'dialog.auth-premium .suite-form input:not([type="hidden"]),' +
+    "dialog.auth-premium .suite-form select," +
+    "dialog.auth-premium .suite-form textarea { font-size: 16px; }" +
+    "}";
+  document.head.appendChild(authInputStyle);
+}
+
 // Demo seller credentials (slice B1). DEMO ONLY — clearly fake `.demo`
 // domain; never use in production. Must match backend/src/seed.rs.
 // Used ONLY by demoSellerLogin() below, kept for internal testing (no
@@ -234,8 +258,9 @@ const AUTH_ERRORS = {
   "password must be at most 128 characters": ["Password must be at most 128 characters.", "পাসওয়ার্ড সর্বোচ্চ ১২৮ অক্ষরের হতে পারে।"],
   "password is too common; choose a less predictable password": ["Password is too common; choose a less predictable password.", "এই পাসওয়ার্ডটি খুবই সাধারণ; কম অনুমানযোগ্য পাসওয়ার্ড বেছে নিন।"],
   "phone must be a bd mobile number (01xxxxxxxxx)": ["Phone must be a BD mobile number (01XXXXXXXXX).", "ফোন নম্বরটি বাংলাদেশি মোবাইল নম্বর হতে হবে (০১XXXXXXXXX)।"],
-  "could not create the account with the provided details.": ["Could not create the account with the provided details.", "দেওয়া তথ্য দিয়ে অ্যাকাউন্ট তৈরি করা যায়নি।"],
-  "a record with that unique value already exists": ["Could not create the account with the provided details.", "দেওয়া তথ্য দিয়ে অ্যাকাউন্ট তৈরি করা যায়নি।"],
+  "an account with this email already exists. sign in instead.": ["This email already has an account. Sign in instead.", "এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে। সাইন ইন করুন।"],
+  "could not create the account with the provided details.": ["This email already has an account. Sign in instead.", "এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে। সাইন ইন করুন।"],
+  "a record with that unique value already exists": ["This email already has an account. Sign in instead.", "এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে। সাইন ইন করুন।"],
   "too many failed attempts; try again later": ["Too many failed attempts; try again later.", "অনেকবার ব্যর্থ চেষ্টা হয়েছে; পরে আবার চেষ্টা করুন।"],
   "too many requests; try again later": ["Too many requests; try again later.", "অনেক বেশি অনুরোধ হয়েছে; পরে আবার চেষ্টা করুন।"],
   "too many tries — please wait a moment and try again.": ["Too many tries — please wait a moment and try again.", "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।"],

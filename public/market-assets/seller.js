@@ -2005,7 +2005,12 @@ export function sellerRegisterPage(params) {
      restored the same way (liveFocusName). */
   const focusEmail = read("seller-register-focus-email", false);
   if (focusEmail) write("seller-register-focus-email", false);
+  /* 2026-12-09: step-5 guard sends the seller back to the exact
+     incomplete step and names the field to fix — focus it on arrival. */
+  const focusField = read("seller-register-focus-field", "");
+  if (focusField) write("seller-register-focus-field", "");
   if (liveFocusName) armRegisterFocus(liveFocusName);
+  else if (focusField) armRegisterFocus(focusField);
   else if (focusEmail) armRegisterFocus("email");
   if (liveCatpickFocus) armCatpickFocus();
   /* Council L1: a repaint rebuilds the form below and wipes the
@@ -2077,6 +2082,7 @@ export function sellerRegisterPage(params) {
     <label>${storeLabel("Account name")}<input name="accountName" maxlength="80" value="${esc(draft.accountName ?? "")}"></label>
     <label>${storeLabel("Account number")}<input name="accountNumber" maxlength="17" value="${esc(draft.accountNumber ?? "")}"><small class="muted">${storeLabel("Required for bank transfer payout — 10–17 digits.")}</small></label></div>
     <p class="muted">${storeLabel("Payouts are not live yet — requesting a payout records a pending request, no real money moves.")}</p>
+    <label>${storeLabel("Account password")}<input name="password" type="password" required minlength="8" maxlength="80" autocomplete="new-password"><small class="muted">${t("Re-enter the password from step 1 to open your store — for your security it is never saved in a draft.", "দোকান খুলতে ধাপ ১-এর পাসওয়ার্ডটি আবার দিন — নিরাপত্তার জন্য এটি খসড়ায় সংরক্ষণ করা হয় না।")}</small></label>
     <h3>${storeLabel("Shop setup checklist")}</h3>
     <label class="facet-check"><input type="checkbox" name="firstCoupon" ${draft.firstCoupon ? "checked" : ""}> ${storeLabel("Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)")}</label>
     <label class="facet-check"><input type="checkbox" name="choiceOn" ${draft.choiceOn ? "checked" : ""}> ${storeLabel("Turn on Nook Choice for eligible products")}</label>
@@ -2144,8 +2150,10 @@ function trend(days = 14) {
   const peak = Math.max(1, ...data.map((d) => d.sales));
   /* Loop 20 P3: only the ranges the API actually reports are offered
      (7d/14d) — the old 30d button promised a month the API never
-     returns (it reports the last 14 days only). */
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Sales")} — ${storeLabel("last")} ${displayNumber(data.length || 14)} ${storeLabel("days")}</h2><span class="pdp-shortcuts">${[7, 14].map((n) => `<a class="quiet" href="${route("overview", { days: n })}"${n === days ? ` aria-current="true"` : ""}>${t(`${n}d`, `${bnDigits(n)}দিন`)}</a>`).join("")}</span></div><p class="muted">${storeLabel("Sales data covers the last 14 days only — longer ranges are not available yet.")}</p>${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="${storeLabel("Sales chart")}, ${storeLabel("last")} ${displayNumber(data.length)} ${storeLabel("days")}">${data.map((d, i) => `<div title="${d.date} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${i === data.length - 1 ? storeLabel("Today") : t(d.date.slice(5), bnDigits(d.date.slice(5)))}</small></div>`).join("")}</div>${chartValuesHTML(data, peak)}<p class="muted">${storeLabel("Gross placed orders (before fees and refunds).")}</p>` : `<p class="muted">${storeLabel("No sales yet — the chart fills in as orders arrive.")}</p>`}</section>`;
+     returns (it reports the last 14 days only).
+     Council L18 (FE-3, E4 P3): bar tooltip date via t/bnDigits like
+     analytics — BN was Latin ISO beside a Bangla amount. */
+  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Sales")} — ${storeLabel("last")} ${displayNumber(data.length || 14)} ${storeLabel("days")}</h2><span class="pdp-shortcuts">${[7, 14].map((n) => `<a class="quiet" href="${route("overview", { days: n })}"${n === days ? ` aria-current="true"` : ""}>${t(`${n}d`, `${bnDigits(n)}দিন`)}</a>`).join("")}</span></div><p class="muted">${storeLabel("Sales data covers the last 14 days only — longer ranges are not available yet.")}</p>${data.length ? `<div class="trend seller-trend" style="grid-template-columns:repeat(${data.length},1fr)" role="img" aria-label="${storeLabel("Sales chart")}, ${storeLabel("last")} ${displayNumber(data.length)} ${storeLabel("days")}">${data.map((d, i) => `<div title="${t(d.date, bnDigits(d.date))} · ${cash(d.sales)}"><i class="${i === data.length - 1 ? "today" : ""}" style="height:${Math.max(4, (d.sales / peak) * 90)}%"></i><small>${i === data.length - 1 ? storeLabel("Today") : t(d.date.slice(5), bnDigits(d.date.slice(5)))}</small></div>`).join("")}</div>${chartValuesHTML(data, peak)}<p class="muted">${storeLabel("Gross placed orders (before fees and refunds).")}</p>` : `<p class="muted">${storeLabel("No sales yet — the chart fills in as orders arrive.")}</p>`}</section>`;
 }
 function overviewPage(params) {
   const days = [7, 14].includes(Number(params.get("days"))) ? Number(params.get("days")) : 14;
@@ -2740,7 +2748,8 @@ function qaPage() {
   const questions = cachedSellerQuestions();
   const total = apiCache().sellerQuestionsTotal ?? null;
   const shown = questions?.length ?? 0;
-  return `<section class="surface pad"><div class="small-heading"><h2>${storeLabel("Questions & Answers")}</h2><span>${total != null ? resultCount(total) : ""}</span></div>
+  /* D5-04 port: H1 already says Q&A — drop the duplicate card H2. */
+  return `<section class="surface pad"><div class="small-heading"><span>${total != null ? resultCount(total) : ""}</span></div>
   <p class="muted">${storeLabel("Questions buyers asked about your products. Seller replies aren’t available yet — you can view the question on the product page.")}</p>
   <div class="seller-cls-reserve">${!cacheReady("sellerQuestions") ? sellerSkelNotes("Loading questions…", 3) : !questions.length ? `<p class="muted">${storeLabel("No questions yet — buyer questions about your products will appear here.")}</p>` : `${questions.map((q) => `<article class="seller-review"><p><strong>${esc(q.question ?? "")}</strong></p><small class="muted"><a class="quiet" href="${url("product", { id: q.product_id })}${storeLabel("#")}${storeLabel("product")}-tabs">${esc(q.product_name ?? "Product")} ↗</a> — ${esc(q.asker_name ?? "Buyer")}${q.created_at ? ` · ${fmtDate(q.created_at)}` : ""}</small><p>${badge("Awaiting an answer from the seller", true)}</p></article>`).join("")}${total != null && total > shown ? `<p class="muted">${showingQuestionsLabel(shown, total)}</p>` : ""}`}</div></section>`;
 }
@@ -4489,12 +4498,32 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
       draft.description = (draft.description || "").slice(0, 200);
     } else if (step === 5) {
       /* Guard against deep-linking straight to step 5: the store must not be
-         created from an empty draft (steps 1–4 validate on their own pages). */
-      if (!draft.name?.trim() || !/^\S+@\S+\.\S+$/.test(draft.email || "") || !BD_PHONE.test(draft.phone || "") || (draft.password || "").length < 8 ||
-          !["Nook Direct Store", "Marketplace Store"].includes(draft.storeType) || draft.agreed !== true ||
-          !(draft.storeName || "").trim() || !SLUG_RE.test(draft.slug || "") || slugIsTaken(draft.slug)) {
-        notify(slugIsTaken(draft.slug) ? t("That store URL is already taken — try a different store name or slug.", "এই দোকানের URL-টি ইতিমধ্যে নেওয়া হয়েছে — অন্য দোকানের নাম বা স্লাগ চেষ্টা করুন।") : t("Complete steps 1–4 first — account, store type, agreement and store info are all required.", "প্রথমে ধাপ ১–৪ শেষ করুন — অ্যাকাউন্ট, দোকানের ধরন, সম্মতি ও দোকানের তথ্য সবই প্রয়োজন।"));
+         created from an empty draft (steps 1–4 validate on their own pages).
+         2026-12-09: check per step and send the seller to the EXACT
+         incomplete step/field instead of a generic toast. Password is
+         checked separately below: it is never persisted in the draft
+         (security) and step navigation reloads the page, so step 5
+         re-asks for it inline — requiring it from the draft here made
+         "Open my store" fail for every seller who filled steps 1–4. */
+      const incomplete = [
+        [1, "name", Boolean(draft.name?.trim()), t("Step 1 is incomplete — enter your full name.", "ধাপ ১ অসম্পূর্ণ — আপনার পুরো নাম লিখুন।")],
+        [1, "email", /^\S+@\S+\.\S+$/.test(draft.email || ""), t("Step 1 is incomplete — enter a valid email address.", "ধাপ ১ অসম্পূর্ণ — একটি বৈধ ইমেইল ঠিকানা লিখুন।")],
+        [1, "phone", BD_PHONE.test(draft.phone || ""), t("Step 1 is incomplete — enter a Bangladeshi mobile number.", "ধাপ ১ অসম্পূর্ণ — বাংলাদেশি মোবাইল নম্বর লিখুন।")],
+        [2, "storeType", ["Nook Direct Store", "Marketplace Store"].includes(draft.storeType), t("Step 2 is incomplete — choose a store type.", "ধাপ ২ অসম্পূর্ণ — দোকানের ধরন বেছে নিন।")],
+        [3, "agreed", draft.agreed === true, t("Step 3 is incomplete — agree to the Seller Terms.", "ধাপ ৩ অসম্পূর্ণ — বিক্রেতার শর্তাবলীতে সম্মত হোন।")],
+        [4, "storeName", Boolean((draft.storeName || "").trim()), t("Step 4 is incomplete — enter your store name.", "ধাপ ৪ অসম্পূর্ণ — আপনার দোকানের নাম লিখুন।")],
+        [4, "slug", SLUG_RE.test(draft.slug || "") && !slugIsTaken(draft.slug), slugIsTaken(draft.slug) ? t("That store URL is already taken — try a different store name or slug.", "এই দোকানের URL-টি ইতিমধ্যে নেওয়া হয়েছে — অন্য দোকানের নাম বা স্লাগ চেষ্টা করুন।") : t("Step 4 is incomplete — check your store URL slug.", "ধাপ ৪ অসম্পূর্ণ — দোকানের URL স্লাগ যাচাই করুন।")],
+      ].find(([, , ok]) => !ok);
+      if (incomplete) {
+        const [gotoStep, field, , message] = incomplete;
+        writeRegisterDraft(draft);
+        write("seller-register-focus-field", field);
+        notify(message);
+        location.href = url("seller-register", { step: gotoStep });
         return false;
+      }
+      if ((draft.password || "").length < 8) {
+        return registerFieldError("password", t("Re-enter your account password (at least 8 characters) to open your store.", "দোকান খুলতে আপনার অ্যাকাউন্টের পাসওয়ার্ড আবার দিন (কমপক্ষে ৮টি অক্ষর)।"), notify);
       }
       /* Unchecked boxes are absent from the submission, so a stale "on" from
          an earlier draft visit would otherwise survive. */
@@ -4664,15 +4693,19 @@ export function sellerSubmit(type, data, { paint, notify, modal }) {
         if (step < 6) location.href = url("seller-register", { step: step + 1 });
         return;
       }
-      /* Transient failure (save response lost / unconfirmed / no
-         token yet): stay on this step with a retry — advancing
-         blindly is what orphaned drafts in the first place. The
-         local draft is already written above, so nothing typed is
-         lost; resubmitting retries the save. */
+      /* Transient failure (save response lost / unconfirmed / rate
+         limited): the local draft above already holds every answer
+         and the step-5 registration POST needs no draft token, so
+         blocking the wizard here only strands the seller in a retry
+         loop (2026-12-08). Advance in local-only mode like the
+         orphaned branch; the soft banner offers a re-sync, and the
+         next step's save retries the sync anyway. */
       if (res?.reason === "no-email") {
         notify(t("Add your email in step 1 first — the draft can't be saved without it.", "প্রথমে ধাপ ১-এ আপনার ইমেইল দিন — ইমেইল ছাড়া খসড়া সংরক্ষণ করা যাবে না।"));
       } else {
-        notify(t("Couldn't save your draft to Nook — check your connection and try submitting again.", "আপনার খসড়া Nook-এ সংরক্ষণ করা যায়নি — সংযোগ যাচাই করে আবার জমা দিন।"));
+        markRegisterDraftLost();
+        notify(t("Nook couldn't sync your saved draft — your answers are safe in this browser, and you can finish registration here.", "Nook আপনার সংরক্ষিত খসড়া সিঙ্ক করতে পারেনি — আপনার উত্তরগুলো এই ব্রাউজারে নিরাপদে আছে, আর আপনি এখানেই নিবন্ধন শেষ করতে পারবেন।"));
+        if (step < 6) location.href = url("seller-register", { step: step + 1 });
       }
     });
     return false;

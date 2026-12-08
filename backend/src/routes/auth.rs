@@ -424,20 +424,18 @@ async fn register_inner(
 
     // Duplicate check first, for a clear 409 (the UNIQUE constraint is the
     // backstop — its violation also maps to Conflict via ApiError::from).
-    // FX4 (W01-P2-1): the message is generic — it must not confirm
-    // whether an account with this email already exists. Residual (by
-    // design, needs a product decision): the 409 status itself still
-    // differs from the 201 success, so the status code alone remains
-    // an existence oracle; fully neutralising that means returning
-    // the same status for both cases (e.g. always 201 with a
-    // "check your email" body) — not done here.
+    // 2026-12-08 owner decision: the message names the real reason.
+    // The old generic wording ("Could not create the account…") left a
+    // returning user with no idea their account already existed and no
+    // path to sign-in. Trade-off accepted: this confirms the email is
+    // registered (the 409 status already leaked that anyway).
     let existing: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
         .bind(email)
         .fetch_optional(&state.pool)
         .await?;
     if existing.is_some() {
         return Err(ApiError::Conflict(
-            "Could not create the account with the provided details.".into(),
+            "An account with this email already exists. Sign in instead.".into(),
         ));
     }
 
@@ -1388,12 +1386,10 @@ mod tests {
         )
         .await
         .unwrap_err();
-        // B1-06 / FX4: still a 409, but the message is generic — it
-        // must not confirm that an account with this email already
-        // exists (no "already exists", no email in the message).
-        assert!(matches!(err, ApiError::Conflict(ref m) if !m.contains("already exists")));
+        // 2026-12-08 owner decision: 409 message names the real reason
+        // so a returning user knows to sign in instead.
         assert!(
-            matches!(err, ApiError::Conflict(ref m) if m == "Could not create the account with the provided details.")
+            matches!(err, ApiError::Conflict(ref m) if m == "An account with this email already exists. Sign in instead.")
         );
     }
 
