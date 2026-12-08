@@ -16,6 +16,35 @@
 //! totals, and coins the same way by remaining totals — so per-order
 //! `subtotal − discount − coins + shipping = total` reconciles and the
 //! per-order totals sum to the preview total.
+//!
+//! # Response envelope contract (Council Loop 9, E3-P3-1)
+//!
+//! Two success shapes exist API-wide (see `crate::models`); this module
+//! uses both, and the split is by return TYPE, not by route family:
+//!
+//! * Paginated list — `Json<Paginated<T>>`, returned UNWRAPPED:
+//!   `{"items": [...], "total": N, "page": P, "per_page": PP,
+//!   "total_pages": TP}` (plus optional `"counts"`). There is NO
+//!   `"data"` key. Here: only `GET /api/v1/orders` (`list_orders`).
+//!   The same unwrapped shape is used by every other paginated list
+//!   (products, wishlist, notifications, disputes, coins, seller
+//!   lists, slice_b4 lists) — do not "fix" one list in isolation.
+//! * Everything else — `Json<ApiResponse<T>>`, wrapped:
+//!   `{"data": ...}`. Here: checkout preview, checkout,
+//!   `GET /api/v1/orders/details` (a batch list, but NOT paginated, so
+//!   `data` is the array itself), order detail, cancel,
+//!   confirm-receipt, delete, invoice, protection, maintenance sweep.
+//! * Errors (all routes): `{"error": {"code": ..., "message": ...}}`.
+//!
+//! The frontend `api()` helper (`public/market-assets/api.js`) unwraps
+//! `data` when present and passes the paginated object through
+//! otherwise, so UI callers see `items`/`total` either way. Direct
+//! (non-`api()`) consumers and probes must NOT read `body.data.items`
+//! on a paginated list — that manufactured the Loop 8 orders-`[]`
+//! false alarm. Unifying to one shape is a coordinated, API-wide
+//! change (every `Paginated` return site at once); wrapping a single
+//! list would make that list the odd one out for raw consumers while
+//! changing nothing for `api()` callers.
 
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -24,7 +53,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::auth::{require_role, AuthUser, ROLE_ADMIN};
@@ -38,7 +67,10 @@ use crate::pricing::{
     apply_coupons, clamp_qty, coins_discount, coupon_discount_for, grand_total, shipping_fee_for,
     subtotal, validate_stacking, Coupon, PricedLine,
 };
-use crate::ratelimit::{check_rate, limits::CHECKOUT_PER_MIN};
+use crate::ratelimit::{
+    check_rate, check_rate_window_n,
+    limits::{CHECKOUT_PER_MIN, COUPON_VALIDATE_PER_MIN},
+};
 use crate::state::AppState;
 
 use super::cart::{
@@ -59,11 +91,19 @@ fn is_unique_violation(e: &sqlx::Error) -> bool {
     }
 }
 
+/// Route table with envelope per route (see module docs, E3-P3-1):
+/// `POST /checkout/preview`, `POST /checkout` — `{"data": ...}`;
+/// `GET /orders` — unwrapped paginated `{"items", "total", ...}`;
+/// `GET /orders/details`, `GET|DELETE /orders/:id`,
+/// `POST /orders/:id/cancel`, `POST /orders/:id/confirm-receipt`,
+/// `GET /orders/:id/invoice`, `GET /orders/:id/protection`,
+/// `POST /orders/maintenance/sweep` — `{"data": ...}`.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/checkout/preview", post(checkout_preview))
         .route("/api/v1/checkout", post(checkout))
         .route("/api/v1/orders", get(list_orders))
+        .route("/api/v1/orders/details", get(list_order_details))
         .route("/api/v1/orders/:id", get(get_order).delete(delete_order))
         .route("/api/v1/orders/:id/cancel", post(cancel_order))
         .route("/api/v1/orders/:id/confirm-receipt", post(confirm_receipt))
@@ -110,6 +150,19 @@ struct CheckoutPreviewBody {
     use_coins: Option<bool>,
 }
 
+/// Shipping fee for every method at the preview's subtotal + city —
+/// pure math on the same subtotal, no extra queries. The frontend
+/// used to fire THREE preview calls (standard/express/economy) to
+/// show the three fees; one preview now carries all three, so the
+/// checkout page needs one call instead of three (Loop 4, S4-BE-2).
+/// `shipping_fee` stays the fee for the requested `shipping_method`.
+#[derive(Debug, Serialize)]
+struct ShippingOptions {
+    standard: i64,
+    express: i64,
+    economy: i64,
+}
+
 #[derive(Debug, Serialize)]
 struct CheckoutBreakdown {
     subtotal: i64,
@@ -120,6 +173,7 @@ struct CheckoutBreakdown {
     coins_balance: i64,
     shipping_fee: i64,
     shipping_method: String,
+    shipping_options: ShippingOptions,
     city: String,
     total: i64,
     item_count: i64,
@@ -284,6 +338,28 @@ fn valid_bd_phone(phone: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_digit())
 }
 
+/// All three shipping fees for one subtotal + city (Loop 4, S4-BE-2):
+/// the preview carries every method's fee so the frontend needs one
+/// preview call instead of three.
+fn shipping_options_for(cart_subtotal: i64, city: &str) -> ShippingOptions {
+    ShippingOptions {
+        standard: shipping_fee_for(cart_subtotal, city, "standard"),
+        express: shipping_fee_for(cart_subtotal, city, "express"),
+        economy: shipping_fee_for(cart_subtotal, city, "economy"),
+    }
+}
+
+/// Coupon ids this user already redeemed (B3-01). One query for the
+/// whole set — the preview only needs membership, not rows.
+async fn redeemed_coupon_ids(pool: &SqlitePool, user_id: &str) -> Result<HashSet<String>> {
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT coupon_id FROM coupons_redemptions WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_all(pool)
+            .await?;
+    Ok(ids.into_iter().collect())
+}
+
 /// Build a preview breakdown from cart lines (no writes, no stock checks
 /// beyond what is already in the cart).
 #[allow(clippy::too_many_arguments)]
@@ -299,16 +375,19 @@ async fn build_breakdown(
 ) -> Result<CheckoutBreakdown> {
     let priced: Vec<PricedLine> = lines.iter().map(|l| l.priced_line()).collect();
     let cart_subtotal = subtotal(&priced);
-    let fetched = fetch_coupons(pool, codes).await?;
-    // Already-redeemed codes (B3-01): preview marks the order
-    // unplaceable for them, checkout 400s.
-    let redeemed_ids: HashSet<String> =
-        sqlx::query_scalar("SELECT coupon_id FROM coupons_redemptions WHERE user_id = ?")
-            .bind(user_id)
-            .fetch_all(pool)
-            .await?
-            .into_iter()
-            .collect();
+    // Loop 4 (S4-BE-2): the coupon load, the redemption check and the
+    // coins balance are independent — run them concurrently instead of
+    // three sequential pool round-trips. Under contention each pool
+    // acquisition queues, so sequential waits added up; concurrent
+    // waits overlap. `coupon_owners` still waits on `fetched`.
+    let (fetched, redeemed_ids, balance) = tokio::join!(
+        fetch_coupons(pool, codes),
+        redeemed_coupon_ids(pool, user_id),
+        coins_balance(pool, user_id),
+    );
+    let fetched = fetched?;
+    let redeemed_ids: HashSet<String> = redeemed_ids?;
+    let balance = balance?;
     let mut coupons: Vec<Coupon> = Vec::with_capacity(codes.len());
     let mut discounts = Vec::with_capacity(codes.len());
     // B3-10: track whether checkout would accept every requested code.
@@ -341,6 +420,7 @@ async fn build_breakdown(
                         amount: 0,
                         applies: false,
                         reason: Some("unknown, inactive or expired code".to_string()),
+                        reason_code: Some(crate::pricing::CouponRejectReason::NotFound),
                     });
                     continue;
                 }
@@ -365,6 +445,7 @@ async fn build_breakdown(
                         amount: 0,
                         applies: false,
                         reason: Some("coupon already redeemed".to_string()),
+                        reason_code: Some(crate::pricing::CouponRejectReason::AlreadyRedeemed),
                     });
                     continue;
                 }
@@ -384,6 +465,7 @@ async fn build_breakdown(
                     amount: 0,
                     applies: false,
                     reason: Some("unknown, inactive or expired code".to_string()),
+                    reason_code: Some(crate::pricing::CouponRejectReason::NotFound),
                 });
             }
         }
@@ -434,7 +516,7 @@ async fn build_breakdown(
     }
     discounts.extend(breakdown.discounts);
     let discount_total = discounts.iter().map(|d| d.amount).sum::<i64>();
-    let balance = coins_balance(pool, user_id).await?;
+    // `balance` was loaded concurrently with the coupons above (Loop 4).
     let coins = if use_coins {
         coins_discount(balance, cart_subtotal - discount_total, cart_subtotal)
     } else {
@@ -454,6 +536,7 @@ async fn build_breakdown(
         coins_balance: balance,
         shipping_fee,
         shipping_method: shipping_method.to_string(),
+        shipping_options: shipping_options_for(cart_subtotal, city),
         city: city.to_string(),
         total,
         item_count: lines.iter().map(|l| l.qty).sum(),
@@ -468,11 +551,31 @@ async fn checkout_preview(
     Json(body): Json<CheckoutPreviewBody>,
 ) -> Result<Json<ApiResponse<CheckoutBreakdown>>> {
     let codes = clean_coupon_codes(merge_coupon_code(body.coupon_codes, body.coupon_code))?;
-    let shipping_method = clean_shipping_method(body.shipping_method)?;
-    let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
-    if lines.is_empty() {
-        return Err(ApiError::BadRequest("cart is empty".into()));
+    // Council Loop 19 (E8 P2): preview returns a per-code verdict
+    // (unknown/inactive/expired vs redeemed vs inapplicable vs
+    // applied+discount) for up to MAX_STACKED_COUPONS codes, so with
+    // codes present it is a coupon-guessing oracle and must not
+    // bypass the Loop 16 validate cap. Charge each deduped code
+    // against the same scope, limit and 60 s window as
+    // `POST /coupons/validate` (30/min; validate-many likewise costs
+    // one per code), before any cart/pricing work. A preview with
+    // no codes is the ordinary checkout-entry path and stays
+    // unlimited. Note the validate middleware keys its bucket by
+    // bearer-token hash (+ IP backstop) because it cannot resolve
+    // the user id; here the authenticated user id is known, so this
+    // is the per-user bucket under the same `coupon-validate`
+    // scope — same budget size, not literally the middleware's
+    // token bucket.
+    if !codes.is_empty() {
+        check_rate_window_n(
+            "coupon-validate",
+            &auth.user_id,
+            COUPON_VALIDATE_PER_MIN,
+            std::time::Duration::from_secs(60),
+            codes.len() as u32,
+        )?;
     }
+    let shipping_method = clean_shipping_method(body.shipping_method)?;
     // Loop 3 W3: a blank address_id is a friendly 400, exactly like
     // checkout ("delivery address is required") — not the 404 that
     // `resolve_city` would produce for the empty id.
@@ -481,13 +584,24 @@ async fn checkout_preview(
             return Err(ApiError::BadRequest("delivery address is required".into()));
         }
     }
-    let city = resolve_city(
-        &state.pool,
-        &auth.user_id,
-        body.city.as_deref(),
-        body.address_id.as_deref(),
-    )
-    .await?;
+    // Loop 4 (S4-BE-2): cart lines and city resolution are independent
+    // — run them concurrently instead of two sequential pool
+    // round-trips. Error precedence is unchanged: an empty cart still
+    // 400s before a bad address 404s.
+    let (lines, city) = tokio::join!(
+        load_cart_lines(&state.pool, &auth.user_id),
+        resolve_city(
+            &state.pool,
+            &auth.user_id,
+            body.city.as_deref(),
+            body.address_id.as_deref(),
+        ),
+    );
+    let lines = lines?;
+    if lines.is_empty() {
+        return Err(ApiError::BadRequest("cart is empty".into()));
+    }
+    let city = city?;
     let breakdown = build_breakdown(
         &state.pool,
         &auth.user_id,
@@ -1188,6 +1302,8 @@ async fn checkout(
             "",
             Some(&o.order.id),
             Some(&format!("/commerce.html?view=order&id={}", o.order.id)),
+            Some("order_placed"),
+            &serde_json::json!({"order_number": o.order.order_number}),
         )
         .await;
     }
@@ -1212,6 +1328,13 @@ async fn checkout(
                     &format!("৳{} · {} item(s)", o.order.total, o.items.len()),
                     Some(&o.order.id),
                     Some("/commerce.html?view=seller&tab=orders"),
+                    Some("order_new_seller"),
+                    &serde_json::json!({
+                        "order_number": o.order.order_number,
+                        "store": o.store_name.clone().unwrap_or_default(),
+                        "total": o.order.total,
+                        "items": o.items.len(),
+                    }),
                 )
                 .await;
             }
@@ -1315,6 +1438,7 @@ async fn build_breakdown_in_tx(
         coins_balance: balance,
         shipping_fee,
         shipping_method: shipping_method.to_string(),
+        shipping_options: shipping_options_for(cart_subtotal, city),
         city: city.to_string(),
         total,
         item_count: lines.iter().map(|l| l.qty).sum(),
@@ -1456,7 +1580,9 @@ async fn list_orders(
     }
     let search = q.search.as_deref().map(str::trim).filter(|s| !s.is_empty());
     if let Some(s) = search {
-        if s.len() > 100 {
+        // Full-scan 2026-12-06 (W23-M4): the cap is characters, not
+        // bytes — a Bangla search is ~3 bytes/char.
+        if s.chars().count() > 100 {
             return Err(ApiError::BadRequest(
                 "search is too long (max 100 chars)".into(),
             ));
@@ -1570,6 +1696,167 @@ async fn list_orders(
         total.max(0) as u64,
         &pagination,
     )))
+}
+
+/// Query for GET /api/v1/orders/details: comma-separated order ids.
+#[derive(Debug, Deserialize)]
+struct OrderDetailsQuery {
+    ids: String,
+}
+
+/// Max ids per bulk-details call. The orders page hydrates at most one
+/// page (20 rows); 50 leaves head-room without letting one call fan
+/// out unboundedly.
+const MAX_BULK_ORDER_IDS: usize = 50;
+
+/// GET /api/v1/orders/details?ids=a,b,c — full details (items,
+/// history, store name) for several own orders in ONE call (Loop 4,
+/// S4-BE-2, E4). The orders page used to fire one GET /orders/:id per
+/// row (up to 20 parallel calls, each re-running the ship-by sweep
+/// and 4 queries); one call now runs a single sweep and four batched
+/// queries. Results follow request order; foreign, deleted or unknown
+/// ids are skipped (the single-order read's 404 rule, non-fatal
+/// inside a batch).
+async fn list_order_details(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<OrderDetailsQuery>,
+) -> Result<Json<ApiResponse<Vec<OrderDetail>>>> {
+    let mut ids: Vec<String> = Vec::new();
+    for raw in q.ids.split(',') {
+        let id = raw.trim().to_string();
+        if id.is_empty() || ids.contains(&id) {
+            continue;
+        }
+        ids.push(id);
+    }
+    if ids.is_empty() {
+        return Err(ApiError::BadRequest(
+            "ids required: comma-separated order ids".into(),
+        ));
+    }
+    if ids.len() > MAX_BULK_ORDER_IDS {
+        return Err(ApiError::BadRequest(format!(
+            "at most {MAX_BULK_ORDER_IDS} order ids per request"
+        )));
+    }
+    // Check-on-read auto-cancel (PK-E C-27), once for the whole batch
+    // instead of once per order.
+    let _ = sweep_overdue_orders(&state.pool).await;
+    // One query per table, grouped in memory — no per-order N+1.
+    // NOTE: `push_bind` appends its own `?` placeholder — the initial
+    // SQL must NOT already contain one for the bound value.
+    let mut ob = sqlx::QueryBuilder::new("SELECT * FROM orders WHERE user_id = ");
+    ob.push_bind(&auth.user_id);
+    ob.push(" AND deleted = 0 AND id IN (");
+    {
+        let mut separated = ob.separated(", ");
+        for id in &ids {
+            separated.push_bind(id);
+        }
+    }
+    ob.push(")");
+    let order_rows = ob.build().fetch_all(&state.pool).await?;
+    let mut orders: Vec<Order> = Vec::with_capacity(order_rows.len());
+    for r in &order_rows {
+        orders.push(order_from_row(r)?);
+    }
+    if orders.is_empty() {
+        return Ok(Json(ApiResponse::new(vec![])));
+    }
+    // Restore request order (the IN query returns DB order).
+    let pos: HashMap<&str, usize> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (id.as_str(), i))
+        .collect();
+    orders.sort_by_key(|o| pos.get(o.id.as_str()).copied().unwrap_or(usize::MAX));
+    let order_ids: Vec<&str> = orders.iter().map(|o| o.id.as_str()).collect();
+    let mut ib = sqlx::QueryBuilder::new("SELECT * FROM order_items WHERE order_id IN (");
+    {
+        let mut separated = ib.separated(", ");
+        for id in &order_ids {
+            separated.push_bind(id);
+        }
+    }
+    ib.push(") ORDER BY rowid");
+    let item_rows = ib.build().fetch_all(&state.pool).await?;
+    let mut items_by_order: HashMap<String, Vec<OrderItem>> = HashMap::new();
+    for r in &item_rows {
+        let item = OrderItem {
+            id: r.try_get("id")?,
+            order_id: r.try_get("order_id")?,
+            product_id: r.try_get("product_id")?,
+            name: r.try_get("name")?,
+            variant_name: r.try_get("variant_name")?,
+            variant_id: r.try_get("variant_id")?,
+            unit_price: r.try_get("unit_price")?,
+            qty: r.try_get("qty")?,
+            line_total: r.try_get("line_total")?,
+        };
+        items_by_order
+            .entry(item.order_id.clone())
+            .or_default()
+            .push(item);
+    }
+    let mut hb = sqlx::QueryBuilder::new("SELECT * FROM order_status_history WHERE order_id IN (");
+    {
+        let mut separated = hb.separated(", ");
+        for id in &order_ids {
+            separated.push_bind(id);
+        }
+    }
+    hb.push(") ORDER BY at, rowid");
+    let hist_rows = hb.build().fetch_all(&state.pool).await?;
+    let mut hist_by_order: HashMap<String, Vec<OrderStatusEntry>> = HashMap::new();
+    for r in &hist_rows {
+        let entry = OrderStatusEntry {
+            id: r.try_get("id")?,
+            order_id: r.try_get("order_id")?,
+            status: r.try_get("status")?,
+            note: r.try_get("note")?,
+            at: r.try_get("at")?,
+        };
+        hist_by_order
+            .entry(entry.order_id.clone())
+            .or_default()
+            .push(entry);
+    }
+    let store_ids: Vec<&str> = orders
+        .iter()
+        .filter_map(|o| o.store_id.as_deref())
+        .collect();
+    let mut store_names: HashMap<String, String> = HashMap::new();
+    if !store_ids.is_empty() {
+        let mut sb = sqlx::QueryBuilder::new("SELECT id, name FROM stores WHERE id IN (");
+        {
+            let mut separated = sb.separated(", ");
+            for id in &store_ids {
+                separated.push_bind(id);
+            }
+        }
+        sb.push(")");
+        for r in sb.build().fetch_all(&state.pool).await? {
+            let id: String = r.try_get("id")?;
+            let name: String = r.try_get("name")?;
+            store_names.insert(id, name);
+        }
+    }
+    let mut out = Vec::with_capacity(orders.len());
+    for order in orders {
+        let oid = order.id.clone();
+        let store_name = order
+            .store_id
+            .as_ref()
+            .and_then(|s| store_names.get(s).cloned());
+        out.push(OrderDetail {
+            order,
+            store_name,
+            items: items_by_order.remove(&oid).unwrap_or_default(),
+            history: hist_by_order.remove(&oid).unwrap_or_default(),
+        });
+    }
+    Ok(Json(ApiResponse::new(out)))
 }
 
 /// Load an order the caller owns (foreign users' orders are 404, not
@@ -1807,10 +2094,16 @@ async fn confirm_receipt(
 /// DELETE /api/v1/orders/:id — buyer soft-delete (slice B2). Only the
 /// buyer's own order; a soft-deleted order is hidden from the buyer's
 /// list/detail and shown only under `GET /orders?deleted=true`.
-/// Deleting does NOT cancel the order and does NOT restore stock or
-/// refund coins — those are the cancel path's job, and this endpoint
-/// must never double-restore them. (Use POST .../cancel to cancel.)
-/// Already-deleted → 409; foreign/missing → 404.
+/// Deleting a still-open order (`placed`/`confirmed`) also cancels it:
+/// stock (and variant stock) is restored and spent coins refunded via
+/// the shared [`restore_cancelled_order`] path, and the status flips to
+/// `cancelled` in the same transaction — that flip is the double-restore
+/// guard, because the seller cancel and the ship-by sweep only restore
+/// from `placed`/`confirmed`, so a deleted-then-cancelled order can never
+/// restore twice (full-scan 2026-12-06, W04-M1). Deleting an order that
+/// is already shipped/delivered/completed/cancelled only flips `deleted`
+/// — its stock was already consumed or restored. Already-deleted → 409;
+/// foreign/missing → 404.
 async fn delete_order(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -1820,13 +2113,71 @@ async fn delete_order(
     if order.deleted {
         return Err(ApiError::Conflict("order is already deleted".into()));
     }
-    sqlx::query(
+    // Loop 14 BE-5 P3: BEGIN IMMEDIATE serialises parallel deletes of
+    // the same order (the loser waits on busy_timeout, then sees the
+    // winner's committed deleted=1 below) instead of a deferred tx
+    // either 500ing with BUSY_SNAPSHOT or — when its snapshot postdated
+    // the winner — committing a no-op and still returning 200 +
+    // notifying the seller a second time.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    if order.status == "placed" || order.status == "confirmed" {
+        // Atomic flip first: a concurrent cancel/sweep/delete sees the
+        // status change and cannot restore the same stock twice.
+        let flipped = sqlx::query(
+            "UPDATE orders SET status = 'cancelled', updated_at = datetime('now') \
+             WHERE id = ? AND status IN ('placed', 'confirmed')",
+        )
+        .bind(&order_id)
+        .execute(&mut *tx)
+        .await?;
+        if flipped.rows_affected() == 1 {
+            restore_cancelled_order(&mut tx, &order_id, &auth.user_id, order.coins_used).await?;
+            sqlx::query(
+                "INSERT INTO order_status_history (id, order_id, status, note) \
+                 VALUES (?, ?, 'cancelled', 'Deleted by buyer (order cancelled, stock restored)')",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&order_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    let marked = sqlx::query(
         "UPDATE orders SET deleted = 1, deleted_at = datetime('now'), \
          updated_at = datetime('now') WHERE id = ? AND deleted = 0",
     )
     .bind(&order_id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
+    if marked.rows_affected() != 1 {
+        // A parallel delete won: roll back (drop) and 409 — no second
+        // 200, no second seller notification below.
+        return Err(ApiError::Conflict("order is already deleted".into()));
+    }
+    tx.commit().await?;
+    // B5-09 (FX-B4): notify the store owner, as the buyer cancel does —
+    // a deleted open order is a cancelled order, and the seller may
+    // already be preparing it. Best-effort; the delete already committed.
+    if order.status == "placed" || order.status == "confirmed" {
+        if let Some(store_id) = &order.store_id {
+            if let Ok(Some(owner)) =
+                super::notifications::store_owner_id(&state.pool, store_id).await
+            {
+                let _ = notify(
+                    &state.pool,
+                    &owner,
+                    "order",
+                    &format!("Order {} was deleted by the buyer", order.order_number),
+                    "",
+                    Some(&order_id),
+                    Some("/commerce.html?view=seller&tab=orders"),
+                    Some("order_deleted_by_buyer"),
+                    &serde_json::json!({"order_number": order.order_number}),
+                )
+                .await;
+            }
+        }
+    }
     Ok(Json(ApiResponse::new(serde_json::json!({
         "deleted": true,
         "id": order_id,
@@ -1899,13 +2250,22 @@ async fn restore_order_stock(
 /// `delete_account` (routes::auth) hard-deletes the buyer's orders and
 /// their `order_items` rows; without this, every still-open order
 /// (`placed`/`confirmed`) permanently drains the seller's stock and
-/// inflates `sold`. Call it inside the account-delete transaction
-/// BEFORE the `order_items` rows are deleted — afterwards there is
-/// nothing left to restore from. Only open orders restore:
-/// shipped/delivered/completed orders already consumed their stock
-/// legitimately, cancelled orders already restored theirs. No coin
-/// refund: the user's `coins_ledger` rows are deleted with the
-/// account, so a refund would credit a deleted user.
+/// inflates `sold` (full-scan 2026-12-06, W20-F1: two deleted accounts
+/// left the Spykar sweater 41→39, variant M 31→29, `sold` 133→135).
+/// Call it inside the account-delete transaction BEFORE the
+/// `order_items` rows are deleted — afterwards there is nothing left to
+/// restore from. Only open orders restore: shipped/delivered/completed
+/// orders already consumed their stock legitimately, cancelled orders
+/// already restored theirs. No coin refund: the user's `coins_ledger`
+/// rows are deleted with the account, so a refund would credit a deleted
+/// user. This helper lives here (not in auth.rs) so the restore logic
+/// stays next to the cancel path it mirrors; the one-line call in
+/// `delete_account` is owned by the auth.rs worker (FX4).
+// NOTE (FX3): intentionally unused until FX4 wires the call into
+// `delete_account` (routes/auth.rs, before the `order_items` DELETE
+// loop). Remove this allow once wired — until then, deleting an
+// account still leaks stock for its open orders.
+#[allow(dead_code)]
 pub(crate) async fn restore_orders_for_deleted_user(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     user_id: &str,
@@ -2003,6 +2363,8 @@ async fn cancel_order(
                 "",
                 Some(&order_id),
                 Some("/commerce.html?view=seller&tab=orders"),
+                Some("order_cancelled_by_buyer"),
+                &serde_json::json!({"order_number": order.order_number}),
             )
             .await;
         }
@@ -2232,7 +2594,52 @@ mod tests {
         }
     }
 
-    async fn test_pool() -> (SqlitePool, AppState) {
+    /// Second buyer for the protection tests (Loop 4, S4-BE-2): the
+    /// checkout rate limiter is process-global and keyed by user id
+    /// (30/min), and every orders test shares `test_user()` — in a
+    /// full parallel run the shared bucket exhausts and the protection
+    /// tests 429 on their checkout. A dedicated buyer gets a fresh
+    /// bucket, so they pass regardless of the suite burst.
+    fn test_user2() -> AuthUser {
+        AuthUser {
+            user_id: "00000000-0000-4000-8000-000000000002".to_string(),
+            email: "orders-test-buyer2@nook.test".to_string(),
+            role: "buyer".to_string(),
+        }
+    }
+
+    async fn seed_buyer2(pool: &SqlitePool) {
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role)
+             VALUES ('00000000-0000-4000-8000-000000000002', 'orders-test-buyer2@nook.test', 'x', 'Test Buyer 2', 'buyer')",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO addresses (id, user_id, recipient, phone, address_line, city, is_default)
+             VALUES ('a2', '00000000-0000-4000-8000-000000000002', 'Demo Buyer 2', '01700000000', '2 Test Road', 'Dhaka', 1)",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    /// RAII guard for a test's temp DB dir: removed when the test ends.
+    /// Council Loop 3 (BE-1): same pattern as seller.rs — every test
+    /// leaked its temp DB dir (~140 MB per full run across these
+    /// modules), and a full TMPDIR made tests fail with SQLITE_FULL.
+    /// Unlinking open SQLite files is safe on Linux, so drop order vs.
+    /// the pool is harmless.
+    struct TestDir(std::path::PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    async fn test_pool() -> (SqlitePool, AppState, TestDir) {
         let dir = std::env::temp_dir().join(format!("nook-w4-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
@@ -2241,7 +2648,7 @@ mod tests {
             pool: pool.clone(),
             jwt_secret: "test-secret".to_string(),
         };
-        (pool, state)
+        (pool, state, TestDir(dir))
     }
 
     async fn seed_shop(pool: &SqlitePool) {
@@ -2299,10 +2706,20 @@ mod tests {
     }
 
     async fn add_cart(pool: &SqlitePool, product_id: &str, qty: i64) {
-        sqlx::query(
-            "INSERT INTO carts (user_id, product_id, variant_id, qty)
-             VALUES ('00000000-0000-4000-8000-000000000001', ?, NULL, ?)",
+        add_cart_as(
+            pool,
+            "00000000-0000-4000-8000-000000000001",
+            product_id,
+            qty,
         )
+        .await;
+    }
+
+    async fn add_cart_as(pool: &SqlitePool, user_id: &str, product_id: &str, qty: i64) {
+        sqlx::query(
+            "INSERT INTO carts (user_id, product_id, variant_id, qty) VALUES (?, ?, NULL, ?)",
+        )
+        .bind(user_id)
         .bind(product_id)
         .bind(qty)
         .execute(pool)
@@ -2325,9 +2742,54 @@ mod tests {
         }
     }
 
+    fn product_sold<'a>(
+        pool: &'a SqlitePool,
+        id: &'a str,
+    ) -> impl std::future::Future<Output = i64> + 'a {
+        let pool = pool.clone();
+        let id = id.to_string();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT sold FROM products WHERE id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    }
+
+    /// Place a real COD order for `qty` × `product_id` via checkout and
+    /// return its id. Stock/sold move exactly as a live checkout moves
+    /// them, so delete/cancel tests assert on real decrements.
+    async fn place_order(
+        pool: &SqlitePool,
+        state: &AppState,
+        product_id: &str,
+        qty: i64,
+    ) -> String {
+        add_cart(pool, product_id, qty).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: Some("a1".into()),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: Some("standard".into()),
+                coupon_codes: None,
+                coupon_code: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        placed.data.orders[0].order.id.clone()
+    }
+
     #[tokio::test]
     async fn full_checkout_flow_single_store() {
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         // 2 × p1 at the bundle price 900 → subtotal 1800.
         add_cart(&pool, "p1", 2).await;
@@ -2437,7 +2899,7 @@ mod tests {
         // exposed orders.refund_total; only the seller view mapped
         // it). Seed the same shape directly and assert both buyer
         // surfaces carry it.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         sqlx::query(
             "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total, refund_total) \
@@ -2484,7 +2946,7 @@ mod tests {
 
     #[tokio::test]
     async fn checkout_splits_per_store_and_charges_shipping_once() {
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         // p1 ×1 (urban, 1000) + p2 ×1 (forma, 500) → subtotal 1500.
         add_cart(&pool, "p1", 1).await;
@@ -2540,7 +3002,7 @@ mod tests {
 
     #[tokio::test]
     async fn checkout_fails_409_when_stock_changed() {
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 5).await;
         // Stock drops below the cart qty before checkout.
@@ -2577,7 +3039,7 @@ mod tests {
 
     #[tokio::test]
     async fn preview_rejects_nothing_but_checkout_rejects_bad_coupon() {
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let preview = checkout_preview(
@@ -2624,7 +3086,7 @@ mod tests {
         // B3-01 / B5-01: NOOK10 discounts the first checkout and the
         // second checkout with the same code is a 400, with exactly one
         // redemption row.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let body = || CheckoutBody {
@@ -2694,6 +3156,16 @@ mod tests {
         assert_eq!(preview.data.discounts.len(), 1);
         assert!(!preview.data.discounts[0].applies);
         assert_eq!(preview.data.discounts[0].amount, 0);
+        // Council Loop 1 (S-BE-3): preview carries the stable code
+        // alongside the unchanged English reason.
+        assert_eq!(
+            preview.data.discounts[0].reason.as_deref(),
+            Some("coupon already redeemed")
+        );
+        assert_eq!(
+            preview.data.discounts[0].reason_code,
+            Some(crate::pricing::CouponRejectReason::AlreadyRedeemed)
+        );
         assert_eq!(preview.data.discount_total, 0);
     }
 
@@ -2705,7 +3177,7 @@ mod tests {
         // UNIQUE(user_id, coupon_id) index. Exactly one redemption row
         // must be recorded and the per-store discount split must still
         // sum to the full coupon amount.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         // TESTFLAT500 is a test-only flat sitewide coupon seeded
         // below (flat 500, min spend 3100, id
@@ -2751,6 +3223,16 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("expired"));
+        // Council Loop 1 (S-BE-3): an unknown/inactive/expired code
+        // previews as `not_found` with the unchanged English reason.
+        assert_eq!(
+            expired.data.discounts[0].reason.as_deref(),
+            Some("unknown, inactive or expired code")
+        );
+        assert_eq!(
+            expired.data.discounts[0].reason_code,
+            Some(crate::pricing::CouponRejectReason::NotFound)
+        );
         let body = || CheckoutBody {
             address_id: Some("a1".into()),
             city: None,
@@ -2873,7 +3355,7 @@ mod tests {
         // give the same discount as `{"coupon_codes": ["NOOK10"]}` —
         // the singular used to be dropped silently (discount 0).
         // NOOK10 is seeded by `seed_shop`: 10% off, min spend 0.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let preview_body = |codes: Option<Vec<String>>, code: Option<String>| CheckoutPreviewBody {
@@ -2920,7 +3402,7 @@ mod tests {
     async fn concurrent_double_cancel_restores_stock_once() {
         // B3-02: two parallel cancels of one order: exactly one wins,
         // the other 409s, and stock is restored exactly once.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let placed = checkout(
@@ -2959,7 +3441,7 @@ mod tests {
         // B3-04 (as amended by the 50% coins cap): a ৳35 order pays at
         // most half its subtotal in coins — ৳17, spending 170 coins —
         // and a cancel refunds all 170.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         sqlx::query(
             "INSERT INTO products (id, store_id, category, name, price, original, stock)
@@ -3006,7 +3488,7 @@ mod tests {
     async fn idempotency_key_replay_returns_original_orders() {
         // B3-06: same Idempotency-Key + same checkout returns the original
         // orders and creates nothing new — even after the cart is empty.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let mut headers = HeaderMap::new();
@@ -3070,7 +3552,7 @@ mod tests {
     async fn order_numbers_unique_under_concurrent_checkouts() {
         // B3-13: two concurrent checkouts for different buyers get
         // distinct order numbers from the counter row (no COUNT(*) race).
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         // Second buyer with their own address + cart.
         sqlx::query(
@@ -3140,7 +3622,7 @@ mod tests {
         // Slice B2 (PK-E C-27, C-11): checkout stores the ship-by
         // deadline (placed + 3 days) and the per-order shipping
         // method/fee on the order row.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let placed = checkout(
@@ -3213,7 +3695,7 @@ mod tests {
     #[tokio::test]
     async fn list_orders_search_and_date_filter() {
         // Slice B2 (PK-E C-32).
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         insert_direct_order(&pool, "o-s1", "NK-SEARCH-1", "urban", "placed", None, 0).await;
         insert_direct_order(&pool, "o-s2", "NK-SEARCH-2", "forma", "placed", None, 0).await;
@@ -3288,16 +3770,15 @@ mod tests {
 
     #[tokio::test]
     async fn soft_delete_hides_order_and_deleted_filter_shows_it() {
-        // Slice B2: DELETE hides (no cancel, no stock/coins movement).
-        let (pool, state) = test_pool().await;
+        // Slice B2: DELETE hides the order from the buyer.
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         insert_direct_order(&pool, "o-d1", "NK-DEL-1", "urban", "placed", None, 0).await;
-        let before_stock = product_stock(&pool, "p1").await;
         let deleted = delete_order(State(state.clone()), test_user(), Path("o-d1".into()))
             .await
             .unwrap();
         assert!(deleted.data["deleted"].as_bool().unwrap());
-        // Hidden from detail + list; stock untouched (no cancel happened).
+        // Hidden from detail + list.
         assert!(matches!(
             get_order(State(state.clone()), test_user(), Path("o-d1".into()))
                 .await
@@ -3308,7 +3789,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(page.total, 0);
-        assert_eq!(product_stock(&pool, "p1").await, before_stock);
         // Visible under ?deleted=true; second delete is a 409.
         let mut q = list_query();
         q.deleted = Some(true);
@@ -3338,9 +3818,188 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn delete_placed_order_restores_stock_and_cancels() {
+        // Full-scan 2026-12-06, W04-M1: deleting a placed order used to
+        // leak stock (only flipped deleted=1). Now it cancels + restores
+        // in the same transaction, and the status flip is the guard
+        // against a second restore.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        let order_id = place_order(&pool, &state, "p1", 2).await;
+        assert_eq!(product_stock(&pool, "p1").await, 8);
+        assert_eq!(product_sold(&pool, "p1").await, 2);
+        let deleted = delete_order(State(state.clone()), test_user(), Path(order_id.clone()))
+            .await
+            .unwrap();
+        assert!(deleted.data["deleted"].as_bool().unwrap());
+        // Stock + sold restored; the order reads as cancelled under
+        // ?deleted=true, so no later cancel/sweep can restore it again.
+        assert_eq!(product_stock(&pool, "p1").await, 10);
+        assert_eq!(product_sold(&pool, "p1").await, 0);
+        let mut q = list_query();
+        q.deleted = Some(true);
+        let page = list_orders(State(state.clone()), test_user(), Query(q))
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].status, "cancelled");
+        // Second delete is a 409 (no double restore); cancel after
+        // delete is a 404 (deleted orders are out of the cancel path).
+        assert!(matches!(
+            delete_order(State(state.clone()), test_user(), Path(order_id.clone()))
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        assert_eq!(product_stock(&pool, "p1").await, 10);
+        assert!(matches!(
+            cancel_order(State(state.clone()), test_user(), Path(order_id))
+                .await
+                .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        assert_eq!(product_stock(&pool, "p1").await, 10);
+    }
+
+    #[tokio::test]
+    async fn parallel_double_delete_single_winner_single_notify_l14_be5() {
+        // Loop 14 BE-5 P3: parallel double-delete both returned 200 and
+        // notified the seller twice (the deleted=1 UPDATE had no rows
+        // check and the already-deleted check was pre-tx). Exactly one
+        // delete may win; the loser 409s, stock restores once, and the
+        // seller gets exactly one notification.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        // Give 'urban' an owner so the seller notification fires.
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('owner-1', 'owner@nook.test', 'x', 'Owner', 'seller')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE stores SET owner_user_id = 'owner-1' WHERE id = 'urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        insert_direct_order(&pool, "o-dd", "NK-DD-1", "urban", "placed", None, 0).await;
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('i-dd', 'o-dd', 'p1', 'Widget', 1000, 2, 2000)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE products SET stock = stock - 2, sold = sold + 2 WHERE id = 'p1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(product_stock(&pool, "p1").await, 8);
+        let (a, b) = tokio::join!(
+            delete_order(State(state.clone()), test_user(), Path("o-dd".to_string())),
+            delete_order(State(state.clone()), test_user(), Path("o-dd".to_string()))
+        );
+        let wins = [&a, &b].iter().filter(|r| r.is_ok()).count();
+        assert_eq!(wins, 1, "exactly one parallel delete may succeed");
+        for r in [&a, &b] {
+            if let Err(e) = r {
+                assert!(matches!(e, ApiError::Conflict(_)));
+            }
+        }
+        assert_eq!(product_stock(&pool, "p1").await, 10);
+        assert_eq!(product_sold(&pool, "p1").await, 0);
+        let notes: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications \
+             WHERE user_id = 'owner-1' AND template_key = 'order_deleted_by_buyer'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(notes, 1, "seller notified exactly once");
+    }
+
+    #[tokio::test]
+    async fn delete_shipped_order_keeps_stock() {
+        // Only still-open orders restore: a shipped order's stock was
+        // legitimately consumed, so deleting it only hides it.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        let order_id = place_order(&pool, &state, "p1", 2).await;
+        assert_eq!(product_stock(&pool, "p1").await, 8);
+        sqlx::query("UPDATE orders SET status = 'shipped' WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let deleted = delete_order(State(state.clone()), test_user(), Path(order_id))
+            .await
+            .unwrap();
+        assert!(deleted.data["deleted"].as_bool().unwrap());
+        assert_eq!(product_stock(&pool, "p1").await, 8);
+        assert_eq!(product_sold(&pool, "p1").await, 2);
+    }
+
+    #[tokio::test]
+    async fn restore_orders_for_deleted_user_restores_open_orders_only() {
+        // Full-scan 2026-12-06, W20-F1: account deletion hard-deletes
+        // the buyer's orders without restoring stock. The helper
+        // restores each still-open order exactly once; an already
+        // cancelled order is not restored a second time.
+        // NOTE: direct inserts (not checkout) on purpose — the suite's
+        // checkout rate limit is a process-global 30/min bucket shared
+        // by every test using the seed buyer, so a second real checkout
+        // here trips it under parallel runs. The stock decrement a
+        // checkout performs is applied by hand instead.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        insert_direct_order(&pool, "o-h1", "NK-H-1", "urban", "placed", None, 0).await;
+        insert_direct_order(&pool, "o-h2", "NK-H-2", "forma", "placed", None, 0).await;
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('i-h1', 'o-h1', 'p1', 'Widget', 1000, 2, 2000), \
+                    ('i-h2', 'o-h2', 'p2', 'Gadget', 500, 1, 500)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE products SET stock = stock - 2, sold = sold + 2 WHERE id = 'p1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE products SET stock = stock - 1, sold = sold + 1 WHERE id = 'p2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(product_stock(&pool, "p1").await, 8);
+        assert_eq!(product_stock(&pool, "p2").await, 4);
+        // Cancel the p2 order the normal way (restores p2 stock 4 -> 5).
+        let cancelled = cancel_order(State(state.clone()), test_user(), Path("o-h2".into()))
+            .await
+            .unwrap();
+        assert_eq!(cancelled.data.order.status, "cancelled");
+        assert_eq!(product_stock(&pool, "p2").await, 5);
+        // Simulate what delete_account must do: restore, then drop the
+        // order_items rows (the helper reads them, so it runs first).
+        let mut tx = pool.begin().await.unwrap();
+        restore_orders_for_deleted_user(&mut tx, "00000000-0000-4000-8000-000000000001")
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(product_stock(&pool, "p1").await, 10);
+        assert_eq!(product_sold(&pool, "p1").await, 0);
+        // The cancelled order was NOT double-restored.
+        assert_eq!(product_stock(&pool, "p2").await, 5);
+        // NOTE: the helper is deliberately NOT idempotent on its own —
+        // it restores every open order it finds. The caller
+        // (`delete_account`) must call it exactly once, before deleting
+        // the order_items rows, which is what makes the restore
+        // exactly-once in practice.
+    }
+
+    #[tokio::test]
     async fn confirm_receipt_flow() {
         // Slice B2: shipped/delivered → completed + one +5 coins grant.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let placed = checkout(
@@ -3399,7 +4058,7 @@ mod tests {
     async fn overdue_unshipped_order_auto_cancels_on_read() {
         // Slice B2 (PK-E C-27): past ship-by + unshipped → auto-cancel
         // with stock restore; a shipped order past ship-by is untouched.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         // p1 stock 10; order takes 2 units via a real checkout, then we
         // push its ship_by into the past.
@@ -3471,15 +4130,16 @@ mod tests {
     #[tokio::test]
     async fn protection_windows_are_15_and_90_days() {
         // Slice B2 (X-09): 15 days general, 90 days non-receipt.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
-        add_cart(&pool, "p1", 1).await;
+        seed_buyer2(&pool).await;
+        add_cart_as(&pool, "00000000-0000-4000-8000-000000000002", "p1", 1).await;
         let placed = checkout(
             State(state.clone()),
-            test_user(),
+            test_user2(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: Some("a1".into()),
+                address_id: Some("a2".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -3506,7 +4166,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let p = protection(State(state.clone()), test_user(), Path(order_id.clone()))
+        let p = protection(State(state.clone()), test_user2(), Path(order_id.clone()))
             .await
             .unwrap();
         assert!(p.data.covered);
@@ -3523,7 +4183,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let p = protection(State(state.clone()), test_user(), Path(order_id.clone()))
+        let p = protection(State(state.clone()), test_user2(), Path(order_id.clone()))
             .await
             .unwrap();
         assert!(!p.data.covered);
@@ -3538,7 +4198,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let p = protection(State(state.clone()), test_user(), Path(order_id.clone()))
+        let p = protection(State(state.clone()), test_user2(), Path(order_id.clone()))
             .await
             .unwrap();
         assert!(!p.data.covered);
@@ -3547,15 +4207,16 @@ mod tests {
 
     #[tokio::test]
     async fn protection_window_rule() {
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
-        add_cart(&pool, "p1", 1).await;
+        seed_buyer2(&pool).await;
+        add_cart_as(&pool, "00000000-0000-4000-8000-000000000002", "p1", 1).await;
         let placed = checkout(
             State(state.clone()),
-            test_user(),
+            test_user2(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: Some("a1".into()),
+                address_id: Some("a2".into()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -3569,7 +4230,7 @@ mod tests {
         .unwrap();
         let order_id = placed.data.orders[0].order.id.clone();
         // Not delivered yet: not covered, only dispute.
-        let p = protection(State(state.clone()), test_user(), Path(order_id.clone()))
+        let p = protection(State(state.clone()), test_user2(), Path(order_id.clone()))
             .await
             .unwrap();
         assert!(!p.data.covered);
@@ -3590,7 +4251,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let p = protection(State(state.clone()), test_user(), Path(order_id.clone()))
+        let p = protection(State(state.clone()), test_user2(), Path(order_id.clone()))
             .await
             .unwrap();
         assert!(p.data.covered);
@@ -3625,7 +4286,7 @@ mod tests {
         // S8-01: `GET /orders?page=1&per_page=20` used to 400 — the
         // flattened `Pagination` could not parse the query. Flat fields
         // parse, including search/from/to alongside pagination.
-        let (_pool, state) = test_pool().await;
+        let (_pool, state, _dir) = test_pool().await;
         seed_shop(&state.pool).await;
         let app = Router::new().merge(router()).with_state(state);
         let token = buyer_token();
@@ -3654,7 +4315,7 @@ mod tests {
         // S10 (checkout, amended FIX-B1): a missing payment_method is
         // a 400 — no silent COD. A missing body phone falls back to
         // the saved address's phone; only no phone anywhere is a 400.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         // No phone anywhere: address without a phone + no body phone.
@@ -3758,7 +4419,7 @@ mod tests {
             serde_json::from_str(r#"{"phone": "01700000000", "payment_method": "cod"}"#)
                 .expect("missing address_id deserializes to None");
         assert_eq!(body.address_id, None);
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let err = checkout(
@@ -3780,7 +4441,7 @@ mod tests {
         // Loop 3 W3: a preview with a blank address_id is the same
         // friendly 400 as checkout — not the 404 `resolve_city` used
         // to produce for the empty id.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let err = checkout_preview(
@@ -3809,7 +4470,7 @@ mod tests {
         // seller Notifications tab reads this feed), as well as the
         // buyer. The buyer notification existed already; the seller
         // one is what this test pins.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         sqlx::query(
             "INSERT INTO users (id, email, password_hash, name, role)
@@ -3864,7 +4525,7 @@ mod tests {
         // S2: one dead cart line must not block the whole checkout —
         // it is excluded and named in the response, and it stays in the
         // cart.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         add_cart(&pool, "p2", 1).await;
@@ -3915,7 +4576,7 @@ mod tests {
         // L11 P2: a buyer cancel notifies the store owner with a
         // target on the Seller Center Orders tab — never the dead
         // /seller/orders/<uuid> URL (no such page exists).
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         sqlx::query(
             "INSERT INTO users (id, email, password_hash, name, role)
@@ -3969,7 +4630,7 @@ mod tests {
         // L11 P2: the buyer's "Order placed" notification links the
         // order detail page (/commerce.html?view=order&id=…), never
         // the dead /orders/<uuid> URL.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
         let placed = checkout(
@@ -4005,11 +4666,211 @@ mod tests {
         );
     }
 
+    // --- Loop 4 (S4-BE-2): preview shipping options, bulk details,
+    // list indexes, preview time bound ---
+
+    fn preview_body(method: &str) -> Json<CheckoutPreviewBody> {
+        Json(CheckoutPreviewBody {
+            address_id: Some("a1".into()),
+            city: None,
+            shipping_method: Some(method.into()),
+            coupon_codes: None,
+            coupon_code: None,
+            use_coins: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn preview_shipping_options_cover_all_methods() {
+        // Loop 4: ONE preview call carries every method's fee, so the
+        // frontend no longer needs three parallel previews. Fees are
+        // the same pure math as `shipping_fee` — no totals change.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        // 2 × p1 at bundle 900 → 1800 ≥ 1500: Standard free.
+        add_cart(&pool, "p1", 2).await;
+        let preview = checkout_preview(State(state.clone()), test_user(), preview_body("standard"))
+            .await
+            .unwrap();
+        assert_eq!(preview.data.shipping_fee, 0);
+        assert_eq!(preview.data.shipping_options.standard, 0);
+        assert_eq!(preview.data.shipping_options.express, 90);
+        assert_eq!(preview.data.shipping_options.economy, 0);
+        assert_eq!(preview.data.total, 1800);
+        // Small cart (1 × p2 = 500, Dhaka): 60 / 150 / 60.
+        sqlx::query("DELETE FROM carts WHERE user_id = '00000000-0000-4000-8000-000000000001'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        add_cart(&pool, "p2", 1).await;
+        for (method, fee) in [("standard", 60), ("express", 150), ("economy", 60)] {
+            let preview = checkout_preview(State(state.clone()), test_user(), preview_body(method))
+                .await
+                .unwrap();
+            assert_eq!(preview.data.shipping_fee, fee, "{method} fee");
+            assert_eq!(preview.data.shipping_options.standard, 60);
+            assert_eq!(preview.data.shipping_options.express, 150);
+            assert_eq!(preview.data.shipping_options.economy, 60);
+            assert_eq!(preview.data.total, 500 + fee, "{method} total");
+        }
+    }
+
+    #[tokio::test]
+    async fn preview_returns_under_time_bound() {
+        // Loop 4: the preview must answer in ONE call well under the
+        // seconds the checkout page used to wait for its totals. The
+        // bound is deliberately generous (5 s) so this trips only on
+        // a real regression, not on a loaded CI box.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 2).await;
+        add_cart(&pool, "p2", 1).await;
+        let start = std::time::Instant::now();
+        let preview = checkout_preview(State(state.clone()), test_user(), preview_body("standard"))
+            .await
+            .unwrap();
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "preview took {:?}",
+            start.elapsed()
+        );
+        assert_eq!(preview.data.subtotal, 2300);
+        assert!(preview.data.shipping_options.standard >= 0);
+    }
+
+    #[tokio::test]
+    async fn list_order_details_returns_requested_in_order() {
+        // Loop 4: one bulk call hydrates several orders (items +
+        // history + store name) in request order; foreign/unknown ids
+        // are skipped, not fatal.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        let first = place_order(&pool, &state, "p1", 1).await;
+        // Second order inserted directly (not via checkout): the suite
+        // shares one process-global checkout rate limiter (30/min for
+        // the shared test user), so tests avoid spending checkout calls
+        // they do not need.
+        let second = "o-second".to_string();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('o-second', '00000000-0000-4000-8000-000000000001', 'forma', 'NK-TEST-2', 'placed', 500, 560)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('oi-second', 'o-second', 'p2', 'Gadget', 500, 1, 500)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_status_history (id, order_id, status, note) \
+             VALUES ('h-second', 'o-second', 'placed', 'Order placed')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let details = list_order_details(
+            State(state.clone()),
+            test_user(),
+            Query(OrderDetailsQuery {
+                ids: format!("{second},missing-id,{first}"),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(details.data.len(), 2, "unknown id skipped");
+        assert_eq!(details.data[0].order.id, second, "request order kept");
+        assert_eq!(details.data[1].order.id, first);
+        assert_eq!(details.data[0].items.len(), 1);
+        assert_eq!(details.data[0].items[0].product_id.as_deref(), Some("p2"));
+        assert_eq!(details.data[0].store_name.as_deref(), Some("Forma Supply"));
+        assert_eq!(details.data[0].history.len(), 1);
+        assert_eq!(details.data[0].history[0].status, "placed");
+        // Empty ids → 400; over the cap → 400.
+        let err = list_order_details(
+            State(state.clone()),
+            test_user(),
+            Query(OrderDetailsQuery { ids: " , ".into() }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        let too_many: Vec<String> = (0..MAX_BULK_ORDER_IDS + 1)
+            .map(|i| format!("o{i}"))
+            .collect();
+        let err = list_order_details(
+            State(state),
+            test_user(),
+            Query(OrderDetailsQuery {
+                ids: too_many.join(","),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+    }
+
+    #[tokio::test]
+    async fn list_queries_use_loop4_indexes() {
+        // Loop 4 (migration 029): the buyer orders list must use the
+        // (user_id, deleted, placed_at, order_number) index with no
+        // temp-B-tree sort, and the disputes list must use the
+        // (user_id, created_at DESC) index with no full scan (the
+        // rowid tiebreak sort is fine — it only orders rows sharing
+        // one created_at value; `rowid` cannot be an index column).
+        let (pool, _state, _dir) = test_pool().await;
+        // EXPLAIN QUERY PLAN returns (id, parent, notused, detail) —
+        // the plan text is column 3.
+        let plan_detail = async |sql: &str| -> String {
+            let rows = sqlx::query(sql)
+                .bind("00000000-0000-4000-8000-000000000001")
+                .bind(20i64)
+                .bind(0i64)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+            rows.iter()
+                .map(|r| r.try_get::<String, _>("detail").unwrap())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let orders_plan = plan_detail(
+            "EXPLAIN QUERY PLAN SELECT o.* FROM orders o \
+             WHERE o.user_id = ? AND o.deleted = 0 \
+             ORDER BY o.placed_at DESC, o.order_number DESC LIMIT ? OFFSET ?",
+        )
+        .await;
+        assert!(
+            orders_plan.contains("idx_orders_user_deleted_placed"),
+            "orders list must use the Loop 4 index: {orders_plan}"
+        );
+        assert!(
+            !orders_plan.contains("TEMP B-TREE"),
+            "orders list must not sort: {orders_plan}"
+        );
+        let disputes_plan = plan_detail(
+            "EXPLAIN QUERY PLAN SELECT * FROM disputes WHERE user_id = ? \
+             ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+        )
+        .await;
+        assert!(
+            disputes_plan.contains("idx_disputes_user_created"),
+            "disputes list must use the Loop 4 index: {disputes_plan}"
+        );
+        assert!(
+            !disputes_plan.contains("SCAN disputes"),
+            "disputes list must not full-scan: {disputes_plan}"
+        );
+    }
+
     #[tokio::test]
     async fn cancel_decrements_sold() {
         // S2: checkout raises `sold`; cancel restores stock AND drops
         // `sold` back.
-        let (pool, state) = test_pool().await;
+        let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 2).await;
         let placed = checkout(
@@ -4044,5 +4905,169 @@ mod tests {
             .unwrap();
         assert_eq!(sold, 0);
         assert_eq!(product_stock(&pool, "p1").await, 10);
+    }
+
+    /// Council Loop 19 (E8 P2): a preview carrying coupon codes is
+    /// charged per deduped code against the coupon-validate budget
+    /// (30/min/user), so 10 previews × 3 codes exhaust it and the
+    /// next coded preview 429s with the standard envelope — while
+    /// a no-code preview (checkout entry) stays unlimited even
+    /// with the budget exhausted. Unique user ids keep this off
+    /// every other test's process-global bucket.
+    #[tokio::test]
+    async fn preview_coupon_codes_consume_validate_budget() {
+        use axum::response::IntoResponse;
+
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+
+        async fn seed_preview_buyer(pool: &SqlitePool) -> AuthUser {
+            let user_id = format!("u-preview-rl-{}", Uuid::new_v4());
+            sqlx::query(
+                "INSERT INTO users (id, email, password_hash, name, role)
+                 VALUES (?, ?, 'x', 'Preview RL', 'buyer')",
+            )
+            .bind(&user_id)
+            .bind(format!("{user_id}@nook.test"))
+            .execute(pool)
+            .await
+            .unwrap();
+            add_cart_as(pool, &user_id, "p1", 1).await;
+            AuthUser {
+                user_id,
+                email: "preview-rl@nook.test".into(),
+                role: "buyer".into(),
+            }
+        }
+
+        fn preview_body(codes: Option<Vec<String>>) -> Json<CheckoutPreviewBody> {
+            Json(CheckoutPreviewBody {
+                address_id: None,
+                city: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: codes,
+                coupon_code: None,
+                use_coins: None,
+            })
+        }
+
+        let guesser = seed_preview_buyer(&pool).await;
+        // 10 × 3 codes = the full 30/min budget. Charged per code,
+        // not per request: if it were per request, 20 more coded
+        // previews would still fit below.
+        for i in 0..10 {
+            let preview = checkout_preview(
+                State(state.clone()),
+                guesser.clone(),
+                preview_body(Some(vec![
+                    format!("GUESS{i}A"),
+                    format!("GUESS{i}B"),
+                    format!("GUESS{i}C"),
+                ])),
+            )
+            .await
+            .unwrap();
+            // The oracle verdicts are still served within budget.
+            assert_eq!(preview.data.discounts.len(), 3);
+            assert!(!preview.data.placeable);
+        }
+        // Budget exhausted: one more code 429s, standard envelope.
+        let err = checkout_preview(
+            State(state.clone()),
+            guesser.clone(),
+            preview_body(Some(vec!["GUESSX".into()])),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert_eq!(err.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(err.code(), "too_many_requests");
+        let resp = err.into_response();
+        assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            resp.headers().get(header::RETRY_AFTER).unwrap(),
+            "60",
+            "write-window 429 carries Retry-After: 60"
+        );
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"]["code"], "too_many_requests");
+        assert_eq!(
+            body["error"]["message"],
+            "too many requests: too many requests; try again later"
+        );
+
+        // No-code preview is unaffected by the exhausted budget.
+        for _ in 0..5 {
+            let preview = checkout_preview(
+                State(state.clone()),
+                guesser.clone(),
+                preview_body(None),
+            )
+            .await
+            .unwrap();
+            assert!(preview.data.discounts.is_empty());
+        }
+        // An empty/blank-only code list cleans to no codes: also
+        // unlimited, never charged.
+        let preview = checkout_preview(
+            State(state.clone()),
+            guesser.clone(),
+            preview_body(Some(vec!["  ".into()])),
+        )
+        .await
+        .unwrap();
+        assert!(preview.data.discounts.is_empty());
+
+        // A multi-code request that would overrun the remaining
+        // budget is rejected whole and consumes nothing: at 28/30
+        // a 3-code preview 429s, then a 2-code preview still fits
+        // exactly, and only then is the budget gone.
+        let partial = seed_preview_buyer(&pool).await;
+        for i in 0..9 {
+            let _ = checkout_preview(
+                State(state.clone()),
+                partial.clone(),
+                preview_body(Some(vec![
+                    format!("PART{i}A"),
+                    format!("PART{i}B"),
+                    format!("PART{i}C"),
+                ])),
+            )
+            .await
+            .unwrap();
+        }
+        let _ = checkout_preview(
+            State(state.clone()),
+            partial.clone(),
+            preview_body(Some(vec!["PARTX".into()])),
+        )
+        .await
+        .unwrap(); // 28/30
+        let err = checkout_preview(
+            State(state.clone()),
+            partial.clone(),
+            preview_body(Some(vec!["P1".into(), "P2".into(), "P3".into()])),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let _ = checkout_preview(
+            State(state.clone()),
+            partial.clone(),
+            preview_body(Some(vec!["P1".into(), "P2".into()])),
+        )
+        .await
+        .unwrap(); // exactly 30/30 — the 429 above consumed nothing
+        let err = checkout_preview(
+            State(state.clone()),
+            partial.clone(),
+            preview_body(Some(vec!["P4".into()])),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
     }
 }

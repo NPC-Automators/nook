@@ -6,6 +6,7 @@ pub mod account;
 pub mod auth;
 pub mod cart;
 pub mod coins;
+pub mod contact;
 pub mod coupons;
 pub mod disputes;
 pub mod notifications;

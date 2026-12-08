@@ -52,7 +52,7 @@ use crate::models::user::{
     UpdateMeRequest, User,
 };
 use crate::models::ApiResponse;
-use crate::ratelimit::{check_rate_window, limits::REGISTER_PER_HOUR};
+use crate::ratelimit::{check_rate_window, check_write_churn, limits::REGISTER_PER_HOUR};
 use crate::routes::orders::restore_orders_for_deleted_user;
 use crate::routes::products::recompute_product_rating;
 use crate::state::AppState;
@@ -390,7 +390,17 @@ pub async fn register(
             Ok(ok)
         }
         Err(err) => {
-            record_auth_failure(ip_str.as_deref(), &email);
+            // Account-fix 2026-12-09: a duplicate-email 409 is NOT a
+            // credential failure and must not feed the 5-failure /
+            // 15-minute auth lockout. A slow first register (debug
+            // Argon2) made users retry; the retry 409'd, five of
+            // those locked the email AND the IP, and then even a
+            // correct sign-in was refused — "account creation is
+            // broken". The 10/hour per-IP register cap above still
+            // bounds duplicate probing; login failures still lock.
+            if !matches!(err, ApiError::Conflict(_)) {
+                record_auth_failure(ip_str.as_deref(), &email);
+            }
             Err(err)
         }
     }
@@ -578,6 +588,8 @@ pub async fn update_me(
         }
         None => current.phone.clone(),
     };
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     sqlx::query("UPDATE users SET name = ?, phone = ? WHERE id = ?")
         .bind(&name)
         .bind(&phone)
@@ -833,7 +845,24 @@ pub async fn confirm_password_reset(
         return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
     };
     let new_hash = hash_password(&req.new_password)?;
-    let mut tx = state.pool.begin().await?;
+    // Loop 14 BE-5 P3: token single-use must be atomic. The match above
+    // ran on the pool, so two parallel confirms with the same token can
+    // both reach here. BEGIN IMMEDIATE serialises them (the loser waits
+    // on busy_timeout instead of dying with BUSY_SNAPSHOT), and the
+    // guarded claim runs FIRST: only the tx that flips used_at from
+    // NULL may change the password. rows != 1 -> same 401 as a bad
+    // token, tx dropped (rolled back), password/token_version untouched.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let claimed = sqlx::query(
+        "UPDATE password_reset_tokens SET used_at = datetime('now')          WHERE id = ? AND used_at IS NULL",
+    )
+    .bind(&token_id)
+    .execute(&mut *tx)
+    .await?;
+    if claimed.rows_affected() != 1 {
+        record_reset_attempt(ip_str.as_deref(), &email, "confirm");
+        return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
+    }
     sqlx::query(
         "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
     )
@@ -841,10 +870,6 @@ pub async fn confirm_password_reset(
     .bind(&user.id)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("UPDATE password_reset_tokens SET used_at = datetime('now') WHERE id = ?")
-        .bind(&token_id)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
     clear_reset_attempts(&email, "confirm");
     Ok(Json(ApiResponse::new(PasswordResetConfirmResponse {
@@ -948,7 +973,35 @@ pub async fn delete_account(
         }
     }
 
-    let mut tx = state.pool.begin().await?;
+    // Loop 14 BE-5 P3: the live-order guard above ran on the pool, so a
+    // checkout committing between it and this tx would leave a live
+    // order detached from its deleted store. BEGIN IMMEDIATE takes the
+    // write lock up front (no BUSY_SNAPSHOT 500 from the read-first
+    // SELECTs below, and no writer can commit mid-delete), and the
+    // guard is re-run inside the tx against a fresh store list — a
+    // store created after the pre-check is covered too. The shadowed
+    // `store_ids` is what the rest of the tx deletes.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let store_ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM stores WHERE owner_user_id = ?")
+            .bind(&auth.user_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    for store_id in &store_ids {
+        let live_orders: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders WHERE store_id = ? AND status <> 'cancelled'",
+        )
+        .bind(store_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if live_orders > 0 {
+            return Err(ApiError::Conflict(
+                "cannot delete your account while your store has active orders; \
+                 wait for them to complete or cancel, then try again"
+                    .into(),
+            ));
+        }
+    }
     // Loop 14: collect the seller's stored file URLs BEFORE their rows
     // are deleted, so the files can be removed from disk after the
     // commit. Remote URLs (e.g. Hugging Face) are ignored by the
@@ -1210,17 +1263,32 @@ mod tests {
     const TEST_PASSWORD: &str = "Str0ng-Passw0rd!";
     const TEST_NEW_PASSWORD: &str = "N3w-Str0ng-Pass!";
 
-    async fn test_state() -> AppState {
+    /// RAII guard for a test's temp DB dir: removed when the test ends.
+    /// Council Loop 3 (BE-1): same pattern as seller.rs — every test
+    /// leaked its temp DB dir (~140 MB per full run across these
+    /// modules), and a full TMPDIR made tests fail with SQLITE_FULL.
+    /// Unlinking open SQLite files is safe on Linux, so drop order vs.
+    /// the pool is harmless.
+    struct TestDir(std::path::PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    async fn test_state() -> (AppState, TestDir) {
         let dir = std::env::temp_dir().join(format!("nook-auth-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
         let pool = connect_and_migrate(&url)
             .await
             .expect("migrations must run on temp db");
-        AppState {
+        let state = AppState {
             pool,
             jwt_secret: "test-secret-for-auth".to_string(),
-        }
+        };
+        (state, TestDir(dir))
     }
 
     fn state_arg(state: &AppState) -> State<AppState> {
@@ -1291,7 +1359,7 @@ mod tests {
 
     #[tokio::test]
     async fn register_validation_failures() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         // Bad email.
         let err = register(
             state_arg(&state),
@@ -1372,7 +1440,7 @@ mod tests {
 
     #[tokio::test]
     async fn register_duplicate_email_conflicts() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         register_user(&state, "dup@nook.test", TEST_PASSWORD, "Dup").await;
         let err = register(
             state_arg(&state),
@@ -1387,10 +1455,48 @@ mod tests {
         .await
         .unwrap_err();
         // 2026-12-08 owner decision: 409 message names the real reason
-        // so a returning user knows to sign in instead.
+        // so a returning user is pointed at sign-in instead of a
+        // generic failure.
         assert!(
             matches!(err, ApiError::Conflict(ref m) if m == "An account with this email already exists. Sign in instead.")
         );
+    }
+
+    #[tokio::test]
+    async fn duplicate_register_409s_do_not_lock_out_login() {
+        // Account-fix 2026-12-09: duplicate-email 409s used to count
+        // as auth failures, so retrying a slow register locked the
+        // email (and IP) for 15 minutes and a correct sign-in then
+        // 429'd. Six duplicates (> the 5-failure budget) must leave
+        // login working.
+        let (state, _dir) = test_state().await;
+        register_user(&state, "dup-lock@nook.test", TEST_PASSWORD, "Dup").await;
+        for _ in 0..6 {
+            let err = register(
+                state_arg(&state),
+                None,
+                Json(RegisterRequest {
+                    email: "dup-lock@nook.test".into(),
+                    password: TEST_PASSWORD.into(),
+                    name: "Dup Again".into(),
+                    phone: None,
+                }),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::Conflict(_)));
+        }
+        let Json(body) = login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "dup-lock@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .expect("correct login must not be locked out by duplicate 409s");
+        assert_eq!(body.data.user.email, "dup-lock@nook.test");
     }
 
     #[tokio::test]
@@ -1398,7 +1504,7 @@ mod tests {
         // FX4 (W23-H2): "abc" / short numbers 400 on register and on
         // PATCH /me, exactly like the seller side; a valid 11-digit
         // BD mobile passes both.
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let err = register(
             state_arg(&state),
             None,
@@ -1445,7 +1551,7 @@ mod tests {
     #[tokio::test]
     async fn email_normalization_register_and_login() {
         // B1-07 (buyer side): trim + lowercase on register AND login.
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let auth = register_user(&state, "  Alice@Example.COM ", TEST_PASSWORD, "Alice").await;
         assert_eq!(auth.user.email, "alice@example.com");
         // Login with a different case and surrounding spaces works.
@@ -1478,7 +1584,7 @@ mod tests {
 
     #[tokio::test]
     async fn register_always_creates_buyer_and_returns_token() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let auth = register_user(&state, "buyer@nook.test", TEST_PASSWORD, "Buyer").await;
         assert_eq!(auth.user.role, "buyer");
         assert_eq!(auth.user.email, "buyer@nook.test");
@@ -1494,7 +1600,7 @@ mod tests {
 
     #[tokio::test]
     async fn login_success_and_failure() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         register_user(&state, "login@nook.test", TEST_PASSWORD, "Login").await;
 
         // Success.
@@ -1543,7 +1649,7 @@ mod tests {
     async fn login_lockout_after_repeated_failures() {
         // B1-02: 5 failures lock the email out; the 6th attempt — even
         // with the right password — is a 429.
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         register_user(&state, "lockout@nook.test", TEST_PASSWORD, "Lockout").await;
         for _ in 0..5 {
             let err = login(
@@ -1585,7 +1691,7 @@ mod tests {
 
     #[tokio::test]
     async fn token_roundtrip_via_login() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "tok@nook.test", TEST_PASSWORD, "Tok").await;
         let claims = decode_token(&created.token, &state.jwt_secret).unwrap();
         assert_eq!(claims.sub, created.user.id);
@@ -1605,7 +1711,7 @@ mod tests {
 
     #[tokio::test]
     async fn me_requires_auth_and_refresh_issues_new_token() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "me@nook.test", TEST_PASSWORD, "Me").await;
 
         // No Authorization header → AuthUser extractor rejects with 401.
@@ -1662,7 +1768,7 @@ mod tests {
     async fn refresh_rejects_session_past_absolute_cap() {
         // B1-04: a token whose iat is > 30 days old cannot be refreshed,
         // even though its expiry is still in the future.
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "cap@nook.test", TEST_PASSWORD, "Cap").await;
         let auth = AuthUser {
             user_id: created.user.id.clone(),
@@ -1692,7 +1798,7 @@ mod tests {
     async fn password_change_revokes_old_token() {
         // B1-03: after a password change, the pre-change token is
         // rejected by the extractor; a fresh login token works.
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "revoke@nook.test", TEST_PASSWORD, "Revoke").await;
         let auth = AuthUser {
             user_id: created.user.id.clone(),
@@ -1755,7 +1861,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_me_and_change_password() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "upd@nook.test", TEST_PASSWORD, "Old Name").await;
         let auth = AuthUser {
             user_id: created.user.id.clone(),
@@ -1884,7 +1990,7 @@ mod tests {
         // behind a valid session. The failures are recorded directly
         // (no Argon2 cost per guess in this test); the handler-level
         // check then trips on the next attempt.
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "throttle@nook.test", TEST_PASSWORD, "Throttle").await;
         let auth = AuthUser {
             user_id: created.user.id.clone(),
@@ -1916,7 +2022,7 @@ mod tests {
         // A fresh token for the same user passes.
         use crate::auth::encode_token_full;
         use axum::http::Request;
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "oldcap@nook.test", TEST_PASSWORD, "OldCap").await;
         let old_iat = chrono::Utc::now().timestamp() - JWT_MAX_SESSION_SECS - 86_400;
         let old_token = encode_token_full(
@@ -1991,7 +2097,7 @@ mod tests {
 
     #[tokio::test]
     async fn password_reset_request_confirm_and_single_use() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "reset@nook.test", TEST_PASSWORD, "Reset").await;
         let resp = request_reset(&state, "reset@nook.test").await;
         assert_eq!(resp.expires_in_secs, 3600);
@@ -2076,8 +2182,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn password_reset_parallel_double_confirm_single_winner_l14_be5() {
+        // Loop 14 BE-5 P3: two parallel confirms with the SAME token
+        // both passed the pool-side match and both succeeded (second
+        // password won, token_version +2). The guarded in-tx claim must
+        // let exactly one win; the loser gets the same 401 as a bad
+        // token and token_version moves exactly once.
+        let (state, _dir) = test_state().await;
+        let created = register_user(&state, "race@nook.test", TEST_PASSWORD, "Race").await;
+        let token = issue_reset_token(&state, &created.user.id).await;
+        let version_before: i64 =
+            sqlx::query_scalar("SELECT token_version FROM users WHERE id = ?")
+                .bind(&created.user.id)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        let confirm = |pw: &'static str| {
+            confirm_password_reset(
+                state_arg(&state),
+                None,
+                Json(PasswordResetConfirm {
+                    email: "race@nook.test".into(),
+                    token: token.clone(),
+                    new_password: pw.into(),
+                }),
+            )
+        };
+        let (a, b) = tokio::join!(confirm(TEST_NEW_PASSWORD), confirm("An0ther-Str0ng!"));
+        let wins = [&a, &b].iter().filter(|r| r.is_ok()).count();
+        assert_eq!(wins, 1, "exactly one parallel confirm may succeed");
+        for r in [&a, &b] {
+            if let Err(e) = r {
+                assert!(matches!(e, ApiError::Unauthorized(_)));
+            }
+        }
+        let version_after: i64 = sqlx::query_scalar("SELECT token_version FROM users WHERE id = ?")
+            .bind(&created.user.id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(version_after, version_before + 1);
+        // Exactly one of the two candidate passwords is now live.
+        let mut live = 0;
+        for pw in [TEST_NEW_PASSWORD, "An0ther-Str0ng!"] {
+            if login(
+                state_arg(&state),
+                None,
+                Json(LoginRequest {
+                    email: "race@nook.test".into(),
+                    password: pw.into(),
+                }),
+            )
+            .await
+            .is_ok()
+            {
+                live += 1;
+            }
+        }
+        assert_eq!(live, 1);
+    }
+
+    #[tokio::test]
     async fn password_reset_unknown_email_is_neutral_and_expired_token_rejected() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         // Unknown email: same 200 shape, same message, no row stored.
         let resp = request_reset(&state, "ghost@nook.test").await;
         assert!(resp.message.contains("if an account exists"));
@@ -2141,7 +2308,7 @@ mod tests {
     #[tokio::test]
     async fn password_reset_request_rate_limited() {
         // 5 requests succeed; the 6th (same email) is a 429.
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         register_user(&state, "rl@nook.test", TEST_PASSWORD, "Rl").await;
         for _ in 0..5 {
             request_reset(&state, "rl@nook.test").await;
@@ -2160,7 +2327,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_account_removes_own_data_and_revokes_token() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "del@nook.test", TEST_PASSWORD, "Del").await;
         sqlx::query(
             "INSERT INTO addresses (id, user_id, recipient, address_line, city, country, state, postal_code) \
@@ -2250,7 +2417,7 @@ mod tests {
         // restoring stock (live residue: Spykar 41→39, sold 133→135).
         // The restore must run inside delete_account, before the
         // order_items rows are deleted.
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "delstock@nook.test", TEST_PASSWORD, "DelStock").await;
         // A product on somebody else's store, with a placed order
         // from the deleting buyer.
@@ -2343,7 +2510,7 @@ mod tests {
         // 500 (SQLite FK error 787) — `product_qa.user_id` (migration
         // 020) is the only `users(id)` reference with no ON DELETE
         // action, and `delete_account` never removed those rows.
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let created = register_user(&state, "qa-del@nook.test", TEST_PASSWORD, "Qa").await;
         // A product on somebody else's store, with a question from
         // the deleting user.
@@ -2420,7 +2587,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_account_blocked_by_live_store_order_then_allowed() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         // Seller with a store + one live order on it.
         let seller_id = Uuid::new_v4().to_string();
         let hash = hash_password(TEST_PASSWORD).unwrap();
@@ -2522,6 +2689,85 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn delete_account_live_order_committing_mid_delete_blocks_l14_be5() {
+        // Loop 14 BE-5 P3: the live-order guard ran only pre-tx, so a
+        // checkout committing between the check and the delete left a
+        // live order detached from its deleted store. Simulate that
+        // checkout as a held BEGIN IMMEDIATE tx carrying an uncommitted
+        // live order: delete_account's pre-check cannot see it (WAL),
+        // its own BEGIN IMMEDIATE waits, and after the checkout commits
+        // the in-tx re-check must 409 with seller/store/order intact.
+        let (state, _dir) = test_state().await;
+        let seller_id = Uuid::new_v4().to_string();
+        let hash = hash_password(TEST_PASSWORD).unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, 'seller')",
+        )
+        .bind(&seller_id)
+        .bind("seller-race@nook.test")
+        .bind(&hash)
+        .bind("Seller Race")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO stores (id, owner_user_id, name, slug, status) \
+             VALUES ('store-race', ?, 'Race Store', 'race-store', 'active')",
+        )
+        .bind(&seller_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        // The in-flight checkout: live order inserted, not yet committed.
+        let mut checkout = state.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('ord-race', ?, 'store-race', 'NK-RACE-1', 'placed', 100, 100)",
+        )
+        .bind(&seller_id)
+        .execute(&mut *checkout)
+        .await
+        .unwrap();
+        let auth = AuthUser {
+            user_id: seller_id.clone(),
+            email: "seller-race@nook.test".into(),
+            role: "seller".into(),
+        };
+        let delete = tokio::spawn(delete_account(
+            auth,
+            state_arg(&state),
+            None,
+            Json(DeleteAccountRequest {
+                password: TEST_PASSWORD.into(),
+            }),
+        ));
+        // Let delete_account pass its password check + pre-tx guard and
+        // block on the write lock, then commit the checkout under it.
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        checkout.commit().await.unwrap();
+        let err = delete.await.unwrap().unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        for (table, id) in [
+            ("users", seller_id.as_str()),
+            ("stores", "store-race"),
+            ("orders", "ord-race"),
+        ] {
+            let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table} WHERE id = ?"))
+                .bind(id)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+            assert_eq!(n, 1, "{table} row must survive the blocked delete");
+        }
+        let store_id: Option<String> =
+            sqlx::query_scalar("SELECT store_id FROM orders WHERE id = 'ord-race'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(store_id.as_deref(), Some("store-race"));
+    }
+
+    #[tokio::test]
     async fn delete_account_succeeds_when_store_coupon_was_redeemed_l13_p1() {
         // Loop 13 P1: a seller whose store coupon was redeemed on a
         // buyer's order deleted with 500 (SQLite FK error 787) —
@@ -2531,7 +2777,7 @@ mod tests {
         // still held its `order_coupons` row. Migration 024 gives it
         // ON DELETE CASCADE, matching `coupons_redemptions.coupon_id`
         // (migration 002). The buyer's order itself must survive.
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         let seller_id = Uuid::new_v4().to_string();
         let buyer_id = Uuid::new_v4().to_string();
         let hash = hash_password(TEST_PASSWORD).unwrap();
@@ -2648,5 +2894,72 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(n, 0);
+    }
+
+    #[tokio::test]
+    async fn update_me_write_churn_cap_l20() {
+        // Loop 20 (E8 §4): PATCH /auth/me joins the shared
+        // 120/min write-churn bucket. Unique user id so the
+        // process-global limiter cannot collide with other tests.
+        let (state, _dir) = test_state().await;
+        for (id, email) in [("l20-me-user", "l20me@t"), ("l20-me-other", "l20me2@t")] {
+            sqlx::query(
+                "INSERT INTO users (id, email, password_hash, name, role) \
+                 VALUES (?, ?, 'x', 'Start', 'buyer')",
+            )
+            .bind(id)
+            .bind(email)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        }
+        let auth = AuthUser {
+            user_id: "l20-me-user".into(),
+            email: "l20me@t".into(),
+            role: "buyer".into(),
+        };
+        for i in 0..120 {
+            let _ = update_me(
+                auth.clone(),
+                state_arg(&state),
+                Json(UpdateMeRequest {
+                    name: Some(format!("Name {i}")),
+                    phone: None,
+                }),
+            )
+            .await
+            .unwrap();
+        }
+        let err = update_me(
+            auth,
+            state_arg(&state),
+            Json(UpdateMeRequest {
+                name: Some("One Too Many".into()),
+                phone: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        // The refused write changed nothing; another user is fine.
+        let name: String = sqlx::query_scalar("SELECT name FROM users WHERE id = 'l20-me-user'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(name, "Name 119");
+        let _ = update_me(
+            AuthUser {
+                user_id: "l20-me-other".into(),
+                email: "l20me2@t".into(),
+                role: "buyer".into(),
+            },
+            state_arg(&state),
+            Json(UpdateMeRequest {
+                name: Some("Other".into()),
+                phone: None,
+            }),
+        )
+        .await
+        .unwrap();
     }
 }

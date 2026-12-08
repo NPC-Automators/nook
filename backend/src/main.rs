@@ -3,11 +3,30 @@
 //! Listens on 127.0.0.1:3001. The frontend (port 3000) is a separate static
 //! server and is never touched by this service.
 //!
-//! Routes so far: `GET /health` only. Later workers add their routers
-//! under `/api/v1/...` and register them in [`build_router`].
+//! All API routers mount under `/api/v1/...` in [`build_router`].
+//!
+//! # Response envelope contract (Council Loop 9, E3-P3-1)
+//!
+//! * Paginated lists (`Json<Paginated<T>>`) are UNWRAPPED:
+//!   `{"items": [...], "total": N, "page": P, "per_page": PP,
+//!   "total_pages": TP}` — no `"data"` key.
+//! * Single resources / actions (`Json<ApiResponse<T>>`) are wrapped:
+//!   `{"data": ...}` (batch arrays included, e.g. `/orders/details`).
+//! * Errors: `{"error": {"code": ..., "message": ...}}`, including the
+//!   unmatched-route 404 and normalised rejections below.
+//! * Sole exception in this file: `GET /health` → `{"status": "ok"}`
+//!   (a liveness probe, not an API resource).
+//!
+//! The frontend `api()` helper unwraps `data` when present and passes
+//! paginated objects through, so both shapes reach UI callers as the
+//! payload itself. Raw consumers must branch on the shape above;
+//! reading `body.data.items` on a paginated list yields `undefined`
+//! (the Loop 8 orders-`[]` false alarm). Any unification must wrap
+//! every `Paginated` return site API-wide in one change — see the
+//! fuller contract in `routes::orders` module docs.
 
 use axum::extract::ConnectInfo;
-use axum::http::header;
+use axum::http::header::{self, HeaderValue};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -15,6 +34,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use nook_backend::config::Config;
 use nook_backend::db;
+use nook_backend::error::ApiError;
 use nook_backend::state::AppState;
 use serde_json::json;
 use std::net::{IpAddr, SocketAddr};
@@ -83,6 +103,24 @@ async fn trusted_proxy_ip(mut req: axum::http::Request<axum::body::Body>, next: 
     next.run(req).await
 }
 
+/// Council Loop 4 (S-BE-1, E6/E8): store first content swings
+/// 1.9–8.6s while backend timings measure 3–280ms, so the council
+/// needs to separate backend time from browser/render time on every
+/// load. This outermost middleware stamps `Server-Timing: app;dur=<ms>`
+/// (whole backend stack: routing + rate limit + handler + JSON) on
+/// every response, including 429s — read it in the browser's network
+/// panel or `curl -D -`. It measures wall time only; no query
+/// breakdown is emitted.
+async fn server_timing(req: axum::http::Request<axum::body::Body>, next: Next) -> Response {
+    let start = std::time::Instant::now();
+    let mut res = next.run(req).await;
+    let ms = start.elapsed().as_millis();
+    if let Ok(value) = format!("app;dur={ms}").parse() {
+        res.headers_mut().insert("server-timing", value);
+    }
+    res
+}
+
 /// Unmatched routes: the standard `{"error": {...}}` envelope
 /// (FX4, W23-H1). Without this, axum's default unmatched-route 404
 /// has an empty body and no content-type, so the envelope middleware
@@ -149,6 +187,41 @@ fn friendly_rejection_message(status: StatusCode, raw: &str) -> String {
     }
 }
 
+/// Axum's default 405 (path matches, method doesn't) is an empty body
+/// with no content-type — the same hole the enveloped 404 fixed (FX4,
+/// W23-H1), and it fires on EVERY route, not just `/stores` (Council
+/// Loop 5, S-BE-1, E8-P3-3). Rewrite it into the standard
+/// `{"error": {"code": "method_not_allowed", "message": ...}}` envelope,
+/// preserving the `Allow` header so clients still learn which methods
+/// the route accepts. A body that already carries the envelope passes
+/// through untouched (defensive: a future handler could 405 in JSON).
+async fn method_not_allowed_response(res: Response) -> Response {
+    let allow = res.headers().get(header::ALLOW).cloned();
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap_or_default();
+    let already_enveloped = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .ok()
+        .and_then(|v| v.get("error").and_then(|e| e.get("code")).map(|_| ()))
+        .is_some();
+    let mut out = if already_enveloped {
+        let mut rebuilt = Response::new(axum::body::Body::from(bytes));
+        *rebuilt.status_mut() = StatusCode::METHOD_NOT_ALLOWED;
+        rebuilt.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        rebuilt
+    } else {
+        ApiError::MethodNotAllowed("this method is not supported on this route".into())
+            .into_response()
+    };
+    if let Some(allow) = allow {
+        out.headers_mut().insert(header::ALLOW, allow);
+    }
+    out
+}
+
 /// Map plain-text client-error responses into the standard
 /// `{"error": {"code", "message"}}` envelope. Handlers already return
 /// that envelope via `ApiError`; only axum extractor rejections reach
@@ -168,6 +241,13 @@ async fn json_rejection_envelope(
 ) -> Response {
     let res = next.run(req).await;
     let status = res.status();
+    // Council Loop 5 (S-BE-1, E8-P3-3): axum's empty-body 405 goes
+    // through the same envelope, whatever its content-type is (it has
+    // none). Handled before the plain-text check below, which would
+    // pass an empty body through untouched.
+    if status == StatusCode::METHOD_NOT_ALLOWED {
+        return method_not_allowed_response(res).await;
+    }
     let is_plain_text = res
         .headers()
         .get(header::CONTENT_TYPE)
@@ -217,19 +297,41 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::disputes::router())
         .merge(nook_backend::routes::notifications::router())
         .merge(nook_backend::routes::slice_b4::router())
+        .merge(nook_backend::routes::contact::router())
         // FX4 (W23-H1): unmatched routes answer the enveloped 404
         // instead of axum's empty-body default.
         .fallback(fallback_404)
         .layer(cors)
         .layer(middleware::from_fn(security_headers))
         .layer(middleware::from_fn(json_rejection_envelope))
+        // Council Loop 1 (S-BE-2, F17): per-IP rate limit on public
+        // read GETs. Runs AFTER trusted_proxy_ip (added below, so it
+        // executes first) so the limiter keys on the real client IP
+        // from X-Forwarded-For, not the loopback proxy.
+        .layer(middleware::from_fn(
+            nook_backend::ratelimit::read_rate_limit,
+        ))
         // FX4 (P0-2): resolve the real client IP from X-Forwarded-For
         // (trusted only from the loopback proxy) before any handler
         // extracts ConnectInfo for rate limiting / audit logging.
         .layer(middleware::from_fn(trusted_proxy_ip))
+        // Council Loop 4 (S-BE-1): Server-Timing on every response so
+        // the council can split backend time from render time. Added
+        // last, so it runs first (outermost) and measures the whole
+        // stack below it.
+        .layer(middleware::from_fn(server_timing))
         .with_state(state)
 }
 
+/// Operational note (Council Loop 9, E3-P3-2): password hashing is
+/// Argon2id at the crate defaults (m=19456 KiB, t=2, p=1) and runs
+/// synchronously inside the auth handlers. In a RELEASE build one
+/// verify measures ~30–100 ms; in a DEBUG build the same verify
+/// measures ~2.0–2.8 s on this host, and stretches past 12 s under
+/// council-level CPU load — that, not any language-specific path, is
+/// why a wrong-password error can appear to hang. Serve live traffic
+/// from a release binary; do not lower the Argon2 cost to compensate
+/// for a debug build.
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -437,6 +539,100 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn server_timing_header_is_present() {
+        // Council Loop 4 (S-BE-1): every response carries
+        // `Server-Timing: app;dur=<ms>` so render profiling can split
+        // backend time from browser time.
+        let app = Router::new()
+            .route("/t", get(health))
+            .layer(middleware::from_fn(server_timing));
+        let res = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("GET")
+                    .uri("/t")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let timing = res
+            .headers()
+            .get("server-timing")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(timing.starts_with("app;dur="), "got {timing}");
+        let ms: u128 = timing.trim_start_matches("app;dur=").parse().unwrap();
+        assert!(
+            ms < 60_000,
+            "dur must be a sane millisecond count, got {ms}"
+        );
+    }
+
+    #[tokio::test]
+    async fn read_limit_buckets_are_per_xff_client_ip() {
+        // Council Loop 4 (S-BE-1, E4/E5/E8): single page loads were
+        // 429'd because every client arrives via the loopback frontend
+        // proxy — if `read_rate_limit` runs BEFORE `trusted_proxy_ip`
+        // rewrites `ConnectInfo`, every caller shares the 127.0.0.1
+        // bucket. This test drives the REAL `build_router` stack:
+        // exhausting XFF client A must leave XFF client B untouched.
+        // Fresh TEST-NET IPs so this never shares a bucket with any
+        // other test in the process.
+        use tower::ServiceExt;
+        let dir = std::env::temp_dir().join(format!("nook-test-xff-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = Config {
+            database_url: format!("sqlite://{}/test.db?mode=rwc", dir.display()),
+            jwt_secret: "x".repeat(32),
+            port: 3001,
+            cors_origins: vec!["http://localhost:3000".to_string()],
+        };
+        let pool = db::connect_and_migrate(&config.database_url)
+            .await
+            .expect("migrations must run");
+        let state = AppState {
+            pool,
+            jwt_secret: config.jwt_secret.clone(),
+        };
+        let app = build_router(state, &config);
+        let peer = SocketAddr::from(([127, 0, 0, 1], 51234));
+        let req_for = |xff: &str| {
+            let mut req = axum::http::Request::builder()
+                .method("GET")
+                .uri("/api/v1/products")
+                .header("x-forwarded-for", xff)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(peer));
+            req
+        };
+        let limit = nook_backend::ratelimit::limits::READ_GETS_PER_MIN;
+        for _ in 0..limit {
+            let res = app.clone().oneshot(req_for("203.0.113.210")).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+        let res = app.clone().oneshot(req_for("203.0.113.210")).await.unwrap();
+        assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+        // A different XFF client is a separate bucket: still 200,
+        // full allowance minus this one request.
+        let res = app.clone().oneshot(req_for("203.0.113.211")).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get("ratelimit-remaining")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            (limit - 1).to_string()
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
     async fn plain_text_404_maps_to_not_found_code() {
         // FIX-B1: GET /uploads/<missing> is a plain-text 404 from
         // serve_upload; the envelope must say "not_found", not
@@ -464,5 +660,72 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["error"]["code"], "not_found");
         assert_eq!(v["error"]["message"], "not found");
+    }
+
+    #[tokio::test]
+    async fn method_not_allowed_returns_enveloped_405() {
+        // Council Loop 5 (S-BE-1, E8-P3-3): DELETE /api/v1/stores (a
+        // GET-only route) answered 405 with an empty body. Every
+        // wrong-method call must answer the standard envelope, with
+        // the `Allow` header preserved.
+        let app = Router::new()
+            .route("/t", get(health))
+            .layer(middleware::from_fn(json_rejection_envelope));
+        let res = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("DELETE")
+                    .uri("/t")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+        // Axum names the allowed methods; the envelope must not drop it.
+        let allow = res.headers().get(header::ALLOW).unwrap().to_str().unwrap();
+        assert!(allow.contains("GET"), "Allow must list GET, got {allow}");
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["error"]["code"], "method_not_allowed");
+        assert_eq!(
+            v["error"]["message"],
+            "method not allowed: this method is not supported on this route"
+        );
+    }
+
+    #[tokio::test]
+    async fn method_not_allowed_keeps_existing_json_envelope() {
+        // Defensive branch: a handler that 405s in JSON already keeps
+        // its own envelope (only the Allow header is added).
+        async fn already_json() -> (StatusCode, Json<serde_json::Value>) {
+            (
+                StatusCode::METHOD_NOT_ALLOWED,
+                Json(json!({ "error": { "code": "custom_405", "message": "nope" } })),
+            )
+        }
+        let app = Router::new()
+            .route("/t", get(health).post(already_json))
+            .layer(middleware::from_fn(json_rejection_envelope));
+        // POST /t hits the handler (not axum's default 405), so the
+        // middleware must pass its JSON envelope through untouched.
+        let res = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/t")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["error"]["code"], "custom_405");
     }
 }

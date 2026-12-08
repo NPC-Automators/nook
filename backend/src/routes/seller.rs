@@ -44,7 +44,7 @@ use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
-use chrono::Utc;
+use chrono::{Datelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{FromRow, Row, SqlitePool};
@@ -56,8 +56,15 @@ use crate::auth::{encode_token, hash_password, require_role, AuthUser, ROLE_SELL
 use crate::error::{ApiError, Result};
 use crate::models::seller::*;
 use crate::models::{ApiResponse, ListCounts, Paginated, Pagination};
-use crate::ratelimit::{check_rate_window, limits::REGISTER_PER_HOUR};
+use crate::ratelimit::{
+    check_rate_window, check_rate_window_n, check_seller_heavy_write, check_write_churn,
+    limits::REGISTER_PER_HOUR,
+};
 use crate::state::AppState;
+use crate::upload_gate::{
+    try_acquire_image, try_acquire_kyc, with_upload_deadline, IMAGE_UPLOAD_DEADLINE,
+    KYC_UPLOAD_DEADLINE,
+};
 use crate::uploads::{
     image_extension, image_extension_from_bytes, kyc_upload_path, mime_for_extension,
     mime_for_video_extension, remove_local_upload, upload_path, upload_url,
@@ -70,14 +77,57 @@ use super::notifications::notify;
 use super::products::escape_like;
 use crate::routes::auth::is_valid_email;
 
+/// Loop 16 (BE-3, E8 P2): per-route-group request-body caps. The
+/// seller router used to `DefaultBodyLimit::disable()` for EVERY
+/// route so the two multipart uploads could exceed Axum 0.7's
+/// 2 MiB default — which also left the unauthenticated JSON routes
+/// (`/register`, `/register/draft`) buffering unbounded bodies
+/// before the 64 KB draft cap was ever checked. Each group now
+/// carries the smallest cap its legitimate payload needs; anything
+/// larger is a framework 413 before the handler (or its JSON parse)
+/// runs. The handler-level caps (64 KB draft, 5 MB image, 50 MB
+/// video) are unchanged and still produce their own 400s for
+/// bodies inside these envelopes.
+const UNAUTH_JSON_BODY_LIMIT: usize = 256 * 1024;
+/// Authenticated JSON: the largest legitimate shape is one product
+/// (10 000-char description, 10 image URLs ≤ 2048 chars, 50
+/// attributes) — a few hundred KB even fully \u-escaped. 1 MiB is
+/// generous headroom and still bounds per-request memory.
+const JSON_BODY_LIMIT: usize = 1024 * 1024;
+/// Bulk import is the one JSON route whose legitimate payload is
+/// genuinely large: 500 products/request. 8 MiB ≈ 16 KB/product
+/// (the frontend CSV shape is < 1 KB/product); authenticated only.
+const BULK_JSON_BODY_LIMIT: usize = 8 * 1024 * 1024;
+/// Multipart envelopes: the file cap plus 1 MiB for multipart
+/// framing and sibling fields (`kind`), so a genuine max-size file
+/// reaches the handler and an oversize one still gets the
+/// handler's own "too large (max …)" 400; only bodies beyond the
+/// envelope 413. The envelope also bounds repeated `file` fields
+/// and the `kind` text field in aggregate (E8 §12).
+const KYC_UPLOAD_BODY_LIMIT: usize = MAX_VIDEO_BYTES + 1024 * 1024;
+const PRODUCT_IMAGE_BODY_LIMIT: usize = MAX_IMAGE_BYTES + 1024 * 1024;
+
 pub fn router() -> Router<AppState> {
-    Router::new()
+    // Unauthenticated JSON — the tightest cap (draft data itself is
+    // capped at 64 KB stored; 256 KiB allows \u-escaped Bangla).
+    let unauth = Router::new()
         .route("/register", post(register))
         .route("/register/draft", post(save_draft).get(get_draft))
+        .layer(DefaultBodyLimit::max(UNAUTH_JSON_BODY_LIMIT));
+    // The two multipart uploads, each with its own envelope.
+    let kyc_upload = Router::new()
+        .route("/kyc/documents", post(upload_kyc_document))
+        .layer(DefaultBodyLimit::max(KYC_UPLOAD_BODY_LIMIT));
+    let image_upload = Router::new()
+        .route("/products/:id/images", post(upload_product_image))
+        .layer(DefaultBodyLimit::max(PRODUCT_IMAGE_BODY_LIMIT));
+    let bulk = Router::new()
+        .route("/products/bulk", post(bulk_products))
+        .layer(DefaultBodyLimit::max(BULK_JSON_BODY_LIMIT));
+    let json = Router::new()
         .route("/store", get(get_store).patch(update_store))
         .route("/me", get(get_me))
         .route("/kyc", get(get_kyc))
-        .route("/kyc/documents", post(upload_kyc_document))
         .route("/kyc/documents/:id/file", get(serve_kyc_document))
         .route("/kyc/resubmit", post(resubmit_kyc))
         .route("/admin/kyc", get(list_kyc_admin))
@@ -88,14 +138,12 @@ pub fn router() -> Router<AppState> {
         .route("/qa", get(list_seller_qa))
         .route("/products", get(list_products).post(create_product))
         .route("/diagnosis", get(list_diagnosis))
-        .route("/products/bulk", post(bulk_products))
         .route(
             "/products/:id",
             get(get_product)
                 .patch(update_product)
                 .delete(delete_product),
         )
-        .route("/products/:id/images", post(upload_product_image))
         .route("/inventory", get(list_inventory))
         .route("/inventory/:product_id", patch(update_inventory))
         .route(
@@ -121,18 +169,31 @@ pub fn router() -> Router<AppState> {
         .route("/analytics", get(get_analytics))
         .route("/coupons", get(list_coupons).post(create_coupon))
         .route("/coupons/:id", patch(update_coupon).delete(delete_coupon))
-        // The documented 5 MB image limit is unreachable under Axum
-        // 0.7's 2 MiB default body limit, which rejects a 3–5 MB
-        // multipart upload before the handler ever sees it. The
-        // framework limit is therefore disabled here — NOT set to
-        // exactly 5 MiB: a 5 MiB framework cap would 413 a genuine 5 MB
-        // image (multipart framing pushes it over) and any oversize
-        // upload, so the handler's own `image too large (max 5 MB)`
-        // 400 could never surface. The handler enforces the 5 MB cap
-        // itself while streaming (it bails as soon as the running total
-        // passes the cap), so an unbounded upload cannot buffer
-        // unbounded memory.
-        .layer(DefaultBodyLimit::disable())
+        .layer(DefaultBodyLimit::max(JSON_BODY_LIMIT));
+    unauth
+        .merge(kyc_upload)
+        .merge(image_upload)
+        .merge(bulk)
+        .merge(json)
+}
+
+/// Loop 16 (BE-3): map a multipart read error. When the route's
+/// body envelope (`KYC_UPLOAD_BODY_LIMIT` /
+/// `PRODUCT_IMAGE_BODY_LIMIT`) is exceeded mid-stream, Axum reports
+/// it as a multipart error whose `status()` is 413 — surface that
+/// as the handler's own "too large" 400 (the shape the frontend
+/// already handles for oversize files; `ApiError` has no 413
+/// variant) instead of a misleading "could not read".
+fn multipart_err(
+    e: axum::extract::multipart::MultipartError,
+    too_large: &str,
+    fallback: &str,
+) -> ApiError {
+    if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        ApiError::BadRequest(too_large.into())
+    } else {
+        ApiError::BadRequest(fallback.into())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +264,16 @@ fn store_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoreView> {
         .as_deref()
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or_default();
+    let created_at: String = row.try_get("created_at")?;
+    // S-BE-4 (Council Loop 1): `stores.since` is NULL for every store
+    // created before the profile form could persist it, so the supplier
+    // directory showed "—" for "In business since" on every card. Fall
+    // back to the year the store was created on Nook — a real value,
+    // never invented. An explicit `since` set by the seller wins.
+    let since: Option<i64> = row
+        .try_get::<Option<i64>, _>("since")
+        .unwrap_or(None)
+        .or_else(|| created_at.get(..4).and_then(|y| y.parse::<i64>().ok()));
     Ok(StoreView {
         id: row.try_get("id")?,
         owner_user_id: row.try_get("owner_user_id")?,
@@ -217,7 +288,8 @@ fn store_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoreView> {
         status: row.try_get("status")?,
         rating: row.try_get("rating")?,
         followers: row.try_get("followers")?,
-        created_at: row.try_get("created_at")?,
+        created_at,
+        since,
         country: row.try_get("country").unwrap_or(None),
         seller_type: row.try_get("seller_type").unwrap_or(None),
         company_name: row.try_get("company_name").unwrap_or(None),
@@ -515,6 +587,14 @@ fn scrub_draft_data(data: &serde_json::Value) -> serde_json::Value {
     serde_json::Value::Object(out)
 }
 
+/// Loop 16 (BE-3, E8 P2): draft-save abuse windows. The wizard
+/// saves once per step transition (5 steps + retries), so these
+/// are far above legitimate use; they exist to bound the
+/// unauthenticated storage-fill E8 found (unlimited distinct
+/// e-mails × ~320 KB stored for 30 days) and per-e-mail hammering.
+const DRAFT_SAVES_PER_IP_PER_HOUR: u32 = 120;
+const DRAFT_SAVES_PER_EMAIL_PER_HOUR: u32 = 60;
+
 async fn save_draft(
     State(state): State<AppState>,
     ip: Option<ConnectInfo<SocketAddr>>,
@@ -532,6 +612,27 @@ async fn save_draft(
         return Err(ApiError::BadRequest("data must be a JSON object".into()));
     }
     let email = normalize_email(&req.email);
+    // Loop 16 (BE-3, E8 P2): rate windows, mirroring `register`
+    // (per-IP, `check_rate_window`, IP without the ephemeral port,
+    // skipped when the peer IP is unknown — direct handler calls
+    // in tests). Every save counts against a generous per-IP and
+    // per-e-mail window, so token probing / purge hammering on
+    // existing drafts is bounded too; the tighter first-save cap
+    // is below, where a new draft is actually minted.
+    if let Some(ip) = ip.as_ref() {
+        check_rate_window(
+            "seller-draft-ip",
+            &ip.0.ip().to_string(),
+            DRAFT_SAVES_PER_IP_PER_HOUR,
+            std::time::Duration::from_secs(3600),
+        )?;
+    }
+    check_rate_window(
+        "seller-draft-email",
+        &email,
+        DRAFT_SAVES_PER_EMAIL_PER_HOUR,
+        std::time::Duration::from_secs(3600),
+    )?;
     // Purge stale drafts on write (B4-16 TTL).
     sqlx::query(&format!(
         "DELETE FROM seller_drafts WHERE updated_at < {DRAFT_TTL_SQL}"
@@ -561,6 +662,9 @@ async fn save_draft(
         .as_ref()
         .and_then(|(_, updated)| updated.as_deref())
         .map(|updated| {
+            // updated_at is UTC 'YYYY-MM-DD HH:MM:SS'; lexicographic
+            // compare against a 24h-ago cutoff computed in SQL below
+            // would need a second query — parse instead, fail closed.
             chrono::NaiveDateTime::parse_from_str(updated, "%Y-%m-%d %H:%M:%S")
                 .map(|ts| ts < chrono::Utc::now().naive_utc() - chrono::Duration::hours(24))
                 .unwrap_or(false)
@@ -585,7 +689,26 @@ async fn save_draft(
             Uuid::new_v4().to_string()
         }
         Some(_) => return Err(ApiError::NotFound("draft not found".into())),
-        None => Uuid::new_v4().to_string(),
+        None => {
+            // Loop 16 (BE-3, E8 P2): minting a draft for a NEW
+            // e-mail is the storage-fill step, so it carries the
+            // same per-IP cap as registration itself
+            // (`REGISTER_PER_HOUR`, 10/hour). Counting only
+            // first-saves means a legitimate wizard (one mint +
+            // 4 step saves, retries included) never trips it,
+            // while minting drafts for unlimited distinct e-mails
+            // from one IP does. Failed first-saves count too
+            // (same friction rule as register/KYC).
+            if let Some(ip) = ip.as_ref() {
+                check_rate_window(
+                    "seller-draft",
+                    &ip.0.ip().to_string(),
+                    REGISTER_PER_HOUR,
+                    std::time::Duration::from_secs(3600),
+                )?;
+            }
+            Uuid::new_v4().to_string()
+        }
     };
     let scrubbed = scrub_draft_data(&req.data);
     let data = serde_json::to_string(&scrubbed)
@@ -718,15 +841,13 @@ async fn update_store(
     Json(req): Json<UpdateStoreRequest>,
 ) -> Result<Json<ApiResponse<StoreView>>> {
     require_seller(&auth)?;
-    if let Some(slug) = &req.slug {
-        if !slug.trim().is_empty() {
-            return Err(ApiError::BadRequest(
-                "store slug is immutable after creation".into(),
-            ));
-        }
-    }
     if let Some(name) = &req.name {
-        if name.trim().len() < 3 || name.trim().len() > 40 {
+        // Council Loop 2 (S-BE-1): char count, NOT byte count — the
+        // registration check counts chars (W23-M4), and a Bangla name
+        // is ~3 bytes/char, so `.len()` capped Bangla renames at ~13
+        // chars while the message promises 40. "চট্টগ্রাম দোকান" is
+        // 15 chars / 43 bytes: valid at registration, rejected here.
+        if name.trim().chars().count() < 3 || name.trim().chars().count() > 40 {
             return Err(ApiError::BadRequest(
                 "store name must be 3–40 characters".into(),
             ));
@@ -739,8 +860,41 @@ async fn update_store(
             ));
         }
     }
+    // S-BE-4 (Council Loop 1): the seller profile form collects "In
+    // business since (year)" but the backend used to drop it, so the
+    // supplier directory showed "—" for every store. A seller may set
+    // it; 2000..=current year (matches the form's min). Registration
+    // itself is untouched — this is the post-registration profile
+    // update only.
+    if let Some(year) = req.since {
+        let current_year = Utc::now().year() as i64;
+        if !(2000..=current_year).contains(&year) {
+            return Err(ApiError::BadRequest(format!(
+                "in business since must be between 2000 and {current_year}"
+            )));
+        }
+    }
     let store_id = require_own_store(&state.pool, &auth).await?;
+    // Loop 19 (E8 §15): own-row PATCH churn cap, after ownership.
+    check_write_churn(&auth.user_id)?;
     let current = fetch_store(&state.pool, &store_id).await?;
+    // Council Loop 2 (S-BE-1): the slug is the store's identity — it
+    // IS `stores.id`, and products/orders/coupons/disputes/KYC rows all
+    // reference it (migrations 001–004, 010, 013), so renaming a store
+    // (even to a Bangla-only name, which slugifies to nothing) must
+    // never change it: old URLs would break and every referencing row
+    // would orphan. A rename updates `name` only; the slug stays.
+    // Echoing the CURRENT slug back is a no-op (a profile form that
+    // displays the slug round-trips it), but any DIFFERENT slug is
+    // still a 400 — there is no safe rename path.
+    if let Some(slug) = &req.slug {
+        let sent = slug.trim().to_lowercase();
+        if !sent.is_empty() && sent != current.slug {
+            return Err(ApiError::BadRequest(
+                "store slug is immutable after creation".into(),
+            ));
+        }
+    }
     // B4-13: reuse the registration payout validation on update — the
     // merged (current + patch) method/account must pass the whitelist
     // and per-method account format checks.
@@ -784,7 +938,7 @@ async fn update_store(
          payout_method = ?, payout_account = ?,
          country = ?, seller_type = ?, company_name = ?, company_address = ?,
          tax_number = ?, rep_name = ?, rep_id = ?, brand_auth = ?, brand_type = ?,
-         categories = ? WHERE id = ?",
+         categories = ?, since = COALESCE(?, since) WHERE id = ?",
     )
     .bind(req.name.as_deref().unwrap_or(&current.name))
     .bind(
@@ -826,6 +980,9 @@ async fn update_store(
     .bind(req.brand_auth.unwrap_or(current.brand_auth))
     .bind(req.brand_type.as_deref().or(current.brand_type.as_deref()))
     .bind(&categories_json)
+    // S-BE-4: COALESCE keeps the stored year when the patch omits
+    // `since` — a partial update must not wipe it back to NULL.
+    .bind(req.since)
     .bind(&store_id)
     .execute(&state.pool)
     .await?;
@@ -968,6 +1125,62 @@ fn remove_superseded_kyc_file(file_path: &str) {
     let _ = std::fs::remove_file(path);
 }
 
+/// Consume the KYC multipart body (kind + file fields). Split out
+/// of `upload_kyc_document` so the handler can run it under the
+/// Loop 18 upload deadline (`with_upload_deadline`): a slow-drip
+/// client must not park a gate permit. Behaviour is unchanged.
+async fn read_kyc_multipart(
+    mut multipart: Multipart,
+) -> Result<(Option<String>, Option<(String, Vec<u8>)>)> {
+    let mut kind: Option<String> = None;
+    let mut file: Option<(String, Vec<u8>)> = None;
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| multipart_err(e, "file too large (max 50 MB)", "invalid multipart body"))?
+    {
+        match field.name() {
+            Some("kind") => {
+                let text = field.text().await.map_err(|e| {
+                    multipart_err(e, "file too large (max 50 MB)", "invalid kind field")
+                })?;
+                // Loop 16 (BE-3, E8 §12): `kind` is one of five
+                // short ids; anything longer is junk. The route
+                // body envelope already bounds the allocation —
+                // this rejects it instead of storing/comparing it.
+                if text.len() > 64 {
+                    return Err(ApiError::BadRequest("invalid kind field".into()));
+                }
+                kind = Some(text.trim().to_string());
+            }
+            Some("file") => {
+                // Stream with a running total. The hard cap while
+                // streaming is the video cap (50 MB) — the kind field
+                // may arrive after the file field, so the per-kind
+                // 5 MB image cap is enforced after the loop.
+                let declared = field.content_type().unwrap_or("").to_string();
+                let mut bytes = Vec::new();
+                while let Some(chunk) = field.chunk().await.map_err(|e| {
+                    // FX4 (W23-H3): no axum multipart internals in the message.
+                    multipart_err(
+                        e,
+                        "file too large (max 50 MB)",
+                        "could not read the uploaded file",
+                    )
+                })? {
+                    bytes.extend_from_slice(&chunk);
+                    if bytes.len() > MAX_VIDEO_BYTES {
+                        return Err(ApiError::BadRequest("video too large (max 50 MB)".into()));
+                    }
+                }
+                file = Some((declared, bytes));
+            }
+            _ => continue,
+        }
+    }
+    Ok((kind, file))
+}
+
 /// `POST /api/v1/seller/kyc/documents` — upload one KYC document.
 ///
 /// Multipart, one file per call: text field `kind` (one of the five
@@ -981,10 +1194,16 @@ fn remove_superseded_kyc_file(file_path: &str) {
 async fn upload_kyc_document(
     State(state): State<AppState>,
     auth: AuthUser,
-    mut multipart: Multipart,
+    multipart: Multipart,
 ) -> Result<(StatusCode, Json<ApiResponse<KycDocumentView>>)> {
     require_seller(&auth)?;
     let store_id = require_own_store(&state.pool, &auth).await?;
+    // Council Loop 18 (BE-C, E8 §12): parallel-upload gate (2 per
+    // store / 4 global, try-acquire only), taken after ownership
+    // and BEFORE the hourly window so a concurrency 429 burns no
+    // hourly quota. Named binding: the guard releases both slots
+    // on every handler exit (success, `?`, panic).
+    let _upload_permits = try_acquire_kyc(&store_id)?;
     // FX4 (W02-P2-2): per-seller upload quota, checked before any
     // file is written — 20 uploads/hour per store, and a cap on
     // stored document rows, so one seller cannot fill the disk by
@@ -1009,42 +1228,8 @@ async fn upload_kyc_document(
     // Demo marker (contract §3.5): decided server-side from the JWT
     // email, never from a client field — see the INSERT below.
     let is_demo = auth.email.ends_with("@nook.demo");
-    let mut kind: Option<String> = None;
-    let mut file: Option<(String, Vec<u8>)> = None;
-    while let Some(mut field) = multipart
-        .next_field()
-        .await
-        .map_err(|_| ApiError::BadRequest("invalid multipart body".into()))?
-    {
-        match field.name() {
-            Some("kind") => {
-                let text = field
-                    .text()
-                    .await
-                    .map_err(|_| ApiError::BadRequest("invalid kind field".into()))?;
-                kind = Some(text.trim().to_string());
-            }
-            Some("file") => {
-                // Stream with a running total. The hard cap while
-                // streaming is the video cap (50 MB) — the kind field
-                // may arrive after the file field, so the per-kind
-                // 5 MB image cap is enforced after the loop.
-                let declared = field.content_type().unwrap_or("").to_string();
-                let mut bytes = Vec::new();
-                while let Some(chunk) = field.chunk().await.map_err(|_| {
-                    // FX4 (W23-H3): no axum multipart internals in the message.
-                    ApiError::BadRequest("could not read the uploaded file".into())
-                })? {
-                    bytes.extend_from_slice(&chunk);
-                    if bytes.len() > MAX_VIDEO_BYTES {
-                        return Err(ApiError::BadRequest("video too large (max 50 MB)".into()));
-                    }
-                }
-                file = Some((declared, bytes));
-            }
-            _ => continue,
-        }
-    }
+    let (kind, file) =
+        with_upload_deadline(KYC_UPLOAD_DEADLINE, read_kyc_multipart(multipart)).await?;
     let kind = kind
         .filter(|k| !k.is_empty())
         .ok_or_else(|| ApiError::BadRequest("kind is required".into()))?;
@@ -1107,7 +1292,25 @@ async fn upload_kyc_document(
     // orphan file is removed so storage and DB cannot diverge.
     let doc_id = Uuid::new_v4().to_string();
     let insert = async {
-        let mut tx = state.pool.begin().await?;
+        // Loop 15 (BE-3, E8 P3): BEGIN IMMEDIATE + in-tx recount of
+        // the stored-doc cap. The pre-body count above is only a fast
+        // fail (it spares reading a 50 MB body for an already-capped
+        // store); parallel uploads all pass it, so the authoritative
+        // check must run under the write lock, where contenders queue
+        // on busy_timeout and then see the winner's committed row.
+        // Returning Err drops `tx` (rollback) and the caller removes
+        // the just-written file, so a capped upload leaves no orphan.
+        let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let stored_now: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM seller_kyc_documents WHERE store_id = ?")
+                .bind(&store_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if stored_now >= KYC_MAX_STORED_DOCS {
+            return Err(ApiError::BadRequest(
+                "KYC document limit reached for this store".into(),
+            ));
+        }
         sqlx::query("INSERT OR IGNORE INTO seller_kyc (store_id, status) VALUES (?, 'pending')")
             .bind(&store_id)
             .execute(&mut *tx)
@@ -1249,6 +1452,8 @@ async fn upload_kyc_document(
                 ),
                 None,
                 None,
+                Some("kyc_re_review"),
+                &json!({"store_id": store_id}),
             )
             .await;
         }
@@ -2526,6 +2731,23 @@ async fn list_diagnosis(
     }))
 }
 
+/// Council Loop 17 (BE-C, E8 §12): per-store product-creation rate.
+/// Bulk import allowed 500 products/request with unlimited requests
+/// and no per-store cap, so one approved seller could flood the
+/// public catalogue (725 products total today) in minutes. The
+/// window is charged PER PRODUCT (a bulk of 500 costs 500, via
+/// `check_rate_window_n`), shared by single create and bulk.
+/// 2000/day/store is a judgement call, sized generous: ~2.8× the
+/// entire current catalogue per store per day, i.e. four full
+/// 500-product bulk imports daily — a legitimate catalogue import
+/// (even re-importing a whole large shop) never hits it, while
+/// catalogue-flooding is bounded to a rate a human can review.
+/// Rate only, deliberately NO hard per-store total cap: a legit
+/// large seller must never be blocked from growing past an
+/// arbitrary total. Like every window here it is process-local
+/// and resets on restart (abuse friction, not a quota ledger).
+const PRODUCT_CREATES_PER_DAY: u32 = 2000;
+
 async fn create_product(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -2552,6 +2774,16 @@ async fn create_product(
     if effective == "active" {
         require_publish_allowed(&state.pool, &store_id).await?;
     }
+    // Loop 17 (BE-C): creation rate, charged after validation and
+    // the publish gate so a rejected request never burns a legit
+    // seller's window; a 429 here inserts nothing.
+    check_rate_window_n(
+        "seller-product-create",
+        &store_id,
+        PRODUCT_CREATES_PER_DAY,
+        std::time::Duration::from_secs(24 * 3600),
+        1,
+    )?;
     let mut gated = req.clone();
     gated.status = Some(effective);
     let row = insert_product(&state.pool, &store_id, &gated).await?;
@@ -2573,6 +2805,20 @@ async fn bulk_products(
             "at most 500 products per bulk request".into(),
         ));
     }
+    // Loop 17 (BE-C): pre-flight creation rate, charged per product
+    // in the batch (500 = 500, not 1) BEFORE any insert. Bulk is
+    // deliberately per-item below (created[]/failed[], the batch
+    // never fails whole), so this check is what makes an
+    // over-limit bulk insert ZERO products instead of a partial
+    // flood. Items that later land in failed[] still counted —
+    // the submitted batch is the spam surface being bounded.
+    check_rate_window_n(
+        "seller-product-create",
+        &store_id,
+        PRODUCT_CREATES_PER_DAY,
+        std::time::Duration::from_secs(24 * 3600),
+        req.products.len() as u32,
+    )?;
     let mut created = Vec::new();
     let mut failed = Vec::new();
     // The publish gate applies per item (§4.5): an item that would
@@ -2632,6 +2878,20 @@ async fn get_product(
     }
 }
 
+/// Loop 15 (BE-3, E8 P2): product-image upload abuse caps, mirroring
+/// the KYC protections (FX4). Create/update validation already caps a
+/// product at ≤10 images (`models::seller` "at most 10 images"), but
+/// this endpoint appended without any count check or rate window, so
+/// a seller could append unbounded 5 MB images to their own product.
+/// The rate window is per store per hour like KYC's, sized for the
+/// legitimate shape of this endpoint: 100 = ten products filled to
+/// the 10-image cap within the hour (KYC's 20/hr would block the
+/// third such product). Worst case disk intake is thereby bounded
+/// at 100 × 5 MB per store per hour, and the per-product cap bounds
+/// what any one product can hold.
+const PRODUCT_MAX_IMAGES: i64 = 10;
+const PRODUCT_IMAGE_UPLOADS_PER_HOUR: u32 = 100;
+
 /// Response for a successful product-image upload.
 #[derive(Debug, Serialize)]
 struct UploadedImage {
@@ -2641,28 +2901,12 @@ struct UploadedImage {
     content_type: String,
 }
 
-/// `POST /api/v1/seller/products/:id/images` (W8, 2026-11-28).
-///
-/// Upload one product image: multipart form, field `"image"`, jpg/png/webp
-/// only, max 5 MB. The file is stored as `<uuid>.<ext>` under
-/// `backend/uploads/` and its public URL is appended to the product's
-/// `product_images` (and becomes the thumbnail when the product has none
-/// yet). Only the owning seller (or an admin) may upload to a product;
-/// unknown product → 404, another store's product → 403.
-async fn upload_product_image(
-    State(state): State<AppState>,
-    auth: AuthUser,
-    Path(product_id): Path<String>,
+/// Consume the product-image multipart body (first `image` field
+/// wins). Split out of `upload_product_image` so the handler can
+/// run it under the Loop 18 upload deadline. Behaviour unchanged.
+async fn read_product_image_multipart(
     mut multipart: Multipart,
-) -> Result<(StatusCode, Json<ApiResponse<UploadedImage>>)> {
-    require_seller(&auth)?;
-    let own = own_store_id(&state.pool, &auth).await?;
-    let store = product_store_id(&state.pool, &product_id).await?;
-    let Some(store_id) = store else {
-        return Err(ApiError::NotFound("product not found".into()));
-    };
-    check_store_ownership(&auth, &own, &Some(store_id))?;
-
+) -> Result<Option<(String, String, Vec<u8>)>> {
     // First `image` field wins; any other form fields are ignored. The
     // field is fully consumed inside its loop iteration: a `Field`
     // borrows the multipart stream, so it cannot be held across
@@ -2671,7 +2915,7 @@ async fn upload_product_image(
     while let Some(mut field) = multipart
         .next_field()
         .await
-        .map_err(|_| ApiError::BadRequest("invalid multipart body".into()))?
+        .map_err(|e| multipart_err(e, "image too large (max 5 MB)", "invalid multipart body"))?
     {
         if field.name() != Some("image") {
             continue;
@@ -2685,11 +2929,13 @@ async fn upload_product_image(
         // Stream the bytes with a running total so an over-cap upload is
         // rejected before the whole body is buffered in memory.
         let mut bytes = Vec::new();
-        while let Some(chunk) = field
-            .chunk()
-            .await
-            .map_err(|_| ApiError::BadRequest("could not read the uploaded image".into()))?
-        {
+        while let Some(chunk) = field.chunk().await.map_err(|e| {
+            multipart_err(
+                e,
+                "image too large (max 5 MB)",
+                "could not read the uploaded image",
+            )
+        })? {
             bytes.extend_from_slice(&chunk);
             if bytes.len() > MAX_IMAGE_BYTES {
                 return Err(ApiError::BadRequest("image too large (max 5 MB)".into()));
@@ -2710,6 +2956,67 @@ async fn upload_product_image(
         found = Some((ext.to_string(), content_type, bytes));
         break;
     }
+    Ok(found)
+}
+
+/// `POST /api/v1/seller/products/:id/images` (W8, 2026-11-28).
+///
+/// Upload one product image: multipart form, field `"image"`, jpg/png/webp
+/// only, max 5 MB. The file is stored as `<uuid>.<ext>` under
+/// `backend/uploads/` and its public URL is appended to the product's
+/// `product_images` (and becomes the thumbnail when the product has none
+/// yet). Only the owning seller (or an admin) may upload to a product;
+/// unknown product → 404, another store's product → 403. A product
+/// holds at most 10 images (the create/update invariant) and uploads
+/// are rate-limited per store — see `PRODUCT_MAX_IMAGES`.
+async fn upload_product_image(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(product_id): Path<String>,
+    multipart: Multipart,
+) -> Result<(StatusCode, Json<ApiResponse<UploadedImage>>)> {
+    require_seller(&auth)?;
+    let own = own_store_id(&state.pool, &auth).await?;
+    let store = product_store_id(&state.pool, &product_id).await?;
+    let Some(store_id) = store else {
+        return Err(ApiError::NotFound("product not found".into()));
+    };
+    check_store_ownership(&auth, &own, &Some(store_id.clone()))?;
+    // Council Loop 18 (BE-C, E8 §12): parallel-upload gate (4 per
+    // store / 12 global, try-acquire only), taken after ownership
+    // (probing another store's product burns none of its slots)
+    // and BEFORE the hourly window. Named binding = RAII release
+    // on every handler exit.
+    let _upload_permits = try_acquire_image(&store_id)?;
+    // Loop 15 (BE-3, E8 P2): per-store upload quota + image-count
+    // cap, both checked before any file is written, mirroring KYC.
+    // The rate check runs AFTER ownership so probing another store's
+    // product cannot burn that store's window; it is keyed by the
+    // product's store so an admin uploading on a seller's behalf
+    // counts against the same window. Failed uploads count too
+    // (abuse friction, same as KYC). The count here is a fast fail;
+    // the authoritative re-count runs inside the BEGIN IMMEDIATE
+    // transaction below, where parallel uploads serialize.
+    check_rate_window(
+        "product-image-upload",
+        &store_id,
+        PRODUCT_IMAGE_UPLOADS_PER_HOUR,
+        std::time::Duration::from_secs(3600),
+    )?;
+    let image_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM product_images WHERE product_id = ?")
+            .bind(&product_id)
+            .fetch_one(&state.pool)
+            .await?;
+    if image_count >= PRODUCT_MAX_IMAGES {
+        return Err(ApiError::BadRequest("at most 10 images".into()));
+    }
+
+    let found = with_upload_deadline(
+        IMAGE_UPLOAD_DEADLINE,
+        read_product_image_multipart(multipart),
+    )
+    .await?;
     let Some((ext, content_type, bytes)) = found else {
         return Err(ApiError::BadRequest(
             "missing multipart field \"image\"".into(),
@@ -2727,8 +3034,24 @@ async fn upload_product_image(
     }
     // Append the URL to the product's images; on DB failure remove the
     // orphan file so storage and DB cannot silently diverge.
+    // Loop 15 (BE-3, E8 P2+P3): BEGIN IMMEDIATE (the cart.rs pattern)
+    // takes the write lock up front — contenders queue on
+    // busy_timeout instead of dying with BUSY_SNAPSHOT on the old
+    // read-first deferred tx, and the in-tx re-count makes the
+    // 10-image cap race-free (parallel uploads at 9 images: exactly
+    // one wins, the rest see 10 and 400, orphan file removed by the
+    // caller). It also serializes MAX(position)+1, so positions
+    // cannot duplicate.
     let insert = async {
-        let mut tx = state.pool.begin().await?;
+        let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let image_count_now: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM product_images WHERE product_id = ?")
+                .bind(&product_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if image_count_now >= PRODUCT_MAX_IMAGES {
+            return Err(ApiError::BadRequest("at most 10 images".into()));
+        }
         let position: i64 = sqlx::query_scalar(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM product_images WHERE product_id = ?",
         )
@@ -2784,6 +3107,10 @@ async fn update_product(
         return Err(ApiError::NotFound("product not found".into()));
     };
     check_store_ownership(&auth, &own, &Some(s.clone()))?;
+    // Loop 19 (E8 §15): heaviest uncapped write (full variant/
+    // attribute/image rewrite) — per-store heavy-write cap, after
+    // ownership so probing other stores burns no quota.
+    check_seller_heavy_write(&s)?;
     if let Some(name) = &req.name {
         if name.trim().is_empty() || name.len() > 120 {
             return Err(ApiError::BadRequest(
@@ -3234,7 +3561,10 @@ async fn update_inventory(
     let Some(s) = store else {
         return Err(ApiError::NotFound("product not found".into()));
     };
-    check_store_ownership(&auth, &own, &Some(s))?;
+    check_store_ownership(&auth, &own, &Some(s.clone()))?;
+    // Loop 19 (E8 §15): inventory PATCH shares the per-store
+    // heavy-write bucket with product PATCH.
+    check_seller_heavy_write(&s)?;
     match (req.stock, req.variant_id.as_deref()) {
         (Some(stock), None) => {
             if !(0..=999_999).contains(&stock) {
@@ -3332,6 +3662,10 @@ async fn update_variant_stock(
     let own = own_store_id(&state.pool, &auth).await?;
     let store_id: Option<String> = row.try_get("store_id")?;
     check_store_ownership(&auth, &own, &store_id)?;
+    // Loop 19 (E8 §15): variant stock PATCH shares the per-store
+    // heavy-write bucket; a storeless (seeded) product edited by
+    // an admin keys on the admin instead.
+    check_seller_heavy_write(store_id.as_deref().unwrap_or(&auth.user_id))?;
     sqlx::query("UPDATE product_variants SET stock = ? WHERE id = ?")
         .bind(stock)
         .bind(&variant_id)
@@ -3736,6 +4070,17 @@ async fn update_order_status(
             ));
         }
     }
+    // Council Loop 18 (BE-C, E8 §13): the history `note` had no
+    // length cap (bounded only by the 1 MiB JSON body limit).
+    // 500 chars beside the 80-char courier/tracking caps; chars,
+    // not bytes (Bangla is ~3 bytes/char), like dispute replies.
+    if let Some(n) = req.note.as_deref() {
+        if n.chars().count() > 500 {
+            return Err(ApiError::BadRequest(
+                "note is too long (max 500 chars)".into(),
+            ));
+        }
+    }
     let mut note = req.note.clone().unwrap_or_default();
     if let (Some(courier), Some(tracking)) = (courier, tracking) {
         if !note.is_empty() {
@@ -3810,12 +4155,20 @@ async fn update_order_status(
         "",
         Some(&id),
         Some(&format!("/commerce.html?view=order&id={id}")),
+        Some("order_status_changed"),
+        &json!({"order_number": current.row.order_number, "status": req.status}),
     )
     .await;
     Ok(Json(ApiResponse::new(
         fetch_order_detail(&state.pool, &id).await?,
     )))
 }
+
+/// Council Loop 18 (BE-C, E8 §13): genuine shipping-override
+/// changes per user per minute, mirroring dispute-reply. No-op
+/// calls (method+fee unchanged) skip the history insert entirely
+/// and do not count against this window.
+const SHIPPING_OVERRIDES_PER_MIN: u32 = 20;
 
 /// PATCH /seller/orders/:id/shipping — per-order shipping override
 /// (slice B2, PK-E C-11). The seller may change the shipping method
@@ -3887,6 +4240,24 @@ async fn update_order_shipping(
     let old_method: String = money.try_get("shipping_method")?;
     let new_fee = req.shipping_fee.unwrap_or(old_fee);
     let new_method = method.clone().unwrap_or_else(|| old_method.clone());
+    // Council Loop 18 (BE-C, E8 §13): a no-op override used to
+    // insert an order_status_history row on every call, unlimited
+    // — history/DB flooding on the seller's own order. Unchanged
+    // method+fee returns the current detail with no row written
+    // and no rate-window charge.
+    if new_method == old_method && new_fee == old_fee {
+        return Ok(Json(ApiResponse::new(current)));
+    }
+    // Genuine changes are rate-limited per user (20/min, mirroring
+    // dispute-reply), checked after validation/ownership and the
+    // no-op return, before any write — a 429 writes no history
+    // row and leaves method/fee/total untouched.
+    check_rate_window(
+        "seller-shipping-override",
+        &auth.user_id,
+        SHIPPING_OVERRIDES_PER_MIN,
+        std::time::Duration::from_secs(60),
+    )?;
     let new_total = (subtotal - discount_total - coins_discount + new_fee).max(0);
     let mut tx = state.pool.begin().await?;
     let flipped = sqlx::query(
@@ -4086,6 +4457,18 @@ async fn get_dispute(
     }
 }
 
+/// Council Loop 17 (BE-C, E8 §12): seller dispute-reply caps,
+/// mirroring the buyer side (`routes::disputes::reply_dispute`:
+/// 2000 chars; BE-B adds the same 20/min per-user rate there).
+/// The seller side had NO length cap at all, and every reply
+/// appends onto the legacy `seller_reply` column, so unbounded
+/// replies grew that column O(n²) in bytes written, each with a
+/// buyer notification. 2000 chars / 20 per minute are judgement
+/// calls only in that they copy the buyer numbers exactly — a
+/// human seller answering disputes never approaches either.
+const DISPUTE_REPLY_MAX_CHARS: usize = 2000;
+const DISPUTE_REPLIES_PER_MIN: u32 = 20;
+
 async fn reply_dispute(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -4095,6 +4478,13 @@ async fn reply_dispute(
     require_seller(&auth)?;
     if req.message.trim().is_empty() {
         return Err(ApiError::BadRequest("message is required".into()));
+    }
+    // Chars, not bytes (Bangla is ~3 bytes/char) — same count and
+    // same message as the buyer side.
+    if req.message.trim().chars().count() > DISPUTE_REPLY_MAX_CHARS {
+        return Err(ApiError::BadRequest(
+            "message is too long (max 2000 chars)".into(),
+        ));
     }
     let own = own_store_id(&state.pool, &auth).await?;
     let store = dispute_store_id(&state.pool, &id).await?;
@@ -4107,6 +4497,17 @@ async fn reply_dispute(
     if current.status == "resolved" || current.status == "closed" {
         return Err(ApiError::Conflict("dispute is already resolved".into()));
     }
+    // Loop 17 (BE-C): per-user reply rate, checked after ownership
+    // and status (probing another store's dispute or a resolved
+    // one never burns the window) and before the insert/append/
+    // notify below — a 429 reply writes no message row, does not
+    // append to `seller_reply`, and sends no notification.
+    check_rate_window(
+        "seller-dispute-reply",
+        &auth.user_id,
+        DISPUTE_REPLIES_PER_MIN,
+        std::time::Duration::from_secs(60),
+    )?;
     let reply = match &current.seller_reply {
         Some(prev) if !prev.is_empty() => format!("{prev}\n{}", req.message.trim()),
         _ => req.message.trim().to_string(),
@@ -4140,17 +4541,20 @@ async fn reply_dispute(
     .await?;
     tx.commit().await?;
     // B5-09: notify the buyer that the seller replied.
+    // Loop 3, E4 P2: title/params show the human order number, never
+    // the raw order UUID (order_number comes from the orders JOIN in
+    // fetch_dispute; fall back to the id only if the order is gone).
+    let order_number = current.order_number.as_deref().unwrap_or(&current.order_id);
     let _ = notify(
         &state.pool,
         &current.user_id,
         "dispute",
-        &format!(
-            "Seller replied on your dispute for order {}",
-            current.order_id
-        ),
+        &format!("Seller replied on your dispute for order {}", order_number),
         req.message.trim(),
         Some(&current.order_id),
         Some("/commerce.html?view=orders&tab=disputes"),
+        Some("dispute_seller_replied"),
+        &json!({"order_number": order_number}),
     )
     .await;
     Ok(Json(ApiResponse::new(
@@ -4203,25 +4607,63 @@ async fn resolve_dispute(
     if current.status == "resolved" || current.status == "closed" {
         return Err(ApiError::Conflict("dispute is already resolved".into()));
     }
-    let order = fetch_order_detail(&state.pool, &current.order_id).await?;
+    // Loop 13 (BE-3): everything that decides money/stock/coins now
+    // runs INSIDE a BEGIN IMMEDIATE transaction (the cart.rs Loop 11
+    // pattern). Before, the resolved/cancelled checks and the refund
+    // maths ran on the pool and the UPDATE inside a deferred
+    // transaction was unguarded (`WHERE id = ?`), so parallel
+    // resolves of the same dispute all passed the pre-check and each
+    // refunded, restored stock and returned coins (test: 5 of 8 won).
+    // BEGIN IMMEDIATE takes the write lock up front — contenders
+    // queue on busy_timeout instead of racing, then the in-tx
+    // re-check sees the winner's committed 'resolved' and 409s. The
+    // guarded UPDATE below is the belt to that braces: even if a
+    // writer outside this path flips the dispute first, a 0-row flip
+    // aborts before any money moves. Returning early drops `tx`,
+    // rolling back (same pattern as the shipping guard above).
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let status_now: String = sqlx::query_scalar("SELECT status FROM disputes WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if status_now == "resolved" || status_now == "closed" {
+        return Err(ApiError::Conflict("dispute is already resolved".into()));
+    }
+    let order = sqlx::query(
+        "SELECT user_id, order_number, status, coins_used,
+         subtotal - discount_total - coins_discount AS goods, refund_total
+         FROM orders WHERE id = ?",
+    )
+    .bind(&current.order_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(order) = order else {
+        return Err(ApiError::NotFound("order not found".into()));
+    };
+    let buyer_id: String = order.try_get("user_id")?;
+    let order_number: String = order.try_get("order_number")?;
+    let order_status: String = order.try_get("status")?;
     // B4-10: a dispute on an already-cancelled order cannot be resolved
     // with a refund — the buyer cancel already refunded its coins and
     // restored its stock, so resolving here would double-count.
-    if order.row.status == "cancelled" {
+    // Re-checked in-tx: a cancel committing between the pre-checks
+    // and the write lock must not slip past.
+    if order_status == "cancelled" {
         return Err(ApiError::Conflict(
             "cannot resolve a dispute for a cancelled order".into(),
         ));
     }
-    let coins_used: i64 = sqlx::query_scalar("SELECT coins_used FROM orders WHERE id = ?")
-        .bind(&current.order_id)
-        .fetch_one(&state.pool)
-        .await?;
+    let coins_used: i64 = order.try_get("coins_used")?;
     // A refund defaults to the UNREFUNDED GOODS remainder (goods −
     // already refunded), not the full order total: the goods cap
     // (FIX2-B1 / N1) means shipping is never refunded through this
     // path, so a "full" refund can no longer exceed the goods total
-    // and drive the seller's net negative.
-    let unrefunded_goods = goods_unrefunded(&state.pool, &current.order_id).await?;
+    // and drive the seller's net negative. Computed from the in-tx
+    // row, so a parallel refund on another dispute of this order
+    // cannot make this one over-refund past the cap.
+    let goods: i64 = order.try_get("goods")?;
+    let already_refunded_total: i64 = order.try_get("refund_total").unwrap_or(0);
+    let unrefunded_goods = (goods - already_refunded_total).max(0);
     let refund_amount = if req.resolution == "refund" {
         let amount = req.refund_amount.unwrap_or(unrefunded_goods);
         if amount <= 0 || amount > unrefunded_goods {
@@ -4243,7 +4685,7 @@ async fn resolve_dispute(
                  WHERE order_id = ? AND reason = 'refund'",
             )
             .bind(&current.order_id)
-            .fetch_one(&state.pool)
+            .fetch_one(&mut *tx)
             .await?;
             let remaining_coins = (coins_used - already_refunded).max(0);
             // Pro-rata against the unrefunded GOODS total (FIX2-B1):
@@ -4257,10 +4699,10 @@ async fn resolve_dispute(
         }
         _ => 0,
     };
-    let mut tx = state.pool.begin().await?;
-    sqlx::query(
+    let flipped = sqlx::query(
         "UPDATE disputes SET status = 'resolved', resolution = ?, resolution_note = ?,
-         refund_amount = ?, resolved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?",
+         refund_amount = ?, resolved_at = datetime('now'), updated_at = datetime('now')
+         WHERE id = ? AND status NOT IN ('resolved', 'closed')",
     )
     .bind(&req.resolution)
     .bind(&req.note)
@@ -4268,6 +4710,9 @@ async fn resolve_dispute(
     .bind(&id)
     .execute(&mut *tx)
     .await?;
+    if flipped.rows_affected() != 1 {
+        return Err(ApiError::Conflict("dispute is already resolved".into()));
+    }
     if let Some(amount) = refund_amount {
         sqlx::query("UPDATE orders SET refund_total = refund_total + ? WHERE id = ?")
             .bind(amount)
@@ -4279,7 +4724,7 @@ async fn resolve_dispute(
     if req.resolution == "refund" || req.resolution == "replace" {
         restore_order_stock(&mut tx, &current.order_id).await?;
     }
-    refund_coins_in_tx(&mut tx, &order.user_id, &current.order_id, refund_coins).await?;
+    refund_coins_in_tx(&mut tx, &buyer_id, &current.order_id, refund_coins).await?;
     tx.commit().await?;
     let _ = notify(
         &state.pool,
@@ -4287,11 +4732,13 @@ async fn resolve_dispute(
         "dispute",
         &format!(
             "Your dispute on order {} was resolved ({})",
-            order.row.order_number, req.resolution
+            order_number, req.resolution
         ),
         req.note.as_deref().unwrap_or(""),
         Some(&current.order_id),
         Some("/commerce.html?view=orders&tab=disputes"),
+        Some("dispute_resolved"),
+        &json!({"order_number": order_number, "resolution": req.resolution}),
     )
     .await;
     Ok(Json(ApiResponse::new(
@@ -4330,17 +4777,22 @@ async fn escalate_dispute(
     .bind(&id)
     .execute(&state.pool)
     .await?;
+    // Loop 3, E4 P2: title/params show the human order number, never
+    // the raw order UUID (see the seller-reply site above).
+    let order_number = current.order_number.as_deref().unwrap_or(&current.order_id);
     let _ = notify(
         &state.pool,
         &current.user_id,
         "dispute",
         &format!(
             "Seller escalated the dispute on order {} to mediation",
-            current.order_id
+            order_number
         ),
         "",
         Some(&current.order_id),
         Some("/commerce.html?view=orders&tab=disputes"),
+        Some("dispute_seller_escalated"),
+        &json!({"order_number": order_number}),
     )
     .await;
     Ok(Json(ApiResponse::new(
@@ -4406,6 +4858,11 @@ async fn dispute_messages(
     Ok(Json(Paginated::new(items, total as u64, &pagination)))
 }
 
+/// Council Loop 18 (BE-C, E8 §13): counter-offers per user per
+/// minute, mirroring dispute-reply. Re-proposing the identical
+/// pending amount skips the buyer notification (see handler).
+const COUNTER_OFFERS_PER_MIN: u32 = 20;
+
 /// POST /seller/disputes/:id/counter-offer — the seller proposes a
 /// refund amount (slice B2, PK-E C-22). Only on an open dispute
 /// (`open`/`waiting_seller`/`escalated`) for the seller's own store,
@@ -4449,6 +4906,25 @@ async fn counter_offer_dispute(
             "counter-offer amount must be no more than the unrefunded goods total (৳{unrefunded}, excluding shipping)"
         )));
     }
+    // Council Loop 18 (BE-C, E8 §13): re-proposing was unlimited
+    // and notified the buyer on every call — notification spam.
+    // 20/min per user (mirroring dispute-reply), checked after
+    // validation/ownership and before the UPDATE+notify — a 429
+    // changes no offer and sends no notification.
+    check_rate_window(
+        "seller-counter-offer",
+        &auth.user_id,
+        COUNTER_OFFERS_PER_MIN,
+        std::time::Duration::from_secs(60),
+    )?;
+    // Re-proposing the identical amount while it is still the
+    // pending seller offer is a no-op for the buyer: update the
+    // row as before, but do not notify again. A rejected/accepted
+    // (non-pending) offer re-proposed at the same amount DOES
+    // notify — it is a genuinely new pending offer.
+    let amount_unchanged = current.counter_offer_amount == Some(req.amount)
+        && current.counter_offer_status.as_deref() == Some("pending")
+        && current.counter_offer_by.as_deref() == Some("seller");
     sqlx::query(
         "UPDATE disputes SET counter_offer_amount = ?, counter_offer_by = 'seller', \
          counter_offer_status = 'pending', updated_at = datetime('now') WHERE id = ?",
@@ -4457,19 +4933,23 @@ async fn counter_offer_dispute(
     .bind(&id)
     .execute(&state.pool)
     .await?;
-    let _ = notify(
-        &state.pool,
-        &current.user_id,
-        "dispute",
-        &format!(
-            "Seller proposed a ৳{} refund on your dispute for order {}",
-            req.amount, order.row.order_number
-        ),
-        "",
-        Some(&current.order_id),
-        Some("/commerce.html?view=orders&tab=disputes"),
-    )
-    .await;
+    if !amount_unchanged {
+        let _ = notify(
+            &state.pool,
+            &current.user_id,
+            "dispute",
+            &format!(
+                "Seller proposed a ৳{} refund on your dispute for order {}",
+                req.amount, order.row.order_number
+            ),
+            "",
+            Some(&current.order_id),
+            Some("/commerce.html?view=orders&tab=disputes"),
+            Some("dispute_counter_offer"),
+            &json!({"order_number": order.row.order_number, "amount": req.amount}),
+        )
+        .await;
+    }
     Ok(Json(ApiResponse::new(
         fetch_dispute(&state.pool, &id).await?,
     )))
@@ -4685,6 +5165,16 @@ async fn get_finances(
     })))
 }
 
+/// Council Loop 17 (BE-C, E8 §12): pending-withdrawal cap. The
+/// balance bound was already sound (re-read in-tx), but nothing
+/// stopped ৳1 × N splitting into N pending rows + N
+/// notifications. Max 5 pending per store is a judgement call:
+/// a seller legitimately splitting a payout across methods/days
+/// stays well under it, and cancelling or settling one frees a
+/// slot immediately. Deliberately NO minimum withdrawal amount —
+/// that is Mahin's business decision, not an abuse fix.
+const MAX_PENDING_WITHDRAWALS: i64 = 5;
+
 async fn withdraw(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -4716,6 +5206,24 @@ async fn withdraw(
         .bind(&store_id)
         .execute(&mut *tx)
         .await?;
+    // Loop 17 (BE-C): pending-count cap, counted inside the same
+    // transaction after the write lock above, so parallel splits
+    // serialize and cannot race past it. Returning here drops
+    // `tx` (rollback): no row, no notification. Cancelled /
+    // completed / failed rows do not count.
+    let pending_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM seller_withdrawals
+         WHERE store_id = ? AND status = 'pending'",
+    )
+    .bind(&store_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if pending_count >= MAX_PENDING_WITHDRAWALS {
+        return Err(ApiError::Conflict(format!(
+            "too many pending withdrawals (max {MAX_PENDING_WITHDRAWALS}); \
+             wait for one to settle or cancel one first"
+        )));
+    }
     let fin = compute_finances_in_tx(&mut tx, &store_id).await?;
     if req.amount > fin.available_balance {
         return Err(ApiError::BadRequest(format!(
@@ -4757,6 +5265,8 @@ async fn withdraw(
         "Demo only — no real money moves. Arrives in 1–2 working days (demo).",
         None,
         None,
+        Some("payout_requested"),
+        &json!({"amount": req.amount, "method": method}),
     )
     .await;
     Ok(Json(ApiResponse::new(json!({
@@ -5079,6 +5589,18 @@ async fn list_coupons(
     Ok(Json(ApiResponse::new(out)))
 }
 
+/// Council Loop 17 (BE-C, E8 §12): per-store coupon-creation
+/// rate. Creation was unlimited and codes are globally unique
+/// (3-char minimum), so one seller could squat short codes other
+/// sellers/buyers might want or guess. 20/day/store is a
+/// judgement call: far above any real promo cadence (a sale
+/// event needs a handful of codes), while squatting is bounded
+/// to 20 codes/day. Code-uniqueness behaviour is unchanged —
+/// the rate check sits after validation/uniqueness/scope, just
+/// before the insert, so a duplicate still 409s exactly as
+/// before and never burns the window.
+const COUPON_CREATES_PER_DAY: u32 = 20;
+
 async fn create_coupon(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -5131,6 +5653,14 @@ async fn create_coupon(
             ));
         }
     };
+    // Loop 17 (BE-C): creation rate (see COUPON_CREATES_PER_DAY);
+    // a 429 here inserts nothing and squats no code.
+    check_rate_window(
+        "seller-coupon-create",
+        &store_id,
+        COUPON_CREATES_PER_DAY,
+        std::time::Duration::from_secs(24 * 3600),
+    )?;
     insert_coupon_row(
         &state.pool,
         &code,
@@ -5196,6 +5726,8 @@ async fn update_coupon(
 ) -> Result<Json<ApiResponse<CouponView>>> {
     require_seller(&auth)?;
     let current = own_coupon(&state.pool, &auth, &id).await?;
+    // Loop 19 (E8 §15): own-row PATCH churn cap, after ownership.
+    check_write_churn(&auth.user_id)?;
     if let Some(kind) = &req.kind {
         if kind != &current.kind {
             return Err(ApiError::BadRequest(
@@ -5284,7 +5816,23 @@ mod tests {
     use super::*;
     use crate::db::connect_and_migrate;
 
-    async fn test_pool() -> SqlitePool {
+    /// RAII guard for a test's temp DB dir: removed when the test ends.
+    /// Council Loop 2 (FX2-BE): every test leaked its ~684 KB temp DB
+    /// (56 seller tests ≈ 38 MB per full run, ~180 MB suite-wide), and
+    /// a full TMPDIR made random tests fail with SQLITE_FULL
+    /// ("database or disk is full") at `connect_and_migrate` — that is
+    /// why `update_store_bangla_rename_keeps_slug` was flaky under
+    /// full-suite parallelism and green alone. Unlinking open SQLite
+    /// files is safe on Linux, so drop order vs. the pool is harmless.
+    struct TestDir(std::path::PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    async fn test_pool() -> (SqlitePool, TestDir) {
         let dir = std::env::temp_dir().join(format!("nook-seller-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
@@ -5295,7 +5843,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        pool
+        (pool, TestDir(dir))
     }
 
     fn test_state(pool: SqlitePool) -> AppState {
@@ -5376,7 +5924,7 @@ mod tests {
 
     #[tokio::test]
     async fn register_rejects_missing_agreement() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool);
         let mut req = register_req("agree@nook.test", "Agree Store");
         req.agreement_accepted = false;
@@ -5386,7 +5934,7 @@ mod tests {
 
     #[tokio::test]
     async fn register_duplicate_email_and_slug_conflict() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let ok = register(
             State(state.clone()),
@@ -5419,7 +5967,7 @@ mod tests {
 
     #[tokio::test]
     async fn seller_b_cannot_read_seller_a_product() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (a_id, _) = make_seller(&pool, "a@nook.test", "store-a").await;
         let (b_id, _) = make_seller(&pool, "b@nook.test", "store-b").await;
@@ -5482,7 +6030,7 @@ mod tests {
 
     #[tokio::test]
     async fn finances_apply_5_percent_fee() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "fin@nook.test", "fin-store").await;
         let buyer_id = Uuid::new_v4().to_string();
@@ -5546,7 +6094,7 @@ mod tests {
 
     #[tokio::test]
     async fn order_status_transition_validation() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "ord@nook.test", "ord-store").await;
         let buyer_id = Uuid::new_v4().to_string();
@@ -5608,7 +6156,7 @@ mod tests {
     #[tokio::test]
     async fn finances_fully_refunded_order_nets_zero() {
         // B4-03: a fully-refunded order nets 0 (fee reverses), never −50.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "refund@nook.test", "refund-store").await;
         let buyer_id = Uuid::new_v4().to_string();
@@ -5654,7 +6202,7 @@ mod tests {
         // must stay ≥ 0 (it used to read −95). A legacy over-refund
         // (refund_total = full order total incl. shipping) must floor
         // the net at 0, not go negative.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "floor@nook.test", "floor-store").await;
         let buyer_id = Uuid::new_v4().to_string();
@@ -5748,7 +6296,7 @@ mod tests {
         // ৳560 (৳60 shipping). A ৳560 refund is a 400; ৳500 is the max
         // and lands; with no amount the default is the full goods
         // remainder, not the order total.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "cap@nook.test", "cap-store").await;
         let buyer_id = make_buyer(&pool, "cap-buyer@nook.test").await;
@@ -5800,6 +6348,107 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn parallel_resolve_dispute_refunds_once() {
+        // Loop 13 (BE-3): the resolved-check used to run only BEFORE
+        // the transaction and the UPDATE inside it was unguarded, so
+        // parallel resolves of the same dispute all passed the check
+        // and each refunded, restored stock and returned coins. Now
+        // exactly one wins; the rest get 409 and money/stock/coins
+        // move exactly once.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "race@nook.test", "race-store").await;
+        let buyer_id = make_buyer(&pool, "race-buyer@nook.test").await;
+        let seller = auth(&seller_id, "race@nook.test", "seller");
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        // Order spent 50 coins; goods stay ৳500 (coins_discount 0).
+        sqlx::query("UPDATE orders SET coins_used = 50 WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Product: 8 left of 10 after this order took 2.
+        let product_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, sold) \
+             VALUES (?, ?, 'women', 'Race Scarf', 250, 250, 8, 2)",
+        )
+        .bind(&product_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES (?, ?, ?, 'Race Scarf', 250, 2, 500)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&order_id)
+        .bind(&product_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let dispute_id = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let state = state.clone();
+            let seller = seller.clone();
+            let dispute_id = dispute_id.clone();
+            handles.push(tokio::spawn(async move {
+                resolve_dispute(
+                    State(state),
+                    seller,
+                    Path(dispute_id),
+                    Json(DisputeResolveRequest {
+                        resolution: "refund".into(),
+                        note: None,
+                        refund_amount: None,
+                    }),
+                )
+                .await
+            }));
+        }
+        let mut wins = 0;
+        let mut conflicts = 0;
+        let mut other_errors = Vec::new();
+        for h in handles {
+            match h.await.expect("resolve task panicked") {
+                Ok(resolved) => {
+                    wins += 1;
+                    assert_eq!(resolved.data.refund_amount, Some(500));
+                }
+                Err(ApiError::Conflict(_)) => conflicts += 1,
+                Err(e) => other_errors.push(format!("{e:?}")),
+            }
+        }
+        assert_eq!(wins, 1, "exactly one parallel resolve may win");
+        assert_eq!(conflicts, 7, "losers must be 409, other: {other_errors:?}");
+        assert!(other_errors.is_empty());
+        let refund_total: i64 = sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = ?")
+            .bind(&order_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(refund_total, 500, "refund must land exactly once");
+        let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
+            .bind(&product_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stock, 10, "stock must be restored exactly once");
+        let refunded_coins: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger \
+             WHERE order_id = ? AND reason = 'refund'",
+        )
+        .bind(&order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(refunded_coins, 50, "coins must be returned exactly once");
+    }
+
+    #[tokio::test]
     async fn cancel_withdrawal_pending_only() {
         // FIX2-B1 (L2-D N11) + L3-B-2/L3-B-8: a pending withdrawal
         // cancels (200, kept as status 'cancelled' so the amount frees
@@ -5807,7 +6456,7 @@ mod tests {
         // by the PY- reference the seller actually sees. A second
         // cancel is a 409, an unknown id or another store's
         // withdrawal is a 404.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "cx@nook.test", "cx-store").await;
         let buyer_id = Uuid::new_v4().to_string();
@@ -5899,7 +6548,7 @@ mod tests {
         // L3-B-2: GET /finances/withdrawals lists the seller's own
         // withdrawals newest-first with id + reference + status; a
         // second seller sees none of them.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "lw@nook.test", "lw-store").await;
         let buyer_id = make_buyer(&pool, "lw-buyer@nook.test").await;
@@ -5989,7 +6638,7 @@ mod tests {
         // Top-products revenue is post-discount (pro-rata): an order
         // of ৳1000 goods with a ৳200 discount reports ৳800, while
         // sales_by_day reports the ৳860 total (goods + shipping).
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "an@nook.test", "an-store").await;
         let buyer_id = make_buyer(&pool, "an-buyer@nook.test").await;
@@ -6072,7 +6721,7 @@ mod tests {
     async fn withdraw_rereads_balance_and_validates_method() {
         // B4-04: after withdrawing the full balance, a second withdrawal
         // is rejected (balance re-read in-tx); B4-13: bad method is 400.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "wd@nook.test", "wd-store").await;
         let buyer_id = Uuid::new_v4().to_string();
@@ -6134,7 +6783,7 @@ mod tests {
     async fn update_product_validates_merged_product() {
         // B4-07: PATCH cannot store stock −5, a discount that disagrees
         // with price/original, or an absurd variant price_delta.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "upd@nook.test", "upd-store").await;
         let seller = auth(&seller_id, "upd@nook.test", "seller");
@@ -6231,7 +6880,7 @@ mod tests {
     #[tokio::test]
     async fn seller_cancel_restores_stock_and_coins() {
         // B4-02: seller-cancel mirrors buyer-cancel in the same tx.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "sc@nook.test", "sc-store").await;
         let buyer_id = Uuid::new_v4().to_string();
@@ -6365,7 +7014,7 @@ mod tests {
     async fn coupon_patch_delete_and_duplicate_code() {
         // B4-05 + B4-12: PATCH/DELETE are ownership-scoped; a duplicate
         // code is a 409 that names the code.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "cp@nook.test", "cp-store").await;
         let seller = auth(&seller_id, "cp@nook.test", "seller");
@@ -6523,7 +7172,7 @@ mod tests {
     async fn zero_max_discount_stored_as_null_l11() {
         // L11 P0: the seller form sends max_discount 0 for "no cap".
         // Create AND update must store NULL, never a 0-cap row.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "zc@nook.test", "zc-store").await;
         let seller = auth(&seller_id, "zc@nook.test", "seller");
@@ -6602,7 +7251,7 @@ mod tests {
     async fn seller_reply_notifies_buyer_disputes_tab_l11() {
         // L11 P2: a seller reply notifies the BUYER with a target on
         // the buyer's Orders → Disputes tab, never /disputes/<uuid>.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "dn@nook.test", "dn-store").await;
         let buyer_id = make_buyer(&pool, "dn-buyer@nook.test").await;
@@ -6634,9 +7283,92 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn dispute_notifications_show_order_number_not_uuid_l3() {
+        // Loop 3, E4 P2: the seller reply + seller escalate notify the
+        // buyer with the human order number (NK-…), never the raw
+        // order UUID — in the stored title, the stored params, and the
+        // EN/BN template rendering. This is the exact reported case:
+        // "Seller escalated the dispute on order 85a113dc-…".
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "dn2@nook.test", "dn2-store").await;
+        let buyer_id = make_buyer(&pool, "dn2-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        let order_number: String =
+            sqlx::query_scalar("SELECT order_number FROM orders WHERE id = ?")
+                .bind(&order_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let dispute_id = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let seller = auth(&seller_id, "dn2@nook.test", "seller");
+        let _ = reply_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+            Json(DisputeReplyRequest {
+                message: "Sorry — refunding you now.".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let _ = escalate_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+        )
+        .await
+        .unwrap();
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT title, params, template_key FROM notifications \
+             WHERE user_id = ? AND kind = 'dispute' ORDER BY rowid",
+        )
+        .bind(&buyer_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            rows.len(),
+            2,
+            "seller reply + seller escalate notify once each"
+        );
+        for (title, params, key) in &rows {
+            assert!(
+                title.contains(&order_number),
+                "{key} stored title must show the order number, got: {title}"
+            );
+            assert!(
+                !title.contains(&order_id),
+                "{key} stored title must not leak the raw order UUID, got: {title}"
+            );
+            assert!(
+                params.contains(&format!("\"order_number\":\"{order_number}\"")),
+                "{key} stored params must carry the order number, got: {params}"
+            );
+            assert!(
+                !params.contains(&order_id),
+                "{key} stored params must not leak the raw order UUID, got: {params}"
+            );
+            let parsed: serde_json::Value = serde_json::from_str(params).unwrap();
+            for lang in ["en", "bn"] {
+                let (rendered, _) =
+                    crate::notif_templates::render_template(key, &parsed, lang).unwrap();
+                assert!(
+                    rendered.contains(&order_number),
+                    "{key} [{lang}] rendering must show the order number, got: {rendered}"
+                );
+                assert!(
+                    !rendered.contains(&order_id),
+                    "{key} [{lang}] rendering must not leak the raw order UUID, got: {rendered}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn draft_strips_password_keys_and_caps_size() {
         // B4-01/B4-16: password-like keys never persist; >64 KB is 400.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool);
         let saved = save_draft(
             State(state.clone()),
@@ -6716,10 +7448,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stale_orphaned_draft_self_heals_on_save() {
+        // 2026-12-08: a draft untouched 24h+ whose token the browser
+        // lost must not 404 forever — the save resets it and mints a
+        // fresh token. A fresh draft with a wrong token still 404s
+        // (covered in draft_strips_password_keys_and_caps_size).
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let saved = save_draft(
+            State(state.clone()),
+            None,
+            Json(DraftRequest {
+                step: 1,
+                email: "stale@nook.test".into(),
+                token: None,
+                data: json!({"name": "Old Answers"}),
+            }),
+        )
+        .await
+        .unwrap();
+        let old_token = saved.data.token.clone().expect("mint");
+        sqlx::query(
+            "UPDATE seller_drafts SET updated_at = datetime('now', '-2 days') WHERE email = ?",
+        )
+        .bind("stale@nook.test")
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Browser lost the token: save with none must self-heal.
+        let healed = save_draft(
+            State(state.clone()),
+            None,
+            Json(DraftRequest {
+                step: 3,
+                email: "stale@nook.test".into(),
+                token: None,
+                data: json!({"name": "New Answers"}),
+            }),
+        )
+        .await
+        .unwrap();
+        let new_token = healed.data.token.clone().expect("fresh mint");
+        assert_ne!(new_token, old_token);
+        assert_eq!(healed.data.data["name"], "New Answers");
+        assert_eq!(healed.data.step, 3);
+    }
+
+    #[tokio::test]
     async fn register_normalizes_email_and_is_neutral_on_conflict() {
         // B4-14/B1-06: `Dup@...` registers once, lowercased; the second
         // attempt (either case) gets the same neutral 409.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let ok = register(
             State(state.clone()),
@@ -6743,7 +7522,7 @@ mod tests {
 
     #[tokio::test]
     async fn draft_roundtrip_merges_steps() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool);
         let saved = save_draft(
             State(state.clone()),
@@ -6783,6 +7562,386 @@ mod tests {
         assert_eq!(got.data.step, 4);
         assert_eq!(got.data.data["name"], "Draft Seller");
         assert_eq!(got.data.data["storeName"], "Draft Store");
+    }
+
+    // --- Loop 16 (BE-3, E8 P2): draft rate limits + body caps ---------
+
+    #[tokio::test]
+    async fn draft_first_saves_rate_limited_per_ip() {
+        // E8 P2: unauthenticated draft minting for unlimited distinct
+        // e-mails was unbounded storage-fill. First-saves (new e-mail)
+        // now carry the register cap per IP; step saves on an existing
+        // draft and first-saves from another IP are unaffected. Unique
+        // IPs/e-mails: the limiter is process-global across tests.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool);
+        let ip: SocketAddr = "203.0.113.77:41001".parse().unwrap();
+        let mut first_token = String::new();
+        for i in 0..REGISTER_PER_HOUR {
+            let saved = save_draft(
+                State(state.clone()),
+                Some(ConnectInfo(ip)),
+                Json(DraftRequest {
+                    step: 1,
+                    email: format!("draft-fill-{i}@nook.test"),
+                    token: None,
+                    data: json!({"name": "Filler"}),
+                }),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("first-save {i} within cap must pass: {e}"));
+            if i == 0 {
+                first_token = saved.data.token.clone().unwrap();
+            }
+        }
+        // The next distinct e-mail from the same IP is 429, and no row
+        // is minted for it.
+        let err = save_draft(
+            State(state.clone()),
+            Some(ConnectInfo(ip)),
+            Json(DraftRequest {
+                step: 1,
+                email: "draft-fill-over@nook.test".into(),
+                token: None,
+                data: json!({"name": "Filler"}),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)), "{err}");
+        // Existing-draft step save from the capped IP still works
+        // (only minting counts against the tight cap).
+        let _ = save_draft(
+            State(state.clone()),
+            Some(ConnectInfo(ip)),
+            Json(DraftRequest {
+                step: 2,
+                email: "draft-fill-0@nook.test".into(),
+                token: Some(first_token),
+                data: json!({"storeName": "Fill Store"}),
+            }),
+        )
+        .await
+        .unwrap();
+        // A different IP can still mint.
+        let other_ip: SocketAddr = "203.0.113.78:41001".parse().unwrap();
+        let _ = save_draft(
+            State(state.clone()),
+            Some(ConnectInfo(other_ip)),
+            Json(DraftRequest {
+                step: 1,
+                email: "draft-fill-other-ip@nook.test".into(),
+                token: None,
+                data: json!({"name": "Other"}),
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn draft_saves_rate_limited_per_email() {
+        // Per-e-mail window bounds hammering one draft (incl. wrong
+        // tokens) even with no peer IP. 60/hour is far above the
+        // wizard's ~5 step saves + retries.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool);
+        let saved = save_draft(
+            State(state.clone()),
+            None,
+            Json(DraftRequest {
+                step: 1,
+                email: "draft-hammer@nook.test".into(),
+                token: None,
+                data: json!({"name": "Hammer"}),
+            }),
+        )
+        .await
+        .unwrap();
+        let token = saved.data.token.clone().unwrap();
+        for i in 1..DRAFT_SAVES_PER_EMAIL_PER_HOUR {
+            let _ = save_draft(
+                State(state.clone()),
+                None,
+                Json(DraftRequest {
+                    step: 2,
+                    email: "draft-hammer@nook.test".into(),
+                    token: Some(token.clone()),
+                    data: json!({"n": i}),
+                }),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("save {i} within cap must pass: {e}"));
+        }
+        let err = save_draft(
+            State(state.clone()),
+            None,
+            Json(DraftRequest {
+                step: 2,
+                email: "draft-hammer@nook.test".into(),
+                token: Some(token),
+                data: json!({"n": "over"}),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)), "{err}");
+    }
+
+    async fn post_json(
+        app: &Router,
+        uri: &str,
+        token: Option<&str>,
+        body: Vec<u8>,
+    ) -> (StatusCode, serde_json::Value) {
+        let mut req = Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let resp = app
+            .clone()
+            .oneshot(req.body(Body::from(body)).unwrap())
+            .await
+            .unwrap();
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or(json!(null));
+        (status, v)
+    }
+
+    #[tokio::test]
+    async fn body_limits_cap_json_routes_but_not_bulk() {
+        // E8 P2: `DefaultBodyLimit::disable()` covered every seller
+        // route. Now unauth JSON caps at 256 KiB, authed JSON at
+        // 1 MiB, bulk at 8 MiB — oversize is a framework 413 before
+        // the handler runs; legitimate payloads still pass.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _store_id) = make_seller(&pool, "body-limit@nook.test", "body-limit").await;
+        let token = seller_token(&seller_id, "body-limit@nook.test");
+        let app = test_app(state.clone());
+
+        // Normal draft save passes; >256 KiB draft body 413s.
+        let (status, _) = post_json(
+            &app,
+            "/api/v1/seller/register/draft",
+            None,
+            serde_json::to_vec(&json!({
+                "step": 1, "email": "body-limit-draft@nook.test",
+                "data": {"name": "Small"}
+            }))
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let big_draft = serde_json::to_vec(&json!({
+            "step": 1, "email": "body-limit-big@nook.test",
+            "data": {"blob": "x".repeat(300 * 1024)}
+        }))
+        .unwrap();
+        let (status, _) = post_json(&app, "/api/v1/seller/register/draft", None, big_draft).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        // Oversize unauth register body 413s too (never parsed).
+        let (status, _) = post_json(
+            &app,
+            "/api/v1/seller/register",
+            None,
+            vec![b'x'; UNAUTH_JSON_BODY_LIMIT + 1],
+        )
+        .await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+
+        // Normal authed product create passes; >1 MiB JSON 413s.
+        let (status, v) = post_json(
+            &app,
+            "/api/v1/seller/products",
+            Some(&token),
+            serde_json::to_vec(&json!({
+                "category": "women", "name": "Body Limit Kurta",
+                "price": 1500, "status": "draft"
+            }))
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{v}");
+        let big_product = serde_json::to_vec(&json!({
+            "category": "women", "name": "Big", "price": 1500,
+            "description": "x".repeat(1100 * 1024)
+        }))
+        .unwrap();
+        let (status, _) =
+            post_json(&app, "/api/v1/seller/products", Some(&token), big_product).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+
+        // Bulk keeps its larger envelope: a ~2.5 MB batch (over the
+        // 1 MiB JSON cap, under 8 MiB) reaches the handler — every
+        // item fails validation (>10 000-char description) into
+        // failed[], nothing is created.
+        let items: Vec<serde_json::Value> = (0..100)
+            .map(|i| {
+                json!({
+                    "category": "women", "name": format!("Bulk {i}"),
+                    "price": 100, "status": "draft",
+                    "description": "x".repeat(25 * 1024)
+                })
+            })
+            .collect();
+        let bulk_body = serde_json::to_vec(&json!({"products": items})).unwrap();
+        assert!(bulk_body.len() > JSON_BODY_LIMIT && bulk_body.len() < BULK_JSON_BODY_LIMIT);
+        let (status, v) = post_json(
+            &app,
+            "/api/v1/seller/products/bulk",
+            Some(&token),
+            bulk_body,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert_eq!(v["data"]["created"].as_array().unwrap().len(), 0);
+        assert_eq!(v["data"]["failed"].as_array().unwrap().len(), 100);
+        // Beyond the bulk envelope: 413.
+        let (status, _) = post_json(
+            &app,
+            "/api/v1/seller/products/bulk",
+            Some(&token),
+            vec![b'x'; BULK_JSON_BODY_LIMIT + 1],
+        )
+        .await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
+    async fn body_limits_keep_upload_routes_working() {
+        // The upload envelopes (file cap + 1 MiB) must let genuine
+        // >2 MiB uploads through, keep the handler's own 400 for a
+        // just-oversize file, and 413 only beyond the envelope.
+        assert_eq!(KYC_UPLOAD_BODY_LIMIT, MAX_VIDEO_BYTES + 1024 * 1024);
+        assert_eq!(PRODUCT_IMAGE_BODY_LIMIT, MAX_IMAGE_BYTES + 1024 * 1024);
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) =
+            make_seller(&pool, "body-upload@nook.test", "body-upload").await;
+        let token = seller_token(&seller_id, "body-upload@nook.test");
+        let app = test_app(state.clone());
+        let pid = make_product(&state, &seller_id, "body-upload@nook.test").await;
+        let boundary = "----nookbodylimitboundary";
+
+        // 3 MiB product image (over Axum's old 2 MiB default and the
+        // 1 MiB JSON cap): still 201.
+        let mut img = TINY_PNG.to_vec();
+        img.resize(3 * 1024 * 1024, 0);
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/v1/seller/products/{pid}/images"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart_body(boundary, "image/png", &img)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let detail = get_product(
+            State(state.clone()),
+            auth(&seller_id, "body-upload@nook.test", "seller"),
+            Path(pid.clone()),
+        )
+        .await
+        .unwrap();
+        let filename = detail.data.images[0].trim_start_matches("/uploads/");
+        let _ = std::fs::remove_file(crate::uploads::upload_path(filename));
+
+        // Just over the 5 MB file cap but inside the envelope: the
+        // handler's own 400 naming the cap, not a framework 413.
+        let mut over = TINY_PNG.to_vec();
+        over.resize(MAX_IMAGE_BYTES + 1, 0);
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/v1/seller/products/{pid}/images"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart_body(boundary, "image/png", &over)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        // Beyond the envelope (see assertion below).
+        let mut huge = TINY_PNG.to_vec();
+        huge.resize(PRODUCT_IMAGE_BODY_LIMIT + 1, 0);
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/v1/seller/products/{pid}/images"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart_body(boundary, "image/png", &huge)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        // Beyond the envelope the stream aborts at the limit and
+        // surfaces as the handler's "too large" 400 (ApiError has no
+        // 413 variant) — bounded either way, never buffered whole.
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(
+            v["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("too large"),
+            "{v}"
+        );
+
+        // 3 MiB KYC video: still 201. Over-long `kind` text field:
+        // 400 (E8 §12), not stored/compared.
+        let mut video = TINY_MP4.to_vec();
+        video.resize(3 * 1024 * 1024, 0);
+        let (status, v) = kyc_upload(
+            &app,
+            &token,
+            Some("verification_video"),
+            "v.mp4",
+            "video/mp4",
+            &video,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{v}");
+        let (status, _) = kyc_upload(
+            &app,
+            &token,
+            Some(&"k".repeat(65)),
+            "doc.png",
+            "image/png",
+            TINY_PNG,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        cleanup_kyc_files(&store_id);
     }
 
     // --- Product-image upload (W8) -------------------------------------
@@ -6992,7 +8151,7 @@ mod tests {
         // pairs. Migration 017 seeds the full frontend taxonomy; every
         // (department, sub) pair the seller form can send must create.
         // Validation itself is unchanged -- a bogus sub still 400s.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "taxo@nook.test", "taxo-store").await;
         let seller = auth(&seller_id, "taxo@nook.test", "seller");
@@ -7055,7 +8214,7 @@ mod tests {
         // same thresholds as frontend qualityScore() (name 20, >=3
         // photos 25, description >=50 chars 20, >=3 specs 20, any
         // variant 15; Good >=80, Fair >=50, else Needs work).
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "diag@nook.test", "diag-store").await;
         let seller = auth(&seller_id, "diag@nook.test", "seller");
@@ -7154,7 +8313,7 @@ mod tests {
     async fn seller_me_returns_own_store_profile() {
         // FIX-B1: GET /seller/me returns the seller's own store
         // profile (same shape as GET /seller/store); a buyer gets 403.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let ok = register(
             State(state.clone()),
@@ -7179,7 +8338,7 @@ mod tests {
 
     #[tokio::test]
     async fn kyc_new_store_reads_pending_with_all_kinds_missing() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let ok = register(
             State(state.clone()),
@@ -7227,7 +8386,7 @@ mod tests {
 
     #[tokio::test]
     async fn kyc_upload_flow_flips_to_under_review_and_supersedes() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "kyc-flow@nook.test", "kyc-flow").await;
         let token = seller_token(&seller_id, "kyc-flow@nook.test");
@@ -7399,7 +8558,7 @@ mod tests {
         // Contract §3.5: demo document rows carry is_demo=1. The server
         // decides this from the uploader's JWT email (@nook.demo) —
         // never from a client field — so a real seller cannot set it.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let app = test_app(state.clone());
         let (demo_id, demo_store) = make_seller(&pool, "kyc-demo@nook.demo", "kyc-demo").await;
@@ -7434,7 +8593,7 @@ mod tests {
 
     #[tokio::test]
     async fn kyc_upload_rejects_bad_kind_type_size_and_empty() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "kyc-bad@nook.test", "kyc-bad").await;
         let token = seller_token(&seller_id, "kyc-bad@nook.test");
@@ -7556,7 +8715,7 @@ mod tests {
 
     #[tokio::test]
     async fn kyc_admin_review_and_resubmit_flow() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "kyc-rev@nook.test", "kyc-rev").await;
         let seller = auth(&seller_id, "kyc-rev@nook.test", "seller");
@@ -7799,7 +8958,7 @@ mod tests {
         // FX4 (W02-P2-1): every KYC review appends an audit row (who,
         // when, action, before/after status) in the same transaction
         // as the decision.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "kyc-audit@nook.test", "kyc-audit").await;
         let seller = auth(&seller_id, "kyc-audit@nook.test", "seller");
@@ -7897,7 +9056,7 @@ mod tests {
         // FX4 (W02-P1-1 + P2-2): an approved seller swapping a KYC
         // document goes back to under_review, the superseded file's
         // bytes are deleted from disk, and admins are notified.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "kyc-swap@nook.test", "kyc-swap").await;
         let seller = auth(&seller_id, "kyc-swap@nook.test", "seller");
@@ -7996,7 +9155,7 @@ mod tests {
 
     #[tokio::test]
     async fn kyc_publish_gate_blocks_unapproved_publishing() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "kyc-gate@nook.test", "kyc-gate").await;
         let seller = auth(&seller_id, "kyc-gate@nook.test", "seller");
@@ -8119,7 +9278,7 @@ mod tests {
         // Audit proof for §4: PATCH edits name, price, stock, description,
         // category, images (replace), variants (add/remove/rename) and
         // status — all real, all guarded, all persisted.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         sqlx::query("INSERT OR IGNORE INTO categories (id, name, parent_id) VALUES ('electronics', 'Electronics', NULL)")
             .execute(&pool)
@@ -8284,10 +9443,16 @@ mod tests {
 
     #[tokio::test]
     async fn update_store_accepts_profile_fields() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "prof-upd@nook.test", "prof-upd").await;
         let seller = auth(&seller_id, "prof-upd@nook.test", "seller");
+        // S-BE-4 (Council Loop 1): a fresh store has no explicit `since`;
+        // the view derives the join year from `created_at`, never null.
+        let before = get_store(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
+        assert_eq!(before.data.since, Some(Utc::now().year() as i64));
         let ok = update_store(
             State(state.clone()),
             seller.clone(),
@@ -8309,6 +9474,7 @@ mod tests {
                 brand_auth: Some(true),
                 brand_type: Some("Both".into()),
                 categories: Some(vec!["women".into(), "electronics".into()]),
+                since: Some(2019),
             }),
         )
         .await
@@ -8319,6 +9485,41 @@ mod tests {
         assert_eq!(ok.data.tax_number.as_deref(), Some("TAX-9"));
         assert!(ok.data.brand_auth);
         assert_eq!(ok.data.categories, vec!["women", "electronics"]);
+        // S-BE-4: the explicit year persists and wins over the derived
+        // join year on later reads.
+        assert_eq!(ok.data.since, Some(2019));
+        let again = get_store(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
+        assert_eq!(again.data.since, Some(2019));
+        // Out-of-range year → 400.
+        let err = update_store(
+            State(state.clone()),
+            seller.clone(),
+            Json(UpdateStoreRequest {
+                name: None,
+                description: None,
+                phone: None,
+                address: None,
+                slug: None,
+                payout_method: None,
+                payout_account: None,
+                country: None,
+                seller_type: None,
+                company_name: None,
+                company_address: None,
+                tax_number: None,
+                rep_name: None,
+                rep_id: None,
+                brand_auth: None,
+                brand_type: None,
+                categories: None,
+                since: Some(1999),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
         // Bad enum → 400; slug → 400.
         let err = update_store(
             State(state.clone()),
@@ -8341,6 +9542,7 @@ mod tests {
                 brand_auth: None,
                 brand_type: None,
                 categories: None,
+                since: None,
             }),
         )
         .await
@@ -8367,6 +9569,114 @@ mod tests {
                 brand_auth: None,
                 brand_type: None,
                 categories: None,
+                since: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+    }
+
+    #[tokio::test]
+    async fn update_store_bangla_rename_keeps_slug() {
+        // Council Loop 2 (S-BE-1): renaming a store to a Bangla-only
+        // name (e.g. চট্টগ্রাম দোকান, which slugifies to nothing)
+        // updates the display name and NOTHING else — the slug is the
+        // store's identity (`stores.id`, referenced by products /
+        // orders / KYC), so it stays `my-shop` and the store URL is
+        // unchanged.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "bn-rename@nook.test", "my-shop").await;
+        let seller = auth(&seller_id, "bn-rename@nook.test", "seller");
+        let ok = update_store(
+            State(state.clone()),
+            seller.clone(),
+            Json(UpdateStoreRequest {
+                name: Some("চট্টগ্রাম দোকান".into()),
+                description: None,
+                phone: None,
+                address: None,
+                slug: None,
+                payout_method: None,
+                payout_account: None,
+                country: None,
+                seller_type: None,
+                company_name: None,
+                company_address: None,
+                tax_number: None,
+                rep_name: None,
+                rep_id: None,
+                brand_auth: None,
+                brand_type: None,
+                categories: None,
+                since: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.name, "চট্টগ্রাম দোকান");
+        assert_eq!(ok.data.slug, "my-shop");
+        assert_eq!(ok.data.id, "my-shop");
+        // A later read agrees — the rename persisted, the slug did not
+        // move.
+        let again = get_store(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
+        assert_eq!(again.data.name, "চট্টগ্রাম দোকান");
+        assert_eq!(again.data.slug, "my-shop");
+        // Echoing the CURRENT slug back (a profile form that displays
+        // the slug round-trips it) is a no-op 200, not a 400.
+        let ok = update_store(
+            State(state.clone()),
+            seller.clone(),
+            Json(UpdateStoreRequest {
+                name: None,
+                description: None,
+                phone: None,
+                address: None,
+                slug: Some("my-shop".into()),
+                payout_method: None,
+                payout_account: None,
+                country: None,
+                seller_type: None,
+                company_name: None,
+                company_address: None,
+                tax_number: None,
+                rep_name: None,
+                rep_id: None,
+                brand_auth: None,
+                brand_type: None,
+                categories: None,
+                since: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.slug, "my-shop");
+        // A DIFFERENT slug is still rejected.
+        let err = update_store(
+            State(state.clone()),
+            seller.clone(),
+            Json(UpdateStoreRequest {
+                name: None,
+                description: None,
+                phone: None,
+                address: None,
+                slug: Some("chattogram-dokan".into()),
+                payout_method: None,
+                payout_account: None,
+                country: None,
+                seller_type: None,
+                company_name: None,
+                company_address: None,
+                tax_number: None,
+                rep_name: None,
+                rep_id: None,
+                brand_auth: None,
+                brand_type: None,
+                categories: None,
+                since: None,
             }),
         )
         .await
@@ -8376,7 +9686,7 @@ mod tests {
 
     #[tokio::test]
     async fn upload_image_happy_path_serves_back_and_attaches() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "up@nook.test", "up-store").await;
         let pid = make_product(&state, &seller_id, "up@nook.test").await;
@@ -8441,7 +9751,7 @@ mod tests {
 
     #[tokio::test]
     async fn upload_image_rejects_non_image_type() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "up2@nook.test", "up2-store").await;
         let pid = make_product(&state, &seller_id, "up2@nook.test").await;
@@ -8467,7 +9777,7 @@ mod tests {
 
     #[tokio::test]
     async fn upload_image_not_found_for_other_store() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (a_id, _) = make_seller(&pool, "up-a@nook.test", "up-a-store").await;
         let (b_id, _) = make_seller(&pool, "up-b@nook.test", "up-b-store").await;
@@ -8491,6 +9801,685 @@ mod tests {
             .unwrap();
         // Backend phase, F-03: cross-store upload reads as 404, not 403.
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    }
+
+    async fn upload_image_status(app: &Router, token: &str, pid: &str) -> StatusCode {
+        upload_image_response(app, token, pid).await.0
+    }
+
+    async fn upload_image_response(
+        app: &Router,
+        token: &str,
+        pid: &str,
+    ) -> (StatusCode, serde_json::Value) {
+        let boundary = "----nooktestboundary";
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/v1/seller/products/{pid}/images"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart_body(boundary, "image/png", TINY_PNG)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = resp.status();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        (status, v)
+    }
+
+    #[tokio::test]
+    async fn upload_image_cap_10_enforced_under_parallel_uploads() {
+        // Loop 15 (BE-3, E8 P2+P3): the endpoint used to append
+        // unbounded images via a read-first deferred tx. Seed 9
+        // images, race 8 uploads: exactly one may land (the
+        // BEGIN IMMEDIATE in-tx re-count serializes the rest into
+        // 400s), the product ends at exactly 10, positions unique.
+        // Loop 18 (BE-C, E8 §12): the per-store upload gate admits
+        // 4 concurrent image uploads, so the 8 racers run as two
+        // batches of 4 (each batch still races the in-tx cap).
+        // A 429 is also an honest loser outcome if the 12-global
+        // gate is momentarily full from other tests; the
+        // exactly-one-wins assertion is preserved, not weakened.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "up-cap15@nook.test", "up-cap15-store").await;
+        let pid = make_product(&state, &seller_id, "up-cap15@nook.test").await;
+        for i in 0..9 {
+            sqlx::query(
+                "INSERT INTO product_images (id, product_id, url, position) VALUES (?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&pid)
+            .bind(format!("/uploads/seed-cap15-{i}.png"))
+            .bind(i)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let token = seller_token(&seller_id, "up-cap15@nook.test");
+        let app = test_app(state.clone());
+        let mut created = 0;
+        let mut rejected = 0;
+        for _batch in 0..2 {
+            let mut handles = Vec::new();
+            for _ in 0..4 {
+                let app = app.clone();
+                let token = token.clone();
+                let pid = pid.clone();
+                handles.push(tokio::spawn(async move {
+                    upload_image_status(&app, &token, &pid).await
+                }));
+            }
+            for h in handles {
+                match h.await.unwrap() {
+                    StatusCode::CREATED => created += 1,
+                    StatusCode::BAD_REQUEST | StatusCode::TOO_MANY_REQUESTS => rejected += 1,
+                    other => panic!("parallel cap upload must be 201, 400 or 429, got {other}"),
+                }
+            }
+        }
+        assert_eq!(created, 1, "exactly one racer may take the 10th slot");
+        assert_eq!(rejected, 7);
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM product_images WHERE product_id = ?")
+                .bind(&pid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(count, PRODUCT_MAX_IMAGES);
+        let distinct_positions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT position) FROM product_images WHERE product_id = ?",
+        )
+        .bind(&pid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(distinct_positions, PRODUCT_MAX_IMAGES);
+        // At the cap, a further sequential upload is a 400 and adds
+        // nothing (pre-body fast fail).
+        assert_eq!(
+            upload_image_status(&app, &token, &pid).await,
+            StatusCode::BAD_REQUEST
+        );
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM product_images WHERE product_id = ?")
+                .bind(&pid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(count, PRODUCT_MAX_IMAGES);
+        // Leave no residue in the real uploads dir (winner's file;
+        // losers' orphans were removed by the handler).
+        let urls: Vec<String> =
+            sqlx::query_scalar("SELECT url FROM product_images WHERE product_id = ?")
+                .bind(&pid)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        for url in urls {
+            if !url.contains("seed-cap15-") {
+                let filename = url.trim_start_matches("/uploads/");
+                let _ = std::fs::remove_file(crate::uploads::upload_path(filename));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn upload_image_rate_limited_per_store_per_hour() {
+        // Loop 15 (BE-3, E8 P2): mirroring KYC, failed uploads count
+        // toward the window (abuse friction). Exhaust the window
+        // with invalid-type uploads (400 each, no file/row written),
+        // then even a valid upload is 429 and adds nothing.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _) = make_seller(&pool, "up-rate15@nook.test", "up-rate15-store").await;
+        let pid = make_product(&state, &seller_id, "up-rate15@nook.test").await;
+        let token = seller_token(&seller_id, "up-rate15@nook.test");
+        let app = test_app(state.clone());
+        let boundary = "----nooktestboundary";
+        for i in 0..PRODUCT_IMAGE_UPLOADS_PER_HOUR {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(Method::POST)
+                        .uri(format!("/api/v1/seller/products/{pid}/images"))
+                        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                        .header(
+                            header::CONTENT_TYPE,
+                            format!("multipart/form-data; boundary={boundary}"),
+                        )
+                        .body(Body::from(multipart_body(boundary, "text/plain", b"hello")))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::BAD_REQUEST,
+                "attempt {i} inside the window must be the type 400, not 429"
+            );
+        }
+        assert_eq!(
+            upload_image_status(&app, &token, &pid).await,
+            StatusCode::TOO_MANY_REQUESTS,
+            "upload past the hourly window must be 429"
+        );
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM product_images WHERE product_id = ?")
+                .bind(&pid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 0, "rate-limited/invalid uploads add no images");
+    }
+
+    #[tokio::test]
+    async fn kyc_stored_doc_cap_100_enforced_under_parallel_uploads() {
+        // Loop 15 (BE-3, E8 P3): the 100-doc cap used to be checked
+        // pre-tx only, so parallel uploads overshot it. Seed 99
+        // stored docs, race 4 uploads: exactly one lands, the rest
+        // 400 on the in-tx recount, total stays 100.
+        // Loop 18 (BE-C, E8 §12): the per-store KYC gate admits 2
+        // concurrent uploads, so the 4 racers run as two batches
+        // of 2; a 429 (4-global momentarily full from other tests)
+        // is an honest loser outcome. Exactly-one-wins preserved.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) =
+            make_seller(&pool, "kyc-cap15@nook.test", "kyc-cap15-store").await;
+        for i in 0..99 {
+            sqlx::query(
+                "INSERT INTO seller_kyc_documents
+                 (id, store_id, kind, file_path, file_name, content_type, size_bytes, superseded_at)
+                 VALUES (?, ?, 'nid_front', ?, ?, 'image/png', 67, datetime('now'))",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&store_id)
+            .bind(format!("kyc/{store_id}/seed-cap15-{i}.png"))
+            .bind(format!("seed-cap15-{i}.png"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let token = seller_token(&seller_id, "kyc-cap15@nook.test");
+        let app = test_app(state.clone());
+        let mut created = 0;
+        let mut rejected = 0;
+        for _batch in 0..2 {
+            let mut handles = Vec::new();
+            for _ in 0..2 {
+                let app = app.clone();
+                let token = token.clone();
+                handles.push(tokio::spawn(async move {
+                    kyc_upload(
+                        &app,
+                        &token,
+                        Some("nid_front"),
+                        "doc.png",
+                        "image/png",
+                        TINY_PNG,
+                    )
+                    .await
+                    .0
+                }));
+            }
+            for h in handles {
+                match h.await.unwrap() {
+                    StatusCode::CREATED => created += 1,
+                    StatusCode::BAD_REQUEST | StatusCode::TOO_MANY_REQUESTS => rejected += 1,
+                    other => panic!("parallel KYC cap upload must be 201, 400 or 429, got {other}"),
+                }
+            }
+        }
+        assert_eq!(created, 1, "exactly one racer may take the 100th slot");
+        assert_eq!(rejected, 3);
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM seller_kyc_documents WHERE store_id = ?")
+                .bind(&store_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(count, KYC_MAX_STORED_DOCS);
+        cleanup_kyc_files(&store_id);
+    }
+
+    // --- Council Loop 18 (BE-C, E8 §12): upload gate handlers ---
+
+    #[tokio::test]
+    async fn kyc_upload_gate_429_writes_nothing_and_burns_no_hourly_quota() {
+        // Pre-hold both per-store KYC permits (unique store slug,
+        // so no other test shares them): a valid upload must 429
+        // with the exact FE-parity envelope, write no row, and —
+        // proven by pre-burning 19 of the 20 hourly slots — burn
+        // no hourly quota: after release the same upload is the
+        // 20th and succeeds, the next is the hourly 429.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) =
+            make_seller(&pool, "kyc-gate18@nook.test", "kyc-gate18-store").await;
+        for _ in 0..KYC_UPLOADS_PER_HOUR - 1 {
+            check_rate_window(
+                "kyc-upload",
+                &store_id,
+                KYC_UPLOADS_PER_HOUR,
+                std::time::Duration::from_secs(3600),
+            )
+            .unwrap();
+        }
+        let token = seller_token(&seller_id, "kyc-gate18@nook.test");
+        let app = test_app(state.clone());
+        let held: Vec<_> = (0..crate::upload_gate::KYC_PER_STORE_LIMIT)
+            .map(|_| try_acquire_kyc(&store_id).unwrap())
+            .collect();
+        let (status, body) = kyc_upload(
+            &app,
+            &token,
+            Some("nid_front"),
+            "doc.png",
+            "image/png",
+            TINY_PNG,
+        )
+        .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(body["error"]["code"], "too_many_requests");
+        assert_eq!(
+            body["error"]["message"],
+            "too many requests: too many uploads in progress; try again in a few seconds"
+        );
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM seller_kyc_documents WHERE store_id = ?")
+                .bind(&store_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 0, "gate-rejected upload writes no row");
+        drop(held);
+        let (status, _) = kyc_upload(
+            &app,
+            &token,
+            Some("nid_front"),
+            "doc.png",
+            "image/png",
+            TINY_PNG,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "20th hourly slot still available: the gate 429 burned no quota"
+        );
+        let (status, _) = kyc_upload(
+            &app,
+            &token,
+            Some("nid_back"),
+            "doc.png",
+            "image/png",
+            TINY_PNG,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::TOO_MANY_REQUESTS,
+            "hourly window now exhausted"
+        );
+        cleanup_kyc_files(&store_id);
+    }
+
+    #[tokio::test]
+    async fn image_upload_gate_429_writes_nothing_and_burns_no_hourly_quota() {
+        // Mirror of the KYC gate test: pre-hold all 4 per-store
+        // image permits; valid upload 429s with the exact
+        // envelope and adds no image; pre-burning 99 of 100
+        // hourly slots proves the gate 429 burned no quota.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) =
+            make_seller(&pool, "img-gate18@nook.test", "img-gate18-store").await;
+        let pid = make_product(&state, &seller_id, "img-gate18@nook.test").await;
+        for _ in 0..PRODUCT_IMAGE_UPLOADS_PER_HOUR - 1 {
+            check_rate_window(
+                "product-image-upload",
+                &store_id,
+                PRODUCT_IMAGE_UPLOADS_PER_HOUR,
+                std::time::Duration::from_secs(3600),
+            )
+            .unwrap();
+        }
+        let token = seller_token(&seller_id, "img-gate18@nook.test");
+        let app = test_app(state.clone());
+        let held: Vec<_> = (0..crate::upload_gate::IMAGE_PER_STORE_LIMIT)
+            .map(|_| try_acquire_image(&store_id).unwrap())
+            .collect();
+        let (status, body) = upload_image_response(&app, &token, &pid).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(body["error"]["code"], "too_many_requests");
+        assert_eq!(
+            body["error"]["message"],
+            "too many requests: too many uploads in progress; try again in a few seconds"
+        );
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM product_images WHERE product_id = ?")
+                .bind(&pid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 0, "gate-rejected upload adds no image");
+        drop(held);
+        assert_eq!(
+            upload_image_status(&app, &token, &pid).await,
+            StatusCode::CREATED,
+            "100th hourly slot still available: the gate 429 burned no quota"
+        );
+        assert_eq!(
+            upload_image_status(&app, &token, &pid).await,
+            StatusCode::TOO_MANY_REQUESTS,
+            "hourly window now exhausted"
+        );
+        let urls: Vec<String> =
+            sqlx::query_scalar("SELECT url FROM product_images WHERE product_id = ?")
+                .bind(&pid)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        for url in urls {
+            let filename = url.trim_start_matches("/uploads/");
+            let _ = std::fs::remove_file(crate::uploads::upload_path(filename));
+        }
+    }
+
+    // --- Council Loop 18 (BE-C, E8 §13): creation-spam pair ---
+
+    async fn history_count(pool: &SqlitePool, order_id: &str) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM order_status_history WHERE order_id = ?")
+            .bind(order_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn shipping_override_noop_writes_no_history_and_genuine_changes_rate_limited() {
+        // E8 §13: every PATCH used to insert a history row, no-op
+        // included, unlimited. Now: no-op returns current detail
+        // with no row and no rate charge; genuine changes are
+        // 20/min per user; the 21st 429s with no row and the
+        // stored fee untouched; a no-op still succeeds after the
+        // window is exhausted.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "ship18@nook.test", "ship18-store").await;
+        let buyer_id = make_buyer(&pool, "ship18-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "placed").await;
+        let seller = auth(&seller_id, "ship18@nook.test", "seller");
+        // make_order seeds standard/৳60. All three no-op shapes.
+        for req in [
+            UpdateShippingRequest {
+                shipping_method: Some("standard".into()),
+                shipping_fee: Some(60),
+            },
+            UpdateShippingRequest {
+                shipping_method: None,
+                shipping_fee: Some(60),
+            },
+            UpdateShippingRequest {
+                shipping_method: Some("Standard".into()),
+                shipping_fee: None,
+            },
+        ] {
+            let out = update_order_shipping(
+                State(state.clone()),
+                seller.clone(),
+                Path(order_id.clone()),
+                Json(req),
+            )
+            .await
+            .unwrap();
+            assert_eq!(out.data.row.shipping_fee, 60);
+            assert_eq!(out.data.shipping_method, "standard");
+        }
+        assert_eq!(
+            history_count(&pool, &order_id).await,
+            0,
+            "no-op writes no history row"
+        );
+        // 20 genuine changes (alternating fee), each one row.
+        for i in 0..SHIPPING_OVERRIDES_PER_MIN {
+            let fee = if i % 2 == 0 { 61 } else { 62 };
+            let out = update_order_shipping(
+                State(state.clone()),
+                seller.clone(),
+                Path(order_id.clone()),
+                Json(UpdateShippingRequest {
+                    shipping_method: None,
+                    shipping_fee: Some(fee),
+                }),
+            )
+            .await
+            .unwrap();
+            assert_eq!(out.data.row.shipping_fee, fee);
+        }
+        assert_eq!(history_count(&pool, &order_id).await, 20);
+        // 21st genuine change in the minute: 429, no row, fee stays.
+        assert!(matches!(
+            update_order_shipping(
+                State(state.clone()),
+                seller.clone(),
+                Path(order_id.clone()),
+                Json(UpdateShippingRequest {
+                    shipping_method: None,
+                    shipping_fee: Some(63),
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::TooManyRequests(_)
+        ));
+        assert_eq!(
+            history_count(&pool, &order_id).await,
+            20,
+            "429 writes no history row"
+        );
+        let fee: i64 = sqlx::query_scalar("SELECT shipping_fee FROM orders WHERE id = ?")
+            .bind(&order_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(fee, 62, "429 leaves the stored fee untouched");
+        // No-op is not charged: still succeeds with the window full.
+        let out = update_order_shipping(
+            State(state.clone()),
+            seller.clone(),
+            Path(order_id.clone()),
+            Json(UpdateShippingRequest {
+                shipping_method: Some("standard".into()),
+                shipping_fee: Some(62),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.data.row.shipping_fee, 62);
+        assert_eq!(history_count(&pool, &order_id).await, 20);
+    }
+
+    async fn dispute_notify_count(pool: &SqlitePool, buyer_id: &str) -> i64 {
+        sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND kind = 'dispute'",
+        )
+        .bind(buyer_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn counter_offer_rate_limited_and_same_amount_skips_notify() {
+        // E8 §13: re-proposing was unlimited and notified the
+        // buyer every call. Now: identical pending amount skips
+        // the notification; 20/min per user; the 21st 429s with
+        // no offer change and no notification.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "co18@nook.test", "co18-store").await;
+        let buyer_id = make_buyer(&pool, "co18-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        let dispute_id = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let seller = auth(&seller_id, "co18@nook.test", "seller");
+        let offer = |amount: i64| {
+            counter_offer_dispute(
+                State(state.clone()),
+                seller.clone(),
+                Path(dispute_id.clone()),
+                Json(CounterOfferRequest { amount }),
+            )
+        };
+        // Normal flow: first offer notifies once.
+        assert_eq!(
+            offer(200).await.unwrap().data.counter_offer_amount,
+            Some(200)
+        );
+        assert_eq!(dispute_notify_count(&pool, &buyer_id).await, 1);
+        // Identical pending amount: no second notification.
+        assert_eq!(
+            offer(200).await.unwrap().data.counter_offer_amount,
+            Some(200)
+        );
+        assert_eq!(
+            dispute_notify_count(&pool, &buyer_id).await,
+            1,
+            "unchanged pending amount must not re-notify"
+        );
+        // Changed amount notifies again.
+        assert_eq!(
+            offer(201).await.unwrap().data.counter_offer_amount,
+            Some(201)
+        );
+        assert_eq!(dispute_notify_count(&pool, &buyer_id).await, 2);
+        // 17 more alternating genuine changes = 20 calls total,
+        // 19 notifications (only the same-amount call skipped).
+        for i in 0..17 {
+            let amount = if i % 2 == 0 { 200 } else { 201 };
+            let _ = offer(amount).await.unwrap();
+        }
+        assert_eq!(dispute_notify_count(&pool, &buyer_id).await, 19);
+        // 21st call in the minute: 429, no notify, offer untouched
+        // (last accepted amount was 200).
+        assert!(matches!(
+            offer(201).await.unwrap_err(),
+            ApiError::TooManyRequests(_)
+        ));
+        assert_eq!(
+            dispute_notify_count(&pool, &buyer_id).await,
+            19,
+            "429 sends no notification"
+        );
+        let amount: Option<i64> =
+            sqlx::query_scalar("SELECT counter_offer_amount FROM disputes WHERE id = ?")
+                .bind(&dispute_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(amount, Some(200), "429 leaves the offer untouched");
+    }
+
+    #[tokio::test]
+    async fn counter_offer_repropose_after_reject_notifies_again() {
+        // Same amount as a REJECTED offer is a genuinely new
+        // pending offer, so the buyer is notified again.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "co18r@nook.test", "co18r-store").await;
+        let buyer_id = make_buyer(&pool, "co18r-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        let dispute_id = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let seller = auth(&seller_id, "co18r@nook.test", "seller");
+        let _ = counter_offer_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+            Json(CounterOfferRequest { amount: 200 }),
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE disputes SET counter_offer_status = 'rejected' WHERE id = ?")
+            .bind(&dispute_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let out = counter_offer_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+            Json(CounterOfferRequest { amount: 200 }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.data.counter_offer_status.as_deref(), Some("pending"));
+        assert_eq!(dispute_notify_count(&pool, &buyer_id).await, 2);
+    }
+
+    #[tokio::test]
+    async fn order_status_note_capped_at_500_chars() {
+        // E8 §13: note had no length cap. 501 chars → 400 with no
+        // transition/history row; exactly 500 (Bangla, so chars
+        // not bytes) goes through and lands in history.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "note18@nook.test", "note18-store").await;
+        let buyer_id = make_buyer(&pool, "note18-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "placed").await;
+        let seller = auth(&seller_id, "note18@nook.test", "seller");
+        assert!(matches!(
+            update_order_status(
+                State(state.clone()),
+                seller.clone(),
+                Path(order_id.clone()),
+                Json(UpdateOrderStatusRequest {
+                    status: "confirmed".into(),
+                    note: Some("ক".repeat(501)),
+                    courier: None,
+                    tracking_number: None,
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        let status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = ?")
+            .bind(&order_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            status, "placed",
+            "over-cap note must not transition the order"
+        );
+        assert_eq!(history_count(&pool, &order_id).await, 0);
+        let out = update_order_status(
+            State(state.clone()),
+            seller.clone(),
+            Path(order_id.clone()),
+            Json(UpdateOrderStatusRequest {
+                status: "confirmed".into(),
+                note: Some("ক".repeat(500)),
+                courier: None,
+                tracking_number: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.data.row.status, "confirmed");
+        assert_eq!(history_count(&pool, &order_id).await, 1);
     }
 
     async fn make_buyer(pool: &SqlitePool, email: &str) -> String {
@@ -8526,7 +10515,7 @@ mod tests {
     #[tokio::test]
     async fn tracking_persisted_when_marking_shipped() {
         // Slice B2 (PK-E C-19): carrier + tracking land on the order row.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "trk@nook.test", "trk-store").await;
         let buyer_id = make_buyer(&pool, "trk-buyer@nook.test").await;
@@ -8559,7 +10548,7 @@ mod tests {
     async fn per_order_shipping_override() {
         // Slice B2 (PK-E C-11): seller changes method/fee pre-shipment;
         // the total is recomputed; after shipment it is a 409.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "ship@nook.test", "ship-store").await;
         let buyer_id = make_buyer(&pool, "ship-buyer@nook.test").await;
@@ -8662,7 +10651,7 @@ mod tests {
     async fn seller_counter_offer_and_messages() {
         // Slice B2 (PK-E C-22): seller proposes a counter-offer; the
         // thread is readable from the seller side too.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "co@nook.test", "co-store").await;
         let buyer_id = make_buyer(&pool, "co-buyer@nook.test").await;
@@ -8734,7 +10723,7 @@ mod tests {
     async fn register_rejects_common_password_and_stores_profile() {
         // S1: "password123" is denylisted on the seller path, exactly
         // like the buyer path.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let mut req = register_req("common@nook.test", "Common Store");
         req.account.password = "password123".into();
@@ -8772,7 +10761,7 @@ mod tests {
     #[tokio::test]
     async fn seller_escalate_dispute_flow() {
         // S9: open → escalated 200; repeat → 409; resolved → 409.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "esc@nook.test", "esc-store").await;
         let buyer_id = make_buyer(&pool, "esc-buyer@nook.test").await;
@@ -8838,7 +10827,7 @@ mod tests {
     async fn seller_second_cancel_is_409() {
         // S10: a second seller cancel of an already-cancelled order is
         // a 409, matching the buyer cancel path.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "c2@nook.test", "c2-store").await;
         let buyer_id = make_buyer(&pool, "c2-buyer@nook.test").await;
@@ -8882,7 +10871,7 @@ mod tests {
         // with no refund_amount defaults to the GOODS remainder (goods
         // 500 − already refunded 200 = 300), not the order total
         // remainder (360) — shipping is never refunded.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "rem@nook.test", "rem-store").await;
         let buyer_id = make_buyer(&pool, "rem-buyer@nook.test").await;
@@ -8923,7 +10912,7 @@ mod tests {
     async fn update_product_preserves_variant_ids_on_rename() {
         // S2: a variant PATCH that renames a variant must keep its UUID
         // so a later cancel still restores that variant's stock.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "var@nook.test", "var-store").await;
         let seller = auth(&seller_id, "var@nook.test", "seller");
@@ -9098,7 +11087,7 @@ mod tests {
         // S8-01 (seller half): `GET /seller/orders?page=1&per_page=20`
         // used to 400 — the flattened `Pagination` could not parse the
         // query. Flat fields parse, including search/from/to.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "pg@nook.test", "pg-store").await;
         let token = seller_token(&seller_id, "pg@nook.test");
@@ -9128,7 +11117,7 @@ mod tests {
         // S2: the documented 5 MB limit was unreachable under Axum 0.7's
         // 2 MiB default body limit. A 3 MB image must reach the handler
         // (201); a 6 MB one must hit the handler's own max-5MB 400.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "big@nook.test", "big-store").await;
         let pid = make_product(&state, &seller_id, "big@nook.test").await;
@@ -9197,7 +11186,7 @@ mod tests {
         // to disagree 58 vs 77 vs 77 because the dashboard and the
         // inventory filter had no `stock > 0` guard, so every
         // zero-stock product counted as "low stock".
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "low@nook.test", "low-store").await;
         let add_product = async |id: &str, stock: i64| {
@@ -9318,7 +11307,7 @@ mod tests {
         // product among hundreds without paging. It composes with the
         // low/out filters, and a LIKE wildcard in the query cannot
         // widen the match.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "invq@nook.test", "invq-store").await;
         for (id, name, stock) in [
@@ -9391,7 +11380,7 @@ mod tests {
         // only set deleted=1, so GET /uploads/<file> kept serving the
         // image of a deleted product (audit orphan
         // 13e71bf6-9e2a-4599-b3a6-fb1c565b8edf.png).
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, store_id) = make_seller(&pool, "delimg@nook.test", "delimg-store").await;
         // A real file under the uploads dir (uuid name, removed by the
@@ -9508,7 +11497,7 @@ mod tests {
 
     #[tokio::test]
     async fn seller_reviews_scoped_with_rating_summary() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (a_id, a_store) = make_seller(&pool, "ra@nook.test", "ra-store").await;
         let (b_id, _b_store) = make_seller(&pool, "rb@nook.test", "rb-store").await;
@@ -9615,7 +11604,7 @@ mod tests {
 
     #[tokio::test]
     async fn seller_reviews_empty_store_returns_null_rating() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "re@nook.test", "re-store").await;
         let res = list_seller_reviews(
@@ -9634,7 +11623,7 @@ mod tests {
 
     #[tokio::test]
     async fn seller_reviews_rejects_non_seller_and_storeless_seller() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let buyer_id = make_buyer(&pool, "rn-buyer@nook.test").await;
         let err = list_seller_reviews(
@@ -9663,7 +11652,7 @@ mod tests {
 
     #[tokio::test]
     async fn seller_qa_scoped_with_asker_names() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (a_id, _) = make_seller(&pool, "qa@nook.test", "qa-store").await;
         let (b_id, _) = make_seller(&pool, "qb@nook.test", "qb-store").await;
@@ -9735,7 +11724,7 @@ mod tests {
 
     #[tokio::test]
     async fn seller_qa_empty_store_returns_empty() {
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_id, _) = make_seller(&pool, "qe@nook.test", "qe-store").await;
         let res = list_seller_qa(
@@ -9756,7 +11745,7 @@ mod tests {
         // return-type disputes (a return request IS a dispute of type
         // `return`); refund/damaged disputes stay on the Disputes tab
         // and another store's returns never leak.
-        let pool = test_pool().await;
+        let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let (seller_a, store_a) = make_seller(&pool, "ra@nook.test", "ra-store").await;
         let (seller_b, store_b) = make_seller(&pool, "rb@nook.test", "rb-store").await;
@@ -9862,5 +11851,352 @@ mod tests {
             .unwrap_err(),
             ApiError::NotFound(_)
         ));
+    }
+
+    // -----------------------------------------------------------------
+    // Council Loop 17 (BE-C, E8 §12): creation-spam caps. Store
+    // slugs are unique to these tests because the rate limiter is
+    // process-global and make_seller uses the slug as the store id.
+    // -----------------------------------------------------------------
+
+    #[tokio::test]
+    async fn seller_dispute_reply_length_and_rate_caps_l17() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "bec17r@nook.test", "bec17-reply").await;
+        let buyer_id = make_buyer(&pool, "bec17r-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        let dispute_id = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let seller = auth(&seller_id, "bec17r@nook.test", "seller");
+        let reply = |message: String| {
+            reply_dispute(
+                State(state.clone()),
+                seller.clone(),
+                Path(dispute_id.clone()),
+                Json(DisputeReplyRequest { message }),
+            )
+        };
+        // 2001 chars -> 400, and nothing is written or notified.
+        let err = reply("x".repeat(2001)).await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert!(err.to_string().contains("max 2000 chars"));
+        // Exactly 2000 Bangla chars (~6000 bytes) is inside the cap:
+        // chars are counted, not bytes, mirroring the buyer side.
+        let _ = reply("ক".repeat(2000)).await.unwrap();
+        // 19 more replies reach the 20/min cap exactly.
+        for i in 0..19 {
+            let _ = reply(format!("reply {i}")).await.unwrap();
+        }
+        // The 21st is a clean 429: no message row, no append to the
+        // legacy seller_reply, no buyer notification.
+        let err = reply("one too many".into()).await.unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let messages: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM dispute_messages WHERE dispute_id = ? AND author_role = 'seller'",
+        )
+        .bind(&dispute_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(messages, 20);
+        let legacy: Option<String> =
+            sqlx::query_scalar("SELECT seller_reply FROM disputes WHERE id = ?")
+                .bind(&dispute_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(!legacy.unwrap_or_default().contains("one too many"));
+        let notifs: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND kind = 'dispute'",
+        )
+        .bind(&buyer_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(notifs, 20);
+    }
+
+    #[tokio::test]
+    async fn seller_product_create_rate_counted_per_product_l17() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        // Normal use: single + small bulk on a fresh store pass.
+        let (ok_id, _) = make_seller(&pool, "bec17p2@nook.test", "bec17-prod-ok").await;
+        let ok_seller = auth(&ok_id, "bec17p2@nook.test", "seller");
+        let _ = create_product(
+            State(state.clone()),
+            ok_seller.clone(),
+            Json(product_req(Some("draft"))),
+        )
+        .await
+        .unwrap();
+        let bulk = bulk_products(
+            State(state.clone()),
+            ok_seller.clone(),
+            Json(BulkProductsRequest {
+                products: vec![product_req(Some("draft")), product_req(Some("draft"))],
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bulk.data.created.len(), 2);
+
+        // Near the ceiling: charge the window to limit-2 directly
+        // (creating 1998 real products would only test insert
+        // speed), then prove the counting is per product.
+        let (seller_id, store_id) = make_seller(&pool, "bec17p@nook.test", "bec17-prod").await;
+        let seller = auth(&seller_id, "bec17p@nook.test", "seller");
+        check_rate_window_n(
+            "seller-product-create",
+            &store_id,
+            PRODUCT_CREATES_PER_DAY,
+            std::time::Duration::from_secs(24 * 3600),
+            PRODUCT_CREATES_PER_DAY - 2,
+        )
+        .unwrap();
+        // A bulk of 3 would cross the ceiling: 429 pre-flight and
+        // ZERO inserted (bulk is per-item, not atomic, so this
+        // check is the only thing preventing a partial flood). If
+        // bulk counted as 1 request, this would wrongly pass.
+        let err = bulk_products(
+            State(state.clone()),
+            seller.clone(),
+            Json(BulkProductsRequest {
+                products: vec![
+                    product_req(Some("draft")),
+                    product_req(Some("draft")),
+                    product_req(Some("draft")),
+                ],
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE store_id = ?")
+            .bind(&store_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0, "over-limit bulk must insert nothing");
+        // The blocked bulk burned no headroom: the 2 that fit pass.
+        let bulk = bulk_products(
+            State(state.clone()),
+            seller.clone(),
+            Json(BulkProductsRequest {
+                products: vec![product_req(Some("draft")), product_req(Some("draft"))],
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bulk.data.created.len(), 2);
+        // At the ceiling, single create and bulk alike are 429 and
+        // insert nothing more.
+        let err = create_product(
+            State(state.clone()),
+            seller.clone(),
+            Json(product_req(Some("draft"))),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let err = bulk_products(
+            State(state.clone()),
+            seller.clone(),
+            Json(BulkProductsRequest {
+                products: vec![product_req(Some("draft"))],
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE store_id = ?")
+            .bind(&store_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[tokio::test]
+    async fn seller_coupon_create_rate_cap_l17() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "bec17c@nook.test", "bec17-coupon").await;
+        let seller = auth(&seller_id, "bec17c@nook.test", "seller");
+        let coupon = |code: String| {
+            create_coupon(
+                State(state.clone()),
+                seller.clone(),
+                Json(CreateCouponRequest {
+                    code,
+                    kind: "percent".into(),
+                    percent: Some(10),
+                    off: Some(0),
+                    min_spend: Some(0),
+                    scope: "store".into(),
+                    product_id: None,
+                    max_discount: None,
+                    expires_at: None,
+                    is_select: None,
+                }),
+            )
+        };
+        for i in 0..COUPON_CREATES_PER_DAY {
+            let _ = coupon(format!("BEC17-{i:02}")).await.unwrap();
+        }
+        // The 21st in the window is a clean 429 and squats no code.
+        let err = coupon("BEC17-OVER".into()).await.unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE store_id = ?")
+                .bind(&store_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(count, i64::from(COUPON_CREATES_PER_DAY));
+        // Uniqueness behaviour is unchanged even with the window
+        // exhausted: a duplicate code still 409s, not 429.
+        let err = coupon("bec17-00".into()).await.unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+    }
+
+    #[tokio::test]
+    async fn seller_write_churn_caps_l19() {
+        // Loop 19 (E8 §15): inventory + product PATCH share the
+        // 60/min per-store heavy-write bucket; store PATCH draws on
+        // the separate 120/min per-user write-churn bucket; another
+        // store is unaffected throughout.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, _store_id) = make_seller(&pool, "be2churn@nook.test", "be2-churn").await;
+        let seller = auth(&seller_id, "be2churn@nook.test", "seller");
+        let pid = make_product(&state, &seller_id, "be2churn@nook.test").await;
+        let inventory = |stock: i64| {
+            update_inventory(
+                State(state.clone()),
+                seller.clone(),
+                Path(pid.clone()),
+                Json(UpdateStockRequest {
+                    stock: Some(stock),
+                    variant_id: None,
+                }),
+            )
+        };
+        // The full heavy-write allowance passes.
+        for _ in 0..crate::ratelimit::limits::SELLER_HEAVY_WRITE_PER_MIN {
+            let _ = inventory(10).await.unwrap();
+        }
+        // The next inventory PATCH is a clean 429 and writes nothing.
+        let err = inventory(99).await.unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
+            .bind(&pid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stock, 10);
+        // Product PATCH shares the exhausted bucket.
+        let err = update_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+            Json(serde_json::from_value(json!({ "price": 1500 })).unwrap()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        // Store PATCH is a different bucket: full write-churn
+        // allowance passes, then 429.
+        let store_patch = || {
+            update_store(
+                State(state.clone()),
+                seller.clone(),
+                Json(serde_json::from_value(json!({})).unwrap()),
+            )
+        };
+        for _ in 0..crate::ratelimit::limits::WRITE_CHURN_PER_MIN {
+            let _ = store_patch().await.unwrap();
+        }
+        let err = store_patch().await.unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        // Another seller/store is unaffected by either bucket.
+        let (other_id, _other_store) =
+            make_seller(&pool, "be2churn2@nook.test", "be2-churn-2").await;
+        let other_pid = make_product(&state, &other_id, "be2churn2@nook.test").await;
+        let _ = update_inventory(
+            State(state.clone()),
+            auth(&other_id, "be2churn2@nook.test", "seller"),
+            Path(other_pid),
+            Json(UpdateStockRequest {
+                stock: Some(5),
+                variant_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn withdrawal_pending_count_cap_l17() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "bec17w@nook.test", "bec17-withdraw").await;
+        let buyer_id = make_buyer(&pool, "bec17w-buyer@nook.test").await;
+        // Completed ৳10,000 order -> ৳9,500 available, so the cap
+        // (not the balance) is what stops the splitting below.
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total)
+             VALUES (?, ?, ?, 'NK-BEC17', 'completed', 10000, 10000)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let seller = auth(&seller_id, "bec17w@nook.test", "seller");
+        let split = |amount: i64| {
+            withdraw(
+                State(state.clone()),
+                seller.clone(),
+                Json(WithdrawRequest {
+                    amount,
+                    method: Some("bKash".into()),
+                }),
+            )
+        };
+        // ৳1 splits up to the pending cap pass (no invented minimum).
+        let mut first_id = String::new();
+        for i in 0..MAX_PENDING_WITHDRAWALS {
+            let w = split(1).await.unwrap();
+            if i == 0 {
+                first_id = w.data["withdrawal"]["id"].as_str().unwrap().to_string();
+            }
+        }
+        // The next split is a clean 409: no row, no notification.
+        let err = split(1).await.unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        assert!(err.to_string().contains("pending withdrawals"));
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM seller_withdrawals WHERE store_id = ? AND status = 'pending'",
+        )
+        .bind(&store_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(pending, MAX_PENDING_WITHDRAWALS);
+        let notifs: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND kind = 'payout'",
+        )
+        .bind(&seller_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(notifs, MAX_PENDING_WITHDRAWALS);
+        // Cancelling one frees a slot immediately.
+        let _ = cancel_withdrawal(State(state.clone()), seller.clone(), Path(first_id))
+            .await
+            .unwrap();
+        let _ = split(1).await.unwrap();
     }
 }

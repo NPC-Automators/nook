@@ -42,8 +42,8 @@ use crate::models::product::StoreSummary;
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::pricing::coupon_expired;
 use crate::ratelimit::{
-    check_rate,
-    limits::{AFFILIATE_PER_MIN, IPR_PER_MIN},
+    check_rate, check_write_churn,
+    limits::{AFFILIATE_PER_MIN, COUPON_COLLECT_PER_MIN, IPR_PER_MIN},
 };
 use crate::state::AppState;
 
@@ -132,6 +132,8 @@ async fn follow_store(
     auth: AuthUser,
 ) -> Result<(StatusCode, Json<ApiResponse<FollowResponse>>)> {
     let store_id = active_store_id(&state.pool, &id).await?;
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     // Idempotent: following twice stays followed (INSERT OR IGNORE).
     let inserted =
         sqlx::query("INSERT OR IGNORE INTO store_follows (user_id, store_id) VALUES (?, ?)")
@@ -160,6 +162,8 @@ async fn unfollow_store(
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<FollowResponse>>> {
     let store_id = active_store_id(&state.pool, &id).await?;
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     // Idempotent the other way: unfollowing a store you do not follow
     // is still a success with followed=false.
     sqlx::query("DELETE FROM store_follows WHERE user_id = ? AND store_id = ?")
@@ -209,7 +213,11 @@ async fn list_followed_stores(
     let items: Vec<StoreSummary> = sqlx::query_as(
         "SELECT s.id, s.name, s.slug, s.rating, s.followers, \
          (SELECT COUNT(*) FROM store_follows f2 WHERE f2.store_id = s.id) AS follow_count, \
-         COUNT(p.id) AS product_count, s.tier, s.since, s.country \
+         COUNT(p.id) AS product_count, \
+         s.tier, COALESCE(s.since, CAST(strftime('%Y', s.created_at) AS INTEGER)) AS since, \
+         s.country, s.address AS city, \
+         (SELECT GROUP_CONCAT(c.name, ', ') FROM json_each(s.categories) je \
+          JOIN categories c ON c.id = je.value) AS specialties \
          FROM store_follows f JOIN stores s ON s.id = f.store_id \
          LEFT JOIN products p ON p.store_id = s.id AND p.deleted = 0 AND p.status = 'active' \
          WHERE f.user_id = ? AND s.status = 'active' \
@@ -390,6 +398,10 @@ async fn collect_coupon(
     Path(code): Path<String>,
     auth: AuthUser,
 ) -> Result<(StatusCode, Json<ApiResponse<CollectResponse>>)> {
+    // Loop 16 (E8 P2 / BE-7): collect is a code-guessing oracle if
+    // unthrottled — cap attempts per user, same bound as validate
+    // (enforced for validate/validate-many in ratelimit middleware).
+    check_rate("coupon-collect", &auth.user_id, COUPON_COLLECT_PER_MIN)?;
     let code = code.trim().to_string();
     if code.is_empty() {
         return Err(ApiError::BadRequest("code is required".into()));
@@ -404,6 +416,23 @@ async fn collect_coupon(
     .ok_or_else(|| ApiError::NotFound(format!("coupon not found: {code}")))?;
     let coupon_id: String = row.try_get("id")?;
     let coupon_code: String = row.try_get("code")?;
+    // Loop 16 (E8 P2 / BE-7): a coupon bound to another user
+    // (migration 007 `user_coupons`, e.g. a coin-exchange code) is
+    // indistinguishable from unknown — the same mask validate
+    // (coupons.rs `evaluate_coupon`, bound check first) and
+    // GET /coupons/:code apply. Without it, a guessed bound code
+    // answered 201/409 vs 404 for unknown (an existence oracle) and
+    // landed in the guesser's wallet. Checked before the
+    // inactive/expired conflicts so those cannot leak existence
+    // either; the bound owner collecting their own coupon is fine.
+    let bound_owner: Option<String> =
+        sqlx::query_scalar("SELECT user_id FROM user_coupons WHERE coupon_id = ?")
+            .bind(&coupon_id)
+            .fetch_optional(&state.pool)
+            .await?;
+    if bound_owner.as_deref().is_some_and(|o| o != auth.user_id) {
+        return Err(ApiError::NotFound(format!("coupon not found: {code}")));
+    }
     if row.try_get::<i64, _>("active")? == 0 {
         return Err(ApiError::Conflict(
             "coupon is inactive and cannot be collected".into(),
@@ -1458,6 +1487,139 @@ mod tests {
             .data;
         assert!(recs.records.is_empty());
         assert!(recs.note.contains("No help/Eva service records exist yet"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn coupon_collect_masks_bound_coupon_like_validate_and_get() {
+        // Loop 16 (E8 P2 / BE-7): a coupon bound to another user
+        // must collect as not-found — same error as an unknown
+        // code — never 201/409, and never land in the guesser's
+        // wallet. The bound owner can still collect their own.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        sqlx::query("INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, max_discount, active) VALUES ('c-bound', 'BOUND10', 'percent', 10, 0, 0, 'sitewide', NULL, 1), ('c-bound-off', 'BOUNDOFF', 'percent', 10, 0, 0, 'sitewide', NULL, 0)")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO user_coupons (user_id, coupon_id) VALUES ('u-other', 'c-bound'), ('u-other', 'c-bound-off')")
+            .execute(&pool).await.unwrap();
+        let st = state(pool);
+        // Guesser: bound code is indistinguishable from unknown,
+        // including when the bound coupon is inactive (mask runs
+        // before the inactive conflict).
+        for code in ["BOUND10", "bound10", "BOUNDOFF"] {
+            let err = collect_coupon(State(st.clone()), Path(code.into()), buyer())
+                .await
+                .unwrap_err();
+            assert!(matches!(err, ApiError::NotFound(_)), "code={code}");
+            assert_eq!(
+                err.to_string(),
+                format!("not found: coupon not found: {code}")
+            );
+        }
+        // Nothing landed in the guesser's wallet.
+        let wallet: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM coupon_wallet WHERE user_id = 'u-buyer'")
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(wallet, 0);
+        // Owner collects their own bound coupon fine; their own
+        // inactive bound coupon still conflicts (real state, no
+        // mask needed for the owner).
+        let (code, res) = collect_coupon(State(st.clone()), Path("BOUND10".into()), other())
+            .await
+            .unwrap();
+        assert_eq!(code, StatusCode::CREATED);
+        assert_eq!(res.0.data.code, "BOUND10");
+        let err = collect_coupon(State(st.clone()), Path("BOUNDOFF".into()), other())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn coupon_collect_is_rate_limited_per_user() {
+        // Loop 16 (BE-7): guessing via collect stops at the same
+        // per-minute bound as validate. A unique user id keeps
+        // this off every other test's bucket; the rate check runs
+        // before any DB lookup, so unknown codes still count.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        let guesser = AuthUser {
+            user_id: format!("u-collect-rl-{}", Uuid::new_v4()),
+            email: "rl@t.test".into(),
+            role: "buyer".into(),
+        };
+        for _ in 0..COUPON_COLLECT_PER_MIN {
+            let err = collect_coupon(
+                State(st.clone()),
+                Path("GUESS".into()),
+                AuthUser {
+                    user_id: guesser.user_id.clone(),
+                    email: guesser.email.clone(),
+                    role: guesser.role.clone(),
+                },
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::NotFound(_)));
+        }
+        let err = collect_coupon(State(st.clone()), Path("GUESS".into()), guesser)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn follow_cycle_write_churn_cap_l20() {
+        // Loop 20 (E8 §4): follow/unfollow cycles share the
+        // 120/min write-churn bucket. Unique user id.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('l20-follow', 'l20f@t', 'x', 'L20', 'buyer')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let st = state(pool.clone());
+        let auth = AuthUser {
+            user_id: "l20-follow".into(),
+            email: "l20f@t".into(),
+            role: "buyer".into(),
+        };
+        for _ in 0..60 {
+            let _ = follow_store(State(st.clone()), Path("urban".into()), auth.clone())
+                .await
+                .unwrap();
+            let _ = unfollow_store(State(st.clone()), Path("urban".into()), auth.clone())
+                .await
+                .unwrap();
+        }
+        let err = follow_store(State(st.clone()), Path("urban".into()), auth.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let n: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM store_follows WHERE user_id = 'l20-follow'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(n, 0);
+        // Unknown store still 404s first; another user is fine.
+        assert!(matches!(
+            follow_store(State(st.clone()), Path("nope".into()), auth)
+                .await
+                .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        let _ = follow_store(State(st), Path("urban".into()), other())
+            .await
+            .unwrap();
         std::fs::remove_dir_all(&dir).ok();
     }
 }

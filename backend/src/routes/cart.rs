@@ -21,6 +21,7 @@ use crate::pricing::{
     clamp_qty, coupon_expired, effective_unit_price, subtotal, Coupon, CouponKind, CouponScope,
     PricedLine, MAX_QTY,
 };
+use crate::ratelimit::check_cart_write;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -539,10 +540,39 @@ async fn add_to_cart(
     if requested <= 0 {
         return Err(ApiError::BadRequest("qty must be at least 1".into()));
     }
+    // Loop 20 (E8 §4): cart-write cap (separate 300/min bucket —
+    // qty-stepper bursts stay far under it), after auth.
+    check_cart_write(&auth.user_id)?;
+
+    // Loop 6 (S6-BE-2, E3-P3): retry the transaction on SQLITE_BUSY —
+    // a double-tap on Add to cart used to 500 one of the two taps
+    // (BUSY_SNAPSHOT, which the 5 s busy_timeout never covers). The
+    // post-commit reload stays outside the retry, so a failure after
+    // commit can never double-add.
+    let clamp = retry_on_busy(|| add_to_cart_tx(&state, &auth, &body, requested)).await?;
+    let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
+    Ok(Json(ApiResponse::new(cart_response_with_unavailable(
+        &lines,
+        vec![],
+        clamp,
+    ))))
+}
+
+/// The add-to-cart transaction: merge with the existing line for the
+/// same (product, variant), then clamp (scan bug #7). Returns the clamp
+/// notice, if the merge was clamped down. Runs inside
+/// [`retry_on_busy`] — it must do no work outside its transaction, so
+/// a retried attempt never applies a write twice.
+async fn add_to_cart_tx(
+    state: &AppState,
+    auth: &AuthUser,
+    body: &AddToCartBody,
+    requested: i64,
+) -> Result<Option<ClampNotice>> {
     // B3-23: the whole read-modify-write runs in one transaction so
     // concurrent adds of the same product cannot lost-update or hit a
     // PK violation. B3-07: deleted / draft products are rejected here.
-    let mut tx = state.pool.begin().await?;
+    let mut tx = begin_write_tx(&state.pool).await?;
     // Product must exist and be sellable; variant (if given) must belong to it.
     let product = sqlx::query(
         "SELECT price, stock, max_per_shopper FROM products
@@ -649,12 +679,60 @@ async fn add_to_cart(
             .await?;
     }
     tx.commit().await?;
-    let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
-    Ok(Json(ApiResponse::new(cart_response_with_unavailable(
-        &lines,
-        vec![],
-        clamp,
-    ))))
+    Ok(clamp)
+}
+
+/// Begin a cart write transaction with `BEGIN IMMEDIATE` (Loop 11 R4,
+/// BE-2 round 2). A deferred transaction reads first and only tries to
+/// take the write lock at its first write; if ANY other writer commits
+/// in between, SQLite fails that write instantly with
+/// SQLITE_BUSY_SNAPSHOT and the 5 s busy_timeout never fires. The
+/// Loop 6 retry masked this at normal load, but under council load
+/// (loadavg 38-46) the read->write window stretched to hundreds of ms
+/// and all 5 attempts were invalidated the same way: 2/12 live
+/// parallel double-add rounds 500d with qty stuck at 1. BEGIN
+/// IMMEDIATE takes the reserved lock up front — contenders queue on
+/// busy_timeout instead of snapshot-failing, and the reads inside see
+/// a snapshot no other writer can invalidate. [`retry_on_busy`] stays
+/// as the backstop for a lock holder outliving busy_timeout.
+async fn begin_write_tx(pool: &sqlx::SqlitePool) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
+    Ok(pool.begin_with("BEGIN IMMEDIATE").await?)
+}
+
+/// Retry a cart write when SQLite reports the DB locked (SQLITE_BUSY,
+/// including the BUSY_SNAPSHOT form): a deferred transaction that
+/// reads first and then tries to write after another connection
+/// committed fails instantly — the 5 s busy_timeout never fires for
+/// BUSY_SNAPSHOT, so a double-tap on Add to cart 500d one of the two
+/// taps instead of merging (Loop 6, S6-BE-2: 9/9 concurrent
+/// double-add rounds failed this way). Retrying re-reads and merges;
+/// the failed attempt's transaction is rolled back on drop and the
+/// retry only ever re-runs uncommitted work, so no write is applied
+/// twice. Only `ApiError::Internal("database error")` is retried —
+/// inside the cart transactions that is exactly the `From<sqlx::Error>`
+/// mapping, and business errors (400/404/409) never retry.
+async fn retry_on_busy<F, Fut, T>(mut run: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let mut delay = std::time::Duration::from_millis(10);
+    let mut attempt = 0;
+    loop {
+        match run().await {
+            Ok(value) => return Ok(value),
+            Err(err) if is_retryable_db_error(&err) && attempt < 4 => {
+                attempt += 1;
+                tokio::time::sleep(delay).await;
+                delay *= 2;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+fn is_retryable_db_error(err: &ApiError) -> bool {
+    matches!(err, ApiError::Internal(msg) if msg == "database error")
 }
 
 #[derive(Debug, Deserialize)]
@@ -748,12 +826,33 @@ async fn update_cart_item(
     Path(product_id): Path<String>,
     Json(body): Json<UpdateCartBody>,
 ) -> Result<Json<ApiResponse<CartResponse>>> {
-    // B3-23: read + write inside one transaction.
-    let mut tx = state.pool.begin().await?;
+    // Loop 20 (E8 §4): cart-write cap (separate 300/min bucket —
+    // qty-stepper bursts stay far under it), after auth.
+    check_cart_write(&auth.user_id)?;
+    // Same BUSY_SNAPSHOT retry as the add path (Loop 6, S6-BE-2):
+    // a double-tap on +/- is the same read-then-write race.
+    let clamp = retry_on_busy(|| update_cart_item_tx(&state, &auth, &product_id, &body)).await?;
+    let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
+    Ok(Json(ApiResponse::new(cart_response_with_unavailable(
+        &lines,
+        vec![],
+        clamp,
+    ))))
+}
+
+/// The update transaction (see [`add_to_cart_tx`]): read + write
+/// inside one transaction (B3-23), retried on SQLITE_BUSY.
+async fn update_cart_item_tx(
+    state: &AppState,
+    auth: &AuthUser,
+    product_id: &str,
+    body: &UpdateCartBody,
+) -> Result<Option<ClampNotice>> {
+    let mut tx = begin_write_tx(&state.pool).await?;
     let (_current, stock, max_per_shopper) = find_cart_line(
         &mut tx,
         &auth.user_id,
-        &product_id,
+        product_id,
         body.variant_id.as_deref(),
     )
     .await?;
@@ -765,7 +864,7 @@ async fn update_cart_item(
         delete_line(
             &mut tx,
             &auth.user_id,
-            &product_id,
+            product_id,
             body.variant_id.as_deref(),
         )
         .await?;
@@ -781,7 +880,7 @@ async fn update_cart_item(
             )
             .bind(clamped)
             .bind(&auth.user_id)
-            .bind(&product_id)
+            .bind(product_id)
             .bind(v)
             .execute(&mut *tx)
             .await?;
@@ -791,18 +890,13 @@ async fn update_cart_item(
             )
             .bind(clamped)
             .bind(&auth.user_id)
-            .bind(&product_id)
+            .bind(product_id)
             .execute(&mut *tx)
             .await?;
         }
     }
     tx.commit().await?;
-    let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
-    Ok(Json(ApiResponse::new(cart_response_with_unavailable(
-        &lines,
-        vec![],
-        clamp,
-    ))))
+    Ok(clamp)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -830,18 +924,38 @@ async fn delete_cart_item(
     // "remove this product"), and only a product with no cart lines
     // at all 404s.
     let variant_id = body.and_then(|Json(b)| b.variant_id).or(q.variant_id);
-    let mut tx = state.pool.begin().await?;
-    match variant_id.as_deref() {
+    // Loop 20 (E8 §4): cart-write cap (separate 300/min bucket —
+    // qty-stepper bursts stay far under it), after auth.
+    check_cart_write(&auth.user_id)?;
+
+    // Same BUSY_SNAPSHOT retry as the add path (Loop 6, S6-BE-2):
+    // a double-tap on remove is the same read-then-write race.
+    retry_on_busy(|| delete_cart_item_tx(&state, &auth, &product_id, variant_id.as_deref()))
+        .await?;
+    let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
+    Ok(Json(ApiResponse::new(cart_response(&lines))))
+}
+
+/// The delete transaction (see [`add_to_cart_tx`]): find + delete
+/// inside one transaction, retried on SQLITE_BUSY.
+async fn delete_cart_item_tx(
+    state: &AppState,
+    auth: &AuthUser,
+    product_id: &str,
+    variant_id: Option<&str>,
+) -> Result<()> {
+    let mut tx = begin_write_tx(&state.pool).await?;
+    match variant_id {
         Some(v) => {
-            let _ = find_cart_line(&mut tx, &auth.user_id, &product_id, Some(v)).await?;
-            delete_line(&mut tx, &auth.user_id, &product_id, Some(v)).await?;
+            let _ = find_cart_line(&mut tx, &auth.user_id, product_id, Some(v)).await?;
+            delete_line(&mut tx, &auth.user_id, product_id, Some(v)).await?;
         }
         None => {
             let n: i64 = sqlx::query_scalar(
                 "SELECT COUNT(*) FROM carts WHERE user_id = ? AND product_id = ?",
             )
             .bind(&auth.user_id)
-            .bind(&product_id)
+            .bind(product_id)
             .fetch_one(&mut *tx)
             .await?;
             if n == 0 {
@@ -849,20 +963,22 @@ async fn delete_cart_item(
             }
             sqlx::query("DELETE FROM carts WHERE user_id = ? AND product_id = ?")
                 .bind(&auth.user_id)
-                .bind(&product_id)
+                .bind(product_id)
                 .execute(&mut *tx)
                 .await?;
         }
     }
     tx.commit().await?;
-    let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
-    Ok(Json(ApiResponse::new(cart_response(&lines))))
+    Ok(())
 }
 
 async fn clear_cart(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<CartResponse>>> {
+    // Loop 20 (E8 §4): cart-write cap (separate 300/min bucket —
+    // qty-stepper bursts stay far under it), after auth.
+    check_cart_write(&auth.user_id)?;
     sqlx::query("DELETE FROM carts WHERE user_id = ?")
         .bind(&auth.user_id)
         .execute(&state.pool)
@@ -888,11 +1004,26 @@ mod tests {
     use sqlx::SqlitePool;
     use uuid::Uuid;
 
-    async fn test_pool() -> SqlitePool {
+    /// RAII guard for a test's temp DB dir: removed when the test ends.
+    /// Council Loop 3 (BE-1): same pattern as seller.rs — every test
+    /// leaked its temp DB dir (~140 MB per full run across these
+    /// modules), and a full TMPDIR made tests fail with SQLITE_FULL.
+    /// Unlinking open SQLite files is safe on Linux, so drop order vs.
+    /// the pool is harmless.
+    struct TestDir(std::path::PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    async fn test_pool() -> (SqlitePool, TestDir) {
         let dir = std::env::temp_dir().join(format!("nook-cart-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
-        connect_and_migrate(&url).await.expect("migrations")
+        let pool = connect_and_migrate(&url).await.expect("migrations");
+        (pool, TestDir(dir))
     }
 
     fn test_state(pool: SqlitePool) -> AppState {
@@ -945,7 +1076,7 @@ mod tests {
     async fn add_clamped_to_stock_returns_clamped_from_and_notice() {
         // FIX2-B1 (L2-D N2): asking for 95 of a stock-89 item used to
         // silently store 89. The response now says so.
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         seed_shop(&pool).await;
         let state = test_state(pool);
         let resp = add_to_cart(
@@ -978,7 +1109,7 @@ mod tests {
         // product with stock 5 used to store qty 8 (variant stock
         // only) and then 409 at checkout. The cart clamps to
         // min(variant, product) = 5.
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         seed_shop(&pool).await;
         sqlx::query(
             "INSERT INTO products (id, store_id, category, name, price, original, stock, max_per_shopper)
@@ -1012,7 +1143,7 @@ mod tests {
 
     #[tokio::test]
     async fn add_unclamped_has_no_clamp_fields() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         seed_shop(&pool).await;
         let state = test_state(pool);
         let resp = add_to_cart(
@@ -1037,7 +1168,7 @@ mod tests {
 
     #[tokio::test]
     async fn add_clamped_by_max_per_shopper_names_the_cap() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         seed_shop(&pool).await;
         let state = test_state(pool);
         let resp = add_to_cart(
@@ -1059,7 +1190,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_clamped_returns_clamped_from() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         seed_shop(&pool).await;
         let state = test_state(pool.clone());
         let added = add_to_cart(
@@ -1106,7 +1237,7 @@ mod tests {
         // variant_id 404d on variant lines (only the no-variant line
         // was looked up). All three shapes must remove the line; the
         // UI path (query param) keeps working.
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         seed_shop(&pool).await;
         seed_variant_product(&pool).await;
         let state = test_state(pool);
@@ -1194,5 +1325,295 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
+    }
+
+    #[tokio::test]
+    async fn add_same_product_twice_merges_sequential() {
+        // Loop 6 (S6-BE-2, E3-P3): sequential adds of the same
+        // product+variant merge into one line — the dedupe the
+        // endpoint is supposed to do.
+        let (pool, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        let state = test_state(pool);
+        for _ in 0..2 {
+            let resp = add_to_cart(
+                State(state.clone()),
+                buyer(),
+                Json(AddToCartBody {
+                    product_id: "p-stock".into(),
+                    variant_id: None,
+                    qty: Some(1),
+                }),
+            )
+            .await
+            .unwrap();
+            assert_eq!(resp.data.stores.len(), 1);
+            assert_eq!(resp.data.stores[0].lines.len(), 1);
+        }
+        let cart = get_cart(State(state), buyer()).await.unwrap();
+        assert_eq!(cart.data.stores[0].lines.len(), 1);
+        assert_eq!(cart.data.stores[0].lines[0].qty, 2);
+        assert_eq!(cart.data.item_count, 2);
+    }
+
+    #[tokio::test]
+    async fn add_no_variant_then_variant_makes_two_lines() {
+        // Loop 6 (S6-BE-2, E3-P3): a no-variant add and a variant add
+        // of the same product are DIFFERENT dedupe keys, so they stay
+        // two lines — by design, not a merge failure. The frontend
+        // must send one variant key consistently; the backend pins
+        // this behaviour here so any future merge is deliberate.
+        let (pool, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        seed_variant_product(&pool).await;
+        let state = test_state(pool);
+        let _ = add_to_cart(
+            State(state.clone()),
+            buyer(),
+            Json(AddToCartBody {
+                product_id: "p-stock".into(),
+                variant_id: None,
+                qty: Some(1),
+            }),
+        )
+        .await
+        .unwrap();
+        let resp = add_to_cart(
+            State(state.clone()),
+            buyer(),
+            Json(AddToCartBody {
+                product_id: "p-stock".into(),
+                variant_id: Some("v-m".into()),
+                qty: Some(1),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.data.stores[0].lines.len(), 2);
+        assert_eq!(resp.data.item_count, 2);
+    }
+
+    #[tokio::test]
+    async fn concurrent_adds_merge_instead_of_500() {
+        // Loop 6 (S6-BE-2, E3-P3): two simultaneous adds of the same
+        // product (a double-tap on Add to cart) used to fail one tap
+        // with HTTP 500 "database is locked" (SQLITE_BUSY_SNAPSHOT:
+        // the deferred transaction read first, then the other
+        // connection committed, and the 5 s busy_timeout never fires
+        // for the snapshot form). Live: 9/9 parallel double-add
+        // rounds failed this way. With the retry both succeed and
+        // the cart holds one line of qty 2.
+        for variant_id in [None, Some("v-m".to_string())] {
+            let (pool, _dir) = test_pool().await;
+            seed_shop(&pool).await;
+            seed_variant_product(&pool).await;
+            let state = test_state(pool);
+            let body = || AddToCartBody {
+                product_id: "p-stock".into(),
+                variant_id: variant_id.clone(),
+                qty: Some(1),
+            };
+            let (first, second) = tokio::join!(
+                add_to_cart(State(state.clone()), buyer(), Json(body())),
+                add_to_cart(State(state.clone()), buyer(), Json(body())),
+            );
+            let first = first.expect("first concurrent add must succeed");
+            let second = second.expect("second concurrent add must succeed");
+            assert_eq!(first.data.stores[0].lines.len(), 1);
+            assert_eq!(second.data.stores[0].lines.len(), 1);
+            let cart = get_cart(State(state), buyer()).await.unwrap();
+            assert_eq!(
+                cart.data.stores[0].lines.len(),
+                1,
+                "concurrent adds must merge, variant {variant_id:?}"
+            );
+            assert_eq!(cart.data.stores[0].lines[0].qty, 2);
+            assert_eq!(cart.data.item_count, 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_adds_under_competing_writer_all_merge() {
+        // Loop 11 R4 (BE-2 round 2): the Loop 6 retry alone still
+        // 500d 2/12 live double-add rounds under council load. The
+        // deferred transaction's read snapshot is invalidated by ANY
+        // other writer committing before its write (BUSY_SNAPSHOT,
+        // busy_timeout never fires), and under CPU starvation the
+        // read->write window stretches to hundreds of ms, so all
+        // retry attempts can be invalidated the same way. This test
+        // recreates that pressure without the load: a background
+        // writer commits constantly while 24 adds of the same
+        // product race. Every add must succeed and merge into one
+        // line of qty 24 — with BEGIN IMMEDIATE the adds serialise
+        // on the write lock instead of snapshot-failing.
+        let (pool, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writer = {
+            let pool = pool.clone();
+            let stop = stop.clone();
+            tokio::spawn(async move {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    // A real change each commit (toggle the name), so
+                    // every iteration is a committed write that would
+                    // invalidate a deferred reader's snapshot.
+                    let _ = sqlx::query(
+                        "UPDATE users SET name = CASE WHEN name = 'Test Buyer' \
+                         THEN 'Test Buyer ' ELSE 'Test Buyer' END \
+                         WHERE id = '00000000-0000-4000-8000-000000000001'",
+                    )
+                    .execute(&pool)
+                    .await;
+                    tokio::task::yield_now().await;
+                }
+            })
+        };
+        let state = test_state(pool);
+        let mut handles = Vec::new();
+        for _ in 0..24 {
+            let state = state.clone();
+            handles.push(tokio::spawn(async move {
+                add_to_cart(
+                    State(state),
+                    buyer(),
+                    Json(AddToCartBody {
+                        product_id: "p-stock".into(),
+                        variant_id: None,
+                        qty: Some(1),
+                    }),
+                )
+                .await
+            }));
+        }
+        let mut failures = Vec::new();
+        for h in handles {
+            match h.await.expect("add task panicked") {
+                Ok(_) => {}
+                Err(e) => failures.push(format!("{e:?}")),
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = writer.await;
+        assert!(
+            failures.is_empty(),
+            "concurrent adds under a competing writer must not fail: {failures:?}"
+        );
+        let cart = get_cart(State(state), buyer()).await.unwrap();
+        assert_eq!(cart.data.stores[0].lines.len(), 1);
+        assert_eq!(cart.data.stores[0].lines[0].qty, 24);
+        assert_eq!(cart.data.item_count, 24);
+    }
+
+    #[tokio::test]
+    async fn cart_write_cap_300_l20() {
+        // Loop 20 (E8 §4): cart writes get their own 300/min
+        // bucket (qty-stepper bursts are legitimate), shared by
+        // add/update/delete/clear. Unique user id.
+        let (pool, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('l20-cart', 'l20c@t', 'x', 'L20', 'buyer')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let state = test_state(pool.clone());
+        let auth = AuthUser {
+            user_id: "l20-cart".into(),
+            email: "l20c@t".into(),
+            role: "buyer".into(),
+        };
+        // 1 add + 299 qty PUTs = exactly 300 writes.
+        let _ = add_to_cart(
+            State(state.clone()),
+            auth.clone(),
+            Json(AddToCartBody {
+                product_id: "p-stock".into(),
+                variant_id: None,
+                qty: Some(1),
+            }),
+        )
+        .await
+        .unwrap();
+        for i in 0..299 {
+            let _ = update_cart_item(
+                State(state.clone()),
+                auth.clone(),
+                Path("p-stock".into()),
+                Json(UpdateCartBody {
+                    qty: if i % 2 == 0 { 2 } else { 3 },
+                    variant_id: None,
+                }),
+            )
+            .await
+            .unwrap();
+        }
+        // Last accepted PUT (i=298, even) set qty 2.
+        let err = update_cart_item(
+            State(state.clone()),
+            auth.clone(),
+            Path("p-stock".into()),
+            Json(UpdateCartBody {
+                qty: 9,
+                variant_id: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        // Add/delete/clear share the exhausted bucket and write
+        // nothing; the line survives at qty 2.
+        assert!(matches!(
+            add_to_cart(
+                State(state.clone()),
+                auth.clone(),
+                Json(AddToCartBody {
+                    product_id: "p-capped".into(),
+                    variant_id: None,
+                    qty: Some(1),
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::TooManyRequests(_)
+        ));
+        assert!(matches!(
+            delete_cart_item(
+                State(state.clone()),
+                auth.clone(),
+                Path("p-stock".into()),
+                axum::extract::Query(DeleteCartQuery { variant_id: None }),
+                None,
+            )
+            .await
+            .unwrap_err(),
+            ApiError::TooManyRequests(_)
+        ));
+        assert!(matches!(
+            clear_cart(State(state.clone()), auth.clone())
+                .await
+                .unwrap_err(),
+            ApiError::TooManyRequests(_)
+        ));
+        let qty: i64 = sqlx::query_scalar(
+            "SELECT qty FROM carts WHERE user_id = 'l20-cart' AND product_id = 'p-stock'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(qty, 2);
+        // Another user carts normally.
+        let _ = add_to_cart(
+            State(state),
+            buyer(),
+            Json(AddToCartBody {
+                product_id: "p-stock".into(),
+                variant_id: None,
+                qty: Some(1),
+            }),
+        )
+        .await
+        .unwrap();
     }
 }

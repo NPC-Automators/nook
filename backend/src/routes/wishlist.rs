@@ -15,6 +15,7 @@ use sqlx::{Row, SqlitePool};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
 use crate::models::{ApiResponse, Paginated, Pagination};
+use crate::ratelimit::check_write_churn;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -112,6 +113,9 @@ async fn add_item(pool: &SqlitePool, user_id: &str, product_id: &str) -> Result<
             "product {product_id} is already in the wishlist"
         )));
     }
+    // Loop 20 (E8 §4): add/remove cycle churn cap, after the
+    // existence/duplicate checks so 404/409 burn no quota.
+    check_write_churn(user_id)?;
     sqlx::query("INSERT INTO wishlists (user_id, product_id) VALUES (?, ?)")
         .bind(user_id)
         .bind(product_id)
@@ -122,6 +126,20 @@ async fn add_item(pool: &SqlitePool, user_id: &str, product_id: &str) -> Result<
 
 /// Delete; 404 when the product is not in this user's wishlist.
 async fn remove_item(pool: &SqlitePool, user_id: &str, product_id: &str) -> Result<()> {
+    // Loop 20 (E8 §4): existence first (404 burns no quota), then
+    // the shared write-churn cap, then the delete.
+    let present: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM wishlists WHERE user_id = ? AND product_id = ?")
+            .bind(user_id)
+            .bind(product_id)
+            .fetch_one(pool)
+            .await?;
+    if present == 0 {
+        return Err(ApiError::NotFound(format!(
+            "product {product_id} is not in the wishlist"
+        )));
+    }
+    check_write_churn(user_id)?;
     let res = sqlx::query("DELETE FROM wishlists WHERE user_id = ? AND product_id = ?")
         .bind(user_id)
         .bind(product_id)
@@ -249,7 +267,21 @@ mod tests {
     use super::*;
     use crate::db::connect_and_migrate;
 
-    async fn test_pool() -> SqlitePool {
+    /// RAII guard for a test's temp DB dir: removed when the test ends.
+    /// Council Loop 3 (BE-1): same pattern as seller.rs — every test
+    /// leaked its temp DB dir (~140 MB per full run across these
+    /// modules), and a full TMPDIR made tests fail with SQLITE_FULL.
+    /// Unlinking open SQLite files is safe on Linux, so drop order vs.
+    /// the pool is harmless.
+    struct TestDir(std::path::PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    async fn test_pool() -> (SqlitePool, TestDir) {
         let dir = std::env::temp_dir().join(format!("nook-w6-wishlist-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
@@ -266,12 +298,12 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO products (id, store_id, category, name, price, original) VALUES ('p1','s1','c1','P1',100,100), ('p2','s1','c1','P2',200,200)")
             .execute(&pool).await.unwrap();
-        pool
+        (pool, TestDir(dir))
     }
 
     #[tokio::test]
     async fn duplicate_add_is_409() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let item = add_item(&pool, "u1", "p1").await.unwrap();
         assert_eq!(item.product_id, "p1");
         let err = add_item(&pool, "u1", "p1").await.unwrap_err();
@@ -288,7 +320,7 @@ mod tests {
 
     #[tokio::test]
     async fn remove_then_remove_again_is_404() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         add_item(&pool, "u1", "p2").await.unwrap();
         remove_item(&pool, "u1", "p2").await.unwrap();
         assert!(matches!(
@@ -299,7 +331,7 @@ mod tests {
 
     #[tokio::test]
     async fn deleted_or_draft_product_cannot_be_saved() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         sqlx::query("UPDATE products SET deleted = 1 WHERE id = 'p1'")
             .execute(&pool)
             .await
@@ -325,7 +357,7 @@ mod tests {
         // exposes the owner's identity (the response carries items
         // only — no user fields at all).
         use axum::extract::State as AxumState;
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         add_item(&pool, "u1", "p1").await.unwrap();
         add_item(&pool, "u1", "p2").await.unwrap();
         let state = AppState {
@@ -357,5 +389,38 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
+    }
+
+    #[tokio::test]
+    async fn wishlist_cycle_write_churn_cap_l20() {
+        // Loop 20 (E8 §4): add/remove cycles share the 120/min
+        // write-churn bucket. Unique user id (global limiter).
+        let (pool, _dir) = test_pool().await;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('l20-wish', 'l20w@t', 'x', 'L20', 'buyer')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for _ in 0..60 {
+            add_item(&pool, "l20-wish", "p1").await.unwrap();
+            remove_item(&pool, "l20-wish", "p1").await.unwrap();
+        }
+        let err = add_item(&pool, "l20-wish", "p1").await.unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let left: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM wishlists WHERE user_id = 'l20-wish'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(left, 0);
+        // Absent-row remove still 404s first (burns no quota), and
+        // another user is unaffected.
+        assert!(matches!(
+            remove_item(&pool, "l20-wish", "p1").await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        add_item(&pool, "u1", "p1").await.unwrap();
     }
 }

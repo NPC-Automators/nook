@@ -33,7 +33,7 @@ use crate::models::product::{
     PRODUCT_COLUMNS,
 };
 use crate::models::{ApiResponse, Paginated, Pagination};
-use crate::ratelimit::{check_rate, limits::QA_PER_MIN, limits::REVIEW_PER_MIN};
+use crate::ratelimit::{check_rate, check_write_churn, limits::QA_PER_MIN, limits::REVIEW_PER_MIN};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -72,19 +72,31 @@ pub fn router() -> Router<AppState> {
 pub struct ProductListQuery {
     pub q: Option<String>,
     pub category: Option<String>,
+    /// `?department=` alias for `category` (Council Loop 3, E1 BE note):
+    /// dept pages link `/?department=<id>` and the frontend translates it
+    /// to `category` before calling the API, but a direct
+    /// `?department=appliances` API call silently returned the whole
+    /// catalogue. `category` wins when both are given.
+    pub department: Option<String>,
     pub sub: Option<String>,
     pub brand: Option<String>,
     pub store: Option<String>,
     pub min_price: Option<i64>,
     pub max_price: Option<i64>,
     pub min_rating: Option<f64>,
+    /// `?rating=` alias for `min_rating` (same note): `?rating=4` means
+    /// rating >= 4. `min_rating` wins when both are given.
+    pub rating: Option<f64>,
     /// Accepts "true"/"1"/"yes" (case-insensitive).
     pub choice: Option<String>,
     pub free_shipping: Option<String>,
     pub in_stock: Option<String>,
     /// best_match (default) | price_asc | price_desc | rating | newest | orders | discount.
     /// Frontend aliases accepted: featured→best_match, low→price_asc,
-    /// high→price_desc, best→orders, new→newest.
+    /// high→price_desc, best→orders, new→newest. An unknown value is a
+    /// 400 (Council Loop 1, E15 P3) — the frontend only ever sends the
+    /// values above (verified against market.js/discovery.js/storefront.js),
+    /// so nothing it sends is rejected.
     pub sort: Option<String>,
     /// Pagination (kept flat here, NOT `#[serde(flatten)]` — flattened
     /// structs fail to parse `?page=2&per_page=20` under serde_urlencoded).
@@ -323,22 +335,151 @@ fn search_patterns(q: &str) -> Vec<String> {
     patterns
 }
 
-fn sort_sql(sort: &str) -> &'static str {
+fn sort_sql(sort: &str) -> Result<&'static str> {
     // Every arm ends with `p.id ASC`: without a deterministic
     // tiebreaker, LIMIT/OFFSET paging can duplicate/skip rows tied on
     // the sort keys (round-2 fix B2-06).
     // Best Match (FIX-B1) is a blend, NOT the `orders` ranking: sold
     // weighted by rating, then recency — so it orders differently from
     // pure `sold DESC` while still surfacing proven sellers.
+    // Council Loop 1, E15 P3: an unknown value is a 400 with the
+    // accepted values named, NOT a silent fall back to best_match —
+    // the old fallback hid a frontend/backend contract drift (e.g. a
+    // typo'd sort silently re-ordering a page). Verified before
+    // switching: the frontend only ever sends the values below
+    // (discovery.js `apiSortFor`, suite.js `sort: "featured"`,
+    // storefront.js `sort: "best_match"`; its `?sort=sold` URL value
+    // is normalized to `featured` client-side before any API call).
     match sort {
-        "price_asc" | "low" => "p.price ASC, p.sold DESC, p.id ASC",
-        "price_desc" | "high" => "p.price DESC, p.sold DESC, p.id ASC",
-        "rating" => "p.rating DESC, p.sold DESC, p.id ASC",
-        "newest" | "new" => "p.created_at DESC, p.id ASC",
-        "orders" | "best" => "p.sold DESC, p.rating DESC, p.id ASC",
-        "discount" => "p.discount DESC, p.sold DESC, p.id ASC",
-        _ => "(p.sold * p.rating) DESC, p.created_at DESC, p.id ASC", // best_match / featured / default
+        "price_asc" | "low" => Ok("p.price ASC, p.sold DESC, p.id ASC"),
+        "price_desc" | "high" => Ok("p.price DESC, p.sold DESC, p.id ASC"),
+        "rating" => Ok("p.rating DESC, p.sold DESC, p.id ASC"),
+        "newest" | "new" => Ok("p.created_at DESC, p.id ASC"),
+        "orders" | "best" => Ok("p.sold DESC, p.rating DESC, p.id ASC"),
+        "discount" => Ok("p.discount DESC, p.sold DESC, p.id ASC"),
+        "best_match" | "featured" => Ok("(p.sold * p.rating) DESC, p.created_at DESC, p.id ASC"),
+        other => Err(ApiError::BadRequest(format!(
+            "unknown sort '{other}': expected one of best_match, price_asc, \
+             price_desc, rating, newest, orders, discount \
+             (aliases: featured, low, high, best, new)"
+        ))),
     }
+}
+
+/// Escape GLOB metacharacters (`*`, `?`, `[`, `]`) so a user term is
+/// matched literally by a GLOB pattern.
+fn escape_glob(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(c, '*' | '?' | '[' | ']') {
+            out.push('[');
+            out.push(c);
+            out.push(']');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Every search term that can rank a row: the phrase patterns (raw
+/// query + Latin translation) plus the individual translated tokens,
+/// lowercased for the case-sensitive GLOB word match and deduped.
+/// Latin queries yield exactly their own phrase, so their ranking
+/// terms are unchanged.
+fn search_terms(q: &str) -> Vec<String> {
+    let mut terms: Vec<String> = Vec::new();
+    for pat in search_patterns(q) {
+        let t = pat.to_ascii_lowercase();
+        if !t.is_empty() && !terms.contains(&t) {
+            terms.push(t);
+        }
+    }
+    if let Some(translated) = translate_bangla_query(q) {
+        for tok in translated.split_whitespace() {
+            let t = tok.to_ascii_lowercase();
+            if !t.is_empty() && !terms.contains(&t) {
+                terms.push(t);
+            }
+        }
+    }
+    terms
+}
+
+/// Push `(LOWER(<field>) GLOB ... OR ...)` — true when any term ends
+/// a word in the field: the term is followed by a non-letter, by
+/// end-of-string, or by a plural `s`/`es` then a non-letter/end.
+/// "Dressing" does NOT word-match "dress" (followed by `i`);
+/// "Nightdress", "Dresses" and "Dress Shoes" do. GLOB is
+/// case-sensitive, so the field is LOWER()ed and the terms arrive
+/// lowercased; `[^a-z]` is the word boundary (catalogue text is
+/// Latin-script; SQLite LOWER is ASCII-only, matching the data).
+fn push_field_word_match<'a>(qb: &mut QueryBuilder<'a, Sqlite>, field: &str, terms: &[String]) {
+    qb.push("(");
+    let mut first = true;
+    for term in terms {
+        let t = escape_glob(term);
+        for suffix in ["", "s", "es"] {
+            for tail in ["", "[^a-z]*"] {
+                if !first {
+                    qb.push(" OR ");
+                }
+                first = false;
+                qb.push("LOWER(");
+                qb.push(field);
+                qb.push(") GLOB ");
+                qb.push_bind(format!("*{t}{suffix}{tail}"));
+            }
+        }
+    }
+    qb.push(")");
+}
+
+/// Push `(<field> LIKE ... OR ...)` — true when any term appears
+/// anywhere in the field (plain substring, the old match semantics).
+fn push_field_substring_match<'a>(
+    qb: &mut QueryBuilder<'a, Sqlite>,
+    field: &str,
+    terms: &[String],
+) {
+    qb.push("(");
+    for (i, term) in terms.iter().enumerate() {
+        if i > 0 {
+            qb.push(" OR ");
+        }
+        qb.push(field);
+        qb.push(" LIKE ");
+        qb.push_bind(format!("%{}%", escape_like(term)));
+        qb.push(" ESCAPE '\\'");
+    }
+    qb.push(")");
+}
+
+/// Push the Best-Match ORDER BY for a search query (Council Loop 1,
+/// F13): a name word-match outranks a name substring-match
+/// ("Dressing Table" is a substring, not a word, so the perfume
+/// bottles drop below real dresses), a brand match outranks a
+/// description-only match ("bridal shoes" in a perfume description
+/// no longer beats real shoes), and within a tier the existing
+/// sold×rating blend decides, then recency, then id. Only used when
+/// the caller asked for best_match/featured WITH a query; explicit
+/// sorts (price, ...) and unfiltered best_match keep their existing
+/// ordering. A query that matches only via the token-wise branch
+/// still ranks: its tokens are in `search_terms`, so a token that is
+/// a word in the name lands in tier 0.
+fn push_best_match_order<'a>(qb: &mut QueryBuilder<'a, Sqlite>, q: &str) {
+    let terms = search_terms(q);
+    if terms.is_empty() {
+        qb.push("(p.sold * p.rating) DESC, p.created_at DESC, p.id ASC");
+        return;
+    }
+    qb.push("CASE WHEN ");
+    push_field_word_match(qb, "p.name", &terms);
+    qb.push(" THEN 0 WHEN ");
+    push_field_substring_match(qb, "p.name", &terms);
+    qb.push(" THEN 1 WHEN ");
+    push_field_substring_match(qb, "p.brand", &terms);
+    qb.push(" THEN 2 ELSE 3 END, (p.sold * p.rating) DESC, p.created_at DESC, p.id ASC");
 }
 
 fn apply_filters<'a>(
@@ -499,7 +640,10 @@ async fn resolve_filters(
     // ("Men" → "Men’s Fashion"; first words are unique across the 46
     // departments). An unknown value is kept raw so the list is simply
     // empty (no 404 on a list endpoint).
-    let (dept_id, dept_words): (Option<String>, Option<Vec<String>>) = match &q.category {
+    // Council Loop 3 (E1 BE note): `?department=` is an alias for
+    // `?category=` — `category` wins when both are given.
+    let category = q.category.clone().or(q.department.clone());
+    let (dept_id, dept_words): (Option<String>, Option<Vec<String>>) = match &category {
         Some(c) => {
             let by_id: Option<String> =
                 sqlx::query_scalar("SELECT id FROM categories WHERE id = ? AND parent_id IS NULL")
@@ -668,7 +812,9 @@ async fn resolve_filters(
         store_id,
         min_price: q.min_price,
         max_price: q.max_price,
-        min_rating: q.min_rating,
+        // `?rating=` aliases `?min_rating=` (same Loop 3 note);
+        // `min_rating` wins when both are given.
+        min_rating: q.min_rating.or(q.rating),
         choice: parse_bool(&q.choice),
         free_shipping: parse_bool(&q.free_shipping),
         in_stock: parse_bool(&q.in_stock),
@@ -732,7 +878,19 @@ async fn list_products_page(
         )),
         filters,
     );
-    qb.push(format!(" ORDER BY {} LIMIT ", sort_sql(&filters.sort)));
+    // Council Loop 1, F13: with a query, Best Match ranks by
+    // relevance tier first (name word-match > name substring > brand >
+    // description-only) instead of the bare sold×rating blend, which
+    // let a description-only perfume outrank real shoes. Explicit
+    // sorts and unfiltered Best Match keep their existing ordering.
+    if filters.q.is_some() && matches!(filters.sort.as_str(), "best_match" | "featured") {
+        qb.push(" ORDER BY ");
+        push_best_match_order(&mut qb, filters.q.as_deref().unwrap());
+    } else {
+        qb.push(" ORDER BY ");
+        qb.push(sort_sql(&filters.sort)?);
+    }
+    qb.push(" LIMIT ");
     qb.push_bind(per_page as i64);
     qb.push(" OFFSET ");
     qb.push_bind(((page - 1) * per_page) as i64);
@@ -866,13 +1024,33 @@ async fn get_product(
 ) -> Result<Json<ApiResponse<ProductDetail>>> {
     let row = product_row_or_404(&state.pool, &id).await?;
     let summary = ProductSummary::from(row);
-    let variants: Vec<ProductVariant> = sqlx::query_as(
+    let mut variants: Vec<ProductVariant> = sqlx::query_as(
         "SELECT id, name, price_delta, stock FROM product_variants \
          WHERE product_id = ? ORDER BY name",
     )
     .bind(&id)
     .fetch_all(&state.pool)
     .await?;
+    // Council Loop 7, E2-P3-1: a served variant's stock is capped at
+    // the product stock — the purchasable quantity is
+    // `min(variant, product)` everywhere else (cart
+    // `available_stock()`, checkout decrement guards on BOTH rows in
+    // orders.rs), so a raw variant stock above the product stock is a
+    // number checkout will refuse to honour. Live data has 78 such
+    // variant rows on 48 products (e.g. washing machine: product 5,
+    // variant "Standard" 37 — the PDP showed "In stock (37 units)"
+    // while only 5 could ever be bought). Clamping here makes the
+    // served number the purchasable number with no frontend change
+    // (the PDP reads `chosenVariant.stock`); correctly-seeded rows
+    // (variant stocks summing to the product stock) are untouched.
+    // The seller's own inventory view (seller.rs) still serves raw
+    // rows, so a seller can see — and fix — the underlying mismatch.
+    // This does NOT rewrite the stored rows: which row is "true"
+    // inventory is a data decision, not one the read path can make.
+    let product_stock = summary.stock;
+    for v in &mut variants {
+        v.stock = v.stock.min(product_stock);
+    }
     let attributes = sqlx::query_as::<_, crate::models::product::ProductAttribute>(
         "SELECT key, value FROM product_attributes WHERE product_id = ? ORDER BY key",
     )
@@ -1027,6 +1205,8 @@ async fn create_product_qa(
             &question,
             None,
             Some("/commerce.html?view=seller&tab=qa"),
+            Some("question_new"),
+            &serde_json::json!({"product": product.name}),
         )
         .await;
     }
@@ -1235,12 +1415,23 @@ async fn store_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<sqlx::sql
     // B2-11): pending/suspended stores are not listed and their detail
     // / products are not publicly reachable. The pending-store approval
     // decision itself belongs to FX-B4 (seller.rs).
-    sqlx::query("SELECT id, name, slug, description, rating, followers, tier, since, country FROM stores WHERE status = 'active' AND (id = ? OR slug = ?)")
-        .bind(id)
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| ApiError::NotFound(format!("store {id} not found")))
+    // Council Loop 1 (S-BE-4): public detail also carries city
+    // (`stores.address`), enrolled department names (`specialties`),
+    // and `since` as the explicit column else the year the store was
+    // created on Nook (never invented).
+    sqlx::query(
+        "SELECT id, name, slug, description, rating, followers, tier, \
+         COALESCE(since, CAST(strftime('%Y', created_at) AS INTEGER)) AS since, country, \
+         address AS city, \
+         (SELECT GROUP_CONCAT(c.name, ', ') FROM json_each(stores.categories) je \
+          JOIN categories c ON c.id = je.value) AS specialties \
+         FROM stores WHERE status = 'active' AND (id = ? OR slug = ?)",
+    )
+    .bind(id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("store {id} not found")))
 }
 
 async fn list_stores(
@@ -1255,7 +1446,10 @@ async fn list_stores(
         "SELECT s.id, s.name, s.slug, s.rating, s.followers, \
          (SELECT COUNT(*) FROM store_follows f2 WHERE f2.store_id = s.id) AS follow_count, \
          COUNT(p.id) AS product_count, \
-         s.tier, s.since, s.country \
+         s.tier, COALESCE(s.since, CAST(strftime('%Y', s.created_at) AS INTEGER)) AS since, \
+         s.country, s.address AS city, \
+         (SELECT GROUP_CONCAT(c.name, ', ') FROM json_each(s.categories) je \
+          JOIN categories c ON c.id = je.value) AS specialties \
          FROM stores s LEFT JOIN products p ON p.store_id = s.id \
          AND p.deleted = 0 AND p.status = 'active' \
          WHERE s.status = 'active' \
@@ -1275,7 +1469,7 @@ async fn list_stores(
 /// Query params for the store detail page beyond pagination: `sort`
 /// (same values as the products list — best_match, price_asc,
 /// price_desc, rating, newest, orders — plus the frontend aliases;
-/// unknown values fall back to best_match in `sort_sql`).
+/// an unknown value is a 400, same as the products list).
 #[derive(Debug, Deserialize, Default)]
 struct StoreDetailQuery {
     pub sort: Option<String>,
@@ -1312,6 +1506,8 @@ async fn get_store(
         tier: row.try_get("tier")?,
         since: row.try_get("since")?,
         country: row.try_get("country")?,
+        city: row.try_get("city")?,
+        specialties: row.try_get("specialties")?,
         feedback,
         products,
     })))
@@ -1577,11 +1773,48 @@ async fn create_review(
         )));
     }
     let id = Uuid::new_v4().to_string();
+    // Loop 14 P2 (BE-2): the checks above are only a fast path. Under a
+    // parallel double-submit every racer passed them, and the losers
+    // were stopped solely by the table's UNIQUE(product_id, user_id)
+    // (migration 003) — so they got a generic unique-violation 409
+    // instead of the duplicate-review 409 with the PATCH hint (and a
+    // deferred read-then-write tx can BUSY_SNAPSHOT-500 under load).
+    // BEGIN IMMEDIATE takes the write lock up front (cart.rs Loop 11 /
+    // disputes.rs Loop 13 pattern): contenders queue on busy_timeout,
+    // then the in-tx re-checks below see the winner's committed review
+    // and 409 properly, before any insert or coin grant. The UNIQUE
+    // constraint stays as the backstop. Early returns drop `tx`,
+    // rolling back.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let purchased_now: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM orders o JOIN order_items oi ON oi.order_id = o.id \
+         WHERE o.user_id = ? AND oi.product_id = ? AND o.status IN ('delivered', 'completed')",
+    )
+    .bind(&auth.user_id)
+    .bind(&product_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if purchased_now == 0 {
+        return Err(ApiError::Forbidden(
+            "you can only review products from a delivered or completed order".into(),
+        ));
+    }
+    let existing_now: Option<String> =
+        sqlx::query_scalar("SELECT id FROM reviews WHERE product_id = ? AND user_id = ?")
+            .bind(&product_id)
+            .bind(&auth.user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if let Some(existing_id) = existing_now {
+        return Err(ApiError::Conflict(format!(
+            "you already reviewed this product (review {existing_id}); \
+             PATCH /api/v1/reviews/{existing_id} to update it instead"
+        )));
+    }
     // The review insert and its +5 coin grant commit together (Loop 4,
     // F4): a review that fails to save never pays, and the grant is
     // once-per-review (keyed to the review id — see grant_review_coins),
     // so editing the same review later never pays again.
-    let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO reviews (id, product_id, user_id, reviewer_name, rating, title, body) \
          VALUES (?, ?, ?, NULL, ?, ?, ?)",
@@ -1644,6 +1877,9 @@ async fn update_review(
             ))
         }
     }
+    // Loop 19 (E8 §15): own-row PATCH churn cap, after ownership
+    // (the recompute below makes each repeat a multi-row write).
+    check_write_churn(&auth.user_id)?;
     // The review update and the catalogue recompute commit together
     // (Loop 12 P2), so an edited star rating shows on tiles at once.
     let mut tx = state.pool.begin().await?;
@@ -1924,6 +2160,115 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// Council Loop 3 (E1 BE note): `?department=` and `?rating=` are
+    /// honoured as aliases for `category` / `min_rating` — the API used
+    /// to silently ignore both and return the whole catalogue.
+    #[tokio::test]
+    async fn list_department_and_rating_aliases() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+
+        // department= filters by department id (fixture: footwear 1,
+        // men 1, home 2 — 4 products total).
+        for (dept, want) in [("footwear", 1), ("men", 1), ("home", 2)] {
+            let mut q = list_q();
+            q.department = Some(dept.into());
+            let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+                .await
+                .unwrap()
+                .0;
+            assert_eq!(page.total, want, "department={dept}");
+        }
+        // Unknown department: empty, not the whole catalogue.
+        let mut q = list_q();
+        q.department = Some("no-such-dept".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 0);
+
+        // rating= is a minimum-rating filter (fixture ratings: 4.0 x3,
+        // 5.0 x1 — x1055 is the only 5.0).
+        let mut q = list_q();
+        q.rating = Some(5.0);
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "x1055");
+        let mut q = list_q();
+        q.rating = Some(4.0);
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 4);
+
+        // The two aliases compose.
+        let mut q = list_q();
+        q.department = Some("home".into());
+        q.rating = Some(5.0);
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "x1055");
+
+        // Explicit category / min_rating win over the aliases.
+        let mut q = list_q();
+        q.category = Some("men".into());
+        q.department = Some("home".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "f53759");
+        let mut q = list_q();
+        q.min_rating = Some(5.0);
+        q.rating = Some(4.0);
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "x1055");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Wire-level proof that `?department=` / `?rating=` actually parse
+    /// out of a real query string (the handler test above builds the
+    /// struct directly, so it cannot catch a serde field-name typo).
+    #[tokio::test]
+    async fn department_and_rating_parse_from_query_string() {
+        use axum::extract::{FromRequestParts, Query};
+        let req = axum::http::Request::builder()
+            .uri("/api/v1/products?department=home&rating=4")
+            .body(())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        let Query(q) = Query::<ProductListQuery>::from_request_parts(&mut parts, &())
+            .await
+            .unwrap();
+        assert_eq!(q.department.as_deref(), Some("home"));
+        assert_eq!(q.rating, Some(4.0));
+        // The old names still parse too.
+        let req = axum::http::Request::builder()
+            .uri("/api/v1/products?category=men&min_rating=5")
+            .body(())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        let Query(q) = Query::<ProductListQuery>::from_request_parts(&mut parts, &())
+            .await
+            .unwrap();
+        assert_eq!(q.category.as_deref(), Some("men"));
+        assert_eq!(q.min_rating, Some(5.0));
+    }
+
     #[test]
     fn bangla_alias_translation_l15() {
         // Loop 15 P2: pure translation unit tests — Latin queries
@@ -2170,6 +2515,200 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn best_match_ranks_name_word_matches_first_l1() {
+        // Council Loop 1, F13: the live catalogue ranked a perfume #1
+        // for q=shoe (description "photographed with bridal shoes")
+        // and three perfume bottles top for q=dress ("Dressing Table"
+        // contains "dress"), because best_match was a bare sold×rating
+        // blend over a LIKE match. Name word-matches must outrank name
+        // substrings ("Dressing" is not the word "dress"), which
+        // outrank brand matches, which outrank description-only
+        // matches. The perfumes below are NEWER and better-selling
+        // than the real products, so only the tiering can put the real
+        // products first.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        for (id, name, desc, price, sold, rating, created) in [
+            (
+                "perf1",
+                "Bridal White Floral Eau de Parfum",
+                "photographed with bridal shoes",
+                6120i64,
+                5000i64,
+                5.0f64,
+                "2026-02-01",
+            ),
+            (
+                "shoe1",
+                "Men Brown Leather Lace-Up Shoes",
+                "leather shoes",
+                1000,
+                10,
+                4.0,
+                "2026-01-01",
+            ),
+            (
+                "shoedesc",
+                "Black Mesh Casual Shoes",
+                "sneakers style running shoes",
+                2000,
+                5000,
+                5.0,
+                "2026-01-01",
+            ),
+            (
+                "perf2",
+                "Designer Perfume Bottles – Dressing Table Collection",
+                "perfume bottles for dressing table",
+                3000,
+                5000,
+                5.0,
+                "2026-02-01",
+            ),
+            (
+                "vanity",
+                "Luxury Perfume Collection – Vanity Edition Eau de Parfum",
+                "dressing table vanity perfume",
+                4000,
+                5000,
+                5.0,
+                "2026-02-01",
+            ),
+            (
+                "dress1",
+                "ONLY Women Pink Dress",
+                "cotton dress",
+                1500,
+                10,
+                4.0,
+                "2026-01-01",
+            ),
+            (
+                "dress2",
+                "White Lace Nightdress",
+                "lace nightdress",
+                1200,
+                10,
+                4.0,
+                "2026-01-01",
+            ),
+            (
+                "dshoe",
+                "Mens Black Leather Dress Shoes",
+                "formal dress shoes",
+                3000,
+                100,
+                4.0,
+                "2026-01-15",
+            ),
+            (
+                "snk1",
+                "Black Chunky Sneakers",
+                "chunky sneakers",
+                2500,
+                10,
+                4.0,
+                "2026-01-01",
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO products (id, store_id, category, sub, name, description, price, original, discount, rating, reviews_count, sold, stock, brand, choice, free_shipping, bundle_qty, bundle_unit, image_path, created_at) VALUES (?, 'urban', 'footwear', 'Sneakers', ?, ?, ?, ?, 0, ?, 0, ?, 10, 'TestBrand', 0, 0, NULL, NULL, '/img.webp', ?)",
+            )
+            .bind(id).bind(name).bind(desc).bind(price).bind(price).bind(rating).bind(sold).bind(created)
+            .execute(&pool).await.unwrap();
+        }
+        let st = state(pool);
+        let ids = |page: &Paginated<ProductSummary>| {
+            page.items.iter().map(|p| p.id.clone()).collect::<Vec<_>>()
+        };
+        // q=shoe: real shoes first (name word-match, blend order
+        // within the tier), the description-only perfume last.
+        let mut q = list_q();
+        q.q = Some("shoe".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(
+            ids(&page),
+            vec!["shoedesc", "dshoe", "shoe1", "perf1"],
+            "q=shoe: {:?}",
+            ids(&page)
+        );
+        // q=dress: real dresses + dress shoes (word "Dress") first,
+        // "Dressing Table" perfume next (name substring only), the
+        // description-only vanity perfume last.
+        let mut q = list_q();
+        q.q = Some("dress".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(
+            ids(&page),
+            vec!["dshoe", "dress1", "dress2", "perf2", "vanity"],
+            "q=dress: {:?}",
+            ids(&page)
+        );
+        // q=sneakers: name matches first (f9204 is the fixture
+        // sneaker, blend 4960 beats snk1's 40), the description-only
+        // shoe last.
+        let mut q = list_q();
+        q.q = Some("sneakers".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(
+            ids(&page),
+            vec!["f9204", "snk1", "shoedesc"],
+            "q=sneakers: {:?}",
+            ids(&page)
+        );
+        // sort=featured is the same ranking as best_match.
+        let mut q = list_q();
+        q.q = Some("shoe".into());
+        q.sort = Some("featured".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(ids(&page), vec!["shoedesc", "dshoe", "shoe1", "perf1"]);
+        // An explicit sort still wins over the relevance tiers:
+        // price_asc is exactly ascending.
+        let mut q = list_q();
+        q.q = Some("shoe".into());
+        q.sort = Some("price_asc".into());
+        let page = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(ids(&page), vec!["shoe1", "shoedesc", "dshoe", "perf1"]);
+        // An unknown sort is a 400 naming the value, not a silent
+        // fall back to best_match (E15 P3).
+        let mut q = list_q();
+        q.sort = Some("bogus".into());
+        let err = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "bogus sort: {err}");
+        assert!(
+            err.to_string().contains("bogus"),
+            "message names the value: {err}"
+        );
+        // "sold" is not an accepted sort either (the frontend's
+        // ?sort=sold URL value is normalized to featured client-side
+        // before any API call, so the API never sees it).
+        let mut q = list_q();
+        q.sort = Some("sold".into());
+        let err = list_products(State(st.clone()), Query(q), Query(vec![]))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "sold sort: {err}");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2471,6 +3010,74 @@ mod tests {
             "title names the product: {}",
             notifs[0].1
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn review_patch_write_churn_cap_l19() {
+        // Loop 19 (E8 §15): review PATCH (update + rating recompute)
+        // draws on the shared 120/min per-user write-churn bucket;
+        // the full allowance passes, the next is a clean 429 that
+        // writes nothing, and a non-owner still gets 403 (ownership
+        // is checked before the cap, so probing burns no quota).
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('u-be2-churn', 'be2churn@t.test', 'x', 'Churn', 'buyer')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO reviews (id, product_id, user_id, reviewer_name, rating, title, body) \
+             VALUES ('r-be2-churn', 'f9204', 'u-be2-churn', NULL, 4, 'Good', 'Solid')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let st = state(pool.clone());
+        let owner = AuthUser {
+            user_id: "u-be2-churn".into(),
+            email: "be2churn@t.test".into(),
+            role: "buyer".into(),
+        };
+        let patch = |rating: i64| {
+            update_review(
+                State(st.clone()),
+                Path("r-be2-churn".into()),
+                owner.clone(),
+                Json(UpdateReview {
+                    rating: Some(rating),
+                    title: None,
+                    body: None,
+                }),
+            )
+        };
+        for _ in 0..crate::ratelimit::limits::WRITE_CHURN_PER_MIN {
+            let _ = patch(4).await.unwrap();
+        }
+        let err = patch(1).await.unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let rating: i64 = sqlx::query_scalar("SELECT rating FROM reviews WHERE id = 'r-be2-churn'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(rating, 4, "blocked patch must not write");
+        // Non-owner: still 403, not 429.
+        let err = update_review(
+            State(st.clone()),
+            Path("r-be2-churn".into()),
+            buyer(),
+            Json(UpdateReview {
+                rating: Some(1),
+                title: None,
+                body: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)));
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2979,8 +3586,16 @@ mod tests {
         .0
         .data;
         assert_eq!(detail.tier, None);
-        assert_eq!(detail.since, None);
+        // Council Loop 1 (S-BE-4): `since` is the explicit column
+        // else the year the store was created on Nook — the fixture
+        // store has no explicit `since`, so it derives the current
+        // year from `created_at`. City/specialties stay NULL here:
+        // the fixture store has no address or categories.
+        let this_year: i64 = chrono::Utc::now().format("%Y").to_string().parse().unwrap();
+        assert_eq!(detail.since, Some(this_year));
         assert_eq!(detail.country, None);
+        assert_eq!(detail.city, None);
+        assert_eq!(detail.specialties, None);
         assert_eq!(detail.follow_count, 0);
         let fb = detail.feedback;
         // Reviews on f9204 only (x1055's 2 seeded 5★ reviews are also
@@ -3035,6 +3650,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn store_list_and_detail_carry_city_specialties_since() {
+        // Council Loop 1 (S-BE-4): public store payload carries the
+        // real city (from `stores.address`), enrolled department
+        // names (`specialties`), and `since` (explicit column, else
+        // the join year from `created_at`). Nothing invented: a store
+        // with no address/categories reads null for those fields.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        sqlx::query(
+            "INSERT INTO stores (id, name, slug, status, rating, followers, address, categories, since) \
+             VALUES ('meta-co', 'Meta Co.', 'meta-co', 'active', NULL, 0, 'Chattogram', '[\"footwear\",\"home\"]', 2019)",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let page = list_stores(State(st.clone()), Query(Pagination::default()))
+            .await
+            .unwrap()
+            .0;
+        let meta = page
+            .items
+            .iter()
+            .find(|s| s.id == "meta-co")
+            .expect("meta-co listed");
+        assert_eq!(meta.city.as_deref(), Some("Chattogram"));
+        assert_eq!(meta.since, Some(2019));
+        let specs = meta.specialties.clone().unwrap();
+        assert!(specs.contains("Shoes & Footwear"), "specialties: {specs}");
+        assert!(specs.contains("Home & Kitchen"), "specialties: {specs}");
+        // Fixture store: no address/categories → nulls; since derives
+        // the current year from created_at.
+        let urban = page.items.iter().find(|s| s.id == "urban").unwrap();
+        assert_eq!(urban.city, None);
+        assert_eq!(urban.specialties, None);
+        let this_year: i64 = chrono::Utc::now().format("%Y").to_string().parse().unwrap();
+        assert_eq!(urban.since, Some(this_year));
+        // Detail endpoint agrees.
+        let detail = get_store(
+            State(st.clone()),
+            Path("meta-co".into()),
+            Query(Pagination::default()),
+            Query(StoreDetailQuery::default()),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(detail.city.as_deref(), Some("Chattogram"));
+        assert_eq!(detail.since, Some(2019));
+        assert_eq!(detail.specialties, meta.specialties);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
     async fn pending_store_hidden_from_public_endpoints() {
         // B2-11: pending stores are not listed and their detail 404s.
         let (pool, dir) = test_pool().await;
@@ -3062,6 +3732,271 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Council Loop 7, E2-P3-1: the PDP serves each variant's stock
+    /// capped at the product stock — the purchasable quantity is
+    /// `min(variant, product)` (cart `available_stock()`, checkout
+    /// guards), so the live washing-machine case (product 5, variant
+    /// 37) must serve 5, not 37. Variants at or below the product
+    /// stock are served unchanged.
+    #[tokio::test]
+    async fn detail_variant_stock_clamped_to_product_stock_l7() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        // f9204 has product stock 10 (fixture): one variant above it,
+        // one below, one exactly at it.
+        for (id, name, stock) in [
+            ("v-over", "Over", 37i64),
+            ("v-under", "Under", 3i64),
+            ("v-exact", "Exact", 10i64),
+        ] {
+            sqlx::query(
+                "INSERT INTO product_variants (id, product_id, name, price_delta, stock) \
+                 VALUES (?, 'f9204', ?, 0, ?)",
+            )
+            .bind(id)
+            .bind(name)
+            .bind(stock)
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        }
+        let detail = get_product(State(st.clone()), Path("f9204".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(detail.product.stock, 10);
+        let by_name = |n: &str| {
+            detail
+                .variants
+                .iter()
+                .find(|v| v.name == n)
+                .unwrap_or_else(|| panic!("variant {n} missing"))
+                .stock
+        };
+        assert_eq!(by_name("Over"), 10, "37 must clamp to the product stock 10");
+        assert_eq!(by_name("Under"), 3, "3 stays 3");
+        assert_eq!(by_name("Exact"), 10, "10 stays 10");
+        // A product with no variants is unaffected.
+        let detail = get_product(State(st.clone()), Path("f53759".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(detail.variants.is_empty());
+        assert_eq!(detail.product.stock, 10);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Council Loop 7, E8-P2: `GET /api/v1/stores/:id/products`
+    /// already accepts `q=` (via `ProductListQuery`, same filters as
+    /// the global list) — this test locks the contract in: the search
+    /// is scoped to the store, honours paging, and a no-match query
+    /// is an honest empty page, not an error.
+    #[tokio::test]
+    async fn store_products_search_is_store_scoped_l7() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool);
+        // A second store with its own Puma product: a store-scoped
+        // search on 'urban' must never leak it in.
+        sqlx::query(
+            "INSERT INTO stores (id, name, slug, status, rating, followers) \
+             VALUES ('other', 'Other Store', 'other', 'active', 4.0, 0)",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, sub, name, description, price, original, discount, rating, reviews_count, sold, stock, brand, choice, free_shipping, bundle_qty, bundle_unit, image_path, created_at) VALUES ('o1', 'other', 'footwear', 'Sneakers', 'Puma other-store shoe', 'd', 1000, 1000, 0, 4.0, 0, 5, 10, 'Puma', 0, 0, NULL, NULL, '/img.webp', '2026-01-01')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+
+        // q=puma on 'urban': both fixture Pumas, not the other store's.
+        let mut q = list_q();
+        q.q = Some("puma".into());
+        let page = list_store_products(
+            State(st.clone()),
+            Path("urban".into()),
+            Query(q),
+            Query(vec![]),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(page.total, 2);
+        assert!(page.items.iter().all(|p| p.store_id == "urban"));
+        assert!(page.items.iter().any(|p| p.id == "f9204"));
+        assert!(page.items.iter().any(|p| p.id == "f53759"));
+
+        // Same query on the other store finds only its own product.
+        let mut q = list_q();
+        q.q = Some("puma".into());
+        let page = list_store_products(
+            State(st.clone()),
+            Path("other".into()),
+            Query(q),
+            Query(vec![]),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "o1");
+
+        // Paging honours the scoped total (2 Pumas, 1 per page).
+        let mut q = list_q();
+        q.q = Some("puma".into());
+        q.page = 2;
+        q.per_page = 1;
+        let page = list_store_products(
+            State(st.clone()),
+            Path("urban".into()),
+            Query(q),
+            Query(vec![]),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(page.total, 2);
+        assert_eq!(page.total_pages, 2);
+        assert_eq!(page.items.len(), 1);
+
+        // No-match query: honest empty page, not an error.
+        let mut q = list_q();
+        q.q = Some("zzzznomatch".into());
+        let page = list_store_products(
+            State(st.clone()),
+            Path("urban".into()),
+            Query(q),
+            Query(vec![]),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(page.total, 0);
+        assert_eq!(page.total_pages, 0);
+        assert!(page.items.is_empty());
+
+        // Unknown store still 404s, even with a query.
+        let mut q = list_q();
+        q.q = Some("puma".into());
+        let err = list_store_products(
+            State(st.clone()),
+            Path("no-such-store".into()),
+            Query(q),
+            Query(vec![]),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn parallel_create_review_posts_and_pays_once() {
+        // Loop 14 P2 (BE-2): parallel double-submit of the same review.
+        // The duplicate check used to run only BEFORE a deferred
+        // transaction, so every racer passed it and the losers were
+        // stopped only by the table's UNIQUE(product_id, user_id)
+        // (migration 003) — a generic 409 with no PATCH hint, and a
+        // possible BUSY_SNAPSHOT 500 under load. Exactly one racer may
+        // win, exactly one review row and one +5 coin grant may land,
+        // and every loser must get the same 409 (with the PATCH hint)
+        // a sequential duplicate gets.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        // Own user: the review rate bucket is process-global per user
+        // id, so reusing 'u-buyer' could trip REVIEW_PER_MIN when the
+        // full suite runs tests in parallel.
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('u-parallel-review', 'p@t.test', 'x', 'Parallel Buyer', 'buyer')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('o-parallel', 'u-parallel-review', 'urban', 'NK-parallel', 'completed', 100, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('oi-parallel', 'o-parallel', 'f9204', 'item', 100, 1, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let st = state(pool.clone());
+
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let st = st.clone();
+            handles.push(tokio::spawn(async move {
+                create_review(
+                    State(st),
+                    Path("f9204".into()),
+                    AuthUser {
+                        user_id: "u-parallel-review".into(),
+                        email: "p@t.test".into(),
+                        role: "buyer".into(),
+                    },
+                    Json(CreateReview {
+                        rating: 5,
+                        title: Some("Great".into()),
+                        body: "Solid shoes".into(),
+                    }),
+                )
+                .await
+            }));
+        }
+        let mut wins = 0;
+        let mut loser_msgs = Vec::new();
+        for h in handles {
+            match h.await.expect("create_review task panicked") {
+                Ok(created) => {
+                    wins += 1;
+                    assert_eq!(created.0, StatusCode::CREATED);
+                }
+                Err(e) => loser_msgs.push(format!("{e:?}")),
+            }
+        }
+        assert_eq!(
+            wins, 1,
+            "exactly one parallel review may win, losers: {loser_msgs:?}"
+        );
+        let reviews: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM reviews \
+             WHERE product_id = 'f9204' AND user_id = 'u-parallel-review'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(reviews, 1, "exactly one review row may land");
+        let grants: Vec<i64> = sqlx::query_scalar(
+            "SELECT delta FROM coins_ledger \
+             WHERE user_id = 'u-parallel-review' AND reason = 'review'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(grants, vec![5], "exactly one +5 coin grant may land");
+        assert_eq!(loser_msgs.len(), 7);
+        assert!(
+            loser_msgs
+                .iter()
+                .all(|m| m.contains("Conflict") && m.contains("PATCH")),
+            "losers must get the duplicate-review 409 with the PATCH hint, got: {loser_msgs:?}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

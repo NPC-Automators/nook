@@ -22,7 +22,29 @@ use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
 use crate::models::seller::valid_bd_phone;
 use crate::models::ApiResponse;
+use crate::ratelimit::check_write_churn;
 use crate::state::AppState;
+
+/// Begin a write transaction with `BEGIN IMMEDIATE` (Loop 14 BE-5 P3,
+/// cart.rs `begin_write_tx` pattern). Every tx in this file reads a
+/// decision row first (count / is_default / existence) and then writes;
+/// under a deferred tx a concurrent writer committing between the read
+/// and the first write makes the upgrade fail with SQLITE_BUSY_SNAPSHOT
+/// (busy_timeout does not cover snapshot upgrade) -> spurious 500.
+/// BEGIN IMMEDIATE takes the write lock up front, so contenders wait
+/// on busy_timeout and then read the winner's committed state.
+async fn begin_write_tx(pool: &sqlx::SqlitePool) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
+    Ok(pool.begin_with("BEGIN IMMEDIATE").await?)
+}
+
+/// Council Loop 17 (E8 §12, creation-spam caps): generous per-user
+/// creation caps. Checked against the count read inside the
+/// `BEGIN IMMEDIATE` write tx, before any write, so concurrent creates
+/// serialise on the write lock and cannot race past the cap. Only
+/// creation is blocked — update / delete / set-default keep working at
+/// cap, and deleting a row frees a slot.
+const MAX_ADDRESSES_PER_USER: i64 = 20;
+const MAX_PAYMENT_METHODS_PER_USER: i64 = 10;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -205,11 +227,21 @@ async fn create_address(
     Json(body): Json<AddressBody>,
 ) -> Result<(StatusCode, Json<ApiResponse<AddressResponse>>)> {
     validate_address(&body)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = begin_write_tx(&state.pool).await?;
     let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM addresses WHERE user_id = ?")
         .bind(&auth.user_id)
         .fetch_one(&mut *tx)
         .await?;
+    // Loop 17 cap: reject before clearing the current default, so a
+    // refused create changes nothing.
+    if existing >= MAX_ADDRESSES_PER_USER {
+        return Err(ApiError::BadRequest(format!(
+            "address limit reached for this account (max {MAX_ADDRESSES_PER_USER}); \
+             delete an address first"
+        )));
+    }
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     // First address, or an explicit default, becomes the default.
     let make_default = existing == 0 || body.is_default.unwrap_or(false);
     if make_default {
@@ -273,7 +305,7 @@ async fn update_address(
     Path(id): Path<String>,
     Json(body): Json<AddressPatch>,
 ) -> Result<Json<ApiResponse<AddressResponse>>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = begin_write_tx(&state.pool).await?;
     let current = sqlx::query("SELECT * FROM addresses WHERE id = ? AND user_id = ?")
         .bind(&id)
         .bind(&auth.user_id)
@@ -328,6 +360,8 @@ async fn update_address(
         is_default: body.is_default,
     };
     validate_address(&merged)?;
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     if body.is_default == Some(true) {
         sqlx::query("UPDATE addresses SET is_default = 0 WHERE user_id = ?")
             .bind(&auth.user_id)
@@ -431,7 +465,7 @@ async fn delete_address(
     auth: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = begin_write_tx(&state.pool).await?;
     let row = sqlx::query("SELECT is_default FROM addresses WHERE id = ? AND user_id = ?")
         .bind(&id)
         .bind(&auth.user_id)
@@ -441,6 +475,8 @@ async fn delete_address(
         return Err(ApiError::NotFound("address not found".into()));
     };
     let was_default: i64 = r.try_get("is_default")?;
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     sqlx::query("DELETE FROM addresses WHERE id = ? AND user_id = ?")
         .bind(&id)
         .bind(&auth.user_id)
@@ -468,7 +504,7 @@ async fn set_default_address(
     auth: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<AddressResponse>>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = begin_write_tx(&state.pool).await?;
     let exists: Option<i64> =
         sqlx::query_scalar("SELECT 1 FROM addresses WHERE id = ? AND user_id = ?")
             .bind(&id)
@@ -478,6 +514,8 @@ async fn set_default_address(
     if exists.is_none() {
         return Err(ApiError::NotFound("address not found".into()));
     }
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     sqlx::query("UPDATE addresses SET is_default = 0 WHERE user_id = ?")
         .bind(&auth.user_id)
         .execute(&mut *tx)
@@ -579,12 +617,22 @@ async fn create_payment_method(
             Some(v.to_string())
         }
     };
-    let mut tx = state.pool.begin().await?;
+    let mut tx = begin_write_tx(&state.pool).await?;
     let existing: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM payment_methods WHERE user_id = ?")
             .bind(&auth.user_id)
             .fetch_one(&mut *tx)
             .await?;
+    // Loop 17 cap: reject before clearing the current default, so a
+    // refused create changes nothing.
+    if existing >= MAX_PAYMENT_METHODS_PER_USER {
+        return Err(ApiError::BadRequest(format!(
+            "payment method limit reached for this account \
+             (max {MAX_PAYMENT_METHODS_PER_USER}); delete a payment method first"
+        )));
+    }
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     let make_default = existing == 0 || body.is_default.unwrap_or(false);
     if make_default {
         sqlx::query("UPDATE payment_methods SET is_default = 0 WHERE user_id = ?")
@@ -623,7 +671,7 @@ async fn delete_payment_method(
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
     // B5-16: deleting the default promotes the oldest remaining method,
     // mirroring delete_address.
-    let mut tx = state.pool.begin().await?;
+    let mut tx = begin_write_tx(&state.pool).await?;
     let row = sqlx::query("SELECT is_default FROM payment_methods WHERE id = ? AND user_id = ?")
         .bind(&id)
         .bind(&auth.user_id)
@@ -633,6 +681,8 @@ async fn delete_payment_method(
         return Err(ApiError::NotFound("payment method not found".into()));
     };
     let was_default: i64 = r.try_get("is_default")?;
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     sqlx::query("DELETE FROM payment_methods WHERE id = ? AND user_id = ?")
         .bind(&id)
         .bind(&auth.user_id)
@@ -661,7 +711,7 @@ async fn set_default_payment_method(
     auth: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<PaymentMethodResponse>>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = begin_write_tx(&state.pool).await?;
     let exists: Option<i64> =
         sqlx::query_scalar("SELECT 1 FROM payment_methods WHERE id = ? AND user_id = ?")
             .bind(&id)
@@ -671,6 +721,8 @@ async fn set_default_payment_method(
     if exists.is_none() {
         return Err(ApiError::NotFound("payment method not found".into()));
     }
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     sqlx::query("UPDATE payment_methods SET is_default = 0 WHERE user_id = ?")
         .bind(&auth.user_id)
         .execute(&mut *tx)
@@ -789,6 +841,8 @@ async fn update_notification_preferences(
         payout_updates: body.payout_updates.unwrap_or(current.payout_updates),
         weekly_summary: body.weekly_summary.unwrap_or(current.weekly_summary),
     };
+    // Loop 20 (E8 §4): buyer write-churn cap, after auth/ownership.
+    check_write_churn(&auth.user_id)?;
     sqlx::query(
         "INSERT INTO notification_preferences (user_id, order_updates, promotions, messages, \
          return_requests, payout_updates, weekly_summary) \
@@ -823,7 +877,21 @@ mod tests {
     use super::*;
     use crate::db::connect_and_migrate;
 
-    async fn test_state() -> AppState {
+    /// RAII guard for a test's temp DB dir: removed when the test ends.
+    /// Council Loop 3 (BE-1): same pattern as seller.rs — every test
+    /// leaked its temp DB dir (~140 MB per full run across these
+    /// modules), and a full TMPDIR made tests fail with SQLITE_FULL.
+    /// Unlinking open SQLite files is safe on Linux, so drop order vs.
+    /// the pool is harmless.
+    struct TestDir(std::path::PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    async fn test_state() -> (AppState, TestDir) {
         let dir = std::env::temp_dir().join(format!("nook-account-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
@@ -836,10 +904,11 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        AppState {
+        let state = AppState {
             pool,
             jwt_secret: "test-secret".into(),
-        }
+        };
+        (state, TestDir(dir))
     }
 
     fn auth_u1() -> AuthUser {
@@ -867,7 +936,7 @@ mod tests {
 
     #[tokio::test]
     async fn address_create_requires_new_fields_and_roundtrips() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         // Missing country → 400.
         let mut bad = full_address();
         bad.country = "  ".into();
@@ -952,7 +1021,7 @@ mod tests {
 
     #[tokio::test]
     async fn notification_preferences_defaults_and_patch() {
-        let state = test_state().await;
+        let (state, _dir) = test_state().await;
         // No row yet → all defaults on.
         let Json(prefs) = get_notification_preferences(State(state.clone()), auth_u1())
             .await
@@ -1045,5 +1114,346 @@ mod tests {
             .unwrap();
         assert!(!prefs.data.order_updates);
         assert!(prefs.data.promotions); // u1's promotions untouched by u2
+    }
+
+    fn payment_body() -> PaymentMethodBody {
+        PaymentMethodBody {
+            kind: "bkash".into(),
+            label: "bKash".into(),
+            last4: Some("1234".into()),
+            is_default: None,
+        }
+    }
+
+    async fn count_rows(state: &AppState, table: &str) -> i64 {
+        // Test-only helper; `table` is a literal at every call site.
+        sqlx::query_scalar(&format!(
+            "SELECT COUNT(*) FROM {table} WHERE user_id = 'u1'"
+        ))
+        .fetch_one(&state.pool)
+        .await
+        .unwrap()
+    }
+
+    /// Loop 17 (E8 §12): address creation caps at 20. Cap+1 is a clean
+    /// 400 that changes nothing (default intact); update, set-default
+    /// and delete keep working at cap; delete frees a slot.
+    #[tokio::test]
+    async fn address_create_capped_at_20() {
+        let (state, _dir) = test_state().await;
+        let mut ids = Vec::new();
+        for _ in 0..MAX_ADDRESSES_PER_USER {
+            let (status, Json(created)) =
+                create_address(State(state.clone()), auth_u1(), Json(full_address()))
+                    .await
+                    .unwrap();
+            assert_eq!(status, StatusCode::CREATED);
+            ids.push(created.data.id);
+        }
+        assert_eq!(count_rows(&state, "addresses").await, 20);
+
+        // 21st create (even asking to become default) → 400, no change.
+        let mut over = full_address();
+        over.is_default = Some(true);
+        let err = create_address(State(state.clone()), auth_u1(), Json(over))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, ApiError::BadRequest(m) if m.contains("address limit reached")),
+            "unexpected error: {err:?}"
+        );
+        assert_eq!(err.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(count_rows(&state, "addresses").await, 20);
+        let Json(list) = list_addresses(State(state.clone()), auth_u1())
+            .await
+            .unwrap();
+        assert_eq!(list.data.iter().filter(|a| a.is_default).count(), 1);
+        assert_eq!(list.data[0].id, ids[0]); // original default untouched
+
+        // Update + set-default still work at cap.
+        let Json(updated) = update_address(
+            State(state.clone()),
+            auth_u1(),
+            Path(ids[1].clone()),
+            Json(AddressPatch {
+                label: Some("Office".into()),
+                recipient: None,
+                phone: None,
+                address_line: None,
+                address_line_2: None,
+                city: None,
+                country: None,
+                state: None,
+                postal_code: None,
+                is_default: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated.data.label.as_deref(), Some("Office"));
+        let Json(def) = set_default_address(State(state.clone()), auth_u1(), Path(ids[1].clone()))
+            .await
+            .unwrap();
+        assert!(def.data.is_default);
+
+        // Delete frees a slot: create succeeds again, then caps again.
+        let _ = delete_address(State(state.clone()), auth_u1(), Path(ids[0].clone()))
+            .await
+            .unwrap();
+        let _ = create_address(State(state.clone()), auth_u1(), Json(full_address()))
+            .await
+            .unwrap();
+        assert_eq!(count_rows(&state, "addresses").await, 20);
+        assert!(
+            create_address(State(state.clone()), auth_u1(), Json(full_address()))
+                .await
+                .is_err()
+        );
+    }
+
+    /// Loop 17 (E8 §12): payment-method creation caps at 10, same
+    /// semantics as addresses.
+    #[tokio::test]
+    async fn payment_method_create_capped_at_10() {
+        let (state, _dir) = test_state().await;
+        let mut ids = Vec::new();
+        for _ in 0..MAX_PAYMENT_METHODS_PER_USER {
+            let (status, Json(created)) =
+                create_payment_method(State(state.clone()), auth_u1(), Json(payment_body()))
+                    .await
+                    .unwrap();
+            assert_eq!(status, StatusCode::CREATED);
+            ids.push(created.data.id);
+        }
+        assert_eq!(count_rows(&state, "payment_methods").await, 10);
+
+        let mut over = payment_body();
+        over.is_default = Some(true);
+        let err = create_payment_method(State(state.clone()), auth_u1(), Json(over))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, ApiError::BadRequest(m) if m.contains("payment method limit reached")),
+            "unexpected error: {err:?}"
+        );
+        assert_eq!(err.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(count_rows(&state, "payment_methods").await, 10);
+        let Json(list) = list_payment_methods(State(state.clone()), auth_u1())
+            .await
+            .unwrap();
+        assert_eq!(list.data.iter().filter(|p| p.is_default).count(), 1);
+        assert_eq!(list.data[0].id, ids[0]); // original default untouched
+
+        // Set-default still works at cap; delete frees a slot.
+        let Json(def) =
+            set_default_payment_method(State(state.clone()), auth_u1(), Path(ids[1].clone()))
+                .await
+                .unwrap();
+        assert!(def.data.is_default);
+        let _ = delete_payment_method(State(state.clone()), auth_u1(), Path(ids[0].clone()))
+            .await
+            .unwrap();
+        let _ = create_payment_method(State(state.clone()), auth_u1(), Json(payment_body()))
+            .await
+            .unwrap();
+        assert_eq!(count_rows(&state, "payment_methods").await, 10);
+        assert!(
+            create_payment_method(State(state.clone()), auth_u1(), Json(payment_body()))
+                .await
+                .is_err()
+        );
+    }
+
+    /// Loop 17: the cap check reads the count inside the
+    /// `BEGIN IMMEDIATE` tx, so parallel creates serialise — with one
+    /// slot free, exactly one of N concurrent creates wins and the
+    /// rest get the clean 400, never an over-cap row or a 500.
+    #[tokio::test]
+    async fn parallel_creates_cannot_exceed_caps() {
+        let (state, _dir) = test_state().await;
+        for _ in 0..(MAX_ADDRESSES_PER_USER - 1) {
+            let _ = create_address(State(state.clone()), auth_u1(), Json(full_address()))
+                .await
+                .unwrap();
+        }
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let s = state.clone();
+            handles.push(tokio::spawn(async move {
+                create_address(State(s), auth_u1(), Json(full_address())).await
+            }));
+        }
+        let (mut ok, mut capped) = (0, 0);
+        for h in handles {
+            match h.await.unwrap() {
+                Ok(_) => ok += 1,
+                Err(ApiError::BadRequest(_)) => capped += 1,
+                Err(e) => panic!("unexpected error from parallel create: {e:?}"),
+            }
+        }
+        assert_eq!((ok, capped), (1, 7));
+        assert_eq!(count_rows(&state, "addresses").await, 20);
+
+        for _ in 0..(MAX_PAYMENT_METHODS_PER_USER - 1) {
+            let _ = create_payment_method(State(state.clone()), auth_u1(), Json(payment_body()))
+                .await
+                .unwrap();
+        }
+        let mut handles = Vec::new();
+        for _ in 0..6 {
+            let s = state.clone();
+            handles.push(tokio::spawn(async move {
+                create_payment_method(State(s), auth_u1(), Json(payment_body())).await
+            }));
+        }
+        let (mut ok, mut capped) = (0, 0);
+        for h in handles {
+            match h.await.unwrap() {
+                Ok(_) => ok += 1,
+                Err(ApiError::BadRequest(_)) => capped += 1,
+                Err(e) => panic!("unexpected error from parallel create: {e:?}"),
+            }
+        }
+        assert_eq!((ok, capped), (1, 5));
+        assert_eq!(count_rows(&state, "payment_methods").await, 10);
+    }
+
+    #[tokio::test]
+    async fn address_payment_prefs_write_churn_cap_l20() {
+        // Loop 20 (E8 §4): address/payment create+delete cycles and
+        // notification-prefs share the 120/min write-churn bucket;
+        // the 20/10 row caps never bound a cycle. Unique user ids
+        // so the process-global limiter cannot collide.
+        let (state, _dir) = test_state().await;
+        for (id, email) in [
+            ("l20-addr", "l20a@t"),
+            ("l20-pay", "l20p@t"),
+            ("l20-acct-other", "l20o@t"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, email, password_hash, name, role) \
+                 VALUES (?, ?, 'x', 'L20', 'buyer')",
+            )
+            .bind(id)
+            .bind(email)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        }
+        let mk = |id: &str, email: &str| AuthUser {
+            user_id: id.into(),
+            email: email.into(),
+            role: "buyer".into(),
+        };
+        let addr_auth = mk("l20-addr", "l20a@t");
+        // 60 create+delete cycles = exactly 120 writes.
+        for _ in 0..60 {
+            let (_, Json(created)) = create_address(
+                State(state.clone()),
+                addr_auth.clone(),
+                Json(full_address()),
+            )
+            .await
+            .unwrap();
+            let _ = delete_address(
+                State(state.clone()),
+                addr_auth.clone(),
+                Path(created.data.id),
+            )
+            .await
+            .unwrap();
+        }
+        // Shared bucket: payment create and prefs are now refused.
+        let err = create_payment_method(
+            State(state.clone()),
+            addr_auth.clone(),
+            Json(PaymentMethodBody {
+                kind: "bkash".into(),
+                label: "Bkash".into(),
+                last4: Some("1234".into()),
+                is_default: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let prefs = || NotificationPreferencesPatch {
+            order_updates: Some(true),
+            promotions: None,
+            messages: None,
+            return_requests: None,
+            payout_updates: None,
+            weekly_summary: None,
+        };
+        let err =
+            update_notification_preferences(State(state.clone()), addr_auth.clone(), Json(prefs()))
+                .await
+                .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        // Ownership still answers first: a foreign address is 404,
+        // not 429, even with the bucket exhausted.
+        let (_, Json(foreign)) = create_address(
+            State(state.clone()),
+            mk("l20-acct-other", "l20o@t"),
+            Json(full_address()),
+        )
+        .await
+        .unwrap();
+        let err = delete_address(State(state.clone()), addr_auth, Path(foreign.data.id))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        // Another user writes normally.
+        let _ = update_notification_preferences(
+            State(state.clone()),
+            mk("l20-acct-other", "l20o@t"),
+            Json(prefs()),
+        )
+        .await
+        .unwrap();
+
+        // Payment create+delete cycle on its own user: 60 cycles =
+        // 120, the next create is 429 and writes nothing.
+        let pay_auth = mk("l20-pay", "l20p@t");
+        for _ in 0..60 {
+            let (_, Json(created)) = create_payment_method(
+                State(state.clone()),
+                pay_auth.clone(),
+                Json(PaymentMethodBody {
+                    kind: "bkash".into(),
+                    label: "Bkash".into(),
+                    last4: Some("1234".into()),
+                    is_default: None,
+                }),
+            )
+            .await
+            .unwrap();
+            let _ = delete_payment_method(
+                State(state.clone()),
+                pay_auth.clone(),
+                Path(created.data.id),
+            )
+            .await
+            .unwrap();
+        }
+        let err = create_payment_method(
+            State(state.clone()),
+            pay_auth,
+            Json(PaymentMethodBody {
+                kind: "bkash".into(),
+                label: "Bkash".into(),
+                last4: Some("1234".into()),
+                is_default: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        let left: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM payment_methods WHERE user_id = 'l20-pay'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(left, 0);
     }
 }

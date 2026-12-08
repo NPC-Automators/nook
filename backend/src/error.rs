@@ -2,7 +2,7 @@
 //! the `IntoResponse` impl renders the JSON envelope
 //! `{"error": {"code": "...", "message": "..."}}`.
 
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
@@ -25,9 +25,23 @@ pub enum ApiError {
     Internal(String),
     #[error("too many requests: {0}")]
     TooManyRequests(String),
+    /// Council Loop 18 (BE-C, E8 §12): a 429 whose Retry-After is
+    /// not the shared 60 s write-window value (upload-gate
+    /// rejections retry in 5 s, matching the FE proxy layer).
+    /// Same code/status/message shape as `TooManyRequests`.
+    #[error("too many requests: {0}")]
+    TooManyRequestsRetryAfter(String, u64),
+    #[error("method not allowed: {0}")]
+    MethodNotAllowed(String),
 }
 
 impl ApiError {
+    /// A 429 carrying an explicit Retry-After (seconds) instead of
+    /// the default 60 — see `TooManyRequestsRetryAfter`.
+    pub fn too_many_requests_retry_after(message: &str, retry_after_secs: u64) -> Self {
+        ApiError::TooManyRequestsRetryAfter(message.to_string(), retry_after_secs)
+    }
+
     pub fn code(&self) -> &'static str {
         match self {
             ApiError::NotFound(_) => "not_found",
@@ -36,7 +50,10 @@ impl ApiError {
             ApiError::Forbidden(_) => "forbidden",
             ApiError::Conflict(_) => "conflict",
             ApiError::Internal(_) => "internal_error",
-            ApiError::TooManyRequests(_) => "too_many_requests",
+            ApiError::TooManyRequests(_) | ApiError::TooManyRequestsRetryAfter(_, _) => {
+                "too_many_requests"
+            }
+            ApiError::MethodNotAllowed(_) => "method_not_allowed",
         }
     }
 
@@ -48,7 +65,10 @@ impl ApiError {
             ApiError::Forbidden(_) => StatusCode::FORBIDDEN,
             ApiError::Conflict(_) => StatusCode::CONFLICT,
             ApiError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            ApiError::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
+            ApiError::TooManyRequests(_) | ApiError::TooManyRequestsRetryAfter(_, _) => {
+                StatusCode::TOO_MANY_REQUESTS
+            }
+            ApiError::MethodNotAllowed(_) => StatusCode::METHOD_NOT_ALLOWED,
         }
     }
 }
@@ -64,10 +84,26 @@ impl IntoResponse for ApiError {
             }
             _ => self.to_string(),
         };
+        let retry_after_secs = match &self {
+            ApiError::TooManyRequests(_) => Some(60),
+            ApiError::TooManyRequestsRetryAfter(_, secs) => Some(*secs),
+            _ => None,
+        };
+        let status = self.status();
         let body = Json(json!({
             "error": { "code": self.code(), "message": message }
         }));
-        (self.status(), body).into_response()
+        let mut res = (status, body).into_response();
+        // Council Loop 1 (S-BE-2, E15 P3): write-endpoint and
+        // auth-lockout 429s carry Retry-After so clients know when
+        // to retry. The read limiter sets its own exact value; the
+        // per-user write caps all share a 60 s window, so 60 here.
+        if let Some(secs) = retry_after_secs {
+            if let Ok(value) = HeaderValue::from_str(&secs.to_string()) {
+                res.headers_mut().insert(header::RETRY_AFTER, value);
+            }
+        }
+        res
     }
 }
 
@@ -122,6 +158,51 @@ mod tests {
         let err = ApiError::TooManyRequests("slow down".into());
         assert_eq!(err.code(), "too_many_requests");
         assert_eq!(err.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[test]
+    fn method_not_allowed_is_405() {
+        // Council Loop 5 (S-BE-1, E8-P3-3): wrong-method calls answer
+        // the standard envelope with code "method_not_allowed".
+        let err = ApiError::MethodNotAllowed("method not allowed".into());
+        assert_eq!(err.code(), "method_not_allowed");
+        assert_eq!(err.status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[tokio::test]
+    async fn too_many_requests_carries_retry_after_60() {
+        // Council Loop 1 (S-BE-2, E15 P3): every ApiError 429
+        // (write endpoints + auth lockouts) carries Retry-After: 60.
+        let resp = ApiError::TooManyRequests("slow down".into()).into_response();
+        assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            resp.headers().get(header::RETRY_AFTER).unwrap(),
+            HeaderValue::from_static("60")
+        );
+        // Other errors carry no Retry-After.
+        let resp = ApiError::BadRequest("nope".into()).into_response();
+        assert!(!resp.headers().contains_key(header::RETRY_AFTER));
+    }
+
+    #[tokio::test]
+    async fn too_many_requests_retry_after_carries_its_own_secs() {
+        // Council Loop 18 (BE-C, E8 §12): upload-gate 429s retry
+        // in 5 s (FE layer parity), not the shared 60.
+        let err = ApiError::too_many_requests_retry_after(
+            "too many uploads in progress; try again in a few seconds",
+            5,
+        );
+        assert_eq!(err.code(), "too_many_requests");
+        assert_eq!(
+            err.to_string(),
+            "too many requests: too many uploads in progress; try again in a few seconds"
+        );
+        let resp = err.into_response();
+        assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            resp.headers().get(header::RETRY_AFTER).unwrap(),
+            HeaderValue::from_static("5")
+        );
     }
 
     #[tokio::test]
