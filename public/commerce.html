@@ -4,6 +4,52 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#F45116" />
+    <!-- Council Loop 26 FE-4 (E5 P3-1): share/index meta for the commerce
+         shell. Static tags are the generic fallback (same truthful wording
+         as the footer); the head script below refines description/og/
+         canonical per ?view= on load and on SPA title changes, using the
+         actual relative path (home carries no canonical/domain either). -->
+    <meta name="description" content="Nook Market is a marketplace for Bangladesh — browse categories, help, returns and seller pages. Prices are shown in taka (BDT)." />
+    <meta property="og:title" content="Nook Market" />
+    <meta property="og:description" content="Nook Market is a marketplace for Bangladesh — browse categories, help, returns and seller pages. Prices are shown in taka (BDT)." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Nook Market" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="bn_BD" />
+    <!-- Council Loop 29 FE-4 (E5-29-2): static head is fail-closed and
+         absolute for non-JS scrapers/crawlers (FB/Telegram OG fetchers
+         run no JS, so the JS-only absolutize/noindex below never reached
+         them). One shell serves public + gated views, so the static
+         default is robots=noindex with absolute canonical/og on the
+         public origin; the head script's syncMeta lifts noindex and
+         rewrites canonical/og/hreflang per view before first paint for
+         every JS client (rendering crawlers included). True per-view
+         static meta would need a server.mjs head rewrite. -->
+    <meta name="robots" content="noindex, follow" />
+    <meta property="og:url" content="https://nook.npcautomators.com/commerce.html" />
+    <link rel="canonical" href="https://nook.npcautomators.com/commerce.html" />
+    <!-- Council Loop 27 FE-4 (E5 P3-3): og:image is the existing brand
+         favicon (only brand image asset; no product photo passed off
+         as a share image), twitter:card=summary matches it. hreflang
+         alternates are real ?lang= URLs (head script honours and
+         persists lang=en|bn, then strips it so the language picker
+         toggle still works); syncMeta rewrites them per view and
+         drops them on not-found states. Static values = bare shell. -->
+    <meta property="og:image" content="https://nook.npcautomators.com/favicon.ico" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:image" content="https://nook.npcautomators.com/favicon.ico" />
+    <link rel="alternate" hreflang="en" href="https://nook.npcautomators.com/commerce.html?lang=en" />
+    <link rel="alternate" hreflang="bn" href="https://nook.npcautomators.com/commerce.html?lang=bn" />
+    <link rel="alternate" hreflang="x-default" href="https://nook.npcautomators.com/commerce.html" />
+    <!-- Council Loop 28 FE-4 (E5 P3-4): Organization/WebSite structured
+         data (truthful fields only; logo is the existing brand favicon).
+         Static URLs name the canonical public origin; the head script
+         rewrites them to the allowlisted serving origin (loopback in
+         dev), same rule as canonical/og:url/hreflang below. -->
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://nook.npcautomators.com/#organization","name":"Nook Market","url":"https://nook.npcautomators.com/","logo":"https://nook.npcautomators.com/favicon.ico"},{"@type":"WebSite","@id":"https://nook.npcautomators.com/#website","name":"Nook Market","url":"https://nook.npcautomators.com/","publisher":{"@id":"https://nook.npcautomators.com/#organization"},"inLanguage":["en","bn"],"potentialAction":{"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://nook.npcautomators.com/commerce.html?view=search&q={search_term_string}"},"query-input":"required name=search_term_string"}}]}
+    </script>
+    <link rel="icon" href="/favicon.ico" />
     <title>Nook Market</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <!-- Council L9 (FE-4, E7-P2-1): reserve the JS header's space in the
@@ -60,6 +106,23 @@
       .hb-search { grid-area: search; height: 44px; border-radius: 999px; }
       .hdr-boot > .hb-acts { grid-area: acts; display: flex; gap: 12px; background: none; }
       .hb-acts > span { display: block; width: 32px; height: 32px; border-radius: 50%; background: #EAEAEA; }
+      /* Council Loop 28 FE-4 (E8 P3 h1->h3): static footer headings are
+         h2 (main h1 -> footer h3 skipped a level on cart/help-article);
+         keep the exact 13px h3 look suite.css gives .footer-*-h3. */
+      .suite-footer .footer-trending h2, .suite-footer .footer-grid h2 { font-size: 13px; margin: 0 0 8px; }
+      /* Council Loop 29 FE-4 (E5-29-4 tap44): standalone link clusters on
+         the info views were 24-36px tall at 390 (transparency anchor
+         chips + policy/tool lists, contact method links, breadcrumbs).
+         Primary controls (buttons/inputs) already measure 44. Raise the
+         clusters to 44 here (commerce.html-owned style; suite.css only
+         sets a 24px floor). Inline-in-sentence links (affiliate FAQ
+         "Help Center") keep text flow — WCAG inline exception. */
+      #suite-main .crumb a,
+      #suite-main .pkf-nav a,
+      #suite-main .pkf-list a:not(.quiet):not(.solid),
+      #suite-main .contact-method-body a {
+        display: inline-flex; align-items: center; min-height: 44px;
+      }
       .hb-nav { grid-area: nav; width: min(720px, 92%); height: 14px; align-self: center; }
       html.hdr-simple .hb-nav { display: none; }
       @media (max-width: 1024px) {
@@ -71,6 +134,27 @@
       (function () {
         try {
           var params = new URLSearchParams(location.search);
+          /* Council Loop 27 FE-4: ?lang=en|bn language URL (hreflang).
+             Persist like the picker Save, then strip the param so a
+             later picker change + reload is not overridden by it.
+             explicitLang is remembered for canonical self-reference. */
+          var explicitLang = params.get("lang");
+          if (explicitLang !== "en" && explicitLang !== "bn") explicitLang = null;
+          if (explicitLang) {
+            try { localStorage.setItem("nook-market-store-language", explicitLang); } catch (e2) {}
+            var cleanUrl = new URL(location.href);
+            cleanUrl.searchParams.delete("lang");
+            history.replaceState(null, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+            params = new URLSearchParams(location.search);
+          }
+          /* Council Loop 27 FE-4: Coupon Center lives on the home
+             catalogue (/?view=coupons#catalogue, market.js); the
+             commerce spelling was a soft-404. Alias-redirect before
+             suite.js boots. Language already persisted above. */
+          if (params.get("view") === "coupons" || params.get("view") === "coupon") {
+            location.replace("/?view=coupons#catalogue");
+            return;
+          }
           if (params.get("view") === "cart" || params.get("disableNav") === "YES") {
             document.documentElement.classList.add("hdr-simple");
           }
@@ -97,6 +181,137 @@
               observer.observe(document.documentElement, { childList: true, subtree: true });
             }
           }
+          /* Council Loop 26 FE-4 (E5 P3-1): per-view meta. Canonical/og:url
+             carry the actual relative path + view (plus id/article where
+             they identify the page); other params (search, tracking) are
+             dropped. Description is per public view, EN/BN by stored
+             language, generic fallback otherwise. Re-run on <title>
+             changes so SPA navigation does not leave stale meta. Head
+             only: no layout, no CLS. */
+          var metaDesc = {
+            "help": ["Nook Market Help Center — answers about orders, delivery, returns, refunds and selling on Nook.", "Nook Market সহায়তা কেন্দ্র — অর্ডার, ডেলিভারি, ফেরত, রিফান্ড ও Nook-এ বিক্রি সম্পর্কে উত্তর।"],
+            "contact": ["Contact Nook Market — send a message about an order, a store, or using Nook.", "Nook Market-এর সঙ্গে যোগাযোগ — অর্ডার, দোকান বা Nook ব্যবহার সম্পর্কে বার্তা পাঠান।"],
+            "returns-policy": ["Nook Market returns and refunds — the 15-day return window, 90-day non-receipt cover, and how to open a return.", "Nook Market ফেরত ও রিফান্ড — ১৫ দিনের ফেরতের সময়, না পাওয়ার ক্ষেত্রে ৯০ দিনের সুরক্ষা, এবং ফেরত খোলার উপায়।"],
+            "protection": ["Buyer Protection on Nook Market — cover for items that do not arrive, arrive damaged, or are not as described.", "Nook Market-এ ক্রেতা সুরক্ষা — পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে সুরক্ষা।"],
+            "ipr": ["Report intellectual-property infringement on Nook Market.", "Nook Market-এ মেধাস্বত্ব লঙ্ঘনের প্রতিবেদন করুন।"],
+            "transparency": ["Nook Market Transparency Center — how the marketplace works and how listings are handled.", "Nook Market স্বচ্ছতা কেন্দ্র — মার্কেটপ্লেস কীভাবে কাজ করে এবং তালিকা কীভাবে পরিচালিত হয়।"],
+            "affiliate": ["Nook Market affiliate programme — promote products and earn commission on sales through your code.", "Nook Market অ্যাফিলিয়েট প্রোগ্রাম — পণ্য প্রচার করুন এবং আপনার কোডের মাধ্যমে বিক্রিতে কমিশন পান।"],
+            "categories": ["Browse all categories on Nook Market, a marketplace for Bangladesh. Prices are shown in taka (BDT).", "Nook Market-এর সব বিভাগ দেখুন — বাংলাদেশের একটি মার্কেটপ্লেস। দাম টাকায় (BDT) দেখানো হয়।"],
+            "seller": ["Sell on Nook Market — open a store and list products for buyers in Bangladesh.", "Nook Market-এ বিক্রি করুন — দোকান খুলুন এবং বাংলাদেশের ক্রেতাদের জন্য পণ্য তালিকাভুক্ত করুন।"],
+            "wholesale": ["Wholesale on Nook Market — volume pricing and supplier listings for Bangladesh.", "Nook Market-এ পাইকারি — বাংলাদেশের জন্য ভলিউম দাম ও সরবরাহকারীদের তালিকা।"]
+          };
+          /* Council Loop 27 FE-4 (E5 P3-2): not-found states must not
+             canonicalize to their own bogus URL. Known views mirror
+             suite.js's pages map (read-only here); a bogus view, a
+             bare view=product (no id), or a help article help.js
+             flagged unknown (data-help-not-found, set before its
+             title change re-runs this) gets robots=noindex and
+             canonical/og:url = home, hreflang dropped. Valid views
+             keep per-view canonical (+lang when explicit or BN, so
+             hreflang alternates self-canonicalize) and alternates. */
+          /* Council Loop 28 FE-4 (E5 P3-2/P3-3): absolute head URLs.
+             Origin is allowlist-aware, mirroring server.mjs siteOrigin:
+             loopback keeps its own origin (dev), the allowlisted public
+             host and ANY other host resolve to the canonical public
+             origin — a mirror/evil host is never reflected into
+             canonical/og:url/hreflang. Gated/utility views (cart,
+             checkout, account, orders, wishlist, search, plus the
+             equally private order/confirmation/disputes) copy the
+             unknown-view pattern: robots=noindex, canonical/og:url =
+             home, hreflang dropped. */
+          var siteOrigin = (function () {
+            var h = location.hostname.toLowerCase();
+            if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]") return location.origin;
+            return "https://nook.npcautomators.com";
+          })();
+          var gatedViews = ["cart", "checkout", "account", "orders", "order", "confirmation", "disputes-reports", "wishlist", "search"];
+          var knownViews = ["", "categories", "search", "superdeals", "wholesale-cat", "wholesale-category", "department", "product", "global", "wholesale", "suppliers", "samples", "trade", "store", "rfq", "cart", "checkout", "orders", "order", "confirmation", "returns-policy", "disputes-reports", "ipr", "transparency", "affiliate", "account", "wishlist", "compare", "help", "protection", "contact", "seller", "seller-register"];
+          var syncMeta = function () {
+            var q = new URLSearchParams(location.search);
+            var view = q.get("view") || "";
+            var bn = document.documentElement.lang === "bn";
+            /* Council Loop 29 FE-4 round 2 (FE-2 handoff): a bogus
+               product id is flagged data-product-not-found="1" by
+               suite.js setProductNoindex once absence is proven
+               (malformed id / detail 404 / catalogue-confirmed);
+               treat it like the bogus help article — robots=noindex,
+               canonical/og:url = home, hreflang dropped — instead of
+               self-canonicalizing the bogus PDP URL. Valid PDPs never
+               carry the flag, so their canonical/hreflang are
+               untouched. */
+            var notFound = knownViews.indexOf(view) === -1
+              || (view === "product" && !q.get("id"))
+              || (view === "product" && document.documentElement.dataset.productNotFound === "1")
+              || (view === "help" && document.documentElement.dataset.helpNotFound === "1");
+            var noindex = notFound || gatedViews.indexOf(view) !== -1;
+            var keep = [];
+            ["view", "id", "article"].forEach(function (k) {
+              if (k === "article" && view !== "help") return;
+              if (q.get(k)) keep.push(k + "=" + encodeURIComponent(q.get(k)));
+            });
+            var base = "/commerce.html" + (keep.length ? "?" + keep.join("&") : "");
+            var withLang = function (lang) {
+              return base + (keep.length ? "&" : "?") + "lang=" + lang;
+            };
+            var canonLang = explicitLang || (bn ? "bn" : null);
+            var path = siteOrigin + (noindex ? "/" : (canonLang ? withLang(canonLang) : base));
+            var pair = metaDesc[view];
+            var desc = pair ? pair[bn ? 1 : 0]
+              : (bn ? "Nook Market বাংলাদেশের একটি মার্কেটপ্লেস — বিভাগ, সহায়তা, ফেরত ও বিক্রেতার পাতা দেখুন। দাম টাকায় (BDT) দেখানো হয়।"
+                    : "Nook Market is a marketplace for Bangladesh — browse categories, help, returns and seller pages. Prices are shown in taka (BDT).");
+            var set = function (sel, attr, val) {
+              var el = document.querySelector(sel);
+              if (el && el.getAttribute(attr) !== val) el.setAttribute(attr, val);
+            };
+            set('meta[name="description"]', "content", desc);
+            set('meta[property="og:description"]', "content", desc);
+            set('meta[property="og:title"]', "content", document.title || "Nook Market");
+            set('meta[property="og:url"]', "content", path);
+            set('link[rel="canonical"]', "href", path);
+            set('meta[property="og:image"]', "content", siteOrigin + "/favicon.ico");
+            set('meta[name="twitter:image"]', "content", siteOrigin + "/favicon.ico");
+            set('meta[property="og:locale"]', "content", bn ? "bn_BD" : "en_US");
+            set('meta[property="og:locale:alternate"]', "content", bn ? "en_US" : "bn_BD");
+            var ld = document.querySelector('script[type="application/ld+json"]');
+            if (ld && siteOrigin !== "https://nook.npcautomators.com" && ld.textContent.indexOf("https://nook.npcautomators.com") !== -1) {
+              ld.textContent = ld.textContent.split("https://nook.npcautomators.com").join(siteOrigin);
+            }
+            var robots = document.querySelector('meta[name="robots"]');
+            if (noindex && !robots) {
+              robots = document.createElement("meta");
+              robots.setAttribute("name", "robots");
+              document.head.appendChild(robots);
+            }
+            if (robots) {
+              if (noindex) robots.setAttribute("content", "noindex, follow");
+              else robots.remove();
+            }
+            ["en", "bn", "x-default"].forEach(function (lang) {
+              var link = document.querySelector('link[rel="alternate"][hreflang="' + lang + '"]');
+              if (noindex) { if (link) link.remove(); return; }
+              if (!link) {
+                link = document.createElement("link");
+                link.setAttribute("rel", "alternate");
+                link.setAttribute("hreflang", lang);
+                document.head.appendChild(link);
+              }
+              link.setAttribute("href", siteOrigin + (lang === "x-default" ? base : withLang(lang)));
+            });
+          };
+          syncMeta();
+          var titleEl = document.querySelector("title");
+          if (titleEl && window.MutationObserver) {
+            new MutationObserver(syncMeta).observe(titleEl, { childList: true });
+            /* The not-found flags are set by suite.js/help.js during
+               paint; title change normally re-runs syncMeta after
+               them, but observe the flags directly so canonical/
+               hreflang drop (and restore, if a flag clears) even if
+               a paint path sets a flag without touching the title. */
+            new MutationObserver(syncMeta).observe(document.documentElement, {
+              attributes: true,
+              attributeFilter: ["data-product-not-found", "data-help-not-found"]
+            });
+          }
         } catch (e) { /* storage unavailable: EN + full reserve, as before */ }
       })();
     </script>
@@ -113,8 +328,40 @@
     <link rel="stylesheet" href="/market-assets/auth-modal.css" />
     <link rel="stylesheet" href="/market-assets/seller-landing.css" />
     <script type="module" src="/market-assets/suite.js"></script>
-    <script type="module" src="/market-assets/help.js"></script>
-    <script type="module" src="/market-assets/contact.js"></script>
+    <!-- Council Loop 29 FE-4 round 2 (E8 P2 payload): help.js
+         (153,089 B) + contact.js (26,602 B) were static module tags
+         paid by EVERY commerce view (cart/PDP/seller included),
+         defeating suite.js's own lazy contact import. Inject them
+         only on the views that use them: contact.js on view=contact
+         (same URL suite.js dynamic-imports, so one module instance,
+         one fetch); help.js on view=help plus the views help.js
+         also serves — the Eva widget (account/orders/order/
+         confirmation) and the affiliate BN channel localizer
+         (affiliate). Cross-view navigation is a full load, so the
+         initial view decides; same-view SPA tabs never leave these
+         views. Both files stay in the SW shell precache, so offline
+         help/contact still work. The base is derived from suite.js's
+         own (server-versioned, /market-assets/nook-v<N>/) src: an
+         unversioned URL would be a second module instance — contact
+         would bind its submit handler twice and help would split
+         api/store-language/suite-data state from suite.js. -->
+    <script>
+      (function () {
+        var view = new URLSearchParams(location.search).get("view") || "";
+        var suite = document.querySelector('script[src$="/suite.js"]');
+        var base = suite ? suite.getAttribute("src").replace(/suite\.js$/, "") : "/market-assets/";
+        var load = function (file) {
+          var s = document.createElement("script");
+          s.type = "module";
+          s.src = base + file;
+          document.head.appendChild(s);
+        };
+        if (["help", "account", "orders", "order", "confirmation", "affiliate"].indexOf(view) !== -1) {
+          load("help.js");
+        }
+        if (view === "contact") load("contact.js");
+      })();
+    </script>
     <script type="module" src="/market-assets/api.js"></script>
     <script type="module" src="/market-assets/auth.js"></script>
   </head>
@@ -141,18 +388,19 @@
     <main id="suite-main" class="suite-main" tabindex="-1"><div class="skeleton-page" role="status" aria-label="Loading"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span></div></main>
     <footer class="suite-footer">
       <div class="app-promo"><span class="footer-app-phone" aria-hidden="true"><svg viewBox="0 0 24 44" width="26" height="48" fill="none" stroke="#fff" stroke-width="1.6"><rect x="1" y="1" width="22" height="42" rx="4"/><rect x="9" y="4" width="6" height="2" rx="1" fill="#fff" stroke="none"/><rect x="4" y="9" width="16" height="24" rx="1.5" stroke="#b0b2b7" stroke-width="1"/><circle cx="12" cy="38" r="1.6" fill="#fff" stroke="none"/></svg></span><div><strong data-i18n="Get the Nook app">Get the Nook app</strong></div><span class="footer-app-badges"><span data-i18n="App Store — coming soon">App Store — coming soon</span><span data-i18n="Google Play — coming soon">Google Play — coming soon</span></span></div>
-      <div class="footer-trending"><h3 data-i18n="Trending searches">Trending searches</h3><div class="search-chips"><a href="/commerce.html?view=search&amp;q=headphones" data-i18n="headphones">headphones</a><a href="/commerce.html?view=search&amp;q=watch" data-i18n="watch">watch</a><a href="/commerce.html?view=search&amp;q=lipstick" data-i18n="lipstick">lipstick</a><a href="/commerce.html?view=search&amp;q=backpack" data-i18n="backpack">backpack</a><a href="/commerce.html?view=search&amp;q=perfume" data-i18n="perfume">perfume</a><a href="/commerce.html?view=search&amp;q=laptop-sleeve" data-i18n="laptop-sleeve">laptop-sleeve</a><a href="/commerce.html?view=search&amp;q=scarf" data-i18n="scarf">scarf</a></div></div>
+      <div class="footer-trending"><h2 data-i18n="Trending searches">Trending searches</h2><div class="search-chips"><a href="/commerce.html?view=search&amp;q=headphones" data-i18n="headphones">headphones</a><a href="/commerce.html?view=search&amp;q=watch" data-i18n="watch">watch</a><a href="/commerce.html?view=search&amp;q=lipstick" data-i18n="lipstick">lipstick</a><a href="/commerce.html?view=search&amp;q=backpack" data-i18n="backpack">backpack</a><a href="/commerce.html?view=search&amp;q=perfume" data-i18n="perfume">perfume</a><a href="/commerce.html?view=search&amp;q=laptop-sleeve" data-i18n="laptop-sleeve">laptop-sleeve</a><a href="/commerce.html?view=search&amp;q=scarf" data-i18n="scarf">scarf</a></div></div>
       <div class="footer-grid">
-        <div><h3 data-i18n="Customer service">Customer service</h3><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/commerce.html?view=contact" data-i18n="Contact">Contact</a><a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a><a href="/commerce.html?view=orders&amp;tab=returns" data-i18n="Return &amp; refund">Return &amp; refund</a><a href="/commerce.html?view=orders" data-i18n="Track your order">Track your order</a></div>
-        <div><h3 data-i18n="Shopping with us">Shopping with us</h3><a href="/commerce.html?view=categories" data-i18n="All categories">All categories</a><a href="/?department=deals#catalogue" data-i18n="Today's deals">Today's deals</a><a href="/commerce.html?view=wholesale" data-i18n="Wholesale">Wholesale</a><a href="/commerce.html?view=suppliers" data-i18n="Suppliers">Suppliers</a></div>
-        <div><h3 data-i18n="Collaborate with us">Collaborate with us</h3><a href="/commerce.html?view=seller" data-i18n="Sell on Nook">Sell on Nook</a><a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a><a href="/commerce.html?view=seller" data-i18n="Seller Center">Seller Center</a></div>
-        <div><h3 data-i18n="Pay with">Pay with</h3><span data-i18n="Cash on delivery · Card · Mobile wallet">Cash on delivery · Card · Mobile wallet</span><span data-i18n="No live payments are collected.">No live payments are collected.</span></div>
+        <div><h2 data-i18n="Customer service">Customer service</h2><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/commerce.html?view=contact" data-i18n="Contact">Contact</a><a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a><a href="/commerce.html?view=orders&amp;tab=returns" data-i18n="Return &amp; refund">Return &amp; refund</a><a href="/commerce.html?view=orders" data-i18n="Track your order">Track your order</a></div>
+        <div><h2 data-i18n="Shopping with us">Shopping with us</h2><a href="/commerce.html?view=categories" data-i18n="All categories">All categories</a><a href="/?department=deals#catalogue" data-i18n="Today's deals">Today's deals</a><a href="/commerce.html?view=wholesale" data-i18n="Wholesale">Wholesale</a><a href="/commerce.html?view=suppliers" data-i18n="Suppliers">Suppliers</a></div>
+        <div><h2 data-i18n="Collaborate with us">Collaborate with us</h2><a href="/commerce.html?view=seller" data-i18n="Sell on Nook">Sell on Nook</a><a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a><a href="/commerce.html?view=seller" data-i18n="Seller Center">Seller Center</a></div>
+        <div><h2 data-i18n="Pay with">Pay with</h2><span data-i18n="Cash on delivery · Card · Mobile wallet">Cash on delivery · Card · Mobile wallet</span><span data-i18n="No live payments are collected.">No live payments are collected.</span></div>
       </div>
       <p class="footer-seo" data-i18n="Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).">Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).</p>
       <div class="footer-legal"><span data-i18n="Nook Market">Nook Market</span><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a><a href="/commerce.html?view=ipr" data-i18n="Report: IP infringement">Report: IP infringement</a><a href="/commerce.html?view=transparency" data-i18n="Transparency Center">Transparency Center</a><a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a><a href="/terms.html" data-i18n="Terms of Use">Terms of Use</a><a href="/seller-terms.html" data-i18n="Seller Terms">Seller Terms</a><a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a><a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a><a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a><a href="/robots.txt" data-i18n="Robots">Robots</a></div>
     </footer>
     <dialog id="suite-dialog">
       <div class="panel-head">
+        <h2 id="modal-title"></h2>
         <form method="dialog">
           <button class="icon-button" aria-label="Close" data-i18n-aria="Close">×</button>
         </form>

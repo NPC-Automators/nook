@@ -8,12 +8,110 @@ try {
    with English rules. */
 if (typeof document !== "undefined") document.documentElement.lang = current;
 export const storeLanguage = () => current;
+
+/* Council L31 FE-2 (E5-31-4 + E3-P3-2): this module is the one script
+   loaded by every shell (home, commerce, legal, /w/), so two fixes
+   whose minting code lives in the shells / auth.js are normalised
+   centrally here instead of editing 31 shell files + auth.js:
+   (1) EN is the default/x-default language, so ?lang=en must never
+       be minted — only BN carries ?lang=bn. The commerce/legal//w/
+       head scripts still set canonical/og:url to ?lang=en for an
+       explicit EN visit (and commerce re-mints it on every title
+       change via syncMeta), splitting EN canonical authority from
+       the bare URL the server now serves. Strip lang=en from the
+       address bar (history replace, preserving path/other params/
+       hash), canonical, og:url and the hreflang="en" alternate;
+       a head observer re-strips after any later syncMeta re-mint.
+       ?lang=bn is left untouched everywhere.
+   (2) The auth dialog renders an empty hidden role=alert node
+       (#auth-form-error) even with no error — an empty live region
+       is AT noise. Keep role="alert" only while it has text: strip
+       it when empty, restore it (and re-assert the text so the live
+       region announces) when a message lands. */
+function stripLangEn(value) {
+  try {
+    const url = new URL(value, location.href);
+    if (url.searchParams.get("lang") !== "en") return null;
+    url.searchParams.delete("lang");
+    return url.href;
+  } catch { return null; }
+}
+function normalizeLangEn() {
+  try {
+    const clean = stripLangEn(location.href);
+    if (clean) {
+      const url = new URL(clean);
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  } catch {}
+  const canonical = document.querySelector('link[rel="canonical"]');
+  if (canonical) {
+    const clean = stripLangEn(canonical.href);
+    if (clean && canonical.href !== clean) canonical.href = clean;
+  }
+  const ogUrl = document.querySelector('meta[property="og:url"]');
+  if (ogUrl) {
+    const clean = stripLangEn(ogUrl.content);
+    if (clean && ogUrl.content !== clean) ogUrl.content = clean;
+  }
+  const enAlt = document.querySelector('link[rel="alternate"][hreflang="en"]');
+  if (enAlt) {
+    const clean = stripLangEn(enAlt.href);
+    if (clean && enAlt.href !== clean) enAlt.href = clean;
+  }
+}
+function syncAuthAlert() {
+  const el = document.getElementById("auth-form-error");
+  if (!el) return;
+  const text = el.textContent.trim();
+  if (text) {
+    if (el.getAttribute("role") !== "alert") {
+      el.setAttribute("role", "alert");
+      /* The text landed before the role did; re-assert it in the
+         next frame so the now-live region announces the message. */
+      const shown = el.textContent;
+      requestAnimationFrame(() => { if (el.isConnected && el.textContent === shown) el.textContent = shown; });
+    }
+  } else if (el.hasAttribute("role")) {
+    el.removeAttribute("role");
+  }
+}
+if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
+  normalizeLangEn();
+  /* Commerce syncMeta re-mints ?lang=en on title changes; watch the
+     head (small subtree) and re-strip. Set-only-on-change above, so
+     our own writes settle in one extra pass, never a loop. */
+  if (document.head) {
+    new MutationObserver(normalizeLangEn).observe(document.head, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ["href", "content"],
+    });
+  }
+  /* L34 FE-2 (E6 P3): newsletter email (index.html shell) had no
+     autocomplete — set it centrally like the fixes above. */
+  const newsletter = document.getElementById("newsletter-email");
+  if (newsletter && !newsletter.getAttribute("autocomplete"))
+    newsletter.setAttribute("autocomplete", "email");
+  const dialog = document.getElementById("panel") || document.getElementById("suite-dialog");
+  if (dialog) {
+    new MutationObserver(syncAuthAlert).observe(dialog, {
+      childList: true, subtree: true, characterData: true,
+      attributes: true, attributeFilter: ["hidden", "role"],
+    });
+    syncAuthAlert();
+  }
+}
 export function updateLanguage(value) {
   current = value === "bn" ? "bn" : "en";
   try {
     localStorage.setItem(key, current);
   } catch {}
-  if (typeof document !== "undefined") document.documentElement.lang = current;
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = current;
+    /* Switching to the default EN drops any ?lang=en a shell minted;
+       BN keeps/adds ?lang=bn via the shell meta sync on reload. */
+    if (current === "en") normalizeLangEn();
+  }
 }
 export const t = (english, bangla) => current === "bn" ? bangla : english;
 const numberFormatter = new Intl.NumberFormat(t("en-BD", "bn-BD"));
@@ -49,6 +147,10 @@ const departmentsBn = [
 export const departmentLabel = (english, index) => t(english, departmentsBn[index] ?? english);
 
 const labels = {
+  /* Wave 2 Seller Center (orders/products): new shared labels. */
+  "Select all": "সব নির্বাচন করুন",
+  "Retry": "আবার চেষ্টা করুন",
+  "Outside Dhaka": "ঢাকার বাইরে",
   "All": "সব",
   "All categories": "সব বিভাগ",
   "All Categories": "সব বিভাগ",
@@ -454,6 +556,18 @@ const labels = {
   "Specifications": "পণ্যের বৈশিষ্ট্য",
   "Shipping & returns": "ডেলিভারি ও ফেরত",
   "Overview": "সংক্ষিপ্ত বিবরণ",
+  /* Wave 1 Seller Center shell + Overview (D1 §7). */
+  "Overview Dashboard": "ওভারভিউ ড্যাশবোর্ড",
+  "Here's what's happening with your store today.": "আজ আপনার দোকানে যা হচ্ছে।",
+  "Total Sales": "মোট বিক্রি",
+  "Total Orders": "মোট অর্ডার",
+  "Completed orders · before 5% fee": "সম্পন্ন অর্ডার · ৫% ফি-এর আগে",
+  "Manage orders": "অর্ডার পরিচালনা করুন",
+  "View sales report": "বিক্রির রিপোর্ট দেখুন",
+  "Go to Store": "দোকানে যান",
+  "Low stock alerts": "কম স্টকের সতর্কতা",
+  "No low-stock products.": "কম স্টকের পণ্য নেই।",
+  "Sales range": "বিক্রির সময়কাল",
   "Reviews": "রিভিউ",
   "Q&A": "প্রশ্নোত্তর",
   "Supplier": "সরবরাহকারী",
@@ -738,6 +852,10 @@ const labels = {
   "Couldn't load your followed stores": "আপনার অনুসরণ করা স্টোর লোড করা যায়নি",
   "Check your connection and try again — your followed stores are safe.": "আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন — আপনার অনুসরণ করা স্টোর নিরাপদে আছে।",
   "Couldn't load your orders": "আপনার অর্ডার লোড করা যায়নি",
+  /* Council L33 FE-2 (E3 P2): account load-error heading — BN
+     rendered the English heading over a Bangla body/buttons. */
+  "Couldn't load your account": "আপনার অ্যাকাউন্ট লোড করা যায়নি",
+  "Couldn't load your wishlist": "আপনার পছন্দের তালিকা লোড করা যায়নি",
   "Check your connection and try again — your orders are safe.": "আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন — আপনার অর্ডার নিরাপদে আছে।",
   "Sign in to check out. Guest checkout isn't available.": "চেকআউট করতে সাইন ইন করুন। অতিথি হিসেবে চেকআউট করা যায় না।",
   "Sign in to see your orders.": "অর্ডার দেখতে সাইন ইন করুন।",
@@ -785,6 +903,8 @@ const labels = {
   "Return to the marketplace.": "মার্কেটপ্লেসে ফিরে যান।",
   /* Cart */
   "Clear cart": "কার্ট মুছুন",
+  "Clear cart?": "কার্ট মুছবেন?",
+  "Yes, clear cart": "হ্যাঁ, কার্ট মুছুন",
   "Buy from this Seller": "এই বিক্রেতার কাছ থেকে কিনুন",
   "Change variant": "ধরন বদলান",
   "Save for later": "পরে কেনার জন্য রাখুন",
@@ -1739,6 +1859,17 @@ const labels = {
   "Units": "একক",
   "Upload your documents to get verified.": "যাচাই হতে আপনার নথি আপলোড করুন।",
   "Uploaded": "আপলোড হয়েছে",
+  "Unknown": "অজানা",
+  "Not uploaded yet": "এখনো আপলোড হয়নি",
+  "Expired": "মেয়াদ শেষ",
+  "Scope": "আওতা",
+  "Max discount": "সর্বোচ্চ ছাড়",
+  "Expires": "মেয়াদ শেষ",
+  "Not available yet": "এখনো পাওয়া যায় না",
+  "Budget (not charged)": "বাজেট (চার্জ করা হয় না)",
+  "Invite-only pilot": "শুধু আমন্ত্রণে পাইলট",
+  "Not connected": "সংযুক্ত নয়",
+  "gross placed orders (all non-cancelled orders, goods + shipping, before fees and refunds; bucketed by Asia/Dhaka day)": "মোট দেওয়া অর্ডার (বাতিল নয় এমন সব অর্ডার, পণ্য + ডেলিভারি, ফি ও রিফান্ডের আগে; এশিয়া/ঢাকা দিন অনুযায়ী ভাগ করা)",
   "Used": "ব্যবহৃত",
   "Users & permissions": "ব্যবহারকারী ও অনুমতি",
   "Valid": "বৈধ",

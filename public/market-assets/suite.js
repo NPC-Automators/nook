@@ -1,4 +1,4 @@
-import { available, ratingFor, ratingLabel, reviewCountFor, liveRatingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, fetchDepartments, nonEmptyDepartmentCount, searchState, stateParams, searchFilters, applyFilters, filterChips, subResultCounts, normalizeSubParam, resolveSubName, resolveSubId } from "./discovery.js";
+import { available, ratingFor, ratingLabel, reviewCountFor, liveRatingFor, stockFor, salesFor, findResults, findResultsRemote, refreshBrands, refreshDepartments, fetchDepartments, nonEmptyDepartmentCount, searchState, stateParams, searchFilters, applyFilters, filterChips, invalidFilterNoticeHTML, invalidModifierNoticeHTML, subResultCounts, normalizeSubParam, resolveSubName, resolveSubId } from "./discovery.js";
 import { icons } from "./icons.js";
 import { label as local, t, storeLanguage, updateLanguage, displayNumber, stockUnitsLabel, bnDateLabel, bnEta, bnDigits, soldLabel, reviewsLabel, pctOffLabel, itemsLabel, departmentsLabel, availableForLabel, followersLabel as bnFollowersLabel, applyStaticLabels, departmentLabel, translateAttribute, translateAttributeParts } from "./store-language.js";
 import { storefrontHeader, bindStorefrontHeader, deliveryCity, deliveryCities, storefrontPageHTML, bindStorefrontPage, fetchStorePageData, aeMenuRows, wholesaleUrl, skeletonGridHTML, noImageTile, trendingTerms } from "./storefront.js";
@@ -48,16 +48,72 @@ import {
   maxDiscount,
   getStoreFeedbackSummary,
 } from "./suite-data.js";
-import { sellerPage, sellerRegisterPage, sellerEvent, sellerSubmit, syncTableWrapEnd } from "./seller.js";
 import { fetchCatalogPage, fetchProductDetail, fetchRelatedProducts, fetchProductReviews, fetchSearchSuggestions, getApi } from "./catalog.js";
-import { contactPage } from "./contact.js";
+/* L29 FE-2 (E8 P2 payload): seller.js (500,974 B) + contact.js
+   (26,602 B) were static imports paid by EVERY commerce view.
+   Lazy-load only on seller/seller-register/contact views (both are
+   already in the SW shell precache, so offline seller/contact still
+   work). Event/submit dispatch below uses the loaded module, and
+   lazy-loads on a stray seller-* action/form as a belt. */
+let sellerMod = null, sellerModPromise = null;
+function loadSeller() {
+  sellerModPromise ??= import("./seller.js").then((m) => (sellerMod = m));
+  return sellerModPromise;
+}
+let contactModPromise = null;
+function loadContact() {
+  contactModPromise ??= import("./contact.js");
+  return contactModPromise;
+}
+/* syncTableWrapEnd was the one seller.js export non-seller views
+   used (compare table). Same 3-line logic, owned here; the capture
+   scroll listener mirrors seller.js's (idempotent if both run). */
+const syncTableWrapEnd = (wrap) => {
+  if (!wrap) return;
+  const atEnd = wrap.scrollWidth - wrap.clientWidth - wrap.scrollLeft <= 1;
+  wrap.classList.toggle("scrolled-end", atEnd && wrap.scrollWidth > wrap.clientWidth);
+};
+document.addEventListener("scroll", (e) => {
+  const wrap = e.target?.closest?.(".table-wrap");
+  if (wrap) syncTableWrapEnd(wrap);
+}, true);
 
 /* Loop 19 (V1 P2): dataset-provenance tail in catalogue descriptions
    ("Product from the Myntra fashion catalogue (Hugging Face …,
    row N).") is catalogue metadata, not customer copy — strip it at
-   RENDER time only. Stored data is untouched. */
-const stripProvenance = (text) =>
-  String(text ?? "").replace(/\s*Product from the [^()]*catalogue \(Hugging Face [^)]*, row \d+\)\.?\s*$/, "").trim();
+   RENDER time only. Stored data is untouched.
+   Council L36 FE-2 r2: the old regex only matched that sentence as
+   the exact tail. Mirror the server's head strip (S2) and catch the
+   variants too — mid-description, own paragraph, no trailing period,
+   bare "(Hugging Face …, row N)" parenthetical, any sentence pairing
+   Hugging Face with row N — so the PDP body description can never
+   show provenance however the sentence is phrased/placed. Cleanup
+   (double spaces, orphan punctuation) runs only when a provenance
+   sentence was actually removed, so clean descriptions render
+   byte-identical. A product legitimately NAMED e.g. "Myntra White
+   Boxers" keeps its name: only the provenance sentence goes. */
+const stripProvenance = (text) => {
+  const raw = String(text ?? "");
+  let out = raw
+    .replace(/[ \t]*\bProduct from the [^.!?\n]*\b(?:Myntra|catalogue|catalog)\b[^.!?\n]*[.!?]?/gi, "")
+    .replace(/[ \t]*\(\s*Hugging Face[^)]*\)/gi, "")
+    .replace(/[ \t]*[^.!?\n]*\bHugging Face\b[^.!?\n]*\brow\s+\d+\b[^.!?\n]*[.!?]?/gi, "")
+    /* Council L28 FE-2 (E6 P2): catalogue descriptions end with a
+       provenance sentence ("Demo listing from the … photo set; photo
+       is the actual item.") — dataset metadata, not customer copy,
+       and it leaked English "Demo listing" into the BN PDP. Strip
+       that sentence at render time (stored data untouched), same
+       rule as the Hugging Face tail above. */
+    .replace(/\s*Demo listing\b[^.]*\.\s*$/, "");
+  if (out !== raw)
+    out = out
+      .replace(/([.!?])[ \t]+[.!?,;:]+(?=[ \t\n]|$)/g, "$1")
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/[ \t]+([.!?,;:])/g, "$1")
+      .replace(/(^|\n)[ \t]*[.!?,;:]+[ \t]*/g, "$1")
+      .replace(/\n{3,}/g, "\n\n");
+  return out.trim();
+};
 /* Loop 19 (V1 P3/P2 404-guard): real product and user ids are UUIDs —
    a legacy/malformed id (e.g. p1001, "me") can never resolve, so skip
    the fetch instead of logging a console 404. The honest not-found
@@ -135,22 +191,214 @@ async function loadCommerce() {
    properties of undefined`. */
 const TECHNICAL_ERROR_RE =
   /cannot read propert|failed to (fetch|deserialize)|missing field|request failed with status|http_\d+|networkerror|load failed|timed out|operation timed out|typeerror/i;
+/* Council L25 FE-2 (E8 P2 / E3 P3-1): backend error messages arrive
+   English-only with an envelope prefix ("bad request: …",
+   "conflict: …") and used to pass straight into BN toasts — 290
+   unique server messages, none reachable by notify()'s local()
+   dict. BN path: strip the prefix, map the top user-facing exact /
+   templated messages (stock, coupon, coins, cancel/dispute window,
+   phone, recipient, validation families) with BN digits for embedded
+   numbers, and anything unmapped falls back to a generic Bangla
+   error — never raw English, never the prefix. EN path below
+   strips the same envelope prefix, message otherwise unchanged. Product names / coupon codes embedded
+   in server text are dropped rather than echoed in Latin script;
+   the toast's context already names the item/code. */
+const BN_ERROR_GENERIC = "কিছু একটা ভুল হয়েছে — আবার চেষ্টা করুন।";
+const BN_ERROR_EXACT = {
+  "this item is out of stock": "এই পণ্যটি স্টকে নেই।",
+  "cart is empty": "কার্ট খালি।",
+  "coupon not found": "কুপন পাওয়া যায়নি।",
+  "coupon is inactive": "কুপনটি নিষ্ক্রিয়।",
+  "coupon has expired": "কুপনের মেয়াদ শেষ হয়ে গেছে।",
+  "coupon already redeemed": "কুপনটি ইতিমধ্যে ব্যবহার করা হয়েছে।",
+  "coupon already redeemed and cannot be collected again": "কুপনটি ইতিমধ্যে ব্যবহার করা হয়েছে, আবার সংগ্রহ করা যাবে না।",
+  "coupon has expired and cannot be collected": "কুপনের মেয়াদ শেষ হয়ে গেছে, সংগ্রহ করা যাবে না।",
+  "coupon is inactive and cannot be collected": "কুপনটি নিষ্ক্রিয়, সংগ্রহ করা যাবে না।",
+  "coupon code already exists": "এই কুপন কোডটি ইতিমধ্যে আছে।",
+  "insufficient coins balance": "যথেষ্ট কয়েন নেই।",
+  "already checked in today": "আজ ইতিমধ্যে চেক-ইন করা হয়েছে।",
+  "an open dispute already exists for this order": "এই অর্ডারের জন্য ইতিমধ্যে একটি খোলা বিরোধ আছে।",
+  "dispute is already resolved": "বিরোধটি ইতিমধ্যে মীমাংসা হয়ে গেছে।",
+  "you can only review products from a delivered or completed order": "শুধু পৌঁছে দেওয়া বা সম্পন্ন অর্ডারের পণ্যে রিভিউ দেওয়া যায়।",
+  "you already marked this review helpful": "আপনি ইতিমধ্যে এটিকে সহায়ক হিসেবে চিহ্নিত করেছেন।",
+  "you can only edit your own review": "শুধু নিজের রিভিউই সম্পাদনা করা যায়।",
+  "phone must be a bd mobile number (01xxxxxxxxx)": "সঠিক বাংলাদেশি মোবাইল নম্বর লিখুন (০১ দিয়ে শুরু ১১ সংখ্যা)।",
+  "phone must be a valid bangladeshi mobile number (01xxxxxxxxx)": "সঠিক বাংলাদেশি মোবাইল নম্বর লিখুন (০১ দিয়ে শুরু ১১ সংখ্যা)।",
+  "store phone must be a bd mobile number (01xxxxxxxxx)": "সঠিক বাংলাদেশি মোবাইল নম্বর লিখুন (০১ দিয়ে শুরু ১১ সংখ্যা)।",
+  "recipient is required": "প্রাপকের নাম দেওয়া আবশ্যক।",
+  "a phone number is required for delivery": "ডেলিভারির জন্য মোবাইল নম্বর দেওয়া আবশ্যক।",
+  "delivery address is required": "ডেলিভারির ঠিকানা দেওয়া আবশ্যক।",
+  "new password must be different from the current password": "নতুন পাসওয়ার্ড বর্তমান পাসওয়ার্ডের থেকে আলাদা হতে হবে।",
+  "current password is incorrect": "বর্তমান পাসওয়ার্ডটি ভুল — আবার চেষ্টা করুন।",
+  "password is too common; choose a less predictable password": "পাসওয়ার্ডটি খুব সাধারণ — আরও অনুমান-কঠিন পাসওয়ার্ড বেছে নিন।",
+  "nothing to update: provide name and/or phone": "হালনাগাদ করার মতো কিছু নেই — নাম বা মোবাইল নম্বর দিন।",
+  "nothing to update: provide rating, title or body": "হালনাগাদ করার মতো কিছু নেই — রেটিং, শিরোনাম বা লেখা দিন।",
+  "invalid email address": "সঠিক ইমেইল ঠিকানা লিখুন।",
+  "account email is invalid": "সঠিক ইমেইল ঠিকানা লিখুন।",
+  "a valid email is required": "সঠিক ইমেইল ঠিকানা লিখুন।",
+  "name must not be empty": "নাম দেওয়া আবশ্যক।",
+  "an account with this email already exists. sign in instead.": "এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে। সাইন ইন করুন।",
+  "an account with those details already exists": "এই তথ্যে ইতিমধ্যে অ্যাকাউন্ট আছে।",
+  "a record with that unique value already exists": "এটি ইতিমধ্যে আছে।",
+  "order is already deleted": "অর্ডারটি ইতিমধ্যে মুছে ফেলা হয়েছে।",
+  "order is already cancelled": "অর্ডারটি ইতিমধ্যে বাতিল করা হয়েছে।",
+  "order status changed before confirmation; please reload and retry": "নিশ্চিত করার আগেই অর্ডারের অবস্থা বদলে গেছে — পৃষ্ঠাটি আবার লোড করে চেষ্টা করুন।",
+  "checkout with this idempotency-key is already in progress": "এই চেকআউটটি ইতিমধ্যে চলছে — কিছুক্ষণ অপেক্ষা করুন।",
+  "check-in is contended, please try again": "আবার চেষ্টা করুন।",
+  "coins exchange is contended, please try again": "আবার চেষ্টা করুন।",
+  "there is no pending counter-offer to accept": "গ্রহণ করার মতো কোনো পাল্টা প্রস্তাব নেই।",
+  "there is no pending counter-offer to reject": "প্রত্যাখ্যান করার মতো কোনো পাল্টা প্রস্তাব নেই।",
+  "cannot accept a counter-offer for a cancelled order": "বাতিল অর্ডারের পাল্টা প্রস্তাব গ্রহণ করা যাবে না।",
+  "counter-offer amount is no longer valid for this order": "পাল্টা প্রস্তাবের পরিমাণটি এই অর্ডারের জন্য আর বৈধ নয়।",
+  "kyc already under review": "যাচাই ইতিমধ্যে পর্যালোচনায় আছে।",
+  "kyc already approved": "যাচাই ইতিমধ্যে অনুমোদিত হয়েছে।",
+  "kyc already rejected": "যাচাই ইতিমধ্যে প্রত্যাখ্যান করা হয়েছে।",
+  "unsupported image type (jpg, png or webp only)": "ছবির ধরনটি সমর্থিত নয় (শুধু JPG, PNG বা WebP)।",
+  "an address field is too long": "ঠিকানার কোনো অংশ খুব লম্বা হয়ে গেছে।",
+  "cash on delivery has no last4 digits": "ক্যাশ অন ডেলিভারির শেষ সংখ্যা লাগে না।",
+  "question must not be empty": "প্রশ্নটি লিখুন।",
+  "body must not be empty": "লেখাটি খালি রাখা যাবে না।",
+  "invalid query parameter": BN_ERROR_GENERIC,
+  "route not found": "খুঁজে পাওয়া যায়নি।",
+  "internal error": BN_ERROR_GENERIC,
+  "database error": BN_ERROR_GENERIC,
+  "too many requests; try again later": "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।",
+  "invalid token": "আপনার সেশন শেষ হয়ে গেছে — আবার সাইন ইন করুন।",
+  "missing or malformed authorization header": "আপনার সেশন শেষ হয়ে গেছে — আবার সাইন ইন করুন।",
+  "user no longer exists": "আপনার সেশন শেষ হয়ে গেছে — আবার সাইন ইন করুন।",
+  "this method is not supported on this route": BN_ERROR_GENERIC,
+  "that promo code isn't valid for this order.": "এই প্রোমো কোডটি এই অর্ডারের জন্য বৈধ নয়।",
+  "this coupon was already redeemed.": "কুপনটি ইতিমধ্যে ব্যবহার করা হয়েছে।",
+  "one of your coupons doesn't apply to this cart.": "আপনার একটি কুপন এই কার্টের জন্য প্রযোজ্য নয়।",
+  "only one coupon of the same kind can be used per order. remove one coupon to continue.": "প্রতি অর্ডারে একই ধরনের একটি মাত্র কুপন ব্যবহার করা যায়। একটি কুপন সরিয়ে আবার চেষ্টা করুন।",
+  "coupon does not apply to this cart.": "কুপনটি এই কার্টের জন্য প্রযোজ্য নয়।",
+  "this coupon gives no discount on this cart.": "এই কুপন এই কার্টে কোনো ছাড় দেয় না।",
+};
+const BN_ERROR_FIELD = {
+  recipient: "প্রাপকের নাম", address_line: "ঠিকানা", address: "ঠিকানা",
+  city: "শহর", country: "দেশ", state: "বিভাগ", postal_code: "পোস্টাল কোড",
+  code: "কুপন কোড", reason: "কারণ", label: "লেবেল", name: "নাম",
+  email: "ইমেইল", message: "বার্তা", payment_method: "পেমেন্ট পদ্ধতি",
+  "delivery address": "ডেলিভারির ঠিকানা", holder_name: "হোল্ডারের নাম",
+  listing: "তালিকা", kind: "ধরন", category: "বিভাগ", stock: "স্টক",
+};
+function bnServerErrorText(raw) {
+  const msg = String(raw ?? "").trim()
+    .replace(/^(?:bad[ _]request|conflict|not[ _]found|unauthorized|forbidden|internal[ _]error|too[ _]many[ _]requests|method[ _]not[ _]allowed|payload[ _]too[ _]large)\s*:\s*/i, "")
+    .trim();
+  if (!msg) return BN_ERROR_GENERIC;
+  /* Already Bangla (client t() fallback / localised server text):
+     keep it, digits localised — unless Latin words ride along. */
+  if (/[\u0980-\u09FF]/.test(msg) && !/[A-Za-z]{3,}/.test(msg)) return bnDigits(msg);
+  const exact = BN_ERROR_EXACT[msg.toLowerCase()];
+  if (exact) return exact;
+  let m;
+  if (/already in the wishlist/i.test(msg)) return "আপনার উইশলিস্টে আগেই আছে।";
+  if ((m = msg.match(/^not enough stock for (?:variant of )?.+ \(stock changed\)$/i)))
+    return "স্টক বদলে গেছে — এই পণ্যের যথেষ্ট স্টক নেই।";
+  if ((m = msg.match(/^qty for .+ exceeds the allowed maximum \(max ([\d,]+)/i)))
+    return `পরিমাণ সর্বোচ্চ সীমা ছাড়িয়ে গেছে (সর্বোচ্চ ${bnDigits(m[1])}টি)।`;
+  if (/^all items in your cart are no longer available/i.test(msg))
+    return "কার্টের সব পণ্য আর পাওয়া যাচ্ছে না।";
+  if (/^coupon .+ is unknown, inactive or expired$/i.test(msg))
+    return "কুপনটি অজানা, নিষ্ক্রিয় বা মেয়াদ শেষ।";
+  if (/^coupon .+ was already redeemed$/i.test(msg))
+    return "কুপনটি ইতিমধ্যে ব্যবহার করা হয়েছে।";
+  if ((m = msg.match(/^coupon .+ does not apply: (.+)$/i))) {
+    const why = m[1];
+    const spend = why.match(/৳([\d,]+)/);
+    if (/minimum spend|eligible subtotal/i.test(why) && spend)
+      return `এই কুপনের জন্য ন্যূনতম ৳${bnDigits(spend[1])} খরচ প্রয়োজন।`;
+    if (/product not in cart/i.test(why)) return "কুপনটি তখনই প্রযোজ্য যখন এর পণ্যটি কার্টে থাকে।";
+    if (/no item from that store|store not in cart/i.test(why)) return "কুপনটি তখনই প্রযোজ্য যখন এর দোকানের পণ্য কার্টে থাকে।";
+    if (/no discount/i.test(why)) return "এই কুপন এই কার্টে কোনো ছাড় দেয় না।";
+    return "কুপনটি এই অর্ডারের জন্য প্রযোজ্য নয়।";
+  }
+  if ((m = msg.match(/^insufficient coins balance \(have ([\d,]+), need ([\d,]+)\)$/i)))
+    return `যথেষ্ট কয়েন নেই (আছে ${bnDigits(m[1])}টি, লাগবে ${bnDigits(m[2])}টি)।`;
+  if ((m = msg.match(/^coins must be a multiple of ([\d,]+), at least ([\d,]+)/i)))
+    return `কয়েন ${bnDigits(m[1])}-এর গুণিতক হতে হবে, কমপক্ষে ${bnDigits(m[2])}টি।`;
+  if (/^only placed or confirmed orders can be cancelled/i.test(msg))
+    return "শুধু দেওয়া বা নিশ্চিত করা অর্ডার বাতিল করা যায়।";
+  if (/^only a shipped or delivered order can be confirmed received/i.test(msg))
+    return "শুধু পাঠানো বা পৌঁছে দেওয়া অর্ডারের প্রাপ্তি নিশ্চিত করা যায়।";
+  if ((m = msg.match(/^the ([\d,]+)-day buyer-protection window/i)))
+    return `এই অর্ডারের ${bnDigits(m[1])} দিনের ক্রেতা-সুরক্ষা সময় শেষ হয়ে গেছে।`;
+  if (/^cannot open a dispute for an order in status/i.test(msg))
+    return "এই অবস্থায় থাকা অর্ডারের জন্য বিরোধ খোলা যাবে না।";
+  if (/^cannot reply to a dispute in status/i.test(msg))
+    return "এই অবস্থায় থাকা বিরোধে উত্তর দেওয়া যাবে না।";
+  if ((m = msg.match(/^amount exceeds available balance ৳([\d,]+(?:\.\d+)?)/i)))
+    return `পরিমাণটি পাওয়া ব্যালেন্স ৳${bnDigits(m[1])} ছাড়িয়ে গেছে।`;
+  if ((m = msg.match(/^image too large \(max ([\d,]+) MB\)/i)))
+    return `ছবিটি খুব বড় (সর্বোচ্চ ${bnDigits(m[1])} MB)।`;
+  if (/^uploaded file is not a valid image/i.test(msg))
+    return "আপলোড করা ফাইলটি বৈধ ছবি নয়।";
+  if ((m = msg.match(/^request body too large \(max ([\d,]+) MB\)/i)))
+    return `অনুরোধটি খুব বড় (সর্বোচ্চ ${bnDigits(m[1])} MB)।`;
+  if (/^too many uploads in progress/i.test(msg))
+    return "অনেকগুলো আপলোড চলছে — কয়েক সেকেন্ড পরে আবার চেষ্টা করুন।";
+  if ((m = msg.match(/^missing required field: (.+)$/i)))
+    return `${BN_ERROR_FIELD[m[1].trim().toLowerCase()] ?? "প্রয়োজনীয় তথ্য"} দেওয়া আবশ্যক।`;
+  /* Validation families. */
+  if ((m = msg.match(/^(.+?) is required(?: \(max [\d,]+ (?:chars|characters)\))?$/i)))
+    return `${BN_ERROR_FIELD[m[1].trim().toLowerCase()] ?? "প্রয়োজনীয় তথ্য"} দেওয়া আবশ্যক।`;
+  if (/^codes required/i.test(msg)) return "কুপন কোড দেওয়া আবশ্যক।";
+  if (/^items required/i.test(msg)) return "কার্টে পণ্য যোগ করুন।";
+  if ((m = msg.match(/must be at most ([\d,]+) (?:characters|chars)/i)))
+    return `লেখাটি সর্বোচ্চ ${bnDigits(m[1])} অক্ষরের হতে হবে।`;
+  if ((m = msg.match(/is too long \(max ([\d,]+) (?:chars|characters)\)/i)))
+    return `লেখাটি খুব লম্বা (সর্বোচ্চ ${bnDigits(m[1])} অক্ষর)।`;
+  if ((m = msg.match(/^at most ([\d,]+) (.+?)(?: are allowed)?$/i)))
+    return `সর্বোচ্চ ${bnDigits(m[1])}টি পর্যন্ত দেওয়া যাবে।`;
+  if ((m = msg.match(/must be between ([\d,]+) and ([\d,]+)/i)))
+    return `মানটি ${bnDigits(m[1])} থেকে ${bnDigits(m[2])}-এর মধ্যে হতে হবে।`;
+  if ((m = msg.match(/must be at least ([\d,]+)/i)))
+    return `কমপক্ষে ${bnDigits(m[1])} হতে হবে।`;
+  if ((m = msg.match(/^rating must be between ([\d,]+) and ([\d,]+)/i)))
+    return `রেটিং ${bnDigits(m[1])} থেকে ${bnDigits(m[2])}-এর মধ্যে হতে হবে।`;
+  if (/^last4 must be exactly 4 digits/i.test(msg))
+    return "শেষ ৪টি সংখ্যা ঠিকভাবে লিখুন।";
+  if (/^postal_code must be/i.test(msg))
+    return "পোস্টাল কোডটি সঠিকভাবে লিখুন।";
+  if (/evidence URL must be/i.test(msg))
+    return "প্রমাণের লিংকটি সঠিক ওয়েব ঠিকানা হতে হবে।";
+  if (/must be a valid email address/i.test(msg))
+    return "সঠিক ইমেইল ঠিকানা লিখুন।";
+  if (/^qty must be/i.test(msg)) return "পরিমাণ কমপক্ষে ১ হতে হবে।";
+  if (/\bnot found\b/i.test(msg)) return "খুঁজে পাওয়া যায়নি।";
+  if (/already exists/i.test(msg)) return "এটি ইতিমধ্যে আছে।";
+  if (/\binvalid\b/i.test(msg)) return "তথ্যটি সঠিক নয় — আবার দেখে চেষ্টা করুন।";
+  if (TECHNICAL_ERROR_RE.test(msg) || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(msg))
+    return BN_ERROR_GENERIC;
+  return BN_ERROR_GENERIC;
+}
+/* Council L27 FE-2: EN server messages arrive lowercase ("cart is
+   empty", "coupon not found") and read as unfinished in a toast.
+   Capitalise the first letter on the EN path only; BN has no case
+   and is returned untouched. Leading quotes/brackets are skipped. */
+const capitalizeFirst = (text) =>
+  String(text ?? "").replace(/^(\s*["'“‘(\[]*)([a-z])/, (_, pre, ch) => pre + ch.toUpperCase());
 function friendlyErrorText(message) {
-  const msg = String(message ?? "");
-  if (/already in the wishlist/i.test(msg)) return "Already in your wishlist.";
-  if (/already exists/i.test(msg)) return msg;
+  /* Council L26 FE-2: EN toasts also drop the backend envelope
+     prefix ("bad request: …" / "conflict: …"); the rest of the
+     message is unchanged. BN path strips its wider prefix set. */
+  const msg = String(message ?? "").replace(/^(?:bad request|conflict)\s*:\s*/i, "");
+  if (storeLanguage() === "bn") return bnServerErrorText(msg);
+  if (/already in the wishlist/i.test(msg)) return t("Already in your wishlist.", "আপনার উইশলিস্টে আগেই আছে।");
+  if (/already exists/i.test(msg)) return capitalizeFirst(msg);
   if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(msg))
-    return "Something went wrong — please try again.";
+    return t("Something went wrong — please try again.", "কিছু একটা ভুল হয়েছে — আবার চেষ্টা করুন।");
   if (TECHNICAL_ERROR_RE.test(msg))
-    return "Something went wrong — please try again.";
-  return msg;
+    return t("Something went wrong — please try again.", "কিছু একটা ভুল হয়েছে — আবার চেষ্টা করুন।");
+  return capitalizeFirst(msg);
 }
 function apiErrorMessage(err) {
-  if (!err) return "Something went wrong.";
+  if (!err) return t("Something went wrong.", "কিছু একটা ভুল হয়েছে।");
   if (typeof err === "string") return friendlyErrorText(err);
   const status = err.status ?? null;
   if (status === 0 || err.code === "network_error")
-    return "Couldn't reach Nook — check your connection and try again.";
+    return t("Couldn't reach Nook — check your connection and try again.", "Nook-এ পৌঁছানো যায়নি — আপনার সংযোগ দেখে আবার চেষ্টা করুন।");
   if (status === 429)
     return t("Too many tries — please wait a moment and try again.", "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।");
   /* Council L6 (S-FE-2, E3-P1-1): a 401 is not always a dead session —
@@ -162,16 +410,16 @@ function apiErrorMessage(err) {
   if (status === 401) {
     if (/current password is incorrect/i.test(err.message ?? ""))
       return t("Current password is incorrect — please try again.", "বর্তমান পাসওয়ার্ডটি ভুল — আবার চেষ্টা করুন।");
-    return "Your session expired — please sign in again.";
+    return t("Your session expired — please sign in again.", "আপনার সেশন শেষ হয়ে গেছে — আবার সাইন ইন করুন।");
   }
   if (status === 403)
     return friendlyErrorText(
-      err.message || "You don't have access to do that.",
+      err.message || t("You don't have access to do that.", "এটি করার অনুমতি আপনার নেই।"),
     );
   if (status >= 500)
-    return "Nook is having trouble right now — please try again in a moment.";
+    return t("Nook is having trouble right now — please try again in a moment.", "Nook-এ এখন সমস্যা হচ্ছে — কিছুক্ষণ পর আবার চেষ্টা করুন।");
   return friendlyErrorText(
-    err.message || err.code || ("Request failed" + (status ? " (" + status + ")" : "")),
+    err.message || err.code || t("Request failed" + (status ? " (" + status + ")" : ""), "অনুরোধ ব্যর্থ হয়েছে" + (status ? " (" + bnDigits(status) + ")" : "")),
   );
 }
 function apiErrorStatus(err) { return err?.status ?? null; }
@@ -191,14 +439,19 @@ function showSignIn() {
     else notify("Sign-in is not available yet — please try again shortly.");
   });
 }
-function signInEmpty(title, noteText) {
+function signInEmpty(title, noteText, { continueShopping = false } = {}) {
   /* Council L1: guest cart/checkout (and order) pages had no <h1> —
      the empty-state card used an <h2>. The page heading is the H1;
      the card below it only holds the sign-in button.
      Council L2 (S-FE-2): the card was a ~500px empty white void with
      one small pill. It is now a compact card (gate-card) with both
-     actions — Sign in and Create account — instead of a void. */
-  return crumb(title) + heading(title) + `<div class="surface empty-suite gate-card"><p class="muted">${esc(local(noteText))}</p><div class="pdp-shortcuts gate-actions"><button type="button" class="solid" data-do="sign-in">${local("Sign in")}</button><button type="button" class="quiet" data-do="register">${local("Create account")}</button></div></div>`;
+     actions — Sign in and Create account — instead of a void.
+     Loop 27 FE-2 r2: guest cart/wishlist gates were still a dead end
+     for shoppers who don't want an account yet — opt-in Continue
+     shopping CTA back to the home catalogue, same wording as FE-1's
+     drawer CTA (local() → "কেনাকাটা চালিয়ে যান" in BN). .quiet is
+     min-height:44px (suite.css), so the touch target holds. */
+  return crumb(title) + heading(title) + `<div class="surface empty-suite gate-card"><p class="muted">${esc(local(noteText))}</p><div class="pdp-shortcuts gate-actions"><button type="button" class="solid" data-do="sign-in">${local("Sign in")}</button><button type="button" class="quiet" data-do="register">${local("Create account")}</button>${continueShopping ? `<a class="quiet" href="/">${esc(local("Continue shopping"))}</a>` : ""}</div></div>`;
 }
 /* Server state caches (in-memory only — nothing commerce-related is
    persisted locally). `authedNow` is set by prefetchCommerce before
@@ -236,6 +489,9 @@ let serverWishlist = null, serverNotifications = null, serverUnread = 0, serverD
    mark-read (markNotifReadLocal) or logout resets this to 0, so a
    count that can have changed is always refetched. */
 let serverUnreadFetchedAt = 0;
+/* L29 FE-2 (E3 P2): notifications/unread load failure — tab shows
+   role=alert + retry, never a silent empty inbox / zero badge. */
+let serverNotificationsError = false, serverUnreadError = false;
 /* Council L14 FE-2 (E3 P3): account double-fetch + unknown ?tab=.
    boot() paints twice (paint 1, then again after catalogue/depts
    settle) and every paint re-ran the whole account prefetch —
@@ -402,6 +658,21 @@ function paintSaveButtons(productId, isSaved) {
    the modal even when it was the earlier click. */
 let qvSeq = 0;
 let serverOrderStatusCounts = null, serverCoinsLedger = null;
+/* Council L28 FE-2 (E3 P2): a failed coins/ledger fetch used to
+   render as a 0 balance with live check-in/exchange. Track the
+   failure so coinsWallet() shows an honest error + retry and
+   disables the actions; the stamps dedupe repeat paints inside
+   30s (coins+ledger each fired x2 on one load). Mutations
+   (check-in/exchange) and the retry button clear the stamps. */
+let coinsLoadError = false, coinsLedgerLoadError = false;
+/* L34 FE-2 (E2 P2): coupons wallet load failure — never the empty-wallet
+   masquerade; stale rows (if any) stay, banner + retry render instead. */
+let couponsLoadError = false;
+let lastCoinsFetchedAt = 0, lastCoinsLedgerFetchedAt = 0;
+/* Council L28 FE-2 (E3 P3): orders boot/secondary repaints reuse a
+   <30s successful list prefetch for the same tab/page/filters
+   instead of refetching orders+cart (19 API calls on one load). */
+let lastOrdersPrefetch = null;
 /* Last coins→coupon exchange on this page (POST /coins/exchange
    response), shown in the coins tab until the next paint clears it. */
 let lastExchange = null;
@@ -420,6 +691,14 @@ let serverPreviews = null, serverPreviewError = "";
    not re-sent. Any real change alters the key and reprices. */
 let checkoutPrefetchDone = false;
 let lastPreviewKey = "";
+/* L35 FE-2 (E2 P3 preview500 x2): a failed preview for the SAME
+   key is latched — boot repaint / repaints re-show the banner
+   without re-POSTing. Manual Try again, a cart/coupon/address/
+   shipping change (new key), or entering checkout clears it.
+   Concurrent calls for one key single-flight. */
+let lastPreviewErrorKey = "";
+let lastPreviewErrorMsg = "";
+let previewInFlight = null;
 /* FE-2: server notification prefs (GET/PATCH /users/me/notifications)
    and the ids of the signed-in buyer's own reviews (PATCH /reviews/:id). */
 let serverNotifPrefs = null, serverOwnReviewIds = new Set();
@@ -622,7 +901,7 @@ async function holdUnselectedLines(onlyKeys = null) {
          re-selects those, as before. */
       if (!held.some((h) => h.product_id === line.product_id && (h.variant_id ?? "") === (line.variant_id ?? "")))
         held.push({ product_id: line.product_id, variant_id: line.variant_id ?? null, qty: line.qty, deselected: onlyKeys === null });
-    } catch (e) { notify("Couldn't set aside " + (line.product_name || "an item") + ": " + apiErrorMessage(e)); return false; }
+    } catch (e) { notify(t("Couldn't set aside " + (line.product_name || "an item") + ": " + apiErrorMessage(e), "আলাদা রাখা যায়নি " + (line.product_name || "একটি পণ্য") + ": " + apiErrorMessage(e))); return false; }
   }
   write("held-cart-lines", held);
   try { const fresh = await c.store.getCart(); syncLocalCart(fresh); serverCart = fresh; } catch { /* cart refreshes on next paint */ }
@@ -757,7 +1036,21 @@ async function fetchCheckoutPreviews() {
     };
     const previewKey = JSON.stringify([payload, Object.entries(cart).sort()]);
     if (previewKey === lastPreviewKey && serverPreviews && !serverPreviewError) return;
-    const preview = await c.store.checkoutPreview(payload);
+    /* Latch on the key alone: prefetchCommerce clears
+       serverPreviewError at entry, so requiring it here let boot
+       paint 2 re-POST (measured x2, 87 ms apart). Restore the
+       latched message so the banner survives the repaint. */
+    if (previewKey === lastPreviewErrorKey) {
+      if (!serverPreviewError) serverPreviewError = lastPreviewErrorMsg || "preview failed";
+      return;
+    }
+    if (previewInFlight?.key === previewKey) return previewInFlight.promise;
+    const previewPromise = c.store.checkoutPreview(payload);
+    previewInFlight = { key: previewKey, promise: previewPromise };
+    let preview;
+    try { preview = await previewPromise; }
+    finally { if (previewInFlight?.promise === previewPromise) previewInFlight = null; }
+    lastPreviewErrorKey = "";
     lastPreviewKey = previewKey;
     serverPreviews = { standard: preview, express: preview, economy: preview };
     serverPreviewError = "";
@@ -779,7 +1072,19 @@ async function fetchCheckoutPreviews() {
   } catch (e) {
     serverPreviews = null;
     serverPreviewError = apiErrorMessage(e);
+    lastPreviewErrorMsg = serverPreviewError;
     lastPreviewKey = "";
+    /* Latch this exact key (recomputed: payload/cart may have been
+       the failing inputs) so repaints don't re-POST. */
+    try {
+      lastPreviewErrorKey = JSON.stringify([{
+        address_id: selectedCheckoutAddressId() ?? undefined,
+        city: $("checkout-city")?.value || deliveryCity(),
+        shipping_method: shipOption,
+        coupon_codes: appliedCoupons,
+        use_coins: useCoins,
+      }, Object.entries(cart).sort()]);
+    } catch { lastPreviewErrorKey = ""; }
   }
 }
 function currentPreview() { return serverPreviews?.[shipOption] ?? serverPreviews?.standard ?? null; }
@@ -818,6 +1123,14 @@ let pdpDetailRetryTimer = null, pdpDetailRetryId = null, pdpDetailRetryAttempt =
    product changes. Set by loadProductServerData / boot from the
    status catalog.js now surfaces. */
 let pdpDetailNotFoundId = null;
+/* L34 FE-2 (E2 P3): id whose detail fetch failed (non-404) — PDP
+   renders from catalogue data, so say so honestly instead of
+   silently dropping coupons/variant deltas. Cleared on success. */
+let pdpDetailErrorId = null;
+/* L35 FE-2: status of that failure — 0 = network/offline. The
+   SW-served offline PDP reports navigator.onLine === true
+   (measured), so offline detection keys on network failure. */
+let pdpDetailErrorStatus = null;
 function syncPdpItemFromDetail(detail) {
   if (view !== "product" || !detail?.id || detail.id !== p.get("id")) return false;
   if (item === detail) return false;
@@ -836,10 +1149,20 @@ function syncPdpItemFromDetail(detail) {
    getApi() is null then, so the tick waits 1 s and re-checks the
    same rung instead of firing a fetch that would short-circuit.
    State resets when the detail lands or the product changes. */
-const PDP_DETAIL_RETRY_DELAYS = [2000, 4000, 8000, 16000, 32000];
+/* L35 FE-2 (E8 P2): capped ladder — the 2/4/8/16/32 s rungs,
+   compounded by repaint refetches + api auto-retry, fired 58
+   detail/reviews/related hits in 20 s on a mocked 500. Now: ONE
+   initial attempt per endpoint (api.js noRetry + guards below),
+   then at most 2 auto-retries, first at 25 s (past the 20 s
+   window), second at +60 s. The honest alert + manual Try again
+   (reload) is the fast path; this ladder only heals a long outage
+   for a tab left open. */
+const PDP_DETAIL_RETRY_DELAYS = [25000, 60000];
 const PDP_DETAIL_RETRY_BACKOFF_POLL_MS = 1000;
 const PDP_DETAIL_RETRY_MAX_BACKOFF_WAITS = 90;
 function pdpDetailRetryReset() {
+  pdpDetailErrorId = null;
+  pdpDetailErrorStatus = null;
   pdpDetailRetryId = null;
   pdpDetailRetryAttempt = 0;
   pdpDetailRetryBackoffWaits = 0;
@@ -861,7 +1184,7 @@ function pdpDetailRetryTick(id) {
   }
   pdpDetailRetryBackoffWaits = 0;
   void (async () => {
-    try { await loadProductServerData(id); } catch { /* stays fallback */ }
+    try { await loadProductServerData(id, { force: true, deferSecondary: true }); } catch { /* stays fallback */ }
     if (view !== "product" || p.get("id") !== id) { pdpDetailRetryReset(); return; }
     if (serverProductDetail?.id === id) {
       pdpDetailRetryReset();
@@ -900,6 +1223,10 @@ function schedulePdpDetailRetry(id) {
    more importantly — first paint no longer waits for them at all
    (see loadProductServerData opts.deferSecondary). */
 let pdpSecondaryFor = null;
+/* L35 FE-2: id whose reviews/related load failed — a later detail
+   recovery (ladder/manual) may refetch secondary ONCE for it;
+   repaint cycles never do. */
+let pdpSecondaryFailedFor = null;
 let pdpExtrasFor = null;
 async function loadProductSecondary(id) {
   let cat = null;
@@ -918,20 +1245,25 @@ async function loadProductSecondary(id) {
       }
     } catch { /* storeCard falls back to the catalogue rating */ }
   })();
+  let secondaryOk = true;
   const reviewsTask = (async () => {
-    try { const r = await cat.fetchProductReviews(id); serverReviews = r?.items ?? []; reviewTotal = r?.total ?? serverReviews.length; reviewTotalPages = Math.max(1, r?.total_pages ?? 1); } catch { serverReviews = []; reviewTotal = 0; reviewTotalPages = 1; }
+    try { const r = await cat.fetchProductReviews(id); if (!r?.ok) secondaryOk = false; serverReviews = r?.items ?? []; reviewTotal = r?.total ?? serverReviews.length; reviewTotalPages = Math.max(1, r?.total_pages ?? 1); } catch { secondaryOk = false; serverReviews = []; reviewTotal = 0; reviewTotalPages = 1; }
   })();
   const relatedTask = (async () => {
-    try { const rel = await cat.fetchRelatedProducts(id); serverRelated = rel?.items ?? []; } catch { serverRelated = []; }
+    try { const rel = await cat.fetchRelatedProducts(id); if (!rel?.ok) secondaryOk = false; serverRelated = rel?.items ?? []; } catch { secondaryOk = false; serverRelated = []; }
   })();
   await Promise.all([feedbackTask, reviewsTask, relatedTask]);
+  pdpSecondaryFailedFor = secondaryOk ? null : id;
   /* FE-2: which of these reviews are the signed-in buyer's own
      (PATCH /reviews/:id allows only the owner). The normalised
      reviews carry no user_id, so read the raw rows + /auth/me here. */
   serverOwnReviewIds = new Set();
   try {
     const apiMod = await import("./api.js");
-    if (apiMod.isLoggedIn()) {
+    /* L35 FE-2: no own-review raw refetch when reviews failed or
+       are empty — it was a 4th PDP hit on a 500 (and there are no
+       own ids to find in an empty list). */
+    if (apiMod.isLoggedIn() && pdpSecondaryFailedFor !== id && serverReviews?.length) {
       const me = await apiMod.api("/api/v1/auth/me", { auth: true });
       const raw = await apiMod.api(`/api/v1/products/${encodeURIComponent(id)}/reviews?per_page=20`, { auth: false });
       const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
@@ -952,7 +1284,19 @@ function loadProductSecondaryBackground(id) {
       if (view === "product" && p.get("id") === id) paint();
     });
 }
-async function loadProductServerData(id, opts = {}) {
+let pdpServerDataInFlight = null;
+function loadProductServerData(id, opts = {}) {
+  /* L35 FE-2 single-flight: concurrent callers for the same PDP
+     (boot paint, prefetch, secondary repaint, ladder tick) join
+     one load instead of each firing detail+reviews+related. */
+  if (pdpServerDataInFlight?.id === id) return pdpServerDataInFlight.promise;
+  const promise = loadProductServerDataOnce(id, opts).finally(() => {
+    if (pdpServerDataInFlight?.promise === promise) pdpServerDataInFlight = null;
+  });
+  pdpServerDataInFlight = { id, promise };
+  return promise;
+}
+async function loadProductServerDataOnce(id, opts = {}) {
   /* M4: detail / reviews / related come from catalog.js (API-only,
      already normalised to the local shape). Posting a review, a helpful
      vote, protection and address PATCH still use api() directly.
@@ -964,16 +1308,25 @@ async function loadProductServerData(id, opts = {}) {
   let cat = null;
   try { cat = await import("./catalog.js"); } catch { cat = null; }
   if (!cat) { serverReviews = []; serverRelated = []; return; }
-  if (!serverProductDetail) {
+  /* L35 FE-2 detail guard: a failed detail for THIS id is not
+     refetched by repaints — only the capped ladder tick or a
+     manual retry (opts.force / reload) re-attempts it. Boot's
+     failed fetch sets pdpDetailErrorId, so paint 1/2 add 0 hits. */
+  if (!serverProductDetail && (opts.force || pdpDetailErrorId !== id)) {
     try {
       const d = await cat.fetchProductDetail(id);
-      if (d?.ok && d.item) { serverProductDetail = d.item; syncPdpItemFromDetail(d.item); pdpDetailNotFoundId = null; }
+      if (d?.ok && d.item) {
+        serverProductDetail = d.item; syncPdpItemFromDetail(d.item); pdpDetailNotFoundId = null; pdpDetailErrorId = null; pdpDetailErrorStatus = null;
+        /* Detail recovered after secondary failed with it: allow
+           ONE secondary refetch (guard cleared, background load). */
+        if (pdpSecondaryFailedFor === id) { pdpSecondaryFailedFor = null; if (pdpSecondaryFor === id) pdpSecondaryFor = null; }
+      }
       /* F100-L11 W1: 404 is final — record it so the ladder stops
          (see schedulePdpDetailRetry / pdpDetailRetryTick); any other
          failure (network, 5xx, back-off) still retries. */
       else if (d?.status === 404) pdpDetailNotFoundId = id;
-      else schedulePdpDetailRetry(id);
-    } catch { schedulePdpDetailRetry(id); }
+      else { schedulePdpDetailRetry(id); pdpDetailErrorId = id; pdpDetailErrorStatus = d?.status ?? 0; }
+    } catch { schedulePdpDetailRetry(id); pdpDetailErrorId = id; pdpDetailErrorStatus = 0; }
   }
   if (opts.deferSecondary) { loadProductSecondaryBackground(id); return; }
   await loadProductSecondary(id);
@@ -1057,6 +1410,9 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
      inside checkout never re-snapshots. */
   const enteredCheckout = view === "checkout" && lastPrefetchView !== "checkout";
   lastPrefetchView = view;
+  /* L35 FE-2: a fresh checkout entry earns one fresh preview
+     attempt; repaints inside the visit stay latched (x1). */
+  if (enteredCheckout) lastPreviewErrorKey = "";
   /* Council L14 FE-2 (E3 P3): normalize an unknown account ?tab=
      before anything reads it (guest included), so the URL, the
      prefetch job set and the rendered tab all say Overview. */
@@ -1073,7 +1429,9 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
     bootRepaint &&
     view === "account" &&
     authedNow &&
-    serverProfile &&
+    /* L33 FE-2: reuse a failed attempt too (auth/me 500 refired
+       the whole prefetch on boot paint 2); Try again reloads. */
+    (serverProfile || accountLoadError) &&
     lastAccountPrefetch &&
     lastAccountPrefetch.tab === (p.get("tab") || "overview") &&
     Date.now() - lastAccountPrefetch.at < 30000
@@ -1084,15 +1442,26 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
      held state is exactly what the first paint rendered; buyer
      changes reprice through refreshCheckoutTotal. */
   if (view === "checkout" && !enteredCheckout && checkoutPrefetchDone && authedNow) return;
+  /* Council L28 FE-2 (E3 P3 orders storm): boot's second paint and
+     the order-details/disputes secondary repaint are data-arrival
+     repaints (bootRepaint) — reuse paint 1's orders+cart when the
+     same list loaded successfully <30s ago. User-driven paints
+     (tab/page/filter/retry/mutation, bootRepaint false) refetch. */
+  if (
+    bootRepaint && view === "orders" && authedNow && /* L29: reuse a failed attempt too (x4->x1); user Try again is not bootRepaint */
+    lastOrdersPrefetch &&
+    lastOrdersPrefetch.key === `${p.get("tab") || "all"}|${Math.max(1, Number(p.get("page") || 1) || 1)}|${JSON.stringify({ ...((p.get("q") || "").trim() ? { search: (p.get("q") || "").trim() } : {}), ...(/^\d{4}-\d{2}-\d{2}$/.test(p.get("from") || "") ? { from: p.get("from") } : {}), ...(/^\d{4}-\d{2}-\d{2}$/.test(p.get("to") || "") ? { to: p.get("to") } : {}) })}` &&
+    Date.now() - lastOrdersPrefetch.at < 30000
+  ) return;
   serverPreviewError = "";
   if (!authedNow) {
     cart = {}; saved = new Set();
     serverCart = null; serverCartLoaded = false; serverCartError = false; serverOrders = null; serverOrderDetails = {};
     serverProfile = null; serverAddresses = []; serverPayments = [];
-    serverCoins = null; serverCoupons = null; serverWishlist = null;
-    serverNotifications = null; serverUnread = 0; serverUnreadFetchedAt = 0; serverDisputes = null;
+    serverCoins = null; serverCoupons = null; couponsLoadError = false; serverWishlist = null;
+    serverNotifications = null; serverUnread = 0; serverUnreadFetchedAt = 0; serverNotificationsError = false; serverUnreadError = false; serverDisputes = null;
     notifPage = 1;
-    serverOrderStatusCounts = null; serverCoinsLedger = null;
+    serverOrderStatusCounts = null; serverCoinsLedger = null; coinsLoadError = false; coinsLedgerLoadError = false; lastCoinsFetchedAt = 0; lastCoinsLedgerFetchedAt = 0; lastOrdersPrefetch = null;
     serverPreviews = null;
     /* L24 W1 (W4-2): the product detail is not user-scoped — when
        boot already fetched it for THIS product, keep it (and the
@@ -1101,8 +1470,15 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
        inside paint(). Anything else still resets: a stale detail for
        another product must never paint here. The guards clear too so
        the next product gets a fresh background load. */
+    /* L35 FE-2: keep secondary state for the same product even
+       when the DETAIL failed — resetting pdpSecondaryFor here was
+       the storm loop (secondary done -> paint -> reset -> detail+
+       reviews+related refetch -> paint -> ... 58 hits/20 s). */
     const keepingPdp =
-      view === "product" && serverProductDetail?.id === p.get("id");
+      view === "product" &&
+      (serverProductDetail?.id === p.get("id") ||
+        pdpSecondaryFor === p.get("id") ||
+        pdpDetailErrorId === p.get("id"));
     if (!keepingPdp) {
       serverProductDetail = null; serverReviews = null; serverRelated = null;
       serverStoreFeedback = null; pdpSecondaryFor = null; pdpExtrasFor = null;
@@ -1136,6 +1512,42 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
   if (view === "account" && typeof s.getProfile === "function") {
     earlyProfile = s.getProfile();
     earlyProfile.catch(() => {}); /* branch below handles the rejection */
+    /* Council L27 FE-2 (dead-token storm): settle the profile
+       (the single shared auth/me) BEFORE the cart fetch and the
+       account job batch. A session 401 here means api.js has
+       latched + cleared the dead token and opened sign-in (BN
+       when BN) exactly once — abort the whole prefetch so no
+       cart/wishlist/addresses/payment/coins/coupons/orders x5/
+       disputes/followed/unread jobs fire behind it (16 authed
+       401s measured before). Non-401 failures keep the old path:
+       jobs run and the tab renders its error state. Render falls
+       to the guest account gate (authedNow false). */
+    try {
+      serverProfile = await earlyProfile;
+    } catch (e) {
+      if (apiErrorStatus(e) === 401) {
+        authedNow = false;
+        serverProfile = null;
+        accountLoadError = false;
+        return;
+      }
+      /* Council L33 FE-2 (E3 P2): a 5xx/429/network profile
+         failure short-circuits like the 401 path above — cart +
+         the account job batch used to fire behind a dead
+         auth/me (22 API calls, auth/me x4 with retries). The
+         token is KEPT (authedNow stays true, no sign-in modal):
+         a server error is not a dead session. The stamp lets
+         boot paint 2 reuse this failed attempt; Try again is a
+         clean reload and refetches. */
+      const status = apiErrorStatus(e);
+      if (status === 0 || status === 429 || status >= 500) {
+        serverProfile = null;
+        accountLoadError = true;
+        lastAccountPrefetch = { tab: p.get("tab") || "overview", at: Date.now() };
+        return;
+      }
+      /* handled again by the account branch job below */
+    }
   }
   /* Council L6 (S-FE-2, E3-P2-2): a fresh visit to the notifications
      tab starts at page 1 — leaving the account view resets the
@@ -1162,18 +1574,26 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
      when paint 1 loaded it <30s ago; the held-lines restore above
      and every view branch below still run, and any user-driven
      repaint (bootRepaint false) still refetches. */
+  /* Council L28 FE-2: generalized from seller-only — a boot/data-
+     arrival repaint on ANY view reuses the cart paint 1 fetched
+     <30s ago instead of a second GET /cart (orders/help measured
+     cart x3/x2). User-driven paints still refetch. */
+  /* L35 FE-2 (E2 P3 cart500 x4): reuse a FAILED boot cart too —
+     serverCartLoaded stayed false on error, so boot paint 2
+     refetched (x2 paints x2 api-retry). getCart is noRetry now
+     and lastCartFetchedAt stamps the attempt, so a cart 500
+     fires x1; manual cart-retry (not bootRepaint) refetches. */
   const reuseBootCart =
     bootRepaint &&
-    (view === "seller" || view === "seller-register") &&
     authedNow &&
-    serverCartLoaded &&
+    (serverCartLoaded || serverCartError) &&
     Date.now() - lastCartFetchedAt < 30000;
-  if (!reuseBootCart && typeof s.getCart === "function") { try { serverCart = await withTimeout(s.getCart()); syncLocalCart(serverCart); serverCartLoaded = true; serverCartError = false; lastCartFetchedAt = Date.now(); } catch { serverCartError = true; /* badges keep the previous count; pages show the error state, never an empty cart */ } }
+  if (!reuseBootCart && typeof s.getCart === "function") { try { serverCart = await withTimeout(s.getCart()); syncLocalCart(serverCart); serverCartLoaded = true; serverCartError = false; lastCartFetchedAt = Date.now(); } catch { serverCartError = true; lastCartFetchedAt = Date.now(); /* badges keep the previous count; pages show the error state, never an empty cart */ } }
   try {
     if (view === "cart") {
       /* Cart already fetched above (W3-N1). */
       /* PK-E (C-08): store coupons shown under each store subtotal. */
-      if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); } catch { serverCoupons = []; } }
+      if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); couponsLoadError = false; } catch { couponsLoadError = true; } }
     } else if (view === "checkout") {
       /* Cart already fetched above (W3-N1). */
       /* Council L8 (S-FE-2, E2-P2-2): these four reads are independent
@@ -1186,7 +1606,7 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
         (async () => { if (typeof s.getCoins === "function") { try { serverCoins = await s.getCoins(); } catch { serverCoins = null; } } })(),
         /* PK-E (C-16 §2 #16): checkout reads the saved payment methods. */
         (async () => { if (typeof s.getPaymentMethods === "function") { try { serverPayments = await s.getPaymentMethods(); } catch { serverPayments = []; } } })(),
-        (async () => { if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); } catch { serverCoupons = []; } } })(),
+        (async () => { if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); couponsLoadError = false; } catch { couponsLoadError = true; } } })(),
       ]);
       /* Loop 15 Q2 (P3): on ENTERING checkout, coupons already applied
          are carried over from an earlier visit — the "applied
@@ -1287,19 +1707,19 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
         try {
           const single = { "to-pay": "placed", processing: "confirmed", processed: "shipped" }[tab];
           if (tab === "deleted") {
-            const pg = await s.getOrders({ ...orderFilters, deleted: true, page: pageNum, per_page: 20 });
+            const pg = await s.getOrders({ ...orderFilters, deleted: true, page: pageNum, per_page: 20 }, { noRetry: true });
             serverOrders = pg?.items ?? pg ?? [];
             serverOrdersTotalPages = pg?.total_pages ?? 1;
           } else if (single) {
-            const pg = await s.getOrders({ ...orderFilters, status: single, page: pageNum, per_page: 20 });
+            const pg = await s.getOrders({ ...orderFilters, status: single, page: pageNum, per_page: 20 }, { noRetry: true });
             serverOrders = pg?.items ?? pg ?? [];
             serverOrdersTotalPages = pg?.total_pages ?? 1;
           } else if (tab === "completed" || tab === "to-review") {
-            const [a, b] = await Promise.all([s.getOrders({ ...orderFilters, status: "delivered", page: pageNum, per_page: 20 }), s.getOrders({ ...orderFilters, status: "completed", page: pageNum, per_page: 20 })]);
+            const [a, b] = await Promise.all([s.getOrders({ ...orderFilters, status: "delivered", page: pageNum, per_page: 20 }, { noRetry: true }), s.getOrders({ ...orderFilters, status: "completed", page: pageNum, per_page: 20 }, { noRetry: true })]);
             serverOrders = [...(a?.items ?? []), ...(b?.items ?? [])].sort((x, y) => String(y.placed_at ?? "").localeCompare(String(x.placed_at ?? "")));
             serverOrdersTotalPages = Math.max(a?.total_pages ?? 1, b?.total_pages ?? 1);
           } else {
-            const pg = await s.getOrders({ ...orderFilters, page: pageNum, per_page: 20 });
+            const pg = await s.getOrders({ ...orderFilters, page: pageNum, per_page: 20 }, { noRetry: true });
             serverOrders = pg?.items ?? pg ?? [];
             serverOrdersTotalPages = pg?.total_pages ?? 1;
           }
@@ -1326,10 +1746,16 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
           if (tab !== "deleted") await hydrateOrderDetails(s2, wantedIds);
           if (tab !== "disputes" && typeof s2.getDisputes === "function") { try { const dp = await s2.getDisputes(); serverDisputes = Array.isArray(dp) ? dp : (dp?.items ?? []); } catch { /* badges keep the previous list */ } }
           orderDetailsLoading = false;
-          if (view === "orders" && (p.get("tab") || "all") === tab && Math.max(1, Number(p.get("page") || 1) || 1) === pageNum) paint();
+          /* L28 FE-2: data-arrival repaint — bootRepaint reuses the
+             orders+cart prefetch instead of refetching both. */
+          if (view === "orders" && (p.get("tab") || "all") === tab && Math.max(1, Number(p.get("page") || 1) || 1) === pageNum) paint({ bootRepaint: true });
         })();
       }
       if (tab === "disputes" && typeof s.getDisputes === "function") { try { const dp = await s.getDisputes(); serverDisputes = Array.isArray(dp) ? dp : (dp?.items ?? []); } catch { serverDisputes = []; } }
+      /* L28/L29 FE-2: stamp success AND failure for the bootRepaint
+         reuse guard — a 500 list used to refetch on boot paint 2
+         (x2 auto-retry x2 paints = x4). Try again refetches. */
+      lastOrdersPrefetch = { key: ordersKey, at: Date.now() };
     } else if (view === "order") {
       /* PK-E (§2 #12): order detail reads GET /orders/:id + /protection. */
       serverOrderDetail = null; serverOrderProtection = null;
@@ -1404,12 +1830,12 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
          reuse a fresh count (<20s, no mark-read since: that resets
          serverUnreadFetchedAt) instead of a second unread-count. */
       if (!notifPagerAppend && Date.now() - serverUnreadFetchedAt >= 20000)
-        accountJobs.push((async () => { if (typeof s.getUnreadCount === "function") { try { const u = await s.getUnreadCount(); serverUnread = typeof u === "object" ? (u.unread_count ?? 0) : (u ?? 0); serverUnreadFetchedAt = Date.now(); } catch { serverUnread = 0; } } })());
+        accountJobs.push((async () => { if (typeof s.getUnreadCount === "function") { try { const u = await s.getUnreadCount(); serverUnread = typeof u === "object" ? (u.unread_count ?? 0) : (u ?? 0); serverUnreadFetchedAt = Date.now(); serverUnreadError = false; } catch { serverUnreadError = true; /* keep last known count — unknown is not zero */ } } })());
       if (tab === "saved" || tab === "overview") accountJobs.push((async () => { if (typeof s.getWishlist === "function") { try { const pg = await s.getWishlist(); serverWishlist = Array.isArray(pg) ? pg : (pg?.items ?? []); saved = new Set(serverWishlist.map((w) => w.product_id)); } catch { serverWishlist = []; wishlistLoadError = true; } } })());
       if (tab === "addresses" || tab === "overview") accountJobs.push((async () => { if (typeof s.getAddresses === "function") { try { serverAddresses = await s.getAddresses(); } catch { serverAddresses = []; } } })());
       if (tab === "payment" || tab === "overview") accountJobs.push((async () => { if (typeof s.getPaymentMethods === "function") { try { serverPayments = await s.getPaymentMethods(); } catch { serverPayments = []; } } })());
-      if (tab === "coins" || tab === "overview") accountJobs.push((async () => { if (typeof s.getCoins === "function") { try { serverCoins = await s.getCoins(); } catch { serverCoins = null; } } })());
-      if (tab === "coupons" || tab === "overview") accountJobs.push((async () => { if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); } catch { serverCoupons = []; } } })());
+      if (tab === "coins" || tab === "overview") accountJobs.push((async () => { if (typeof s.getCoins !== "function") return; if (Date.now() - lastCoinsFetchedAt < 30000) return; lastCoinsFetchedAt = Date.now(); try { serverCoins = await s.getCoins(); coinsLoadError = false; } catch { serverCoins = null; coinsLoadError = true; } })());
+      if (tab === "coupons" || tab === "overview") accountJobs.push((async () => { if (typeof s.getCoupons === "function") { try { serverCoupons = await s.getCoupons(); couponsLoadError = false; } catch { couponsLoadError = true; } } })());
       /* PK-F-A (#8/#13): overview status counts come from the server
          totals (per_page=1), so they are real counts, not page counts;
          the coins tab also fetches the full ledger (limit 100) so the
@@ -1417,25 +1843,36 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
       if (tab === "overview" && typeof s.getOrders === "function") {
         accountJobs.push((async () => {
           try {
-            const [placed, confirmed, shipped, delivered, completed] = await Promise.all([
-              s.getOrders({ status: "placed", page: 1, per_page: 1 }),
-              s.getOrders({ status: "confirmed", page: 1, per_page: 1 }),
-              s.getOrders({ status: "shipped", page: 1, per_page: 1 }),
-              s.getOrders({ status: "delivered", page: 1, per_page: 1 }),
-              s.getOrders({ status: "completed", page: 1, per_page: 1 }),
-            ]);
-            serverOrderStatusCounts = {
-              placed: placed?.total ?? 0,
-              toShip: confirmed?.total ?? 0,
-              shipped: shipped?.total ?? 0,
-              toReview: (delivered?.total ?? 0) + (completed?.total ?? 0),
-            };
+            /* L29 FE-2 (E3 P3): was 5 status probes. One page of 100
+               carries every status for the overwhelming majority;
+               counts stay exact. Only >100 orders fall back to the
+               per-status totals (no buyer counts endpoint exists). */
+            const pg = await s.getOrders({ page: 1, per_page: 100 }, { noRetry: true });
+            const items = pg?.items ?? pg ?? [];
+            if ((pg?.total ?? items.length) <= 100) {
+              const n = (st) => items.filter((o) => o.status === st).length;
+              serverOrderStatusCounts = {
+                placed: n("placed"), toShip: n("confirmed"),
+                shipped: n("shipped"), toReview: n("delivered") + n("completed"),
+              };
+            } else {
+              const [placed, confirmed, shipped, delivered, completed] = await Promise.all(
+                ["placed", "confirmed", "shipped", "delivered", "completed"].map((status) =>
+                  s.getOrders({ status, page: 1, per_page: 1 }, { noRetry: true })),
+              );
+              serverOrderStatusCounts = {
+                placed: placed?.total ?? 0,
+                toShip: confirmed?.total ?? 0,
+                shipped: shipped?.total ?? 0,
+                toReview: (delivered?.total ?? 0) + (completed?.total ?? 0),
+              };
+            }
           } catch { serverOrderStatusCounts = null; }
         })());
         accountJobs.push((async () => { if (typeof s.getDisputes === "function") { try { const dp = await s.getDisputes(); serverDisputes = Array.isArray(dp) ? dp : (dp?.items ?? []); } catch { serverDisputes = []; } } })());
       }
       if (tab === "coins" && typeof c.api === "function") {
-        accountJobs.push((async () => { try { serverCoinsLedger = await c.api("/api/v1/coins/ledger?limit=100&page=1", { auth: true }); } catch { serverCoinsLedger = null; } })());
+        accountJobs.push((async () => { if (Date.now() - lastCoinsLedgerFetchedAt < 30000) return; lastCoinsLedgerFetchedAt = Date.now(); try { serverCoinsLedger = await c.api("/api/v1/coins/ledger?limit=100&page=1", { auth: true, noRetry: true }); coinsLedgerLoadError = false; } catch { serverCoinsLedger = null; coinsLedgerLoadError = true; } })());
       }
       /* FE-2: Settings tab reads the real notification prefs. */
       if (tab === "settings" && typeof c.api === "function") {
@@ -1479,7 +1916,9 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
               total = nxt?.total ?? total;
             }
             serverNotifications = { items, total, page: notifPage, per_page: 100, total_pages: Math.max(1, Math.ceil(total / 100)), _owner: owner, _lang: lang ?? "en" };
+            serverNotificationsError = false;
           } catch {
+            serverNotificationsError = true;
             /* Keep the rows already on screen; a failed append rolls
                the page count back so the next click retries it. */
             if (serverNotifications) notifPage = serverNotifications.page ?? 1;
@@ -2209,8 +2648,8 @@ const ico = (name) =>
     : "";
 const link = (label, path, style = "") =>
   `<a class="${style}" href="${path}">${esc(local(label))}</a>`;
-const button = (label, action, value = "", style = "quiet") =>
-  `<button type="button" class="${style}" data-do="${action}" data-value="${esc(value)}">${esc(local(label))}</button>`;
+const button = (label, action, value = "", style = "quiet", attrs = "") =>
+  `<button type="button" class="${style}" data-do="${action}" data-value="${esc(value)}"${attrs ? " " + attrs : ""}>${esc(local(label))}</button>`;
 const actionLink = (label, path) => link(label, path, "solid");
 /* Inline sentence link — the quiet pill broke sentences into big
    buttons (D3 confirmation / order detail protection lines). */
@@ -2223,7 +2662,50 @@ const cartCount = () =>
   Object.values(cart).reduce((total, qty) => total + qty, 0);
 const sharedHeader = $("suite-header");
 function paintHeader() {
+  /* Council L28 FE-2 (E8 P2 keyboard): storefrontHeader rebuilds
+     the header innerHTML on every paint, dropping the focused
+     node — tabbing through the PDP header intermittently reset
+     focus to BODY mid-header. Capture the focused header control
+     (and a typed search value) before the rebuild and restore it
+     after, only when focus was inside the header. */
+  const ae = document.activeElement;
+  const focusSnap = ae && ae !== document.body && sharedHeader.contains(ae)
+    ? {
+        id: ae.id || "",
+        header: ae.dataset?.header || "",
+        doAction: ae.dataset?.do || "",
+        cls: ae.className || "",
+        tag: ae.tagName,
+        value: "value" in ae ? ae.value : null,
+        sel: (() => { try { return ae.selectionStart; } catch { return null; } })(),
+      }
+    : null;
   storefrontHeader(sharedHeader, { count: cartCount() });
+  if (focusSnap && (document.activeElement === document.body || !document.activeElement?.isConnected)) {
+    const cand = focusSnap.id
+      ? sharedHeader.querySelector("#" + CSS.escape(focusSnap.id))
+      : focusSnap.header
+        ? sharedHeader.querySelector(`[data-header="${CSS.escape(focusSnap.header)}"]`)
+        : focusSnap.doAction
+          ? sharedHeader.querySelector(`[data-do="${CSS.escape(focusSnap.doAction)}"]`)
+          : [...sharedHeader.querySelectorAll(focusSnap.tag)].find((el) => el.className === focusSnap.cls);
+    if (cand) {
+      if (focusSnap.value != null && "value" in cand && cand.value !== focusSnap.value) cand.value = focusSnap.value;
+      cand.focus({ preventScroll: true });
+      if (focusSnap.sel != null) { try { cand.setSelectionRange(focusSnap.sel, focusSnap.sel); } catch {} }
+    }
+  }
+  /* Council L28 FE-2 (E8 P2): at 390 the delivery button is
+     icon-only (its text span is display:none) with no accessible
+     name. Stamp the same localised "Deliver to <city>" text the
+     span carries at 1280 as its aria-label on every header paint
+     (same precedent as All Categories below). */
+  const deliveryBtn = sharedHeader.querySelector(".market-delivery");
+  if (deliveryBtn) {
+    const parts = [...deliveryBtn.querySelectorAll("small, strong")].map((el) => el.textContent.trim()).filter(Boolean);
+    const name = (parts.length ? parts.join(" ") : deliveryBtn.textContent).trim().replace(/\s+/g, " ");
+    if (name) deliveryBtn.setAttribute("aria-label", name);
+  }
   /* Council L10 FE-2 (P3-3): in the 1025-1279px compact band the
      simple-header All Categories pill is icon-only (suite.css) and
      its text span is display:none, which would leave the button
@@ -2398,12 +2880,31 @@ sharedHeader.addEventListener("focusout", (event) => {
 sharedHeader.addEventListener("keydown", (event) => {
   if (!event.target?.closest?.("#search")) return;
   const box = commerceSuggestBox();
+  /* Loop 28 FE-2 round 2 (FE-1 leftover): mirror storefront.js —
+     preventDefault stops Chrome clearing the type=search input, and
+     stopPropagation stops shortcuts.js's document-level Esc handler
+     blurring #search, so focus + query stay and Enter/typing keep
+     working after Esc closes the suggestions. */
   if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
     commerceCloseSuggest();
     return;
   }
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    if (!box || box.hidden) return;
+    if (!box || box.hidden) {
+      /* Loop 28 FE-2 round 3 (R FAIL): mirror storefront.js home
+         parity — ArrowDown/Up after Esc reopens the still-populated
+         list (options stay in the box, only hidden) without a
+         retype/refetch, highlighting first/last. No options (never
+         opened / no hits) keeps the native caret behaviour. */
+      if (!box || !commerceSuggestOptions().length) return;
+      event.preventDefault();
+      box.hidden = false;
+      commerceSearchInput()?.setAttribute("aria-expanded", "true");
+      commerceHighlightSuggest(event.key === "ArrowDown" ? 0 : commerceSuggestOptions().length - 1);
+      return;
+    }
     event.preventDefault();
     commerceHighlightSuggest(commerceSuggestActive + (event.key === "ArrowDown" ? 1 : -1));
     return;
@@ -2419,6 +2920,17 @@ sharedHeader.addEventListener("keydown", (event) => {
    Re-paint on auth change (the modal is already closed when this
    fires), so the account page shows "Welcome, …" immediately. */
 window.addEventListener("nook:auth-changed", () => { paint(); });
+/* L35 FE-2: connection drops/returns while a PDP is open — one
+   repaint so the offline banner + h1 state tracks reality. The
+   PDP fetch guards cap any refetch this repaint triggers. */
+for (const ev of ["offline", "online"])
+  window.addEventListener(ev, () => {
+    if (view === "product") paint();
+    else if (view === "checkout") {
+      syncCheckoutOffline();
+      if (ev === "online") void refreshCheckoutTotal();
+    }
+  });
 const crumb = (...parts) => {
   /* D2-22: BN department crumb duplicated the department name
      ("হোম › পুরুষদের ফ্যাশন › পুরুষদের ফ্যাশন") — drop a part whose
@@ -2448,9 +2960,9 @@ function empty(title, note, cta = "") {
    the English strings (the keys are listed in the L3 fix report).
    Council L6 (S-FE-2, E4-P3-2): the store-404 page had no <h1> —
    pass h1=true there so the card heading is the page heading. */
-function errorState(title, note, cta = "", h1 = false) {
+function errorState(title, note, cta = "", h1 = false, alert = false) {
   const tag = h1 ? "h1" : "h2";
-  return `<div class="surface empty-suite error-card"><${tag}>${esc(local(title))}</${tag}><p>${esc(local(note))}</p>${cta}</div>`;
+  return `<div class="surface empty-suite error-card"${alert ? ' role="alert"' : ""}><${tag}>${esc(local(title))}</${tag}><p>${esc(local(note))}</p>${cta}</div>`;
 }
 function card(entry, wholesale = false, wishlist = false, sample = false) {
   /* D2-15: samples are single-unit requests — no MOQ 20 line (the
@@ -2467,7 +2979,9 @@ function notify(message) {
      lookup, anything dynamic/unlisted falls back to the same English,
      so EN is byte-identical. Seller toasts use this same notify()
      (injected into sellerEvent), so they translate too. */
-  toast.textContent = local(message);
+  /* L27 FE-2: EN toasts start capitalised (server messages arrive
+     lowercase); BN text has no case and passes through. */
+  toast.textContent = storeLanguage() === "bn" ? local(message) : capitalizeFirst(local(message));
   toast.classList.add("visible");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2400);
@@ -2480,10 +2994,10 @@ function modal(title, content) {
      misses the dict and comes back unchanged), dynamic titles
      ("Invoice NK-…", "Offer for <product>") fall back to English,
      so EN is byte-identical. */
-  /* Council L4 (FX4-FE-A, FE-4 handoff): null-guarded — ~20 call
-     sites set properties on #modal-title, and the h2 is being removed
-     from commerce.html (FX4-FE-B) once this guard lands. A missing
-     title/content node must not throw and must not block the dialog. */
+  /* Wave 1: commerce.html carries #modal-title again (its removal
+     left every modal() title unpainted — D2/D3 finding), so the
+     title paints in the panel head and aria-labelledby points at it
+     below. Still null-guarded: a missing node must not throw. */
   const titleEl = $("modal-title");
   if (titleEl) titleEl.textContent = local(title);
   const contentEl = $("modal-content");
@@ -2601,6 +3115,54 @@ function pdpTilesSkeleton(count) {
 function pdpRailSkeleton(count) {
   return pdpSkelCard().repeat(count);
 }
+/* L29 FE-2 (E5 P3): a proven-absent product is a soft-404 — mark
+   noindex (commerce.html head only knows the view) and give it an
+   h1. Marker attr so a later valid PDP paint removes only ours. */
+let productNoindexWanted = false, productNoindexObserver = null;
+function setProductNoindex(on) {
+  productNoindexWanted = on;
+  /* Flag for commerce.html syncMeta to wire like data-help-not-found
+     (FE-4 handoff: also canonical=home + hreflang drop there). */
+  if (on) document.documentElement.dataset.productNotFound = "1";
+  else delete document.documentElement.dataset.productNotFound;
+  const apply = () => {
+    let meta = document.querySelector('meta[name="robots"]');
+    if (productNoindexWanted) {
+      if (!meta) { meta = document.createElement("meta"); meta.name = "robots"; document.head.append(meta); }
+      if (!meta.dataset.fe2Noindex) meta.dataset.fe2Prev = meta.content || "";
+      meta.content = "noindex, follow"; meta.dataset.fe2Noindex = "1";
+    } else if (meta?.dataset.fe2Noindex) {
+      if (meta.dataset.fe2Prev) meta.content = meta.dataset.fe2Prev; else meta.remove();
+    }
+  };
+  apply();
+  /* commerce.html syncMeta re-runs on <title> change (paint sets the
+     title AFTER productPage) and removes robots for view=product.
+     Our observer registers after theirs, so it re-asserts after. */
+  if (on && !productNoindexObserver) {
+    const titleEl = document.querySelector("title");
+    if (titleEl && window.MutationObserver) {
+      productNoindexObserver = new MutationObserver(() => { if (productNoindexWanted) apply(); });
+      productNoindexObserver.observe(titleEl, { childList: true });
+    }
+  }
+  if (on) setTimeout(apply, 0);
+}
+/* L35 FE-2 (E8 P2 offline PDP): offline navigation to a PDP gave
+   the commerce shell with no banner and no h1 (skeleton, then an
+   h2 error card) — the SW offline notice only rides the home
+   shell. Render our own bilingual banner in main whenever the
+   browser reports offline on the product view, and give the
+   skeleton/error states a real h1. First-paint markup (boot
+   skeleton includes it), so no CLS. */
+const pdpOffline = () =>
+  (typeof navigator !== "undefined" && navigator.onLine === false) ||
+  pdpDetailErrorStatus === 0 ||
+  catalogLoadError() === "Could not reach the Nook server.";
+const pdpOfflineBanner = () =>
+  pdpOffline()
+    ? `<p class="demo-note pdp-offline-banner" role="status">${t("Connection lost — you're offline, so live product details can't load. Check your connection and try again.", "সংযোগ বিচ্ছিন্ন — আপনি অফলাইনে আছেন, তাই লাইভ পণ্যের বিবরণ লোড করা যাচ্ছে না। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।")}</p>`
+    : "";
 function productPage() {
   /* L8 W1 (F4): while the PDP's resolution is still in flight — the
      detail fetch failed or was skipped and the catalogue hasn't
@@ -2613,29 +3175,71 @@ function productPage() {
      until a successful load confirms the product is really absent.
      Checked before the skeleton guard: once the failure is recorded
      the skeleton must give way to the error state. */
+  /* Council L28 FE-2 (E6 P2): a missing/malformed id can never
+     resolve, and a detail 404 already proves absence — render the
+     honest localized not-found at once instead of a blank main /
+     skeleton while the catalogue hydrates (id=1 measured blank). */
+  if (!item && (!p.get("id") || !isUuid(p.get("id")) || pdpDetailNotFoundId === p.get("id"))) {
+    setProductNoindex(true);
+    return (
+      crumb("Product") +
+      errorState(
+        "Product not found",
+        "Browse the catalogue to find another item.",
+        actionLink("Browse products", "/"),
+        true,
+      )
+    );
+  }
   if (!item && catalogLoadError())
     return (
       crumb("Product") +
+      pdpOfflineBanner() +
       /* Council L4 (S-FE-2): fetch-error is an error state, not an
          empty state — empty() renders the ~600px min-height void
          (#suite-main > .surface.empty-suite); errorState() is the
-         compact 560px card, same as cart/checkout (Loop 3). */
+         compact 560px card, same as cart/checkout (Loop 3).
+         L35 FE-2: h1=true (offline PDP had no heading at all) +
+         role=alert. */
       errorState(
         "Couldn't load this product",
         "Check your connection and try again.",
         `<div class="pdp-shortcuts">${button("Try again", "pdp-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`,
+        true,
+        true,
       )
     );
-  if (!item && !pdpResolved) return pageSkeleton("product");
-  if (!item || item.published === false)
+  if (!item && !pdpResolved) {
+    /* L35 FE-2: offline + unresolved is not a loading state that
+       will settle — say so with banner + h1 + retry, not an
+       eternal skeleton with no heading. */
+    if (pdpOffline())
+      return (
+        crumb("Product") +
+        pdpOfflineBanner() +
+        errorState(
+          "Couldn't load this product",
+          "Check your connection and try again.",
+          `<div class="pdp-shortcuts">${button("Try again", "pdp-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`,
+          true,
+          true,
+        )
+      );
+    return pageSkeleton("product");
+  }
+  if (!item || item.published === false) {
+    setProductNoindex(true);
     return (
       crumb("Product") +
-      empty(
+      errorState(
         "Product not found",
         "Browse the catalogue to find another item.",
         actionLink("Browse products", "/"),
+        true,
       )
     );
+  }
+  setProductNoindex(false);
   const store = storeFor(item);
   write(
     "recent",
@@ -2732,11 +3336,15 @@ function productPage() {
   if (currentProductTabFor !== item.id) { currentProductTab = "overview"; currentProductTabFor = item.id; }
   return (
     crumb([categoryName(item), home(item.category)], item.name) +
+    pdpOfflineBanner() +
+    (pdpDetailErrorId === item.id && serverProductDetail?.id !== item.id
+      ? `<p class="demo-note" role="alert">${t("Some product details couldn't be loaded — prices, variants or coupons shown may be incomplete. Check your connection and try again.", "পণ্যের কিছু বিবরণ লোড করা যায়নি — দেখানো দাম, ভ্যারিয়েন্ট বা কুপন অসম্পূর্ণ হতে পারে। সংযোগ দেখে আবার চেষ্টা করুন।")}</p><div class="pdp-shortcuts">${button("Try again", "pdp-retry", "", "solid")}</div>`
+      : "") +
     `
   <div class="pdp">
     ${pdpMobileGallery(item, galleryImages)}
     <div class="pdp-media">
-      ${image(item) ? `<div class="pdp-thumbs" aria-label="${local("Product gallery")}">${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="${local("Product video")}" aria-pressed="${galleryIndex === -1}"><span class="video-thumb-label">▶ Video</span></button>` : ""}${galleryImages.map((src, i) => `<button type="button" class="pdp-thumb" data-do="gallery" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(item.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(item.name)}`)}" aria-pressed="${i === galleryIndex}"><img src="${esc(src)}" alt="" data-nook-hero="1"></button>`).join("")}</div>
+      ${image(item) ? `<div class="pdp-thumbs" aria-label="${local("Product gallery")}">${item.video ? `<button type="button" class="pdp-thumb pdp-thumb-video" data-do="gallery" data-value="video" aria-label="${local("Product video")}" aria-pressed="${galleryIndex === -1}"><span class="video-thumb-label">▶ Video</span></button>` : ""}${galleryImages.map((src, i) => `<button type="button" class="pdp-thumb" data-do="gallery" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(item.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(item.name)}`)}" aria-pressed="${i === galleryIndex}"><img src="${esc(src)}" alt="" width="96" height="96" data-nook-hero="1"></button>`).join("")}</div>
       <div id="pdp-main-media">${mainMediaHTML(item)}</div>` : `<div class="pdp-photo pdp-no-photo">${productImage(item)}</div>`}
     </div>
     <div class="pdp-info">
@@ -2807,7 +3415,7 @@ function pdpMobileGallery(entry, galleryImages) {
      (the video pick, -1, has no mobile slide — show the first). */
   const shown = Math.max(0, Math.min(galleryIndex, galleryImages.length - 1));
   return `<div class="pdp-gallery-mobile" aria-label="${local("Product gallery")}">
-    <div class="pdp-swipe" id="pdp-swipe">${galleryImages.map((src, i) => `<button type="button" class="pdp-slide" data-do="gallery-slide" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(entry.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(entry.name)}`)}"><img src="${esc(src)}" alt="${i === 0 ? esc(entry.name) : ""}" data-nook-hero="1"${i > 0 ? ' loading="lazy"' : ""}></button>`).join("")}</div>
+    <div class="pdp-swipe" id="pdp-swipe">${galleryImages.map((src, i) => `<button type="button" class="pdp-slide" data-do="gallery-slide" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(entry.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(entry.name)}`)}"><img src="${esc(src)}" alt="${i === 0 ? esc(entry.name) : ""}" width="800" height="800" data-nook-hero="1"${i > 0 ? ' loading="lazy" decoding="async"' : ' fetchpriority="high"'}></button>`).join("")}</div>
     <div class="pdp-gallery-foot"><div class="pdp-gallery-dots" role="tablist" aria-label="${local("Choose image")}">${galleryImages.map((_, i) => `<button type="button" class="pdp-dot" data-do="gallery-dot" data-value="${i}" role="tab" aria-label="${t(`Show image ${i + 1}`, `ছবি ${bnDigits(i + 1)} দেখান`)}" aria-selected="${i === shown}"></button>`).join("")}</div><span class="pdp-gallery-count" id="pdp-gallery-count" aria-live="polite">${t(`${shown + 1} / ${galleryImages.length}`, `${bnDigits(shown + 1)} / ${bnDigits(galleryImages.length)}`)}</span><button type="button" class="quiet pdp-gallery-zoom" data-do="zoom">${local("Enlarge")}</button></div>
   </div>`;
 }
@@ -2965,7 +3573,7 @@ function mainMediaHTML(entry) {
   if (galleryIndex === -1 && entry.video)
     return `<video class="pdp-video" controls src="${esc(entry.video)}" aria-label="${local("Product video")}"></video><p class="muted">Product video</p>`;
   const src = pdpGallerySrc(entry);
-  return `<button type="button" class="pdp-photo" data-do="zoom" aria-label="${local("Enlarge product photo")}">${src ? `<img id="main-photo" src="${esc(src)}" alt="${esc(entry.name)}" data-nook-hero="1">` : productImage(entry, entry.name)}<span class="zoom-label">${ico("magnifying-glass")} ${local("Enlarge")}</span></button>`;
+  return `<button type="button" class="pdp-photo" data-do="zoom" aria-label="${local("Enlarge product photo")}">${src ? `<img id="main-photo" src="${esc(src)}" alt="${esc(entry.name)}" width="800" height="800" fetchpriority="high" data-nook-hero="1">` : productImage(entry, entry.name)}<span class="zoom-label">${ico("magnifying-glass")} ${local("Enlarge")}</span></button>`;
 }
 function fbtCompanions(entry) {
   const store = storeFor(entry);
@@ -3117,7 +3725,7 @@ function buyContent() {
 function quantity() {
   const max = buyMode === "bulk" ? 9999 : pdpQtyCap(item);
   const min = buyMode === "bulk" ? 20 : 1;
-  return `<label class="quantity-label">${local("Quantity")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qty-minus" aria-label="${local("Decrease quantity")}">−</button><input type="number" id="purchase-qty" min="${min}" max="${max}" value="${amount}"><button type="button" class="qty-btn" data-do="qty-plus" aria-label="${local("Increase quantity")}">+</button></span></label>`;
+  return `<label class="quantity-label">${local("Quantity")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qty-minus" aria-label="${local("Decrease quantity")}">−</button><input type="number" inputmode="numeric" id="purchase-qty" aria-label="${local("Quantity")}" min="${min}" max="${max}" value="${amount}"><button type="button" class="qty-btn" data-do="qty-plus" aria-label="${local("Increase quantity")}">+</button></span></label>`;
 }
 function shipOptionsHTML(entry) {
   const city = deliveryCity();
@@ -3206,7 +3814,7 @@ function reviewHistogram() {
      0 ("0 ratings · sample mean 5.0 from 1 sample review"). */
   const histTotal = reviewCountFor(item, total, serverReviews != null);
   const histRating = liveRatingFor(item, entries, s);
-  return `<div class="review-histogram" aria-label="${local("Rating breakdown")}"><div class="hist-summary"><strong>${histRating > 0 ? t(histRating.toFixed(1) + " / 5", bnDigits(histRating.toFixed(1) + " / 5")) : local("Not rated")}</strong><span class="stars">${stars(histRating)}</span><small>${t(`${histTotal} rating${histTotal === 1 ? "" : "s"} · mean ${mean.toFixed(1)} from ${total} review${total === 1 ? "" : "s"}`, `${bnDigits(histTotal)}টি রেটিং · গড় ${bnDigits(mean.toFixed(1))}, ${bnDigits(total)}টি রিভিউ থেকে`)}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}" aria-label="${t(`Filter by ${5 - i} stars (${n} review${n === 1 ? "" : "s"})`, `${bnDigits(5 - i)} তারকা দিয়ে ফিল্টার করুন (${bnDigits(n)}টি রিভিউ)`)}"><span>${t(String(5 - i), bnDigits(5 - i))}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${t(String(n), bnDigits(n))}</span></button>`).join("")}</div></div>`;
+  return `<div class="review-histogram" aria-label="${local("Rating breakdown")}"><div class="hist-summary"><strong>${histRating > 0 ? t(histRating.toFixed(1) + " / 5", bnDigits(histRating.toFixed(1) + " / 5")) : local("Not rated")}</strong><span class="stars">${stars(histRating)}</span><small>${t(`${histTotal} rating${histTotal === 1 ? "" : "s"} · mean ${mean.toFixed(1)} from ${total} review${total === 1 ? "" : "s"}`, `${bnDigits(histTotal)}টি রেটিং · গড় ${bnDigits(mean.toFixed(1))}, ${bnDigits(total)}টি রিভিউ থেকে`)}</small></div><div class="hist-bars">${counts.map((n, i) => `<button type="button" class="hist-row" data-do="hist-filter" data-value="${5 - i}" aria-label="${t(`Filter by ${5 - i} star${5 - i === 1 ? "" : "s"} (${n} review${n === 1 ? "" : "s"})`, `${bnDigits(5 - i)} তারকা দিয়ে ফিল্টার করুন (${bnDigits(n)}টি রিভিউ)`)}"><span>${t(String(5 - i), bnDigits(5 - i))}★</span><span class="hist-bar"><span style="width:${total ? Math.round((n / sum) * 100) : 0}%"></span></span><span>${t(String(n), bnDigits(n))}</span></button>`).join("")}</div></div>`;
 }
 
 /* Photo-review strip: renders real review photos when the backend
@@ -3216,7 +3824,7 @@ function reviewPhotoStrip() {
   const photos = allReviews().flatMap((r) => (r.photos ?? []).map((src) => ({ src, review: r })));
   if (!photos.length)
     return `<p class="muted photo-strip-empty">${local("No photo reviews yet — photos can't be attached to reviews yet.")}</p>`;
-  return `<div class="photo-strip" aria-label="${local("Photo reviews")}">${photos.slice(0, 6).map(({ src }) => `<img src="${esc(src)}" alt="Buyer photo" loading="lazy">`).join("")}${photos.length > 6 ? `<button type="button" class="quiet" data-do="review-chip" data-value="kind:photo">${t(`View more (${photos.length} photos)`, `আরও দেখুন (${bnDigits(photos.length)}টি ছবি)`)}</button>` : ""}</div>`;
+  return `<div class="photo-strip" aria-label="${local("Photo reviews")}">${photos.slice(0, 6).map(({ src }) => `<img src="${esc(src)}" alt="Buyer photo" width="200" height="200" loading="lazy" decoding="async">`).join("")}${photos.length > 6 ? `<button type="button" class="quiet" data-do="review-chip" data-value="kind:photo">${t(`View more (${photos.length} photos)`, `আরও দেখুন (${bnDigits(photos.length)}টি ছবি)`)}</button>` : ""}</div>`;
 }
 /* Loop 2 W3: review-meta words ("bought", "verified", "check" …) are
    not topics — they come from the review boilerplate, not the product. */
@@ -3442,10 +4050,43 @@ const resultCountText = (loaded, total) =>
     ? t(`${fmtCount(total)} result`, `${fmtCount(total)}টি ফলাফল`)
     : t(
         `${fmtCount(1)}–${fmtCount(loaded)} of ${fmtCount(total)} results`,
-        `${fmtCount(total)}টি ফলাফলের মধ্যে ${fmtCount(1)}–${fmtCount(loaded)}টি`,
+        `${fmtCount(total)}টি ফলাফলের মধ্যে ${fmtCount(1)}–${fmtCount(loaded)}`,
       );
 const resultCountHTML = (loaded, total) =>
   `<p class="muted result-count" id="result-count" role="status">${resultCountText(loaded, total)}</p>`;
+/* Loop 28 FE-2 round 2 (FE-1 leftover): the suite search empty state
+   never rendered the invalid-param notice (market.js-only) — chips
+   showed, but nothing explained WHY the view was empty. Render the
+   shared discovery.js notice (brand/rating/sub/department, plus any
+   invalid modifier riding along) as the empty card's note, replacing
+   the generic line like market.js does. The notice HTML arrives
+   pre-escaped from discovery.js, so it cannot go through empty()
+   (which esc()s its note); the card markup mirrors empty() exactly.
+   No notice → the unchanged generic empty state. */
+/* Council L36 FE-2 r2: with results present, the suite search /
+   wholesale pages never rendered the invalid-modifier notice (only
+   the empty state did) — a typed min=-5 clamped silently to ৳0 with
+   just a chip, unlike home's banner. Render the shared discovery.js
+   notice above the grid in the same paint (deterministic validity,
+   no late insert, CLS 0); over-range page stays with the empty
+   state's notice, mirroring home's banner pick. */
+function modifierNoticeHTML(state) {
+  const html = invalidModifierNoticeHTML(
+    state,
+    (key, reason) => !(key === "page" && reason === "over-range"),
+  );
+  return html
+    ? `<p class="invalid-param-notice" id="invalid-param-notice" role="status">${html}</p>`
+    : "";
+}
+function searchEmptyHTML(state, clearHref) {
+  const cta = `<div class="pdp-shortcuts">${actionLink("Browse all products", "/")}${link("Clear filters", clearHref, "quiet")}</div>`;
+  const notice = [invalidFilterNoticeHTML(state), invalidModifierNoticeHTML(state)]
+    .filter(Boolean)
+    .join(" ");
+  if (!notice) return empty("No results", "Try a different keyword or clear the filters.", cta);
+  return `<div class="surface empty-suite gate-card"><h2>${esc(local("No results"))}</h2><p id="invalid-param-notice" role="status">${notice}</p>${cta}</div>`;
+}
 /* SEO block below the grid ("Results for <Category>").
    F100 L27 W1 (L26-W4-1): was hardcoded English while the H1 above
    it is translated — route through t() like the H1 does. EN strings
@@ -3772,10 +4413,13 @@ async function searchPage(params = p) {
     crumb(state.category === "deals" ? "SuperDeals" : "Search results") +
     (state.sub ? saleBanner() : "") +
     `<h1 class="search-title" style="overflow-wrap:anywhere;word-break:break-word">${state.query ? t(`Results for “${esc(state.query)}”`, `“${esc(state.query)}” এর ফলাফল`) : state.sub ? esc(state.sub) : state.category === "deals" ? local("SuperDeals") : t("Search results", "অনুসন্ধানের ফলাফল")}</h1>` +
+    /* L29 FE-2 (E8 P3): Filters/cards are h3 (discovery.js) — an
+       sr-only h2 keeps heading order h1>h2>h3 without visual change. */
+    `<h2 class="sr-only">${t("Filters and products", "ফিল্টার ও পণ্য")}</h2>` +
     `<div class="search-layout">${/* L24 W1 (W4-1): narrow-screen Filters toggle — the full facet
       stack used to render above the results on phones (first card at
       Y≈2011 @390), so it now hides behind this button (CSS) and the
-      products start near the top. Desktop never sees it. */""}<button type="button" class="search-filters-toggle" data-do="toggle-filters" aria-expanded="false">${local("Filters")} <span aria-hidden="true">▾</span></button><div><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form>${state.rating && res.rows.length === 0 ? `<p class="muted">No rated products yet — the ★★★★ &amp; up rating filter has nothing to match.</p>` : ""}</div><div>${filterChips(state, (next) => searchHref(next))}${res.rows.length ? `${sortToolbar(state, (sort) => searchHref({ ...state, order: sort }))}${resultCountHTML(res.rows.length, res.total)}<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(subject)}` : empty("No results", "Try a different keyword or clear the filters.", `<div class="pdp-shortcuts">${actionLink("Browse all products", "/")}${link("Clear filters", searchHref({ ...state, sub: "", brand: "", seller: "", rating: 0, min: "", max: "", deal: false, freeship: false, choice: false, stock: false, bulk: false, attrs: {} }), "quiet")}</div>`)}</div></div>`
+      products start near the top. Desktop never sees it. */""}<button type="button" class="search-filters-toggle" data-do="toggle-filters" aria-expanded="false">${local("Filters")} <span aria-hidden="true">▾</span></button><div><form class="surface pad search-facets" data-facet-form novalidate>${searchFilters(state)}</form>${state.rating && res.rows.length === 0 && !(state.invalid ?? []).some((i) => i.key === "rating") ? `<p class="muted">${t("No rated products yet — the ★★★★ &amp; up rating filter has nothing to match.", "এখনো রেটিং পাওয়া পণ্য নেই — ★★★★ ও তার বেশি রেটিং ফিল্টারের সঙ্গে কিছু মিলছে না।")}</p>` : ""}</div><div>${filterChips(state, (next) => searchHref(next))}${res.rows.length ? `${modifierNoticeHTML(state)}${sortToolbar(state, (sort) => searchHref({ ...state, order: sort }))}${resultCountHTML(res.rows.length, res.total)}<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(subject)}` : searchEmptyHTML(state, searchHref({ ...state, sub: "", brand: "", seller: "", rating: 0, min: "", max: "", deal: false, freeship: false, choice: false, stock: false, bulk: false, attrs: {}, invalid: [] }))}</div></div>`
   );
 }
 /* ---- PK-C department landing (calp-plus template, reports 18/23/
@@ -3805,7 +4449,7 @@ function subThumbSrc(deptId, child) {
 function subTileThumb(deptId, child, circleClass) {
   const src = subThumbSrc(deptId, child);
   if (src)
-    return `<span class="${circleClass} tile-thumb-img" aria-hidden="true"><img src="${esc(src)}" alt="" loading="lazy"></span>`;
+    return `<span class="${circleClass} tile-thumb-img" aria-hidden="true"><img src="${esc(src)}" alt="" width="144" height="144" loading="lazy" decoding="async"></span>`;
   /* L24 W1 (W4-3, fallback): a sub with no product yet keeps its
      initial, but on a warm tinted disc — a designed monogram, not
      the placeholder-grey disc the row used to be. */
@@ -3862,7 +4506,7 @@ async function departmentPage() {
     (visibleSubs.length ? `<div class="landing-tiles" role="navigation" aria-label="${local("Subcategories")}">${visibleSubs.map((child, i) => { const tileLabel = local(child); return `<a class="landing-tile" href="${url("search", { department: id, sub: child })}"${i >= 16 ? ' hidden data-extra-sub="1"' : ""}>${subTileThumb(id, child, "tile-circle")}<span>${esc(tileLabel)}</span></a>`; }).join("")}</div>${visibleSubs.length > 16 ? `<div class="pdp-shortcuts"><button type="button" class="quiet" data-do="dept-subs-more">${t(`Show all ${visibleSubs.length} subcategories`, `সব ${bnDigits(visibleSubs.length)}টি উপবিভাগ দেখুন`)}</button></div>` : ""}` : "") +
     (brands.length ? `<div class="landing-brands" aria-label="${local("Shop by brand")}">${brands.map((b) => `<a class="brand-circle" href="${url("search", { department: id, brand: b })}" aria-label="${esc(b)}"><span aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("")}</div>` : "") +
     `<div class="more-ways"><h2>${esc(local("More Ways to Shop"))}</h2><span class="for-you-pill">${esc(local("For you"))}</span></div>` +
-    (rows.length ? `<p class="muted result-count" role="status">${t(`${fmtCount(rangeStart)}–${fmtCount(rangeEnd)} of ${fmtCount(total)} results`, `${fmtCount(total)}টি ফলাফলের মধ্যে ${fmtCount(rangeStart)}–${fmtCount(rangeEnd)}টি`)}</p><div class="suite-grid landing-grid">${rows.map((entry) => richCard(entry)).join("")}</div>${pages > 1 ? `<nav class="pager" aria-label="${local("Department pages")}">${page > 1 ? `<a href="${url("department", { id, page: page - 1 })}">${t("‹ Prev", "‹ আগের")}</a>` : `<span aria-disabled="true">${t("‹ Prev", "‹ আগের")}</span>`}${Array.from({ length: pages }, (_, i) => `<a href="${url("department", { id, page: i + 1 })}"${page === i + 1 ? ' aria-current="page"' : ""}>${t(`${i + 1}`, bnDigits(i + 1))}</a>`).join("")}${page < pages ? `<a href="${url("department", { id, page: page + 1 })}">${t("Next ›", "পরের ›")}</a>` : `<span aria-disabled="true">${t("Next ›", "পরের ›")}</span>`}<span>${t(`Page ${page} of ${pages}`, `পৃষ্ঠা ${bnDigits(page)} / ${bnDigits(pages)}`)}</span></nav>` : ""}` : empty("No products in this department yet", "Browse another department.", actionLink("All categories", url("categories"))))
+    (rows.length ? `<p class="muted result-count" role="status">${t(`${fmtCount(rangeStart)}–${fmtCount(rangeEnd)} of ${fmtCount(total)} results`, `${fmtCount(total)}টি ফলাফলের মধ্যে ${fmtCount(rangeStart)}–${fmtCount(rangeEnd)}`)}</p><div class="suite-grid landing-grid">${rows.map((entry) => richCard(entry)).join("")}</div>${pages > 1 ? `<nav class="pager" aria-label="${local("Department pages")}">${page > 1 ? `<a href="${url("department", { id, page: page - 1 })}">${t("‹ Prev", "‹ আগের")}</a>` : `<span aria-disabled="true">${t("‹ Prev", "‹ আগের")}</span>`}${Array.from({ length: pages }, (_, i) => `<a href="${url("department", { id, page: i + 1 })}"${page === i + 1 ? ' aria-current="page"' : ""}>${t(`${i + 1}`, bnDigits(i + 1))}</a>`).join("")}${page < pages ? `<a href="${url("department", { id, page: page + 1 })}">${t("Next ›", "পরের ›")}</a>` : `<span aria-disabled="true">${t("Next ›", "পরের ›")}</span>`}<span>${t(`Page ${page} of ${pages}`, `পৃষ্ঠা ${bnDigits(page)} / ${bnDigits(pages)}`)}</span></nav>` : ""}` : empty("No products in this department yet", "Browse another department.", actionLink("All categories", url("categories"))))
   );
 }
 
@@ -3915,7 +4559,7 @@ async function wholesaleCategoryPage() {
     `<div class="tile-row-wrap" id="wholesale-row-recommended"${tab === "brands" ? ` hidden` : ""}><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="-1" aria-label="${local("Scroll subcategories left")}" disabled>‹</button><div class="tile-row" role="navigation" aria-label="${local("Subcategories")}">${orderedSubs(deptId, subs).map((child) => `<a class="tile-row-tile" href="${url("search", { department: deptId, sub: child })}">${subTileThumb(deptId, child, "tile-thumb")}<span>${esc(local(child))}</span></a>`).join("")}</div><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="1" aria-label="${local("Scroll subcategories right")}">›</button></div>` +
     `<div class="brand-row" id="wholesale-row-brands"${tab === "recommended" ? ` hidden` : ""}>${brands.length ? brands.map((b) => `<a class="brand-row-tile" href="${url("search", { department: deptId, brand: b })}" aria-label="${esc(b)}"><span class="brand-thumb" aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("") : `<p class="muted">${local("No brands for this category yet.")}</p>`}</div></div>` +
     `<div class="search-layout">${/* L24 W1 (W4-1): narrow-screen Filters toggle — same collapse as
-      the search page (see above). */""}<button type="button" class="search-filters-toggle" data-do="toggle-filters" aria-expanded="false">${local("Filters")} <span aria-hidden="true">▾</span></button><form class="surface pad search-facets" data-facet-form>${searchFilters(state)}</form><div>${filterChips(state, (next) => wsHref(next))}${res.rows.length ? `${sortToolbar(state, (sort) => wsHref({ ...state, order: sort }))}${resultCountHTML(res.rows.length, res.total)}<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(aeLabel)}` : empty("No results", "Try a different keyword or clear the filters.", `<div class="pdp-shortcuts">${actionLink("Browse all products", "/")}${link("Clear filters", wsHref({ ...state, sub: "", brand: "", seller: "", rating: 0, min: "", max: "", deal: false, freeship: false, choice: false, stock: false, bulk: false, attrs: {} }), "quiet")}</div>`)}</div></div>`
+      the search page (see above). */""}<button type="button" class="search-filters-toggle" data-do="toggle-filters" aria-expanded="false">${local("Filters")} <span aria-hidden="true">▾</span></button><form class="surface pad search-facets" data-facet-form novalidate>${searchFilters(state)}</form><div>${filterChips(state, (next) => wsHref(next))}${res.rows.length ? `${modifierNoticeHTML(state)}${sortToolbar(state, (sort) => wsHref({ ...state, order: sort }))}${resultCountHTML(res.rows.length, res.total)}<div class="suite-grid search-grid" id="search-grid">${res.rows.map((entry) => richCard(entry)).join("")}</div>${infiniteSentinel(res.pages)}${seoResultsBlock(aeLabel)}` : searchEmptyHTML(state, wsHref({ ...state, sub: "", brand: "", seller: "", rating: 0, min: "", max: "", deal: false, freeship: false, choice: false, stock: false, bulk: false, attrs: {}, invalid: [] }))}</div></div>`
   );
 }
 /* PK-E: Shop Radar expand state (module-local, not persisted). */
@@ -4374,7 +5018,7 @@ function quoteForm(product, supplier, sample = false, draft = {}) {
   const productValue = draft.product ?? product?.name ?? "";
   const supplierValue = draft.supplier ?? supplier;
   const quantityValue = draft.quantity ?? (sample ? 1 : buyMode === "bulk" ? amount : 20);
-  return `<form class="suite-form" data-form="quote">${note("This saves a request locally. No supplier receives it.")}<input type="hidden" name="kind" value="${sample ? "Sample request" : "Quote request"}">${field("Product or sourcing requirement", "product", `required maxlength="120" value="${esc(productValue)}"`)}<label>${local("Supplier")}<select name="supplier"><option value="">${local("Any supplier")}</option>${stores.length ? stores.map((s) => `<option value="${s.id}" ${s.id === supplierValue ? "selected" : ""}>${esc(s.name === "Store" ? local("Store") : s.name)}</option>`).join("") : !isCatalogLoaded() && !catalogLoadError() ? `<option value="" disabled>${local("Loading suppliers…")}</option>` : ""}</select></label>${field("Quantity", "quantity", `type="number" required min="${sample ? 1 : 20}" max="9999" value="${esc(String(quantityValue))}"`)}${field("Destination", "destination", `required maxlength="80" placeholder="${local("City or country")}" value="${esc(draft.destination ?? "")}"`)}<label>${local("Requirements")}<textarea name="requirements" rows="3" maxlength="500" placeholder="${local("Packaging, delivery timeline, or customization")}">${esc(draft.requirements ?? "")}</textarea></label><button class="solid">${t(`Save ${sample ? "sample" : "quote"} request`, sample ? "নমুনার অনুরোধ সংরক্ষণ করুন" : "কোটের অনুরোধ সংরক্ষণ করুন")}</button></form>`;
+  return `<form class="suite-form" data-form="quote">${note("This saves a request locally. No supplier receives it.")}<input type="hidden" name="kind" value="${sample ? "Sample request" : "Quote request"}">${field("Product or sourcing requirement", "product", `required maxlength="120" value="${esc(productValue)}"`)}<label>${local("Supplier")}<select name="supplier"><option value="">${local("Any supplier")}</option>${stores.length ? stores.map((s) => `<option value="${s.id}" ${s.id === supplierValue ? "selected" : ""}>${esc(s.name === "Store" ? local("Store") : s.name)}</option>`).join("") : !isCatalogLoaded() && !catalogLoadError() ? `<option value="" disabled>${local("Loading suppliers…")}</option>` : ""}</select></label>${field("Quantity", "quantity", `type="number" inputmode="numeric" required min="${sample ? 1 : 20}" max="9999" value="${esc(String(quantityValue))}"`)}${field("Destination", "destination", `required maxlength="80" placeholder="${local("City or country")}" value="${esc(draft.destination ?? "")}"`)}<label>${local("Requirements")}<textarea name="requirements" rows="3" maxlength="500" placeholder="${local("Packaging, delivery timeline, or customization")}">${esc(draft.requirements ?? "")}</textarea></label><button class="solid">${t(`Save ${sample ? "sample" : "quote"} request`, sample ? "নমুনার অনুরোধ সংরক্ষণ করুন" : "কোটের অনুরোধ সংরক্ষণ করুন")}</button></form>`;
 }
 function rfqPage() {
   /* Loop 23 F3 P1: same late-repaint race as the IPR form — snapshot
@@ -4395,17 +5039,21 @@ function rfqPage() {
   );
 }
 function cartPage() {
-  if (!authedNow) return signInEmpty("Shopping cart", "Sign in to see your cart. Your cart is saved to your account, not this browser.");
+  if (!authedNow) return signInEmpty("Shopping cart", "Sign in to see your cart. Your cart is saved to your account, not this browser.", { continueShopping: true });
   /* Council L2 (S-FE-2): a failed cart load is an error state, never
      "Your cart is empty" — the buyer may have items we couldn't load. */
   if (serverCart == null && serverCartError)
     return (
       crumb("Cart") +
-      heading("Cart", itemsLabel(cartCount())) +
+      /* L35 FE-2 (E2 P3): count is UNKNOWN on a cart 500 — never
+         assert "0 items"; error card carries role=alert. */
+      heading("Cart", t("Item count unknown", "পণ্যের সংখ্যা অজানা")) +
       errorState(
         "Couldn't load your cart",
         "Check your connection and try again — your cart is safe.",
         `<div class="pdp-shortcuts">${button("Try again", "cart-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`,
+        false,
+        true,
       )
     );
   const entries = Object.entries(cart);
@@ -4438,7 +5086,7 @@ function cartPage() {
      not a link — its destination was never observed live. */
   const savedSection = savedLater.length ? `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Saved for later")}</h2><span class="muted">${itemsLabel(savedLater.reduce((n, s) => n + (s.qty || 1), 0))}</span></div><p class="muted"><small>${local("Saved on this device only — these items are not saved to your account and won't appear on another device.")}</small></p>${savedLater.map((s, i) => {
     const x = byId.get(s.product_id);
-    return `<article class="cart-line">${x ? productImage(x) : ""}<div>${x ? link(x.name, url("product", { id: s.product_id })) : `<strong>${esc(s.product_name ?? s.product_id)}</strong>`}<small>${s.variant_name ? esc(s.variant_name) + " · " : ""}${t(`Qty ${s.qty}`, `পরিমাণ ${bnDigits(s.qty)}`)}</small><div class="pdp-shortcuts">${button("Move to cart", "saved-to-cart", String(i))}${button("Move to wishlist", "saved-to-wishlist", String(i))}${button("Remove", "saved-remove", String(i))}</div></div></article>`;
+    return `<article class="cart-line">${x ? productImage(x, x.name) : ""}<div>${x ? link(x.name, url("product", { id: s.product_id })) : `<strong>${esc(s.product_name ?? s.product_id)}</strong>`}<small>${s.variant_name ? esc(s.variant_name) + " · " : ""}${t(`Qty ${s.qty}`, `পরিমাণ ${bnDigits(s.qty)}`)}</small><div class="pdp-shortcuts">${button("Move to cart", "saved-to-cart", String(i))}${button("Move to wishlist", "saved-to-wishlist", String(i))}${button("Remove", "saved-remove", String(i))}</div></div></article>`;
   }).join("")}</section>` : "";
   return (
     crumb("Cart") +
@@ -4457,13 +5105,13 @@ function cartPage() {
             const max = Math.min(99, line.max_per_shopper ?? 99, line.stock);
             const key = cartLineKey(line);
             const canChangeVariant = x && (line.variant_name || variantsFor(x).length > 1);
-            return `<article class="cart-line"><label class="facet-check cart-check"><input type="checkbox" data-cart-select="${esc(key)}" ${cartSelection.has(key) ? "checked" : ""} aria-label="${t(`Select ${esc(line.product_name)}`, `${esc(line.product_name)} নির্বাচন করুন`)}"></label>${x ? productImage(x) : noImageTile()}<div>${link(line.product_name, url("product", { id: line.product_id }))}<small>${esc(displayStoreName(store_name))}${line.variant_name ? " · " + esc(line.variant_name) : ""}</small>${x ? superDealBadge(x) : ""}${x ? bundleTag(x) : ""}${x ? bundleUnlockLine(x, line.qty) : ""}<div class="pdp-shortcuts">${canChangeVariant ? button("Change variant", "edit-variant", key) : ""}${button("Save for later", "cart-save-later", key)}${button("Remove", "cart-remove", key)}</div></div><label>${local("Qty")} <span class="qty-stepper"><button type="button" class="quiet" data-do="cart-dec" data-value="${esc(key)}" aria-label="${local("Decrease quantity")}">−</button><input type="number" min="1" max="${Math.max(0, max)}" value="${line.qty}" data-cart-qty="${esc(line.product_id)}" data-cart-variant="${esc(line.variant_id ?? "")}"><button type="button" class="quiet" data-do="cart-inc" data-value="${esc(key)}" aria-label="${local("Increase quantity")}">+</button></span></label>${money(line.line_total)}</article>`;
+            return `<article class="cart-line"><label class="facet-check cart-check"><input type="checkbox" data-cart-select="${esc(key)}" ${cartSelection.has(key) ? "checked" : ""} aria-label="${t(`Select ${esc(line.product_name)}`, `${esc(line.product_name)} নির্বাচন করুন`)}"></label>${x ? productImage(x, line.product_name) : noImageTile()}<div>${link(line.product_name, url("product", { id: line.product_id }))}<small>${esc(displayStoreName(store_name))}${line.variant_name ? " · " + esc(line.variant_name) : ""}</small>${x ? superDealBadge(x) : ""}${x ? bundleTag(x) : ""}${x ? bundleUnlockLine(x, line.qty) : ""}<div class="pdp-shortcuts">${canChangeVariant ? button("Change variant", "edit-variant", key) : ""}${button("Save for later", "cart-save-later", key)}${button("Remove", "cart-remove", key)}</div></div><label>${local("Qty")} <span class="qty-stepper"><button type="button" class="quiet" data-do="cart-dec" data-value="${esc(key)}" aria-label="${local("Decrease quantity")}">−</button><input type="number" inputmode="numeric" min="1" max="${Math.max(0, max)}" value="${line.qty}" data-cart-qty="${esc(line.product_id)}" data-cart-variant="${esc(line.variant_id ?? "")}"><button type="button" class="quiet" data-do="cart-inc" data-value="${esc(key)}" aria-label="${local("Increase quantity")}">+</button></span></label>${money(line.line_total)}</article>`;
           }).join("")}</section>`;
       }).join("")}
       ${unavailable.length ? `<section class="surface pad cart-store"><div class="small-heading"><h2>${local("Unavailable")}</h2><span class="muted">${local("Not included in the subtotal")}</span></div>${unavailable.map((u) => {
             const x = byId.get(u.product_id);
-            return `<article class="cart-line">${x ? productImage(x) : ""}<div><strong>${esc(x?.name ?? u.product_id)}</strong><small>${esc(u.reason)}</small><div class="pdp-shortcuts">${button("Remove", "cart-remove", u.product_id)}</div></div></article>`;
-          }).join("")}</section>` : ""}</div><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2><p><span>${t(`Subtotal (${selectedQty} selected)`, `উপমোট (${bnDigits(selectedQty)}টি নির্বাচিত)`)}</span>${money(selectedTotal)}</p><p><span>${local("Delivery")}</span><span>${local("Calculated at checkout")}</span></p><p><span>${local("Free-shipping progress")}</span><strong>${pct}%</strong></p><button type="button" class="solid block" data-do="checkout-selected" ${selected.length ? "" : "disabled"}>${t(`Checkout (${selectedQty})`, `চেকআউট (${bnDigits(selectedQty)})`)}</button><p class="muted"><small>${local("Only selected items check out — the rest stay in your cart.")}</small></p>${note("No live payment is collected.")}<div class="summary-trust"><h3>${local("Security & Privacy")}</h3><p>${local("Safe payments · Secure personal details — no real payment is taken.")}</p>${unavailable.length ? `<p class="muted"><small>${local("Unavailable items are not included in the subtotal.")}</small></p>` : ""}</div></aside></div>`
+            return `<article class="cart-line">${x ? productImage(x, x.name) : ""}<div><strong>${esc(x?.name ?? u.product_id)}</strong><small>${esc(u.reason)}</small><div class="pdp-shortcuts">${button("Remove", "cart-remove", u.product_id)}</div></div></article>`;
+          }).join("")}</section>` : ""}</div><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2><p><span>${t(`Subtotal (${selectedQty} selected)`, `উপমোট (${bnDigits(selectedQty)}টি নির্বাচিত)`)}</span>${money(selectedTotal)}</p><p><span>${local("Delivery")}</span><span>${local("Calculated at checkout")}</span></p><p><span>${local("Free-shipping progress")}</span><strong>${t(`${pct}%`, `${bnDigits(pct)}%`)}</strong></p><button type="button" class="solid block" data-do="checkout-selected" ${selected.length ? "" : "disabled"}>${t(`Checkout (${selectedQty})`, `চেকআউট (${bnDigits(selectedQty)})`)}</button><p class="muted"><small>${local("Only selected items check out — the rest stay in your cart.")}</small></p>${note("No live payment is collected.")}<div class="summary-trust"><h3>${local("Security & Privacy")}</h3><p>${local("Safe payments · Secure personal details — no real payment is taken.")}</p>${unavailable.length ? `<p class="muted"><small>${local("Unavailable items are not included in the subtotal.")}</small></p>` : ""}</div></aside></div>`
       : `<div class="split summary-split"><div class="empty-cart"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><circle cx="60" cy="45" r="38" fill="#F8F8F9"/><path d="M35 30h8l6 28h32l6-20H45" fill="none" stroke="#19191F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="52" cy="66" r="5" fill="#19191F"/><circle cx="76" cy="66" r="5" fill="#19191F"/></svg><h2>${local("Your cart is empty")}</h2><p class="muted">${local("Add products to see an order summary.")}</p><div class="pdp-shortcuts"><a class="pill-dark" href="/">${local("Explore items")}</a></div></div><aside class="surface pad order-summary"><h2>${local("Summary")}</h2><p><span>${local("Estimated total")}</span><strong>${cash(0)}</strong></p><button type="button" class="solid block" disabled>${t("Checkout (0)", "চেকআউট (০)")}</button><div class="summary-trust"><h3>${local("Buyer Protection")}</h3><p>${local("Get a full refund if the item is not as described or not delivered.")}</p>${link("Read the Return & refund policy", url("returns-policy"), "quiet")}</div></aside></div>`) +
     savedSection +
     moreToLoveSectionHTML(moreToLove, (list) => `<div class="suite-grid">${list.map((entry) => richCard(entry)).join("")}</div>`, link("Browse products", "/"))
@@ -4611,7 +5259,9 @@ function couponRejectMessage(res) {
     const [en, bn] = COUPON_REASON_TEXT[mapped];
     return t(en, bn);
   }
-  return reason;
+  /* L25 FE-2: unknown server reason — EN verbatim, BN mapped/generic
+     (never raw English in BN). */
+  return friendlyErrorText(reason);
 }
 function couponOriginNote() {
   if (autoAppliedCoupon)
@@ -4656,10 +5306,41 @@ function appliedCouponsHTML() {
     const d = discounts.find((x) => x.code === code);
     const off = d?.amount ?? 0;
     const noteText = d ? (d.applies ? "" : (d.reason ? couponRejectMessage(d.reason) : local("doesn't apply"))) : local("not validated yet");
-    return `<li><span>${esc(code)} — ${off ? "−" + cash(off) : cash(0)}${noteText ? " · " + esc(noteText) : ""}</span><button type="button" class="quiet" data-do="remove-coupon" data-value="${esc(code)}">${local("Remove")}</button></li>`;
+    return `<li><span>${esc(code)} — ${preview ? (off ? "−" + cash(off) : cash(0)) : "…"}${noteText ? " · " + esc(noteText) : ""}</span><button type="button" class="quiet" data-do="remove-coupon" data-value="${esc(code)}">${local("Remove")}</button></li>`;
   }).join("")}</ul>` + stackNote;
 }
 
+/* Council L36 FE-2 (E2 P3 offline checkout): a visible localized
+   offline banner on checkout, Place order disabled while offline
+   (re-enabled on reconnect only when a placeable preview stands),
+   and coupon failures announced as role=alert (success stays
+   role=status). The banner is a fixed overlay (suite.css) so it
+   never shifts layout; reconnect also re-prices via
+   refreshCheckoutTotal() so the total/auto-coupon recovery holds. */
+function checkoutOfflineBannerHTML() {
+  return typeof navigator !== "undefined" && navigator.onLine === false
+    ? `<p class="checkout-offline-banner" id="checkout-offline-banner" role="alert">${t("You're offline — ordering is paused until your connection returns. Your cart and coupons are safe.", "আপনি অফলাইনে আছেন — সংযোগ ফিরে না আসা পর্যন্ত অর্ডার বন্ধ থাকবে। আপনার কার্ট ও কুপন নিরাপদ আছে।")}</p>`
+    : "";
+}
+function syncCheckoutOffline() {
+  if (view !== "checkout") return;
+  const existing = $("checkout-offline-banner");
+  if (navigator.onLine === false && !existing) {
+    const host = $("checkout-preview-error");
+    if (host) host.insertAdjacentHTML("afterend", checkoutOfflineBannerHTML());
+  } else if (navigator.onLine !== false && existing) existing.remove();
+  const btn = main.querySelector('[data-form="checkout"] button.solid');
+  if (btn) {
+    const pv = currentPreview();
+    btn.disabled = navigator.onLine === false || !pv || pv.placeable === false;
+  }
+}
+function setCouponStatus(message, isError) {
+  const el = $("coupon-status");
+  if (!el) return;
+  el.setAttribute("role", isError ? "alert" : "status");
+  el.textContent = message;
+}
 function checkoutPage() {
   if (!authedNow) return signInEmpty("Checkout", "Sign in to check out. Guest checkout isn't available.");
   const cartLines = allCartLines();
@@ -4668,10 +5349,13 @@ function checkoutPage() {
   if (!cartLines.length && serverCart == null && serverCartError)
     return (
       crumb("Checkout") +
+      heading("Checkout", t("Item count unknown", "পণ্যের সংখ্যা অজানা")) +
       errorState(
         "Couldn't load your cart",
         "Check your connection and try again — your cart is safe.",
         `<div class="pdp-shortcuts">${button("Try again", "cart-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`,
+        false,
+        true,
       )
     );
   if (!cartLines.length)
@@ -4710,9 +5394,10 @@ function checkoutPage() {
   return (
     crumb(["Cart", url("cart")], "Checkout") +
     heading("Checkout", "Preview delivery and review your order.") +
-    (preview && preview.placeable === false ? `<p class="demo-note">${esc(preview.placeable_reason ?? local("This order can't be placed as shown."))}</p>` : "") +
-    (!preview && serverPreviewError ? `<p class="demo-note">${t(`Couldn't load the price breakdown: ${esc(serverPreviewError)}`, `মূল্যের বিবরণ লোড করা যায়নি: ${esc(serverPreviewError)}`)}</p>` : "") +
-    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout">${note("No real payment is taken.")}${serverAddresses.length ? `<label for="checkout-address">${local("Delivery address")}<select id="checkout-address" name="address_id">${serverAddresses.map((a) => `<option value="${esc(a.id)}" ${a.id === addr?.id ? "selected" : ""}>${esc(savedAddressOptionLabel(a))}</option>`).join("")}</select></label>` : `<p class="muted">${local("No saved address yet — fill in the delivery details below and we'll save the address when you place your order.")}</p>`}<label for="checkout-country">${local("Country/region")}<select id="checkout-country" name="country" autocomplete="country-name"><option value="Bangladesh" ${addrCountry === "Bangladesh" ? "selected" : ""}>${local("Bangladesh")}</option></select></label>${field("Contact name*", "recipient", `required maxlength="80" autocomplete="name" value="${esc(addr?.recipient ?? "")}"`)}${field("Mobile number*", "phone", `type="tel" required maxlength="20" autocomplete="tel" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form" value="${esc(addr?.phone ?? "")}"`)}${field("Street, house/apartment/unit*", "address", `required maxlength="160" autocomplete="street-address" value="${esc(addr?.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="160" autocomplete="address-line2" value="${esc(addrApt)}"`)}<label for="checkout-state">${esc(local("State/Province*").replace(/\*$/, " *"))}<select id="checkout-state" name="state" autocomplete="address-level1" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${addrState === d ? "selected" : ""}>${local(d)}</option>`).join("")}</select></label><label for="checkout-city">${local("City")}<select id="checkout-city" name="city" autocomplete="address-level2">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("ZIP code*", "zip", `required maxlength="20" pattern="[A-Za-z0-9 \\-]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212" autocomplete="postal-code" value="${esc(addrZip)}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${addr?.is_default ? "checked" : ""}> ${local("Set as default shipping address")}</label><fieldset class="ship-options-field" id="ship-options-field"><legend>${local("Delivery options")}</legend>${shipOpts.map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${local(o.name)}</strong> — ${o.fee === null ? "…" : o.fee ? cash(o.fee) : local("Free")} · ${bnEta(o.eta)} · ${t(`Get it by ${o.range}`, `${bnDateLabel(o.range)} এর মধ্যে পাবেন`)}</span></label>`).join("")}</fieldset><p class="muted"><small>${local("Delivery is charged once per order, not per store.")}</small></p><fieldset class="ship-options-field"><legend>${local("Payment method")}</legend>${paymentOptions.map((o) => `<label class="ship-option-row"><input type="radio" name="payment" value="${esc(o.value)}" ${o.checked ? "checked" : ""}> <span>${o.label}</span></label>`).join("")}</fieldset>${savedPayments.length ? `<label class="facet-check"><input type="checkbox" name="savePayment"> ${local("Remember this payment method for next time")}</label><p class="muted"><small>${local("Sets the selected saved method as your default for next time.")}</small></p>` : ""}<button class="solid" ${preview && preview.placeable === false ? "disabled" : ""}>${local("Place order")}</button></form><details class="checkout-add-address"><summary>${local("Add new address")}</summary><form class="suite-form" data-form="checkout-address">${field("Label (e.g. Home)", "label", 'maxlength="40" placeholder="Home" autocomplete="off"')}${field("Recipient name", "recipient", 'required maxlength="80" autocomplete="name"')}${field("Phone", "phone", 'type="tel" required maxlength="20" autocomplete="tel" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form"')}<label for="add-address-country">${local("Country/region")}<select id="add-address-country" name="country" autocomplete="country-name" required><option value="Bangladesh" selected>${local("Bangladesh")}</option></select></label><label for="add-address-state">${local("State/Province")}<select id="add-address-state" name="state" autocomplete="address-level1" required>${BD_DIVISIONS.map((d) => `<option value="${d}">${local(d)}</option>`).join("")}</select></label><label for="add-address-city">${local("City")}<select id="add-address-city" name="city" autocomplete="address-level2">${deliveryCities.map((city) => `<option value="${city}">${local(city)}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", 'required maxlength="160" autocomplete="street-address"')}${field("Apt, suite, unit, etc (optional)", "apt", 'maxlength="160" autocomplete="address-line2"')}${field("ZIP / postal code", "zip", 'required maxlength="20" autocomplete="postal-code" pattern="[A-Za-z0-9 \\-]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> ${local("Make this my default address")}</label><button class="solid">${local("Save address")}</button></form></details></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${(serverCart?.stores ?? []).map((g) => `<p class="summary-store"><span>${esc(displayStoreName(g.store_name))}</span><strong>${money(g.store_subtotal ?? 0)}</strong></p>${g.lines.map((line) => `<p class="summary-line"><span>${esc(line.product_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""} ${t(`× ${line.qty}`, `× ${bnDigits(line.qty)}`)}</span>${money(line.line_total ?? 0)}</p>`).join("")}`).join("")}<p><span>${local("Subtotal")}</span><strong>${money(preview?.subtotal ?? 0)}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${preview ? cash(preview.shipping_fee) : "…"}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${preview?.discount_total ? "−" + cash(preview.discount_total) : cash(0)}</strong></p><p><span>${local("Tax (VAT)")}</span><strong>${cash(0)}</strong></p><p><span>${t(`Coins (${coinsBalance} available · 100 = ৳10)`, `কয়েন (${bnDigits(coinsBalance)}টি আছে · ১০০ = ৳১০)`)}</span><strong id="checkout-coins">${preview?.coins_discount ? "−" + cash(preview.coins_discount) : cash(0)}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins && coinsBalance >= 100 ? "checked" : ""}${serverCoins && coinsBalance < 100 ? " disabled" : ""}> ${local("Use my coins at checkout")}</label>${couponOriginReservePx ? `<p class="muted" id="coupon-origin-note" aria-hidden="true" style="min-height:${couponOriginReservePx}px"></p>` : ""}${serverCoins && coinsBalance < 100 ? `<p class="muted"><small>${t(`You need at least 100 coins to use them at checkout — you have ${coinsBalance}.`, `চেকআউটে কয়েন ব্যবহার করতে কমপক্ষে ১০০ কয়েন লাগবে — আপনার ${bnDigits(coinsBalance)}টি কয়েন আছে।`)}</small></p>` : ""}<p><strong>${local("Total")}</strong><strong id="checkout-total">${preview ? cash(preview.total) : "…"}</strong></p><p class="muted"><small>${local("Safe payments · Secure personal details — no real payment is taken.")}</small></p><p class="muted"><small id="checkout-placeable">${preview && preview.placeable === false ? esc(preview.placeable_reason ?? "") : ""}</small></p>${couponOriginNote() ? `<p class="muted" id="coupon-origin-note"><small>${esc(couponOriginNote())}</small></p>` : `<p class="muted" id="coupon-origin-note" hidden></p>`}<details class="promo-collapse"><summary>${local("Enter promo code")}</summary><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form></details><div id="applied-coupons">${appliedCouponsHTML()}</div>${protectionBox()}</aside></div>`
+    (preview && preview.placeable === false ? `<p class="demo-note">${esc(preview.placeable_reason ? friendlyErrorText(preview.placeable_reason) : local("This order can't be placed as shown."))}</p>` : "") +
+    `<div id="checkout-preview-error">${!preview && serverPreviewError ? `<p class="demo-note" role="alert">${t("Couldn't load the price breakdown — the total is unknown, so ordering is paused. Check your connection and try again.", "মূল্যের বিবরণ লোড করা যায়নি — মোট অজানা, তাই অর্ডার বন্ধ আছে। সংযোগ দেখে আবার চেষ্টা করুন।")}</p><div class="pdp-shortcuts">${button("Try again", "preview-retry", "", "solid")}</div>` : ""}</div>` +
+    checkoutOfflineBannerHTML() +
+    `<div class="split summary-split"><section class="surface pad"><h2>${local("Shipping details")}</h2><form class="suite-form" data-form="checkout" novalidate>${note("No real payment is taken.")}${serverAddresses.length ? `<label for="checkout-address">${local("Delivery address")}<select id="checkout-address" name="address_id">${serverAddresses.map((a) => `<option value="${esc(a.id)}" ${a.id === addr?.id ? "selected" : ""}>${esc(savedAddressOptionLabel(a))}</option>`).join("")}</select></label>` : `<p class="muted">${local("No saved address yet — fill in the delivery details below and we'll save the address when you place your order.")}</p>`}<label for="checkout-country">${local("Country/region")}<select id="checkout-country" name="country" autocomplete="country-name"><option value="Bangladesh" ${addrCountry === "Bangladesh" ? "selected" : ""}>${local("Bangladesh")}</option></select></label>${field("Contact name*", "recipient", `required maxlength="80" autocomplete="name" aria-describedby="checkout-recipient-error" value="${esc(addr?.recipient ?? "")}"`)}<p class="field-error" id="checkout-recipient-error" data-checkout-error="recipient" hidden></p>${field("Mobile number*", "phone", `type="tel" required maxlength="20" autocomplete="tel" pattern="01[3-9][0-9]{8}" title="${t("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form", "বাংলাদেশি মোবাইল নম্বর লিখুন, যেমন ০১৭১২৩৪৫৬৭৮ — +৮৮০ ফর্মটি ব্যবহার করবেন না")}" aria-describedby="checkout-phone-error" value="${esc(addr?.phone ?? "")}"`)}<p class="field-error" id="checkout-phone-error" data-checkout-error="phone" hidden></p>${field("Street, house/apartment/unit*", "address", `required maxlength="160" autocomplete="street-address" aria-describedby="checkout-address-error" value="${esc(addr?.address_line ?? "")}"`)}<p class="field-error" id="checkout-address-error" data-checkout-error="address" hidden></p>${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="160" autocomplete="address-line2" value="${esc(addrApt)}"`)}<label for="checkout-state">${esc(local("State/Province*").replace(/\*$/, " *"))}<select id="checkout-state" name="state" autocomplete="address-level1" aria-describedby="checkout-state-error" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${addrState === d ? "selected" : ""}>${local(d)}</option>`).join("")}</select></label><p class="field-error" id="checkout-state-error" data-checkout-error="state" hidden></p><label for="checkout-city">${local("City")}<select id="checkout-city" name="city" autocomplete="address-level2">${deliveryCities.map((city) => `<option value="${city}" ${city === checkoutCity ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("ZIP code*", "zip", `required maxlength="20" pattern="[A-Za-z0-9 \\-]{3,20}" title="${t("3–20 letters, digits, spaces or hyphens, e.g. 1212", "৩–২০টি অক্ষর, সংখ্যা, স্পেস বা হাইফেন, যেমন ১২১২")}" autocomplete="postal-code" aria-describedby="checkout-zip-error" value="${esc(addrZip)}"`)}<p class="field-error" id="checkout-zip-error" data-checkout-error="zip" hidden></p><label class="facet-check"><input type="checkbox" name="makeDefault" ${addr?.is_default ? "checked" : ""}> ${local("Set as default shipping address")}</label><fieldset class="ship-options-field" id="ship-options-field"><legend>${local("Delivery options")}</legend>${shipOpts.map((o) => `<label class="ship-option-row"><input type="radio" name="ship-option" value="${o.id}" ${o.id === shipOption ? "checked" : ""}> <span><strong>${local(o.name)}</strong> — ${o.fee === null ? "…" : o.fee ? cash(o.fee) : local("Free")} · ${bnEta(o.eta)} · ${t(`Get it by ${o.range}`, `${bnDateLabel(o.range)} এর মধ্যে পাবেন`)}</span></label>`).join("")}</fieldset><p class="muted"><small>${local("Delivery is charged once per order, not per store.")}</small></p><fieldset class="ship-options-field"><legend>${local("Payment method")}</legend>${paymentOptions.map((o) => `<label class="ship-option-row"><input type="radio" name="payment" value="${esc(o.value)}" ${o.checked ? "checked" : ""}> <span>${o.label}</span></label>`).join("")}</fieldset>${savedPayments.length ? `<label class="facet-check"><input type="checkbox" name="savePayment"> ${local("Remember this payment method for next time")}</label><p class="muted"><small>${local("Sets the selected saved method as your default for next time.")}</small></p>` : ""}<button class="solid" ${!preview || preview.placeable === false || (typeof navigator !== "undefined" && navigator.onLine === false) ? "disabled" : ""}>${local("Place order")}</button></form><details class="checkout-add-address"><summary>${local("Add new address")}</summary><form class="suite-form" data-form="checkout-address" novalidate>${field("Label (e.g. Home)", "label", `maxlength="40" placeholder="${t("Home", "বাড়ি")}" autocomplete="off"`)}${field("Recipient name", "recipient", 'required maxlength="80" autocomplete="name" aria-describedby="checkout-address-recipient-error"')}<p class="field-error" id="checkout-address-recipient-error" data-checkout-error="recipient" hidden></p>${field("Phone", "phone", 'type="tel" required maxlength="20" autocomplete="tel" pattern="01[3-9][0-9]{8}" title="' + t("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form", "বাংলাদেশি মোবাইল নম্বর লিখুন, যেমন ০১৭১২৩৪৫৬৭৮ — +৮৮০ ফর্মটি ব্যবহার করবেন না") + ' aria-describedby="checkout-address-phone-error"')}<p class="field-error" id="checkout-address-phone-error" data-checkout-error="phone" hidden></p><label for="add-address-country">${local("Country/region")}<select id="add-address-country" name="country" autocomplete="country-name" required><option value="Bangladesh" selected>${local("Bangladesh")}</option></select></label><label for="add-address-state">${local("State/Province")}<select id="add-address-state" name="state" autocomplete="address-level1" aria-describedby="checkout-address-state-error" required>${BD_DIVISIONS.map((d) => `<option value="${d}">${local(d)}</option>`).join("")}</select></label><p class="field-error" id="checkout-address-state-error" data-checkout-error="state" hidden></p><label for="add-address-city">${local("City")}<select id="add-address-city" name="city" autocomplete="address-level2">${deliveryCities.map((city) => `<option value="${city}">${local(city)}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", 'required maxlength="160" autocomplete="street-address" aria-describedby="checkout-address-address-error"')}<p class="field-error" id="checkout-address-address-error" data-checkout-error="address" hidden></p>${field("Apt, suite, unit, etc (optional)", "apt", 'maxlength="160" autocomplete="address-line2"')}${field("ZIP / postal code", "zip", 'required maxlength="20" autocomplete="postal-code" pattern="[A-Za-z0-9 \\-]{3,20}" title="' + t("3–20 letters, digits, spaces or hyphens, e.g. 1212", "৩–২০টি অক্ষর, সংখ্যা, স্পেস বা হাইফেন, যেমন ১২১২") + ' aria-describedby="checkout-address-zip-error"')}<p class="field-error" id="checkout-address-zip-error" data-checkout-error="zip" hidden></p><label class="facet-check"><input type="checkbox" name="makeDefault"> ${local("Make this my default address")}</label><button class="solid">${local("Save address")}</button></form></details></section><aside class="surface pad order-summary"><h2>${local("Order summary")}</h2>${(serverCart?.stores ?? []).map((g) => `<p class="summary-store"><span>${esc(displayStoreName(g.store_name))}</span><strong>${money(g.store_subtotal ?? 0)}</strong></p>${g.lines.map((line) => `<p class="summary-line"><span>${esc(line.product_name)}${line.variant_name ? " · " + esc(line.variant_name) : ""} ${t(`× ${line.qty}`, `× ${bnDigits(line.qty)}`)}</span>${money(line.line_total ?? 0)}</p>`).join("")}`).join("")}<p><span>${local("Subtotal")}</span><strong id="checkout-subtotal">${preview ? money(preview.subtotal ?? 0) : "…"}</strong></p><p><span>${local("Delivery")}</span><strong id="checkout-shipping">${preview ? cash(preview.shipping_fee) : "…"}</strong></p><p><span>${local("Discount")}</span><strong id="checkout-discount">${preview ? (preview.discount_total ? "−" + cash(preview.discount_total) : cash(0)) : "…"}</strong></p><p><span>${local("Tax (VAT)")}</span><strong id="checkout-tax">${preview ? cash(0) : "…"}</strong></p><p><span>${t(`Coins (${coinsBalance} available · 100 = ৳10)`, `কয়েন (${bnDigits(coinsBalance)}টি আছে · ১০০ = ৳১০)`)}</span><strong id="checkout-coins">${preview ? (preview.coins_discount ? "−" + cash(preview.coins_discount) : cash(0)) : "…"}</strong></p><label class="facet-check"><input type="checkbox" id="use-coins" ${useCoins && coinsBalance >= 100 ? "checked" : ""}${serverCoins && coinsBalance < 100 ? " disabled" : ""}> ${local("Use my coins at checkout")}</label>${couponOriginReservePx ? `<p class="muted" id="coupon-origin-note" aria-hidden="true" style="min-height:${couponOriginReservePx}px"></p>` : ""}${serverCoins && coinsBalance < 100 ? `<p class="muted"><small>${t(`You need at least 100 coins to use them at checkout — you have ${coinsBalance}.`, `চেকআউটে কয়েন ব্যবহার করতে কমপক্ষে ১০০ কয়েন লাগবে — আপনার ${bnDigits(coinsBalance)}টি কয়েন আছে।`)}</small></p>` : ""}<p><strong>${local("Total")}</strong><strong id="checkout-total">${preview ? cash(preview.total) : "…"}</strong></p><p class="muted"><small>${local("Safe payments · Secure personal details — no real payment is taken.")}</small></p><p class="muted"><small id="checkout-placeable">${preview && preview.placeable === false ? esc(preview.placeable_reason ?? "") : ""}</small></p>${couponOriginNote() ? `<p class="muted" id="coupon-origin-note"><small>${esc(couponOriginNote())}</small></p>` : `<p class="muted" id="coupon-origin-note" hidden></p>`}<details class="promo-collapse"><summary>${local("Enter promo code")}</summary><form class="suite-form" data-form="coupon"><label>${local("Promo code")}<input name="code" maxlength="20" placeholder="${local("Enter a code")}" value=""></label><button class="quiet">${local("Apply code")}</button><small id="coupon-status" class="muted" role="status"></small></form></details><div id="applied-coupons">${appliedCouponsHTML()}</div>${protectionBox()}</aside></div>`
   );
 }
 function fillCheckoutAddress() {
@@ -4779,7 +5464,7 @@ function orderDisputeSection(dispute, order) {
   if (!dispute) return "";
   const counterPending = dispute.counter_offer_status === "pending" && dispute.counter_offer_amount != null;
   const goodsTotal = (order.items ?? []).reduce((s, it) => s + (it.line_total ?? 0), 0);
-  return `<h3>${local("Dispute")}</h3><p>${esc(disputeTypeLabel(dispute.type))} · ${esc(disputeStatusLabel(dispute.status))} · ${t(`Opened ${esc(escDhakaDay(dispute.created_at))}`, `${esc(escDhakaDay(dispute.created_at))} খোলা হয়েছে`)}</p>${dispute.reason ? `<p class="muted">${esc(dispute.reason)}</p>` : ""}${counterPending ? `<p><strong>${t(`Counter-offer: ${cash(dispute.counter_offer_amount)} partial refund`, `পাল্টা প্রস্তাব: ${cash(dispute.counter_offer_amount)} আংশিক ফেরত`)}</strong> — ${t("the seller proposed this instead of a full refund", "বিক্রেতা সম্পূর্ণ ফেরতের বদলে এটি প্রস্তাব করেছেন")}${t(` (full refund would cover the goods total, ${cash(goodsTotal)} — shipping is not refunded)`, ` (সম্পূর্ণ ফেরত পণ্যের মোট মূল্য ${cash(goodsTotal)} কভার করত — শিপিং ফেরত দেওয়া হয় না)`)}.</p><div class="pdp-shortcuts">${button("Accept counter-offer", "dispute-counter-accept", dispute.id, "solid")}${button("Reject counter-offer", "dispute-counter-reject", dispute.id, "quiet")}</div>` : dispute.counter_offer_status && dispute.counter_offer_amount != null ? `<p class="muted"><small>${t(`Counter-offer ${cash(dispute.counter_offer_amount)} — ${counterOfferStatusLabel(dispute.counter_offer_status)}.`, `পাল্টা প্রস্তাব ${cash(dispute.counter_offer_amount)} — ${counterOfferStatusLabel(dispute.counter_offer_status)}।`)}</small></p>` : ""}<p class="muted"><small>${link("View in Disputes tab", url("orders", { tab: "disputes" }), "quiet")}</small></p>`;
+  return `<h3>${local("Dispute")}</h3><p>${esc(disputeTypeLabel(dispute.type))} · ${esc(disputeStatusLabel(dispute.status))} · ${t(`Opened ${esc(escDhakaDay(dispute.created_at))}`, `${esc(escDhakaDay(dispute.created_at))} খোলা হয়েছে`)}</p>${dispute.reason ? `<p class="muted">${esc(disputeReasonLabel(dispute.reason))}</p>` : ""}${counterPending ? `<p><strong>${t(`Counter-offer: ${cash(dispute.counter_offer_amount)} partial refund`, `পাল্টা প্রস্তাব: ${cash(dispute.counter_offer_amount)} আংশিক ফেরত`)}</strong> — ${t("the seller proposed this instead of a full refund", "বিক্রেতা সম্পূর্ণ ফেরতের বদলে এটি প্রস্তাব করেছেন")}${t(` (full refund would cover the goods total, ${cash(goodsTotal)} — shipping is not refunded)`, ` (সম্পূর্ণ ফেরত পণ্যের মোট মূল্য ${cash(goodsTotal)} কভার করত — শিপিং ফেরত দেওয়া হয় না)`)}.</p><div class="pdp-shortcuts">${button("Accept counter-offer", "dispute-counter-accept", dispute.id, "solid")}${button("Reject counter-offer", "dispute-counter-reject", dispute.id, "quiet")}</div>` : dispute.counter_offer_status && dispute.counter_offer_amount != null ? `<p class="muted"><small>${t(`Counter-offer ${cash(dispute.counter_offer_amount)} — ${counterOfferStatusLabel(dispute.counter_offer_status)}.`, `পাল্টা প্রস্তাব ${cash(dispute.counter_offer_amount)} — ${counterOfferStatusLabel(dispute.counter_offer_status)}।`)}</small></p>` : ""}<p class="muted"><small>${link("View in Disputes tab", url("orders", { tab: "disputes" }), "quiet")}</small></p>`;
 }
 
 /* PK-E (§2 #12): order detail — reads GET /orders/:id + /protection. */
@@ -4933,6 +5618,26 @@ function ordersCsv(orders) {
    (the card used to print "waiting_seller" / "refund" verbatim). */
 const disputeStatusLabel = (s) => ({ open: local("Open"), waiting_seller: local("Waiting on buyer"), escalated: local("Escalated — in mediation"), resolved: local("Resolved"), closed: local("Closed") })[s] ?? String(s ?? "—");
 const disputeTypeLabel = (t) => ({ refund: local("Refund"), return: local("Return & refund"), not_received: local("Not received"), damaged: local("Damaged item") })[t] ?? String(t ?? "—");
+/* Council L26 FE-2: dispute reasons store the buyer's own words plus
+   structured EN segments appended at open time ("Claim: … |
+   Refund requested: ৳N | Items: … | Return method: …"). BN display
+   translates only those structured segments (BN digits in amounts);
+   the buyer's text and item names stay verbatim. EN is unchanged. */
+function disputeReasonLabel(reason) {
+  const raw = String(reason ?? "");
+  if (storeLanguage() !== "bn" || !raw) return raw;
+  return raw.split(" | ").map((seg, i) => {
+    let m;
+    if (i === 0 && ["refund", "return", "not_received", "damaged"].includes(seg)) return disputeTypeLabel(seg);
+    if ((m = seg.match(/^Claim: (Return & Refund|Refund Only)$/)))
+      return "দাবি: " + local(m[1] === "Return & Refund" ? "Return & refund" : "Refund Only");
+    if ((m = seg.match(/^Refund requested: (.+)$/))) return "ফেরতের আবেদন: " + bnDigits(m[1]);
+    if ((m = seg.match(/^Items: (.+)$/))) return "পণ্য: " + m[1];
+    if ((m = seg.match(/^Return method: (Return the item|No return required)$/)))
+      return "ফেরতের পদ্ধতি: " + local(m[1]);
+    return seg;
+  }).join(" | ");
+}
 /* L14 W1: the counter-offer status + resolution enums were printed raw
    ("accepted", "refund") inside BN cards. Same mapping class as above. */
 const counterOfferStatusLabel = (s) => ({ pending: local("Pending"), accepted: local("Accepted"), rejected: local("Rejected") })[String(s ?? "").toLowerCase()] ?? String(s ?? "—");
@@ -4979,11 +5684,15 @@ function orderPage() {
      state, never "No orders yet". The disputes tab is exempt — its
      primary content is the disputes list, which loaded. */
   if (serverOrdersError && tab !== "disputes")
+    /* L29 FE-2: role=alert, and no More-to-love rail here — it sat
+       as a permanent skeleton under the error (catalogue hydration
+       is scroll-gated and the error page may never scroll). */
     return head + errorState(
       "Couldn't load your orders",
       "Check your connection and try again — your orders are safe.",
       `<div class="pdp-shortcuts">${button("Try again", "orders-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`,
-    ) + moreToLoveHTML;
+      false, true,
+    );
   if (tab === "deleted")
     return head + (data.length
       ? `<div class="stack">${data.map((o) => `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.order_number ?? o.id)}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(local(cityOnly(o.city ?? "")))} · ${esc(paymentMethodLabel(o.payment_method))}${o.deleted_at ? ` · ${t(`Deleted ${esc(String(o.deleted_at).slice(0, 10))}`, `মুছে ফেলা হয়েছে ${esc(String(o.deleted_at).slice(0, 10))}`)}` : ""}</p></div>${badge(local("Deleted"), "red")}</div><p class="order-total">${money(o.total)}</p><p class="muted"><small>${local("Deleted orders can't be tracked, cancelled or disputed — they are kept here for your records.")}</small></p></article>`).join("")}</div>` + `<nav class="orders-pager"><span>${t(`Page ${pageNum} of ${serverOrdersTotalPages}`, `পৃষ্ঠা ${bnDigits(pageNum)} / ${bnDigits(serverOrdersTotalPages)}`)}</span>${pageNum > 1 ? `<a class="quiet" href="${url("orders", { tab, page: pageNum - 1, ...(q ? { q } : {}), ...(qFrom ? { from: qFrom } : {}), ...(qTo ? { to: qTo } : {}) })}">${local("← Prev")}</a>` : ""}${pageNum < serverOrdersTotalPages ? `<a class="quiet" href="${url("orders", { tab, page: pageNum + 1, ...(q ? { q } : {}), ...(qFrom ? { from: qFrom } : {}), ...(qTo ? { to: qTo } : {}) })}">${local("Next →")}</a>` : ""}</nav>`
@@ -5025,7 +5734,7 @@ function orderPage() {
             : d.status === "waiting_seller"
               ? `<p class="muted dispute-clock"><small>${local("The seller replied — the 5-day clock has stopped. Reply below, or accept or reject the counter-offer. You can still escalate to Nook mediation any time.")}</small></p>`
               : "";
-          return `<article class="dispute-card"><div class="dispute-head"><div><strong>${esc(order?.order_number ?? d.order_id)}</strong><small>${esc(disputeTypeLabel(d.type))} · ${t(`Opened ${esc(escDhakaDay(d.created_at))}`, `খোলা হয়েছে ${esc(bnDateLabel(escDhakaDay(d.created_at)))}`)}${order?.total != null ? t(` · Order total ${cash(order.total)}`, ` · অর্ডারের মোট ${cash(order.total)}`) : ""}</small></div>${badge(disputeStatusLabel(d.status), d.status === "open" || d.status === "waiting_seller" ? "red" : "")}</div><p class="dispute-reason">${esc(d.reason)}</p>${clockHTML}${d.escalated_at ? `<p class="muted dispute-clock"><small>${t(`In Nook mediation since ${esc(escDhakaDay(d.escalated_at))} — Nook will review the dispute and decide. No money moves until mediation decides.`, `${esc(bnDateLabel(escDhakaDay(d.escalated_at)))} থেকে Nook মধ্যস্থতায় আছে — Nook বিরোধটি পর্যালোচনা করে সিদ্ধান্ত নেবে। মধ্যস্থতার সিদ্ধান্ত না হওয়া পর্যন্ত কোনো টাকা যাবে না।`)}</small></p>` : ""}${counterPending ? `<p><strong>${t(`Counter-offer: ${cash(d.counter_offer_amount)} partial refund`, `পাল্টা প্রস্তাব: ${cash(d.counter_offer_amount)} আংশিক ফেরত`)}</strong> — ${t("the seller proposed this instead of a full refund", "বিক্রেতা সম্পূর্ণ ফেরতের বদলে এটি প্রস্তাব করেছেন")}${goodsTotal != null ? t(` (full refund would cover the goods total, ${cash(goodsTotal)} — shipping is not refunded)`, ` (সম্পূর্ণ ফেরত পণ্যের মোট মূল্য ${cash(goodsTotal)} কভার করত — শিপিং ফেরত দেওয়া হয় না)`) : ""}.</p><div class="pdp-shortcuts">${button("Accept counter-offer", "dispute-counter-accept", d.id, "solid")}${button("Reject counter-offer", "dispute-counter-reject", d.id, "quiet")}</div>` : d.counter_offer_status && d.counter_offer_amount != null ? `<p class="muted"><small>${t(`Counter-offer ${cash(d.counter_offer_amount)} — ${counterOfferStatusLabel(d.counter_offer_status)}.`, `পাল্টা প্রস্তাব ${cash(d.counter_offer_amount)} — ${counterOfferStatusLabel(d.counter_offer_status)}।`)}</small></p>` : ""}${(d.evidence_urls ?? []).length ? `<p><small>${local("Evidence")}: ${(d.evidence_urls ?? []).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t(`Evidence ${i + 1}`, `প্রমাণ ${bnDigits(i + 1)}`)}</a>`).join(" · ")}</small></p>` : ""}${disputeThreadHTML(d)}${d.resolution ? `<p class="store-description">${t("Resolution: ", "সমাধান: ")}${disputeResolutionLabel(d.resolution)}${d.resolution_note ? " — " + esc(disputeResolutionNoteLabel(d.resolution_note)) : ""}${d.refund_amount != null ? t(" · Refund " + cash(d.refund_amount), " · ফেরত " + cash(d.refund_amount)) : ""}${d.resolved_at ? t(` · Resolved ${esc(escDhakaDay(d.resolved_at))}`, ` · সমাধান হয়েছে ${esc(bnDateLabel(escDhakaDay(d.resolved_at)))}`) : ""}</p><p class="muted"><small>${local("Refunds typically take 3–20 working days to reach the original payment method.")} ${textLink("Read the Return & refund policy", url("returns-policy"))}</small></p>` : ""}${canReply ? `<form class="suite-form" data-form="dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>${local("Reply")}<textarea name="message" required rows="2" maxlength="500" placeholder="${local("Add more detail for the seller")}"></textarea></label><button class="quiet">${local("Send reply")}</button></form>` : ""}${canEscalate ? `<div class="pdp-shortcuts">${button("Escalate to mediation", "dispute-escalate", d.id, "quiet")}</div><p class="muted"><small>${local("Escalating sends the dispute to Nook mediation now — no money moves, the dispute just goes to mediation.")}</small></p>` : ""}</article>`;
+          return `<article class="dispute-card"><div class="dispute-head"><div><strong>${esc(order?.order_number ?? d.order_id)}</strong><small>${esc(disputeTypeLabel(d.type))} · ${t(`Opened ${esc(escDhakaDay(d.created_at))}`, `খোলা হয়েছে ${esc(bnDateLabel(escDhakaDay(d.created_at)))}`)}${order?.total != null ? t(` · Order total ${cash(order.total)}`, ` · অর্ডারের মোট ${cash(order.total)}`) : ""}</small></div>${badge(disputeStatusLabel(d.status), d.status === "open" || d.status === "waiting_seller" ? "red" : "")}</div><p class="dispute-reason">${esc(disputeReasonLabel(d.reason))}</p>${clockHTML}${d.escalated_at ? `<p class="muted dispute-clock"><small>${t(`In Nook mediation since ${esc(escDhakaDay(d.escalated_at))} — Nook will review the dispute and decide. No money moves until mediation decides.`, `${esc(bnDateLabel(escDhakaDay(d.escalated_at)))} থেকে Nook মধ্যস্থতায় আছে — Nook বিরোধটি পর্যালোচনা করে সিদ্ধান্ত নেবে। মধ্যস্থতার সিদ্ধান্ত না হওয়া পর্যন্ত কোনো টাকা যাবে না।`)}</small></p>` : ""}${counterPending ? `<p><strong>${t(`Counter-offer: ${cash(d.counter_offer_amount)} partial refund`, `পাল্টা প্রস্তাব: ${cash(d.counter_offer_amount)} আংশিক ফেরত`)}</strong> — ${t("the seller proposed this instead of a full refund", "বিক্রেতা সম্পূর্ণ ফেরতের বদলে এটি প্রস্তাব করেছেন")}${goodsTotal != null ? t(` (full refund would cover the goods total, ${cash(goodsTotal)} — shipping is not refunded)`, ` (সম্পূর্ণ ফেরত পণ্যের মোট মূল্য ${cash(goodsTotal)} কভার করত — শিপিং ফেরত দেওয়া হয় না)`) : ""}.</p><div class="pdp-shortcuts">${button("Accept counter-offer", "dispute-counter-accept", d.id, "solid")}${button("Reject counter-offer", "dispute-counter-reject", d.id, "quiet")}</div>` : d.counter_offer_status && d.counter_offer_amount != null ? `<p class="muted"><small>${t(`Counter-offer ${cash(d.counter_offer_amount)} — ${counterOfferStatusLabel(d.counter_offer_status)}.`, `পাল্টা প্রস্তাব ${cash(d.counter_offer_amount)} — ${counterOfferStatusLabel(d.counter_offer_status)}।`)}</small></p>` : ""}${(d.evidence_urls ?? []).length ? `<p><small>${local("Evidence")}: ${(d.evidence_urls ?? []).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t(`Evidence ${i + 1}`, `প্রমাণ ${bnDigits(i + 1)}`)}</a>`).join(" · ")}</small></p>` : ""}${disputeThreadHTML(d)}${d.resolution ? `<p class="store-description">${t("Resolution: ", "সমাধান: ")}${disputeResolutionLabel(d.resolution)}${d.resolution_note ? " — " + esc(disputeResolutionNoteLabel(d.resolution_note)) : ""}${d.refund_amount != null ? t(" · Refund " + cash(d.refund_amount), " · ফেরত " + cash(d.refund_amount)) : ""}${d.resolved_at ? t(` · Resolved ${esc(escDhakaDay(d.resolved_at))}`, ` · সমাধান হয়েছে ${esc(bnDateLabel(escDhakaDay(d.resolved_at)))}`) : ""}</p><p class="muted"><small>${local("Refunds typically take 3–20 working days to reach the original payment method.")} ${textLink("Read the Return & refund policy", url("returns-policy"))}</small></p>` : ""}${canReply ? `<form class="suite-form" data-form="dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>${local("Reply")}<textarea name="message" required rows="2" maxlength="500" placeholder="${local("Add more detail for the seller")}"></textarea></label><button class="quiet">${local("Send reply")}</button></form>` : ""}${canEscalate ? `<div class="pdp-shortcuts">${button("Escalate to mediation", "dispute-escalate", d.id, "quiet")}</div><p class="muted"><small>${local("Escalating sends the dispute to Nook mediation now — no money moves, the dispute just goes to mediation.")}</small></p>` : ""}</article>`;
         }).join("")
       : `<p class='muted'>${local('No disputes opened. Use “Open dispute” on an order to start one.')}</p>`}</section>` + moreToLoveHTML;
   }
@@ -5049,7 +5758,7 @@ function orderPage() {
       const dispute = disputes.find((d) => d.order_id === o.id);
       const canCancel = status === "placed" || status === "confirmed";
       const eta = orderEta(o);
-      return `<article class="surface pad"><div class="small-heading"><div><h2>${link(o.order_number, url("order", { id: o.id }))}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(local(cityOnly(o.city ?? "")))} · ${esc(paymentMethodLabel(o.payment_method))}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.discount_total ? ` · ${t(`Discount: −${cash(o.discount_total)}`, `ছাড়: −${cash(o.discount_total)}`)}` : ""}${o.coins_discount ? ` · ${t(`Coins used: −${cash(o.coins_discount)}`, `ব্যবহৃত কয়েন: −${cash(o.coins_discount)}`)}` : ""}</p></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} ${t(`× ${it.qty}`, `× ${bnDigits(it.qty)}`)} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} ${t("each", "প্রতিটি")})</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") : `<p class="muted">${orderDetailsLoading ? t("Loading items…", "পণ্য লোড হচ্ছে…") : local("Items couldn't be loaded for this order.")}</p>`}${o.recipient || o.address ? `<p class="muted"><small>${t(`Deliver to ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}${deliverToCity(o.address, o.city)}`, `প্রাপক: ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}${deliverToCity(o.address, o.city)}`)}</small></p>` : ""}<p class="muted"><small>${t(`Delivery: ${esc(shipMethodLabel(o.shipping_method))} · Shipping ${cash(o.shipping_fee)}`, `ডেলিভারি: ${esc(shipMethodLabel(o.shipping_method))} · শিপিং ${cash(o.shipping_fee)}`)}</small></p>${eta && !isDelivered ? `<p class="muted"><small>${t(`Get it by ${esc(eta)}`, `${bnDateLabel(eta)} এর মধ্যে পাবেন`)}</small></p>` : ""}${isDelivered ? `<p class="muted"><small>${local("Delivery coins (+5) are granted by the server when the seller marks the order delivered.")}</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${status === "shipped" || status === "delivered" ? button("Confirm receipt", "confirm-receipt", o.id, "solid") : ""}${dispute ? badge(t(`Dispute: ${disputeStatusLabel(dispute.status)}`, `বিরোধ: ${disputeStatusLabel(dispute.status)}`), "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}${button("Reorder", "reorder", o.id)}${button("Delete order", "delete-order", o.id, "quiet")}</div></article>`;
+      return `<article class="surface pad"><div class="small-heading"><div><h2>${link(o.order_number, url("order", { id: o.id }), "order-number-link")}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(local(cityOnly(o.city ?? "")))} · ${esc(paymentMethodLabel(o.payment_method))}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.discount_total ? ` · ${t(`Discount: −${cash(o.discount_total)}`, `ছাড়: −${cash(o.discount_total)}`)}` : ""}${o.coins_discount ? ` · ${t(`Coins used: −${cash(o.coins_discount)}`, `ব্যবহৃত কয়েন: −${cash(o.coins_discount)}`)}` : ""}</p></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} ${t(`× ${it.qty}`, `× ${bnDigits(it.qty)}`)} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} ${t("each", "প্রতিটি")})</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") : `<p class="muted">${orderDetailsLoading ? t("Loading items…", "পণ্য লোড হচ্ছে…") : local("Items couldn't be loaded for this order.")}</p>`}${o.recipient || o.address ? `<p class="muted"><small>${t(`Deliver to ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}${deliverToCity(o.address, o.city)}`, `প্রাপক: ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}${deliverToCity(o.address, o.city)}`)}</small></p>` : ""}<p class="muted"><small>${t(`Delivery: ${esc(shipMethodLabel(o.shipping_method))} · Shipping ${cash(o.shipping_fee)}`, `ডেলিভারি: ${esc(shipMethodLabel(o.shipping_method))} · শিপিং ${cash(o.shipping_fee)}`)}</small></p>${eta && !isDelivered ? `<p class="muted"><small>${t(`Get it by ${esc(eta)}`, `${bnDateLabel(eta)} এর মধ্যে পাবেন`)}</small></p>` : ""}${isDelivered ? `<p class="muted"><small>${local("Delivery coins (+5) are granted by the server when the seller marks the order delivered.")}</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${status === "shipped" || status === "delivered" ? button("Confirm receipt", "confirm-receipt", o.id, "solid") : ""}${dispute ? badge(t(`Dispute: ${disputeStatusLabel(dispute.status)}`, `বিরোধ: ${disputeStatusLabel(dispute.status)}`), "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}${button("Reorder", "reorder", o.id)}${button("Delete order", "delete-order", o.id, "quiet")}</div></article>`;
     }).join("")}</div>` + pager + csvHTML
     : `<div class="empty-orders"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><rect x="30" y="14" width="60" height="66" rx="6" fill="#F8F8F9" stroke="#19191F" stroke-width="3"/><rect x="42" y="28" width="36" height="4" fill="#19191F"/><rect x="42" y="40" width="36" height="4" fill="#92929A"/><rect x="42" y="52" width="24" height="4" fill="#92929A"/></svg><h2>${local("No orders yet")}</h2><p class="muted">${q || qFrom || qTo ? local("No orders match this search.") : local("Orders you place will appear here.")}</p><div class="pdp-shortcuts">${actionLink("Browse products", "/")}</div></div>`) + moreToLoveHTML;
 }
@@ -5162,8 +5871,9 @@ function couponTypeBadge(c) {
 }
 function couponsWallet() {
   const list = serverCoupons ?? [];
-  /* Loop 7 (I2): plain buyer language — no server internals. */
-  return `<section class="surface pad"><h2>${local("Coupons wallet")}</h2><p class="muted">${local("Coupons from your account. At checkout you can use up to three coupons together — one Platform coupon, one Store coupon and one Select coupon. Two coupons of the same kind can't be used on the same order. The checkout total is the authority.")}</p>${list.length ? `<ul class="wallet-list">${list.map((c) => `<li><div><strong>${esc(c.code)}</strong> ${couponTypeBadge(c)}<small>${couponTerms(c)}</small></div><div class="pdp-shortcuts">${c.already_redeemed ? badge(local("Redeemed")) : button("Apply at checkout", "apply-coupon", c.code, "solid") + button("Copy code", "pdp-coupon", c.code, "quiet")}</div></li>`).join("")}</ul>` : `<p class="muted">${local("No coupons in your wallet yet.")}</p>`}${actionLink("Go to checkout", url("checkout"))}</section>`;
+  /* Loop 7 (I2): plain buyer language — no server internals.
+     L34 FE-2 (E2 P2): a failed wallet load is unknown, not empty. */
+  return `<section class="surface pad"><h2>${local("Coupons wallet")}</h2><p class="muted">${local("Coupons from your account. At checkout you can use up to three coupons together — one Platform coupon, one Store coupon and one Select coupon. Two coupons of the same kind can't be used on the same order. The checkout total is the authority.")}</p>${couponsLoadError ? `<p class="demo-note" role="alert">${t("Couldn't load your coupons — your wallet may not be empty. Check your connection and try again.", "আপনার কুপন লোড করা যায়নি — ওয়ালেট খালি নাও হতে পারে। সংযোগ দেখে আবার চেষ্টা করুন।")}</p><div class="pdp-shortcuts">${button("Try again", "coupons-retry", "", "solid")}</div>` : ""}${list.length ? `<ul class="wallet-list">${list.map((c) => `<li><div><strong>${esc(c.code)}</strong> ${couponTypeBadge(c)}<small>${couponTerms(c)}</small></div><div class="pdp-shortcuts">${c.already_redeemed ? badge(local("Redeemed")) : button("Apply at checkout", "apply-coupon", c.code, "solid") + button("Copy code", "pdp-coupon", c.code, "quiet")}</div></li>`).join("")}</ul>` : couponsLoadError ? "" : `<p class="muted">${local("No coupons in your wallet yet.")}</p>`}${actionLink("Go to checkout", url("checkout"))}</section>`;
 }
 
 /* ---- Slice B3: coins depth ----
@@ -5202,6 +5912,14 @@ function coinsReasonLabel(reason) {
   return { checkin: local("Daily check-in"), delivery: local("Delivery bonus"), review: local("Review bonus"), redeem: local("Coins used at checkout"), refund: local("Coins refunded") }[reason] ?? reason;
 }
 function coinsWallet() {
+  /* Council L28 FE-2 (E3 P2): coins/ledger load failure is NOT a
+     0 balance — banner + retry, balance shown as unknown, and
+     check-in/exchange disabled until a successful load. */
+  /* L29 FE-2 (E3 P3): ledger-only failure must not hide a known
+     balance or block check-in/exchange — only activity/streak
+     depth is degraded. Full error only when balance is unknown. */
+  const coinsError = coinsLoadError || !serverCoins;
+  const ledgerError = !coinsError && coinsLedgerLoadError;
   const balance = serverCoins?.balance ?? 0;
   const expiredCoins = serverCoins?.expired_coins ?? 0;
   const ledger = serverCoinsLedger?.items ?? serverCoins?.ledger ?? [];
@@ -5219,7 +5937,7 @@ function coinsWallet() {
     const left = Math.max(0, Math.ceil((new Date(h.expires_at).getTime() - Date.now()) / 864e5));
     return t(`Expires ${esc(String(h.expires_at).slice(0, 10))} (${left} day${left === 1 ? "" : "s"} left)`, `মেয়াদ শেষ ${esc(bnDateLabel(String(h.expires_at).slice(0, 10)))} (${bnDigits(left)} দিন বাকি)`);
   };
-  return `<section class="surface pad"><h2>${local("My Coins")}</h2><p class="coins-balance"><strong>${t(String(balance), bnDigits(balance))}</strong> ${local("coins")}</p><p class="muted">${value ? t(`Worth ${cash(value)} off at checkout`, `চেকআউটে ${cash(value)} ছাড় পাবেন`) + " · " + local("100 coins = ৳10 off at checkout.") : local("Earn 100 coins to save ৳10 at checkout")}</p>${expiredCoins ? `<p class="muted">${t(`${expiredCoins} coin${expiredCoins === 1 ? "" : "s"} expired and no longer spendable.`, `${bnDigits(expiredCoins)}টি কয়েনের মেয়াদ শেষ হয়েছে, আর ব্যবহার করা যাবে না।`)}</p>` : ""}<p class="coins-streak">${streak > 0 ? t(`🔥 ${streak}${streakCapped ? "+" : ""}-day check-in streak`, `🔥 ${bnDigits(streak)}${streakCapped ? "+" : ""} দিনের চেক-ইন স্ট্রিক`) + (checkedInToday ? t(" — checked in today", " — আজ চেক-ইন করা হয়েছে") : t(" — check in today to keep it going", " — ধরে রাখতে আজ চেক-ইন করুন")) : local("No check-in streak yet — check in daily to build one. A missed day resets the streak.")}</p><div class="pdp-shortcuts">${button("Daily check-in · +20 coins", "checkin", "", "solid")}</div><h3>${local("Exchange coins for coupons")}</h3><p class="muted">${local("100 coins = a ৳10 coupon, valid 30 days, usable only by you. Exchange in multiples of 100 (minimum 100 coins).")}</p><form class="suite-form" data-form="exchange-coins"><label>${local("Coins to exchange")}<input name="coins" type="number" min="100" step="100" required placeholder="100" value="${balance >= 100 ? Math.floor(balance / 100) * 100 : 100}"></label><p class="panel-note" role="alert" data-exchange-error hidden></p><button class="solid" type="submit" ${balance < 100 ? "disabled" : ""}>${local("Exchange coins")}</button>${balance < 100 ? `<p class="muted"><small>${local("You need at least 100 coins to exchange.")}</small></p>` : ""}</form><div id="exchange-result">${lastExchange ? `<p class="demo-note">${t(`Exchanged ${lastExchange.coins_spent} coins → coupon `, `${bnDigits(lastExchange.coins_spent)}টি কয়েন বদলে কুপন `)}<strong>${esc(lastExchange.coupon_code)}</strong>${t(` worth ${cash(lastExchange.coupon_value)}, valid until ${esc(String(lastExchange.coupon_expires_at ?? "").slice(0, 10))}. New balance: ${lastExchange.balance} coins. The coupon is in your wallet — enter the code at checkout.`, ` মূল্য ${cash(lastExchange.coupon_value)}, বৈধ ${esc(bnDateLabel(String(lastExchange.coupon_expires_at ?? "").slice(0, 10)))} পর্যন্ত। নতুন ব্যালেন্স: ${bnDigits(lastExchange.balance)}টি কয়েন। কুপনটি আপনার ওয়ালেটে আছে — চেকআউটে কোডটি লিখুন।`)}</p>` : ""}</div><h3>${local("How to earn")}</h3><ul class="earn-list"><li>${local("Daily check-in — +20 coins (once per day)")}</li><li>${local("Delivery — +5 coins when your order is delivered (paid once per order, when the seller marks it delivered or when you confirm receipt — whichever happens first)")}</li><li>${local("Review — +5 coins when you post a review (once per review you write; editing a review doesn't pay again)")}</li></ul><h3>${local("Recent activity")}</h3><p class="muted"><small>${local("Coins expire 12 months after they are issued. Coins earned before that rule was added never expire.")}</small></p>${ledger.length ? `<ul class="wallet-list">${ledger.map((h) => `<li><div><strong>${esc(coinsReasonLabel(h.reason))}</strong><small>${t(`Earned ${esc(String(h.at ?? "").slice(0, 10))}`, `পেয়েছেন ${esc(bnDateLabel(String(h.at ?? "").slice(0, 10)))}`)} · ${expiryLine(h)}</small></div><span>${h.delta > 0 ? "+" : ""}${t(String(h.delta), bnDigits(h.delta))}</span></li>`).join("")}</ul>` : `<p class="muted">${local("No coin activity yet.")}</p>`}</section>`;
+  return `<section class="surface pad"><h2>${local("My Coins")}</h2>${coinsError ? `<p class="demo-note" role="alert">${t("Couldn't load your coins — your balance is unknown, not zero. Check your connection and try again.", "আপনার কয়েন লোড করা যায়নি — ব্যালেন্স অজানা, শূন্য নয়। সংযোগ দেখে আবার চেষ্টা করুন।")}</p><div class="pdp-shortcuts">${button("Try again", "coins-retry", "", "solid")}</div>` : ledgerError ? `<p class="demo-note" role="alert">${t("Your coin activity couldn't be loaded — your balance shown here is correct and check-in still works.", "আপনার কয়েনের কার্যকলাপ লোড করা যায়নি — এখানে দেখানো ব্যালেন্স ঠিক আছে এবং চেক-ইন এখনও করা যাবে।")}</p><div class="pdp-shortcuts">${button("Try again", "coins-retry", "", "solid")}</div>` : ""}<p class="coins-balance"><strong>${coinsError ? "—" : t(String(balance), bnDigits(balance))}</strong> ${local("coins")}</p><p class="muted">${value ? t(`Worth ${cash(value)} off at checkout`, `চেকআউটে ${cash(value)} ছাড় পাবেন`) + " · " + local("100 coins = ৳10 off at checkout.") : local("Earn 100 coins to save ৳10 at checkout")}</p>${expiredCoins ? `<p class="muted">${t(`${expiredCoins} coin${expiredCoins === 1 ? "" : "s"} expired and no longer spendable.`, `${bnDigits(expiredCoins)}টি কয়েনের মেয়াদ শেষ হয়েছে, আর ব্যবহার করা যাবে না।`)}</p>` : ""}<p class="coins-streak">${streak > 0 ? t(`🔥 ${streak}${streakCapped ? "+" : ""}-day check-in streak`, `🔥 ${bnDigits(streak)}${streakCapped ? "+" : ""} দিনের চেক-ইন স্ট্রিক`) + (checkedInToday ? t(" — checked in today", " — আজ চেক-ইন করা হয়েছে") : t(" — check in today to keep it going", " — ধরে রাখতে আজ চেক-ইন করুন")) : local("No check-in streak yet — check in daily to build one. A missed day resets the streak.")}</p><div class="pdp-shortcuts">${button("Daily check-in · +20 coins", "checkin", "", "solid", coinsError ? "disabled" : "")}</div><h3>${local("Exchange coins for coupons")}</h3><p class="muted">${local("100 coins = a ৳10 coupon, valid 30 days, usable only by you. Exchange in multiples of 100 (minimum 100 coins).")}</p><form class="suite-form" data-form="exchange-coins" novalidate><label>${local("Coins to exchange")}<input name="coins" type="number" inputmode="numeric" min="100" step="100" required placeholder="100" aria-describedby="exchange-coins-error" value="${balance >= 100 ? Math.floor(balance / 100) * 100 : 100}"${coinsError ? " disabled" : ""}></label><p class="panel-note" id="exchange-coins-error" data-exchange-error hidden></p><button class="solid" type="submit" ${coinsError || balance < 100 ? "disabled" : ""}>${local("Exchange coins")}</button>${!coinsError && balance < 100 ? `<p class="muted"><small>${local("You need at least 100 coins to exchange.")}</small></p>` : ""}</form><div id="exchange-result">${lastExchange ? `<p class="demo-note">${t(`Exchanged ${lastExchange.coins_spent} coins → coupon `, `${bnDigits(lastExchange.coins_spent)}টি কয়েন বদলে কুপন `)}<strong>${esc(lastExchange.coupon_code)}</strong>${t(` worth ${cash(lastExchange.coupon_value)}, valid until ${esc(String(lastExchange.coupon_expires_at ?? "").slice(0, 10))}. New balance: ${lastExchange.balance} coins. The coupon is in your wallet — enter the code at checkout.`, ` মূল্য ${cash(lastExchange.coupon_value)}, বৈধ ${esc(bnDateLabel(String(lastExchange.coupon_expires_at ?? "").slice(0, 10)))} পর্যন্ত। নতুন ব্যালেন্স: ${bnDigits(lastExchange.balance)}টি কয়েন। কুপনটি আপনার ওয়ালেটে আছে — চেকআউটে কোডটি লিখুন।`)}</p>` : ""}</div><h3>${local("How to earn")}</h3><ul class="earn-list"><li>${local("Daily check-in — +20 coins (once per day)")}</li><li>${local("Delivery — +5 coins when your order is delivered (paid once per order, when the seller marks it delivered or when you confirm receipt — whichever happens first)")}</li><li>${local("Review — +5 coins when you post a review (once per review you write; editing a review doesn't pay again)")}</li></ul><h3>${local("Recent activity")}</h3><p class="muted"><small>${local("Coins expire 12 months after they are issued. Coins earned before that rule was added never expire.")}</small></p>${coinsError || (ledgerError && !ledger.length) ? `<p class="muted">${t("Coin activity couldn't be loaded.", "কয়েনের কার্যকলাপ লোড করা যায়নি।")}</p>` : ledger.length ? `<ul class="wallet-list">${ledger.map((h) => `<li><div><strong>${esc(coinsReasonLabel(h.reason))}</strong><small>${t(`Earned ${esc(String(h.at ?? "").slice(0, 10))}`, `পেয়েছেন ${esc(bnDateLabel(String(h.at ?? "").slice(0, 10)))}`)} · ${expiryLine(h)}</small></div><span>${h.delta > 0 ? "+" : ""}${t(String(h.delta), bnDigits(h.delta))}</span></li>`).join("")}</ul>` : `<p class="muted">${local("No coin activity yet.")}</p>`}</section>`;
 }
 
 function paymentTab() {
@@ -5229,7 +5947,7 @@ function paymentTab() {
 
 function addressesTab() {
   const list = serverAddresses ?? [];
-  return `<section class="surface pad"><h2>${local("Saved addresses")}</h2>${note("Saved to your account. The default address pre-fills the checkout form.")}${list.length ? `<ul class="wallet-list">${list.map((a) => `<li><div><strong>${esc(addressLabelWord(a.label ?? "Address"))}</strong><small>${esc(a.recipient)} · ${esc(formatSavedAddress(a))}${a.phone ? " · " + esc(a.phone) : ""}</small></div><div class="pdp-shortcuts">${a.is_default ? badge(local("Default")) : button("Set default", "default-address", a.id)}${button("Edit", "edit-address", a.id)}${button("Remove", "remove-address", a.id)}</div></li>`).join("")}</ul>` : `<p class="muted">${local("No addresses saved yet.")}</p>`}<h3>${local("Add an address")}</h3><form class="suite-form" data-form="address">${field("Label (e.g. Home)", "label", 'required maxlength="40" autocomplete="off"')}${field("Recipient name", "recipient", 'required maxlength="80" autocomplete="name"')}${field("Phone (optional)", "phone", 'type="tel" maxlength="20" autocomplete="tel" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form"')}<label for="address-country">${local("Country/region")}<select id="address-country" name="country" autocomplete="country-name" required><option value="Bangladesh" selected>${local("Bangladesh")}</option></select></label><label for="address-state">${local("State/Province")}<select id="address-state" name="state" autocomplete="address-level1" required>${BD_DIVISIONS.map((d) => `<option value="${d}">${local(d)}</option>`).join("")}</select></label><label for="address-city">${local("City")}<select id="address-city" name="city" autocomplete="address-level2">${deliveryCities.map((city) => `<option value="${city}">${local(city)}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", 'required maxlength="160" autocomplete="street-address"')}${field("Apt, suite, unit, etc (optional)", "apt", 'maxlength="160" autocomplete="address-line2"')}${field("ZIP / postal code", "zip", 'required maxlength=\"20\" autocomplete=\"postal-code\" pattern="[A-Za-z0-9 \\-]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> ${local("Make this my default address")}</label><button class="solid">${local("Save address")}</button></form></section>`;
+  return `<section class="surface pad"><h2>${local("Saved addresses")}</h2>${note("Saved to your account. The default address pre-fills the checkout form.")}${list.length ? `<ul class="wallet-list">${list.map((a) => `<li><div><strong>${esc(addressLabelWord(a.label ?? "Address"))}</strong><small>${esc(a.recipient)} · ${esc(formatSavedAddress(a))}${a.phone ? " · " + esc(a.phone) : ""}</small></div><div class="pdp-shortcuts">${a.is_default ? badge(local("Default")) : button("Set default", "default-address", a.id)}${button("Edit", "edit-address", a.id)}${button("Remove", "remove-address", a.id)}</div></li>`).join("")}</ul>` : `<p class="muted">${local("No addresses saved yet.")}</p>`}<h3>${local("Add an address")}</h3><form class="suite-form" data-form="address">${field("Label (e.g. Home)", "label", 'required maxlength="40" autocomplete="off"')}${field("Recipient name", "recipient", 'required maxlength="80" autocomplete="name"')}${field("Phone (optional)", "phone", 'type="tel" maxlength="20" autocomplete="tel" pattern="01[3-9][0-9]{8}" title="' + t("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form", "বাংলাদেশি মোবাইল নম্বর লিখুন, যেমন ০১৭১২৩৪৫৬৭৮ — +৮৮০ ফর্মটি ব্যবহার করবেন না") + '"')}<label for="address-country">${local("Country/region")}<select id="address-country" name="country" autocomplete="country-name" required><option value="Bangladesh" selected>${local("Bangladesh")}</option></select></label><label for="address-state">${local("State/Province")}<select id="address-state" name="state" autocomplete="address-level1" required>${BD_DIVISIONS.map((d) => `<option value="${d}">${local(d)}</option>`).join("")}</select></label><label for="address-city">${local("City")}<select id="address-city" name="city" autocomplete="address-level2">${deliveryCities.map((city) => `<option value="${city}">${local(city)}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", 'required maxlength="160" autocomplete="street-address"')}${field("Apt, suite, unit, etc (optional)", "apt", 'maxlength="160" autocomplete="address-line2"')}${field("ZIP / postal code", "zip", 'required maxlength=\"20\" autocomplete=\"postal-code\" pattern="[A-Za-z0-9 \\-]{3,20}" title="' + t("3–20 letters, digits, spaces or hyphens, e.g. 1212", "৩–২০টি অক্ষর, সংখ্যা, স্পেস বা হাইফেন, যেমন ১২১২") + '"')}<label class="facet-check"><input type="checkbox" name="makeDefault"> ${local("Make this my default address")}</label><button class="solid">${local("Save address")}</button></form></section>`;
 }
 
 /* ---- PK-F-A (#8): real Settings tab ----
@@ -5331,8 +6049,14 @@ function accountPage() {
      load, even with an empty wishlist). Boot's catalogue prefetch
      skips saved like every other account tab now; recent is the
      only tab that resolves ids through the catalogue. */
-  if (tab === "saved" && wishlistLoadError && !serverWishlist?.length)
-    content = errorState("Couldn't load your wishlist", "Check your connection and try again.", `<div class="pdp-shortcuts">${button("Try again", "account-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`);
+  /* L33 FE-2: a failed profile (auth/me 5xx) is the account
+     error on EVERY tab — the short-circuited prefetch loaded no
+     tab data, so tab branches would masquerade as empty/zero.
+     role=alert like the orders error (E3 P2). */
+  if (accountLoadError && !serverProfile)
+    content = errorState("Couldn't load your account", "Check your connection and try again.", `<div class="pdp-shortcuts">${button("Try again", "account-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`, false, true);
+  else if (tab === "saved" && wishlistLoadError && !serverWishlist?.length)
+    content = errorState("Couldn't load your wishlist", "Check your connection and try again.", `<div class="pdp-shortcuts">${button("Try again", "account-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`, false, true);
   else if (tab === "saved")
     content = serverWishlist?.length
       ? `<div class="pdp-shortcuts">${button("Share wishlist", "share-wishlist", "", "solid")}</div><p class="muted"><small>${local("Anyone with the link can see these items — they can't edit your wishlist or see your account.")}</small></p>` + wishlistTiles(serverWishlist)
@@ -5351,11 +6075,16 @@ function accountPage() {
        only the render repeats, now with byId populated. A slow
        catalogue (>30s) or failed first prefetch falls through and
        refetches, exactly as before. */
-    if (!isCatalogLoaded() && !catalogLoadError() && !recentCatalogRequested) {
+    /* Council L31 FE-2 (E3-P3-5): an empty recently-viewed list
+       still fetched the whole catalogue (products x8, ~213 KB) to
+       resolve zero ids. Only hydrate when there is an id to
+       resolve; the empty state below needs no catalogue. */
+    const recentIds = read("recent", []);
+    if (Array.isArray(recentIds) && recentIds.length && !isCatalogLoaded() && !catalogLoadError() && !recentCatalogRequested) {
       recentCatalogRequested = true;
       void ensureCatalog().then(() => { if (view === "account" && p.get("tab") === "recent") paint({ bootRepaint: true }); });
     }
-    const visited = read("recent", [])
+    const visited = (Array.isArray(recentIds) ? recentIds : [])
       .map((id) => byId.get(id))
       .filter(Boolean);
     content = visited.length
@@ -5366,7 +6095,11 @@ function accountPage() {
           actionLink("Browse products", "/"),
         );
   } else if (tab === "profile")
-    content = `<section class="surface pad"><h2>${local("Profile")}</h2><p class="muted">${t(`Email: ${esc(profile.email ?? "")} (can't be changed here)`, `ইমেইল: ${esc(profile.email ?? "")} (এখানে পরিবর্তন করা যাবে না)`)}</p><form class="suite-form" data-form="profile">${field("Display name", "name", `required maxlength="70" autocomplete="name" value="${esc(profile.name ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" autocomplete="tel" value="${esc(profile.phone ?? "")}"`)}<button class="solid">${local("Save profile")}</button></form></section>`;
+    /* Council L32 FE-2 (E3-P3-2): novalidate + in-page localized
+       errors, same shape as coins exchange (L31) — the native
+       pattern bubble followed the browser UI language, so BN users
+       on an EN browser got "Please match the requested format." */
+    content = `<section class="surface pad"><h2>${local("Profile")}</h2><p class="muted">${t(`Email: ${esc(profile.email ?? "")} (can't be changed here)`, `ইমেইল: ${esc(profile.email ?? "")} (এখানে পরিবর্তন করা যাবে না)`)}</p><form class="suite-form" data-form="profile" novalidate>${field("Display name", "name", `required maxlength="70" autocomplete="name" aria-describedby="profile-name-error" value="${esc(profile.name ?? "")}"`)}<p class="field-error" id="profile-name-error" data-profile-error="name" hidden></p>${field("Phone (optional)", "phone", `type="tel" maxlength="20" autocomplete="tel" pattern="01[3-9][0-9]{8}" aria-describedby="profile-phone-error" title="${t("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form", "বাংলাদেশি মোবাইল নম্বর লিখুন, যেমন ০১৭১২৩৪৫৬৭৮ — +৮৮০ ফর্মটি ব্যবহার করবেন না")}" value="${esc(profile.phone ?? "")}"`)}<p class="field-error" id="profile-phone-error" data-profile-error="phone" hidden></p><button class="solid">${local("Save profile")}</button></form></section>`;
   else if (tab === "payment")
     content = paymentTab();
   else if (tab === "addresses")
@@ -5407,10 +6140,6 @@ function accountPage() {
           return `<article class="surface supplier-card"><span class="seller-avatar">${esc(displayStoreName(store.name)?.slice(0, 1) ?? store.initial ?? "?")}</span><h2>${esc(displayStoreName(store.name))}</h2><p>${[store.focus ? local(store.focus) : "", store.city ? local(cityOnly(store.city)) : ""].filter(Boolean).join(" · ")}</p><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`;
         }).join("")}</div>`;
     })();
-  else if (accountLoadError && !serverProfile)
-    /* D3-01: profile fetch failed/timed out — heading + error +
-       retry, never an endless skeleton or a nameless overview. */
-    content = errorState("Couldn't load your account", "Check your connection and try again.", `<div class="pdp-shortcuts">${button("Try again", "account-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`);
   else
     content = overviewContent(profile);
   return (
@@ -5426,7 +6155,7 @@ function accountPage() {
   );
 }
 function wishlistTiles(items) {
-  return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="" loading="lazy">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3><span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a><div class="pdp-shortcuts wishlist-actions"><button type="button" class="quiet" data-do="add-quick" data-value="${esc(w.product_id)}">${local("Add to cart")}</button><button type="button" class="quiet" data-do="unsave" data-value="${esc(w.product_id)}">${local("Remove")}</button></div></article>`).join("")}</div>`;
+  return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="${esc(w.name)}" width="600" height="600" loading="lazy" decoding="async">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3><span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a><div class="pdp-shortcuts wishlist-actions"><button type="button" class="quiet" data-do="add-quick" data-value="${esc(w.product_id)}">${local("Add to cart")}</button><button type="button" class="quiet" data-do="unsave" data-value="${esc(w.product_id)}">${local("Remove")}</button></div></article>`).join("")}</div>`;
 }
 /* Loop 4, F4 — public shared wishlist (?view=wishlist&user=<id>).
    No sign-in needed: anyone with the link sees the saved items and
@@ -5441,7 +6170,10 @@ async function sharedWishlistPage() {
        a dead end for the owner (header heart / bookmarks land here).
        Signed in -> your own wishlist tab; guest -> sign-in gate. */
     if (authedNow) { location.replace(url("account", { tab: "saved" })); return ""; }
-    return signInEmpty("Wishlist", "Sign in to see your saved products.");
+    /* L23 fix-fe (E6 P3): no store-language dictionary entry for this
+       string (unlike the cart/orders gates), so pass the t()-localized
+       note; signInEmpty's local() passes it through unchanged. */
+    return signInEmpty("Wishlist", t("Sign in to see your saved products.", "সংরক্ষিত পণ্য দেখতে সাইন ইন করুন।"), { continueShopping: true });
   }
   if (sharedWishlistCache.user !== userId) sharedWishlistCache = { user: userId, items: null, error: "" };
   /* Loop 19 (V1): user ids are UUIDs — a malformed id ("me") can
@@ -5475,7 +6207,7 @@ async function sharedWishlistPage() {
 /* Read-only wishlist cards: a product link and nothing else — no
    Add to cart, no Remove, no account actions for visitors. */
 function sharedWishlistTiles(items) {
-  return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="" loading="lazy">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3><span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a></article>`).join("")}</div>`;
+  return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="${esc(w.name)}" width="600" height="600" loading="lazy" decoding="async">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3><span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a></article>`).join("")}</div>`;
 }
 function notificationsTab() {
   const page = serverNotifications ?? {};
@@ -5507,7 +6239,8 @@ function notificationsTab() {
       : `<div>${text}</div>`;
     return `<li>${body}<div class="pdp-shortcuts">${n.read ? badge(local("Read")) : button("Mark read", "notif-read", n.id)}</div></li>`;
   };
-  return `<section class="surface pad"><h2>${local("Notifications")}</h2>${list.length ? `<p class="muted">${t(`Showing ${list.length} of ${total} notifications`, `${bnDigits(total)}টি নোটিফিকেশনের মধ্যে ${bnDigits(list.length)}টি দেখানো হচ্ছে`)}</p>` : ""}${serverUnread > 0 ? `<div class="pdp-shortcuts">${button("Mark all as read", "notif-read-all", "", "solid")}</div>` : ""}${list.length ? `<ul class="wallet-list">${list.map(row).join("")}</ul>` : `<p class="muted">${local("No notifications yet.")}</p>`}${hasMore ? `<div class="pdp-shortcuts">${button("Load more", "notif-more", "", "solid")}</div>` : ""}</section>`;
+  const notifError = serverNotificationsError || serverUnreadError;
+  return `<section class="surface pad"><h2>${local("Notifications")}</h2>${notifError ? `<p class="demo-note" role="alert">${t("Couldn't load your notifications — this list may be incomplete, not empty. Check your connection and try again.", "আপনার বিজ্ঞপ্তি লোড করা যায়নি — এই তালিকা অসম্পূর্ণ হতে পারে, খালি নয়। সংযোগ দেখে আবার চেষ্টা করুন।")}</p><div class="pdp-shortcuts">${button("Try again", "notif-retry", "", "solid")}</div>` : ""}${list.length ? `<p class="muted">${t(`Showing ${list.length} of ${total} notifications`, `${bnDigits(total)}টি নোটিফিকেশনের মধ্যে ${bnDigits(list.length)}টি দেখানো হচ্ছে`)}</p>` : ""}${serverUnread > 0 ? `<div class="pdp-shortcuts">${button("Mark all as read", "notif-read-all", "", "solid")}</div>` : ""}${list.length ? `<ul class="wallet-list">${list.map(row).join("")}</ul>` : notifError ? "" : `<p class="muted">${local("No notifications yet.")}</p>`}${hasMore ? `<div class="pdp-shortcuts">${button("Load more", "notif-more", "", "solid")}</div>` : ""}</section>`;
 }
 
 function supportPage(protection = false) {
@@ -5553,6 +6286,38 @@ function supportPage(protection = false) {
     `<section class="surface pad faq">${entries.map(([q, a]) => `<details><summary>${local(q)}</summary><p>${local(a)}</p></details>`).join("")}</section>`
   );
 }
+/* Council L28 FE-2 round 3 (R FAIL, orders payload): scroll-intent
+   gate for the deferred More-to-love catalogue hydration (see paint).
+   Module-level so a boot/data repaint re-arming the rail does not
+   forget that the reader already scrolled, and so each paint aborts
+   the previous paint's listeners/observer instead of stacking them. */
+let moreToLoveScrollIntent = false;
+/* L30 FE-2: set by orders-retry — the recovered rail must wait for
+   reader intent even if it arms below the fold (see paint gate). */
+let moreToLoveRequireIntent = false;
+let moreToLoveArmAbort = null;
+let contactAlertObserver = null;
+function syncContactAlerts() {
+  const sync = () => {
+    main.querySelectorAll(".contact-field-error").forEach((el) => {
+      const show = !el.hidden && el.textContent.trim();
+      if (show && el.getAttribute("role") !== "alert") {
+        el.setAttribute("role", "alert");
+        const shown = el.textContent;
+        requestAnimationFrame(() => { if (el.isConnected && el.textContent === shown) el.textContent = shown; });
+      } else if (!show && el.hasAttribute("role")) el.removeAttribute("role");
+    });
+  };
+  sync();
+  if (!contactAlertObserver && typeof MutationObserver !== "undefined") {
+    contactAlertObserver = new MutationObserver(() => {
+      if (view !== "contact") return;
+      sync();
+    });
+    contactAlertObserver.observe(main, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "role"] });
+  }
+}
+
 async function paint({ bootRepaint = false } = {}) {
   const seq = ++paintSeq;
   /* PK-H (#17): first paint only — a neutral skeleton while the
@@ -5620,9 +6385,9 @@ async function paint({ bootRepaint = false } = {}) {
     compare: comparisonPage,
     help: () => supportPage(false),
     protection: () => supportPage(true),
-    contact: contactPage,
-    seller: () => sellerPage(p),
-    "seller-register": () => sellerRegisterPage(p),
+    contact: async () => (await loadContact()).contactPage(),
+    seller: async () => (await loadSeller()).sellerPage(p),
+    "seller-register": async () => (await loadSeller()).sellerRegisterPage(p),
   };
   main.classList.toggle("seller-main", view === "seller" || view === "seller-register");
   /* D2-01: market.css hides #result-count unless body.search-view
@@ -5662,9 +6427,136 @@ async function paint({ bootRepaint = false } = {}) {
       ? footerRect.top
       : null;
   main.innerHTML = pageHTML;
+  /* L34 FE-2 (E6 P3): contact field errors (contact.js) carry no
+     role=alert, so SR users may miss them. Sync centrally here:
+     alert only while an error has visible text (never an empty
+     live region), re-asserting text so it announces. */
+  if (view === "contact") syncContactAlerts();
   /* L20 FIX-FE2: partial cart selection = indeterminate Select-all /
      store boxes (property only, no HTML attribute). */
   if (view === "cart") syncCartCheckboxIndeterminate();
+  /* Council L28 FE-2 (E8 P2 payload): on catalogue-deferred views
+     (orders/help/guest gates/…) the More-to-love rail is the only
+     catalogue consumer — hydrate the 725-product catalogue only
+     when that rail nears the viewport, then repaint (bootRepaint
+     reuses the view prefetch). Never scrolled to = never fetched.
+     Round 3 (R FAIL): a SHORT page (authed orders, 1280×900) puts
+     the rail in-viewport at first paint, so the IO fired with no
+     scrolling at all — products ×8 / 211 KB on a page the reader
+     may never scroll. Now: rail below the fold keeps the IO (the
+     scroll that brings it in IS the intent); rail already
+     in-viewport at paint waits for scroll intent (wheel /
+     touchmove / scroll keys / a real scroll after the paint
+     settle / pointerdown on the rail itself) before hydrating.
+     Once intent is shown it is remembered for the page load, so
+     repaints never re-gate a reader who already scrolled. */
+  if (!isCatalogLoaded() && !catalogLoadError()) {
+    const rail = main.querySelector(".more-to-love");
+    /* L30 FE-2: a paint with no rail (orders error state) must drop
+       the previous paint's intent listeners — left armed, a focus
+       scroll on the error page set scroll-intent for a rail that
+       was not on screen, and the retry recovery hydrated eagerly. */
+    if (!rail) moreToLoveArmAbort?.abort();
+    if (rail) {
+      moreToLoveArmAbort?.abort();
+      const ac = new AbortController();
+      moreToLoveArmAbort = ac;
+      const hydrateWith = (ctrl) => () => {
+        if (ctrl.signal.aborted) return;
+        ctrl.abort();
+        void ensureCatalog().then(() => paint({ bootRepaint: true }));
+      };
+      const hydrate = hydrateWith(ac);
+      const armIO = (ctrl = ac) => {
+        /* IO alone misses a jump OVER the rail (End key / scrollbar
+           drag / scrollTo bottom: non-intersecting below →
+           non-intersecting above, no intersecting sample), leaving
+           a permanent skeleton — so a scroll listener position-
+           checks too. Scrolled-past only counts when the rail was
+           below the fold at arm time (the reader passed it); a
+           scroll-restored page armed already past the rail still
+           waits until the reader scrolls back to it. */
+        const armedBelow = rail.getBoundingClientRect().top >= innerHeight;
+        const check = () => {
+          if (!rail.isConnected) return;
+          const r = rail.getBoundingClientRect();
+          if ((r.top < innerHeight && r.bottom > 0) || (armedBelow && r.bottom <= 0))
+            hydrateWith(ctrl)();
+        };
+        if ("IntersectionObserver" in window) {
+          const io = new IntersectionObserver(check, { rootMargin: "0px" });
+          ctrl.signal.addEventListener("abort", () => io.disconnect(), { once: true });
+          io.observe(rail);
+        }
+        addEventListener("scroll", check, { passive: true, signal: ctrl.signal });
+      };
+      const rect = rail.getBoundingClientRect();
+      const inViewport = rect.top < innerHeight && rect.bottom > 0;
+      /* L30 FE-2 (captured): on orders-retry recovery the rail
+         armed BELOW the fold (top 936 > vh 900 at scrollY 0), so
+         armIO ran — then the focus/anchoring scroll (549 -> 852,
+         no reader input) brought it into view and the IO hydrated
+         eagerly. RequireIntent keeps the intent gate until the
+         reader actually gestures, whichever side of the fold the
+         rail arms on; intent clears it (onIntent below). */
+      if ((!inViewport && !moreToLoveRequireIntent) || moreToLoveScrollIntent) {
+        armIO();
+      } else {
+        const armedAt = performance.now();
+        const armedScrollY = scrollY;
+        /* L30 FE-2 (E3 P3-3, captured): orders retry recovery at
+           1280 scrolled 549 -> 852 with NO reader input (focus
+           scroll on the short error page, then paint/footer-pin
+           anchoring after the swap) and the scroll branch read
+           that as intent, hydrating ~518 KB unasked. A bare scroll
+           event is not intent — it must follow a post-arm gesture
+           (scrollbar drag = pointerdown, then scroll). Wheel /
+           touchmove / scroll keys / rail pointerdown remain
+           direct intent below. */
+        let gestureAt = 0;
+        const onIntent = (event) => {
+          if (event.type === "pointerdown" && event.currentTarget === window) {
+            gestureAt = performance.now();
+            return;
+          }
+          if (event.type === "keydown") {
+            if (!["ArrowDown", "ArrowUp", "PageDown", "PageUp", "End", "Home", " "].includes(event.key)) return;
+            if (event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
+          }
+          if (event.type === "scroll") {
+            /* Paint itself scrolls (footer pin, orders-tab
+               scrollIntoView) — ignore the settle window and
+               no-op scrolls; a later real scroll is intent
+               (scrollbar drags fire no wheel/touchmove). */
+            if (performance.now() - armedAt < 1000) return;
+            if (Math.abs(scrollY - armedScrollY) <= 40) return;
+            if (performance.now() - gestureAt > 2500) return;
+          }
+          moreToLoveScrollIntent = true;
+          moreToLoveRequireIntent = false;
+          const r = rail.isConnected ? rail.getBoundingClientRect() : null;
+          if (r && r.top < innerHeight && r.bottom > 0) {
+            hydrate();
+          } else {
+            /* Scrolled away from the rail: drop the intent
+               listeners and fall back to the IO, so scrolling
+               back to the rail still hydrates it. */
+            ac.abort();
+            const next = new AbortController();
+            moreToLoveArmAbort = next;
+            armIO(next);
+          }
+        };
+        const opts = { passive: true, signal: ac.signal };
+        addEventListener("wheel", onIntent, opts);
+        addEventListener("touchmove", onIntent, opts);
+        addEventListener("scroll", onIntent, opts);
+        addEventListener("keydown", onIntent, { signal: ac.signal });
+        addEventListener("pointerdown", onIntent, opts);
+        rail.addEventListener("pointerdown", onIntent, opts);
+      }
+    }
+  }
   /* Council Loop 1 (S-FE-6, footer hold): release the footer now that
      REAL content has painted — never while the page skeleton is up,
      or the real content landing later would shove the visible footer
@@ -5694,7 +6586,7 @@ async function paint({ bootRepaint = false } = {}) {
     const catErr = await loadCommerce()
       .then((cc) => (typeof cc.store?.catalogLoadError === "function" ? cc.store.catalogLoadError() : null))
       .catch(() => null);
-    if (catErr) {
+    if (catErr && !(view === "product" && main.querySelector(".pdp-offline-banner"))) {
       main.insertAdjacentHTML(
         "afterbegin",
         `<p class="demo-note" role="alert">${esc(local("Couldn't load the product catalogue — check your connection and reload the page."))}</p>`,
@@ -5773,8 +6665,15 @@ async function paint({ bootRepaint = false } = {}) {
     store: "Store",
     categories: "All categories",
   }[view];
-  const pageTitle = h1Text && h1Text !== "Nook Market" ? h1Text : viewTitle ? local(viewTitle) : "Nook Market";
-  document.title = pageTitle === "Nook Market" ? "Nook Market" : pageTitle + " · Nook Market";
+  /* Loop 28 FE-2 round 2 (FE-1 leftover, E1 P3-5): the suffix was
+     hardcoded English, so BN commerce titles read "সব বিভাগ · Nook
+     Market". local("Nook Market") is "নুক মার্কেট" in BN (store-
+     language dict) and the key itself in EN, so EN titles are
+     unchanged; an h1 that IS the brand (either language) still
+     never gets suffixed onto itself. */
+  const brandTitle = local("Nook Market");
+  const pageTitle = h1Text && h1Text !== "Nook Market" && h1Text !== brandTitle ? h1Text : viewTitle ? local(viewTitle) : brandTitle;
+  document.title = pageTitle === brandTitle ? brandTitle : pageTitle + " · " + brandTitle;
   const checkout = main.querySelector('[data-form="checkout"]');
   if (checkout) {
     /* Council L14 FE-2: measure the origin note now it is laid out,
@@ -5856,8 +6755,8 @@ async function addCart() {
     else if (!post) notify("Added to your cart");
     else {
       const added = post.qty - prev;
-      if (added <= 0) notify(`Already in your cart — you have ${post.qty} of this item.`);
-      else if (added < amount) notify(`Added ${added} — that's the most available at this price`);
+      if (added <= 0) notify(t(`Already in your cart — you have ${post.qty} of this item.`, `আপনার কার্টে আগেই আছে — এই পণ্যের ${bnDigits(post.qty)}টি আছে।`));
+      else if (added < amount) notify(t(`Added ${added} — that's the most available at this price`, `${bnDigits(added)}টি যোগ হয়েছে — এই দামে এটাই সর্বোচ্চ পাওয়া যায়`));
       else notify("Added to your cart");
     }
     return true;
@@ -5986,7 +6885,7 @@ function showForm(action, value) {
        here, or the PATCH is rejected. */
     modal(
       "Edit address",
-      `<form class="suite-form" data-form="address"><input type="hidden" name="id" value="${esc(a.id)}">${field("Label (e.g. Home)", "label", `required maxlength="40" value="${esc(a.label ?? "")}"`)}${field("Recipient name", "recipient", `required maxlength="80" value="${esc(a.recipient ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form" value="${esc(a.phone ?? "")}"`)}<label>${local("Country/region")}<select name="country" required><option value="Bangladesh" ${a.country !== "Bangladesh" ? "" : "selected"}>${local("Bangladesh")}</option></select></label><label>${local("State/Province")}<select name="state" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${d === (a.state ?? "Dhaka") ? "selected" : ""}>${local(d)}</option>`).join("")}</select></label><label>${local("City")}<select name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === a.city ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", `required maxlength="160" value="${esc(a.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="160" value="${esc(a.address_line_2 ?? "")}"`)}${field("ZIP / postal code", "zip", `required maxlength="20" pattern="[A-Za-z0-9 \\-]{3,20}" title="3–20 letters, digits, spaces or hyphens, e.g. 1212" value="${esc(a.postal_code ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${a.is_default ? "checked" : ""}> ${local("Make this my default address")}</label><button class="solid">${local("Save address")}</button></form>`,
+      `<form class="suite-form" data-form="address"><input type="hidden" name="id" value="${esc(a.id)}">${field("Label (e.g. Home)", "label", `required maxlength="40" value="${esc(a.label ?? "")}"`)}${field("Recipient name", "recipient", `required maxlength="80" value="${esc(a.recipient ?? "")}"`)}${field("Phone (optional)", "phone", `type="tel" maxlength="20" pattern="01[3-9][0-9]{8}" title="${t("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form", "বাংলাদেশি মোবাইল নম্বর লিখুন, যেমন ০১৭১২৩৪৫৬৭৮ — +৮৮০ ফর্মটি ব্যবহার করবেন না")}" value="${esc(a.phone ?? "")}"`)}<label>${local("Country/region")}<select name="country" required><option value="Bangladesh" ${a.country !== "Bangladesh" ? "" : "selected"}>${local("Bangladesh")}</option></select></label><label>${local("State/Province")}<select name="state" required>${BD_DIVISIONS.map((d) => `<option value="${d}" ${d === (a.state ?? "Dhaka") ? "selected" : ""}>${local(d)}</option>`).join("")}</select></label><label>${local("City")}<select name="city">${deliveryCities.map((city) => `<option value="${city}" ${city === a.city ? "selected" : ""}>${local(city)}</option>`).join("")}</select></label>${field("Street, house/apartment/unit", "address", `required maxlength="160" value="${esc(a.address_line ?? "")}"`)}${field("Apt, suite, unit, etc (optional)", "apt", `maxlength="160" value="${esc(a.address_line_2 ?? "")}"`)}${field("ZIP / postal code", "zip", `required maxlength="20" pattern="[A-Za-z0-9 \\-]{3,20}" title="${t("3–20 letters, digits, spaces or hyphens, e.g. 1212", "৩–২০টি অক্ষর, সংখ্যা, স্পেস বা হাইফেন, যেমন ১২১২")}" value="${esc(a.postal_code ?? "")}"`)}<label class="facet-check"><input type="checkbox" name="makeDefault" ${a.is_default ? "checked" : ""}> ${local("Make this my default address")}</label><button class="solid">${local("Save address")}</button></form>`,
     );
     return;
   }
@@ -6028,11 +6927,13 @@ function openReportModal(productId) {
   );
 }
 /* Size guide: no seller size-chart data exists (Phase 3) — honest
-   absent state, never invented measurements. */
+   absent state, never invented measurements.
+   Wave 1: #modal-title is back in commerce.html, so modal() paints
+   and labels the title itself — no in-content duplicate heading. */
 function openSizeGuide() {
   modal(
     "Size guide",
-    `<p class="muted">The seller hasn't provided a size chart for this product. Check the description and specifications for measurements, or ask the seller before ordering.</p>`,
+    `<p class="muted">${t("The seller hasn't provided a size chart for this product. Check the description and specifications for measurements, or ask the seller before ordering.", "বিক্রেতা এই পণ্যের জন্য কোনো সাইজ চার্ট দেননি। মাপ জানতে বিবরণ ও স্পেসিফিকেশন দেখুন, অথবা অর্ডারের আগে বিক্রেতাকে জিজ্ঞেস করুন।")}</p>`,
   );
 }
 
@@ -6059,7 +6960,7 @@ function quickViewHTML() {
   const coupon = entry.coupon ?? (entry.apiCoupons ?? [])[0] ?? null;
   const save = (entry.original || qvPrice(entry)) - qvPrice(entry);
   return `<div class="qv-wrap"><button type="button" class="qv-close" data-do="modal-close" aria-label="${local("Close preview")}">×</button><div class="qv-grid">
-    <div class="qv-media"><div class="qv-main">${imgs[qv.img] ? `<img src="${esc(imgs[qv.img])}" alt="${esc(entry.name)}">` : productImage(entry, entry.name)}</div><div class="qv-thumbs">${imgs.map((src, i) => `<button type="button" class="qv-thumb${i === qv.img ? " selected" : ""}" data-do="qv-thumb" data-value="${i}" aria-label="${t(`Preview image ${i + 1}`, `পণ্যের ছবি ${bnDigits(i + 1)} দেখুন`)}"><img src="${esc(src)}" alt=""></button>`).join("")}</div></div>
+    <div class="qv-media"><div class="qv-main">${imgs[qv.img] ? `<img src="${esc(imgs[qv.img])}" alt="${esc(entry.name)}" width="600" height="600">` : productImage(entry, entry.name)}</div><div class="qv-thumbs">${imgs.map((src, i) => `<button type="button" class="qv-thumb${i === qv.img ? " selected" : ""}" data-do="qv-thumb" data-value="${i}" aria-label="${t(`Preview image ${i + 1}`, `পণ্যের ছবি ${bnDigits(i + 1)} দেখুন`)}"><img src="${esc(src)}" alt="" width="96" height="96" loading="lazy" decoding="async"></button>`).join("")}</div></div>
     <div class="qv-center">
       <h2 class="qv-title">${esc(entry.name)}</h2>
       <p class="qv-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${local(ratingLabel(entry))}${ratingFor(entry) > 0 ? ` · ${reviewsLabel(entry.reviews ?? entry.reviews_count ?? 0)}` : ""} | ${soldLabel(salesFor(entry))}</p>
@@ -6074,7 +6975,7 @@ function quickViewHTML() {
     <div class="qv-right">
       <p class="qv-soldby">${t("Sold By", "বিক্রেতা")} ${link(store.name, url("store", { id: store.id }))}</p>
       <div class="service-commitment"><strong>${local("Service commitment")}</strong><p>${local("Shipping")} ${std && std.fee ? cash(std.fee) + " (" + local("estimated") + ")" : local("Free")}</p><p>${t(`Delivery ${deliveryRange(deliveryCity()).label}`, `${bnDateLabel(deliveryRange(deliveryCity()).label)} এর মধ্যে পাবেন`)}</p><p>${link(local("Return & refund policy") + " ›", url("protection"))}</p><p>${local("Security & Privacy — Safe payments · Secure personal details")}</p></div>
-      <label class="quantity-label">${t("Quantity", "পরিমাণ")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qv-qty" data-value="-1" aria-label="${local("Decrease quantity")}">−</button><input type="number" id="qv-qty-input" min="1" max="${Math.max(1, stock)}" value="${qv.qty}"><button type="button" class="qty-btn" data-do="qv-qty" data-value="1" aria-label="${local("Increase quantity")}">+</button></span></label>
+      <label class="quantity-label">${t("Quantity", "পরিমাণ")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qv-qty" data-value="-1" aria-label="${local("Decrease quantity")}">−</button><input type="number" inputmode="numeric" id="qv-qty-input" min="1" max="${Math.max(1, stock)}" value="${qv.qty}"><button type="button" class="qty-btn" data-do="qv-qty" data-value="1" aria-label="${local("Increase quantity")}">+</button></span></label>
       <p class="muted">${t(`${stock} available`, `${bnDigits(stock)}টি উপলব্ধ`)}</p>
       <button type="button" class="solid block qv-add" data-do="qv-add">${local("Add to cart")}</button>
       <div class="qv-foot"><a class="quiet" href="${url("product", { id: entry.id })}">${local("View details")}</a><button type="button" class="quiet qv-heart" data-do="qv-save" data-value="${esc(entry.id)}">${saved.has(entry.id) ? "♥ " + local("Saved") : "♡ " + local("Save")}</button></div>
@@ -6387,10 +7288,39 @@ document.addEventListener("click", (event) => {
        repaint — a recovered list renders the store cards; a still-
        failing fetch re-shows the error state. */
     void (async () => { await syncFollowedStores(); paint(); })();
+  } else if (action === "notif-retry") {
+    serverNotifications = null; notifPage = 1; serverUnreadFetchedAt = 0;
+    void paint();
+  } else if (action === "coupons-retry") {
+    /* L34 FE-2: repaint refetches the wallet (account prefetch). */
+    void paint();
+  } else if (action === "preview-retry") {
+    /* L34 FE-2: reprice in place; refreshCheckoutTotal syncs the
+       banner, totals and Place-order disabled state.
+       L35 FE-2: manual retry is the one path past the failure
+       latch — clear it so this click really re-POSTs (x1). */
+    lastPreviewErrorKey = "";
+    serverPreviewError = "";
+    void refreshCheckoutTotal();
+  } else if (action === "coins-retry") {
+    /* L28 FE-2: clear the dedupe stamps so the repaint really
+       refetches coins+ledger; a still-failing load re-shows the
+       error state with actions disabled. */
+    if (coinsLoadError || !serverCoins) lastCoinsFetchedAt = 0;
+    lastCoinsLedgerFetchedAt = 0;
+    void paint();
   } else if (action === "orders-retry") {
     /* Council L3 (S-FE-2): re-run the orders list fetch — paint()
        awaits prefetchCommerce first, so a recovered list renders
-       instead of the error state. */
+       instead of the error state.
+       L30 FE-2 (E3 P3-3): the retry click focuses/scrolls the short
+       error page, so the recovered rail lands in-viewport with a
+       scroll already on record — the catalogue then hydrated
+       eagerly (~518 KB, no reader scroll intent). A retry is not
+       scroll intent: clear the remembered intent so the recovered
+       rail re-gates exactly like first load. */
+    moreToLoveScrollIntent = false;
+    moreToLoveRequireIntent = true;
     void paint();
   } else if (action === "account-retry" || action === "catalog-retry") {
     /* D3-01/D2-03 port: clean reload re-runs the bounded prefetch /
@@ -6444,7 +7374,7 @@ document.addEventListener("click", (event) => {
     if (!qvEntry) return;
     /* FX1 (W12-13): no availability check — a 0-stock item's Add POST
        failed server-side with a raw error toast. */
-    if ((qvVariant?.stock ?? stockFor(qvEntry)) <= 0) { notify("This product is currently unavailable."); return; }
+    if ((qvVariant?.stock ?? stockFor(qvEntry)) <= 0) { notify(t("This product is currently unavailable.", "এই পণ্যটি এখন উপলভ্য নয়।")); return; }
     /* L12 P2: guard — a second click while the add is in flight is
        ignored and the button stays disabled until it settles. */
     guardAddCart(qvEntry.id + "|" + (qvVariant?.id ?? ""), control, async () => {
@@ -6492,8 +7422,8 @@ document.addEventListener("click", (event) => {
     })();
   } else if (action === "pdp-coupon") {
     (navigator.clipboard?.writeText(value) ?? Promise.reject())
-      .then(() => notify(value + " copied — apply it at checkout"))
-      .catch(() => notify("Coupon code: " + value));
+      .then(() => notify(t(value + " copied — apply it at checkout", value + " কপি হয়েছে — চেকআউটে প্রয়োগ করুন")))
+      .catch(() => notify(t("Coupon code: " + value, "কুপন কোড: " + value)));
   } else if (action === "variants-more") {
     document.querySelectorAll("[data-extra-variant]").forEach((x) => { x.hidden = false; });
     control.remove();
@@ -6589,7 +7519,7 @@ document.addEventListener("click", (event) => {
     modal(
       item.name,
       zoomSrc
-        ? `<img class="zoom-image" src="${esc(zoomSrc)}" alt="${esc(item.name)}" data-nook-hero="1">`
+        ? `<img class="zoom-image" src="${esc(zoomSrc)}" alt="${esc(item.name)}" width="1200" height="1200" data-nook-hero="1">`
         : `${noImageTile()}`,
     );
   } else if (action === "gallery-dot") {
@@ -6692,10 +7622,13 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       try {
         await c.store.checkIn();
-        notify("Checked in · +20 coins");
+        notify(t("Checked in · +20 coins", "চেক-ইন হয়েছে · +২০ কয়েন"));
       } catch (e) {
-        notify(apiErrorStatus(e) === 409 ? "Already checked in today" : apiErrorMessage(e));
+        notify(apiErrorStatus(e) === 409 ? t("Already checked in today", "আজ ইতিমধ্যে চেক-ইন করা হয়েছে") : apiErrorMessage(e));
       }
+      /* L28 FE-2: check-in may have changed the balance — bypass
+         the 30s coins dedupe on the repaint. */
+      lastCoinsFetchedAt = 0; lastCoinsLedgerFetchedAt = 0;
       paint();
     })();
   } else if (action === "add-quick") {
@@ -6716,7 +7649,7 @@ document.addEventListener("click", (event) => {
           if (det?.ok && det.item) entry = det.item;
         } catch { /* fall through to the honest message below */ }
       }
-      if (!entry) { notify("Couldn't load this item — open it to add it to your cart."); return; }
+      if (!entry) { notify(t("Couldn't load this item — open it to add it to your cart.", "এই পণ্যটি লোড করা যায়নি — কার্টে যোগ করতে এটি খুলুন।")); return; }
       if (!available(entry)) { notify("This item is unavailable."); return; }
       if (!(await ensureLoggedIn())) return;
       const c = await loadCommerce();
@@ -6733,7 +7666,7 @@ document.addEventListener("click", (event) => {
          honest placeholder instead of an <img src=""> (which would
          request the page URL itself). */
       pdpGallerySrc(item)
-        ? `<img class="zoom-image" src="${esc(pdpGallerySrc(item))}" alt="${esc(item.name)}" data-nook-hero="1">`
+        ? `<img class="zoom-image" src="${esc(pdpGallerySrc(item))}" alt="${esc(item.name)}" width="1200" height="1200" data-nook-hero="1">`
         : `${noImageTile()}`,
     );
   else if (action === "variant") {
@@ -6848,7 +7781,7 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       try { await c.store.deletePaymentMethod(value); } catch (e) { notify(apiErrorMessage(e)); return; }
       paint();
-      notify("Payment method removed");
+      notify(t("Payment method removed", "পেমেন্ট পদ্ধতি সরানো হয়েছে"));
     })();
   } else if (action === "default-payment") {
     void (async () => {
@@ -6856,7 +7789,7 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       try { await c.store.setDefaultPaymentMethod(value); } catch (e) { notify(apiErrorMessage(e)); return; }
       paint();
-      notify("Default payment method updated");
+      notify(t("Default payment method updated", "ডিফল্ট পেমেন্ট পদ্ধতি আপডেট হয়েছে"));
     })();
   } else if (action === "remove-address") {
     void (async () => {
@@ -6864,7 +7797,7 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       try { await c.store.deleteAddress(value); } catch (e) { notify(apiErrorMessage(e)); return; }
       paint();
-      notify("Address removed");
+      notify(t("Address removed", "ঠিকানা সরানো হয়েছে"));
     })();
   } else if (action === "default-address") {
     void (async () => {
@@ -6872,7 +7805,7 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       try { await c.store.setDefaultAddress(value); } catch (e) { notify(apiErrorMessage(e)); return; }
       paint();
-      notify("Default address updated");
+      notify(t("Default address updated", "ডিফল্ট ঠিকানা আপডেট হয়েছে"));
     })();
   } else if (action === "compare-supplier") {
     if (!stores.some((store) => store.id === value)) return;
@@ -6896,7 +7829,7 @@ document.addEventListener("click", (event) => {
     notify(removed ? local("Removed from comparison") : local("Added to comparison"));
   } else if (action === "share") {
     (navigator.clipboard?.writeText(location.href) ?? Promise.reject())
-      .then(() => notify("Product link copied"))
+      .then(() => notify(t("Product link copied", "পণ্যের লিংক কপি হয়েছে")))
       .catch(() =>
         modal(
           "Product link",
@@ -6909,12 +7842,12 @@ document.addEventListener("click", (event) => {
        shows items only, never the owner's name or email. */
     const ownerId = serverProfile?.id;
     if (!ownerId) {
-      notify("Sign in to share your wishlist.");
+      notify(t("Sign in to share your wishlist.", "আপনার উইশলিস্ট শেয়ার করতে সাইন ইন করুন।"));
       return;
     }
     const link = `${location.origin}/commerce.html?view=wishlist&user=${encodeURIComponent(ownerId)}`;
     (navigator.clipboard?.writeText(link) ?? Promise.reject())
-      .then(() => notify("Wishlist link copied — anyone with the link can view it (read-only)."))
+      .then(() => notify(t("Wishlist link copied — anyone with the link can view it (read-only).", "উইশলিস্টের লিংক কপি হয়েছে — লিংক থাকলে যে কেউ দেখতে পারবেন (শুধু পড়ার জন্য)।")))
       .catch(() =>
         modal(
           "Wishlist link",
@@ -6991,6 +7924,19 @@ document.addEventListener("click", (event) => {
       });
     })();
   } else if (action === "cart-clear") {
+    /* Council L27 FE-2: clearing the whole cart was one click with
+       no confirmation — a stray tap wiped every line. Confirm
+       first; Cancel (modal-close) preserves the cart untouched,
+       only cart-clear-confirm clears. Wave 1: the title paints via
+       #modal-title again, no in-content duplicate heading. */
+    const lineCount = allCartLines().length;
+    dialog.classList.add("dialog-compact");
+    modal(
+      "Clear cart?",
+      `<p>${t(`This removes <strong>all ${lineCount} item${lineCount === 1 ? "" : "s"}</strong> from your cart. This cannot be undone.`, `এটি আপনার কার্ট থেকে <strong>সব ${bnDigits(lineCount)}টি পণ্য</strong> সরিয়ে দেবে। এটি আর ফেরানো যাবে না।`)}</p><div class="pdp-shortcuts">${button("Yes, clear cart", "cart-clear-confirm", "", "solid")}${button("Cancel", "modal-close", "", "quiet")}</div>`,
+    );
+  } else if (action === "cart-clear-confirm") {
+    if (dialog.open) dialog.close();
     void (async () => {
       if (!(await ensureLoggedIn())) return;
       const c = await loadCommerce();
@@ -6998,7 +7944,7 @@ document.addEventListener("click", (event) => {
       cartSelection = new Set();
       cartSelectionKnown = new Set();
       writeCartSelection();
-      notify("Cart cleared");
+      notify(t("Cart cleared", "কার্ট খালি করা হয়েছে"));
       paint();
     })();
   } else if (action === "checkout-selected") {
@@ -7010,7 +7956,7 @@ document.addEventListener("click", (event) => {
     void (async () => {
       if (!(await ensureLoggedIn())) return;
       const keep = new Set(cartLineKeysForStore(value));
-      if (!keep.size) { notify("Nothing from this seller in your cart."); return; }
+      if (!keep.size) { notify(t("Nothing from this seller in your cart.", "আপনার কার্টে এই বিক্রেতার কোনো পণ্য নেই।")); return; }
       cartSelection = keep;
       writeCartSelection();
       if (!(await holdUnselectedLines(keep))) return;
@@ -7030,7 +7976,7 @@ document.addEventListener("click", (event) => {
       write("saved-for-later", saved);
       cartSelection.delete(value);
       writeCartSelection();
-      notify("Saved for later on this device only");
+      notify(t("Saved for later on this device only", "পরের জন্য শুধু এই ডিভাইসে সংরক্ষণ করা হয়েছে"));
       paint();
     })();
   } else if (action === "saved-to-cart" || action === "saved-to-wishlist" || action === "saved-remove") {
@@ -7047,11 +7993,11 @@ document.addEventListener("click", (event) => {
         const c = await loadCommerce();
         try { const resp = await c.store.addToCart(entry.product_id, entry.qty, entry.variant_id ?? undefined); syncLocalCart(resp); }
         catch (e) { notify(apiErrorMessage(e)); return; }
-        notify("Moved back to cart");
+        notify(t("Moved back to cart", "কার্টে ফিরিয়ে নেওয়া হয়েছে"));
       } else if (action === "saved-to-wishlist") {
         const c = await loadCommerce();
         try { await c.store.addWishlist(entry.product_id); } catch (e) { notify(apiErrorMessage(e)); return; }
-        notify("Moved to wishlist");
+        notify(t("Moved to wishlist", "উইশলিস্টে নেওয়া হয়েছে"));
       }
       saved.splice(Number(value), 1);
       write("saved-for-later", saved);
@@ -7067,15 +8013,15 @@ document.addEventListener("click", (event) => {
         const entry = det?.ok && det.item ? det.item : byId.get(pid);
         /* FX1 (W12-14): a deleted listing used to toast a raw engine
            TypeError from variantsFor(undefined) — say so plainly. */
-        if (!entry) { notify("This product is no longer available."); return; }
+        if (!entry) { notify(t("This product is no longer available.", "এই পণ্যটি আর উপলভ্য নয়।")); return; }
         /* PK-E (C-03): only real variants (with an id) can be switched
            to — generated fallback options have no id, so nothing could
            be sent to the server for them. */
         const variants = pdpVariantOptions(entry).filter((v) => v.id);
-        if (!variants.length) { notify("This product has no other variants to switch to."); return; }
+        if (!variants.length) { notify(t("This product has no other variants to switch to.", "এই পণ্যের অন্য কোনো ভ্যারিয়েন্ট নেই।")); return; }
         modal(
-          "Change variant",
-          `<form class="suite-form" data-form="edit-variant"><input type="hidden" name="product" value="${esc(pid)}"><input type="hidden" name="oldVariant" value="${esc(vid)}"><input type="hidden" name="qty" value="${line.qty}">${variants.map((v) => `<label class="ship-option-row"><input type="radio" name="variant" value="${esc(v.id)}" ${v.id === vid ? "checked" : ""}> <span>${esc(v.name)}${v.priceDelta ? ` · ${v.priceDelta > 0 ? "+" : ""}${cash(v.priceDelta)}` : ""}${v.stock != null ? ` · ${v.stock} in stock` : ""}</span></label>`).join("")}<button class="solid">Change variant</button></form>`,
+          t("Change variant", "ধরন বদলান"),
+          `<form class="suite-form" data-form="edit-variant"><input type="hidden" name="product" value="${esc(pid)}"><input type="hidden" name="oldVariant" value="${esc(vid)}"><input type="hidden" name="qty" value="${line.qty}">${variants.map((v) => `<label class="ship-option-row"><input type="radio" name="variant" value="${esc(v.id)}" ${v.id === vid ? "checked" : ""}> <span>${esc(v.name)}${v.priceDelta ? ` · ${v.priceDelta > 0 ? "+" : ""}${cash(v.priceDelta)}` : ""}${v.stock != null ? t(` · ${v.stock} in stock`, ` · স্টকে ${bnDigits(v.stock)}টি আছে`) : ""}</span></label>`).join("")}<button class="solid">${t("Change variant", "ধরন বদলান")}</button></form>`,
         );
       } catch (e) { notify(apiErrorMessage(e)); }
     })();
@@ -7083,7 +8029,7 @@ document.addEventListener("click", (event) => {
     void (async () => {
       if (!(await ensureLoggedIn())) return;
       const detail = serverOrderDetails[value] ?? (serverOrderDetail?.id === value ? serverOrderDetail : null);
-      if (!detail) { notify("Couldn't load this order — try again."); return; }
+      if (!detail) { notify(t("Couldn't load this order — try again.", "এই অর্ডারটি লোড করা যায়নি — আবার চেষ্টা করুন।")); return; }
       const c = await loadCommerce();
       let added = 0, skipped = 0;
       for (const it of detail.items ?? []) {
@@ -7091,19 +8037,19 @@ document.addEventListener("click", (event) => {
         try { await c.store.addToCart(it.product_id, it.qty, it.variant_id ?? undefined); added++; }
         catch { skipped++; }
       }
-      notify(added ? `Reordered ${added} item${added === 1 ? "" : "s"}${skipped ? ` — ${skipped} couldn't be added (no longer available)` : ""}` : "Nothing could be reordered — the items are no longer available.");
+      notify(t(added ? `Reordered ${added} item${added === 1 ? "" : "s"}${skipped ? ` — ${skipped} couldn't be added (no longer available)` : ""}` : "Nothing could be reordered — the items are no longer available.", added ? `${bnDigits(added)}টি পণ্য আবার অর্ডার হয়েছে${skipped ? ` — ${bnDigits(skipped)}টি যোগ করা যায়নি (আর উপলভ্য নয়)` : ""}` : "কিছুই আবার অর্ডার করা যায়নি — পণ্যগুলো আর উপলভ্য নয়।"));
       if (added) location.href = url("cart");
     })();
   } else if (action === "switch-account") {
     void (async () => {
       const api = await import("./api.js");
       if (typeof api.logout === "function") { await api.logout(); location.href = url("orders"); }
-      else notify("Sign-out isn't available right now.");
+      else notify(t("Sign-out isn't available right now.", "এখন সাইন আউট করা যাচ্ছে না।"));
     })();
   } else if (action === "copy-tracking") {
     void (async () => {
-      try { await navigator.clipboard.writeText(value); notify("Tracking number copied"); }
-      catch { notify("Copy this tracking number: " + value); }
+      try { await navigator.clipboard.writeText(value); notify(t("Tracking number copied", "ট্র্যাকিং নম্বর কপি হয়েছে")); }
+      catch { notify(t("Copy this tracking number: " + value, "এই ট্র্যাকিং নম্বরটি কপি করুন: " + value)); }
     })();
   } else if (action === "invoice-download") {
     /* FE-2 (S5): printable HTML invoice from the backend's invoice
@@ -7122,14 +8068,14 @@ document.addEventListener("click", (event) => {
         } else {
           modal("Invoice " + (inv.order_number ?? value), `<div class="invoice-print">${html.replace(/^<!DOCTYPE html>[\s\S]*?<body>/, "").replace(/<\/body>[\s\S]*$/, "")}</div><p class="muted">Pop-ups are blocked in this browser — use your browser's Print command from this page.</p>`);
         }
-        notify("Invoice opened for printing");
+        notify(t("Invoice opened for printing", "ছাপানোর জন্য ইনভয়েস খোলা হয়েছে"));
       } catch (e) { notify(apiErrorMessage(e)); }
     })();
   } else if (action === "download-orders-csv") {
     /* PK-F-A (#20): CSV from the REAL loaded orders only (current tab,
        current page) — built on this device, no server endpoint. */
     const orders = serverOrders ?? [];
-    if (!orders.length) { notify("No orders loaded on this page to export."); return; }
+    if (!orders.length) { notify(t("No orders loaded on this page to export.", "এই পৃষ্ঠায় রপ্তানি করার মতো কোনো অর্ডার নেই।")); return; }
     const blob = new Blob([ordersCsv(orders)], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -7138,12 +8084,12 @@ document.addEventListener("click", (event) => {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    notify(`Downloaded ${orders.length} order${orders.length === 1 ? "" : "s"} (CSV)`);
+    notify(t(`Downloaded ${orders.length} order${orders.length === 1 ? "" : "s"} (CSV)`, `${bnDigits(orders.length)}টি অর্ডার ডাউনলোড হয়েছে (CSV)`));
   } else if (action === "evidence-add") {
     const rows = $("evidence-rows");
     if (!rows) return;
     const count = rows.querySelectorAll("input").length;
-    if (count >= 10) { notify("Up to 10 evidence links."); return; }
+    if (count >= 10) { notify(t("Up to 10 evidence links.", "সর্বোচ্চ ১০টি প্রমাণের লিংক।")); return; }
     const row = document.createElement("span");
     row.className = "evidence-row";
     row.innerHTML = `<input type="url" name="evidence${count}" maxlength="500" placeholder="https://…"> <button type="button" class="quiet" data-do="evidence-remove" aria-label="${local("Remove this link")}">✕</button>`;
@@ -7157,7 +8103,7 @@ document.addEventListener("click", (event) => {
   } else if (action === "clear-local-data-confirm") {
     for (const key of LOCAL_DATA_KEYS) { try { localStorage.removeItem(key); } catch {} }
     if (dialog.open) dialog.close();
-    notify("Local data cleared — your server account is untouched.");
+    notify(t("Local data cleared — your server account is untouched.", "স্থানীয় ডেটা মুছে ফেলা হয়েছে — আপনার সার্ভার অ্যাকাউন্টে কোনো পরিবর্তন হয়নি।"));
     location.reload();
   } else if (action === "report-centre-soon") {
     /* Loop 6 (H3): plain user language — no internal tracking codes,
@@ -7188,7 +8134,7 @@ document.addEventListener("click", (event) => {
       if (!(await ensureLoggedIn())) return;
       const detail = serverOrderDetails[value] ?? (serverOrderDetail?.id === value ? serverOrderDetail : null);
       const order = (serverOrders ?? []).find((o) => o.id === value) ?? (serverOrderDetail?.id === value ? serverOrderDetail : null) ?? (serverPlacedOrders ?? []).find((o) => o.id === value);
-      if (!detail || !order) { notify("Couldn't load this order — try again."); return; }
+      if (!detail || !order) { notify(t("Couldn't load this order — try again.", "এই অর্ডারটি লোড করা যায়নি — আবার চেষ্টা করুন।")); return; }
       let protectionNote = "";
       const c = await loadCommerce();
       if (typeof c.api === "function") {
@@ -7225,8 +8171,8 @@ document.addEventListener("click", (event) => {
          confirmation — same confirm() pattern as delete-order below. */
       if (!confirm("Cancel this order? This can't be undone.")) return;
       const c = await loadCommerce();
-      try { await c.store.cancelOrder(value); notify("Order cancelled"); }
-      catch (e) { notify(apiErrorStatus(e) === 409 ? "This order can no longer be cancelled." : apiErrorMessage(e)); return; }
+      try { await c.store.cancelOrder(value); notify(t("Order cancelled", "অর্ডার বাতিল হয়েছে")); }
+      catch (e) { notify(apiErrorStatus(e) === 409 ? t("This order can no longer be cancelled.", "এই অর্ডারটি আর বাতিল করা যাবে না।") : apiErrorMessage(e)); return; }
       paint();
     })();
   } else if (action === "delete-order") {
@@ -7238,8 +8184,8 @@ document.addEventListener("click", (event) => {
       if (!(await ensureLoggedIn())) return;
       if (!confirm("Delete this order? It will move to Deleted orders.")) return;
       const c = await loadCommerce();
-      try { await c.store.deleteOrder(value); notify("Order deleted"); }
-      catch (e) { notify(apiErrorStatus(e) === 409 ? "This order is already deleted." : apiErrorMessage(e)); return; }
+      try { await c.store.deleteOrder(value); notify(t("Order deleted", "অর্ডার মুছে ফেলা হয়েছে")); }
+      catch (e) { notify(apiErrorStatus(e) === 409 ? t("This order is already deleted.", "এই অর্ডারটি ইতিমধ্যে মুছে ফেলা হয়েছে।") : apiErrorMessage(e)); return; }
       paint();
     })();
   } else if (action === "confirm-receipt") {
@@ -7252,9 +8198,9 @@ document.addEventListener("click", (event) => {
       const c = await loadCommerce();
       try {
         await c.store.confirmReceipt(value);
-        notify("Receipt confirmed — order completed (+5 coins for delivery, once per order)");
+        notify(t("Receipt confirmed — order completed (+5 coins for delivery, once per order)", "প্রাপ্তি নিশ্চিত — অর্ডার সম্পন্ন (+৫ কয়েন ডেলিভারির জন্য, প্রতি অর্ডারে একবার)"));
       } catch (e) {
-        notify(apiErrorStatus(e) === 409 ? "This order can't be confirmed received yet." : apiErrorMessage(e));
+        notify(apiErrorStatus(e) === 409 ? t("This order can't be confirmed received yet.", "এই অর্ডারের প্রাপ্তি এখনো নিশ্চিত করা যাবে না।") : apiErrorMessage(e));
         return;
       }
       paint();
@@ -7355,14 +8301,14 @@ document.addEventListener("click", (event) => {
     void (async () => {
       if (!(await ensureLoggedIn())) return;
       const c = await loadCommerce();
-      if (typeof c.api !== "function") { notify("Helpful votes aren't available yet."); return; }
+      if (typeof c.api !== "function") { notify(t("Helpful votes aren't available yet.", "সহায়ক ভোট এখনো উপলভ্য নয়।")); return; }
       try {
         await c.api(`/api/v1/reviews/${value}/helpful`, { method: "POST", auth: true, body: {} });
-        notify("Thanks for your feedback");
+        notify(t("Thanks for your feedback", "আপনার মতামতের জন্য ধন্যবাদ"));
         await loadProductServerData(item.id);
         selectTab("reviews");
       } catch (e) {
-        notify(apiErrorStatus(e) === 409 ? "You already voted this helpful" : apiErrorMessage(e));
+        notify(apiErrorStatus(e) === 409 ? t("You already voted this helpful", "আপনি ইতিমধ্যে এটিকে সহায়ক ভোট দিয়েছেন") : apiErrorMessage(e));
       }
     })();
   } else if (action === "hist-filter") {
@@ -7379,7 +8325,8 @@ document.addEventListener("click", (event) => {
       const picked = shipOptionsFor(deliveryCity(), item, pdpUnitPrice(item, amount) * amount).find((o) => o.id === value);
       feeLine.textContent = t(`Shipping ${picked && picked.fee ? "from " + cash(picked.fee) : "Free"} · Get it by ${picked?.range ?? deliveryRange(deliveryCity()).label}${picked && picked.fee ? ` · Free shipping over ${cash(FREE_SHIP_THRESHOLD)}` : ""}`, `ডেলিভারি ${picked && picked.fee ? cash(picked.fee) + " থেকে" : "বিনামূল্যে"} · ${bnDateLabel(picked?.range ?? deliveryRange(deliveryCity()).label)} এর মধ্যে পাবেন${picked && picked.fee ? ` · ${cash(FREE_SHIP_THRESHOLD)}-এর বেশি অর্ডারে বিনামূল্যে ডেলিভারি` : ""}`);
     }
-  } else if (sellerEvent(action, value, { modal, notify, paint })) return;
+  } else if (sellerMod?.sellerEvent(action, value, { modal, notify, paint })) return;
+  else if (action.startsWith("seller-")) { void loadSeller().then((m) => m.sellerEvent(action, value, { modal, notify, paint })).catch(() => notify("Couldn't load. Please try again.")); return; }
   else showForm(action, value);
 });
 
@@ -7597,10 +8544,29 @@ async function refreshCheckoutTotal() {
   if (!$("checkout-total") || !form) return;
   await fetchCheckoutPreviews();
   const preview = currentPreview();
+  const placeBtn0 = form.querySelector("button.solid");
   if (!preview) {
-    if ($("coupon-status")) $("coupon-status").textContent = serverPreviewError || "Couldn't load the price breakdown.";
+    /* L34 FE-2 (E2 P2): preview failed — Place order stays disabled,
+       every priced row reads unknown (…), banner + retry show. */
+    if (placeBtn0) placeBtn0.disabled = true;
+    for (const id of ["checkout-subtotal", "checkout-shipping", "checkout-discount", "checkout-tax", "checkout-coins", "checkout-total"])
+      if ($(id)) $(id).textContent = "…";
+    const box = $("checkout-preview-error");
+    if (box && !box.querySelector('[role="alert"]'))
+      box.innerHTML = `<p class="demo-note" role="alert">${t("Couldn't load the price breakdown — the total is unknown, so ordering is paused. Check your connection and try again.", "মূল্যের বিবরণ লোড করা যায়নি — মোট অজানা, তাই অর্ডার বন্ধ আছে। সংযোগ দেখে আবার চেষ্টা করুন।")}</p><div class="pdp-shortcuts">${button("Try again", "preview-retry", "", "solid")}</div>`;
+    setCouponStatus(t("Couldn't load the price breakdown.", "মূল্যের বিবরণ লোড করা যায়নি।"), true);
+    if ($("applied-coupons")) $("applied-coupons").innerHTML = appliedCouponsHTML();
     return;
   }
+  const errBox = $("checkout-preview-error");
+  if (errBox && errBox.innerHTML) {
+    /* Reserve the banner height so recovery does not shift layout. */
+    errBox.style.minHeight = errBox.offsetHeight + "px";
+    errBox.setAttribute("aria-hidden", "true");
+    errBox.innerHTML = "";
+  }
+  if ($("checkout-subtotal")) $("checkout-subtotal").innerHTML = money(preview.subtotal ?? 0);
+  if ($("checkout-tax")) $("checkout-tax").textContent = cash(0);
   $("checkout-shipping").textContent = cash(preview.shipping_fee);
   $("checkout-discount").textContent = preview.discount_total
     ? "−" + cash(preview.discount_total)
@@ -7608,8 +8574,8 @@ async function refreshCheckoutTotal() {
   if ($("checkout-coins")) $("checkout-coins").textContent = preview.coins_discount ? "−" + cash(preview.coins_discount) : cash(0);
   $("checkout-total").textContent = cash(preview.total);
   const placeBtn = form.querySelector("button.solid");
-  if (placeBtn) placeBtn.disabled = preview.placeable === false;
-  if ($("checkout-placeable")) $("checkout-placeable").textContent = preview.placeable === false ? (preview.placeable_reason ?? "") : "";
+  if (placeBtn) placeBtn.disabled = preview.placeable === false || navigator.onLine === false;
+  if ($("checkout-placeable")) $("checkout-placeable").textContent = preview.placeable === false && preview.placeable_reason ? friendlyErrorText(preview.placeable_reason) : "";
   if ($("applied-coupons")) $("applied-coupons").innerHTML = appliedCouponsHTML();
   /* Loop 15 Q2 (P3): repaint the coupon-origin note from current state
      — removing a coupon clears it instead of leaving the stale
@@ -7627,11 +8593,55 @@ async function refreshCheckoutTotal() {
   updateCoinsMinNote();
 }
 
+/* Council L33 FE-2 (E2 P3): checkout + checkout-address forms are
+   novalidate (like profile, L32) — the native required/pattern
+   bubble followed the browser UI language, so BN users on an EN
+   browser got "Please fill out this field." Validate here, in
+   page language: every invalid field gets a localized role=alert
+   under it + aria-invalid, focus goes to the first, typing clears
+   that field's error, and no address/order POST fires. */
+function validateCheckoutFields(form, value) {
+  const checks = [
+    ["recipient", String(value.recipient || "").trim() ? "" : t("Enter the contact name.", "যোগাযোগের নাম লিখুন।")],
+    ["phone", /^01[3-9][0-9]{8}$/.test(String(value.phone || "").trim()) ? "" : t("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form.", "বাংলাদেশি মোবাইল নম্বর লিখুন, যেমন ০১৭১২৩৪৫৬৭৮ — +৮৮০ ফর্মটি ব্যবহার করবেন না।")],
+    ["address", String(value.address || "").trim() ? "" : t("Enter the street address.", "রাস্তার ঠিকানা লিখুন।")],
+    ["state", String(value.state || "").trim() ? "" : t("Choose the state/province.", "রাজ্য/প্রদেশ বাছুন।")],
+    ["zip", /^[A-Za-z0-9 -]{3,20}$/.test(String(value.zip || "").trim()) ? "" : t("Enter a ZIP/postal code of 3–20 letters, digits, spaces or hyphens, e.g. 1212.", "৩–২০টি অক্ষর, সংখ্যা, স্পেস বা হাইফেনের জিপ/পোস্টাল কোড লিখুন, যেমন ১২১২।")],
+  ];
+  let firstBad = null;
+  for (const [name, message] of checks) {
+    const input = form.querySelector(`[name="${name}"]`);
+    const errorEl = form.querySelector(`[data-checkout-error="${name}"]`);
+    if (!message) {
+      input?.removeAttribute("aria-invalid");
+      if (errorEl) { errorEl.hidden = true; errorEl.removeAttribute("role"); errorEl.textContent = ""; }
+      continue;
+    }
+    if (errorEl) { errorEl.textContent = message; errorEl.setAttribute("role", "alert"); errorEl.hidden = false; }
+    else notify(message);
+    if (input) {
+      input.setAttribute("aria-invalid", "true");
+      input.addEventListener("input", () => {
+        input.removeAttribute("aria-invalid");
+        if (errorEl) { errorEl.hidden = true; errorEl.removeAttribute("role"); errorEl.textContent = ""; }
+      }, { once: true });
+      firstBad ??= input;
+    }
+  }
+  firstBad?.focus();
+  return !firstBad;
+}
+
 document.addEventListener("submit", async (event) => {
   const form = event.target,
     type = form.dataset.form;
   /* PK-C: the search / wholesale facet form (data-facet-form, no
-     data-form). applyFilters() reads the radio/checkbox facet fields
+     data-form). Council L36 FE-2 r2: both facet forms are novalidate
+     (like the homepage form, index.html) — the Min/Max inputs carry
+     min="0", so a typed -5 was blocked by the native bubble and this
+     handler never ran (URL unchanged, no notice). Now applyFilters()
+     gets it and clamps to 0 with the localized invalid-filter notice.
+     applyFilters() reads the radio/checkbox facet fields
      and the shared URL contract builds the next URL; the wholesale
      page keeps its /w/wholesale-<slug>.html address. */
   if (form.hasAttribute("data-facet-form")) {
@@ -7653,7 +8663,7 @@ document.addEventListener("submit", async (event) => {
   if (!type) return;
   event.preventDefault();
   const value = Object.fromEntries(new FormData(form, event.submitter));
-  let status = "Saved.";
+  let status = t("Saved.", "সংরক্ষণ করা হয়েছে।");
   /* FX1: double-submit guard — one in-flight submit per form type;
      the submitter stays disabled until the handler settles (see the
      finally at the end of this handler). Seller-register's async
@@ -7668,23 +8678,23 @@ document.addEventListener("submit", async (event) => {
   const c = await loadCommerce();
   if (type === "coupon") {
     const code = normalizePromoCode(value.code);
-    if (!code) { $("coupon-status").textContent = t("Enter a code.", "একটি কোড লিখুন।"); return; }
-    if (appliedCoupons.includes(code)) { $("coupon-status").textContent = t(code + " is already applied.", code + " ইতিমধ্যে প্রয়োগ করা হয়েছে।"); return; }
-    if (appliedCoupons.length >= 3) { $("coupon-status").textContent = t("You can stack up to 3 coupons.", "সর্বোচ্চ ৩টি কুপন একসাথে ব্যবহার করা যায়।"); return; }
+    if (!code) { setCouponStatus(t("Enter a code.", "একটি কোড লিখুন।"), true); return; }
+    if (appliedCoupons.includes(code)) { setCouponStatus(t(code + " is already applied.", code + " ইতিমধ্যে প্রয়োগ করা হয়েছে।"), true); return; }
+    if (appliedCoupons.length >= 3) { setCouponStatus(t("You can stack up to 3 coupons.", "সর্বোচ্চ ৩টি কুপন একসাথে ব্যবহার করা যায়।"), true); return; }
     /* Slice B3: the frontend pre-check mirrors the server's 1+1+1
        buckets (see couponTypeOfWallet); the server is the authority
        — a preview refusal (placeable:false + reason) or a checkout
        400 with the same plain-language reason is shown as-is. */
     const conflict = couponStackConflict(code);
-    if (conflict) { $("coupon-status").textContent = couponConflictMessage(conflict, "."); return; }
+    if (conflict) { setCouponStatus(couponConflictMessage(conflict, "."), true); return; }
     if (!(await ensureLoggedIn())) return;
     try {
       const res = await validateOneCoupon(c.store, code, checkoutItemsPayload());
-      if (!res?.valid) { $("coupon-status").textContent = couponRejectMessage(res) || t(code + " doesn't apply to this cart.", code + " এই কার্টের জন্য প্রযোজ্য নয়।"); return; }
+      if (!res?.valid) { setCouponStatus(couponRejectMessage(res) || t(code + " doesn't apply to this cart.", code + " এই কার্টের জন্য প্রযোজ্য নয়।"), true); return; }
       couponGen++;
       appliedCoupons = [...appliedCoupons, code];
-      $("coupon-status").textContent = t(code + " applied — " + cash(res.discount) + " off.", code + " প্রয়োগ করা হয়েছে — " + cash(res.discount) + " ছাড়।");
-    } catch (e) { $("coupon-status").textContent = apiErrorMessage(e); return; }
+      setCouponStatus(t(code + " applied — " + cash(res.discount) + " off.", code + " প্রয়োগ করা হয়েছে — " + cash(res.discount) + " ছাড়।"), false);
+    } catch (e) { setCouponStatus(apiErrorMessage(e), true); return; }
     await refreshCheckoutTotal();
     return;
   }
@@ -7698,21 +8708,31 @@ document.addEventListener("submit", async (event) => {
     const coins = Number(value.coins);
     const errorEl = form.querySelector("[data-exchange-error]");
     const showExchangeError = (message) => {
-      if (errorEl) { errorEl.textContent = message; errorEl.hidden = false; }
+      if (errorEl) { errorEl.textContent = message; errorEl.setAttribute("role", "alert"); errorEl.hidden = false; }
       else notify(message);
     };
+    /* Council L31 FE-2 (E3-P3-3): form is novalidate — native
+       step/min bubbles follow the browser UI language, so BN users
+       on an EN browser got English and this localized error never
+       fired. Validate here, in page language, and focus the field. */
+    const coinsInput = form.querySelector('input[name="coins"]');
     if (!Number.isInteger(coins) || coins < 100 || coins % 100 !== 0) {
-      showExchangeError("Enter a multiple of 100 coins, at least 100.");
+      showExchangeError(t("Enter a multiple of 100 coins, at least 100.", "১০০-এর গুণিতক কয়েন লিখুন, কমপক্ষে ১০০।"));
+      coinsInput?.setAttribute("aria-invalid", "true");
+      coinsInput?.focus();
       return;
     }
+    coinsInput?.removeAttribute("aria-invalid");
     try {
       const res = await c.store.exchangeCoins(coins);
       lastExchange = res ?? null;
-      status = `Exchanged ${res?.coins_spent ?? coins} coins — coupon ${res?.coupon_code ?? ""} worth ${cash(res?.coupon_value ?? coins / 10)}`;
+      status = t(`Exchanged ${res?.coins_spent ?? coins} coins — coupon ${res?.coupon_code ?? ""} worth ${cash(res?.coupon_value ?? coins / 10)}`, `${bnDigits(res?.coins_spent ?? coins)} কয়েন বিনিময় হয়েছে — কুপন ${res?.coupon_code ?? ""} যার মূল্য ${cash(res?.coupon_value ?? coins / 10)}`);
     } catch (e) {
-      showExchangeError(apiErrorStatus(e) === 409 ? "Not enough spendable coins for that exchange." : apiErrorMessage(e));
+      showExchangeError(apiErrorStatus(e) === 409 ? t("Not enough spendable coins for that exchange.", "সেই বিনিময়ের জন্য যথেষ্ট খরচযোগ্য কয়েন নেই।") : apiErrorMessage(e));
       return;
     }
+    /* L28 FE-2: exchange changed the balance — bypass dedupe. */
+    lastCoinsFetchedAt = 0; lastCoinsLedgerFetchedAt = 0;
     paint();
     notify(status);
     return;
@@ -7724,14 +8744,14 @@ document.addEventListener("submit", async (event) => {
     reports.unshift({ id: recordId("RPT"), product: String(value.product || ""), type: String(value.type || "other"), details: String(value.details || "").trim(), at: new Date().toISOString() });
     write("reports", reports.slice(0, 50));
     if (dialog.open) dialog.close();
-    notify("Report saved on this device — Nook's report centre is coming soon.");
+    notify(t("Report saved on this device — Nook's report centre is coming soon.", "রিপোর্ট এই ডিভাইসে সংরক্ষণ করা হয়েছে — Nook-এর রিপোর্ট সেন্টার শীঘ্রই আসছে।"));
     return;
   }
   if (type === "dispute") {
     if (!(await ensureLoggedIn())) return;
     const orderId = value.order;
     const disputeType = value.disputeType || "refund";
-    if (!["return", "refund", "not_received", "damaged"].includes(disputeType)) { notify("Choose what went wrong."); return; }
+    if (!["return", "refund", "not_received", "damaged"].includes(disputeType)) { notify(t("Choose what went wrong.", "কী সমস্যা হয়েছে তা বাছুন।")); return; }
     /* PK-E (C-22/X-10): the backend has no refund_amount field, so the
        amount, claim type, items and return method travel inside the
        reason text as structured lines; evidence_urls (max 10) is a
@@ -7740,12 +8760,12 @@ document.addEventListener("submit", async (event) => {
     const typeToSend = claimType === "return" ? "return" : disputeType;
     const orderTotal = (serverOrders ?? []).find((o) => o.id === orderId)?.total ?? serverOrderDetail?.total ?? 0;
     const amount = Number(value.refundAmount);
-    if (value.refundAmount !== "" && value.refundAmount != null && (!Number.isFinite(amount) || amount <= 0 || (orderTotal && amount > orderTotal))) { notify("Refund amount must be more than ৳0 and no more than the order total."); return; }
+    if (value.refundAmount !== "" && value.refundAmount != null && (!Number.isFinite(amount) || amount <= 0 || (orderTotal && amount > orderTotal))) { notify(t("Refund amount must be more than ৳0 and no more than the order total.", "ফেরতের পরিমাণ ৳০-এর বেশি এবং অর্ডারের মোটের বেশি হতে পারবে না।")); return; }
     const evidence = [];
     for (let i = 0; i < 10; i++) {
       const u = String(value["evidence" + i] || "").trim();
       if (!u) continue;
-      if (!/^https?:\/\//i.test(u)) { notify("Evidence links must start with http:// or https:// — check link " + (i + 1) + "."); return; }
+      if (!/^https?:\/\//i.test(u)) { notify(t("Evidence links must start with http:// or https:// — check link " + (i + 1) + ".", "প্রমাণের লিংক http:// বা https:// দিয়ে শুরু হতে হবে — লিংক " + bnDigits(i + 1) + " দেখুন।")); return; }
       evidence.push(u);
     }
     const pickedItems = Object.keys(value).filter((k) => /^item\d+$/.test(k)).map((k) => value[k]);
@@ -7758,7 +8778,7 @@ document.addEventListener("submit", async (event) => {
     }
     try {
       await c.store.openDispute({ order_id: orderId, type: typeToSend, reason: reasonParts.join(" | "), evidence_urls: evidence });
-      status = "Dispute opened";
+      status = t("Dispute opened", "বিরোধ খোলা হয়েছে");
     } catch (e) {
       notify(apiErrorMessage(e));
       if (dialog.open) dialog.close();
@@ -7773,7 +8793,7 @@ document.addEventListener("submit", async (event) => {
     if (!(await ensureLoggedIn())) return;
     try {
       await c.store.replyDispute(value.id, String(value.message || "").trim());
-      status = "Reply sent";
+      status = t("Reply sent", "উত্তর পাঠানো হয়েছে");
     } catch (e) { notify(apiErrorMessage(e)); return; }
     paint();
     if (dialog.open) dialog.close();
@@ -7789,7 +8809,7 @@ document.addEventListener("submit", async (event) => {
     try {
       await c.store.removeFromCart(pid, oldVid);
       await c.store.addToCart(pid, qty, newVid);
-      status = "Variant changed";
+      status = t("Variant changed", "ভ্যারিয়েন্ট বদলানো হয়েছে");
     } catch (e) { notify(apiErrorMessage(e)); return; }
     paint();
     if (dialog.open) dialog.close();
@@ -7817,13 +8837,12 @@ document.addEventListener("submit", async (event) => {
       postal_code: String(value.zip || "").trim(),
       is_default: value.makeDefault === "on" ? true : undefined,
     };
-    if (!body.recipient || !body.address_line) { notify("Enter a recipient name and address."); return; }
-    if (!body.state || !body.postal_code) { notify("Enter the state/province and ZIP/postal code."); return; }
-    if (body.phone && !/^01[3-9]\d{8}$/.test(body.phone)) { notify("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form."); return; }
+    /* L33 FE-2: novalidate form — localized in-page errors. */
+    if (!validateCheckoutFields(form, value)) return;
     try {
       await c.store.addAddress(body);
       checkoutPrefetchDone = false;
-      status = "Address saved — pick it from the delivery address list";
+      status = t("Address saved — pick it from the delivery address list", "ঠিকানা সংরক্ষণ করা হয়েছে — ডেলিভারির ঠিকানার তালিকা থেকে এটি বাছুন");
     } catch (e) { notify(apiErrorMessage(e)); return; }
     paint();
     notify(status);
@@ -7837,7 +8856,7 @@ document.addEventListener("submit", async (event) => {
      toggle does something there.) */
   if (type === "wholesale-search") {
     const q = String(value.q || "").trim();
-    if (!q) { notify("Enter a search term first."); return; }
+    if (!q) { notify(t("Enter a search term first.", "আগে খোঁজার শব্দ লিখুন।")); return; }
     location.href = url("wholesale", { q, ai: value.ai === "on" ? "1" : "0" });
     return;
   }
@@ -7846,22 +8865,22 @@ document.addEventListener("submit", async (event) => {
     sharedHeader.querySelector("[data-delivery-label]").textContent = local(value.city);
     $("ship-city").textContent = local(value.city);
     $("shipping-estimate").textContent = deliveryText(value.city);
-    status = "Delivery location updated";
+    status = t("Delivery location updated", "ডেলিভারির অবস্থান আপডেট হয়েছে");
   } else if (type === "quote") {
     write("quotes", [{ ...value, id: recordId("RFQ") }, ...read("quotes", [])]);
-    status = "Request saved locally";
+    status = t("Request saved locally", "অনুরোধ স্থানীয়ভাবে সংরক্ষণ করা হয়েছে");
     if (view === "rfq") paint();
   } else if (type === "buyer-quote") {
     if (!["Accepted", "Declined"].includes(value.decision)) return;
     if (!updateQuote(value.id, { decision: value.decision }, (request) => request.offer && !request.decision)) return;
     paint();
-    status = "Offer " + value.decision.toLowerCase();
+    status = t("Offer " + value.decision.toLowerCase(), value.decision === "Accepted" ? "অফার গৃহীত" : "অফার প্রত্যাখ্যাত");
   } else if (type === "review-edit") {
     if (!(await ensureLoggedIn())) return;
     if (!value.id) return;
     try {
       await c.api(`/api/v1/reviews/${encodeURIComponent(value.id)}`, { method: "PATCH", body: { rating: Number(value.stars), title: String(value.title || "").trim(), body: String(value.copy || "").trim() }, auth: true });
-      status = "Review updated";
+      status = t("Review updated", "রিভিউ আপডেট হয়েছে");
     } catch (e) {
       notify(apiErrorMessage(e));
       return;
@@ -7876,7 +8895,7 @@ document.addEventListener("submit", async (event) => {
     if (!item) return;
     try {
       await c.api(`/api/v1/products/${item.id}/reviews`, { method: "POST", body: { rating: Number(value.stars), title: String(value.title || "").trim(), body: String(value.copy || "").trim() }, auth: true });
-      status = "Review posted · +5 coins for your review (once per review)";
+      status = t("Review posted · +5 coins for your review (once per review)", "রিভিউ পোস্ট হয়েছে · +৫ কয়েন আপনার রিভিউয়ের জন্য (প্রতি রিভিউতে একবার)");
     } catch (e) {
       notify(apiErrorMessage(e));
       return;
@@ -7901,15 +8920,15 @@ document.addEventListener("submit", async (event) => {
       if (errorEl) { errorEl.textContent = message; errorEl.hidden = false; }
       else notify(message);
     };
-    if (!question) { showQaError("Write your question first."); return; }
-    if (question.length > 1000) { showQaError("Keep your question to 1000 characters or fewer."); return; }
+    if (!question) { showQaError(t("Write your question first.", "আগে আপনার প্রশ্নটি লিখুন।")); return; }
+    if (question.length > 1000) { showQaError(t("Keep your question to 1000 characters or fewer.", "আপনার প্রশ্ন ১০০০ অক্ষর বা তার কম রাখুন।")); return; }
     try {
       await c.api(`/api/v1/products/${item.id}/qa`, { method: "POST", body: { question }, auth: true });
     } catch (e) {
       showQaError(apiErrorMessage(e));
       return;
     }
-    notify("Question posted — it shows below as awaiting an answer.");
+    notify(t("Question posted — it shows below as awaiting an answer.", "প্রশ্ন পোস্ট হয়েছে — নিচে উত্তরের অপেক্ষায় দেখাচ্ছে।"));
     await loadProductQA();
     return;
   } else if (type === "payment") {
@@ -7917,16 +8936,16 @@ document.addEventListener("submit", async (event) => {
     const kind = String(value.kind || "").toLowerCase();
     const last4 = String(value.last4 || "").trim();
     if (kind !== "cod" && !/^\d{4}$/.test(last4)) {
-      notify("Enter the last 4 digits (never a full number).");
+      notify(t("Enter the last 4 digits (never a full number).", "শেষ ৪টি সংখ্যা লিখুন (কখনো পুরো নম্বর নয়)।"));
       return;
     }
     if (kind === "cod" && last4) {
-      notify("Cash on delivery has no digits.");
+      notify(t("Cash on delivery has no digits.", "ক্যাশ অন ডেলিভারিতে কোনো সংখ্যা নেই।"));
       return;
     }
     try {
       await c.store.addPaymentMethod({ kind, label: String(value.label || "").trim(), last4: last4 || undefined });
-      status = "Payment method saved";
+      status = t("Payment method saved", "পেমেন্ট পদ্ধতি সংরক্ষণ করা হয়েছে");
     } catch (e) { notify(apiErrorMessage(e)); return; }
     paint();
     if (dialog.open) dialog.close();
@@ -7949,7 +8968,7 @@ document.addEventListener("submit", async (event) => {
       postal_code: String(value.zip || "").trim(),
       is_default: value.makeDefault === "on" ? true : undefined,
     };
-    if (body.phone && !/^01[3-9]\d{8}$/.test(body.phone)) { notify("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form."); return; }
+    if (body.phone && !/^01[3-9]\d{8}$/.test(body.phone)) { notify(t("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form.", "বাংলাদেশি মোবাইল নম্বর লিখুন, যেমন ০১৭১২৩৪৫৬৭৮ — +৮৮০ ফর্মটি ব্যবহার করবেন না।")); return; }
     try {
       if (value.id) {
         await c.store.updateAddress(value.id, body);
@@ -7957,7 +8976,7 @@ document.addEventListener("submit", async (event) => {
       } else {
         await c.store.addAddress(body);
       }
-      status = "Address saved";
+      status = t("Address saved", "ঠিকানা সংরক্ষণ করা হয়েছে");
     } catch (e) { notify(apiErrorMessage(e)); return; }
     paint();
     if (dialog.open) dialog.close();
@@ -7981,11 +9000,11 @@ document.addEventListener("submit", async (event) => {
     try {
       if (typeof c.api === "function") {
         serverNotifPrefs = await c.api("/api/v1/users/me/notifications", { method: "PATCH", body: prefsPatch, auth: true });
-        status = "Settings saved to your account";
-      } else status = "Settings saved on this device";
+        status = t("Settings saved to your account", "সেটিংস আপনার অ্যাকাউন্টে সংরক্ষণ করা হয়েছে");
+      } else status = t("Settings saved on this device", "সেটিংস এই ডিভাইসে সংরক্ষণ করা হয়েছে");
     } catch (e) {
       notify(apiErrorMessage(e));
-      status = "Language saved; notification settings couldn't reach the server — kept on this device";
+      status = t("Language saved; notification settings couldn't reach the server — kept on this device", "ভাষা সংরক্ষণ করা হয়েছে; নোটিফিকেশন সেটিংস সার্ভারে পৌঁছায়নি — এই ডিভাইসে রাখা হয়েছে");
     }
     paint();
     notify(status);
@@ -7995,7 +9014,7 @@ document.addEventListener("submit", async (event) => {
        is 401, a store with live orders is 409. Then sign out locally. */
     if (!(await ensureLoggedIn())) return;
     const pw = String(value.password || "");
-    if (!pw) { notify("Enter your current password to confirm deletion."); return; }
+    if (!pw) { notify(t("Enter your current password to confirm deletion.", "মুছে ফেলা নিশ্চিত করতে আপনার বর্তমান পাসওয়ার্ড লিখুন।")); return; }
     /* Council L1 (E05 P2): the cascade delete is slow and the old
        code showed nothing while it ran — label the (already
        disabled) submit button as progress so the wait is visible,
@@ -8023,7 +9042,7 @@ document.addEventListener("submit", async (event) => {
     try { const apiMod = await import("./api.js"); await apiMod.logout(); } catch { /* already signed out server-side */ }
     if (dialog.open) dialog.close();
     if (gone) {
-      notify("Your account was deleted.");
+      notify(t("Your account was deleted.", "আপনার অ্যাকাউন্ট মুছে ফেলা হয়েছে।"));
       location.href = "/";
       return;
     }
@@ -8063,8 +9082,8 @@ document.addEventListener("submit", async (event) => {
       }
       if (errorEl) { errorEl.textContent = local(message); errorEl.hidden = false; }
     };
-    if (!current) { showPwError("currentPassword", "Enter your current password."); notify("Enter your current password and a new password."); return; }
-    if (!next) { showPwError("newPassword", "Enter a new password."); notify("Enter your current password and a new password."); return; }
+    if (!current) { showPwError("currentPassword", t("Enter your current password.", "আপনার বর্তমান পাসওয়ার্ড লিখুন।")); notify("Enter your current password and a new password."); return; }
+    if (!next) { showPwError("newPassword", t("Enter a new password.", "একটি নতুন পাসওয়ার্ড লিখুন।")); notify("Enter your current password and a new password."); return; }
     if (next.length < 8) { showPwError("newPassword", "Password must be at least 8 characters."); notify("Password must be at least 8 characters."); return; }
     if (next !== confirm) { showPwError("confirmPassword", "New passwords don't match."); notify("New passwords don't match."); return; }
     try {
@@ -8089,9 +9108,40 @@ document.addEventListener("submit", async (event) => {
     return;
   } else if (type === "profile") {
     if (!(await ensureLoggedIn())) return;
+    /* Council L32 FE-2 (E3-P3-2): form is novalidate (see template)
+       — validate here, in page language, like coins exchange.
+       Name required (was native `required`); phone optional but
+       must match the BD mobile pattern when present. Invalid ->
+       localized role=alert under the field, aria-invalid, focus,
+       0 PATCHes. Typing in the field clears its error. */
+    const profileName = String(value.name || "").trim();
+    const profilePhone = String(value.phone || "").trim();
+    const showProfileError = (fieldName, message) => {
+      const input = form.querySelector(`[name="${fieldName}"]`);
+      const errorEl = form.querySelector(`[data-profile-error="${fieldName}"]`);
+      if (errorEl) { errorEl.textContent = message; errorEl.setAttribute("role", "alert"); errorEl.hidden = false; }
+      else notify(message);
+      if (input) {
+        input.setAttribute("aria-invalid", "true");
+        input.addEventListener("input", () => {
+          input.removeAttribute("aria-invalid");
+          if (errorEl) { errorEl.hidden = true; errorEl.removeAttribute("role"); errorEl.textContent = ""; }
+        }, { once: true });
+        input.focus();
+      }
+    };
+    form.querySelectorAll("[data-profile-error]").forEach((errorEl) => { errorEl.hidden = true; errorEl.removeAttribute("role"); errorEl.textContent = ""; });
+    form.querySelectorAll("[aria-invalid]").forEach((input) => input.removeAttribute("aria-invalid"));
+    if (!profileName) { showProfileError("name", t("Enter your display name.", "প্রদর্শনের নাম লিখুন।")); return; }
+    if (profilePhone && !/^01[3-9][0-9]{8}$/.test(profilePhone)) {
+      showProfileError("phone", t("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form.", "বাংলাদেশি মোবাইল নম্বর লিখুন, যেমন ০১৭১২৩৪৫৬৭৮ — +৮৮০ ফর্মটি ব্যবহার করবেন না।"));
+      return;
+    }
     try {
-      await c.store.updateProfile({ name: String(value.name || "").trim(), phone: String(value.phone || "").trim() || undefined });
-      status = "Profile saved";
+      /* Council L26 FE-2: clearing the phone must send phone:"" —
+         `|| undefined` dropped the field, so the old number survived. */
+      await c.store.updateProfile({ name: profileName, phone: profilePhone });
+      status = t("Profile saved", "প্রোফাইল সংরক্ষণ করা হয়েছে");
     } catch (e) { notify(apiErrorMessage(e)); return; }
     paint();
     if (dialog.open) dialog.close();
@@ -8102,15 +9152,15 @@ document.addEventListener("submit", async (event) => {
     const entries = Object.entries(cart);
     /* FX1 (W12-16): an emptied cart used to swallow the click in
        silence — say so instead of doing nothing. */
-    if (!entries.length) { notify("Your cart is empty — add items before checking out."); return; }
-    if (!(value.recipient || "").trim() || !(value.address || "").trim()) {
-      notify("Enter a recipient name and delivery address.");
-      return;
-    }
-    if (value.phone && !/^01[3-9]\d{8}$/.test(String(value.phone).trim())) {
-      notify("Enter a Bangladeshi mobile number, e.g. 01712345678 — do not use the +880 form.");
-      return;
-    }
+    if (!entries.length) { notify(t("Your cart is empty — add items before checking out.", "আপনার কার্ট খালি — চেকআউটের আগে পণ্য যোগ করুন।")); return; }
+    /* L34 FE-2 (E2 P2): never submit blind — no preview (or a
+       placeable:false preview) means the total is unknown/refused. */
+    if (navigator.onLine === false) { syncCheckoutOffline(); notify(t("You're offline — ordering is paused until your connection returns.", "আপনি অফলাইনে আছেন — সংযোগ ফিরে না আসা পর্যন্ত অর্ডার বন্ধ থাকবে।")); return; }
+    const pvNow = currentPreview();
+    if (!pvNow || pvNow.placeable === false) { notify(t("The price breakdown hasn't loaded — try again before placing your order.", "মূল্যের বিবরণ লোড হয়নি — অর্ডার দেওয়ার আগে আবার চেষ্টা করুন।")); return; }
+    /* L33 FE-2: novalidate form — localized in-page errors
+       (recipient/phone/address/state/ZIP), 0 POSTs when invalid. */
+    if (!validateCheckoutFields(form, value)) return;
     /* The inline form IS the delivery address (API field names). It
        is built here, before the address-id check, so a buyer with no
        saved address can place the order from the filled-in form. */
@@ -8131,7 +9181,7 @@ document.addEventListener("submit", async (event) => {
          address first" because no saved address existed. Save the
          inline address now and check out against it. */
       if (!typed.state || !typed.postal_code) {
-        notify("Enter the state/province and ZIP/postal code.");
+        notify(t("Enter the state/province and ZIP/postal code.", "রাজ্য/প্রদেশ ও জিপ/পোস্টাল কোড লিখুন।"));
         return;
       }
       try {
@@ -8143,12 +9193,12 @@ document.addEventListener("submit", async (event) => {
         } else {
           serverAddresses = [...(serverAddresses ?? []), saved];
         }
-      } catch (e) { notify("Couldn't save the delivery address: " + apiErrorMessage(e)); return; }
+      } catch (e) { notify(t("Couldn't save the delivery address: " + apiErrorMessage(e), "ডেলিভারির ঠিকানা সংরক্ষণ করা যায়নি: " + apiErrorMessage(e))); return; }
       if (!addrId) {
-        notify("Couldn't save the delivery address — please try again.");
+        notify(t("Couldn't save the delivery address — please try again.", "ডেলিভারির ঠিকানা সংরক্ষণ করা যায়নি — আবার চেষ্টা করুন।"));
         return;
       }
-      notify("Delivery address saved.");
+      notify(t("Delivery address saved.", "ডেলিভারির ঠিকানা সংরক্ষণ করা হয়েছে।"));
     }
     /* PK-E (§2 #16): a saved method can be made the default (and
        remembered); a demo method cannot be saved — the form says so. */
@@ -8182,7 +9232,7 @@ document.addEventListener("submit", async (event) => {
       if (addr && (typed.recipient !== addr.recipient || typed.address_line !== addr.address_line || (typed.phone ?? "") !== (addr.phone ?? "") || (typed.address_line_2 ?? "") !== (addr.address_line_2 ?? "") || typed.city !== addr.city || typed.country !== (addr.country ?? "") || typed.state !== (addr.state ?? "") || typed.postal_code !== (addr.postal_code ?? ""))) {
         await c.store.updateAddress(addrId, { ...typed, label: addr.label, is_default: addr.is_default });
       }
-    } catch (e) { notify("Couldn't save the address change: " + apiErrorMessage(e)); return; }
+    } catch (e) { notify(t("Couldn't save the address change: " + apiErrorMessage(e), "ঠিকানার পরিবর্তন সংরক্ষণ করা যায়নি: " + apiErrorMessage(e))); return; }
     let placed;
     try {
       /* FX1: the cart signature binds the stable Idempotency-Key to
@@ -8209,12 +9259,15 @@ document.addEventListener("submit", async (event) => {
     await restoreHeldLines();
     location.href = url("confirmation", numbers.length ? { placed: numbers.join(",") } : {});
     return;
-  } else if (!sellerSubmit(type, value, { notify, paint, modal, form })) return;
+  } else if (!((sellerMod ?? (type.startsWith("seller-") ? await loadSeller().catch(() => null) : null))?.sellerSubmit(type, value, { notify, paint, modal, form }))) return;
   if (dialog.open) dialog.close();
   notify(status);
   } finally {
     submitBusy.delete(type);
-    if (submitter?.isConnected) submitter.disabled = false;
+    if (submitter?.isConnected) {
+      const pvEnd = type === "checkout" ? currentPreview() : null;
+      submitter.disabled = type === "checkout" && (navigator.onLine === false || !pvEnd || pvEnd.placeable === false);
+    }
   }
 });
 
@@ -8261,7 +9314,13 @@ let recentCatalogRequested = false;
      skeleton is tall enough (~830px incl. the below-fold strip)
      that the page is scrollable at header-paint time, so the header
      lands at its full 114px. */
-  if (view === "product" && p.get("id")) main.innerHTML = pageSkeleton("product");
+  if (view === "product" && p.get("id"))
+    main.innerHTML =
+      /* L35 FE-2: offline first paint already carries banner+h1
+         (productPage swaps in the same banner + error h1, no CLS). */
+      (typeof navigator !== "undefined" && navigator.onLine === false
+        ? `<nav class="crumb" aria-label="${local("Breadcrumb")}">${link("Home", "/")}<span aria-hidden="true">›</span><span>${esc(local("Product"))}</span></nav><p class="demo-note pdp-offline-banner" role="status">${t("Connection lost — you're offline, so live product details can't load. Check your connection and try again.", "সংযোগ বিচ্ছিন্ন — আপনি অফলাইনে আছেন, তাই লাইভ পণ্যের বিবরণ লোড করা যাচ্ছে না। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।")}</p><div class="surface empty-suite error-card" role="alert"><h1>${esc(local("Couldn't load this product"))}</h1><p>${esc(local("Check your connection and try again."))}</p></div>`
+        : pageSkeleton("product"));
   paintHeader();
   const deptsBg = refreshDepartments();
   try {
@@ -8278,9 +9337,11 @@ let recentCatalogRequested = false;
         if (det?.ok && det.item) {
           item = det.item;
           serverProductDetail = det.item;
+          pdpDetailErrorId = null;
+          pdpDetailErrorStatus = null;
         } else if (det?.status === 404) pdpDetailNotFoundId = p.get("id");
-        else schedulePdpDetailRetry(p.get("id"));
-      } catch { schedulePdpDetailRetry(p.get("id")); }
+        else { schedulePdpDetailRetry(p.get("id")); pdpDetailErrorId = p.get("id"); pdpDetailErrorStatus = det?.status ?? 0; }
+      } catch { schedulePdpDetailRetry(p.get("id")); pdpDetailErrorId = p.get("id"); pdpDetailErrorStatus = 0; }
     }
   }
   merchant =
@@ -8334,8 +9395,24 @@ let recentCatalogRequested = false;
   /* Council L15 FE-2: saved dropped from the exceptions — the
      wishlist renders from server rows and add-quick fetches its
      item on demand, so saved pays no catalogue walk either. */
+  /* Council L28 FE-2 (E8 P2 payload monolith): help/protection/
+     contact/returns/ipr/transparency/affiliate/orders/order/
+     confirmation/checkout/wishlist render entirely from server or
+     static data — the 725-product walk (517,857 B decoded) bought
+     them nothing but a below-fold rail, which now lazy-hydrates
+     on scroll (see paint). Guest-gated cart/checkout/account/
+     orders likewise skip it (authedNow is settled by paint 1).
+     Unknown views skip it too. Catalogue-driven views (search/
+     categories/department/superdeals/wholesale/product/compare/
+     authed cart/recent) keep the background hydration. */
+  const catalogDeferredViews = ["store", "help", "protection", "contact", "returns-policy", "disputes-reports", "ipr", "transparency", "affiliate", "orders", "order", "confirmation", "checkout", "wishlist"];
   const catalogBg =
-    view === "store" || (view === "account" && p.get("tab") !== "recent") ? Promise.resolve([]) : ensureCatalog();
+    catalogDeferredViews.includes(view) ||
+    (view === "account" && (p.get("tab") !== "recent" || !(read("recent", [])?.length))) ||
+    (!authedNow && ["cart", "account", "orders", "checkout"].includes(view)) ||
+    !["categories", "search", "superdeals", "wholesale-cat", "wholesale-category", "department", "product", "global", "wholesale", "suppliers", "samples", "trade", "rfq", "cart", "compare", "seller", "seller-register", "account"].includes(view)
+      ? Promise.resolve([])
+      : ensureCatalog();
   try {
     await catalogBg;
     await deptsBg;

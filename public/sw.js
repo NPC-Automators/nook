@@ -3,13 +3,17 @@
  * Strategy:
  *  - App shell (HTML + CSS + favicon): cached on install, served
  *    stale-while-revalidate. Bump CACHE_VERSION when the shell changes.
- *  - Product images (/market-assets/products/*): stale-while-revalidate in
- *    a separate runtime cache — a stale product photo is harmless.
+ *  - Product images (/uploads/* seller/catalogue photos, plus the
+ *    legacy /market-assets/products/* path): stale-while-revalidate
+ *    in a separate runtime cache, capped by entry count and
+ *    per-entry size — a stale product photo is harmless.
  *  - API calls (/api/*): NETWORK ONLY, never cached, never served stale.
  *    The catalogue starts empty (demo data was wiped) and must stay honest:
  *    serving a cached product list would present demo data as real.
- *  - Navigations: network-first, falling back to the cached shell so the
- *    site still opens offline.
+ *  - Navigations: network-first, falling back to the cached shell
+ *    plus an injected offline notice (Loop 29) so the site still
+ *    opens offline and says why live data is missing. API JSON is
+ *    never cached as an offline fallback.
  */
 /* P0-RENDER 2026-11-30: v2 drops the v1 cache, which holds the pre-fix
    (blank-render) JS — the old service worker served it stale-while-
@@ -70,17 +74,26 @@
    this worker's ignoreSearch shell match + the CF cache), pwa.js
    registers /sw.js?v=nook-v85 with updateViaCache:"none" + update(),
    and SHELL_FILES below use the same versioned paths. */
-const CACHE_VERSION = "nook-v85"; // Account-fix (asset cache-busting, SW update flow), 2026-12-09
+const CACHE_VERSION = "nook-v103"; // Seller Center redesign Waves 1-3 final (shell/overview, orders/products, finance/customers/settings) + Council Loop 36, 2026-12-09
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
 /* Versioned paths (account-fix 2026-12-09): must match the URLs
    server.mjs rewrites into HTML, so the install-time cache.addAll
-   fetches fresh files instead of Cloudflare's 4h-cached copies. */
-const asset = (name) => `/market-assets/${CACHE_VERSION}/${name}?v=${CACHE_VERSION}`;
+   fetches fresh files instead of Cloudflare's 4h-cached copies.
+   Council Loop 29 (E8 P3-1): NO `?v=` suffix. Runtime requests are
+   path-only (Loop 26), so `?v=` precache keys never equalled the
+   runtime keys and staleWhileRevalidate stored a second copy of
+   every shell file (25 entries/3.0 MB -> 48/6.0 MB after two
+   pages). The versioned PATH segment alone defeats the
+   Cloudflare cache and the old worker's ignoreSearch match, so
+   the canonical key is now exactly the runtime URL. */
+const asset = (name) => `/market-assets/${CACHE_VERSION}/${name}`;
 const SHELL_FILES = [
+  /* Council Loop 31 (fix-server): "/" only — "/index.html" was a
+     second precache copy of the same shell (offline fallback
+     already matches "/" ignoreSearch). */
   "/",
-  "/index.html",
   "/commerce.html",
   asset("market.css"),
   asset("storefront.css"),
@@ -96,14 +109,35 @@ const SHELL_FILES = [
   asset("storefront.js"),
   asset("catalog.js"),
   asset("suite.js"),
-  asset("seller.js"),
-  asset("seller-landing.css"),
+  /* Council Loop 30 (fix-server): seller.js (502,905 B) +
+     seller-landing.css (30,267 B) + help.js (153,089 B) +
+     contact.js (26,602 B) leave the precache — 712,863 B every
+     install paid up front for views most buyers never open.
+     All four are lazy-loaded in the page now (suite.js dynamic-
+     imports seller.js/contact.js; commerce.html injects
+     help.js/contact.js only on their views; seller-landing.css
+     is a commerce-only stylesheet), and the fetch handler below
+     runtime-caches each one stale-while-revalidate the first
+     time it is actually used, so offline seller/help/contact
+     still work after a first online visit to those views.
+     CACHE_VERSION deliberately NOT bumped (Loop 30 order): the
+     byte-changed worker still updates, addAll refills the shell,
+     and pruneLazyShellEntries() in activate sheds the copies
+     earlier precaches already stored. */
   asset("auth-modal.css"),
-  asset("help.js"),
-  asset("contact.js"),
   asset("pwa.js"),
   asset("shortcuts.js"),
   "/favicon.ico",
+  /* Council Loop 34 (E5 P2): installable-manifest icons
+     (192/512/maskable PNG) + the manifest itself precached so
+     the installed app shell is complete offline.
+     CACHE_VERSION deliberately NOT bumped (Loop 34 order): the
+     byte-changed worker still updates and addAll refills the
+     shell under the same cache name. */
+  "/manifest.webmanifest",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
 ];
 
 function isApiRequest(url) {
@@ -111,7 +145,39 @@ function isApiRequest(url) {
 }
 
 function isProductImage(url) {
-  return url.pathname.startsWith("/market-assets/products/");
+  /* Council Loop 28 (E8 P3): this only matched
+     /market-assets/products/*, but real product images are
+     /uploads/*.webp — the image cache was a dead path and no
+     nook-images-* cache was ever created. Match both. */
+  return (
+    url.pathname.startsWith("/uploads/") ||
+    url.pathname.startsWith("/market-assets/products/")
+  );
+}
+
+/* Loop 28: bound the runtime image cache so a long browsing
+   session cannot grow it without limit (493 catalogue images
+   today, seller uploads unbounded). Oldest entries are evicted
+   past the count cap; a single oversized response is never
+   stored. 200 x typical ~13 KiB webp ≈ 2.6 MiB typical. */
+const IMAGE_CACHE_MAX_ENTRIES = 200;
+const IMAGE_CACHE_MAX_ENTRY_BYTES = 2 * 1024 * 1024;
+
+async function cacheImageResponse(cache, request, response) {
+  const declared = Number(response.headers.get("content-length"));
+  const size =
+    Number.isFinite(declared) && declared > 0
+      ? declared
+      : (await response.clone().blob()).size;
+  if (size > IMAGE_CACHE_MAX_ENTRY_BYTES) return;
+  /* Delete first so a revalidated image moves to the newest end
+     of the key order the trim below evicts from. */
+  await cache.delete(request, { ignoreSearch: true });
+  await cache.put(request, response);
+  const keys = await cache.keys();
+  for (let i = 0; i < keys.length - IMAGE_CACHE_MAX_ENTRIES; i += 1) {
+    await cache.delete(keys[i]);
+  }
 }
 
 function isSameOrigin(url) {
@@ -139,6 +205,61 @@ self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
+/* Council Loop 29 (E8 P3-1): canonical shell key. A versioned
+   asset requested with any query (`?v=…` from an older page/worker)
+   is stored under its path-only URL — the same key the precache
+   and runtime requests use — so one file can never occupy two
+   shell entries. Other paths keep their exact request key. */
+function canonicalShellKey(request) {
+  const url = new URL(request.url);
+  if (/^\/market-assets\/nook-v\d+\//.test(url.pathname) && url.search) {
+    url.search = "";
+    return url.href;
+  }
+  return request;
+}
+
+/* Council Loop 29 (E8 P3-1): evict legacy duplicate shell keys
+   left by the old `?v=` precache / runtime double-store. A
+   query-carrying key is deleted ONLY when its path-only canonical
+   twin is already in the cache, so the sole copy of an asset is
+   never dropped (e.g. if this install's addAll failed). */
+async function dedupeShellCache() {
+  const cache = await caches.open(SHELL_CACHE);
+  const keys = await cache.keys();
+  const hrefs = new Set(keys.map((key) => key.url));
+  await Promise.all(
+    keys
+      .filter((key) => {
+        const url = new URL(key.url);
+        if (!url.search) return false;
+        url.search = "";
+        return hrefs.has(url.href);
+      })
+      .map((key) => cache.delete(key)),
+  );
+}
+
+/* Council Loop 30 (fix-server): shed the lazy seller/help/
+   contact files earlier precaches stored in THIS shell cache
+   (same CACHE_VERSION, so the cache itself is kept). Runs on
+   activate only — a copy runtime-cached by actually visiting
+   seller/help/contact afterwards stays until the next worker
+   update, which is the offline-after-first-visit contract. */
+async function pruneLazyShellEntries() {
+  const cache = await caches.open(SHELL_CACHE);
+  const keys = await cache.keys();
+  await Promise.all(
+    keys
+      .filter((key) =>
+        /^\/market-assets\/nook-v\d+\/(?:seller\.js|seller-landing\.css|help\.js|contact\.js)$/.test(
+          new URL(key.url).pathname,
+        ),
+      )
+      .map((key) => cache.delete(key)),
+  );
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
@@ -150,6 +271,8 @@ self.addEventListener("activate", (event) => {
             .map((key) => caches.delete(key)),
         ),
       )
+      .then(() => dedupeShellCache().catch(() => {}))
+      .then(() => pruneLazyShellEntries().catch(() => {}))
       .then(() => self.clients.claim()),
   );
 });
@@ -162,7 +285,22 @@ async function staleWhileRevalidate(request, cacheName) {
   const cached = await cache.match(request, { ignoreSearch: true });
   const network = fetch(request)
     .then((response) => {
-      if (response && response.ok) cache.put(request, response.clone());
+      /* Loop 30: only a full 200 may enter the cache — cache.put
+         rejects a 206 partial response (unhandled rejection) and
+         a stored slice would poison later full-body matches. */
+      if (response && response.status === 200) {
+        if (cacheName === IMAGE_CACHE) {
+          /* Clone synchronously, store/trim in the background —
+             the page never waits on cache bookkeeping. */
+          cacheImageResponse(cache, request, response.clone()).catch(
+            () => {},
+          );
+        } else {
+          /* Loop 29 (E8 P3-1): store under the canonical
+             path-only key, never a second query-carrying copy. */
+          cache.put(canonicalShellKey(request), response.clone());
+        }
+      }
       return response;
     })
     .catch(() => undefined);
@@ -178,6 +316,62 @@ async function staleWhileRevalidate(request, cacheName) {
   });
 }
 
+/* Council Loop 29 (E8 P3-2): offline navigation served the cached
+   shell with eternal skeleton cards and no explanation — API JSON
+   is network-only by design (never serve a stale catalogue/order/
+   cart as current; caching it is a product decision, not made
+   here), so the honest fix is a visible notice. Inject a bilingual
+   banner into the CACHED HTML only (the online response is never
+   touched): fixed bar, dismissible, auto-hides on `online`, with a
+   reload action. Wording says "connection lost", not "you are
+   offline" — a dead origin while online lands here too. */
+const OFFLINE_BANNER =
+  '<div id="nook-offline-notice" role="status" style="position:fixed;inset:0 0 auto 0;z-index:2147483647;background:#1f2937;color:#fff;font:600 14px/1.45 system-ui,sans-serif;padding:10px 44px 10px 16px;text-align:center">' +
+  "Connection lost — showing the saved page. Live products can't load right now. " +
+  "সংযোগ বিচ্ছিন্ন — সংরক্ষিত পেজ দেখানো হচ্ছে। এখন লাইভ পণ্য লোড হবে না। " +
+  '<button type="button" onclick="location.reload()" style="margin-left:8px;background:#f45116;color:#fff;border:0;border-radius:6px;padding:4px 12px;font:inherit;cursor:pointer">Reload / আবার চেষ্টা</button>' +
+  '<button type="button" aria-label="Dismiss" onclick="document.getElementById(\'nook-offline-notice\').remove()" style="position:absolute;right:8px;top:6px;background:none;border:0;color:#fff;font-size:18px;cursor:pointer">×</button>' +
+  "</div>" +
+  "<script>addEventListener('online',function(){var n=document.getElementById('nook-offline-notice');if(n)n.remove()})</" +
+  "script>";
+
+async function offlineShellResponse(url) {
+  /* Council Loop 36 (E8 P3): /commerce.html is precached but
+     was never used as the offline fallback — every offline
+     navigation got the cached "/" home shell, so a commerce
+     deep link (PDP/cart/checkout) opened the wrong page
+     offline. Serve the precached commerce shell for
+     /commerce.html navigations (its JS reads the live query,
+     so ?view=… still routes correctly); a cache-evicted
+     commerce shell falls back to "/" as before, and every
+     other route keeps the existing "/" behaviour. */
+  const cached =
+    (url && url.pathname === "/commerce.html"
+      ? await caches.match("/commerce.html", { ignoreSearch: true })
+      : null) || (await caches.match("/", { ignoreSearch: true }));
+  if (!cached) {
+    return new Response("Offline — Nook needs a connection to load.", {
+      status: 503,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+  try {
+    const html = await cached.clone().text();
+    if (!html.includes("</body>")) return cached;
+    /* Fresh Response: the cached Content-Length/ETag describe the
+       un-bannered body and must not be replayed. */
+    return new Response(html.replace("</body>", `${OFFLINE_BANNER}</body>`), {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch {
+    return cached;
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -187,6 +381,13 @@ self.addEventListener("fetch", (event) => {
   // API JSON: network only. Never cache, never serve a stale catalogue,
   // order, cart or auth response as if it were current.
   if (isApiRequest(url)) return;
+
+  /* Council Loop 30 (fix-server): Range requests go straight to
+     the network. The server now answers real 206/416 slices
+     (static + uploads); serving the cached full 200 here would
+     silently defeat media seeks / resumable downloads for every
+     SW-controlled client, and a 206 must never be cached. */
+  if (request.headers.has("range")) return;
 
   // Product images: stale-while-revalidate.
   if (isProductImage(url)) {
@@ -199,22 +400,32 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response && response.ok) {
+          /* Council Loop 31 (fix-server): only the plain home
+             shell may refresh the "/" offline copy. Every
+             navigation used to overwrite it, so visiting a
+             department/help/product/legal page replaced the
+             offline home shell with that page's HTML (server-
+             injected per-entity meta included).
+             Loop 32 round2: any query at all disqualifies —
+             /?sub=zzz, /?q=…, /?lang=bn carry server-injected
+             per-URL head verdicts (noindex, pinned titles) that
+             must not become the offline home shell. Bare "/"
+             only. CACHE_VERSION deliberately NOT bumped. */
+          if (
+            response &&
+            response.ok &&
+            (url.pathname === "/" || url.pathname === "/index.html") &&
+            !url.search
+          ) {
             const copy = response.clone();
             caches.open(SHELL_CACHE).then((cache) => cache.put("/", copy)).catch(() => {});
           }
           return response;
         })
-        .catch(() =>
-          caches.match("/", { ignoreSearch: true }).then(
-            (cached) =>
-              cached ||
-              new Response("Offline — Nook needs a connection to load.", {
-                status: 503,
-                headers: { "Content-Type": "text/plain; charset=utf-8" },
-              }),
-          ),
-        ),
+        /* Loop 29 (E8 P3-2): cached shell + offline notice
+           banner instead of silent eternal skeletons.
+           Loop 36: the URL picks the shell (commerce vs /). */
+        .catch(() => offlineShellResponse(url)),
     );
     return;
   }
