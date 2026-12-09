@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#F45116" />
+    <meta name="description" content="Nook Affiliate Center — track clicks, orders and earnings from products you promote on Nook." />
+    <meta name="robots" content="noindex, follow" />
+    <link rel="icon" href="/favicon.ico" />
+    <title>Affiliate Center — Nook</title>
+    <!-- Same token/font source as commerce.html (market.css owns the
+         palette + Jakarta @font-face); affiliate.css only adds the
+         dashboard shell + shared affiliate components on top. -->
+    <link rel="stylesheet" href="/market-assets/market.css" />
+    <link rel="stylesheet" href="/market-assets/affiliate.css" />
+    <link rel="stylesheet" href="/market-assets/affiliate-links.css" />
+    <link rel="stylesheet" href="/market-assets/affiliate-money.css" />
+    <script type="module" src="/market-assets/affiliate.js"></script>
+  </head>
+  <body class="af-body">
+    <!-- Council Loop 42 FE-4 (E5 P3): the signed-out/apply gate that
+         affiliate.js renders into #af-root starts at <h2> with no <h1>
+         (heads=2); the signed-in shell does render its own <h1>.
+         This static sr-only h1 gives the gated page its top heading
+         (EN/BN by stored language, same wording as the shell h1);
+         the script below removes it the moment the shell's own h1
+         lands and restores it if a gate re-renders, so the page
+         never carries two h1s. Proper fix belongs in affiliate.js
+         gateHTML() (FE-2 file) — remove this shim then. -->
+    <h1 class="sr-only" id="af-static-h1">Affiliate Center</h1>
+    <div id="af-root">
+      <div class="af-boot" role="status" aria-label="Loading Affiliate Center">
+        <span class="af-boot-mark">nook<span class="af-dot">.</span></span>
+        <span class="af-boot-bar" aria-hidden="true"></span>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var h1 = document.getElementById("af-static-h1");
+        var root = document.getElementById("af-root");
+        if (!h1 || !root) return;
+        try {
+          if (localStorage.getItem("nook-market-store-language") === "bn") {
+            h1.textContent = "অ্যাফিলিয়েট সেন্টার";
+            document.documentElement.lang = "bn";
+          }
+        } catch (e) { /* storage unavailable: EN h1, as before */ }
+        var sync = function () {
+          var shellH1 = root.querySelector("h1");
+          if (shellH1 && h1.isConnected) h1.remove();
+          else if (!shellH1 && !h1.isConnected) document.body.insertBefore(h1, root);
+        };
+        if (window.MutationObserver) {
+          new MutationObserver(sync).observe(root, { childList: true, subtree: true });
+        }
+        sync();
+      })();
+    </script>
+    <noscript>
+      <p style="padding:24px;font-family:system-ui,sans-serif">
+        The Nook Affiliate Center needs JavaScript. Please enable it, or
+        <a href="/commerce.html?view=affiliate">read about the affiliate programme</a>.
+      </p>
+    </noscript>
+  </body>
+</html>

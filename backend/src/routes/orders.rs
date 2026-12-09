@@ -1290,6 +1290,27 @@ async fn checkout(
     }
 
     tx.commit().await?;
+    // Affiliate attribution (032): cookie -> conversion + commission
+    // per created order, idempotent on order_id. Best-effort after
+    // commit like the notifications below — an attribution failure
+    // must never turn a placed order into a 500.
+    {
+        let cookie = headers
+            .get(axum::http::header::COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let ids: Vec<String> = created.iter().map(|o| o.order.id.clone()).collect();
+        if let Err(e) = super::affiliate::attribute_checkout(
+            &state.pool,
+            &auth.user_id,
+            cookie.as_deref(),
+            &ids,
+        )
+        .await
+        {
+            tracing::error!(error = %e, "affiliate checkout attribution failed");
+        }
+    }
     // B5-09 (FX-B4): notify the buyer that the order(s) were placed.
     // Best-effort — the orders are already committed, so a notification
     // failure must not turn a placed order into a 500.
@@ -1572,7 +1593,18 @@ async fn list_orders(
     State(state): State<AppState>,
     auth: AuthUser,
     Query(q): Query<OrderListQuery>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Paginated<Order>>> {
+    // Loop 41 strict params: `limit`/`offset`/`sort=banana`/
+    // bogus were silently ignored. FE sends exactly these
+    // (suite.js orderFilters + status/deleted/page/per_page,
+    // help.js search/page/per_page).
+    crate::models::validate_query_params(
+        &raw_query,
+        &[
+            "status", "search", "from", "to", "deleted", "page", "per_page",
+        ],
+    )?;
     if let Some(status) = &q.status {
         if !ALLOWED_STATUSES.contains(&status.as_str()) {
             return Err(ApiError::BadRequest(format!("unknown status '{status}'")));
@@ -2086,6 +2118,8 @@ async fn confirm_receipt(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // Affiliate lifecycle (delivered/payment_confirmed/approve), best-effort.
+    let _ = super::affiliate::sync_lifecycle(&state.pool, None, Some(&order_id)).await;
     let order = load_own_order(&state.pool, &auth.user_id, &order_id).await?;
     let detail = load_order_detail(&state.pool, order).await?;
     Ok(Json(ApiResponse::new(detail)))
@@ -2351,6 +2385,8 @@ async fn cancel_order(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // Affiliate lifecycle (cancelled -> commission reverse), best-effort.
+    let _ = super::affiliate::sync_lifecycle(&state.pool, None, Some(&order_id)).await;
     // B5-09 (FX-B4): notify the store owner that the buyer cancelled.
     // Best-effort — the cancel is already committed.
     if let Some(store_id) = &order.store_id {
@@ -3719,7 +3755,7 @@ mod tests {
         // Search by product name.
         let mut q = list_query();
         q.search = Some("Widget".into());
-        let page = list_orders(State(state.clone()), test_user(), Query(q))
+        let page = list_orders(State(state.clone()), test_user(), Query(q), Query(vec![]))
             .await
             .unwrap();
         assert_eq!(page.total, 1);
@@ -3727,7 +3763,7 @@ mod tests {
         // Search by store name.
         let mut q = list_query();
         q.search = Some("Forma".into());
-        let page = list_orders(State(state.clone()), test_user(), Query(q))
+        let page = list_orders(State(state.clone()), test_user(), Query(q), Query(vec![]))
             .await
             .unwrap();
         assert_eq!(page.total, 1);
@@ -3735,7 +3771,7 @@ mod tests {
         // Search by order-number fragment.
         let mut q = list_query();
         q.search = Some("SEARCH-2".into());
-        let page = list_orders(State(state.clone()), test_user(), Query(q))
+        let page = list_orders(State(state.clone()), test_user(), Query(q), Query(vec![]))
             .await
             .unwrap();
         assert_eq!(page.total, 1);
@@ -3743,7 +3779,7 @@ mod tests {
         let mut q = list_query();
         q.from = Some("2026-11-25".into());
         q.to = Some("2026-11-30".into());
-        let page = list_orders(State(state.clone()), test_user(), Query(q))
+        let page = list_orders(State(state.clone()), test_user(), Query(q), Query(vec![]))
             .await
             .unwrap();
         assert_eq!(page.total, 1);
@@ -3752,7 +3788,7 @@ mod tests {
         let mut q = list_query();
         q.from = Some("not-a-date".into());
         assert!(matches!(
-            list_orders(State(state.clone()), test_user(), Query(q))
+            list_orders(State(state.clone()), test_user(), Query(q), Query(vec![]))
                 .await
                 .unwrap_err(),
             ApiError::BadRequest(_)
@@ -3761,7 +3797,7 @@ mod tests {
         q.from = Some("2026-11-28".into());
         q.to = Some("2026-11-20".into());
         assert!(matches!(
-            list_orders(State(state.clone()), test_user(), Query(q))
+            list_orders(State(state.clone()), test_user(), Query(q), Query(vec![]))
                 .await
                 .unwrap_err(),
             ApiError::BadRequest(_)
@@ -3785,14 +3821,19 @@ mod tests {
                 .unwrap_err(),
             ApiError::NotFound(_)
         ));
-        let page = list_orders(State(state.clone()), test_user(), Query(list_query()))
-            .await
-            .unwrap();
+        let page = list_orders(
+            State(state.clone()),
+            test_user(),
+            Query(list_query()),
+            Query(vec![]),
+        )
+        .await
+        .unwrap();
         assert_eq!(page.total, 0);
         // Visible under ?deleted=true; second delete is a 409.
         let mut q = list_query();
         q.deleted = Some(true);
-        let page = list_orders(State(state.clone()), test_user(), Query(q))
+        let page = list_orders(State(state.clone()), test_user(), Query(q), Query(vec![]))
             .await
             .unwrap();
         assert_eq!(page.total, 1);
@@ -3838,7 +3879,7 @@ mod tests {
         assert_eq!(product_sold(&pool, "p1").await, 0);
         let mut q = list_query();
         q.deleted = Some(true);
-        let page = list_orders(State(state.clone()), test_user(), Query(q))
+        let page = list_orders(State(state.clone()), test_user(), Query(q), Query(vec![]))
             .await
             .unwrap();
         assert_eq!(page.total, 1);
@@ -4100,9 +4141,14 @@ mod tests {
         // The read triggers the sweep. Both orders still list (a
         // cancelled order is not hidden — only a soft-deleted one is),
         // but the overdue one is now cancelled.
-        let page = list_orders(State(state.clone()), test_user(), Query(list_query()))
-            .await
-            .unwrap();
+        let page = list_orders(
+            State(state.clone()),
+            test_user(),
+            Query(list_query()),
+            Query(vec![]),
+        )
+        .await
+        .unwrap();
         assert_eq!(page.total, 2);
         let overdue = page
             .items

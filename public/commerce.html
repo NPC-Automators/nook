@@ -36,8 +36,11 @@
          toggle still works); syncMeta rewrites them per view and
          drops them on not-found states. Static values = bare shell. -->
     <meta property="og:image" content="https://nook.npcautomators.com/favicon.ico" />
+    <meta property="og:image:alt" content="Nook Market logo" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:image" content="https://nook.npcautomators.com/favicon.ico" />
+    <meta name="twitter:title" content="Nook Market" />
+    <meta name="twitter:description" content="Nook Market is a marketplace for Bangladesh — browse categories, help, returns and seller pages. Prices are shown in taka (BDT)." />
     <link rel="alternate" hreflang="en" href="https://nook.npcautomators.com/commerce.html?lang=en" />
     <link rel="alternate" hreflang="bn" href="https://nook.npcautomators.com/commerce.html?lang=bn" />
     <link rel="alternate" hreflang="x-default" href="https://nook.npcautomators.com/commerce.html" />
@@ -50,6 +53,7 @@
     {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://nook.npcautomators.com/#organization","name":"Nook Market","url":"https://nook.npcautomators.com/","logo":"https://nook.npcautomators.com/favicon.ico"},{"@type":"WebSite","@id":"https://nook.npcautomators.com/#website","name":"Nook Market","url":"https://nook.npcautomators.com/","publisher":{"@id":"https://nook.npcautomators.com/#organization"},"inLanguage":["en","bn"],"potentialAction":{"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://nook.npcautomators.com/commerce.html?view=search&q={search_term_string}"},"query-input":"required name=search_term_string"}}]}
     </script>
     <link rel="icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>Nook Market</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <!-- Council L9 (FE-4, E7-P2-1): reserve the JS header's space in the
@@ -129,6 +133,21 @@
         .hdr-boot { grid-template: "logo acts" 44px "search search" 46px "nav nav" 1fr / 1fr auto; row-gap: 6px; }
         .hb-search { height: 46px; }
       }
+      /* Council Loop 39 FE-4 (E4 P2-1): seller CLS 0.089@1280 /
+         0.191@390 on every Seller Center tab — the buyer header
+         reserve + footer painted first, then .seller-layout landed
+         and suite.css body:has(.seller-layout) hid the chrome,
+         shifting main from y=114/161 to y=0. When the boot script
+         below proves a cached seller session (token + cached
+         seller/admin role) on view=seller, html.seller-boot applies
+         that same chrome-hidden frame from first paint, so main
+         starts at its final y. Guest/buyer landing never gets the
+         class (no cached seller role); if the session turns out
+         dead/buyer, the boot observer drops the class when the
+         landing/register renders instead of the layout. */
+      html.seller-boot #suite-header,
+      html.seller-boot .suite-footer { display: none; }
+      html.seller-boot #suite-main { padding: 0; min-height: 100dvh; }
     </style>
     <script>
       (function () {
@@ -157,6 +176,36 @@
           }
           if (params.get("view") === "cart" || params.get("disableNav") === "YES") {
             document.documentElement.classList.add("hdr-simple");
+          }
+          /* Council Loop 39 FE-4 (E4 P2-1): seller-boot frame (CSS
+             above). Gate on BOTH the token and the cached profile
+             role seller.js itself trusts for its first paint
+             (nook-market-seller-api-cache .me.role), so a guest or
+             buyer with a stale cache keeps the buyer header. The
+             observer removes the class if the gate resolves to the
+             landing/register (dead token, buyer) or the view leaves
+             seller, restoring chrome; a real Seller Center render
+             keeps it (suite.css :has rule agrees, so no shift
+             either way). */
+          if (params.get("view") === "seller" && localStorage.getItem("nook-token")) {
+            var sellerCache = null;
+            try { sellerCache = JSON.parse(localStorage.getItem("nook-market-seller-api-cache") || "null"); } catch (e3) {}
+            var sellerRole = sellerCache && sellerCache.me && sellerCache.me.role;
+            if (sellerRole === "seller" || sellerRole === "admin") {
+              document.documentElement.classList.add("seller-boot");
+              var sellerBootObserver = new MutationObserver(function () {
+                var main = document.getElementById("suite-main");
+                if (!main) return;
+                var viewNow = new URLSearchParams(location.search).get("view");
+                var gateFallback = main.querySelector(".seller-landing, .seller-register");
+                var leftSeller = viewNow !== "seller" && !main.querySelector(".skeleton-page");
+                if (gateFallback || leftSeller) {
+                  document.documentElement.classList.remove("seller-boot");
+                  sellerBootObserver.disconnect();
+                }
+              });
+              sellerBootObserver.observe(document.documentElement, { childList: true, subtree: true });
+            }
           }
           if (localStorage.getItem("nook-market-store-language") === "bn") {
             document.documentElement.lang = "bn";
@@ -266,6 +315,10 @@
             set('meta[name="description"]', "content", desc);
             set('meta[property="og:description"]', "content", desc);
             set('meta[property="og:title"]', "content", document.title || "Nook Market");
+            /* Loop 41 FE-4 (E5 P3-4): twitter title/desc mirror og
+               per view (static tags are the generic fallback). */
+            set('meta[name="twitter:title"]', "content", document.title || "Nook Market");
+            set('meta[name="twitter:description"]', "content", desc);
             set('meta[property="og:url"]', "content", path);
             set('link[rel="canonical"]', "href", path);
             set('meta[property="og:image"]', "content", siteOrigin + "/favicon.ico");
@@ -318,6 +371,16 @@
     <link
       rel="preload"
       href="/market-assets/jakarta.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <!-- Council Loop 39 FE-4 (E8 P3-5): Bricolage (headings, suite.css
+         @font-face) was discovered only via suite.css, starting
+         1.1-1.9s in on every commerce view. Preload like Jakarta. -->
+    <link
+      rel="preload"
+      href="/market-assets/bricolage-grotesque.woff2"
       as="font"
       type="font/woff2"
       crossorigin
@@ -386,17 +449,32 @@
          "Loading" for the whole boot — and forever on ipr, which has
          no JS skeleton to replace it). -->
     <main id="suite-main" class="suite-main" tabindex="-1"><div class="skeleton-page" role="status" aria-label="Loading"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span></div></main>
+        <!-- Council Loop 42 FE-4 (E5 P3 heading order): static chrome
+         contract — header/main carry no static heading, so no h2
+         precedes the view h1 suite.js renders into main; footer
+         headings stay h2 (correct level after the view h1, incl.
+         views with no main h2) and there is no static h4, so no
+         h2->h4 skip originates here. The rendered outline's
+         h2-before-h1 (header "Search by image" panel) and trailing
+         h4 ("Shop by brand" mega-menu) are JS-rendered in
+         storefront.js — FE-2 handoff, do not demote this footer
+         to h3/h4 to chase them (reopens the Loop 28 h1->h3 skip). -->
     <footer class="suite-footer">
       <div class="app-promo"><span class="footer-app-phone" aria-hidden="true"><svg viewBox="0 0 24 44" width="26" height="48" fill="none" stroke="#fff" stroke-width="1.6"><rect x="1" y="1" width="22" height="42" rx="4"/><rect x="9" y="4" width="6" height="2" rx="1" fill="#fff" stroke="none"/><rect x="4" y="9" width="16" height="24" rx="1.5" stroke="#b0b2b7" stroke-width="1"/><circle cx="12" cy="38" r="1.6" fill="#fff" stroke="none"/></svg></span><div><strong data-i18n="Get the Nook app">Get the Nook app</strong></div><span class="footer-app-badges"><span data-i18n="App Store — coming soon">App Store — coming soon</span><span data-i18n="Google Play — coming soon">Google Play — coming soon</span></span></div>
       <div class="footer-trending"><h2 data-i18n="Trending searches">Trending searches</h2><div class="search-chips"><a href="/commerce.html?view=search&amp;q=headphones" data-i18n="headphones">headphones</a><a href="/commerce.html?view=search&amp;q=watch" data-i18n="watch">watch</a><a href="/commerce.html?view=search&amp;q=lipstick" data-i18n="lipstick">lipstick</a><a href="/commerce.html?view=search&amp;q=backpack" data-i18n="backpack">backpack</a><a href="/commerce.html?view=search&amp;q=perfume" data-i18n="perfume">perfume</a><a href="/commerce.html?view=search&amp;q=laptop-sleeve" data-i18n="laptop-sleeve">laptop-sleeve</a><a href="/commerce.html?view=search&amp;q=scarf" data-i18n="scarf">scarf</a></div></div>
+      <!-- Loop 41 FE-4r2 (E1 P3-5, matches FE-1 home): Sell on Nook ->
+           seller-register (Seller Center -> seller, distinct); Return &
+           refund -> returns-policy (not orders tab); footer-legal keeps
+           only links not already in the grid above; no About page exists,
+           so "What is Nook Market?" -> #footer-seo below. -->
       <div class="footer-grid">
-        <div><h2 data-i18n="Customer service">Customer service</h2><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/commerce.html?view=contact" data-i18n="Contact">Contact</a><a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a><a href="/commerce.html?view=orders&amp;tab=returns" data-i18n="Return &amp; refund">Return &amp; refund</a><a href="/commerce.html?view=orders" data-i18n="Track your order">Track your order</a></div>
-        <div><h2 data-i18n="Shopping with us">Shopping with us</h2><a href="/commerce.html?view=categories" data-i18n="All categories">All categories</a><a href="/?department=deals#catalogue" data-i18n="Today's deals">Today's deals</a><a href="/commerce.html?view=wholesale" data-i18n="Wholesale">Wholesale</a><a href="/commerce.html?view=suppliers" data-i18n="Suppliers">Suppliers</a></div>
-        <div><h2 data-i18n="Collaborate with us">Collaborate with us</h2><a href="/commerce.html?view=seller" data-i18n="Sell on Nook">Sell on Nook</a><a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a><a href="/commerce.html?view=seller" data-i18n="Seller Center">Seller Center</a></div>
+        <div><h2 data-i18n="Customer service">Customer service</h2><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/commerce.html?view=contact" data-i18n="Contact">Contact</a><a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a><a href="/commerce.html?view=returns-policy" data-i18n="Return &amp; refund">Return &amp; refund</a><a href="/commerce.html?view=orders" data-i18n="Track your order">Track your order</a></div>
+        <div><h2 data-i18n="Shopping with us">Shopping with us</h2><a href="/commerce.html?view=categories" data-i18n="All categories">All categories</a><a href="/?department=deals#catalogue" data-i18n="Today's deals">Today's deals</a><a href="/commerce.html?view=wholesale" data-i18n="Wholesale">Wholesale</a><a href="/commerce.html?view=suppliers" data-i18n="Suppliers">Suppliers</a><a href="#footer-seo" data-i18n="What is Nook Market?">What is Nook Market?</a></div>
+        <div><h2 data-i18n="Collaborate with us">Collaborate with us</h2><a href="/commerce.html?view=seller-register" data-i18n="Sell on Nook">Sell on Nook</a><a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a><a href="/commerce.html?view=seller" data-i18n="Seller Center">Seller Center</a></div>
         <div><h2 data-i18n="Pay with">Pay with</h2><span data-i18n="Cash on delivery · Card · Mobile wallet">Cash on delivery · Card · Mobile wallet</span><span data-i18n="No live payments are collected.">No live payments are collected.</span></div>
       </div>
-      <p class="footer-seo" data-i18n="Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).">Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).</p>
-      <div class="footer-legal"><span data-i18n="Nook Market">Nook Market</span><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a><a href="/commerce.html?view=ipr" data-i18n="Report: IP infringement">Report: IP infringement</a><a href="/commerce.html?view=transparency" data-i18n="Transparency Center">Transparency Center</a><a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a><a href="/terms.html" data-i18n="Terms of Use">Terms of Use</a><a href="/seller-terms.html" data-i18n="Seller Terms">Seller Terms</a><a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a><a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a><a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a><a href="/robots.txt" data-i18n="Robots">Robots</a></div>
+      <p class="footer-seo" id="footer-seo" data-i18n="Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).">Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).</p>
+      <div class="footer-legal"><span data-i18n="Nook Market">Nook Market</span><a href="/commerce.html?view=ipr" data-i18n="Report: IP infringement">Report: IP infringement</a><a href="/commerce.html?view=transparency" data-i18n="Transparency Center">Transparency Center</a><a href="/terms.html" data-i18n="Terms of Use">Terms of Use</a><a href="/seller-terms.html" data-i18n="Seller Terms">Seller Terms</a><a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a><a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a><a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a><a href="/robots.txt" data-i18n="Robots">Robots</a></div>
     </footer>
     <dialog id="suite-dialog">
       <div class="panel-head">
@@ -410,5 +488,6 @@
     <div class="toast" id="suite-toast" role="status"></div>
     <script defer src="/market-assets/pwa.js"></script>
     <script defer src="/market-assets/shortcuts.js"></script>
+    <script defer src="/market-assets/affiliate-track.js"></script>
   </body>
 </html>

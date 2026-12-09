@@ -8,7 +8,7 @@
 //! stock)` on every write (scan bug #7); a line whose product is out of
 //! stock cannot be added (400).
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -515,7 +515,10 @@ fn cart_response_with_unavailable(
 async fn get_cart(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<ApiResponse<CartResponse>>> {
+    // Loop 41 strict params: FE sends none (suite-data.js).
+    crate::models::validate_query_params(&raw_query, &[])?;
     let (lines, unavailable) = load_cart_lines_with_unavailable(&state.pool, &auth.user_id).await?;
     Ok(Json(ApiResponse::new(cart_response_with_unavailable(
         &lines,
@@ -534,6 +537,7 @@ struct AddToCartBody {
 async fn add_to_cart(
     State(state): State<AppState>,
     auth: AuthUser,
+    headers: axum::http::HeaderMap,
     Json(body): Json<AddToCartBody>,
 ) -> Result<Json<ApiResponse<CartResponse>>> {
     let requested = body.qty.unwrap_or(1);
@@ -550,6 +554,23 @@ async fn add_to_cart(
     // post-commit reload stays outside the retry, so a failure after
     // commit can never double-add.
     let clamp = retry_on_busy(|| add_to_cart_tx(&state, &auth, &body, requested)).await?;
+    // Affiliate journey event (032), best-effort: attribution comes
+    // from the nook_aff_ref cookie; failure never breaks the cart.
+    {
+        let cookie = headers
+            .get(axum::http::header::COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let _ = super::affiliate::record_journey_event(
+            &state.pool,
+            "add_to_cart",
+            Some(&body.product_id),
+            cookie.as_deref(),
+            None,
+            Some(&auth.user_id),
+        )
+        .await;
+    }
     let lines = load_cart_lines(&state.pool, &auth.user_id).await?;
     Ok(Json(ApiResponse::new(cart_response_with_unavailable(
         &lines,
@@ -1082,6 +1103,7 @@ mod tests {
         let resp = add_to_cart(
             State(state),
             buyer(),
+            axum::http::HeaderMap::new(),
             Json(AddToCartBody {
                 product_id: "p-stock".into(),
                 variant_id: None,
@@ -1129,6 +1151,7 @@ mod tests {
         let resp = add_to_cart(
             State(state),
             buyer(),
+            axum::http::HeaderMap::new(),
             Json(AddToCartBody {
                 product_id: "p-shared".into(),
                 variant_id: Some("v-big".into()),
@@ -1149,6 +1172,7 @@ mod tests {
         let resp = add_to_cart(
             State(state),
             buyer(),
+            axum::http::HeaderMap::new(),
             Json(AddToCartBody {
                 product_id: "p-stock".into(),
                 variant_id: None,
@@ -1174,6 +1198,7 @@ mod tests {
         let resp = add_to_cart(
             State(state),
             buyer(),
+            axum::http::HeaderMap::new(),
             Json(AddToCartBody {
                 product_id: "p-capped".into(),
                 variant_id: None,
@@ -1196,6 +1221,7 @@ mod tests {
         let added = add_to_cart(
             State(state.clone()),
             buyer(),
+            axum::http::HeaderMap::new(),
             Json(AddToCartBody {
                 product_id: "p-stock".into(),
                 variant_id: None,
@@ -1246,6 +1272,7 @@ mod tests {
         let _ = add_to_cart(
             State(state.clone()),
             buyer(),
+            axum::http::HeaderMap::new(),
             Json(AddToCartBody {
                 product_id: "p-stock".into(),
                 variant_id: Some("v-m".into()),
@@ -1272,6 +1299,7 @@ mod tests {
             let _ = add_to_cart(
                 State(state.clone()),
                 buyer(),
+                axum::http::HeaderMap::new(),
                 Json(AddToCartBody {
                     product_id: "p-stock".into(),
                     variant_id: Some(vid.into()),
@@ -1339,6 +1367,7 @@ mod tests {
             let resp = add_to_cart(
                 State(state.clone()),
                 buyer(),
+                axum::http::HeaderMap::new(),
                 Json(AddToCartBody {
                     product_id: "p-stock".into(),
                     variant_id: None,
@@ -1350,7 +1379,9 @@ mod tests {
             assert_eq!(resp.data.stores.len(), 1);
             assert_eq!(resp.data.stores[0].lines.len(), 1);
         }
-        let cart = get_cart(State(state), buyer()).await.unwrap();
+        let cart = get_cart(State(state), buyer(), Query(vec![]))
+            .await
+            .unwrap();
         assert_eq!(cart.data.stores[0].lines.len(), 1);
         assert_eq!(cart.data.stores[0].lines[0].qty, 2);
         assert_eq!(cart.data.item_count, 2);
@@ -1370,6 +1401,7 @@ mod tests {
         let _ = add_to_cart(
             State(state.clone()),
             buyer(),
+            axum::http::HeaderMap::new(),
             Json(AddToCartBody {
                 product_id: "p-stock".into(),
                 variant_id: None,
@@ -1381,6 +1413,7 @@ mod tests {
         let resp = add_to_cart(
             State(state.clone()),
             buyer(),
+            axum::http::HeaderMap::new(),
             Json(AddToCartBody {
                 product_id: "p-stock".into(),
                 variant_id: Some("v-m".into()),
@@ -1414,14 +1447,26 @@ mod tests {
                 qty: Some(1),
             };
             let (first, second) = tokio::join!(
-                add_to_cart(State(state.clone()), buyer(), Json(body())),
-                add_to_cart(State(state.clone()), buyer(), Json(body())),
+                add_to_cart(
+                    State(state.clone()),
+                    buyer(),
+                    axum::http::HeaderMap::new(),
+                    Json(body())
+                ),
+                add_to_cart(
+                    State(state.clone()),
+                    buyer(),
+                    axum::http::HeaderMap::new(),
+                    Json(body())
+                ),
             );
             let first = first.expect("first concurrent add must succeed");
             let second = second.expect("second concurrent add must succeed");
             assert_eq!(first.data.stores[0].lines.len(), 1);
             assert_eq!(second.data.stores[0].lines.len(), 1);
-            let cart = get_cart(State(state), buyer()).await.unwrap();
+            let cart = get_cart(State(state), buyer(), Query(vec![]))
+                .await
+                .unwrap();
             assert_eq!(
                 cart.data.stores[0].lines.len(),
                 1,
@@ -1476,6 +1521,7 @@ mod tests {
                 add_to_cart(
                     State(state),
                     buyer(),
+                    axum::http::HeaderMap::new(),
                     Json(AddToCartBody {
                         product_id: "p-stock".into(),
                         variant_id: None,
@@ -1498,7 +1544,9 @@ mod tests {
             failures.is_empty(),
             "concurrent adds under a competing writer must not fail: {failures:?}"
         );
-        let cart = get_cart(State(state), buyer()).await.unwrap();
+        let cart = get_cart(State(state), buyer(), Query(vec![]))
+            .await
+            .unwrap();
         assert_eq!(cart.data.stores[0].lines.len(), 1);
         assert_eq!(cart.data.stores[0].lines[0].qty, 24);
         assert_eq!(cart.data.item_count, 24);
@@ -1528,6 +1576,7 @@ mod tests {
         let _ = add_to_cart(
             State(state.clone()),
             auth.clone(),
+            axum::http::HeaderMap::new(),
             Json(AddToCartBody {
                 product_id: "p-stock".into(),
                 variant_id: None,
@@ -1561,13 +1610,14 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         // Add/delete/clear share the exhausted bucket and write
         // nothing; the line survives at qty 2.
         assert!(matches!(
             add_to_cart(
                 State(state.clone()),
                 auth.clone(),
+                axum::http::HeaderMap::new(),
                 Json(AddToCartBody {
                     product_id: "p-capped".into(),
                     variant_id: None,
@@ -1576,7 +1626,7 @@ mod tests {
             )
             .await
             .unwrap_err(),
-            ApiError::TooManyRequests(_)
+            ApiError::TooManyRequests(..)
         ));
         assert!(matches!(
             delete_cart_item(
@@ -1588,13 +1638,13 @@ mod tests {
             )
             .await
             .unwrap_err(),
-            ApiError::TooManyRequests(_)
+            ApiError::TooManyRequests(..)
         ));
         assert!(matches!(
             clear_cart(State(state.clone()), auth.clone())
                 .await
                 .unwrap_err(),
-            ApiError::TooManyRequests(_)
+            ApiError::TooManyRequests(..)
         ));
         let qty: i64 = sqlx::query_scalar(
             "SELECT qty FROM carts WHERE user_id = 'l20-cart' AND product_id = 'p-stock'",
@@ -1607,6 +1657,7 @@ mod tests {
         let _ = add_to_cart(
             State(state),
             buyer(),
+            axum::http::HeaderMap::new(),
             Json(AddToCartBody {
                 product_id: "p-stock".into(),
                 variant_id: None,
