@@ -262,9 +262,8 @@
       var body = sub === "profile" ? profileHTML()
         : sub === "kyc" ? kycHTML()
         : sub === "notifications" ? notificationsHTML() : supportHTML();
-      container.innerHTML = '<div class="affm"><div><h2>' + esc(t("Account", "অ্যাকাউন্ট")) +
-        '</h2><p class="affm-muted">' + esc(t("Profile, verification, notifications and support.",
-          "প্রোফাইল, যাচাই, বিজ্ঞপ্তি ও সাপোর্ট।")) + "</p></div>" + tabsHTML() + body + "</div>";
+      /* U17: shell already shows title+desc; no duplicate heading */
+      container.innerHTML = '<div class="affm">' + tabsHTML() + body + "</div>";
       bind();
     }
 

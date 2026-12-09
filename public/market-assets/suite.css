@@ -389,6 +389,28 @@ body:not(.nav-at-top) .market-header .market-nav {
   margin-block: 6px 14px;
   color: var(--muted);
 }
+/* Loop 39 FE-2 r2 (FE-1 F1-2 parity): did-you-mean slot inside the
+   suite search zero-result card. Fixed 44px row reserved in the
+   first paint so the verified correction fills it without shifting
+   the card/CTAs below (CLS); the link itself is a 44px target.
+   Mirrors market.css .did-you-mean. */
+.empty-suite p.did-you-mean {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 44px;
+  margin-block: 0 6px;
+  font-size: 14px;
+}
+.empty-suite p.did-you-mean a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0 2px;
+  padding: 0 4px;
+  font-weight: 800;
+  color: var(--red-text, var(--ink));
+}
 .directory-search,
 .suite-form label {
   display: grid;
@@ -406,6 +428,12 @@ body:not(.nav-at-top) .market-header .market-nav {
 .directory-search {
   max-width: 520px;
   margin-bottom: 10px;
+}
+/* Loop 38 FE-2r2: #directory-count starts empty and gains its
+   "N departments" text on the first finder keystroke — reserve one
+   line so the grid below does not shift down when it appears. */
+#directory-count {
+  min-height: 1.5em;
 }
 .suite-main input:not([type="checkbox"]),
 .suite-main select,
@@ -751,7 +779,7 @@ body:not(.nav-at-top) .market-header .market-nav {
 }
 .pdp-tabs {
   margin-top: 20px;
-  scroll-margin-top: 12px;
+  scroll-margin-top: 0;
 }
 .section-tabs {
   display: flex;
@@ -2304,17 +2332,20 @@ body:has(#eva-widget) .suite-footer { padding-bottom: 80px; }
    lands content under it. scroll-padding-top covers scrollIntoView /
    focus / anchor scrolling site-wide; scroll-margin-top covers the
    seller-register heading/sections and the new landing sections. */
+/* L44 FE-2 r2 (FE-4 handoff): scroll-margin STACKS on scroll-padding
+   in Chrome — margin 130 + padding 130 landed sections ~260px down.
+   Padding alone gives the header clearance, so margins here are 0. */
 html { scroll-padding-top: 130px; }
 .seller-register .suite-heading,
 .seller-register > section,
 .seller-register .seller-step,
-.seller-landing > section { scroll-margin-top: 130px; }
+.seller-landing > section { scroll-margin-top: 0; }
 @media (max-width: 767px) {
   html { scroll-padding-top: 175px; }
   .seller-register .suite-heading,
   .seller-register > section,
   .seller-register .seller-step,
-  .seller-landing > section { scroll-margin-top: 175px; }
+  .seller-landing > section { scroll-margin-top: 0; }
 }
 /* Loop 68 FIX-1 (K1): logged-out seller landing layout. */
 .seller-landing { display: grid; gap: 16px; }
@@ -2453,10 +2484,12 @@ html { scroll-padding-top: 130px; }
 .more-ways h2 { font-size: 16px; }
 .for-you-pill { background: var(--ink); color: #fff; border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 800; }
 /* Wholesale category page. */
-.wholesale-nav { position: sticky; top: 0; z-index: 5; background: #fff; display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); padding: 8px 0; margin-top: 8px; scrollbar-width: none; }
+.wholesale-nav { position: sticky; top: var(--nook-header-h, 114px); z-index: 5; background: #fff; display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); padding: 8px 0; margin-top: 8px; scrollbar-width: none; }
 .wholesale-nav::-webkit-scrollbar { display: none; }
 .wholesale-nav a { padding: 8px 12px; white-space: nowrap; font-size: 13px; font-weight: 700; color: var(--ink); border-bottom: 2px solid transparent; }
 .wholesale-nav a.active { border-bottom-color: var(--ink); }
+/* L41 FE-2 (E6): fallback before JS measures the header (mobile header ~161px). */
+@media (max-width: 767px) { .wholesale-nav { top: var(--nook-header-h, 161px); } }
 .bf-banner.wholesale-banner strong { color: #fff; font-size: 14px; }
 .wholesale-tabs button.active { font-weight: 800; }
 .tile-row-wrap { display: flex; align-items: center; gap: 8px; margin: 4px 0 14px; }
@@ -3261,6 +3294,16 @@ html { scroll-padding-top: 130px; }
   }
   .rich-copy > .muted { font-size: 11px; line-height: 1.35; }
 }
+/* L46 FE-2 (E6 P3-2): at 320 the search card is ~123px wide and the
+   ship-note needs 3 lines (EN+BN) — the 2-line clamp above clipped
+   it with an ellipsis. Allow the 3rd line at <=340px only; the
+   taller min-height keeps card rows aligned. */
+@media (max-width: 340px) {
+  .rich-copy > .ship-note {
+    -webkit-line-clamp: 3;
+    min-height: 4.05em;
+  }
+}
 
 /* D2-14: pager links reach a usable target (Prev/Next is F3). */
 .pager a { display: inline-flex; align-items: center; min-height: 44px; }
@@ -3269,6 +3312,8 @@ html { scroll-padding-top: 130px; }
 /* D2-19: department subcategory links (higher specificity than the
    later storefront.css 24px rule). */
 .directory-grid .department-card div a { min-height: 32px; }
+/* L41 FE-2 (E5): wholesale anchor on category cards. */
+.dept-wholesale-link { display: inline-flex; align-items: center; min-height: 32px; margin-inline-start: 10px; font-size: 13px; font-weight: 800; }
 /* D2-20: wholesale nav scroll cue, 44px tile arrows, 2-line tile
    labels so baselines match. */
 .wholesale-nav {
@@ -3381,7 +3426,8 @@ html { scroll-padding-top: 130px; }
 .mini-copy small { font-size: 11px; }
 .mini-copy h3 {
   line-height: 1.4;
-  min-height: 2.8em;
+  /* L39 FE-2 (F2-7): tile title tap target 34 -> 44px. */
+  min-height: 44px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -4073,6 +4119,50 @@ body:has(.seller-layout) .suite-main {
   background: var(--tile);
 }
 html:has(.seller-layout) { scroll-padding-top: 76px; }
+/* Loop 45 FE-2 (E4 P2-1, suite.css half): geometry reserve keyed to
+   FE-4's pre-paint contract class html.seller-shell-pending (set in
+   commerce.html head when view=seller + token + cached role
+   seller/admin or unknown/cold; html.seller-boot rides alongside).
+   Mirror the settled body:has(.seller-layout) frame above from the
+   first paint — commerce header/footer hidden, main at y=0 with no
+   padding, full viewport height, tile canvas — so the seller shell
+   render moves nothing (cold CLS was 0.089@1280 / 0.191@390 from
+   MAIN jumping 114/161px). The static skeleton sits in the seller
+   content column (248px sidebar + 24px pad, below the 64px topbar)
+   instead of under the buyer header; it is replaced by the shell,
+   never moved. Classes are dropped by FE-4's observer if the gate
+   resolves to landing/register, restoring buyer chrome then. */
+html.seller-shell-pending #suite-header,
+html.seller-shell-pending .suite-footer,
+html.seller-boot #suite-header,
+html.seller-boot .suite-footer { display: none; }
+html.seller-shell-pending #suite-main,
+html.seller-boot #suite-main {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  max-width: none;
+  background: var(--tile);
+}
+html.seller-shell-pending { scroll-padding-top: 76px; }
+html.seller-shell-pending #suite-main > .skeleton-page {
+  /* Padding, not margin: a top margin collapses through the
+     padding-less main and shoves BODY to y=84, then back to y=0
+     when the shell replaces the skeleton (CLS 0.066/0.100). */
+  padding: 84px 24px 24px 272px;
+}
+@media (max-width: 1024px) {
+  /* Sidebar collapses to the 72px rail at this width. */
+  html.seller-shell-pending #suite-main > .skeleton-page {
+    padding-left: 96px;
+  }
+}
+@media (max-width: 768px) {
+  /* Sidebar is off-canvas; content pad is 16px. */
+  html.seller-shell-pending #suite-main > .skeleton-page {
+    padding: 84px 16px 16px;
+  }
+}
 #modal-title:empty { display: none; }
 
 .seller-layout {
@@ -5170,7 +5260,8 @@ a.seller-ops-chip:hover { border-color: var(--ink); }
 }
 .seller-w3-guides-rail nav a:hover { background: var(--tile); }
 .seller-w3-guides-main { min-width: 0; }
-.seller-w3-guide-sec { font-size: 16px; font-weight: 700; margin: 20px 0 6px; scroll-margin-top: 84px; }
+/* seller shell padding is 76px; 76+8=84 landing (was 84 margin stacking to 160) */
+.seller-w3-guide-sec { font-size: 16px; font-weight: 700; margin: 20px 0 6px; scroll-margin-top: 8px; }
 .seller-w3-guide-sec:first-of-type { margin-top: 8px; }
 .seller-w3-accordion { border-bottom: 1px solid var(--line); }
 .seller-w3-accordion summary {
@@ -5257,4 +5348,211 @@ a.seller-ops-chip:hover { border-color: var(--ink); }
 }
 @media (max-width: 650px) {
   .seller-w3-trend > div:nth-last-child(2) small { visibility: hidden; }
+}
+
+/* Council L37 FE-2 (F2-4, E3 tap): addresses makeDefault checkbox
+   measured 13x24 in an h30 label — the address form was missing from
+   the cart/checkout 44px label list above. Label is the hit area
+   (min-height/min-width 44), box 24px like checkout. Appended after
+   the Seller Center redesign waves; buyer address form only. */
+body #suite-main .suite-form[data-form="address"] label.facet-check {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+body #suite-main .suite-form[data-form="address"] label.facet-check input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  margin: 0;
+}
+
+/* Council L38 FE-2 (F2-6/F2-7/F2-8): cart line buttons h40 -> 44
+   at desktop, PDP delivery "Change" 59x28 -> 44, makeDefault
+   checkbox input itself 24x24 -> 44 hit area, wholesale long-q
+   H2 wraps instead of overflowing (500-char q = 4831px). */
+body #suite-main .cart-line .quiet { min-height: 44px; }
+body #suite-main .pdp .buy-service .quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+body #suite-main .suite-form[data-form] label.facet-check input[type="checkbox"][name="makeDefault"] {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+}
+.wholesale-q-title { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+
+/* L39 FE-2 (F2-3): checkout review edit links reach 44px. */
+.summary-edit-links a, .summary-edit-link { display: inline-flex; align-items: center; min-height: 44px; }
+.summary-line a { display: inline-flex; align-items: center; min-height: 44px; }
+.order-summary .summary-edit-links { justify-content: flex-start; gap: 8px; }
+
+/* L40 FE-2 (E6/E2): tile title tap target. Root cause of the L39
+   miss: the 44px rule was scoped to .search-grid only, and the
+   .mini-copy h3 min-height does not apply to richCard titles
+   (.rich-copy > a > h3, min-height 34px) — dept landing-grid and
+   cart/orders more-to-love richCards stayed h34. Generalise the
+   same no-CLS trick to every rich-card title link at touch widths:
+   visual title stays 34px, hit area grows 5px into card padding /
+   tagline gap via negative margin, so baselines do not move. */
+@media (max-width: 768px) {
+  .rich-card .rich-copy > a {
+    box-sizing: border-box;
+    display: block;
+    min-height: 44px;
+    margin-block: -5px;
+    padding-block: 5px;
+    position: relative;
+    z-index: 1;
+  }
+}
+/* L40 FE-2 (E2): cart qty>stock notice + PDP store-rating skeleton
+   placeholder (settled line height, no false zero claim). */
+.cart-stock-notice {
+  color: var(--red-dark, #b3261e);
+  background: var(--red-soft, #fdecea);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 6px 0;
+}
+.store-rating-pending {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  min-width: 44px;
+}
+.store-rating-skeleton {
+  display: inline-block;
+  width: 180px;
+  max-width: 60vw;
+  height: 12px;
+}
+@media (max-width: 768px) {
+  .store-rating-pending { min-height: 44px; }
+}
+
+/* L42 FE-2 P3 bundle */
+/* brand/filter chips + affiliate buttons: 44px tap at every width (was h30 @768, h42.9) */
+.filter-chip { min-height: 44px; display: inline-flex; align-items: center; }
+.af-btn { min-height: 44px; }
+/* dispute evidence links: 44px tap target (was 36x16) */
+.evidence-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
+/* demoted chrome headings keep heading look */
+.chrome-heading { font-weight: 800; margin: 0; }
+/* zoom 200% (~195px): header must reflow, no min-width overflow */
+@media (max-width: 320px) {
+  body .market-header, body .market-header-main, body .market-header form { min-width: 0 !important; max-width: 100vw; }
+  body .market-header-main { flex-wrap: wrap; }
+  body .market-header .search-form, body .market-header form[role="search"] { flex: 1 1 120px; min-width: 0 !important; }
+  body .market-header input[type="search"], body .market-header input { min-width: 0 !important; width: 100%; }
+  body .market-header select { max-width: 72px; }
+}
+/* landscape phones: header inputs >=16px (iOS focus zoom) */
+@media (orientation: landscape) and (max-height: 500px) {
+  body .market-header input, body .market-header select, body .market-header textarea { font-size: 16px !important; }
+}
+
+@media (max-width: 320px) {
+  body .market-header-main { display: flex !important; flex-wrap: wrap; gap: 4px; }
+  body .market-header-main .market-search { order: 10; flex: 1 1 100%; width: auto; }
+  body .market-header-main .market-logo { flex: 0 1 auto; }
+}
+
+@media (max-width: 320px) {
+  .store-card-main, .store-card-main > *, .pdp-shortcuts { min-width: 0 !important; flex-wrap: wrap; }
+  .footer-app-badges { flex-wrap: wrap; }
+}
+@media (max-width: 320px) {
+  .footer-app-badges, .footer-app-badges > * { max-width: 100%; box-sizing: border-box; }
+  .suite-footer, footer { padding-left: 8px; padding-right: 8px; box-sizing: border-box; }
+}
+
+/* Loop 43 FE-2 (E6 P3-3): forced-colors — CSS-mask glyph icons
+   (wishlist/cart/search-submit/account) were stripped to blank
+   boxes because FC discards background colours. Paint the mask in
+   ButtonText so the glyph shape survives; badges/labels keep a
+   visible border; focus stays a system outline. */
+@media (forced-colors: active) {
+  .glyph { background-color: ButtonText !important; forced-color-adjust: none; }
+  .ad-label, .bf-tag, .superdeals-badge, .discount-pct, .welcome-strip,
+  .bundle-tag, .review-chip, .filter-chip { border: 1px solid ButtonText; }
+  .product-no-image svg, .img-fallback-label { color: ButtonText; }
+  a:focus-visible, button:focus-visible, input:focus-visible,
+  select:focus-visible, textarea:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+}
+/* Loop 43 FE-2 (E6 P3-2): zoom ~195px residual — store grid cards
+   held a 200px floor (ovf 17) and the search layout/facets could
+   not shrink. Single minmax(0,1fr) column, cards/inputs min-width 0. */
+@media (max-width: 320px) {
+  .store-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .store-grid .product-card, .store-grid .product-visual,
+  .store-grid .product-info, #store-page * { min-width: 0; }
+  .store-grid .product-card img { max-width: 100%; height: auto; }
+  .search-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  .search-facets, .search-facets input, .search-facets select { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .search-recents .search-chips { flex-wrap: wrap; }
+}
+.search-recents { margin: 8px 0; }
+.search-recents .search-chips a { min-height: 44px; display: inline-flex; align-items: center; box-sizing: border-box; }
+.search-recents .small-heading button { min-height: 44px; }
+
+/* L44 FE-2 (E5/E6 P3): TOC / legal anchor landings in the commerce
+   SPA clear the sticky header (commerce.html carries the same
+   140/175px rule for .policy-body/.contact-layout; this is the
+   suite.css belt for section[id]/h2 targets it renders). */
+/* L44 FE-2 r2: was 140/175px margin stacking on the 130/175px
+   scroll-padding (landings ~270/350px). Zero margin — padding alone
+   lands headings at 130/175, matching FE-4's commerce override. */
+#suite-main .policy-body h2,
+#suite-main .contact-layout h2,
+#suite-main section[id] > h2 { scroll-margin-top: 0; }
+
+/* ==== Audit D (U09/U11) — appended, palette unchanged ==== */
+/* U09: wholesale fold — compact B2B bar/hero/category rail so the
+   first product/supplier results rise. Heights only; 44px targets
+   and every link/tab stay. */
+.biz-bar { padding: 6px 14px; margin: 8px 0; gap: 12px; row-gap: 6px; }
+.biz-hero { padding: 16px 20px; margin: 8px 0; }
+.biz-hero h1.biz-hero-title { margin-bottom: 4px; }
+.biz-hero-kicker { font-size: 20px; }
+.biz-hero-off { font-size: 16px; margin-top: 2px; }
+.wholesale-nav { padding: 2px 0; margin-top: 4px; }
+.bf-banner.wholesale-banner { padding: 8px 14px; margin: 8px 0; }
+.tile-row { gap: 8px; padding: 2px 0; }
+.tile-row-tile { width: 88px; }
+.tile-thumb { width: 56px; height: 56px; }
+.biz-search { margin: 8px 0 2px; }
+.biz-tabs { margin-top: 8px; }
+@media (max-width: 760px) {
+  .biz-hero { padding: 12px 14px; }
+  .biz-hero-kicker { font-size: 18px; }
+  /* Same overflow affordance as the main nav rail (U03 pattern). */
+  .wholesale-nav {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+    padding-right: 32px;
+  }
+}
+/* U11: coming-soon app strip compact — one slim row, small phone
+   glyph + badge pills; no fake store links added. */
+.app-promo { padding: 8px 12px; margin-bottom: 12px; gap: 8px; }
+.app-promo strong { font-size: 13px; }
+.app-promo .footer-app-phone svg { width: 16px; height: 28px; display: block; }
+.app-promo .footer-app-badges { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.app-promo .footer-app-badges span { font-size: 11px; padding: 4px 10px; border-radius: 999px; }
+@media (max-width: 560px) {
+  .app-promo .footer-app-phone { display: none; }
+  .app-promo { justify-content: flex-start; }
 }

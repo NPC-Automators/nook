@@ -5,12 +5,43 @@
 //! | `DATABASE_URL`         | `sqlite://nook.db`      | Relative to the backend dir    |
 //! | `JWT_SECRET`           | **(required)**          | ≥ 32 chars; startup fails without it unless `NOOK_DEV=1` (B1-01) |
 //! | `NOOK_DEV`             | unset                   | `1` = dev-only escape: allows a missing/short `JWT_SECRET` |
-//! | `NOOK_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS origins (B1-08) |
-//! | `TRUST_PROXY`         | unset                   | Trusted proxy peers (`loopback`, IP addresses, or CIDRs) |
+//! | `NOOK_ALLOWED_ORIGINS` | prod + localhost (below) | Comma-separated CORS origins (B1-08); setting it REPLACES the default allowlist |
 //! | `PORT`                 | `3001`                  | Listens on 127.0.0.1           |
+//! | `TRUST_PROXY`          | *(unset = trust none)*  | Peers whose `CF-Connecting-IP` / `X-Forwarded-For` may be trusted for the client IP (Loop 29, E7 P2-1). See [`TrustProxy`]. |
+//!
+//! # `TRUST_PROXY` — required for the production tunnel
+//!
+//! Safe default: **unset trusts nobody** — forwarded-IP headers are
+//! ignored and every rate-limit / auth-lockout bucket keys on the TCP
+//! peer. That is correct for a directly exposed backend, but behind
+//! the production topology (browser → Cloudflare edge → cloudflared
+//! on loopback → frontend proxy :3000 → this backend :3001) it would
+//! collapse every client into the single loopback bucket. Production
+//! must therefore set, in the environment the watchdog launches the
+//! backend with (`.live-env`):
+//!
+//! ```text
+//! TRUST_PROXY=loopback
+//! ```
+//!
+//! `loopback` trusts forwarded headers only when the TCP peer is a
+//! loopback address (the local frontend proxy / cloudflared). A
+//! comma-separated list of IPs / CIDRs (e.g.
+//! `TRUST_PROXY=127.0.0.1,::1,10.0.0.0/8`) names trusted proxy peers
+//! explicitly; `loopback` may be mixed into the list. Invalid values
+//! fail startup — a typo must never silently widen or drop trust.
+//!
+//! Hard deploy invariant that comes with `TRUST_PROXY=loopback`:
+//! ports 3000/3001 must never be reachable except through the
+//! Cloudflare tunnel. Anyone who can reach the frontend proxy
+//! directly can still forge `CF-Connecting-IP` (the proxy forwards
+//! it; only the Cloudflare edge overwrites it), so the tunnel must
+//! remain the sole ingress — no LAN exposure, no port-forward, no
+//! second (non-Cloudflare) tunnel to :3000.
 
 use std::env;
 use std::net::IpAddr;
+use std::time::Duration;
 
 use axum::http::{header, HeaderValue, Method};
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer, ExposeHeaders};
@@ -26,117 +57,213 @@ pub const JWT_MAX_SESSION_SECS: i64 = 30 * 24 * 60 * 60;
 /// Minimum JWT secret length, in characters (B1-01).
 pub const JWT_MIN_SECRET_LEN: usize = 32;
 
-/// Default CORS origin (local frontend).
-pub const DEFAULT_CORS_ORIGIN: &str = "http://localhost:3000";
+/// Default CORS allowlist (Loop 30 P2): the production origin plus
+/// the local frontend. Production previously defaulted to
+/// localhost only (`.live-env` sets no `NOOK_ALLOWED_ORIGINS`), so
+/// any cross-origin call from the real site was refused; the site
+/// itself is same-origin via the frontend proxy, which masked it.
+/// `NOOK_ALLOWED_ORIGINS`, when set, replaces this list entirely.
+pub const DEFAULT_CORS_ORIGINS: &[&str] =
+    &["https://nook.npcautomators.com", "http://localhost:3000"];
 
+/// Preflight cache lifetime (`Access-Control-Max-Age`, Loop 30
+/// P2): without it browsers re-preflight every non-simple request.
+/// 1 h is inside every browser cap (Chrome 2 h, Firefox 24 h) and
+/// short enough that an allowlist change takes effect same-day.
+pub const CORS_MAX_AGE: Duration = Duration::from_secs(3600);
+
+/// Response headers cross-origin JS may read (Loop 31 P2-2). None
+/// of these are CORS-safelisted, so without
+/// `Access-Control-Expose-Headers` an allowlisted cross-origin
+/// caller could see a 429/200 but not the `RateLimit-*` /
+/// `Retry-After` values it needs to back off, nor `ETag` /
+/// `Content-Range` for conditional/range reads, nor `Allow` on a
+/// 405 (Loop 33, E7 P3-1). Single source of truth: the
+/// `CorsLayer` below and the 429/404/405 stamp in `main.rs`
+/// (those responses are produced outside the CORS route layer)
+/// both use this list, so the two can never drift.
 pub const CORS_EXPOSE_HEADERS: &[&str] = &[
-    "allow",
-    "etag",
     "ratelimit-limit",
     "ratelimit-remaining",
     "ratelimit-reset",
     "retry-after",
-    "server-timing",
+    "etag",
+    "content-range",
+    "allow",
 ];
 
-#[derive(Debug, Clone, Default)]
+/// Which TCP peers may speak for the real client via
+/// `CF-Connecting-IP` / `X-Forwarded-For` (Loop 29, E7 P2-1).
+///
+/// The old rule — trust forwarded headers from ANY loopback peer,
+/// unconditionally — meant any non-Cloudflare route to the stack
+/// (LAN, port-forward, another tunnel, a local process) could rotate
+/// the header per request and mint a fresh rate-limit / auth-lockout
+/// IP bucket on demand. Trust is now explicit opt-in via
+/// `TRUST_PROXY` (see module docs): unset/empty/`off` trusts nobody.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TrustProxy {
-    loopback: bool,
-    networks: Vec<TrustedNetwork>,
+    entries: Vec<TrustEntry>,
 }
 
-#[derive(Debug, Clone)]
-struct TrustedNetwork {
-    address: IpAddr,
-    prefix: u32,
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TrustEntry {
+    /// Any loopback peer (127.0.0.0/8, ::1) — the cloudflared +
+    /// frontend-proxy topology, where both hops are local.
+    Loopback,
+    /// A single proxy IP or CIDR range.
+    Net(IpAddr, u8),
 }
 
 impl TrustProxy {
+    /// Trust nobody (the safe default).
     pub fn none() -> Self {
         Self::default()
     }
 
+    /// Trust loopback peers only (production tunnel topology).
     pub fn loopback() -> Self {
         Self {
-            loopback: true,
-            ..Self::default()
+            entries: vec![TrustEntry::Loopback],
         }
     }
 
-    fn parse(raw: &str) -> Option<Self> {
-        let raw = raw.trim().to_ascii_lowercase();
-        let off = ["off", "false", "0", "none", "no"];
-        if raw.is_empty() || off.contains(&raw.as_str()) {
-            return Some(Self::none());
-        }
-
-        let mut trust = Self::none();
-        for value in raw.split(',').map(str::trim).filter(|value| !value.is_empty()) {
-            if ["loopback", "1", "true", "yes", "on"].contains(&value) {
-                trust.loopback = true;
-            } else {
-                trust.networks.push(TrustedNetwork::parse(value)?);
-            }
-        }
-        Some(trust)
+    /// Parse a `TRUST_PROXY` value; `None` on any invalid entry
+    /// (never silently widen or drop trust). Thin wrapper over
+    /// [`parse_trust_proxy`] for callers that do not need the
+    /// diagnostic message.
+    pub fn parse(raw: &str) -> Option<Self> {
+        parse_trust_proxy(Some(raw)).ok()
     }
 
-    pub fn is_trusted(&self, address: IpAddr) -> bool {
-        let address = address.to_canonical();
-        (self.loopback && address.is_loopback())
-            || self
-                .networks
-                .iter()
-                .any(|network| network.contains(address))
+    pub fn is_trusted(&self, peer: IpAddr) -> bool {
+        // An IPv4-mapped IPv6 peer (`::ffff:127.0.0.1`, as dual-stack
+        // sockets report loopback) is the IPv4 peer it maps: judge it
+        // as such, or `TRUST_PROXY=loopback` silently trusts nobody
+        // behind a dual-stack listener.
+        let peer = match peer {
+            IpAddr::V6(v6) => v6
+                .to_ipv4_mapped()
+                .map(IpAddr::V4)
+                .unwrap_or(IpAddr::V6(v6)),
+            v4 => v4,
+        };
+        self.entries.iter().any(|entry| match entry {
+            TrustEntry::Loopback => peer.is_loopback(),
+            TrustEntry::Net(net, prefix) => ip_in_net(peer, *net, *prefix),
+        })
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// One-line description for the startup log (no secrets).
     pub fn describe(&self) -> String {
-        let mut values = Vec::new();
-        if self.loopback {
-            values.push("loopback".to_owned());
+        if self.entries.is_empty() {
+            return "none (forwarded-IP headers ignored)".to_string();
         }
-        values.extend(
-            self.networks
-                .iter()
-                .map(|network| format!("{}/{}", network.address, network.prefix)),
-        );
-        if values.is_empty() {
-            return "none".to_owned();
-        }
-        values.join(",")
+        self.entries
+            .iter()
+            .map(|entry| match entry {
+                TrustEntry::Loopback => "loopback".to_string(),
+                TrustEntry::Net(ip, prefix) => format!("{ip}/{prefix}"),
+            })
+            .collect::<Vec<_>>()
+            .join(",")
     }
 }
 
-impl TrustedNetwork {
-    fn parse(value: &str) -> Option<Self> {
-        let (host, prefix) = value
-            .split_once('/')
-            .map_or((value, None), |(host, prefix)| (host, Some(prefix)));
-        let address = host.parse::<IpAddr>().ok()?.to_canonical();
-        let bits = if address.is_ipv4() { 32 } else { 128 };
-        let prefix = match prefix {
-            Some(prefix) if prefix.bytes().all(|c| c.is_ascii_digit()) => prefix.parse().ok()?,
-            Some(_) => return None,
-            None => bits,
-        };
-        (prefix <= bits).then_some(Self { address, prefix })
-    }
-
-    fn contains(&self, peer: IpAddr) -> bool {
-        match (self.address, peer) {
-            (IpAddr::V4(network), IpAddr::V4(peer)) => {
-                self.prefix == 0
-                    || (u32::from(network) >> (32 - self.prefix))
-                        == (u32::from(peer) >> (32 - self.prefix))
-            }
-            (IpAddr::V6(network), IpAddr::V6(peer)) => {
-                self.prefix == 0
-                    || (u128::from(network) >> (128 - self.prefix))
-                        == (u128::from(peer) >> (128 - self.prefix))
-            }
-            _ => false,
+fn ip_in_net(peer: IpAddr, net: IpAddr, prefix: u8) -> bool {
+    match (peer, net) {
+        (IpAddr::V4(peer), IpAddr::V4(net)) => {
+            let mask = if prefix == 0 {
+                0
+            } else {
+                u32::MAX << (32 - prefix)
+            };
+            u32::from(peer) & mask == u32::from(net) & mask
         }
+        (IpAddr::V6(peer), IpAddr::V6(net)) => {
+            let mask = if prefix == 0 {
+                0
+            } else {
+                u128::MAX << (128 - prefix)
+            };
+            u128::from(peer) & mask == u128::from(net) & mask
+        }
+        _ => false,
     }
+}
+
+/// Parse `TRUST_PROXY`. Pure function so it is unit-testable;
+/// [`Config::from_env`] exits the process on `Err` (a typo must
+/// never silently widen trust to everyone or drop it to nobody).
+///
+/// - `None` / empty / `off` / `false` / `0` / `none` → trust nobody.
+/// - `loopback` → loopback peers (the production tunnel topology).
+/// - Comma-separated IPs / CIDRs → those proxy peers; `loopback`
+///   may be mixed in. Anything else is an error.
+pub fn parse_trust_proxy(raw: Option<&str>) -> Result<TrustProxy, String> {
+    let tokens: Vec<&str> = raw
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return Ok(TrustProxy::none());
+    }
+    let is_off = |t: &str| {
+        matches!(
+            t.to_ascii_lowercase().as_str(),
+            "off" | "false" | "0" | "none" | "no"
+        )
+    };
+    if tokens.iter().any(|t| is_off(t)) {
+        if tokens.len() == 1 {
+            return Ok(TrustProxy::none());
+        }
+        return Err(
+            "TRUST_PROXY mixes an off value with trusted proxies; set either TRUST_PROXY=off \
+             or a list such as TRUST_PROXY=loopback"
+                .to_string(),
+        );
+    }
+    let mut entries = Vec::new();
+    for token in tokens {
+        if token.eq_ignore_ascii_case("loopback") {
+            entries.push(TrustEntry::Loopback);
+            continue;
+        }
+        let (ip_part, prefix_part) = match token.split_once('/') {
+            Some((ip, prefix)) => (ip, Some(prefix)),
+            None => (token, None),
+        };
+        let ip: IpAddr = ip_part.parse().map_err(|_| {
+            format!(
+                "TRUST_PROXY entry '{token}' is not 'loopback', an IP, or a CIDR range \
+                 (example: TRUST_PROXY=loopback)"
+            )
+        })?;
+        let max_prefix = if ip.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix_part {
+            None => max_prefix,
+            Some(p) => {
+                let parsed: u8 = p.parse().map_err(|_| {
+                    format!("TRUST_PROXY entry '{token}' has an invalid CIDR prefix")
+                })?;
+                if parsed > max_prefix {
+                    return Err(format!(
+                        "TRUST_PROXY entry '{token}' has a CIDR prefix larger than /{max_prefix}"
+                    ));
+                }
+                parsed
+            }
+        };
+        entries.push(TrustEntry::Net(ip, prefix));
+    }
+    Ok(TrustProxy { entries })
 }
 
 #[derive(Debug, Clone)]
@@ -176,13 +303,15 @@ impl Config {
             .and_then(|v| v.parse().ok())
             .unwrap_or(3001);
         let cors_origins = cors_origins_from_env();
-        let trust_proxy = TrustProxy::parse(&env::var("TRUST_PROXY").unwrap_or_default())
-            .unwrap_or_else(|| {
-                tracing::warn!(
-                    "invalid TRUST_PROXY value; forwarded client IP headers are ignored"
-                );
-                TrustProxy::none()
-            });
+        // Loop 29 (E7 P2-1): forwarded-IP trust is explicit opt-in.
+        // Invalid TRUST_PROXY fails startup like a missing JWT_SECRET.
+        let trust_proxy = match parse_trust_proxy(env::var("TRUST_PROXY").ok().as_deref()) {
+            Ok(trust) => trust,
+            Err(msg) => {
+                eprintln!("FATAL: {msg}");
+                std::process::exit(1);
+            }
+        };
         Self {
             database_url,
             jwt_secret,
@@ -219,19 +348,21 @@ impl Config {
                 header::AUTHORIZATION,
                 header::CONTENT_TYPE,
                 header::ACCEPT,
-                header::ACCEPT_LANGUAGE,
-                header::IF_NONE_MATCH,
-                header::IF_RANGE,
-                header::RANGE,
-                header::HeaderName::from_static("idempotency-key"),
+                // Loop 43 (E7 P3): checkout sends Idempotency-Key;
+                // without it here a cross-origin client failed
+                // preflight outright and could never check out.
+                // (Same-origin FE proxy traffic never preflights,
+                // which masked the omission.)
+                axum::http::HeaderName::from_static("idempotency-key"),
             ]))
-            .max_age(std::time::Duration::from_secs(3600))
+            // Loop 31 (P2-2): let allowlisted cross-origin JS read
+            // RateLimit-*/Retry-After/ETag/Content-Range.
             .expose_headers(ExposeHeaders::list(
                 CORS_EXPOSE_HEADERS
                     .iter()
-                    .copied()
-                    .map(header::HeaderName::from_static),
+                    .filter_map(|h| h.parse::<axum::http::HeaderName>().ok()),
             ))
+            .max_age(CORS_MAX_AGE)
     }
 }
 
@@ -247,7 +378,8 @@ pub fn cors_origins_from_env() -> Vec<String> {
     parse_cors_origins(env::var("NOOK_ALLOWED_ORIGINS").ok().as_deref())
 }
 
-/// Split a comma-separated origin list; empty input → default origin only.
+/// Split a comma-separated origin list; empty input → the default
+/// allowlist ([`DEFAULT_CORS_ORIGINS`]: production + localhost).
 /// Wildcard entries (`*`, `*.example.com`) are DROPPED (2026-11-29 audit):
 /// `AllowOrigin::list(["*"])` would let any website call the API from a
 /// victim's browser; origins must be named explicitly.
@@ -261,7 +393,7 @@ pub fn parse_cors_origins(raw: Option<&str>) -> Vec<String> {
         .map(str::to_string)
         .collect();
     if origins.is_empty() {
-        vec![DEFAULT_CORS_ORIGIN.to_string()]
+        DEFAULT_CORS_ORIGINS.iter().map(|s| s.to_string()).collect()
     } else {
         origins
     }
@@ -356,15 +488,74 @@ mod tests {
     }
 
     #[test]
+    fn trust_proxy_defaults_to_trusting_nobody() {
+        // Loop 29 (E7 P2-1): unset/empty/off = safe default, even
+        // loopback peers may not speak for a forwarded client IP.
+        for raw in [
+            None,
+            Some(""),
+            Some("  "),
+            Some("off"),
+            Some("false"),
+            Some("0"),
+            Some("none"),
+        ] {
+            let trust = parse_trust_proxy(raw).unwrap();
+            assert!(trust.is_empty(), "raw={raw:?}");
+            assert!(!trust.is_trusted("127.0.0.1".parse().unwrap()));
+            assert!(!trust.is_trusted("::1".parse().unwrap()));
+            assert!(!trust.is_trusted("203.0.113.7".parse().unwrap()));
+        }
+    }
+
+    #[test]
+    fn trust_proxy_loopback_and_cidr() {
+        let trust = parse_trust_proxy(Some("loopback")).unwrap();
+        assert!(trust.is_trusted("127.0.0.1".parse().unwrap()));
+        assert!(trust.is_trusted("127.5.0.9".parse().unwrap()));
+        assert!(trust.is_trusted("::1".parse().unwrap()));
+        assert!(!trust.is_trusted("192.168.1.10".parse().unwrap()));
+        assert!(!trust.is_trusted("203.0.113.7".parse().unwrap()));
+
+        let trust = parse_trust_proxy(Some("10.0.0.0/8, 192.0.2.10, ::1")).unwrap();
+        assert!(trust.is_trusted("10.9.8.7".parse().unwrap()));
+        assert!(!trust.is_trusted("11.0.0.1".parse().unwrap()));
+        assert!(trust.is_trusted("192.0.2.10".parse().unwrap()));
+        assert!(!trust.is_trusted("192.0.2.11".parse().unwrap()));
+        assert!(trust.is_trusted("::1".parse().unwrap()));
+        // Loopback is not implicitly trusted by a CIDR list.
+        assert!(!trust.is_trusted("127.0.0.1".parse().unwrap()));
+
+        // Mixed list keeps both forms.
+        let trust = parse_trust_proxy(Some("loopback,10.0.0.0/8")).unwrap();
+        assert!(trust.is_trusted("127.0.0.1".parse().unwrap()));
+        assert!(trust.is_trusted("10.1.2.3".parse().unwrap()));
+    }
+
+    #[test]
+    fn trust_proxy_rejects_garbage() {
+        for raw in [
+            "banana",
+            "*",
+            "true",
+            "127.0.0.1/33",
+            "10.0.0.0/x",
+            "off,loopback",
+            "localhost",
+        ] {
+            assert!(parse_trust_proxy(Some(raw)).is_err(), "raw={raw}");
+        }
+    }
+
+    #[test]
     fn cors_origins_default_and_parsing() {
-        assert_eq!(
-            parse_cors_origins(None),
-            vec!["http://localhost:3000".to_string()]
-        );
-        assert_eq!(
-            parse_cors_origins(Some("")),
-            vec!["http://localhost:3000".to_string()]
-        );
+        // Loop 30 (P2): default allowlist is production + localhost.
+        let defaults = vec![
+            "https://nook.npcautomators.com".to_string(),
+            "http://localhost:3000".to_string(),
+        ];
+        assert_eq!(parse_cors_origins(None), defaults);
+        assert_eq!(parse_cors_origins(Some("")), defaults);
         assert_eq!(
             parse_cors_origins(Some("https://nook.example.com, http://localhost:3000 ")),
             vec![
@@ -378,10 +569,7 @@ mod tests {
             vec!["https://a.example.com".to_string()]
         );
         // Wildcards are dropped, never become an origin (2026-11-29 audit).
-        assert_eq!(
-            parse_cors_origins(Some("*")),
-            vec!["http://localhost:3000".to_string()]
-        );
+        assert_eq!(parse_cors_origins(Some("*")), defaults);
         assert_eq!(
             parse_cors_origins(Some("https://a.example.com, *, https://b.example.com")),
             vec![
@@ -389,9 +577,117 @@ mod tests {
                 "https://b.example.com".to_string()
             ]
         );
-        assert_eq!(
-            parse_cors_origins(Some("https://*.example.com")),
-            vec!["http://localhost:3000".to_string()]
+        assert_eq!(parse_cors_origins(Some("https://*.example.com")), defaults);
+    }
+    #[tokio::test]
+    async fn cors_preflight_allowlist_and_max_age() {
+        // Loop 30 (P2): prod + localhost origins get a preflight
+        // answer with Access-Control-Max-Age; other origins get no
+        // Access-Control-Allow-Origin at all.
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use axum::routing::get;
+        use axum::Router;
+        use tower::ServiceExt;
+
+        let config = Config {
+            database_url: "sqlite://unused.db".to_string(),
+            jwt_secret: "x".repeat(32),
+            port: 3001,
+            cors_origins: parse_cors_origins(None),
+            trust_proxy: TrustProxy::none(),
+        };
+        let app = Router::new()
+            .route("/t", get(|| async { "ok" }))
+            .route_layer(config.cors_layer());
+        let preflight = |origin: &str| {
+            Request::builder()
+                .method("OPTIONS")
+                .uri("/t")
+                .header(header::ORIGIN, origin)
+                .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                .body(Body::empty())
+                .unwrap()
+        };
+        for origin in ["https://nook.npcautomators.com", "http://localhost:3000"] {
+            let res = app.clone().oneshot(preflight(origin)).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{origin}");
+            assert_eq!(
+                res.headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                origin
+            );
+            assert_eq!(
+                res.headers()
+                    .get(header::ACCESS_CONTROL_MAX_AGE)
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                "3600"
+            );
+            // Loop 43: checkout's Idempotency-Key must survive
+            // preflight for cross-origin clients.
+            let allow_headers = res
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
+                .expect("allow-headers on preflight")
+                .to_str()
+                .unwrap()
+                .to_ascii_lowercase();
+            assert!(
+                allow_headers.contains("idempotency-key"),
+                "allow-headers missing idempotency-key: {allow_headers}"
+            );
+        }
+        let res = app
+            .clone()
+            .oneshot(preflight("https://evil.example.com"))
+            .await
+            .unwrap();
+        assert!(
+            !res.headers()
+                .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+            "non-allowlisted origin must get no ACAO"
+        );
+        // Loop 31 (P2-2): an actual (non-preflight) response for an
+        // allowlisted origin exposes RateLimit-*/Retry-After/ETag/
+        // Content-Range to cross-origin JS; a bogus origin gets no
+        // ACAO (and therefore cannot read the exposed headers).
+        let actual = |origin: &str| {
+            Request::builder()
+                .method("GET")
+                .uri("/t")
+                .header(header::ORIGIN, origin)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let res = app
+            .clone()
+            .oneshot(actual("https://nook.npcautomators.com"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let expose = res
+            .headers()
+            .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+            .expect("expose-headers on actual response")
+            .to_str()
+            .unwrap()
+            .to_ascii_lowercase();
+        for name in CORS_EXPOSE_HEADERS {
+            assert!(expose.contains(name), "expose missing {name}: {expose}");
+        }
+        let res = app
+            .oneshot(actual("https://evil.example.com"))
+            .await
+            .unwrap();
+        assert!(
+            !res.headers()
+                .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+            "bogus origin must get no ACAO on actual response"
         );
     }
 }

@@ -1,6 +1,6 @@
 import { departments } from "./taxonomy.js";
-import { esc, home as homeUrl, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, isSaleLive, getStoreFeedbackSummary, getStoreFeedback } from "./suite-data.js";
-import { ratingFor, ratingLabel, salesFor, fetchBrands, refreshDepartments } from "./discovery.js";
+import { esc, home as homeUrl, read, write, url, productImage, cash, superDealBadge, normalizeApiProduct, normalizeApiStore, categoryName, isSaleLive, getStoreFeedbackSummary, getStoreFeedback, byId, bulkUnitPrice, stores, products } from "./suite-data.js";
+import { ratingFor, ratingLabel, salesFor, fetchBrands, refreshDepartments, didYouMean } from "./discovery.js";
 import { fetchSearchSuggestions, fetchCatalogPage, getApi, noteApiError, clearApiBackoff } from "./catalog.js";
 import { label, t, storeLanguage, updateLanguage, departmentLabel, displayNumber, bnDigits, itemsLabel, soldLabel } from "./store-language.js";
 import { icons } from "./icons.js";
@@ -42,8 +42,20 @@ export const noImageTile = () =>
 /* Render-time wrapper for storefront.js's own productImage() calls
    (store card, mega picks): a photo-less item gets the tile above
    instead of suite-data.js's bare-text span. */
-const photoOrTile = (item, alt = "") => {
-  const html = productImage(item, alt);
+/* Loop 29 FE-1 (E8 P3-3): width/height on every storefront product
+   image + async decoding. Alt already carried the product name at
+   both call sites. No loading change on store cards (first row may
+   be LCP); mega picks sit in a hidden dropdown, so they lazy-load.
+   Geometry is CSS-reserved either way — CLS 0.
+   Loop 39 FE-1 (F1-5): declared dims were 600x600 (square) while the
+   catalogue's natural images are predominantly portrait 3:4
+   (384x512 the modal size; 600x800 / 375x500 the same ratio). The
+   card/tile boxes stay square with object-fit:contain, so nothing
+   moves — but the declared aspect now matches the real image, so
+   any unconstrained context reserves the right shape instead of a
+   square the photo then letterboxes inside. */
+const photoOrTile = (item, alt = "", lazy = false) => {
+  const html = productImage(item, alt, `${lazy ? 'loading="lazy" ' : ""}decoding="async" width="384" height="512"`);
   return html.includes("product-no-image") ? noImageTile() : html;
 };
 
@@ -73,6 +85,457 @@ if (typeof document !== "undefined" && typeof window !== "undefined" && !window.
     for (const m of mutations) for (const node of m.addedNodes) swapNoImageText(node);
   }).observe(document.documentElement, { childList: true, subtree: true });
   swapNoImageText(document);
+}
+
+/* Council Loop 40 FE-1 (E1 P2-1): wholesale category pages
+   (/w/wholesale-*.html, view=wholesale-cat — the mega-menu row-click
+   destination) rendered suite.js richCard() retail cards: 0 MOQ
+   labels, product links without mode=bulk, add-to-cart + coins /
+   free-shipping retail copy, while wholesale home mini-cards are
+   bulk (MOQ 20 + mode=bulk PDP). The card renderer is suite.js
+   (FE-2's file), so — same import-time sweep pattern as the
+   no-image tile above — transform the grid in place the moment it
+   lands: mode=bulk on every product link, the wholesale-home MOQ
+   label beside the price (bulk unit price at the MOQ quantity when
+   a real bundle price applies, matching the bulk PDP estimate),
+   retail cart/coins/shipping affordances removed. Subcategory /
+   brand tiles likewise stay in wholesale (wholesale-cat + sub/brand
+   params, which searchState already honours) instead of exiting to
+   retail search. Idempotent via data-bulk-card + the rewritten
+   hrefs no longer matching, so the observer cannot loop; infinite
+   scroll appends are transformed as they arrive. Proper long-term
+   fix is suite.js wholesaleCategoryPage rendering bulk cards —
+   handoff in scan/loop-40/fix-fe1-report.md. */
+const wholesaleCatDept = () => {
+  const params = new URLSearchParams(location.search);
+  const view = params.get("view") || "";
+  if (view !== "wholesale-cat" && view !== "wholesale-category" && !location.pathname.startsWith("/w/")) return "";
+  return params.get("dept") || params.get("category") || "";
+};
+const bulkifyWholesaleCat = (root) => {
+  if (!root || root.nodeType !== 1) return;
+  const dept = wholesaleCatDept();
+  if (!dept) return;
+  const cards = root.classList?.contains("rich-card")
+    ? [root]
+    : [...root.querySelectorAll("#search-grid .rich-card:not([data-bulk-card])")];
+  for (const card of cards) {
+    if (card.dataset.bulkCard) continue;
+    card.dataset.bulkCard = "1";
+    let productId = "";
+    for (const a of card.querySelectorAll('a[href*="view=product"]')) {
+      try {
+        const u = new URL(a.getAttribute("href"), location.origin);
+        productId = u.searchParams.get("id") || productId;
+        u.searchParams.set("mode", "bulk");
+        a.setAttribute("href", u.pathname + u.search);
+      } catch { /* keep the retail href rather than break the link */ }
+    }
+    const price = card.querySelector(".rich-price");
+    if (price && !price.querySelector(".wholesale-moq")) {
+      const product = productId ? byId.get(productId) : null;
+      const bulkPrice = product ? bulkUnitPrice(product, 20) : null;
+      const money = price.querySelector(".money");
+      if (money && bulkPrice != null && product && bulkPrice !== product.price) {
+        money.textContent = cash(bulkPrice);
+        price.querySelector("s")?.remove();
+        price.querySelector(".discount-pct")?.remove();
+        const save = card.querySelector(".save-line");
+        if (save) save.innerHTML = "&nbsp;";
+      }
+      const moq = document.createElement("small");
+      moq.className = "wholesale-moq";
+      moq.textContent = t(" / unit · MOQ 20", " / পণ্য · ন্যূনতম ২০টি");
+      price.append(moq);
+    }
+    card.querySelector(".rich-cart")?.remove();
+    card.querySelector(".coins-note")?.remove();
+    card.querySelector(".ship-note")?.remove();
+  }
+  const tiles = root.matches?.(".tile-row-tile, .brand-row-tile")
+    ? [root]
+    : [...root.querySelectorAll(".tile-row-tile, .brand-row-tile")];
+  for (const tile of tiles) {
+    const href = tile.getAttribute("href") || "";
+    if (!href.includes("view=search")) continue;
+    try {
+      const from = new URL(href, location.origin);
+      const to = new URLSearchParams({ view: "wholesale-cat", dept });
+      if (from.searchParams.get("sub")) to.set("sub", from.searchParams.get("sub"));
+      if (from.searchParams.get("brand")) to.set("brand", from.searchParams.get("brand"));
+      tile.setAttribute("href", `${location.pathname}?${to.toString()}`);
+    } catch { /* keep the original href */ }
+  }
+};
+/* Loop 41 FE-1 (E1 P2-1): suite.js has its own commerce suggest
+   renderer/click handler (sharedHeader delegation) that overwrites
+   the storefront dropdown on commerce pages — its product rows show
+   retail prices with no MOQ, and brand/department picks navigate to
+   retail /?brand=|department=. Storefront-side guard: sweep the
+   MOQ suffix onto suggest prices on wholesale surfaces, and capture
+   brand/dept picks before suite's bubble handler to keep mode=bulk.
+   Product/trend picks requestSubmit the header form, which now
+   carries hidden mode=bulk. Proper fix is suite.js commerceRender
+   Suggest + click handler — handoff in fix-fe1-report.md. */
+const wholesaleSuggestSurface = () => {
+  const params = new URLSearchParams(location.search);
+  return params.get("mode") === "bulk" || location.pathname.startsWith("/w/") ||
+    ["wholesale", "wholesale-cat", "wholesale-category", "global"].includes(params.get("view") || "");
+};
+const bulkifyWholesaleSuggest = (root) => {
+  if (!root || root.nodeType !== 1 || !wholesaleSuggestSurface()) return;
+  /* Loop 42 FE-1 (E1 P3-1): view=global is discounted RETAIL picks
+     (≥20% off, no MOQ on its cards), so its suggestions must not
+     carry the MOQ suffix suite.js's commerceWholesaleSuggest still
+     appends there — strip it; the header form no longer carries
+     hidden mode=bulk on global either (isWholesaleSearchSurface),
+     so search lands on the honest Retail-results tab. */
+  const isGlobal = new URLSearchParams(location.search).get("view") === "global";
+  const smalls = root.matches?.("#search-suggest small")
+    ? [root]
+    : [...root.querySelectorAll?.("#search-suggest button[data-suggest] small") ?? []];
+  for (const small of smalls) {
+    if (isGlobal) {
+      const stripped = small.textContent
+        .replace(" / unit · MOQ 20", "")
+        .replace(" / পণ্য · ন্যূনতম ২০টি", "");
+      if (stripped !== small.textContent) small.textContent = stripped;
+      continue;
+    }
+    if (small.dataset.moq) continue;
+    small.dataset.moq = "1";
+    small.textContent += t(" / unit · MOQ 20", " / পণ্য · ন্যূনতম ২০টি");
+  }
+};
+if (typeof document !== "undefined" && typeof window !== "undefined" && !window.__nookWholesaleSuggestGuardInstalled) {
+  window.__nookWholesaleSuggestGuardInstalled = true;
+  new MutationObserver((mutations) => {
+    for (const m of mutations) for (const node of m.addedNodes) bulkifyWholesaleSuggest(node);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener("click", (event) => {
+    if (!wholesaleSuggestSurface()) return;
+    const hit = event.target.closest?.("#search-suggest [data-suggest-brand], #search-suggest [data-suggest-dept]");
+    if (!hit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    /* Loop 42 FE-1: global picks stay retail (see above); wholesale
+       picks keep mode=bulk. */
+    const bulk = new URLSearchParams(location.search).get("view") === "global" ? "" : "&mode=bulk";
+    location.href = hit.dataset.suggestBrand
+      ? `/?brand=${encodeURIComponent(hit.dataset.suggestBrand)}${bulk}#catalogue`
+      : `/?department=${hit.dataset.suggestDept}${bulk}#catalogue`;
+  }, true);
+}
+if (typeof document !== "undefined" && typeof window !== "undefined" && !window.__nookWholesaleCatSweepInstalled) {
+  window.__nookWholesaleCatSweepInstalled = true;
+  new MutationObserver((mutations) => {
+    for (const m of mutations) for (const node of m.addedNodes) bulkifyWholesaleCat(node);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  bulkifyWholesaleCat(document.documentElement);
+}
+
+/* Loop 42 FE-1 (E1 P3-1/P3-2): suite.js wholesalePage renders both
+   surfaces (FE-2's file), so — same import-time sweep pattern as
+   above — correct them in place the moment they land.
+   P3-1: view=global claimed "Global shopping / international
+   delivery / International offers" over the domestic catalogue;
+   the grid is really ≥20%-off retail picks from Bangladeshi
+   stores, so the banner/crumb/heading now say exactly that.
+   P3-2: wholesale "Top seller picks" listed seller TYPES with
+   0 sold under "Top stores by items sold" — drop every 0-sold
+   card (and the whole section if none qualify), keep the rest in
+   sold-descending order. Idempotent via data-fe1-honest; proper
+   fix is suite.js wholesalePage — handoff in fix-fe1-report.md. */
+/* Loop 43 FE-1 (E1 P3-1/P3-2/P3-5/P3-6): RFQ / suppliers /
+   wholesale top-picks / samples are suite.js-rendered (not an
+   FE-1 file this loop), so the same sweep corrects them in place.
+   Proper fix is suite.js quoteForm/suppliersPage/wholesalePage/
+   samplesPage — handoff in scan/loop-43/fix-fe1-report.md. */
+const directoryStoreIds = () =>
+  new Set(stores.filter((s) => (s.product_count ?? 0) > 0).map((s) => s.id));
+const honestSpecialty = (storeId) => {
+  /* A store whose loaded catalogue spans many departments is a
+     general store, whatever its specialties field claims (the
+     directory card read "Women's Fashion · Dhaka / Products 725"
+     — 725 is the whole 29-department catalogue). Only relabel
+     when the spread proves it (>3 departments); a genuinely
+     focused store keeps its stated specialty. */
+  const cats = new Set(
+    products.filter((x) => x.seller === storeId).map((x) => x.category).filter(Boolean),
+  );
+  if (cats.size <= 3) return "";
+  return t(
+    `General store — ${cats.size} departments`,
+    `সাধারণ দোকান — ${bnDigits(cats.size)}টি বিভাগ`,
+  );
+};
+const honestWholesaleGlobal = () => {
+  const view = new URLSearchParams(location.search).get("view") || "";
+  const main = document.getElementById("suite-main");
+  /* E1 P3-1: RFQ supplier dropdown listed 17 stores incl. test/
+     audit/demo stores (L2X x2, Loop2…, Sec Audit…) while the
+     directory honestly shows only stores with products. Prune
+     every quote-form supplier select (RFQ page + PDP quote/sample
+     modal) to the directory set, dedupe, keep "Any supplier".
+     Runs only once stores have hydrated (options exist then);
+     a selected non-directory store falls back to Any. */
+  if (stores.length) {
+    const directory = directoryStoreIds();
+    for (const select of document.querySelectorAll('select[name="supplier"]')) {
+      const seen = new Set();
+      for (const option of [...select.options]) {
+        if (!option.value) continue;
+        if (!directory.has(option.value) || seen.has(option.value)) option.remove();
+        else seen.add(option.value);
+      }
+      if (select.value && !directory.has(select.value)) select.value = "";
+    }
+  }
+  if (!main) return;
+  if (view === "global") {
+    const banner = main.querySelector(".suite-banner:not([data-fe1-honest])");
+    if (banner) {
+      banner.dataset.fe1Honest = "1";
+      const h1 = banner.querySelector("h1");
+      if (h1) h1.textContent = t("Discounted picks", "ছাড়ের পণ্য");
+      const p = banner.querySelector("p");
+      if (p) p.textContent = t(
+        "Products with at least 20% off from stores in Bangladesh — delivery within Bangladesh.",
+        "বাংলাদেশের দোকান থেকে কমপক্ষে ২০% ছাড়ের পণ্য — ডেলিভারি বাংলাদেশের ভিতরে।",
+      );
+      const delivery = banner.querySelector('a[href*="view=protection"]');
+      if (delivery) delivery.textContent = t("Buyer protection", "ক্রেতা সুরক্ষা");
+    }
+    const crumbLast = main.querySelector(".crumb > span:last-child");
+    if (crumbLast && ["Global shopping", "বৈশ্বিক কেনাকাটা"].includes(crumbLast.textContent.trim()))
+      crumbLast.textContent = t("Discounted picks", "ছাড়ের পণ্য");
+    for (const h2 of main.querySelectorAll(".small-heading > h2")) {
+      if (["International offers", "আন্তর্জাতিক অফার"].includes(h2.textContent.trim()))
+        h2.textContent = t("Offers with 20%+ off", "২০%+ ছাড়ের অফার");
+    }
+    if (/Global shopping|বৈশ্বিক কেনাকাটা/.test(document.title))
+      document.title = document.title.replace(/Global shopping|বৈশ্বিক কেনাকাটা/, t("Discounted picks", "ছাড়ের পণ্য"));
+  }
+  /* Loop 45 FE-1: wholesale dedupe/MOQ-note/reprice sweep removed —
+     suite.js wholesalePage() dedupes keep-first, miniCard() prices
+     bulkUnitPrice(entry,20) + renders the under-MOQ note natively
+     (L44 FE-2 r2). Before/after proof in scan/loop-45/fe1-*.json. */
+  if (view === "suppliers") {
+    /* Loop 45 FE-1: synthetic-click compare sync removed — suite.js
+       keeps raw stored ids at eval and prunes post-hydration
+       (syncSelectedSuppliers, L44 FE-2 r2), so aria-pressed/Remove
+       restore natively. Before/after proof in fe1-*.json. */
+    /* E1 P3-2: specialty vs count honesty (see honestSpecialty)
+       + scope the count label to Nook. Card and compare table. */
+    for (const card of main.querySelectorAll(".supplier-card:not([data-fe1-honest])")) {
+      const storeId = new URLSearchParams(
+        card.querySelector('a[href*="view=store"]')?.getAttribute("href")?.split("?")[1] || "",
+      ).get("id");
+      const specialty = storeId ? honestSpecialty(storeId) : "";
+      if (!specialty && !products.length) continue;
+      card.dataset.fe1Honest = "1";
+      if (specialty) {
+        const meta = card.querySelector("h2 + p");
+        if (meta) {
+          const city = meta.textContent.split("·").slice(1).join("·").trim();
+          meta.textContent = city ? `${specialty} · ${city}` : specialty;
+        } else {
+          card.querySelector("h2")?.insertAdjacentHTML("afterend", `<p>${esc(specialty)}</p>`);
+        }
+      }
+      for (const dt of card.querySelectorAll("dt"))
+        if (["Products", "পণ্য"].includes(dt.textContent.trim()))
+          dt.textContent = t("Products in Nook", "নুকে পণ্য");
+    }
+    const table = main.querySelector(".supplier-comparison table:not([data-fe1-honest])");
+    if (table && products.length) {
+      table.dataset.fe1Honest = "1";
+      const storeIds = [...table.querySelectorAll('thead a[href*="view=store"]')].map((a) =>
+        new URLSearchParams(a.getAttribute("href").split("?")[1] || "").get("id"),
+      );
+      for (const row of table.querySelectorAll("tbody tr")) {
+        const head = row.querySelector("th")?.textContent.trim();
+        /* Loop 44 FE-1 (E1 P3-5): BN table read "Nook-এ পণ্য 725"
+           Latin digits (card correctly ৭২৫). */
+        if (["Products in Nook", "Nook-এ পণ্য", "নুকে পণ্য"].includes(head)) {
+          for (const td of row.querySelectorAll("td"))
+            td.textContent = t(td.textContent.trim(), bnDigits(td.textContent.trim()));
+          continue;
+        }
+        if (!["Specialty", "বিশেষত্ব"].includes(head)) continue;
+        [...row.querySelectorAll("td")].forEach((td, i) => {
+          const specialty = storeIds[i] ? honestSpecialty(storeIds[i]) : "";
+          if (specialty) td.textContent = specialty;
+        });
+      }
+    }
+  }
+  if (view === "samples") {
+    /* E1 P3-6: landing overpromised ("Sample available" at retail
+       prices, no terms, cards -> PDP). Put the RFQ form's honest
+       local-only disclosure + terms gap on the landing itself,
+       and deep-link each card to the prefilled sample-request
+       form (view=rfq&kind=samples&id=<product>&supplier=<store>,
+       which quoteForm prefills) with a "Request a sample" CTA. */
+    const heading = main.querySelector(".suite-heading");
+    if (heading && !main.querySelector(".fe1-sample-disclosure")) {
+      const note = document.createElement("p");
+      note.className = "fe1-sample-disclosure";
+      note.textContent = t(
+        "Sample requests are saved on this device only — no supplier receives them yet, and sample price, shipping and lead time are not set. Prices shown are the listed product prices. Tap a product to draft a sample request.",
+        "নমুনার অনুরোধ শুধু এই ডিভাইসেই সংরক্ষণ হয় — এখনো কোনো সরবরাহকারী তা পান না, আর নমুনার দাম, ডেলিভারি খরচ ও সময় ঠিক করা হয়নি। দেখানো দাম পণ্যের তালিকাভুক্ত দাম। নমুনার অনুরোধ লিখতে পণ্যে চাপ দিন।",
+      );
+      heading.after(note);
+    }
+    for (const card of main.querySelectorAll(".mini-card:not([data-fe1-honest])")) {
+      const link = card.querySelector('a[href*="view=product"]');
+      if (!link) continue;
+      const productId = new URLSearchParams(link.getAttribute("href").split("?")[1] || "").get("id");
+      if (!productId) continue;
+      card.dataset.fe1Honest = "1";
+      const supplier = byId.get(productId)?.seller;
+      link.href = url("rfq", {
+        kind: "samples",
+        id: productId,
+        ...(supplier ? { supplier } : {}),
+      });
+      for (const small of card.querySelectorAll("small"))
+        if (["Sample available", "নমুনা পাওয়া যাবে"].includes(small.textContent.trim()))
+          small.textContent = t("Request a sample", "নমুনা চান");
+    }
+  }
+  if (view === "rfq") {
+    /* Deep-link prefill: suite.js resolves `item` from byId before
+       the catalogue hydrates (and only refreshes it for the PDP),
+       so ?view=rfq&id=<product> landed with an empty product field
+       and the snapshot draft then pinned supplier to Any. Once the
+       catalogue lands, fill product + supplier from the URL —
+       once per page load, only into empty fields, never over
+       typing. */
+    const params = new URLSearchParams(location.search);
+    const productId = params.get("id");
+    const form = main.querySelector('form[data-form="quote"]');
+    if (productId && form && window.__fe1RfqPrefilled !== productId) {
+      const product = byId.get(productId);
+      const productInput = form.querySelector('[name="product"]');
+      const supplierSelect = form.querySelector('[name="supplier"]');
+      const supplier = params.get("supplier") || product?.seller;
+      const stuck =
+        product && productInput?.value === product.name &&
+        (!supplierSelect || supplierSelect.value === supplier || !directoryStoreIds().has(supplier));
+      if (stuck && window.__fe1RfqFilledOnce === productId) {
+        /* Fill survived a repaint cycle — done, never touch again
+           (a later clear/edit by the shopper is theirs). */
+        window.__fe1RfqPrefilled = productId;
+      } else if (productInput && (!productInput.value || productInput.value === product?.name)) {
+        /* Fill (or refill: suite.js repaints after hydration and
+           its form snapshot can wipe a fill that landed mid-paint).
+           Catalogue may also still be hydrating with no repaint to
+           re-trigger this sweep — bounded retry either way. A
+           non-empty value that is not the product name means the
+           shopper typed their own: stop. */
+        if (product && !productInput.value) {
+          productInput.value = product.name;
+          window.__fe1RfqFilledOnce = productId;
+        }
+        if (supplierSelect && !supplierSelect.value && directoryStoreIds().has(supplier))
+          supplierSelect.value = supplier;
+        if ((window.__fe1RfqTries = (window.__fe1RfqTries || 0) + 1) <= 40 && !window.__fe1RfqTimer)
+          window.__fe1RfqTimer = setTimeout(() => {
+            window.__fe1RfqTimer = 0;
+            honestWholesaleGlobal();
+          }, 500);
+      }
+    }
+  }
+};
+if (typeof document !== "undefined" && typeof window !== "undefined" && !window.__nookHonestWholesaleInstalled) {
+  window.__nookHonestWholesaleInstalled = true;
+  new MutationObserver(honestWholesaleGlobal).observe(document.documentElement, { childList: true, subtree: true });
+  honestWholesaleGlobal();
+}
+
+/* Loop 39 FE-1 (E1 P2-1): back-from-PDP scroll restoration landed
+   362px (EN1280) / 582px (BN390) short — clicked card off-screen on
+   mobile. Native restoration fires before the catalogue hydrates,
+   when the document is still shorter than the saved position, so
+   the browser clamps to whatever height exists at that moment and
+   never retries. Fix: save scrollY per URL in sessionStorage as the
+   shopper scrolls (and on click/pagehide, the last moment before a
+   PDP navigation), then on a back/forward/reload arrival re-apply
+   the exact saved Y until the hydrated layout can hold it. Scoped
+   to browse surfaces (home + suite search/deals/wholesale/
+   department/store/categories); PDP/checkout/seller keep native
+   behaviour. Any real user scroll input cancels the re-apply at
+   once — restoration must never fight the shopper. */
+if (typeof document !== "undefined" && typeof window !== "undefined" && !window.__nookScrollRestoreInstalled) {
+  window.__nookScrollRestoreInstalled = true;
+  const browseView = () => {
+    if (location.pathname === "/" || location.pathname === "/index.html") return true;
+    if (location.pathname !== "/commerce.html") return false;
+    const view = new URLSearchParams(location.search).get("view") || "";
+    return ["search", "superdeals", "wholesale", "wholesale-cat", "wholesale-category", "department", "categories", "store"].includes(view);
+  };
+  const scrollKey = () => `nook-scroll:${location.pathname}${location.search}`;
+  let restoreTarget = null;
+  let restoreUntil = 0;
+  let restoreTimer = 0;
+  const saveScroll = () => {
+    if (!browseView() || restoreTarget !== null) return;
+    try { sessionStorage.setItem(scrollKey(), String(Math.round(window.scrollY))); } catch { /* private mode */ }
+  };
+  const stopRestore = () => {
+    restoreTarget = null;
+    clearInterval(restoreTimer);
+  };
+  const startRestore = () => {
+    if (!browseView()) return;
+    let saved = null;
+    try { saved = sessionStorage.getItem(scrollKey()); } catch { /* private mode */ }
+    const target = saved === null ? NaN : Number(saved);
+    if (!Number.isFinite(target) || target <= 0) return;
+    restoreTarget = target;
+    restoreUntil = Date.now() + 4000;
+    clearInterval(restoreTimer);
+    const apply = () => {
+      if (restoreTarget === null) return;
+      if (Date.now() > restoreUntil) { stopRestore(); saveScroll(); return; }
+      /* Re-apply even once exact: late hydration (heal render, feed
+         append, strips) can grow/shrink content above the fold and
+         the exact Y is the contract. scrollTo to the current Y is
+         a visual no-op, and user input cancels via the listeners
+         below. Instant, never smooth — a glide would read as the
+         page moving on its own and could be interrupted mid-way. */
+      window.scrollTo({ top: restoreTarget, behavior: "instant" });
+    };
+    apply();
+    restoreTimer = setInterval(apply, 100);
+  };
+  if (browseView() && "scrollRestoration" in history) history.scrollRestoration = "manual";
+  let saveQueued = false;
+  addEventListener("scroll", () => {
+    if (saveQueued) return;
+    saveQueued = true;
+    requestAnimationFrame(() => { saveQueued = false; saveScroll(); });
+  }, { passive: true });
+  /* Capture the leaving position even if the last scroll frame was
+     still queued: any click (card -> PDP) and pagehide save now. */
+  addEventListener("click", saveScroll, true);
+  addEventListener("pagehide", saveScroll);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) saveScroll(); });
+  for (const type of ["wheel", "touchstart", "pointerdown"])
+    addEventListener(type, () => { if (restoreTarget !== null) { stopRestore(); } }, { passive: true, capture: true });
+  addEventListener("keydown", (event) => {
+    if (restoreTarget !== null && ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) stopRestore();
+  }, true);
+  const navType = performance.getEntriesByType?.("navigation")?.[0]?.type;
+  if (navType === "back_forward" || navType === "reload") startRestore();
+  addEventListener("pageshow", (event) => { if (event.persisted) startRestore(); });
+  /* Same-document back/forward (home search/sort pushState): the
+     popstate render is async, so the same re-apply loop covers it.
+     Deferred a tick so the surface's own popstate handler starts
+     its render first. */
+  addEventListener("popstate", () => setTimeout(startRestore, 0));
 }
 
 /* Loop 1 W4 — floating-rail Cart count badge. The header cart already
@@ -177,7 +640,20 @@ function searchPlaceholderFor(input, term) {
   if (!(avail > 0)) return full;
   placeholderMeasureCtx ??= document.createElement("canvas").getContext("2d");
   placeholderMeasureCtx.font = style.font;
-  return placeholderMeasureCtx.measureText(full).width <= avail ? full : t("Search", "খুঁজুন");
+  /* Council Loop 24 FE-1 (P3): canvas/DOM measure "Search: Sneakers"
+     at 114.6px and avail @1025 EN is 116px, so the old check passed
+     it — but it rendered clipped to "Search: Sneake". Root cause is
+     not the font (canvas = DOM span = 114.6, Jakarta loaded): the
+     input is type=search and Chromium reserves ~11px inside it for
+     the cancel-button decoration, which neither clientWidth nor
+     padding accounts for (the same placeholder in a type=text input
+     fits exactly; "Search: Watches" 111.5px also clipped its final
+     "s"). Reserve 16px for that decoration + rounding so a term is
+     only shown when it truly fits: EN @1025 falls back to "Search",
+     Sneakers/Watches/Luggage rotate again from 1040 (avail 131 ≥
+     114.6+16), BN @1025 still rotates its short terms (স্নিকার
+     75.9, ঘড়ি 61.3, লাগেজ 79.6 ≤ 97−16). */
+  return placeholderMeasureCtx.measureText(full).width + 16 <= avail ? full : t("Search", "খুঁজুন");
 }
 function applySearchPlaceholder(input) {
   if (!input || input.value) return;
@@ -203,20 +679,32 @@ export const aeMenuRows = [
   ["phones", "Cell Phones & Accessories"],
   ["furniture", "Furniture"],
   ["footwear", "Shoes"],
-  ["tech", "Electronics"],
-  ["tools", "Tools & Home Improvement"],
+  /* Loop 41 FE-1 (E1 P3-4): AE row label was "Electronics" while the
+     wholesale-cat H1/display name for tech is "Tech" (টেক) — the
+     header prefill (suite aeLabelFor over these rows) disagreed with
+     the H1. Row label now matches the display name everywhere
+     (mega-menu, wholesale nav, crumb, prefill); wholesaleUrl slugs
+     by dept id, so /w/wholesale-tech.html is unchanged. The
+     electronics GROUP keeps "Electronics" (home nav / dept select). */
+  ["tech", "Tech"],
   ["sports", "Sports & Outdoors"],
-  ["pets", "Pet Supplies"],
-  ["hair", "Hair Extensions & Wigs"],
+  /* Loop 33 FE-1 (E1 P3-N1): pets + hair have 0 products — their
+     mega-menu / wholesale-nav rows were dead ends. Removed until
+     stocked (same rule as the sitemap); direct ?department=pets
+     links still render the honest empty state.
+     Loop 35 FE-1 (E1): same for tools + gift + books — 0 products
+     each (GET /departments 2026-12-09), yet their All Categories
+     rail rows (and, via aeMenuRows, the suite wholesale nav) still
+     linked to empty departments. Removed until stocked; direct
+     ?department=tools/gift/books links still render the honest
+     empty state. */
   ["office", "Office & School Supplies"],
   ["luggage", "Bags & Luggage"],
   ["baby", "Baby & Maternity"],
   ["grocery", "Food & Grocery"],
-  ["gift", "Novelty & Special Use"],
   ["crafts", "Arts, Crafts & Sewing"],
   ["automotive", "Motorcycles & Powersports"],
   ["business", "Business, Industry & Science"],
-  ["books", "Books & Media"],
 ];
 const aeMenuLabel = (deptId) => aeMenuRows.find(([id]) => id === deptId)?.[1] ?? deptId;
 
@@ -322,11 +810,83 @@ let headerContainer = null;
    the first call's `onDelivery` parameter). */
 let headerBindState = null;
 let headerDeliveryCallback = null;
+/* Council Loop 40 FE-1 (E1 P3-2): the language panel's unsaved pick.
+   Module-level (was a bindStorefrontHeader closure) so
+   setLanguagePanel() can reset it to the stored language on every
+   close/open — picking বাংলা then Escape used to leave it
+   aria-pressed on reopen, and Save then applied the stale pick. */
+let pickedLanguage = null;
 
 /* The "More" dropdown holds the eight non-bar departments in
    `moreLinks` above (X-14, Loop 1 W4) — no duplicates of the bar, and
    every link goes through departmentLabel() like the bar links. */
 
+/* Loop 34 FE-1 (E1): the search department <select> listed every
+   taxonomy department, including unstocked ones (pets, hair,
+   tools, books, … — 18 of 47 with 0 products), so shoppers could
+   pick a department that can only ever return 0. The select now
+   carries only stocked departments plus the alias groups
+   (electronics/fashion/home-living/beauty-health, discovery.js
+   categoryGroups — each stocked through its members) and All /
+   Today's deals. The CURRENT department is always retained as an
+   extra selected option when it is unstocked or unknown, so the
+   select never lies about the view being shown. Boot paint uses
+   the last-known stocked set (GET /departments, 2026-12-09: 29
+   stocked); the post-refresh rebuild in bindStorefrontHeader
+   reconciles against live counts, adding newly-stocked and
+   dropping newly-empty departments. departmentLabel() takes the
+   taxonomy index, preserved through the filter. */
+const STOCKED_DEPT_HINT = new Set([
+  "women", "men", "girls", "boys", "footwear", "accessories",
+  "luggage", "tech", "phones", "computers", "home", "furniture",
+  "lighting", "appliances", "beauty", "health", "sports",
+  "automotive", "baby", "toys", "garden", "grocery", "office",
+  "crafts", "security", "weddings", "business", "food-service",
+  "wholesale-packaging",
+]);
+const DEPT_ALIASES = [
+  ["electronics", "Electronics"],
+  ["fashion", "Fashion"],
+  ["home-living", "Home & Living"],
+  ["beauty-health", "Beauty & Health"],
+];
+function deptSelectOptionsHTML(current, stockedIds = null) {
+  const stocked = stockedIds ?? STOCKED_DEPT_HINT;
+  const rows = departments
+    .map(([key, name], index) => ({ key, name, index }))
+    .filter(({ key }) => stocked.has(key));
+  const known = new Set(["all", "deals", ...DEPT_ALIASES.map(([key]) => key), ...rows.map((r) => r.key)]);
+  let extra = "";
+  if (current && !known.has(current)) {
+    const row = departments
+      .map(([key, name], index) => ({ key, name, index }))
+      .find(({ key }) => key === current);
+    extra = row
+      ? `<option value="${esc(row.key)}" selected>${esc(departmentLabel(row.name, row.index))}</option>`
+      : `<option value="${esc(current)}" selected>${esc(t(`department: ${current}`, `বিভাগ: ${bnDigits(current)}`))}</option>`;
+  }
+  return (
+    `<option value="all" ${current === "all" ? "selected" : ""}>${label("All")}</option>` +
+    `<option value="deals" ${current === "deals" ? "selected" : ""}>${label("Today's deals")}</option>` +
+    DEPT_ALIASES.map(([key, name]) => `<option value="${key}" ${key === current ? "selected" : ""}>${esc(label(name))}</option>`).join("") +
+    rows.map(({ key, name, index }) => `<option value="${key}" ${key === current ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("") +
+    extra
+  );
+}
+
+/* Loop 41 FE-1 (E1 P2-1): shared wholesale-surface test for the
+   header search (submit + suggestions). */
+const isWholesaleSearchSurface = () => {
+  const params = new URLSearchParams(location.search);
+  /* Loop 42 FE-1 (E1 P3-1): view=global dropped — it is discounted
+     retail, so its header search submits retail (Retail-results
+     tab), not a silent exit into bulk wholesale. */
+  return (
+    params.get("mode") === "bulk" ||
+    location.pathname.startsWith("/w/") ||
+    ["wholesale", "wholesale-cat", "wholesale-category"].includes(params.get("view") || "")
+  );
+};
 export function storefrontHeader(container, { count = 0, home = false, department = "all" } = {}) {
   container.classList.add("market-header");
   document.documentElement.lang = storeLanguage();
@@ -337,6 +897,19 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
      D3-02 port). */
   const params = new URLSearchParams(location.search);
   const simpleHeader = params.get("disableNav") === "YES";
+  /* Loop 34 FE-1: an unknown/unstocked ?department= (zzz, pets)
+     reaches here as department="all" (searchState fallback) — the
+     select must still show what was asked for, so the raw URL
+     value wins when the caller only passed the fallback. */
+  const selectDept =
+    department !== "all"
+      ? department
+      : /* Loop 37 FE-1: department ids are lowercase slugs and
+           searchState resolves case-insensitively — mirror that
+           here so ?department=TECH selects Tech, not a junk
+           "department: TECH" option. Unknown values lowercase too,
+           matching the chip/notice judgement. */
+        (params.get("department") || "").trim().slice(0, 40).toLowerCase() || "all";
   const loggedIn = (() => { try { return isLoggedIn(); } catch { return false; } })();
   /* Seller role from the Seller Center's cached profile (seller.js
      caches GET /auth/me in "seller-api-cache"): only a signed-in
@@ -366,7 +939,12 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
      department not already in the bar (bar groups cover tech/phones/
      computers/gaming, women/men/footwear/girls/boys, home/furniture/
      lighting/garden, beauty/health, sports, toys). */
-  const homeMoreIds = ["automotive", "appliances", "accessories", "pets", "hair", "office", "luggage", "baby", "grocery", "gift", "crafts", "business", "books"];
+  /* Loop 33 FE-1 (E1 P3-N1): pets/hair dropped — 0 products, the
+     More-menu links landed on an empty department.
+     Loop 35 FE-1 (E1): gift/books dropped for the same reason
+     (0 products each, GET /departments 2026-12-09) — they were
+     the last empty departments in this menu. */
+  const homeMoreIds = ["automotive", "appliances", "accessories", "office", "luggage", "baby", "grocery", "crafts", "business"];
   const homeMoreLinks = homeMoreIds.map((id) => [aeMenuLabel(id), id]);
   const utilityBarHTML = homeHeader ? `
     <div class="utility-bar">
@@ -375,27 +953,41 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
         <span class="utility-div" aria-hidden="true"></span>
         <button type="button" class="utility-item" data-header="language" aria-label="${t("Change language", "ভাষা বদলান")}">${globeSvg}<span class="u-full">${storeLanguage() === "bn" ? "বাংলা" : "English"}</span><span class="utility-caret" aria-hidden="true">⌄</span></button>
         <span class="utility-div" aria-hidden="true"></span>
-        <button type="button" class="utility-item" data-header="language"><span>৳ BDT</span><span class="utility-caret" aria-hidden="true">⌄</span></button>
+        <button type="button" class="utility-item" data-header="language" aria-label="${t("Language and currency — prices in BDT (taka) only", "ভাষা ও মুদ্রা — দাম শুধু BDT (টাকায়)")}"><span>৳ BDT</span><span class="utility-caret" aria-hidden="true">⌄</span></button>
       </div>
       <div class="utility-right">
         <a href="${url("orders")}"><span class="u-full">${label("Track Order")}</span><span class="u-short">${t("Track", "ট্র্যাক")}</span></a>
         <a href="${url("help")}">${label("Help")}</a>
-        <a href="${url("seller")}" class="utility-seller">${icon("storefront")}<span class="u-full">${label("Become a Seller")}</span><span class="u-short">${t("Sell", "বিক্রি")}</span></a>
+        <a href="${url("seller-register")}" class="utility-seller">${icon("storefront")}<span class="u-full">${label("Become a Seller")}</span><span class="u-short">${t("Sell", "বিক্রি")}</span></a>
       </div>
     </div>` : "";
-  const homeNavHTML = `
-    <nav class="market-nav home-nav" aria-label="${label("Marketplace sections")}">
+  /* Audit U02: ONE secondary-nav order for home + commerce (was:
+     home Today's Deals/Electronics/Fashion/... vs commerce
+     SuperDeals/Nook Business/automotive/appliances/women/...), so
+     the journey home -> product/support keeps the same scan path.
+     Commerce-only context links (Nook Business, Sell on Nook) sit
+     after More; the active department/view is marked aria-current
+     in the same slot on both. */
+  const navDept = (params.get("department") || department || "").trim().toLowerCase();
+  const navView = params.get("view") || "";
+  const navCurrent = (id) =>
+    navDept === id || (id === "wholesale" && ["wholesale", "wholesale-cat", "wholesale-category", "suppliers", "samples", "trade", "rfq"].includes(navView))
+      ? ` aria-current="page"` : "";
+  const sharedNavHTML = (extraLinks = "") => `
+    <nav class="market-nav${homeHeader ? " home-nav" : ""}" aria-label="${label("Marketplace sections")}">
       <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span><span class="nav-caret">⌄</span></button>
-      <a href="/?department=deals#catalogue">${label("Today's Deals")}</a>
-      <a href="${homeUrl("electronics")}">${label("Electronics")}</a>
-      <a href="${homeUrl("fashion")}">${label("Fashion")}</a>
-      <a href="${homeUrl("home-living")}">${label("Home & Living")}</a>
-      <a href="${homeUrl("beauty-health")}">${label("Beauty & Health")}</a>
-      <a href="${homeUrl("sports")}">${label("Sports")}</a>
-      <a href="${homeUrl("toys")}">${label("Toys & Games")}</a>
+      <a href="/?department=deals#catalogue"${navCurrent("deals")}>${label("Today's Deals")}</a>
+      <a href="${homeUrl("electronics")}"${navCurrent("electronics")}>${label("Electronics")}</a>
+      <a href="${homeUrl("fashion")}"${navCurrent("fashion")}>${label("Fashion")}</a>
+      <a href="${homeUrl("home-living")}"${navCurrent("home-living")}>${label("Home & Living")}</a>
+      <a href="${homeUrl("beauty-health")}"${navCurrent("beauty-health")}>${label("Beauty & Health")}</a>
+      <a href="${homeUrl("sports")}"${navCurrent("sports")}>${label("Sports")}</a>
+      <a href="${homeUrl("toys")}"${navCurrent("toys")}>${label("Toys & Games")}</a>
       <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">${label("More")} <span class="nav-caret">⌄</span></button>
-      <div class="nav-more-menu" hidden>${homeMoreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
-    </nav>`;
+      ${extraLinks}
+      <div class="nav-more-menu" hidden>${homeMoreLinks.map(([text, id]) => `<a href="${homeUrl(id)}"${navCurrent(id)}>${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
+    </nav>
+    <span class="nav-overflow-cue" aria-hidden="true">›</span>`;
   /* Search-bar restore (2026-12-08, user order): the 2026-12-06 homepage
      rebuild replaced the home bar with a search-only pill (no department
      select, no image-search camera) against the user's order that the
@@ -403,22 +995,29 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
      bar as every other page — department select + input + camera +
      submit + suggestions + image panel. The home-search class stays so
      the home header grid placement still applies. */
-  const searchFormHTML = `<form id="search-form" class="market-search${homeHeader ? " home-search" : ""}" action="/" role="search">
+  /* Loop 41 FE-1 (E1 P2-1): header search submitted from a wholesale
+     surface (wholesale / wholesale-cat / global, /w/ shells, or an
+     already-bulk result set) exited to retail — the native GET form
+     carried only department+q. A hidden mode=bulk keeps the buyer in
+     wholesale (MOQ cards, Wholesale tab); retail surfaces unchanged.
+     Header markup + suggest handlers are storefront.js, so this is
+     FE-1's fix, not suite.js. */
+  const wholesaleSearch = isWholesaleSearchSurface();
+  const searchFormHTML = `<form id="search-form" class="market-search${homeHeader ? " home-search" : ""}" action="/" role="search">${wholesaleSearch ? `<input type="hidden" name="mode" value="bulk">` : ""}
         <label class="sr-only" for="search-department">${label("Search department")}</label>
         <select id="search-department" name="department">
-          <option value="all">${label("All")}</option>
-          <option value="deals" ${department === "deals" ? "selected" : ""}>${label("Today's deals")}</option>
-          ${departments.map(([key, name], index) => `<option value="${key}" ${key === department ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("")}
+          ${deptSelectOptionsHTML(selectDept)}
         </select>
         <label class="sr-only" for="search">${label("Search products")}</label>
         <input id="search" type="search" name="q" placeholder="${esc(t(`Search: ${trendingPlaceholderTerms()[0]}`, `খুঁজুন: ${trendingPlaceholderTerms()[0]}`))}" maxlength="140" autocomplete="off" role="combobox" aria-controls="search-suggest" aria-expanded="false" aria-autocomplete="list">
-        <button type="button" class="search-image" data-header="image-search" aria-label="${t("Search by image", "ছবি দিয়ে খুঁজুন")}">${cameraSvg}</button>
+        <button type="button" class="search-image" data-header="image-search" title="${t("Search by filename — matches the image file name only, no image recognition", "ফাইলের নাম দিয়ে খুঁজুন — শুধু ছবির ফাইলের নাম মেলে, ছবি শনাক্ত হয় না")}" aria-label="${t("Search by filename (image name only)", "ফাইলের নাম দিয়ে খুঁজুন (শুধু ছবির নাম)")}">${cameraSvg}</button>
         <button type="submit" aria-label="${label("Search")}">${icon("magnifying-glass")}</button>
         <div class="search-suggest" id="search-suggest" role="listbox" aria-label="${label("Search suggestions")}" hidden></div>
         <div class="search-image-panel" id="search-image-panel" hidden>
-          <div class="search-image-panel-head"><h2>${t("Search by image", "ছবি দিয়ে খুঁজুন")}</h2><button type="button" data-image-panel="close" aria-label="${label("Close")}">×</button></div>
+          <div class="search-image-panel-head"><p class="search-image-panel-title">${t("Search by filename", "ফাইলের নাম দিয়ে খুঁজুন")}</p><button type="button" data-image-panel="close" aria-label="${label("Close")}">×</button></div>
+          <p class="panel-note search-image-limit">${t("Filename keywords only — no image recognition. A photo named red-shoes.jpg can match; IMG_1234.jpg cannot.", "শুধু ফাইলের নামের শব্দ মেলে — ছবি শনাক্ত হয় না। red-shoes.jpg নামের ছবি মিলতে পারে; IMG_1234.jpg মিলবে না।")}</p>
           <div class="search-image-drop" data-image-panel="drop"><p>${t("Drag an image here", "এখানে একটি ছবি টেনে আনুন")}</p><button type="button" class="search-image-upload" data-image-panel="upload">${t("Upload a photo", "ছবি আপলোড করুন")}</button></div>
-          <p class="panel-note">${t("Tip: paste an image with CTRL+V. Image search matches filename keywords only — no image recognition.", "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন। ছবি দিয়ে খোঁজা শুধু ফাইলের নামের শব্দ দিয়ে হয় — কোনো ছবি শনাক্তকরণ নেই।")}</p>
+          <p class="panel-note">${t("Tip: paste an image with CTRL+V.", "টিপস: CTRL+V দিয়ে ছবি পেস্ট করুন।")}</p>
         </div>
       </form>
       <p class="search-image-note" role="status" hidden></p>`;
@@ -459,6 +1058,13 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
               <button type="button" data-language="bn" aria-pressed="${storeLanguage() === "bn"}">বাংলা</button>
             </div>
           </div>
+          <div class="lp-section">
+            <div class="lp-row">
+              <span class="lp-icon" aria-hidden="true">৳</span>
+              <span class="lp-label">${t("Currency", "মুদ্রা")}</span>
+              <span class="lp-value">${t("BDT (taka) only", "শুধু BDT (টাকা)")}</span>
+            </div>
+          </div>
           <button type="button" class="solid language-save" data-language="save">${t("Save", "সংরক্ষণ করুন")}</button>
         </div>
       </div>
@@ -489,7 +1095,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
           </div>
           <hr class="account-div">
           <div class="account-group">
-            <a href="${url("protection")}"><span>${label("Return & refund policy")}</span></a>
+            <a href="${url("returns-policy")}"><span>${label("Return & refund policy")}</span></a>
             <a href="${url("help")}"><span>${label("Help Center")}</span></a>
             <a href="${url("orders", { tab: "disputes" })}"><span>${label("Disputes & Reports")}</span></a>
             <a href="${url("ipr")}"><span>${label("Report IPR infringement")}</span></a>
@@ -500,23 +1106,31 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       </div>
       <a class="market-header-action market-wishlist" href="${url("account", { tab: "saved" })}" aria-label="${label("Wish List")}">${icon("heart")}${homeHeader ? `<span>${label("Wishlist")}</span>` : ""}</a>
       ${homeHeader ? "" : `<a class="market-header-action market-orders" href="${url("orders")}"><span><small>${label("Returns")}</small><strong>${label("& Orders")}</strong></span></a>`}
-      ${homeHeader
-        ? `<button type="button" class="market-header-action market-cart" id="cart-button" data-panel="cart" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></button>`
-        : `<a class="market-header-action market-cart" href="${url("cart")}" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></a>`}
+      ${/* Audit U02: cart is the same page link on home + commerce
+            (was a drawer button on home, a link elsewhere). The id
+            stays for count/aria sync + the Shift+Alt+C shortcut,
+            whose click() now navigates like a tap. */""}
+      <a class="market-header-action market-cart" id="cart-button" href="${url("cart")}" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true"${count ? "" : " hidden"}>${displayNumber(count)}</b></a>
     </div>
-    ${simpleHeader ? "" : homeHeader ? homeNavHTML : `
-    <nav class="market-nav" aria-label="${label("Marketplace sections")}">
-      <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>
-      <a class="nav-superdeals" href="/?department=deals&disableNav=YES#catalogue" target="_blank" rel="noopener">${label("SuperDeals")}</a>
-      <a href="${url("wholesale")}">${label("Nook Business")}</a>
-      ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${homeUrl(id)}">${esc(departmentLabel(aeMenuLabel(id), departments.findIndex(([key]) => key === id)))}</a>`).join("")}
-      <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">${label("More")} <span class="nav-caret">⌄</span></button>
-      <a href="${url("seller")}" class="market-sell">${label("Sell on Nook")}</a>
-      <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
-    </nav>`}`;
+    ${simpleHeader ? "" : sharedNavHTML(homeHeader ? "" : `<a href="${url("wholesale")}"${navCurrent("wholesale")}>${label("Nook Business")}</a>
+      <a href="${url("seller-register")}" class="market-sell">${label("Sell on Nook")}</a>`)}`;
   /* Loop 18 FE-1: fit the placeholder to the squeezed commerce
      search input on every header (re)paint — see searchPlaceholderFor. */
   applySearchPlaceholder(container.querySelector("#search"));
+  /* Audit U03: mark the nav rail scrollable / scrolled-to-end so
+     CSS can show the right-edge fade + › cue only while more
+     categories actually sit off-screen (390px). Rebound per paint
+     on the fresh nav node; passive, no layout writes. */
+  const navRail = container.querySelector(".market-nav");
+  if (navRail) {
+    const syncNavOverflow = () => {
+      const max = navRail.scrollWidth - navRail.clientWidth;
+      container.classList.toggle("nav-scrollable", max > 4);
+      container.classList.toggle("nav-at-end", max <= 4 || navRail.scrollLeft >= max - 4);
+    };
+    navRail.addEventListener("scroll", syncNavOverflow, { passive: true });
+    requestAnimationFrame(syncNavOverflow);
+  }
   renderBottomNav(count);
 }
 
@@ -868,10 +1482,97 @@ if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") 
     if (document.title.startsWith(sub + " ·"))
       document.title = localized + document.title.slice(sub.length);
   };
+  /* Loop 32 FE-1 (E8 P3-1, search scroll image re-fetch): the 18
+     duplicate page-1 image requests were NOT the scroll append —
+     suite's bindInfiniteScroll appends page 2 with
+     insertAdjacentHTML and the page-1 nodes survive it (verified:
+     marked nodes + grid identity unchanged across the append).
+     They come from the catalogue-settle boot repaint: paint()
+     rebuilds the whole grid with fresh <img> nodes for the same
+     srcs, and with the SW controlling the page each fresh node
+     re-requests through the worker (transfer 0, cache-served, but
+     18 wasted SW round-trips + re-decodes; SW-off the memory cache
+     hides it, dupExtra 0). The repaint lands whenever the deferred
+     catalogue settles — often mid-scroll, hence "on scroll".
+     Fix, same persistent-node trick as market.js heroImgCache:
+     remember every search-grid <img> by src (and PDP gallery/FBT
+     <img>s by src — the PDP main/slide/thumb/FBT dup is the same
+     repaint rebuilding the gallery, plus the FBT thumb of the
+     same product landing on the secondary repaint), and when a repaint/append
+     inserts a fresh node for a src whose previous node is now
+     disconnected, swap the old (already-loaded) node back in.
+     This observer runs as a microtask after the innerHTML write,
+     before the fresh node's image load starts, so the duplicate
+     request never fires (measured dupExtra 18 -> 0, SW on).
+     Attributes are synced from the fresh node first (alt follows
+     a language-switch repaint, dims/loading/fetchpriority follow
+     the new slot); src is never synced — a spare whose src was
+     changed in place (PDP gallery pick rewrites #main-photo) is
+     stale for its key and dropped, never swapped in showing the
+     wrong photo. Queues (not single nodes) so two cards sharing
+     one photo each keep a spare. Capped: oldest disconnected
+     spares evict first; connected nodes are live DOM anyway. */
+  const persistentImgs = new Map();
+  let persistentImgCount = 0;
+  const persistImgs = (imgs, keyFor) => {
+    for (const img of imgs) {
+      const src = img.getAttribute("src");
+      if (!src || src.startsWith("data:")) continue;
+      const key = keyFor(img, src);
+      let queue = persistentImgs.get(key);
+      if (!queue) { queue = []; persistentImgs.set(key, queue); }
+      if (queue.includes(img)) continue;
+      /* Drop spares whose src was rewritten in place (see above). */
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (!queue[i].isConnected && queue[i].getAttribute("src") !== src) {
+          queue.splice(i, 1);
+          persistentImgCount -= 1;
+        }
+      }
+      const spare = queue.find((node) => !node.isConnected);
+      /* No spare, but a same-src copy is already loaded in the DOM
+         (PDP FBT thumb of the gallery photo, landing on a later
+         repaint): a clone of a loaded <img> inherits its image
+         data and fetches nothing, where the fresh node would
+         re-request through the SW (measured: clone +0 entries,
+         fresh node +1). Only clone a completed load — cloning a
+         pending one would just join/restart the fetch. */
+      const loaded = !spare && queue.find((node) => node.isConnected && node.complete && node.naturalWidth > 0);
+      const reuse = spare || (loaded ? loaded.cloneNode() : null);
+      if (reuse) {
+        for (const attr of [...reuse.attributes])
+          if (!img.hasAttribute(attr.name)) reuse.removeAttribute(attr.name);
+        for (const attr of img.attributes)
+          if (attr.name !== "src") reuse.setAttribute(attr.name, attr.value);
+        img.replaceWith(reuse);
+        if (!spare) { queue.push(reuse); persistentImgCount += 1; }
+      } else {
+        queue.push(img);
+        persistentImgCount += 1;
+        if (persistentImgCount > 600) {
+          for (const [k, q] of persistentImgs) {
+            for (let i = q.length - 1; i >= 0 && persistentImgCount > 600; i--) {
+              if (!q[i].isConnected) { q.splice(i, 1); persistentImgCount -= 1; }
+            }
+            if (!q.length) persistentImgs.delete(k);
+            if (persistentImgCount <= 600) break;
+          }
+        }
+      }
+    }
+  };
   let lastGrid = null;
   let lastCount = -1;
   const checkSearchGrid = () => {
     localizeSearchTitle();
+    /* PDP gallery/FBT repaint (Loop 32 FE-1): a handful of imgs,
+       fresh-node check inside persistImgs makes repeat calls
+       no-ops. Keyed by src alone, not role: main/slide/thumb/FBT
+       copies of one photo are interchangeable once attributes are
+       synced from the fresh node, and the FBT copy's first paint
+       can then reuse a gallery spare instead of re-requesting. */
+    const pdpImgs = document.querySelectorAll(".pdp-media img, .pdp-gallery-mobile img, .fbt-thumb img");
+    if (pdpImgs.length) persistImgs(pdpImgs, (img, src) => `pdp:${src}`);
     const grid = document.getElementById("search-grid");
     if (!grid) { lastGrid = null; lastCount = -1; return; }
     const count = grid.children.length;
@@ -879,6 +1580,9 @@ if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") 
     if (grid === lastGrid && count === lastCount && !sentinelGone) return;
     lastGrid = grid;
     lastCount = count;
+    /* Before the reserve measures: swapped-in spares are already
+       loaded, so card heights are final either way. */
+    persistImgs(grid.querySelectorAll("img"), (img, src) => `grid:${src}`);
     reserveSearchGridPage(grid);
   };
   new MutationObserver(checkSearchGrid).observe(document.documentElement, { childList: true, subtree: true });
@@ -893,6 +1597,12 @@ if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") 
     if (grid?.style.minHeight) reserveSearchGridPage(grid);
   }, { passive: true });
 }
+
+/* Loop 45 FE-1: commerce-header recents capture handlers removed —
+   suite.js commerce suggest renders/owns recents natively (L44 FE-2
+   r2: focus/input render, per-item delete, Clear-all, arrow keys).
+   Home recents stay in bindStorefrontHeader below. Before/after
+   proof in scan/loop-45/fe1-*.json. */
 
 export function bindStorefrontHeader(container, onDelivery) {
   if (typeof onDelivery === "function") headerDeliveryCallback = onDelivery;
@@ -934,7 +1644,7 @@ export function bindStorefrontHeader(container, onDelivery) {
   /* Loop 7 (I2): the language pick is kept here (not in the panel
      binding below) because the panel buttons are handled by the
      delegated click listener in this same function. */
-  let pickedLanguage = storeLanguage();
+  pickedLanguage = storeLanguage();
   container.addEventListener("click", (event) => {
     const accountBtn = event.target.closest("[data-account]");
     if (accountBtn) {
@@ -957,10 +1667,13 @@ export function bindStorefrontHeader(container, onDelivery) {
       if (langBtn.dataset.language === "save") {
         /* Always dismiss the panel on Save — it used to stay open
            when the picked language matched the current one (only a
-           change reloaded the page away). */
+           change reloaded the page away). Capture the pick first:
+           closing resets pickedLanguage to the stored language
+           (Loop 40 unsaved-pick reset in setLanguagePanel). */
+        const picked = pickedLanguage;
         setLanguagePanel(container, false);
-        if (pickedLanguage !== storeLanguage()) {
-          updateLanguage(pickedLanguage);
+        if (picked && picked !== storeLanguage()) {
+          updateLanguage(picked);
           location.reload();
         }
         return;
@@ -1212,34 +1925,30 @@ export function bindStorefrontHeader(container, onDelivery) {
     void revalidateHeaderRole();
   });
   void revalidateHeaderRole();
-  /* Council Loop 4 (SFE1, deals-header parity): the search department
-     <select> is painted at boot from the static taxonomy (42 rows),
-     but the API appends 5 more departments (industrial, kindle,
-     movies, music, prime) via refreshDepartments() — the commerce
-     header re-paints after that merge and carries the full 49, while
-     this header kept the boot list. Rebuild the select from the
-     merged list once it lands, keeping the current selection, so
-     both headers carry the same full 49 options. (Loop 14 used to
-     trim this to the 29 non-empty departments; parity requires the
-     full list, as commerce already shows it.) departmentLabel()
-     takes the TAXONOMY index for its Bangla label — the API rows sit
-     at the end of the merged list, in the same order the dictionary
-     expects. On a failed fetch the boot list stays — no regression. */
+  /* Loop 34 FE-1 (E1, supersedes Council Loop 4 parity): the
+     department <select> carries only stocked departments + alias
+     groups (see deptSelectOptionsHTML) — unstocked departments
+     (pets, hair, …) are dead ends. Boot paint uses the stocked
+     hint; once refreshDepartments() lands, rebuild from the LIVE
+     counts (subCounts: "dept|sub" -> product_count), keeping the
+     current selection (retained as an extra option when it is
+     unstocked/unknown). A closed select's height never changes,
+     so the rebuild is CLS-free. On a failed fetch the hint list
+     stays — no regression. */
   void (async () => {
     const select = container.querySelector("#search-department");
     if (!select) return;
     let res;
     try { res = await refreshDepartments(); } catch { return; }
-    if (!res?.ok) return;
-    const current = select.value || department || "all";
-    if (select.options.length === departments.length + 2) return; // already full
-    /* Whitespace mirrors the storefrontHeader() template exactly (newlines
-       + indentation around the static options), so the rebuilt select is
-       byte-identical to the commerce header's, not just option-identical. */
-    select.innerHTML =
-      `\n          <option value="all">${label("All")}</option>\n          <option value="deals" ${current === "deals" ? "selected" : ""}>${label("Today's deals")}</option>\n          ` +
-      departments.map(([key, name], index) => `<option value="${key}" ${key === current ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("") +
-      `\n        `;
+    if (!res?.ok || !res.subCounts?.size) return;
+    const stocked = new Set(
+      [...res.subCounts.entries()]
+        .filter(([, n]) => (n ?? 0) > 0)
+        .map(([key]) => key.split("|")[0]),
+    );
+    if (!stocked.size) return;
+    const current = select.value || "all";
+    select.innerHTML = deptSelectOptionsHTML(current, stocked);
     select.value = current;
   })();
   /* Keyboard shortcuts (H-07): Alt+/ focuses search, Shift+Alt+C opens
@@ -1389,7 +2098,7 @@ export function bindStorefrontHeader(container, onDelivery) {
   const searchInput = container.querySelector("#search");
   const suggestBox = container.querySelector("#search-suggest");
   let suggestActive = -1;
-  const suggestOptions = () => suggestBox ? [...suggestBox.querySelectorAll("[data-suggest],[data-suggest-brand],[data-suggest-dept],[data-suggest-trend]")] : [];
+  const suggestOptions = () => suggestBox ? [...suggestBox.querySelectorAll("[data-suggest],[data-suggest-brand],[data-suggest-dept],[data-suggest-trend],[data-suggest-recent],[data-suggest-clear]")] : [];
   const closeSuggest = () => {
     if (suggestBox) suggestBox.hidden = true;
     suggestActive = -1;
@@ -1427,6 +2136,56 @@ export function bindStorefrontHeader(container, onDelivery) {
        means no product/brand suggestions, and the box simply stays
        closed when nothing matches. Debounced; stale responses are
        ignored. */
+    /* Loop 43 FE-1 (E1 P3-3): recent searches on focus (home).
+       Header submits record the query locally (nook-market-
+       search-history, newest first, deduped case-insensitively,
+       capped at 8); arriving home with ?q= records it too, so a
+       search started from a commerce header still lands here.
+       Focusing the home search shows the list with a clear-history
+       row; typing replaces it with live suggestions (input handler
+       below), deleting back under 2 chars brings recents back.
+       Recents + clear ride the same roving-highlight keyboard
+       path as suggestions (suggestOptions includes them). */
+    let suggestBlurTimer = 0;
+    const readRecents = () => {
+      const rows = read("search-history", []);
+      return Array.isArray(rows)
+        ? rows.filter((x) => typeof x === "string" && x.trim()).slice(0, 8)
+        : [];
+    };
+    const recordRecent = (raw) => {
+      const q = String(raw ?? "").trim().slice(0, 140);
+      if (q.length < 2) return;
+      write("search-history", [
+        q,
+        ...readRecents().filter((x) => x.toLowerCase() !== q.toLowerCase()),
+      ].slice(0, 8));
+    };
+    const renderRecents = () => {
+      /* Loop 44 FE-1 (E1 P3-7): recents were home-only though commerce
+         submits record them — same header binder, so drop the gate.
+         Each row gains a per-item delete (sibling button, not nested
+         in the option) beside Clear-all. */
+      const recents = readRecents();
+      if (!recents.length) return false;
+      suggestBox.innerHTML =
+        `<p class="suggest-group">${t("Recent searches", "সাম্প্রতিক অনুসন্ধান")}</p>` +
+        recents.map((term, i) => `<div class="suggest-recent-row"><button type="button" role="option" id="suggest-recent-${i}" aria-selected="false" data-suggest-recent="${esc(term)}">${icon("magnifying-glass")}<span>${esc(term)}</span></button><button type="button" class="suggest-recent-delete" data-suggest-delete="${esc(term)}" aria-label="${esc(t(`Delete recent search ${term}`, `সাম্প্রতিক অনুসন্ধান ${term} মুছুন`))}">×</button></div>`).join("") +
+        `<button type="button" role="option" id="suggest-clear" aria-selected="false" class="suggest-clear" data-suggest-clear="1"><span>${t("Clear history", "ইতিহাস মুছুন")}</span></button>`;
+      suggestBox.hidden = false;
+      suggestActive = -1;
+      searchInput.setAttribute("aria-expanded", "true");
+      searchInput.removeAttribute("aria-activedescendant");
+      return true;
+    };
+    searchInput.closest("form")?.addEventListener("submit", () => recordRecent(searchInput.value));
+    recordRecent(new URLSearchParams(location.search).get("q"));
+    searchInput.addEventListener("focus", () => {
+      /* Cancel a pending blur-close: a fast blur->refocus would
+         otherwise hide the recents 150ms after they opened. */
+      clearTimeout(suggestBlurTimer);
+      renderRecents();
+    });
     const deptIdForSub = (sub) => {
       const hit = departments.find(([, , children]) =>
         children
@@ -1441,8 +2200,25 @@ export function bindStorefrontHeader(container, onDelivery) {
       const trendingHits = trendingTerms
         .filter((term) => term.toLowerCase().includes(searchInput.value.trim().toLowerCase()))
         .slice(0, 2);
-      if (!nameHits.length && !brandHits.length && !deptIds.length && !trendingHits.length) {
+      /* Loop 39 FE-1 (E1 P3-1): a typo (shooe) matched nothing and
+         the dropdown simply stayed closed — a dead end before the
+         search even ran. Offer the correction as a pick instead;
+         it rides the existing data-suggest submit path. */
+      const correction = !nameHits.length && !brandHits.length && !deptIds.length && !trendingHits.length
+        ? didYouMean(searchInput.value.trim())
+        : "";
+      if (!nameHits.length && !brandHits.length && !deptIds.length && !trendingHits.length && !correction) {
         closeSuggest();
+        return;
+      }
+      if (correction) {
+        suggestBox.innerHTML =
+          `<p class="suggest-group">${t("Did you mean", "আপনি কি বোঝাতে চেয়েছেন")}</p>` +
+          `<button type="button" role="option" id="suggest-opt-0" aria-selected="false" data-suggest="${esc(correction)}">${icon("magnifying-glass")}<span>${esc(correction)}</span></button>`;
+        suggestBox.hidden = false;
+        suggestActive = -1;
+        searchInput.setAttribute("aria-expanded", "true");
+        searchInput.removeAttribute("aria-activedescendant");
         return;
       }
       suggestBox.innerHTML =
@@ -1450,7 +2226,7 @@ export function bindStorefrontHeader(container, onDelivery) {
           ? `<p class="suggest-group">${t("Trending", "জনপ্রিয়")}</p>` +
             trendingHits.map((term, i) => `<button type="button" role="option" id="suggest-trend-${i}" aria-selected="false" data-suggest-trend="${esc(term)}">${icon("sparkle")}<span>${esc(term)}</span></button>`).join("")
           : "") +
-        nameHits.map((item, i) => `<button type="button" role="option" id="suggest-opt-${i}" aria-selected="false" data-suggest="${esc(item.name)}">${icon("magnifying-glass")}<span>${esc(item.name)}</span><small>${cash(item.price)}</small></button>`).join("") +
+        nameHits.map((item, i) => `<button type="button" role="option" id="suggest-opt-${i}" aria-selected="false" data-suggest="${esc(item.name)}">${icon("magnifying-glass")}<span>${esc(item.name)}</span><small>${cash(item.price)}${isWholesaleSearchSurface() ? t(" / unit · MOQ 20", " / পণ্য · ন্যূনতম ২০টি") : ""}</small></button>`).join("") +
         brandHits.map((brand, i) => `<button type="button" role="option" id="suggest-opt-${nameHits.length + i}" aria-selected="false" data-suggest-brand="${esc(brand)}">${icon("storefront")}<span>Brand: ${esc(brand)}</span></button>`).join("") +
         deptIds.map((id, i) => {
           const index = departments.findIndex(([key]) => key === id);
@@ -1466,7 +2242,7 @@ export function bindStorefrontHeader(container, onDelivery) {
     let suggestTimer = 0;
     searchInput.addEventListener("input", () => {
       const q = searchInput.value.trim();
-      if (q.length < 2) { closeSuggest(); return; }
+      if (q.length < 2) { if (!renderRecents()) closeSuggest(); return; }
       clearTimeout(suggestTimer);
       const seq = ++suggestSeq;
       suggestTimer = setTimeout(async () => {
@@ -1497,9 +2273,22 @@ export function bindStorefrontHeader(container, onDelivery) {
       }, 150);
     });
     suggestBox.addEventListener("click", (event) => {
-      const hit = event.target.closest("[data-suggest],[data-suggest-brand],[data-suggest-dept],[data-suggest-trend]");
+      const hit = event.target.closest("[data-suggest],[data-suggest-brand],[data-suggest-dept],[data-suggest-trend],[data-suggest-recent],[data-suggest-clear],[data-suggest-delete]");
       if (!hit) return;
-      if (hit.dataset.suggestTrend) {
+      if (hit.dataset.suggestDelete) {
+        write("search-history", readRecents().filter((x) => x.toLowerCase() !== hit.dataset.suggestDelete.toLowerCase()));
+        if (!renderRecents()) closeSuggest();
+        searchInput.focus();
+      } else if (hit.dataset.suggestClear) {
+        write("search-history", []);
+        closeSuggest();
+        searchInput.focus();
+      } else if (hit.dataset.suggestRecent) {
+        searchInput.value = hit.dataset.suggestRecent;
+        const dept = container.querySelector("#search-department");
+        if (dept) dept.value = "all";
+        searchInput.closest("form")?.requestSubmit();
+      } else if (hit.dataset.suggestTrend) {
         searchInput.value = hit.dataset.suggestTrend;
         const dept = container.querySelector("#search-department");
         if (dept) dept.value = "all";
@@ -1513,16 +2302,36 @@ export function bindStorefrontHeader(container, onDelivery) {
         if (dept) dept.value = "all";
         searchInput.closest("form")?.requestSubmit();
       } else if (hit.dataset.suggestBrand) {
-        location.href = `/?brand=${encodeURIComponent(hit.dataset.suggestBrand)}#catalogue`;
+        location.href = `/?brand=${encodeURIComponent(hit.dataset.suggestBrand)}${isWholesaleSearchSurface() ? "&mode=bulk" : ""}#catalogue`;
       } else {
-        location.href = `/?department=${hit.dataset.suggestDept}#catalogue`;
+        location.href = `/?department=${hit.dataset.suggestDept}${isWholesaleSearchSurface() ? "&mode=bulk" : ""}#catalogue`;
       }
     });
-    searchInput.addEventListener("blur", () => setTimeout(closeSuggest, 150));
+    searchInput.addEventListener("blur", () => { suggestBlurTimer = setTimeout(closeSuggest, 150); });
     searchInput.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") { closeSuggest(); return; }
+      /* Loop 27 FE-1 (E1 P3-1): Chrome clears a type=search input on
+         Escape natively — preventDefault so Esc closes only the
+         dropdown and preserves the typed query for editing.
+         Loop 28 FE-1 (E1 P2-1): stopPropagation too — shortcuts.js's
+         document-level Esc handler blurs #search, so after Esc the
+         box lost focus and Enter/Arrow/typing all went nowhere
+         until a manual refocus. Esc here means "close suggestions",
+         not "leave the search box"; focus (and the query) stay, so
+         Enter submits, typing reopens via the input handler, and
+         ArrowDown reopens the still-populated list below. */
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSuggest(); return; }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        if (suggestBox.hidden) return;
+        if (suggestBox.hidden) {
+          /* Reopen after Esc without a retype/refetch: the options
+             are still in the box, only hidden. No options (never
+             opened / no hits) keeps the native caret behaviour. */
+          if (!suggestOptions().length) return;
+          event.preventDefault();
+          suggestBox.hidden = false;
+          searchInput.setAttribute("aria-expanded", "true");
+          highlightSuggest(event.key === "ArrowDown" ? 0 : suggestOptions().length - 1);
+          return;
+        }
         event.preventDefault();
         highlightSuggest(suggestActive + (event.key === "ArrowDown" ? 1 : -1));
         return;
@@ -1600,7 +2409,7 @@ function buildMegaMenu(menu) {
         ${aeMenuRows.map(([id, aeName]) => `<li><button type="button" class="mega-row" data-dept="${id}" data-ae="${esc(aeName)}" aria-expanded="false">${icon(deptIcon(id))}<span class="mega-label">${esc(departmentLabel(aeName, departments.findIndex(([key]) => key === id)))}</span><span class="mega-chevron">›</span></button></li>`).join("")}
       </ul>
       <a class="mega-all" href="${url("categories")}"><strong>${label("Browse all departments")}</strong>${icon("arrow-right")}</a>
-      <div class="mega-brands" style="display:none"><h4>${t("Shop by brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-list"></div></div>
+      <div class="mega-brands" style="display:none"><p class="mega-brands-title">${t("Shop by brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</p><div class="mega-brand-list"></div></div>
     </div>
     <div class="mega-flyout"></div>`;
   /* Loop 2 fix-up (FX2-FE): brands were fetched at build time
@@ -1731,8 +2540,9 @@ function storeCategories(items) {
   }
   return [...byId.values()].map((row) => ({ ...row, brands: [...row.brands].sort() }));
 }
-/* Seller-defined groupings (SE-23) win over the derived list when the
-   seller set them — they carry their own product membership. */
+/* Seller-defined groupings (SE-23) — they carry their own product
+   membership. storeCategoryList() merges them ahead of the derived
+   department list (Loop 44 addendum); they no longer replace it. */
 function sellerStoreCategories(items) {
   const cats = storeExtras().storeCategories ?? [];
   if (!cats.length) return null;
@@ -1749,7 +2559,17 @@ function sellerStoreCategories(items) {
   });
 }
 function storeCategoryList(items) {
-  return sellerStoreCategories(items) ?? storeCategories(items);
+  /* Loop 44 addendum: merge, don't replace — seller categories used
+     to hide the whole derived department list. Seller groupings
+     first, derived departments after (skipping a derived row whose
+     name a seller category already carries). seller.js's warning
+     copy about the hidden list is FE-3's to update. */
+  const seller = sellerStoreCategories(items) ?? [];
+  const sellerNames = new Set(seller.map((c) => String(c.name ?? "").trim().toLowerCase()));
+  const derived = storeCategories(items).filter(
+    (c) => !sellerNames.has(String(c.name ?? "").trim().toLowerCase()),
+  );
+  return [...seller, ...derived];
 }
 function categoryMatches(item, categoryId, cats) {
   if (!categoryId) return true;
@@ -1767,11 +2587,44 @@ function categoryMatches(item, categoryId, cats) {
    figure is claimed), "Free shipping" where it applies. "New
    shoppers save X" has no Nook data source either (no Welcome Deal
    pricing) and is omitted — see the PK-G2 report. */
+/* Loop 43 FE-1 r2 (FE-3 handoff, E4 P2-1): storefront cards had no
+   Ad-label rule at all, so an eligible campaign labelled home/search
+   but never the store page. Same rule as suite.js isPromoted /
+   market.js isPromotedLocal: seller-marketing holds ONLY
+   label-eligible campaigns (FE-3 filters on save — Active, Featured
+   listing, All shoppers, in dates); a campaign stamped with its
+   store labels that store's listings, an unstamped legacy record
+   labels the active store's. Paused/ineligible campaigns live in
+   seller-marketing-archive and never reach this key, so they add no
+   label; the status guard additionally ignores a non-Active record
+   if one ever lands here. Item store id is item.seller
+   (normalizeApiProduct: seller = store_id). */
+const isPromotedStoreItem = (item) => {
+  const storeId = item?.seller;
+  if (!storeId) return false;
+  const campaigns = read("seller-marketing", []);
+  if (!Array.isArray(campaigns)) return false;
+  const todayDhaka = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
+  return campaigns.some(
+    (c) =>
+      (!c?.status || c.status === "Active") &&
+      /* Loop 44 addendum: renderer-side date/type/audience check —
+         a page left open across expiry/midnight (or a seeded
+         expired-Active record bypassing FE-3's load prune) must not
+         label. Dhaka today, same rule as auth.js/seller.js. */
+      (!c?.type || c.type === "Featured listing") &&
+      (!c?.audience || c.audience === "All shoppers") &&
+      !(c?.start && todayDhaka < String(c.start).slice(0, 10)) &&
+      !(c?.end && todayDhaka > String(c.end).slice(0, 10)) &&
+      (c?.store || read("seller-active-store", null)) === storeId,
+  );
+};
 function storeCardHTML(item) {
   const save = item.original > item.price ? item.original - item.price : 0;
   return `<article class="product-card">
     <div class="product-visual">
       <a class="product-photo" href="${url("product", { id: item.id })}">${photoOrTile(item, item.name)}</a>
+      ${isPromotedStoreItem(item) ? `<span class="ad-label store-ad-label">${t("Ad", "বিজ্ঞাপন")}</span>` : ""}
       ${item.brand ? `<span aria-hidden="true" style="position:absolute;top:7px;right:7px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#F45116;color:#fff;font-size:11px;font-weight:800;padding:2px 7px;border-radius:4px;">${esc(item.brand)}</span>` : ""}
       ${item.discount ? `<span class="offer">−${displayNumber(item.discount)}%</span>` : ""}
       ${item.choice ? `<span class="choice-badge store-choice" style="${item.discount ? "" : "top:7px"}">${label("Choice")}</span>` : ""}
@@ -1784,7 +2637,7 @@ function storeCardHTML(item) {
       <div class="product-bottom"><span class="money sale">${cash(item.price)}</span>${item.discount ? `<s class="old-price">${cash(item.original)}</s>` : ""}</div>
       <div class="card-notes">${save ? `<p class="save-line">${t(`Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}`, `সাশ্রয় ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? displayNumber(item.coupon.percent) + "% ছাড়" : "সাশ্রয় " + cash(item.coupon.off)} ${esc(item.coupon.code)} সহ` : ""}`)}</p>` : ""}
       ${item.choice ? `<p class="coins-note">${label("Pay with coins at checkout")}</p>` : ""}
-      ${item.freeShipping ? `<p class="ship-note">${label("Free shipping on orders over ৳1,500")}</p>` : ""}</div>
+      ${item.freeShipping ? `<p class="ship-note">${label("Free shipping on orders of ৳1,500 or more")}</p>` : ""}</div>
     </div>
   </article>`;
 }
@@ -1831,7 +2684,9 @@ function storeLogoHTML(store) {
   if (extras.logo && String(extras.logo).startsWith("data:image/"))
     // 2026-11-29 audit: the logo is seller-controlled — escape it so a
     // `"` cannot break out of the src attribute (stored XSS).
-    return `<img src="${esc(extras.logo)}" alt="" style="width:44px;height:44px;flex:none;border-radius:50%;object-fit:cover;background:#fff;">`;
+    /* Loop 29 FE-1: logo alt was "" beside the store name; name it and
+       carry the exact 44x44 box as attributes too. */
+    return `<img src="${esc(extras.logo)}" alt="${esc(label(store.name))}" width="44" height="44" decoding="async" style="width:44px;height:44px;flex:none;border-radius:50%;object-fit:cover;background:#fff;">`;
   const bg = extras.logoColor ?? "#ffffff";
   const fg = extras.logoColor ? "#ffffff" : "#19191F";
   return `<span aria-hidden="true" style="width:44px;height:44px;flex:none;border-radius:50%;background:${esc(bg)};color:${fg};display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;">${esc(store.initial ?? "?")}</span>`;
@@ -1870,7 +2725,7 @@ function storeBarHTML(store, follow) {
     : `${t(rating.toFixed(1), bnDigits(rating.toFixed(1)))}★ ${label("store rating")} · ${followersBn} ${label(followersWord)}`;
   const followed = follow?.followed === true;
   return `<section class="store-bar" style="flex-wrap:wrap;">
-    <div style="display:flex;align-items:center;gap:12px;min-width:0;">${storeLogoHTML(store)}<h1>${esc(store.name)}</h1>${store.tier ? `<span style="flex:none;border:1px solid #fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;">${esc(store.tier)}</span>` : ""}</div>
+    <div style="display:flex;align-items:center;gap:12px;min-width:0;">${storeLogoHTML(store)}<h1>${esc(label(store.name))}</h1>${store.tier ? `<span style="flex:none;border:1px solid #fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;">${esc(store.tier)}</span>` : ""}</div>
     <p style="margin:0;text-align:center;"><button type="button" data-store-tab="feedback" title="${label("See store feedback")}" style="background:none;border:0;display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 10px;color:#fff;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;">${esc(stats)}</button></p>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <button type="button" data-store-follow style="flex:none;border:0;border-radius:999px;background:#fff;color:#19191F;min-height:44px;padding:12px 18px;font-size:13px;font-weight:800;cursor:pointer;">${followed ? label("✓ FOLLOWING") : label("+ FOLLOW")}</button>
@@ -2160,7 +3015,7 @@ function storeFeedbackHTML(store, items, state) {
       ? summary.avg_rating
       : (store.rating ?? null);
   const left = `<section aria-label="${label("Store credibility")}" style="flex:0 0 260px;">
-    <h2 style="margin:0 0 4px;font-size:18px;">${esc(store.name)}</h2>
+    <h2 style="margin:0 0 4px;font-size:18px;">${esc(label(store.name))}</h2>
     ${desc ? `<p class="muted" style="font-size:13px;">${esc(desc)}</p>` : ""}
     <p style="font-size:13px;"><strong>${label("Store Credibility")}</strong> <span class="muted" title="No credibility-details page exists yet (Phase 3).">${label("Details")}</span></p>
     <p style="margin:8px 0;font-size:28px;font-weight:800;">${rating === null ? label("Not rated yet") : `${t(rating.toFixed(1), bnDigits(rating.toFixed(1)))} ${label("store rating")}`}</p>
@@ -2246,7 +3101,7 @@ function storeFeedbackHTML(store, items, state) {
    same store header/tabs (Products active), left "Store categories"
    column (expanded category with brand sub-list + other categories),
    sort row (Best Match / Orders / New / Price, Price ascending-only),
-   filter chips (Free shipping over ৳1,500, New Arrivals, Top Selling, Black
+   filter chips (Free shipping — ৳1,500 or more, New Arrivals, Top Selling, Black
    Friday), "N items" top-right, 4-column card grid, NUMBERED
    pagination. Search is LOOSE: the query matches name, brand or
    category, not only exact-type items. */
@@ -2300,7 +3155,7 @@ function storeAllItemsHTML(store, items, state) {
       ${cats.map((cat) => {
         const active = state.category === cat.id;
         return `<div style="border-bottom:1px solid #EAEAEA;">
-          <button type="button" data-store-cat="${esc(cat.id)}" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;background:${active ? "#F8F8F9" : "#fff"};padding:12px;font:inherit;font-size:13px;font-weight:${active ? 800 : 650};text-align:left;cursor:pointer;">${esc(cat.name)} (${cat.count})</button>
+          <button type="button" data-store-cat="${esc(cat.id)}" style="display:block;width:100%;box-sizing:border-box;min-height:44px;border:0;background:${active ? "#F8F8F9" : "#fff"};padding:12px;font:inherit;font-size:13px;font-weight:${active ? 800 : 650};text-align:left;cursor:pointer;">${esc(cat.name)} (${displayNumber(cat.count)})</button>
           ${active && cat.brands.length ? `<div style="padding:2px 0 6px 22px;">${cat.brands.map((brand) => `<button type="button" data-store-brand="${esc(cat.id)}|${esc(brand)}" style="display:block;border:0;background:none;padding:4px 0;font:inherit;font-size:13px;font-weight:${state.brand === brand ? 800 : 400};text-align:left;cursor:pointer;">${esc(brand)}</button>`).join("")}</div>` : ""}
         </div>`;
       }).join("")}
@@ -2318,7 +3173,7 @@ function storeAllItemsHTML(store, items, state) {
             return `<button type="button" data-store-sort="${key}" aria-pressed="${active}">${label(name)}${arrow}</button>`;
           }).join("")}
         </div>
-        ${chipBtn("freeship", label("Free shipping over ৳1,500"))}
+        ${chipBtn("freeship", t("Free shipping — ৳1,500 or more", "১,৫০০ টাকা বা তার বেশি অর্ডারে বিনামূল্যে ডেলিভারি"))}
         ${chipBtn("new", label("New Arrivals"))}
         ${chipBtn("topselling", label("Top Selling"))}
         ${chipBtn("blackfriday", label("Sale"))}
@@ -3106,7 +3961,7 @@ function renderFlyout(menu, id) {
     }
     const picksBox = flyout.querySelector(".mega-flyout-picks");
     if (picksBox && picks.length) {
-      picksBox.innerHTML = `<div class="mega-picks"><h4>${t("Top picks", "সেরা পছন্দ")}</h4><div class="mega-picks-grid">${picks.map((item) => `<a class="mega-pick" href="${url("product", { id: item.id })}"><span class="mega-pick-img">${photoOrTile(item, item.name)}</span><span><span class="mega-pick-name">${esc(item.name)}</span><span class="mega-pick-price">${cash(item.price)}</span></span></a>`).join("")}</div></div>`;
+      picksBox.innerHTML = `<div class="mega-picks"><h4>${t("Top picks", "সেরা পছন্দ")}</h4><div class="mega-picks-grid">${picks.map((item) => `<a class="mega-pick" href="${url("product", { id: item.id })}"><span class="mega-pick-img">${photoOrTile(item, item.name, true)}</span><span><span class="mega-pick-name">${esc(item.name)}</span><span class="mega-pick-price">${cash(item.price)}</span></span></a>`).join("")}</div></div>`;
     } else if (picksBox) {
       picksBox.innerHTML = "";
     }
@@ -3287,6 +4142,16 @@ function positionLanguagePanel(container, anchor) {
 function setLanguagePanel(container, open, anchor, by) {
   const panel = container.querySelector(".language-panel");
   if (!panel) return;
+  /* Council Loop 40 FE-1 (E1 P3-2): an unsaved pick must not survive
+     the panel — reset pick + aria-pressed to the stored language on
+     every open and close (Escape / outside click / scroll / toggle),
+     so reopening shows the active language and Save cannot apply a
+     stale pick. The Save handler captures its pick before closing. */
+  pickedLanguage = storeLanguage();
+  panel.querySelectorAll("[data-language]").forEach((btn) => {
+    if (btn.dataset.language !== "save")
+      btn.setAttribute("aria-pressed", String(btn.dataset.language === pickedLanguage));
+  });
   if (open) {
     positionLanguagePanel(container, anchor);
     if (by) panel.dataset.openedBy = by;
@@ -3385,11 +4250,34 @@ function cityOnly(value) {
   if (KNOWN_COUNTRIES.has(parts[parts.length - 1].toLowerCase())) parts.pop();
   return parts.length ? parts[parts.length - 1] : raw;
 }
+/* Loop 30 FE-1 (dup fetch): fetchStoresList had no sharing at all —
+   header/footer/store surfaces calling it in the same load each paid
+   a full GET /stores. Share the in-flight request and reuse the raw
+   page for 30s (same TTL shape as coupons/departments); the mapping
+   still runs per caller so no caller can mutate another's stores.
+   Failures are never cached. */
+let storesListRaw = null;
+let storesListAt = 0;
+let storesListPromise = null;
 export async function fetchStoresList() {
   const apiFn = getApi();
   if (!apiFn) return { source: "api", ok: false, stores: [] };
   try {
-    const page = await apiFn("/api/v1/stores?per_page=100", { auth: false });
+    let page;
+    if (storesListRaw && Date.now() - storesListAt < 30_000) {
+      page = storesListRaw;
+    } else if (storesListPromise) {
+      page = await storesListPromise;
+    } else {
+      storesListPromise = apiFn("/api/v1/stores?per_page=100", { auth: false });
+      try {
+        page = await storesListPromise;
+        storesListRaw = page;
+        storesListAt = Date.now();
+      } finally {
+        storesListPromise = null;
+      }
+    }
     const items = Array.isArray(page) ? page : (page.items ?? []);
     return {
       source: "api",
@@ -3502,6 +4390,132 @@ function loadErrorStore(storeId) {
     _loadError: true,
   };
 }
+/* Loop 29 FE-1 (E5-29-3, store half): a bogus store id was a soft-404
+   — HTTP 200, self-canonical, hreflang set, no robots noindex — while
+   an unknown view already gets noindex + canonical home. The API 404
+   is proven here (fetchStorePageData), so apply that same pattern
+   once it is known. Guarded to the store view for this exact id, so
+   a prefetch for another store never touches the head.
+   commerce.html's syncMeta re-runs on title change and would remove
+   the robots meta (it only knows unknown views), so a title observer
+   registered after it re-applies while the verdict matches the URL.
+   Loop 31 FE-1 round 2 (R rendered-canonical residual): the same
+   observer now also owns the VALID store head. syncMeta's keep-list
+   is view/id/article, so a ?view=store&slug=<slug> URL rendered with
+   canonical ?view=store — the slug dropped, every store
+   canonicalising to the listing — while the server static head was
+   self-canonical. Once the API proves the store, canonical/og:url
+   are ?view=store&id=<slug> (+&lang=bn in BN, EN bare) and hreflang
+   en/bn/x-default point at that same id form. A bogus store matches
+   the server static instead of the old home canonical:
+   noindex,follow + canonical/og:url = parent /commerce.html?view=store
+   (+&lang=bn in BN), hreflang dropped. */
+let storeNotFoundId = null;
+let storeValidMeta = null;
+let storeMetaObserver = null;
+function syncStoreMeta() {
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.get("view") !== "store") return;
+    const qId = q.get("id") || q.get("slug") || "";
+    const bogus = storeNotFoundId !== null
+      && (qId === storeNotFoundId
+        || (!qId && ["", "null", "undefined"].includes(storeNotFoundId)));
+    const valid = !bogus && storeValidMeta !== null && qId !== ""
+      && [storeValidMeta.id, storeValidMeta.slug].includes(qId.toLowerCase());
+    if (!bogus && !valid) return;
+    const h = location.hostname.toLowerCase();
+    const origin = h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]"
+      ? location.origin
+      : "https://nook.npcautomators.com";
+    const bn = document.documentElement.lang === "bn";
+    /* Loop 44 coordinator addendum: ONE canonical form — id-form,
+       lowercase id (slug/case variants pin to it); bare/bogus pins to
+       the suppliers parent. Mirrors FE-2's rendered pin exactly so
+       the two observers settle instead of fighting. */
+    const base = valid
+      ? `/commerce.html?view=store&id=${encodeURIComponent(storeValidMeta.id)}`
+      : "/commerce.html?view=suppliers";
+    const canonical = origin + base + (bn ? "&lang=bn" : "");
+    const canonEl = document.querySelector('link[rel="canonical"]');
+    if (canonEl && canonEl.getAttribute("href") !== canonical) canonEl.setAttribute("href", canonical);
+    const ogEl = document.querySelector('meta[property="og:url"]');
+    if (ogEl && ogEl.getAttribute("content") !== canonical) ogEl.setAttribute("content", canonical);
+    if (bogus || storeValidMeta?.noindex) {
+      let robots = document.querySelector('meta[name="robots"]');
+      if (!robots) {
+        robots = document.createElement("meta");
+        robots.setAttribute("name", "robots");
+        document.head.appendChild(robots);
+      }
+      if (robots.getAttribute("content") !== "noindex, follow")
+        robots.setAttribute("content", "noindex, follow");
+      document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((l) => l.remove());
+      /* Demo/test/empty: no Store LD either (FE-2 pin does the same). */
+      document.querySelectorAll('script[type="application/ld+json"]').forEach((el) => {
+        if (el.dataset.nookStoreLd || /"@type"\s*:\s*"Store"/.test(el.textContent)) el.remove();
+      });
+      return;
+    }
+    document.querySelector('meta[name="robots"]')?.remove();
+    for (const lang of ["en", "bn", "x-default"]) {
+      let link = document.querySelector(`link[rel="alternate"][hreflang="${lang}"]`);
+      if (!link) {
+        link = document.createElement("link");
+        link.setAttribute("rel", "alternate");
+        link.setAttribute("hreflang", lang);
+        document.head.appendChild(link);
+      }
+      const href = origin + base + (lang === "x-default" ? "" : `&lang=${lang}`);
+      if (link.getAttribute("href") !== href) link.setAttribute("href", href);
+    }
+  } catch {}
+}
+function ensureStoreMetaObserver() {
+  if (typeof document === "undefined" || storeMetaObserver) return;
+  const titleEl = document.querySelector("title");
+  if (titleEl && window.MutationObserver) {
+    storeMetaObserver = new MutationObserver(syncStoreMeta);
+    storeMetaObserver.observe(titleEl, { childList: true });
+    /* A language flip without a title change must still move the
+       canonical between the bare EN and &lang=bn forms. */
+    storeMetaObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["lang"],
+    });
+  }
+}
+function markStoreNotFound(storeId) {
+  storeNotFoundId = String(storeId ?? "");
+  storeValidMeta = null;
+  if (typeof document !== "undefined")
+    document.documentElement.dataset.storeNotFound = "1";
+  ensureStoreMetaObserver();
+  syncStoreMeta();
+}
+function markStoreValid(store, total) {
+  /* Loop 44 addendum: canonical id is the lowercase store ID (not
+     slug); demo/test (case-insensitive, FE-2's patterns) and empty
+     stores are noindex. Detail payload carries no product_count, so
+     emptiness falls back to products.total from the same fetch. */
+  const obj = store && typeof store === "object" ? store : { id: store, slug: store };
+  const id = String(obj.id ?? obj.slug ?? "").toLowerCase();
+  const slug = String(obj.slug ?? obj.id ?? "").toLowerCase();
+  if (!id) { storeValidMeta = null; }
+  else {
+    const isDemo = /^demo(-|$)/.test(id) || /^demo(-|$)/.test(slug);
+    const isTest = /(^|-)test(-|$)/.test(id) || /audit/.test(id) || /^loop\d/.test(id)
+      || /(^|-)test(-|$)/.test(slug) || /audit/.test(slug) || /^loop\d/.test(slug);
+    const isEmpty = obj.product_count === 0
+      || (obj.product_count == null && total === 0);
+    storeValidMeta = { id, slug, noindex: isDemo || isTest || isEmpty };
+  }
+  storeNotFoundId = null;
+  if (typeof document !== "undefined")
+    delete document.documentElement.dataset.storeNotFound;
+  ensureStoreMetaObserver();
+  syncStoreMeta();
+}
 export async function fetchStorePageData(storeId, opts = {}) {
   /* Council Loop 5 (SFE1, E7-P2-2): the store page fires
      GET /api/v1/stores/null → 404, twice per load. The literal "null"
@@ -3519,6 +4533,7 @@ export async function fetchStorePageData(storeId, opts = {}) {
     String(storeId) === "null" ||
     String(storeId) === "undefined"
   ) {
+    markStoreNotFound(storeId);
     return { source: "api", ok: false, store: null, items: [], notFound: true };
   }
   /* Council Loop 3 (S-FE-3, P2): never declare a load error without
@@ -3537,7 +4552,11 @@ export async function fetchStorePageData(storeId, opts = {}) {
   if (opts.force) storePageCache.delete(storeId);
   const cached = storePageCache.get(storeId);
   if (cached) {
-    if (cached.data && Date.now() - cached.at < 10_000) return cached.data;
+    if (cached.data && Date.now() - cached.at < 10_000) {
+      if (cached.data.notFound) markStoreNotFound(storeId);
+      else if (cached.data.ok) markStoreValid(cached.data.store ?? storeId, cached.data.total);
+      return cached.data;
+    }
     if (cached.promise) return cached.promise;
   }
   const fetchFirstPage = async () => {
@@ -3614,6 +4633,7 @@ export async function fetchStorePageData(storeId, opts = {}) {
   storePageCache.set(storeId, { at: Date.now(), promise });
   try {
     const data = await promise;
+    markStoreValid(data.store ?? storeId, data.total);
     storePageCache.set(storeId, { at: Date.now(), data });
     return data;
   } catch (error) {
@@ -3627,6 +4647,7 @@ export async function fetchStorePageData(storeId, opts = {}) {
          because the cache had been cleared). Transient failures still
          delete the entry below, so a retry re-attempts; force:true
          still bypasses via the delete above. */
+      markStoreNotFound(storeId);
       const notFound = { source: "api", ok: false, store: null, items: [], notFound: true };
       storePageCache.set(storeId, { at: Date.now(), data: notFound });
       return notFound;

@@ -339,7 +339,7 @@ function sidebarHtml() {
   const u = state.user || {};
   const groups = NAV.map((g) => {
     if (!g.children) {
-      return `<div class="ad-nav-group"><a class="ad-nav-item ${state.route === g.id ? "is-active" : ""}" href="#/${g.id}" ${state.route === g.id ? 'aria-current="page"' : ""}>${icon(g.icon)}<span class="ad-nav-label">${esc(L(g.en, g.bn))}</span></a></div>`;
+      return `<div class="ad-nav-group"><a class="ad-nav-item ${state.route === g.id ? "is-active" : ""}" href="#/${g.id}" title="${esc(L(g.en, g.bn))}" aria-label="${esc(L(g.en, g.bn))}" ${state.route === g.id ? 'aria-current="page"' : ""}>${icon(g.icon)}<span class="ad-nav-label">${esc(L(g.en, g.bn))}</span></a></div>`;
     }
     const activeChild = g.children.some(([id]) => id === state.route);
     const open = state.openGroups.has(g.id) || activeChild;
@@ -348,7 +348,7 @@ function sidebarHtml() {
         ${icon(g.icon)}<span class="ad-nav-label">${esc(L(g.en, g.bn))}</span>
         <span class="ad-nav-chev">${icon("chev", 15)}</span></button>
       <div class="ad-nav-children">${g.children.map(([id, en, bn]) =>
-        `<a class="ad-nav-child ${state.route === id ? "is-active" : ""}" href="#/${id}" ${state.route === id ? 'aria-current="page"' : ""}><span class="ad-nav-label">${esc(L(en, bn))}</span></a>`).join("")}
+        `<a class="ad-nav-child ${state.route === id ? "is-active" : ""}" href="#/${id}" title="${esc(L(en, bn))}" aria-label="${esc(L(en, bn))}" ${state.route === id ? 'aria-current="page"' : ""}><span class="ad-nav-label">${esc(L(en, bn))}</span></a>`).join("")}
       </div></div>`;
   }).join("");
   return `<aside class="ad-sidebar" aria-label="${L("Admin navigation", "অ্যাডমিন নেভিগেশন")}">

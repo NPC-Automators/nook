@@ -106,10 +106,8 @@
       var shown = state.filter === "all" ? withdrawals
         : withdrawals.filter(function (w) { return w.status === state.filter; });
 
+      /* U17: shell already shows title+desc; no duplicate heading */
       var html = '<div class="affm">';
-      html += '<div><h2>' + esc(t("Payments", "পেমেন্ট")) + '</h2><p class="affm-muted">' +
-        esc(t("Your affiliate balance, payment methods and withdrawal requests.",
-              "আপনার অ্যাফিলিয়েট ব্যালেন্স, পেমেন্ট পদ্ধতি ও উত্তোলনের আবেদন।")) + "</p></div>";
 
       if (!d.payouts_live) {
         html += '<div class="affm-banner" role="note"><strong>' +

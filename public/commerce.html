@@ -148,6 +148,86 @@
       html.seller-boot #suite-header,
       html.seller-boot .suite-footer { display: none; }
       html.seller-boot #suite-main { padding: 0; min-height: 100dvh; }
+      /* Council Loop 45 FE-4 (E4 P2-1, commerce half): cold Seller
+         Center entry still shifted 0.089@1280 / 0.191@390 9/9 — the
+         L39 seller-boot gate required a CACHED seller/admin role, so
+         a first entry (token only, no seller-api-cache yet) painted
+         the 114/161px commerce header + skeleton, then the seller
+         shell collapsed the header and MAIN jumped to y=0.
+         CONTRACT for FE-2 (suite.css): html.seller-shell-pending is
+         set pre-paint by the head script below when view=seller and
+         a token exists and the cached role is seller/admin OR
+         unknown (cold). It means "seller shell geometry is the
+         expected final frame": commerce header/footer hidden,
+         #suite-main at y=0, full viewport height, no padding —
+         the same frame body:has(.seller-layout) settles into, so
+         shell render moves nothing. suite.css may key any extra
+         shell reserve (sidebar/topbar skeleton geometry) off this
+         class; it must not re-show commerce chrome under it.
+         The class is removed by the boot observer if the gate
+         resolves to landing/register (dead token / cold buyer) or
+         the view leaves seller; a known cached buyer never gets it
+         (register keeps the header, CLS 0 as before), and guests
+         (no token) never get it (landing unchanged). seller-boot
+         is kept alongside for the L39 rules above. */
+      html.seller-shell-pending #suite-header,
+      html.seller-shell-pending .suite-footer { display: none; }
+      html.seller-shell-pending #suite-main {
+        margin: 0; padding: 0; min-height: 100dvh; max-width: none;
+      }
+      /* Loop 43 FE-4 (E5 P3-1/E6 P3-4): "On this page" contents nav for
+         the returns-policy + contact views, built by the script at the
+         end of <body> from the rendered h2s (suite.js/contact.js own
+         that markup). Same 44px-link card as terms.html .contents;
+         scroll-margin clears the header on TOC landings. */
+      #suite-main .legal-toc { border: 1px solid var(--line, #e8e8e8); border-radius: 8px; padding: 12px 16px; margin: 0 0 16px; background: #fff; }
+      #suite-main .legal-toc h2 { font-size: 15px; margin: 0 0 6px; }
+      #suite-main .legal-toc ol { margin: 0; padding-left: 0; list-style: none; }
+      #suite-main .legal-toc li { font-size: 14px; margin: 2px 0; }
+      #suite-main .legal-toc a { color: var(--ink, #191919); text-decoration: none; display: flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+      #suite-main .legal-toc a:hover { color: var(--red, #F45116); text-decoration: underline; }
+      /* Audit U12: shared policy reading pattern, CSS only — desktop
+         side TOC (sticky float beside the article, like Privacy)
+         instead of a full-width list pushing the article below the
+         fold; mobile a compact horizontal chip rail so the first
+         screen is article, not contents. TOC markup/focus handling
+         above is unchanged. */
+      @media (min-width: 1024px) {
+        #suite-main .legal-toc {
+          float: left; width: 232px; box-sizing: border-box;
+          position: sticky; top: 130px;
+          margin: 0 24px 16px 0; max-height: calc(100dvh - 146px);
+          overflow-y: auto; scrollbar-width: thin;
+        }
+        #suite-main:has(> .legal-toc)::after { content: ""; display: block; clear: both; }
+      }
+      @media (max-width: 1023px) {
+        #suite-main .legal-toc { padding: 8px 12px; margin-bottom: 12px; }
+        #suite-main .legal-toc h2 { font-size: 13px; margin: 0 0 4px; }
+        #suite-main .legal-toc ol {
+          display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
+          scrollbar-width: none;
+          -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+          mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+        }
+        #suite-main .legal-toc ol::-webkit-scrollbar { display: none; }
+        #suite-main .legal-toc li { flex: none; margin: 0; }
+        #suite-main .legal-toc a {
+          padding: 0 12px; border: 1px solid var(--line, #e8e8e8);
+          border-radius: 999px; white-space: nowrap; background: #FFF7F2;
+        }
+      }
+      /* Loop 44 FE-4: suite.css html scroll-padding-top (130px,
+         175px <=767px) already offsets scrollIntoView below the
+         sticky header; a scroll-margin stacks on it (140+130 landed
+         returns/contact headings at 270/351px). Zero the margin on
+         these views' headings, out-specifying suite.css's
+         "#suite-main section[id] > h2" 140/175px rule (FE-2 handoff:
+         that rule stacks site-wide). Landing = 130/175px. */
+      main#suite-main .policy-body h2, main#suite-main .contact-layout h2,
+      main#suite-main .policy-body section[id] > h2,
+      main#suite-main .contact-layout section[id] > h2 { scroll-margin-top: 0; }
+      #suite-main h2[tabindex="-1"]:focus-visible { outline: 2px solid var(--red, #F45116); outline-offset: 2px; }
     </style>
     <script>
       (function () {
@@ -177,34 +257,53 @@
           if (params.get("view") === "cart" || params.get("disableNav") === "YES") {
             document.documentElement.classList.add("hdr-simple");
           }
-          /* Council Loop 39 FE-4 (E4 P2-1): seller-boot frame (CSS
-             above). Gate on BOTH the token and the cached profile
-             role seller.js itself trusts for its first paint
-             (nook-market-seller-api-cache .me.role), so a guest or
-             buyer with a stale cache keeps the buyer header. The
-             observer removes the class if the gate resolves to the
-             landing/register (dead token, buyer) or the view leaves
-             seller, restoring chrome; a real Seller Center render
-             keeps it (suite.css :has rule agrees, so no shift
-             either way). */
+          /* Council Loop 39 FE-4 + Loop 45 FE-4 (E4 P2-1):
+             seller-shell-pending frame (CSS contract above).
+             L39 gated on token + cached seller/admin role, which
+             missed the cold entry that actually shifts: first
+             Seller Center visit has a token but no
+             nook-market-seller-api-cache yet. L45 gate: view=seller
+             + token + cached role seller/admin OR unknown (no
+             cache / no role). A KNOWN cached buyer keeps the buyer
+             header (register flow, CLS 0); guests (no token) keep
+             the landing header. The observer removes the classes
+             if the gate resolves to landing/register (dead token /
+             cold buyer — chrome returns with that render) or the
+             view leaves seller; a real Seller Center render keeps
+             them (suite.css body:has(.seller-layout) agrees, so
+             no shift either way). 30s safety: if suite.js never
+             paints seller content at all, restore chrome rather
+             than strand the page headerless. */
           if (params.get("view") === "seller" && localStorage.getItem("nook-token")) {
             var sellerCache = null;
             try { sellerCache = JSON.parse(localStorage.getItem("nook-market-seller-api-cache") || "null"); } catch (e3) {}
             var sellerRole = sellerCache && sellerCache.me && sellerCache.me.role;
-            if (sellerRole === "seller" || sellerRole === "admin") {
+            if (sellerRole !== "buyer") {
               document.documentElement.classList.add("seller-boot");
+              document.documentElement.classList.add("seller-shell-pending");
+              var sellerBootDone = false;
+              var dropSellerBoot = function () {
+                if (sellerBootDone) return;
+                sellerBootDone = true;
+                document.documentElement.classList.remove("seller-boot");
+                document.documentElement.classList.remove("seller-shell-pending");
+                sellerBootObserver.disconnect();
+              };
               var sellerBootObserver = new MutationObserver(function () {
                 var main = document.getElementById("suite-main");
                 if (!main) return;
                 var viewNow = new URLSearchParams(location.search).get("view");
                 var gateFallback = main.querySelector(".seller-landing, .seller-register");
                 var leftSeller = viewNow !== "seller" && !main.querySelector(".skeleton-page");
-                if (gateFallback || leftSeller) {
-                  document.documentElement.classList.remove("seller-boot");
-                  sellerBootObserver.disconnect();
-                }
+                if (gateFallback || leftSeller) dropSellerBoot();
               });
               sellerBootObserver.observe(document.documentElement, { childList: true, subtree: true });
+              setTimeout(function () {
+                var main = document.getElementById("suite-main");
+                if (main && !main.querySelector(".seller-layout, .seller-landing, .seller-register")) {
+                  dropSellerBoot();
+                }
+              }, 30000);
             }
           }
           if (localStorage.getItem("nook-market-store-language") === "bn") {
@@ -489,5 +588,114 @@
     <script defer src="/market-assets/pwa.js"></script>
     <script defer src="/market-assets/shortcuts.js"></script>
     <script defer src="/market-assets/affiliate-track.js"></script>
+    <script>
+      /* Loop 43 FE-4 (E5 P3-1/E6 P3-4): returns-policy + contact had no
+         contents nav while terms/privacy do, and TOC clicks elsewhere
+         dropped focus on <body>. suite.js (returns) and contact.js
+         (contact) own the rendered markup, so build the TOC here from
+         the live h2s: labels are copied from the headings themselves
+         (exact in EN and BN, no second string table to rotate), ids
+         are added only where missing, and a click moves focus to the
+         target heading. A MutationObserver rebuilds after suite.js
+         repaints (boot/auth); the signature guard makes our own
+         insertion a no-op. Other views return immediately. */
+      (function () {
+        var view = new URLSearchParams(location.search).get("view") || "";
+        if (view !== "returns-policy" && view !== "contact") return;
+        var main = document.getElementById("suite-main");
+        if (!main) return;
+        var containerSel = view === "returns-policy" ? ".policy-body" : ".contact-layout";
+        var signature = "";
+        var hashDone = false;
+        /* Loop 44 FE-4 (E5 P3-2): focus() alone scrolls only the
+           minimum to reveal the heading — direct #hash loads landed
+           at 571px EN / 614px BN with focus on BODY (native jump
+           fired before the SPA view rendered). Scroll explicitly to
+           the scroll-padding offset (suite.css), then focus
+           with preventScroll. Used by deep-link load, TOC click and
+           hashchange alike. */
+        function goTo(target) {
+          if (!target) return;
+          target.setAttribute("tabindex", "-1");
+          target.scrollIntoView({ block: "start" });
+          target.focus({ preventScroll: true });
+        }
+        function build() {
+          var container = main.querySelector(containerSel);
+          if (!container) return;
+          var heads = Array.prototype.filter.call(
+            container.querySelectorAll("h2"),
+            function (h) { return h.textContent.trim(); }
+          );
+          if (heads.length < 2) return;
+          var sig = heads.map(function (h) { return h.textContent.trim(); }).join("|");
+          var existing = main.querySelector(".legal-toc");
+          if (existing && sig === signature) return;
+          signature = sig;
+          heads.forEach(function (h, i) {
+            if (!h.id) h.id = view + "-section-" + (i + 1);
+            h.setAttribute("tabindex", "-1");
+          });
+          var bn = document.documentElement.lang === "bn";
+          try { bn = bn || localStorage.getItem("nook-market-store-language") === "bn"; } catch (e) {}
+          var nav = document.createElement("nav");
+          nav.className = "legal-toc";
+          nav.setAttribute("aria-labelledby", "legal-toc-heading");
+          var title = document.createElement("h2");
+          title.id = "legal-toc-heading";
+          title.textContent = bn ? "এই পাতায়" : "On this page";
+          nav.appendChild(title);
+          var ol = document.createElement("ol");
+          heads.forEach(function (h) {
+            var li = document.createElement("li");
+            var a = document.createElement("a");
+            a.href = "#" + h.id;
+            a.textContent = h.textContent.trim();
+            li.appendChild(a);
+            ol.appendChild(li);
+          });
+          nav.appendChild(ol);
+          if (existing) existing.replaceWith(nav);
+          else container.parentNode.insertBefore(nav, container);
+          /* Re-apply after an SPA repaint replaced the headings and
+             dropped focus to BODY; never steal focus from a control
+             the user has since moved to. */
+          if ((!hashDone || document.activeElement === document.body) && location.hash.length > 1) {
+            var target = document.getElementById(location.hash.slice(1));
+            if (target && heads.indexOf(target) !== -1) {
+              hashDone = true;
+              goTo(target);
+              /* Header/fonts can still settle after this first
+                 render and push the heading down; re-scroll once on
+                 the next frame if focus is still on the heading
+                 (never steal it back after the user moves on). */
+              if (window.requestAnimationFrame) {
+                requestAnimationFrame(function () {
+                  if (document.activeElement === target) {
+                    target.scrollIntoView({ block: "start" });
+                  }
+                });
+              }
+            }
+          }
+        }
+        main.addEventListener("click", function (e) {
+          var a = e.target.closest ? e.target.closest(".legal-toc a[href^='#']") : null;
+          if (!a) return;
+          var target = document.getElementById(a.getAttribute("href").slice(1));
+          if (!target) return;
+          e.preventDefault();
+          try { history.pushState(null, "", a.getAttribute("href")); } catch (err) {}
+          goTo(target);
+        });
+        window.addEventListener("hashchange", function () {
+          if (location.hash.length < 2) return;
+          var target = document.getElementById(location.hash.slice(1));
+          if (target && main.contains(target) && target.tagName === "H2") goTo(target);
+        });
+        new MutationObserver(build).observe(main, { childList: true, subtree: true });
+        build();
+      })();
+    </script>
   </body>
 </html>

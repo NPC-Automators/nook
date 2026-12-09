@@ -147,14 +147,9 @@
     };
 
     container.innerHTML =
-      '<section class="afl" aria-labelledby="afl-links-title">' +
-        '<div class="afl-head"><div>' +
-          '<h2 class="afl-title" id="afl-links-title">' +
-            h.esc(h.t("My Affiliate Links", "আমার অ্যাফিলিয়েট লিংক")) + "</h2>" +
-          '<p class="afl-desc">' + h.esc(h.t(
-            "Share these links and earn commission on orders attributed to them. Product links are created from the Products section.",
-            "এই লিংকগুলো শেয়ার করুন এবং এগুলোর মাধ্যমে আসা অর্ডারে কমিশন পান। পণ্যের লিংক Products অংশ থেকে তৈরি হয়।")) + "</p>" +
-        "</div>" +
+      /* U17: shell already shows title+desc; no duplicate heading */
+      '<section class="afl" aria-label="' + h.esc(h.t("My Affiliate Links", "আমার অ্যাফিলিয়েট লিংক")) + '">' +
+        '<div class="afl-head" style="justify-content:flex-end">' +
         '<button type="button" class="afl-btn afl-btn-primary" data-afl-action="toggle-create" aria-expanded="false">' +
           ICONS.link.replace("<svg", '<svg width="16" height="16"') +
           h.esc(h.t("Create Link", "লিংক তৈরি করুন")) + "</button></div>" +
@@ -538,14 +533,8 @@
     };
 
     container.innerHTML =
-      '<section class="afl" aria-labelledby="afl-earnings-title">' +
-        '<div class="afl-head"><div>' +
-          '<h2 class="afl-title" id="afl-earnings-title">' +
-            h.esc(h.t("Earnings", "আয়")) + "</h2>" +
-          '<p class="afl-desc">' + h.esc(h.t(
-            "Commission from orders attributed to your affiliate links.",
-            "আপনার অ্যাফিলিয়েট লিংকের মাধ্যমে আসা অর্ডার থেকে কমিশন।")) + "</p>" +
-        "</div></div>" +
+      /* U17: shell already shows title+desc; no duplicate heading */
+      '<section class="afl" aria-label="' + h.esc(h.t("Earnings", "আয়")) + '">' +
         '<div data-afl-region="cards"></div>' +
         '<div class="afl-note">' + ICONS.info + "<p>" + h.esc(h.t(
           "Pending commission is still under review and cannot be withdrawn. Only approved commission can move towards payout — see the Payments section for withdrawal.",

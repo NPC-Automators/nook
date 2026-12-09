@@ -26,7 +26,7 @@
 //! every `Paginated` return site API-wide in one change — see the
 //! fuller contract in `routes::orders` module docs.
 
-use axum::extract::{ConnectInfo, State};
+use axum::extract::{ConnectInfo, FromRequestParts, State};
 use axum::http::header::{self, HeaderValue};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
@@ -89,7 +89,12 @@ async fn security_headers(req: axum::http::Request<axum::body::Body>, next: Next
 /// `Origin` exactly matches the configured allowlist, fills in
 /// ACAO + `Access-Control-Expose-Headers` (same list as the
 /// CorsLayer, `config::CORS_EXPOSE_HEADERS`, which includes
-/// `allow`) when absent. Bogus origins still get nothing; other
+/// `allow`) when absent. Loop 46 (E7 carried nit): with NO
+/// `Origin` at all it fills in expose-headers only — the
+/// CorsLayer emits them unconditionally on matched routes, so
+/// an unknown-route 404 was the one error class missing them
+/// for a plain non-browser caller; no ACAO is minted without
+/// an allowlisted origin. Bogus origins still get nothing; other
 /// responses are untouched (matched routes already carry the
 /// grant from the CorsLayer). Handler 404s on matched routes
 /// already carry the grant, so the `or_insert` fill is a no-op
@@ -117,11 +122,16 @@ async fn cors_stamp_on_errors(
             StatusCode::TOO_MANY_REQUESTS | StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
         )
     {
-        if let Some(origin) = origin.filter(|o| origins.iter().any(|a| a == o)) {
+        let allowlisted = origin
+            .as_deref()
+            .filter(|o| origins.iter().any(|a| a == o));
+        if origin.is_none() || allowlisted.is_some() {
             let h = res.headers_mut();
-            if let Ok(value) = HeaderValue::from_str(&origin) {
-                h.entry(header::ACCESS_CONTROL_ALLOW_ORIGIN)
-                    .or_insert(value);
+            if let Some(origin) = allowlisted {
+                if let Ok(value) = HeaderValue::from_str(origin) {
+                    h.entry(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                        .or_insert(value);
+                }
             }
             if let Ok(value) =
                 HeaderValue::from_str(&nook_backend::config::CORS_EXPOSE_HEADERS.join(", "))
@@ -269,6 +279,78 @@ async fn trusted_proxy_ip(
         }
     }
     next.run(req).await
+}
+
+/// Admin authz BEFORE body/query validation (Loop 43, E7 P3).
+/// Every admin handler checks `require_role(&["admin"])` first
+/// in its body — but Axum runs the `Json<T>` extractor before
+/// the handler, so a buyer sending `{}` to an admin write got
+/// 422 "missing required field: name/role/status/…" instead of
+/// 403, leaking the required-field names and breaking the
+/// 401/403-first contract every other surface keeps. This
+/// guard runs inside the CORS route layer (so its 401/403
+/// still carry the CORS grant) and before routing extractors:
+/// any non-OPTIONS request under `/api/v1/admin/` or
+/// `/api/v1/seller/admin/` (KYC review) must authenticate as
+/// an admin — guest 401, buyer/seller 403, no field leak —
+/// whatever the body or query contains. OPTIONS is exempt so
+/// CORS preflight still answers. Handlers keep their own
+/// in-body role check as defense in depth; this layer only
+/// moves the same decision earlier. It also covers future
+/// admin routes by prefix, so a new admin write cannot
+/// reintroduce the extractor-order hole.
+async fn admin_authz_guard(
+    State(state): State<AppState>,
+    req: axum::http::Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    let path = req.uri().path();
+    let is_admin_path = path == "/api/v1/admin"
+        || path.starts_with("/api/v1/admin/")
+        || path == "/api/v1/seller/admin"
+        || path.starts_with("/api/v1/seller/admin/");
+    if !is_admin_path || *req.method() == axum::http::Method::OPTIONS {
+        return next.run(req).await;
+    }
+    let (mut parts, body) = req.into_parts();
+    let auth = match nook_backend::auth::AuthUser::from_request_parts(&mut parts, &state).await {
+        Ok(auth) => auth,
+        Err(err) => return err.into_response(),
+    };
+    if let Err(err) = nook_backend::auth::require_role(&auth, &["admin"]) {
+        return err.into_response();
+    }
+    next.run(axum::http::Request::from_parts(parts, body)).await
+}
+
+/// HEAD `Content-Length` parity (Loop 43, E7 P3): a HEAD
+/// response must carry the same headers a GET would, body
+/// excluded — BE HEAD omitted `Content-Length` where the FE
+/// proxy added it (products 766, departments 53043), so a
+/// client could not learn the size without downloading it.
+/// Buffer the (already in-memory) body, stamp its length when
+/// absent, and return headers only. 304 keeps its body-less
+/// framing untouched. Layered outside `response_policy` so a
+/// Bangla error rewrite is measured at its final length.
+async fn head_content_length(
+    req: axum::http::Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    let is_head = *req.method() == axum::http::Method::HEAD;
+    let res = next.run(req).await;
+    if !is_head || res.status() == StatusCode::NOT_MODIFIED {
+        return res;
+    }
+    let (mut parts, body) = res.into_parts();
+    let bytes = axum::body::to_bytes(body, usize::MAX)
+        .await
+        .unwrap_or_default();
+    if !parts.headers.contains_key(header::CONTENT_LENGTH) {
+        if let Ok(value) = HeaderValue::from_str(&bytes.len().to_string()) {
+            parts.headers.insert(header::CONTENT_LENGTH, value);
+        }
+    }
+    Response::from_parts(parts, axum::body::Body::empty())
 }
 
 /// Account-fix 2026-12-09: minimal request log to stdout (the
@@ -545,7 +627,9 @@ fn prefers_bangla(headers: &HeaderMap) -> bool {
 /// those paths for bn-locale browsers in EN UI mode. API consumers
 /// that ask for bn get `error.message_bn` alongside.
 fn bangla_error_message(code: &str, message: &str) -> String {
-    // Strip the ApiError Display prefix ("bad request: …").
+    // Strip an ApiError Display prefix ("bad request: …") if
+    // one is present — wire messages are bare since Loop 45,
+    // this stays as a defensive no-op for any prefixed text.
     let bare = [
         "bad request: ",
         "unauthorized: ",
@@ -835,6 +919,14 @@ fn build_router(state: AppState, config: &Config) -> Router {
         // FX4 (W23-H1): unmatched routes answer the enveloped 404
         // instead of axum's empty-body default.
         .fallback(fallback_404)
+        // Loop 43 (E7 P3): admin authz before extractor
+        // validation. Innermost layer, inside the CORS
+        // route_layer below, so guard 401/403s carry the CORS
+        // grant like handler 403s always did.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            admin_authz_guard,
+        ))
         // Council Loop 27 (E8 P3): strong body-hash ETag +
         // If-None-Match 304 for uploads and the catalogue
         // products/departments endpoints (see etag.rs). Innermost
@@ -888,6 +980,10 @@ fn build_router(state: AppState, config: &Config) -> Router {
         // everything else, so 429s/rejections/fallback 404s are
         // covered too.
         .layer(middleware::from_fn(response_policy))
+        // Loop 43 (E7 P3): HEAD Content-Length parity with GET.
+        // Outside response_policy (final body length), inside
+        // server_timing.
+        .layer(middleware::from_fn(head_content_length))
         // Council Loop 4 (S-BE-1): Server-Timing on every response so
         // the council can split backend time from render time. Added
         // last, so it runs first (outermost) and measures the whole
@@ -1278,7 +1374,7 @@ mod tests {
             "পাওয়া যায়নি।"
         );
         assert_eq!(
-            bangla_error_message("unauthorized", "unauthorized: invalid email or password"),
+            bangla_error_message("unauthorized", "invalid email or password"),
             "ভুল ইমেইল বা পাসওয়ার্ড।"
         );
         assert_eq!(
@@ -1372,7 +1468,7 @@ mod tests {
         assert_eq!(v["error"]["code"], "unauthorized");
         assert_eq!(
             v["error"]["message"],
-            "unauthorized: invalid email or password"
+            "invalid email or password"
         );
         assert_eq!(v["error"]["message_bn"], "ভুল ইমেইল বা পাসওয়ার্ড।");
         // EN error: no message_bn, envelope byte-shape unchanged.
@@ -1672,6 +1768,39 @@ mod tests {
                         "{uri} bogus origin must get no expose grant"
                     );
                 }
+            }
+        }
+        // Loop 46 (E7 carried nit): no Origin at all — the
+        // fallback 404 / 405 carry expose-headers like matched
+        // routes do (CorsLayer emits them unconditionally),
+        // but no ACAO is minted without an allowlisted origin.
+        for (uri, status) in [
+            ("/api/v1/bogus-l46", StatusCode::NOT_FOUND),
+            ("/api/v1/auth/login", StatusCode::METHOD_NOT_ALLOWED),
+        ] {
+            let mut req = axum::http::Request::builder()
+                .method("GET")
+                .uri(uri)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from(([203, 0, 113, 226], 51234))));
+            let res = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), status, "{uri}");
+            assert!(
+                !res.headers()
+                    .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+                "{uri} no-origin must get no ACAO"
+            );
+            let expose = res
+                .headers()
+                .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+                .expect("404/405 must expose headers even without Origin")
+                .to_str()
+                .unwrap()
+                .to_ascii_lowercase();
+            for name in nook_backend::config::CORS_EXPOSE_HEADERS {
+                assert!(expose.contains(name), "{uri} expose missing {name}");
             }
         }
         // Loop 33 (E7 P3-5 + P3-6): coupons/public carries
@@ -2051,7 +2180,7 @@ mod tests {
         assert_eq!(v["error"]["code"], "method_not_allowed");
         assert_eq!(
             v["error"]["message"],
-            "method not allowed: this method is not supported on this route"
+            "this method is not supported on this route"
         );
     }
 
@@ -2160,6 +2289,130 @@ mod tests {
             let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(v["db"], "error", "{uri}");
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn admin_authz_before_validation_and_head_parity_l43() {
+        // Loop 43 (E7 P3): buyer + {} on an admin write was 422
+        // "missing required field" (Json extractor before the
+        // in-handler role check); now guest 401 / buyer 403 with
+        // no field leak, admin still reaches validation (422).
+        // HEAD carries GET's Content-Length with an empty body.
+        use tower::ServiceExt;
+        let dir =
+            std::env::temp_dir().join(format!("nook-test-l43-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let secret = "l43-test-secret-0123456789abcdef";
+        let config = Config {
+            database_url: format!("sqlite://{}/test.db?mode=rwc", dir.display()),
+            jwt_secret: secret.to_string(),
+            port: 3001,
+            cors_origins: nook_backend::config::parse_cors_origins(None),
+            trust_proxy: TrustProxy::none(),
+        };
+        let pool = db::connect_and_migrate(&config.database_url)
+            .await
+            .expect("migrations must run");
+        for (id, email, role) in [
+            ("l43-buyer", "l43-buyer@nook.test", "buyer"),
+            ("l43-admin", "l43-admin@nook.test", "admin"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, 'x', 'L43', ?)",
+            )
+            .bind(id)
+            .bind(email)
+            .bind(role)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let token = |id: &str, email: &str, role: &str| {
+            nook_backend::auth::encode_token(id, email, role, secret, None).unwrap()
+        };
+        let buyer = token("l43-buyer", "l43-buyer@nook.test", "buyer");
+        let admin = token("l43-admin", "l43-admin@nook.test", "admin");
+        let state = AppState {
+            pool,
+            jwt_secret: secret.to_string(),
+        };
+        let app = build_router(state, &config);
+        let ip = SocketAddr::from(([203, 0, 113, 244], 51234));
+        let req_for = |method: &'static str, uri: &'static str, tok: Option<&str>| {
+            let mut builder = axum::http::Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/json");
+            if let Some(tok) = tok {
+                builder = builder.header(header::AUTHORIZATION, format!("Bearer {tok}"));
+            }
+            let mut req = builder
+                .body(axum::body::Body::from("{}"))
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(ip));
+            req
+        };
+        // Guest 401, buyer 403 (no required-field leak), on both
+        // an admin.rs write and the seller-admin KYC write.
+        for (method, uri) in [
+            ("POST", "/api/v1/admin/categories"),
+            ("PATCH", "/api/v1/admin/users/l43-buyer/role"),
+            ("POST", "/api/v1/seller/admin/kyc/some-store/review"),
+        ] {
+            let res = app.clone().oneshot(req_for(method, uri, None)).await.unwrap();
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "guest {uri}");
+            let res = app
+                .clone()
+                .oneshot(req_for(method, uri, Some(&buyer)))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "buyer {uri}");
+            let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let body = String::from_utf8_lossy(&bytes);
+            assert!(
+                !body.contains("missing required field"),
+                "buyer {uri} leaked validation: {body}"
+            );
+        }
+        // Admin reaches the handler: {} is the usual 422.
+        let res = app
+            .clone()
+            .oneshot(req_for("POST", "/api/v1/admin/categories", Some(&admin)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        // HEAD parity: same Content-Length as GET, empty body.
+        let get_res = app
+            .clone()
+            .oneshot(req_for("GET", "/api/v1/products?per_page=1", None))
+            .await
+            .unwrap();
+        let get_len = get_res
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .map(|v| v.to_str().unwrap().to_string());
+        let get_bytes = axum::body::to_bytes(get_res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let head_res = app
+            .oneshot(req_for("HEAD", "/api/v1/products?per_page=1", None))
+            .await
+            .unwrap();
+        assert_eq!(head_res.status(), StatusCode::OK);
+        assert_eq!(
+            head_res
+                .headers()
+                .get(header::CONTENT_LENGTH)
+                .map(|v| v.to_str().unwrap().to_string()),
+            get_len.or_else(|| Some(get_bytes.len().to_string()))
+        );
+        let head_bytes = axum::body::to_bytes(head_res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(head_bytes.is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 }

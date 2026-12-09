@@ -201,8 +201,9 @@
           <section class="sale-hero" id="sale-hero" aria-label="Big Sale" data-i18n-aria="Big Sale">
             <div class="sale-hero-inner">
               <h1 class="sale-hero-headline" id="page-title"><span class="hero-line-1" data-i18n="Big Sale,">Big Sale,</span><span class="hero-line-2" data-i18n="daily deals">daily deals</span></h1>
-              <p class="sale-hero-sub" data-i18n="Shop more. Save more.">Shop more. Save more.</p>
-              <a class="sale-hero-cta" href="/?department=deals#catalogue"><span data-i18n="Shop Now">Shop Now</span> <span aria-hidden="true">→</span></a>
+              <p class="sale-hero-sub" id="sale-hero-sub">Today’s discounted picks from the live catalogue.</p>
+              <p class="sale-hero-offer" id="sale-hero-offer"><span class="hero-offer-price" id="hero-offer-price"></span> <span id="hero-offer-name"></span></p>
+              <a class="sale-hero-cta" id="sale-hero-cta" href="/?department=deals#catalogue"><span id="sale-hero-cta-label">See today’s deals</span> <span aria-hidden="true">→</span></a>
             </div>
             <a class="sale-hero-photo" id="sale-hero-photo" href="/?department=deals#catalogue" aria-label="Top deal" data-i18n-aria="Top deal"></a>
             <script>
@@ -219,7 +220,7 @@
                   document.getElementById("sale-hero-photo").setAttribute("aria-label", "সেরা ডিল");
               } catch (e) {}
             </script>
-            <div class="hero-controls"><span class="hero-dots" id="hero-dots" role="group" aria-label="Sale banners" data-i18n-aria="Sale banners"></span></div>
+            <div class="hero-controls"><button type="button" class="hero-pause" id="hero-pause" aria-pressed="false" aria-label="Pause sale banner rotation" hidden>❚❚ Pause</button><span class="hero-dots" id="hero-dots" role="group" aria-label="Sale banners" data-i18n-aria="Sale banners"></span></div>
           </section>
           <aside class="hero-rail" aria-label="Welcome" data-i18n-aria="Welcome">
             <div class="welcome-card" id="welcome-card">
@@ -298,6 +299,11 @@
               </select></label
             >
           </div>
+          <!-- Loop 43 FE-1 (E1 P3-4): thin-department depth —
+               market.js syncDeptDepth fills this pre-paint on
+               department landings (honest small-selection note +
+               related departments), so it never inserts late. -->
+          <div class="dept-depth" id="dept-depth" hidden></div>
           <div
             class="filters"
             id="filters"
@@ -393,11 +399,11 @@
         </nav>
         <div class="footer-newsletter">
           <h3 data-i18n="Stay Connected">Stay Connected</h3>
-          <p data-i18n="Get the latest deals and updates.">Get the latest deals and updates.</p>
+          <p class="newsletter-availability" id="newsletter-availability">Newsletter isn’t live yet — subscribing is unavailable and no email is sent.</p>
           <form id="newsletter-form" novalidate>
             <label class="sr-only" for="newsletter-email" data-i18n="Your email address">Your email address</label>
-            <input id="newsletter-email" type="email" name="email" required placeholder="Your email address" data-i18n-placeholder="Your email address" aria-describedby="newsletter-note" />
-            <button type="submit" aria-label="Subscribe" data-i18n-aria="Subscribe">→</button>
+            <input id="newsletter-email" type="email" name="email" required placeholder="Your email address" data-i18n-placeholder="Your email address" aria-describedby="newsletter-availability newsletter-note" disabled />
+            <button type="submit" aria-label="Subscribe — unavailable, newsletter isn’t live yet" id="newsletter-submit" disabled>→</button>
           </form>
           <p class="newsletter-note" id="newsletter-note" role="status" hidden></p>
           <!-- No social profiles exist yet: no social icons are shown. -->

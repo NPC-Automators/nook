@@ -235,19 +235,23 @@ const CHANNELS = ["Influencer", "Chat groups", "Content / blog sites", "Coupon s
 const CHANNEL_BN = { "Influencer": "ইনফ্লুয়েন্সার", "Chat groups": "চ্যাট গ্রুপ", "Content / blog sites": "কনটেন্ট / ব্লগ সাইট", "Coupon sites": "কুপন সাইট", "Price comparison sites": "দাম তুলনার সাইট", "Cashback sites": "ক্যাশব্যাক সাইট", "Networks and agencies": "নেটওয়ার্ক ও এজেন্সি", "Deal sites": "ডিল সাইট" };
 
 function gateHTML(inner) {
-  return `<div class="af-gate"><div class="af-card">${inner}</div></div>`;
+  /* U06: gate = same identity as shell (nook. + Affiliate Center),
+     one visible h1 in main; drop affiliate.html's sr-only static h1
+     so it does not duplicate the visible one. */
+  document.getElementById("af-static-h1")?.remove();
+  return `<div class="af-gate"><div class="af-card"><p style="display:flex;align-items:baseline;gap:8px;margin:0 0 14px"><a href="/" aria-label="${t("Nook home", "Nook হোম")}" style="color:var(--ink);text-decoration:none;font-size:26px;font-weight:800;letter-spacing:-0.02em">nook<span class="af-dot">.</span></a><span style="color:var(--muted);font-size:13px;font-weight:700">${t("Affiliate Center", "অ্যাফিলিয়েট সেন্টার")}</span></p>${inner}</div></div>`;
 }
 function signedOutHTML() {
   const back = encodeURIComponent(location.pathname + location.search);
   return gateHTML(`
-    <h2>${t("Sign in to open the Affiliate Center", "অ্যাফিলিয়েট সেন্টার খুলতে সাইন ইন করুন")}</h2>
+    <h1 style="font-size:22px;margin:0 0 6px">${t("Sign in to open the Affiliate Center", "অ্যাফিলিয়েট সেন্টার খুলতে সাইন ইন করুন")}</h1>
     <p>${t("Sign in with your Nook account to see your affiliate clicks, orders and earnings.", "আপনার অ্যাফিলিয়েট ক্লিক, অর্ডার ও আয় দেখতে Nook অ্যাকাউন্ট দিয়ে সাইন ইন করুন।")}</p>
-    <p><a class="af-btn" href="/commerce.html?view=account&next=${back}">${t("Sign in", "সাইন ইন")}${icon("arrow")}</a>
+    <p><a class="af-btn" href="/commerce.html?view=account&next=${back}">${t("Sign in to Affiliate Center", "অ্যাফিলিয়েট সেন্টারে সাইন ইন করুন")}${icon("arrow")}</a>
     <a class="af-btn af-btn-quiet" href="/commerce.html?view=affiliate">${t("About the programme", "প্রোগ্রাম সম্পর্কে")}</a></p>`);
 }
 function applyHTML() {
   return gateHTML(`
-    <h2>${t("Join the Nook Affiliate Programme", "Nook অ্যাফিলিয়েট প্রোগ্রামে যোগ দিন")}</h2>
+    <h1 style="font-size:22px;margin:0 0 6px">${t("Join the Nook Affiliate Programme", "Nook অ্যাফিলিয়েট প্রোগ্রামে যোগ দিন")}</h1>
     <p>${t("Nook's product-affiliate programme is an invite-only pilot. Register your interest below — approval is manual, and commission rates are set per campaign, so no rate is promised here.", "Nook-এর পণ্য-অ্যাফিলিয়েট প্রোগ্রাম শুধু আমন্ত্রিতদের জন্য পরীক্ষামূলক। নিচে আগ্রহ নিবন্ধন করুন — অনুমোদন ম্যানুয়াল, এবং কমিশনের হার ক্যাম্পেইন অনুযায়ী ঠিক হয়, তাই এখানে কোনো হারের প্রতিশ্রুতি দেওয়া হয় না।")}</p>
     <form class="af-form" id="af-apply" novalidate>
       <label class="af-field">${t("Your name", "আপনার নাম")}<input class="af-input" name="name" required maxlength="200" autocomplete="name" value="${esc(state.user?.name || "")}"></label>
@@ -550,6 +554,7 @@ registry.set("dashboard", renderDashboard);
 /* ---------------- boot ---------------- */
 async function boot(fetchIdentity = true) {
   const root = document.getElementById("af-root");
+  document.getElementById("af-static-h1")?.remove(); /* U06: shell/gate h1 is the one h1 */
   document.documentElement.lang = storeLanguage();
   if (fetchIdentity) {
     if (!isLoggedIn()) {
@@ -561,9 +566,9 @@ async function boot(fetchIdentity = true) {
       state.user = await api("/api/v1/auth/me");
     } catch (ex) {
       if (ex?.status === 401) { state.user = null; root.innerHTML = `<div class="af-shell" style="grid-template-columns:1fr"><main class="af-content">${signedOutHTML()}</main></div>`; return; }
-      root.innerHTML = gateHTML(`<h2>${t("Could not load your account", "আপনার অ্যাকাউন্ট লোড করা যায়নি")}</h2>
+      root.innerHTML = `<main class="af-content">${gateHTML(`<h1 style="font-size:22px;margin:0 0 6px">${t("Could not load your account", "আপনার অ্যাকাউন্ট লোড করা যায়নি")}</h1>
         <p>${esc(ex?.message || t("Please try again.", "আবার চেষ্টা করুন।"))}</p>
-        <button class="af-btn" onclick="location.reload()">${t("Try again", "আবার চেষ্টা করুন")}</button>`);
+        <button class="af-btn" onclick="location.reload()">${t("Try again", "আবার চেষ্টা করুন")}</button>`)}</main>`;
       return;
     }
     try { state.me = await api("/api/v1/affiliate/me"); }

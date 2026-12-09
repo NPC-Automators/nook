@@ -24,8 +24,83 @@
 // the modal is real login only. The backend demo accounts themselves are
 // untouched; only this modal stopped exposing them.
 
-import { isLoggedIn, login, register } from "./api.js";
+import { api, isLoggedIn, login, register } from "./api.js";
 import { label as local, storeLanguage, t } from "./store-language.js";
+
+/* Loop 44 FE-3 (E4 P2-2/P3-1): auth.js loads on every page that can
+   show an "Ad" label or a storefront, while seller.js (which used to
+   re-sync campaign eligibility only on Marketing render / store
+   refresh) does not. So an expired campaign kept labelling home/
+   search/storefront until Seller Center was revisited, and one
+   store's extras (announcement/banner/categories) leaked onto other
+   stores. Both are re-scoped here on load, before the async catalogue
+   render paints cards:
+   1. Campaigns in "seller-marketing" that are no longer label-eligible
+      TODAY (paused/ended/not-started/wrong type/audience) move to
+      "seller-marketing-archive" — the renderers (market/suite/
+      storefront) only read "seller-marketing", so labels drop with no
+      Marketing visit. Store-stamped campaigns stay: renderers match
+      the stamp against each product's store.
+   2. The "seller-store" extras mirror is re-pointed at the store
+      being viewed (per-store copies live in "seller-store-by-store",
+      written by seller.js); a mismatch preserves the old mirror under
+      its own store instead of showing it on the wrong storefront. */
+(function scopeSellerLocalState() {
+  try {
+    const readKey = (k, fb) => {
+      try { return JSON.parse(localStorage.getItem("nook-market-" + k)) ?? fb; } catch { return fb; }
+    };
+    const writeKey = (k, v) => { try { localStorage.setItem("nook-market-" + k, JSON.stringify(v)); } catch { /* private mode */ } };
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
+    const eligible = (c) =>
+      c && (!c.status || c.status === "Active") &&
+      (!c.type || c.type === "Featured listing") &&
+      (!c.audience || c.audience === "All shoppers") &&
+      !(c.start && today < String(c.start).slice(0, 10)) &&
+      !(c.end && today > String(c.end).slice(0, 10));
+    const live = readKey("seller-marketing", []);
+    if (Array.isArray(live) && live.length) {
+      const keep = live.filter(eligible);
+      const moved = live.filter((c) => !eligible(c));
+      if (moved.length) {
+        const archive = readKey("seller-marketing-archive", []);
+        const seen = new Set((Array.isArray(archive) ? archive : []).map((c) => c?.id));
+        writeKey("seller-marketing", keep);
+        writeKey("seller-marketing-archive", [...moved.filter((c) => !seen.has(c?.id)), ...(Array.isArray(archive) ? archive : [])]);
+        /* If cards already painted with labels and nothing eligible
+           remains, drop the stale pills too. */
+        if (!keep.length) document.querySelectorAll(".ad-label").forEach((el) => el.remove());
+      }
+    }
+    const params = new URLSearchParams(location.search);
+    const viewed = params.get("view") === "store" ? params.get("id") : null;
+    if (viewed) {
+      const mirror = readKey("seller-store", {});
+      const map = readKey("seller-store-by-store", {});
+      const byStore = map && typeof map === "object" && !Array.isArray(map) ? map : {};
+      const mirrorOwner = mirror?.storeId ?? null;
+      const mirrorMatches = mirrorOwner === viewed || mirror?.storeSlug === viewed;
+      const active = readKey("seller-active-store", null);
+      const legacyLeak = !mirrorOwner && mirror && Object.keys(mirror).length && active && active !== viewed;
+      /* Loop 45 FE-3 (E4 P3-1): the return trip. Viewing another store
+         re-pointed the mirror at {} (ownerless), so coming back to the
+         owning store matched neither branch above and its extras
+         (announcement/featured/categories) stayed vanished even though
+         by-store still held them. An empty/ownerless mirror must
+         restore from by-store when the viewed store has extras there. */
+      const target = byStore[viewed]
+        ?? Object.values(byStore).find((x) => x?.storeSlug === viewed)
+        ?? null;
+      const mirrorEmpty = !mirror || typeof mirror !== "object" || !Object.keys(mirror).length;
+      if ((mirrorOwner && !mirrorMatches) || legacyLeak || (mirrorEmpty && target)) {
+        const owner = mirrorOwner ?? active;
+        if (owner && !mirrorEmpty && !byStore[owner]) byStore[owner] = { ...mirror, storeId: owner };
+        writeKey("seller-store-by-store", byStore);
+        writeKey("seller-store", target ?? {});
+      }
+    }
+  } catch { /* never block auth on local-state hygiene */ }
+})();
 
 /* Council L19 FIX-FE3 (E7 P3): iOS focus zoom. Auth inputs are 15px
    (auth-modal.css dialog.auth-premium .suite-form input) — under 16px,
@@ -112,8 +187,29 @@ const ILLUSTRATION_SVG = `
  * button triggers it since the 2026-12-06 demo-visual sweep): real JWT login as a demo seller, then straight to the
  * Seller Center. Throws the backend error when the login fails, like
  * any failed sign-in. */
+/* Loop 43 FE-3 (E4 P2-1): the buyer-side "Ad" label rule (market.js
+   isPromotedLocal / suite.js isPromoted) matches a product's store id
+   against localStorage "seller-active-store" — a key only store-switch
+   and registration ever wrote, so a demo/real seller login left the
+   legacy default ("urban") in place and no Active campaign ever
+   labelled anything. Resolve the signed-in seller's real store id at
+   login and write it (JSON, the read()/write() format); a buyer login
+   clears any stale seller store so labels never follow the wrong
+   account. Best-effort: a failed lookup must never block sign-in. */
+async function syncSellerActiveStore(user) {
+  try {
+    if (user?.role === "seller" || user?.role === "admin") {
+      const store = await api("/api/v1/seller/store", { auth: true });
+      if (store?.id) localStorage.setItem("nook-market-seller-active-store", JSON.stringify(store.id));
+      else localStorage.removeItem("nook-market-seller-active-store");
+    } else if (user?.role) {
+      localStorage.removeItem("nook-market-seller-active-store");
+    }
+  } catch { /* no store yet / offline — Seller Center refresh retries */ }
+}
 export async function demoSellerLogin(email = DEMO_SELLER_EMAIL) {
-  await login(email, DEMO_SELLER_PASSWORD);
+  const result = await login(email, DEMO_SELLER_PASSWORD);
+  await syncSellerActiveStore(result?.user ?? { role: "seller" });
   window.dispatchEvent(new CustomEvent("nook:auth-changed"));
   location.href = "/commerce.html?view=seller";
 }
@@ -131,6 +227,32 @@ function findDialog() {
 
 let currentMode = null; // "login" | "register" | null — guards double-open.
 let lastFocused = null; // element that opened the modal — focus returns here on close.
+/* Loop 45 FE-3 (E6 P3-1): several invokers disable themselves BEFORE
+   the auth gate runs (PDP .pdp-wishlist-btn "save", qv-save,
+   follow-store, review "helpful", form submitters via the suite
+   double-submit guard, seller submit buttons on a 401). Disabling the
+   focused control drops focus to <body>, so render() capturing
+   document.activeElement recorded <body> and Esc fell back to the
+   header account button instead of the invoker (add-to-cart, which
+   does not pre-disable, worked). Remember the last interacted-with
+   control outside the auth dialog (capture-phase, so it is noted
+   before the click handler disables/hides/removes it) and use it as
+   the invoker when activeElement is already <body> at open time. */
+let lastInvokerCandidate = null;
+let lastInvokerAt = 0;
+function noteInvoker(el) {
+  if (el && el !== document.body && el.nodeType === 1 && !el.closest?.("dialog.auth-premium")) {
+    lastInvokerCandidate = el;
+    lastInvokerAt = Date.now();
+  }
+}
+document.addEventListener("focusin", (event) => noteInvoker(event.target), true);
+document.addEventListener("pointerdown", (event) => {
+  noteInvoker(event.target.closest?.("button, a[href], input, select, textarea, [tabindex]"));
+}, true);
+document.addEventListener("click", (event) => {
+  noteInvoker(event.target.closest?.("button, a[href], input, select, textarea, [tabindex]"));
+}, true);
 /* Council L5 (SFE3, E8-P3-1): what the shared dialog's labelling was
    BEFORE auth re-pointed it — restored on close. render() empties the
    panel-head title (#panel-title / #modal-title) and sets
@@ -201,12 +323,25 @@ let scrollGuardBound = false;
    closes, so focusing it drops focus to <body>. Resolve the VISIBLE
    trigger instead: the header .market-account button. */
 function visibleFocusTarget() {
+  /* Loop 44 FE-3 (E6 P3-2): Esc always landed on the header account
+     button, even when sign-in was invoked from e.g. PDP Add-to-cart.
+     The invoker wins when it is still visible; the account button is
+     only the fallback for invokers inside the (now hidden) account
+     dropdown, whose rect collapses / visibility flips on close. */
+  if (lastFocused && lastFocused !== document.body && document.contains(lastFocused)) {
+    const r = lastFocused.getBoundingClientRect?.();
+    const cs = getComputedStyle(lastFocused);
+    /* No offsetParent test: position:fixed invokers (sticky buy bars)
+       have offsetParent === null in Chrome yet are perfectly visible;
+       a hidden-dropdown invoker already collapses to a 0 rect. A
+       still-disabled invoker is returned too — the close handler
+       retries after the invoker's finally-block re-enables it, then
+       falls back to the account button. */
+    if (r && r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none")
+      return lastFocused;
+  }
   const accountBtn = document.querySelector(".market-account");
   if (accountBtn && accountBtn.getBoundingClientRect().width > 0 && accountBtn.getBoundingClientRect().height > 0) return accountBtn;
-  if (lastFocused && document.contains(lastFocused)) {
-    const r = lastFocused.getBoundingClientRect?.();
-    if (r && r.width > 0 && r.height > 0) return lastFocused;
-  }
   return null;
 }
 /* Council L1 F9: trap Tab inside the open auth dialog — the old code
@@ -242,8 +377,9 @@ function trapAuthTab(event) {
    api.js friendly fallbacks) to an EN/BN pair. Keys are the message
    after the envelope prefix is stripped, lowercased. The map lives
    here, not in store-language.js labels, because these strings are
-   server wire format, not UI copy keys. Unknown messages fall through
-   unchanged (capitalised), so a new backend error still shows. */
+   server wire format, not UI copy keys. Unknown non-5xx messages fall
+   through unchanged (capitalised), so a new backend error still shows;
+   raw 5xx detail never reaches the user (Loop 28 FE-3, E3 P3-1). */
 const AUTH_ERRORS = {
   /* Council L14 (FE-3): a malformed-envelope 401 (no error.message)
      surfaces api.js's statusText fallback, the bare word
@@ -269,17 +405,31 @@ const AUTH_ERRORS = {
   "failed to fetch": ["Could not reach the Nook server.", "নুক সার্ভারে পৌঁছানো যায়নি।"],
   "internal error": ["Internal error.", "অভ্যন্তরীণ ত্রুটি হয়েছে। আবার চেষ্টা করুন।"],
 };
-function localAuthError(message) {
+function localAuthError(message, status) {
   /* Strip the backend envelope prefix — including the multi-word ones
      ("bad request:", "too many requests:") the old /^[a-z_]+: / missed. */
-  const clean = String(message || "").trim()
+  const raw = String(message || "").trim();
+  const clean = raw
     .replace(/^(unauthorized|bad request|conflict|forbidden|not found|too many requests|method not allowed|internal error):\s*/i, "");
   const pair = AUTH_ERRORS[clean.toLowerCase()];
+  /* Known errors keep their exact EN/BN copy, whatever the status. */
   if (pair) return t(pair[0], pair[1]);
+  /* Council L37 FE-3 (E3 P3-4): any other 429 (unknown/mock wording)
+     is a rate limit, not a connection/server fault — say wait, in
+     EN/BN, instead of inviting an immediate retry. */
+  if (Number(status) === 429)
+    return t("Too many tries — please wait a moment and try again.", "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।");
+  /* Loop 28 FE-3 (E3 P3-1): a mocked 500 "internal: db exploded
+     secretly" was echoed verbatim in the modal. Any unknown 5xx (or
+     an "internal:"-prefixed detail, which is server-side by
+     definition) shows only the generic localised line; the detail
+     is logged to the console by the submit handler, never rendered. */
+  if (Number(status) >= 500 || /^internal\s*:/i.test(raw))
+    return local("Something went wrong. Please try again.");
   return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : message;
 }
 
-function render(mode) {
+function render(mode, presetEmail = "") {
   const found = findDialog();
   if (!found || !found.dialog || !found.body) return false;
   const { dialog, title, body } = found;
@@ -319,28 +469,45 @@ function render(mode) {
       `<div class="auth-brand-blob" aria-hidden="true"></div>` +
       `<div class="auth-brand-logo">nook<span class="auth-dot">.</span></div>` +
       `<h2 class="auth-brand-heading">${brandHeading}</h2>` +
-      `<p class="auth-brand-desc">${isLogin ? local("Sign in to continue your shopping journey with the best deals.") : (isBn ? "সেরা ডিলসহ আপনার কেনাকাটার যাত্রা শুরু করতে অ্যাকাউন্ট তৈরি করুন।" : "Create your account to start your shopping journey with the best deals.")}</p>` +
-      `<div class="auth-features">` +
-        `<div class="auth-feature"><span class="auth-feature-icon">${ICON_BOLT}</span><span>${local("Exclusive Deals")}</span></div>` +
-        `<div class="auth-feature"><span class="auth-feature-icon">${ICON_SHIELD}</span><span>${local("Secure & Trusted")}</span></div>` +
-        `<div class="auth-feature"><span class="auth-feature-icon">${ICON_HEADSET}</span><span>${local("24/7 Support")}</span></div>` +
-      `</div>` +
+      /* Audit U14/F09: no generic "best deals / Exclusive / Secure /
+         24/7 Support" promises. The desc says what the account
+         actually holds; the support line is honest — automated help
+         any time (not a human agent), order problems go through
+         Help / the contact form. No response-time claim. */
+      `<p class="auth-brand-desc">${isLogin
+        ? t("Your orders, wishlist and coins are saved to your account.", "আপনার অর্ডার, উইশলিস্ট ও কয়েন আপনার অ্যাকাউন্টে সংরক্ষিত থাকে।")
+        : t("Save your wishlist and track your orders from your account.", "উইশলিস্ট সংরক্ষণ করুন এবং অ্যাকাউন্ট থেকে অর্ডার ট্র্যাক করুন।")}</p>` +
+      `<p class="auth-support-note"><span class="auth-feature-icon" aria-hidden="true">${ICON_HEADSET}</span><span>${t(
+        "Automated help is available any time — it isn’t a human agent. For an order problem, use Help or the contact form.",
+        "স্বয়ংক্রিয় সহায়তা যেকোনো সময় পাওয়া যায় — এটি কোনো মানুষ নয়। অর্ডারের সমস্যায় Help বা যোগাযোগ ফর্ম ব্যবহার করুন।",
+      )}</span></p>` +
       `<div class="auth-illustration">${ILLUSTRATION_SVG}</div>` +
     `</aside>` +
     `<div class="auth-form-col">` +
       `<button class="auth-close" type="button" data-auth-close aria-label="${local("Close")}">${ICON_X}</button>` +
       `<h2 class="auth-form-title" id="auth-form-title">${isLogin ? local("Sign in to Nook") : local("Create your Nook account")}</h2>` +
-      `<p class="auth-form-sub">${isLogin ? local("Enter your details to continue") : local("Create your account to start shopping")}</p>` +
-      `<form class="suite-form" data-auth-form="${mode}">` +
+      `<p class="auth-form-sub">${isLogin
+        ? t("Use the email and password for your account.", "আপনার অ্যাকাউন্টের ইমেইল ও পাসওয়ার্ড ব্যবহার করুন।")
+        : t("Email and a password are all you need to start.", "শুরু করতে শুধু ইমেইল ও একটি পাসওয়ার্ডই যথেষ্ট।")}</p>` +
+      /* Council L37 FE-3 (E3 P3-1): novalidate — native bubbles are
+         English even in BN mode and intercept before the handler's
+         localised checks. The submit handler validates explicitly
+         (empty/bad email, name, password length, phone). */
+      `<form class="suite-form" data-auth-form="${mode}" novalidate>` +
       (isLogin
         ? ""
         : `<label><span class="auth-field-label">${local("Full name")}</span><span class="auth-input-wrap auth-input-wrap--plain"><input name="name" type="text" autocomplete="name" required maxlength="70" placeholder="${local("Your name")}"></span></label>`) +
       `<label><span class="auth-field-label">${local("Email")}</span><span class="auth-input-wrap">${ICON_ENVELOPE}<input name="email" type="email" autocomplete="email" required maxlength="120" placeholder="you@example.com"></span></label>` +
-      `<label><span class="auth-field-label">${local("Password")}</span><span class="auth-input-wrap">${ICON_LOCK}<input name="password" type="password" autocomplete="${isLogin ? "current-password" : "new-password"}" required minlength="8" maxlength="128" placeholder="${local("At least 8 characters")}"><button class="auth-pw-toggle" type="button" data-auth-pw-toggle aria-label="${local("Show password")}" aria-pressed="false">${ICON_EYE}</button></span></label>` +
+      /* Audit U05: the length rule is persistent hint text under the
+         field (aria-describedby), different for login vs register —
+         not a light placeholder that vanishes while typing. */
+      `<label><span class="auth-field-label">${local("Password")}</span><span class="auth-input-wrap">${ICON_LOCK}<input name="password" type="password" autocomplete="${isLogin ? "current-password" : "new-password"}" required minlength="8" maxlength="128" aria-describedby="auth-password-hint" placeholder="${isLogin ? t("Your password", "আপনার পাসওয়ার্ড") : t("Create a password", "একটি পাসওয়ার্ড তৈরি করুন")}"><button class="auth-pw-toggle" type="button" data-auth-pw-toggle aria-label="${local("Show password")}" aria-pressed="false">${ICON_EYE}</button></span><span class="auth-field-hint" id="auth-password-hint">${isLogin
+        ? t("Use the password you set when you created your account.", "অ্যাকাউন্ট তৈরির সময় যে পাসওয়ার্ড দিয়েছিলেন সেটি ব্যবহার করুন।")
+        : t("At least 8 characters.", "কমপক্ষে ৮ অক্ষর।")}</span></label>` +
       (isLogin
         ? ""
         : `<label><span class="auth-field-label">${local("Phone (optional)")}</span><span class="auth-input-wrap auth-input-wrap--plain"><input name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="01XXXXXXXXX"></span></label>`) +
-      `<p class="panel-note auth-error" role="alert" data-auth-error hidden></p>` +
+      `<p class="panel-note auth-error" role="alert" id="auth-form-error" data-auth-error hidden></p>` +
       `<button class="solid auth-submit" type="submit">${ICON_LOGIN}<span>${isLogin ? local("Sign in") : local("Create account")}</span></button>` +
       `</form>` +
       // D4-19 port: forgot-password entry (sign-in only) -> existing
@@ -350,22 +517,18 @@ function render(mode) {
         ? `<p class="panel-note" style="margin:0;text-align:right"><a class="auth-switch-btn" style="text-decoration:none" href="/commerce.html?view=help&article=acct-password">${t("Forgot password?", "পাসওয়ার্ড ভুলে গেছেন?")}</a></p>`
         : "") +
       // Social login (user order 2026-12-06): shown in BOTH modes, same
-      // row — sign-in and register share the primary-button position, so
-      // the section sits identically after it. Buttons are coming-soon
-      // placeholders (no OAuth wired yet): the title/tooltip and the
-      // aria-label say "coming soon", click shows the muted note below
-      // plus the page toast, never attempts auth. They are deliberately NOT disabled (a
-      // disabled button could not be clicked to show the note, and
-      // aria-disabled would mislead assistive tech about a button that
-      // does act) — the coming-soon affordance is the tooltip + note.
+      // row. Audit F04: no OAuth is wired yet, so the buttons are now
+      // genuinely DISABLED with the availability stated up front in
+      // the divider + an always-visible note — they no longer look
+      // like working provider buttons that only confess on click.
       `<div class="auth-social">` +
-        `<div class="auth-divider"><span></span>${local("or continue with")}<span></span></div>` +
+        `<div class="auth-divider"><span></span>${t("Social login — coming soon", "সোশ্যাল লগইন — শীঘ্রই আসছে")}<span></span></div>` +
         `<div class="auth-social-row">` +
-          `<button class="auth-social-btn" type="button" data-social="google" aria-label="${local("Continue with Google")} — ${local("Coming soon")}" title="${local("Continue with Google")} — ${local("Coming soon")}">${ICON_GOOGLE}</button>` +
-          `<button class="auth-social-btn" type="button" data-social="github" aria-label="${local("Continue with GitHub")} — ${local("Coming soon")}" title="${local("Continue with GitHub")} — ${local("Coming soon")}">${ICON_GITHUB}</button>` +
-          `<button class="auth-social-btn" type="button" data-social="apple" aria-label="${local("Continue with Apple")} — ${local("Coming soon")}" title="${local("Continue with Apple")} — ${local("Coming soon")}">${ICON_APPLE}</button>` +
+          `<button class="auth-social-btn" type="button" data-social="google" disabled aria-label="Google — ${t("coming soon, unavailable", "শীঘ্রই আসছে, এখন পাওয়া যাচ্ছে না")}" title="Google — ${local("Coming soon")}">${ICON_GOOGLE}</button>` +
+          `<button class="auth-social-btn" type="button" data-social="github" disabled aria-label="GitHub — ${t("coming soon, unavailable", "শীঘ্রই আসছে, এখন পাওয়া যাচ্ছে না")}" title="GitHub — ${local("Coming soon")}">${ICON_GITHUB}</button>` +
+          `<button class="auth-social-btn" type="button" data-social="apple" disabled aria-label="Apple — ${t("coming soon, unavailable", "শীঘ্রই আসছে, এখন পাওয়া যাচ্ছে না")}" title="Apple — ${local("Coming soon")}">${ICON_APPLE}</button>` +
         `</div>` +
-        `<p class="auth-social-note" data-social-note hidden>${local("Social login coming soon")}</p>` +
+        `<p class="auth-social-note" data-social-note>${t("Social login isn’t available yet — use your email and password above.", "সোশ্যাল লগইন এখনো পাওয়া যাচ্ছে না — উপরে ইমেইল ও পাসওয়ার্ড ব্যবহার করুন।")}</p>` +
       `</div>` +
       // NO demo seller block in this modal (removed 2026-12-06 per the
       // user's order — real login only). demoSellerLogin() still exists
@@ -390,7 +553,16 @@ function render(mode) {
     scrollGuardBound = true;
     window.addEventListener("scroll", authScrollGuard);
   }
-  if (!wasOpen) lastFocused = document.activeElement;
+  if (!wasOpen) {
+    const ae = document.activeElement;
+    /* Invoker pre-disabled itself (wishlist/follow/helpful/submitter):
+       focus already fell to <body> — use the last interacted control
+       noted by the capture listeners above (15 s window covers the
+       async loadCommerce()/401 round-trip, rejects stale clicks). */
+    lastFocused = ae && ae !== document.body
+      ? ae
+      : (Date.now() - lastInvokerAt < 15000 ? lastInvokerCandidate : null);
+  }
   // Backdrop click closes — attached once, only acts while auth-premium.
   if (!backdropBound) {
     backdropBound = true;
@@ -406,19 +578,68 @@ function render(mode) {
 
   const form = body.querySelector("[data-auth-form]");
   const errorEl = body.querySelector("[data-auth-error]");
-  const showError = (message) => {
+  /* Loop 27 FE-3 (E3): the error line was not programmatically tied
+     to any field — screen readers got the alert but the offending
+     input carried no aria-invalid / aria-describedby, and the stale
+     error stayed visible while the user corrected the field.
+     showError(message, fields) marks the named inputs (inferred from
+     the message for server errors); typing anywhere in the form
+     clears the stale error and the invalid marks. */
+  const clearError = () => {
+    errorEl.hidden = true;
+    errorEl.textContent = "";
+    form.querySelectorAll("[aria-invalid]").forEach((el) => {
+      el.removeAttribute("aria-invalid");
+      el.removeAttribute("aria-describedby");
+    });
+  };
+  const inferErrorFields = (message) => {
+    const m = String(message || "").toLowerCase();
+    if (/invalid email or password|unauthorized/.test(m)) return ["email", "password"];
+    if (/already exists|sign in instead/.test(m)) return ["email"];
+    if (/email/.test(m)) return ["email"];
+    if (/password/.test(m)) return ["password"];
+    if (/phone/.test(m)) return ["phone"];
+    if (/name/.test(m)) return ["name"];
+    return [];
+  };
+  const showError = (message, fields, status, focusFirst = false) => {
     /* T1 (Loop 17 P3): strip the backend status prefix so the error
        reads like a sentence. Council L13 (FE-3): known backend auth
        errors are also localised via localAuthError (BN in BN mode);
        client-side strings already arrive localised and pass through. */
-    errorEl.textContent = localAuthError(message);
+    errorEl.textContent = localAuthError(message, status);
     errorEl.hidden = false;
+    const names = fields?.length ? fields : inferErrorFields(message);
+    form.querySelectorAll("input").forEach((el) => {
+      if (names.includes(el.name)) {
+        el.setAttribute("aria-invalid", "true");
+        el.setAttribute("aria-describedby", "auth-form-error");
+      } else {
+        el.removeAttribute("aria-invalid");
+        el.removeAttribute("aria-describedby");
+      }
+    });
+    /* Council L37 FE-3 (E3 P3-2): client-validation errors refocus
+       the first invalid field (DOM order) — disabling the submit
+       button had dropped focus to <body>. Server login errors keep
+       their existing password refocus in the catch below. */
+    if (focusFirst) {
+      const firstInvalid = [...form.querySelectorAll("input")]
+        .find((el) => names.includes(el.name));
+      if (firstInvalid) firstInvalid.focus();
+    }
   };
+  form.addEventListener("input", () => { if (!errorEl.hidden) clearError(); });
 
   body.querySelector("[data-auth-close]").addEventListener("click", () => dialog.close());
 
   body.querySelector("[data-auth-switch]").addEventListener("click", () => {
-    render(isLogin ? "register" : "login");
+    /* Loop 27 FE-3: register -> login (and back) dropped the typed
+       email, forcing a retype after e.g. "account already exists".
+       Carry it across; password is never carried. */
+    const typedEmail = form.querySelector('input[name="email"]')?.value?.trim() ?? "";
+    render(isLogin ? "register" : "login", typedEmail);
   });
 
   // Password visibility toggle: flips type + icon + aria state.
@@ -436,11 +657,10 @@ function render(mode) {
   }
 
   // Social buttons: coming-soon placeholders (user order 2026-12-06).
-  // No OAuth is wired, so a click must never attempt auth, navigate, or
-  // throw — it shows the small muted note for a few seconds and fires
-  // the page toast with the same localised message instead.
-  // Buttons stay focusable/clickable on purpose (a disabled button could
-  // not show the note); the title/tooltip + aria-label say "coming soon".
+  // Audit F04: they render DISABLED with an always-visible note, so
+  // this handler never fires today; it stays as a guard so that if a
+  // button is ever re-enabled before OAuth exists, a click still only
+  // shows the note/toast and never attempts auth.
   body.querySelectorAll("[data-social]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const note = body.querySelector("[data-social-note]");
@@ -455,7 +675,7 @@ function render(mode) {
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    errorEl.hidden = true;
+    clearError();
     const submit = form.querySelector("[type='submit']");
     const submitHtml = submit.innerHTML;
     submit.disabled = true;
@@ -468,32 +688,40 @@ function render(mode) {
       const name = String(data.get("name") || "").trim();
       const phone = String(data.get("phone") || "").trim();
       /* Client-side validation with clear errors — the server re-validates
-         everything and is the authority; this only catches typos early. */
-      if (!/^\S+@\S+\.\S+$/.test(email)) {
-        showError(local("Enter a valid email address, e.g. you@example.com."));
+         everything and is the authority; this only catches typos early.
+         Council L37 FE-3: with novalidate these checks are the ONLY gate
+         for empty fields / short passwords (native required/minlength
+         no longer intercept), so they run in DOM field order and each
+         refocuses its field. Login also length-checks: a <8 password
+         can never be a real one (policy minimum), so it must not burn
+         a server attempt. */
+      if (!isLogin && !name) {
+        showError(local("Enter your full name."), ["name"], undefined, true);
         return;
       }
-      if (isLogin) {
-        if (!password) {
-          showError(local("Enter your password."));
-          return;
-        }
-        await login(email, password);
-      } else {
-        if (!name) {
-          showError(local("Enter your full name."));
-          return;
-        }
-        if (password.length < 8 || password.length > 128) {
-          showError(local("Password must be 8–128 characters."));
-          return;
-        }
-        if (phone && !/^01[3-9]\d{8}$/.test(phone)) {
-          showError(local("Phone must be a BD mobile number, e.g. 01712345678."));
-          return;
-        }
-        await register({ email, password, name, phone: phone || undefined });
+      if (!/^\S+@\S+\.\S+$/.test(email)) {
+        showError(local("Enter a valid email address, e.g. you@example.com."), ["email"], undefined, true);
+        return;
       }
+      if (!password) {
+        showError(local("Enter your password."), ["password"], undefined, true);
+        return;
+      }
+      if (password.length < 8 || password.length > 128) {
+        showError(local("Password must be 8–128 characters."), ["password"], undefined, true);
+        return;
+      }
+      let authResult;
+      if (isLogin) {
+        authResult = await login(email, password);
+      } else {
+        if (phone && !/^01[3-9]\d{8}$/.test(phone)) {
+          showError(local("Phone must be a BD mobile number, e.g. 01712345678."), ["phone"], undefined, true);
+          return;
+        }
+        authResult = await register({ email, password, name, phone: phone || undefined });
+      }
+      await syncSellerActiveStore(authResult?.user);
       dialog.close();
       currentMode = null;
       const next = authReturnTo();
@@ -505,7 +733,37 @@ function render(mode) {
     } catch (err) {
       // ApiError carries the backend's message (e.g. "invalid email or
       // password"); network failures carry a plain message too.
-      showError(err?.message || local("Something went wrong. Please try again."));
+      if (Number(err?.status) >= 500) console.error("[auth] server error", err.status, err?.message);
+      showError(err?.message || local("Something went wrong. Please try again."), undefined, err?.status);
+      /* Council L33 FIX FE-3 (E3 P3): on a wrong-password 401 the
+         typed password stayed in the field and focus was lost to
+         <body> (disabling the focused submit button drops focus;
+         re-enabling it in finally does not restore it), so keyboard
+         / SR users lost their place. Clear the password (the email
+         and the localised role=alert + aria-invalid/describedby
+         from showError above stay untouched — a programmatic value
+         set fires no "input" event, so the error is not cleared),
+         re-mask it if the visibility toggle had revealed it, and
+         put focus back on the password field ready for a retype.
+         Council L34 FIX FE-3 (E3 P3-2): the same applied to every
+         other login failure — a mocked 429/500 kept the typed
+         password, focus fell to <body>, and typing then went
+         nowhere, so the form's input listener never cleared the
+         stale error. Any failed login now gets the 401 treatment:
+         password cleared + re-masked + refocused, and the first
+         keystroke clears the error via that same input listener. */
+      if (isLogin && pwInput) {
+        pwInput.value = "";
+        if (pwInput.type !== "password") {
+          pwInput.type = "password";
+          if (pwToggle) {
+            pwToggle.setAttribute("aria-pressed", "false");
+            pwToggle.setAttribute("aria-label", local("Show password"));
+            pwToggle.innerHTML = ICON_EYE;
+          }
+        }
+        pwInput.focus();
+      }
     } finally {
       submit.disabled = false;
       submit.classList.remove("is-loading");
@@ -513,8 +771,14 @@ function render(mode) {
     }
   });
 
+  if (presetEmail) {
+    const emailInput = form.querySelector('input[name="email"]');
+    if (emailInput) emailInput.value = presetEmail;
+  }
   if (!dialog.open) dialog.showModal();
-  const first = form.querySelector("input");
+  const first = presetEmail && isLogin
+    ? form.querySelector('input[name="password"]')
+    : form.querySelector("input");
   if (first) first.focus();
   return true;
 }
@@ -612,7 +876,23 @@ document.addEventListener("close", (event) => {
        modal (hidden after close, so the old lastFocused.focus() fell
        through to <body> and keyboard users lost their place). */
     const target = visibleFocusTarget();
-    if (target) target.focus();
+    if (target) {
+      target.focus();
+      if (document.activeElement !== target) {
+        /* Invoker still disabled at close (its in-flight finally has
+           not re-enabled it yet, or it stays disabled): retry next
+           frame, then fall back to the account button rather than
+           leaving focus on <body>. Only while focus is unclaimed. */
+        requestAnimationFrame(() => {
+          if (document.activeElement !== document.body) return;
+          if (document.contains(target)) target.focus();
+          if (document.activeElement === document.body) {
+            const accountBtn = document.querySelector(".market-account");
+            if (accountBtn && accountBtn !== target) accountBtn.focus();
+          }
+        });
+      }
+    }
     lastFocused = null;
   }
 }, true);
