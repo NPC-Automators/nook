@@ -62,7 +62,7 @@ use crate::models::order::{
     InvoiceBuyer, InvoiceData, InvoiceDiscount, InvoiceStore, Order, OrderDetail, OrderItem,
     OrderStatusEntry, ProtectionInfo,
 };
-use crate::models::{ApiResponse, Paginated, Pagination};
+use crate::models::{de_page, de_per_page, ApiResponse, Paginated, Pagination};
 use crate::pricing::{
     apply_coupons, clamp_qty, coins_discount, coupon_discount_for, grand_total, shipping_fee_for,
     subtotal, validate_stacking, Coupon, PricedLine,
@@ -1502,9 +1502,9 @@ struct OrderListQuery {
     deleted: Option<bool>,
     /// Pagination (kept flat here, NOT `#[serde(flatten)]` — flattened
     /// structs fail to parse `?page=2&per_page=20` under serde_urlencoded).
-    #[serde(default = "default_page")]
+    #[serde(default = "default_page", deserialize_with = "de_page")]
     page: u32,
-    #[serde(default = "default_per_page")]
+    #[serde(default = "default_per_page", deserialize_with = "de_per_page")]
     per_page: u32,
 }
 
@@ -4979,15 +4979,25 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         assert_eq!(err.status(), StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(err.code(), "too_many_requests");
         let resp = err.into_response();
         assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(
-            resp.headers().get(header::RETRY_AFTER).unwrap(),
-            "60",
-            "write-window 429 carries Retry-After: 60"
+        // Loop 28 (E7 P2-1): Retry-After is the window's real
+        // remaining seconds — fresh window, so 1..=60, never a
+        // pinned 60 that outlives the window it describes.
+        let retry_after: u64 = resp
+            .headers()
+            .get(header::RETRY_AFTER)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            (1..=60).contains(&retry_after),
+            "write-window 429 Retry-After must be real remaining, got {retry_after}"
         );
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
             .await
@@ -5001,13 +5011,10 @@ mod tests {
 
         // No-code preview is unaffected by the exhausted budget.
         for _ in 0..5 {
-            let preview = checkout_preview(
-                State(state.clone()),
-                guesser.clone(),
-                preview_body(None),
-            )
-            .await
-            .unwrap();
+            let preview =
+                checkout_preview(State(state.clone()), guesser.clone(), preview_body(None))
+                    .await
+                    .unwrap();
             assert!(preview.data.discounts.is_empty());
         }
         // An empty/blank-only code list cleans to no codes: also
@@ -5053,7 +5060,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let _ = checkout_preview(
             State(state.clone()),
             partial.clone(),
@@ -5068,6 +5075,6 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
     }
 }

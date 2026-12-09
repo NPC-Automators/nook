@@ -33,6 +33,7 @@ use sqlx::{Row, SqlitePool};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
 use crate::models::{ApiResponse, Paginated, Pagination};
+use crate::ratelimit::check_rate;
 use crate::state::AppState;
 
 use super::cart::coins_balance;
@@ -53,6 +54,17 @@ pub const PROTECTION_DAYS_NON_RECEIPT: i64 = 90;
 /// from dispute creation to respond; past that with no seller response
 /// the dispute auto-escalates to mediation.
 pub const SELLER_RESPONSE_DAYS: i64 = 5;
+
+/// Buyer dispute replies per user per minute (Council Loop 17, item
+/// 11 / E8 §12). Each reply inserts a `dispute_messages` row AND a
+/// seller notification, so unbounded replies were a notification-spam
+/// vector. 20/min matches `ratelimit::limits::REVIEW_PER_MIN` — the
+/// closest analogue (user-authored text posts) — and sits above
+/// `QA_PER_MIN` (10) and below `CHECKOUT_PER_MIN` (30): far above any
+/// human reply pace in a dispute thread, low enough to bound spam.
+/// Local const because `ratelimit.rs` is BE-C-owned this wave; move it
+/// into `ratelimit::limits` when that file is next touched.
+const DISPUTE_REPLY_PER_MIN: u32 = 20;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -189,6 +201,20 @@ fn parse_db_time(s: &str) -> Option<chrono::DateTime<Utc>> {
         .map(|ndt| chrono::DateTime::from_naive_utc_and_offset(ndt, Utc))
 }
 
+/// Human order display number (NK-…) for a dispute's order, for
+/// notification titles/params — a raw order UUID is unreadable in a
+/// title (Loop 3, E4 P2). Falls back to the raw id only when the order
+/// row is gone (orders are soft-deleted, so this should not happen).
+async fn order_number_for(pool: &SqlitePool, order_id: &str) -> String {
+    sqlx::query_scalar::<_, String>("SELECT order_number FROM orders WHERE id = ?")
+        .bind(order_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| order_id.to_string())
+}
+
 /// Create a dispute. 404 for a missing or foreign order, 409 for an
 /// order whose status does not allow disputes, 400 for bad input.
 async fn create_dispute_row(
@@ -224,7 +250,7 @@ async fn create_dispute_row(
     // Own order only — a foreign order is indistinguishable from missing.
     // A soft-deleted order cannot take a new dispute either.
     let order = sqlx::query(
-        "SELECT id, store_id, status, updated_at FROM orders WHERE id = ? AND user_id = ? AND deleted = 0",
+        "SELECT id, store_id, status, updated_at, order_number FROM orders WHERE id = ? AND user_id = ? AND deleted = 0",
     )
     .bind(&req.order_id)
     .bind(user_id)
@@ -235,6 +261,9 @@ async fn create_dispute_row(
         None => return Err(ApiError::NotFound("order not found".into())),
     };
     let status: String = order.try_get("status")?;
+    // Loop 3, E4 P2: titles/params show the human order number, never
+    // the raw order UUID.
+    let order_number: String = order.try_get("order_number")?;
     if !DISPUTABLE_STATUSES.contains(&status.as_str()) {
         return Err(ApiError::Conflict(format!(
             "cannot open a dispute for an order in status '{status}'"
@@ -314,10 +343,12 @@ async fn create_dispute_row(
                 pool,
                 &owner,
                 "dispute",
-                &format!("New dispute on order {}", req.order_id),
+                &format!("New dispute on order {}", order_number),
                 reason,
                 Some(&req.order_id),
                 Some("/commerce.html?view=seller&tab=returns&sub=disputes"),
+                Some("dispute_new"),
+                &serde_json::json!({"order_number": order_number}),
             )
             .await;
         }
@@ -351,6 +382,26 @@ async fn fetch_dispute(pool: &SqlitePool, user_id: &str, id: &str) -> Result<Dis
 /// dispute reads and by the maintenance sweep in `routes::orders`.
 /// Returns the number escalated.
 pub(crate) async fn escalate_overdue_disputes(pool: &SqlitePool) -> Result<u64> {
+    // Loop 4 (S4-BE-2, E4): this runs on EVERY dispute read, and the
+    // UPDATE below opens a write transaction even when zero rows
+    // match — under load that write-lock acquisition is what made the
+    // disputes list (19 ms idle) paint after ~1.3 s. Cheap indexed
+    // pre-check first (same predicate, `LIMIT 1`); only take the
+    // writer lock when something is actually overdue.
+    let any: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM disputes \
+         WHERE status IN ('open', 'waiting_seller') \
+         AND response_due_at IS NOT NULL AND response_due_at <= datetime('now') \
+         AND (seller_reply IS NULL OR seller_reply = '') \
+         AND NOT EXISTS (SELECT 1 FROM dispute_messages dm \
+                         WHERE dm.dispute_id = disputes.id AND dm.author_role = 'seller') \
+         LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await?;
+    if any.is_none() {
+        return Ok(0);
+    }
     let n = sqlx::query(
         "UPDATE disputes SET status = 'escalated', escalated_at = datetime('now'), \
          updated_at = datetime('now') \
@@ -457,6 +508,13 @@ async fn reply_dispute(
             dispute.status
         )));
     }
+    // Loop 17 (item 11): per-USER reply rate limit, checked after
+    // validation/ownership/status (so 400/404/409 attempts don't burn
+    // quota) but BEFORE the message insert and seller notification —
+    // a rejected reply creates no row and no notification. Keyed by
+    // user id, not dispute id, so rotating across disputes cannot
+    // bypass it. `check_rate` returns the standard 429 envelope.
+    check_rate("buyer-dispute-reply", &auth.user_id, DISPUTE_REPLY_PER_MIN)?;
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO dispute_messages (id, dispute_id, author_role, body) VALUES (?, ?, 'buyer', ?)",
@@ -473,14 +531,17 @@ async fn reply_dispute(
     tx.commit().await?;
     if let Some(sid) = &dispute.store_id {
         if let Ok(Some(owner)) = store_owner_id(&state.pool, sid).await {
+            let order_number = order_number_for(&state.pool, &dispute.order_id).await;
             let _ = notify(
                 &state.pool,
                 &owner,
                 "dispute",
-                &format!("Buyer replied on dispute for order {}", dispute.order_id),
+                &format!("Buyer replied on dispute for order {}", order_number),
                 message,
                 Some(&dispute.order_id),
                 Some("/commerce.html?view=seller&tab=returns&sub=disputes"),
+                Some("dispute_buyer_replied"),
+                &serde_json::json!({"order_number": order_number}),
             )
             .await;
         }
@@ -614,17 +675,20 @@ async fn escalate_dispute(
     .await?;
     if let Some(sid) = &dispute.store_id {
         if let Ok(Some(owner)) = store_owner_id(&state.pool, sid).await {
+            let order_number = order_number_for(&state.pool, &dispute.order_id).await;
             let _ = notify(
                 &state.pool,
                 &owner,
                 "dispute",
                 &format!(
                     "Buyer escalated the dispute on order {} to mediation",
-                    dispute.order_id
+                    order_number
                 ),
                 "",
                 Some(&dispute.order_id),
                 Some("/commerce.html?view=seller&tab=returns&sub=disputes"),
+                Some("dispute_buyer_escalated"),
+                &serde_json::json!({"order_number": order_number}),
             )
             .await;
         }
@@ -649,10 +713,44 @@ async fn accept_counter_offer(
     if dispute.status == "resolved" || dispute.status == "closed" {
         return Err(ApiError::Conflict("dispute is already resolved".into()));
     }
-    let amount = match (
-        dispute.counter_offer_status.as_deref(),
-        dispute.counter_offer_amount,
-    ) {
+    if dispute.counter_offer_status.as_deref() != Some("pending")
+        || dispute.counter_offer_amount.is_none()
+    {
+        return Err(ApiError::Conflict(
+            "there is no pending counter-offer to accept".into(),
+        ));
+    }
+    // Loop 13 (BE-4): everything that decides money/stock/coins now
+    // runs INSIDE a BEGIN IMMEDIATE transaction (the seller.rs BE-3 /
+    // cart.rs Loop 11 pattern). Before, the resolved/pending checks
+    // and the refund maths ran on the pool and the UPDATE inside a
+    // deferred transaction was unguarded (`WHERE id = ?`), so
+    // parallel accepts of the same counter-offer — or an accept
+    // racing the seller's resolve — all passed the pre-check and
+    // each refunded, restored stock and returned coins (test: 8 of
+    // 8 won). BEGIN IMMEDIATE takes the write lock up front —
+    // contenders queue on busy_timeout instead of racing, then the
+    // in-tx re-check sees the winner's committed 'resolved' /
+    // 'accepted' and 409s. The guarded UPDATE below is the belt to
+    // that braces: even if a writer outside this path flips the
+    // dispute first, a 0-row flip aborts before any money moves.
+    // Returning early drops `tx`, rolling back (same pattern as the
+    // seller resolve guard).
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let (status_now, offer_status_now, offer_amount_now): (String, Option<String>, Option<i64>) =
+        sqlx::query_as(
+            "SELECT status, counter_offer_status, counter_offer_amount \
+         FROM disputes WHERE id = ?",
+        )
+        .bind(&id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if status_now == "resolved" || status_now == "closed" {
+        return Err(ApiError::Conflict("dispute is already resolved".into()));
+    }
+    // Amount re-read in-tx: the seller may have revised the offer
+    // (or the buyer rejected it) between the pre-check and the lock.
+    let amount = match (offer_status_now.as_deref(), offer_amount_now) {
         (Some("pending"), Some(a)) => a,
         _ => {
             return Err(ApiError::Conflict(
@@ -666,7 +764,7 @@ async fn accept_counter_offer(
          FROM orders WHERE id = ?",
     )
     .bind(&dispute.order_id)
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| ApiError::NotFound("order not found".into()))?;
     let order_status: String = order.try_get("status")?;
@@ -697,7 +795,7 @@ async fn accept_counter_offer(
          WHERE order_id = ? AND reason = 'refund'",
     )
     .bind(&dispute.order_id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
     let remaining_coins = (coins_used - already_refunded_coins).max(0);
     let unrefunded = unrefunded_goods.max(1);
@@ -706,17 +804,21 @@ async fn accept_counter_offer(
     } else {
         remaining_coins * amount / unrefunded
     };
-    let mut tx = state.pool.begin().await?;
-    sqlx::query(
+    let flipped = sqlx::query(
         "UPDATE disputes SET status = 'resolved', resolution = 'refund', \
          resolution_note = 'Counter-offer accepted by buyer', refund_amount = ?, \
          counter_offer_status = 'accepted', resolved_at = datetime('now'), \
-         updated_at = datetime('now') WHERE id = ?",
+         updated_at = datetime('now') \
+         WHERE id = ? AND status NOT IN ('resolved', 'closed') \
+         AND counter_offer_status = 'pending'",
     )
     .bind(amount)
     .bind(&id)
     .execute(&mut *tx)
     .await?;
+    if flipped.rows_affected() != 1 {
+        return Err(ApiError::Conflict("dispute is already resolved".into()));
+    }
     sqlx::query("UPDATE orders SET refund_total = refund_total + ? WHERE id = ?")
         .bind(amount)
         .bind(&dispute.order_id)
@@ -740,17 +842,20 @@ async fn accept_counter_offer(
     tx.commit().await?;
     if let Some(sid) = &dispute.store_id {
         if let Ok(Some(owner)) = store_owner_id(&state.pool, sid).await {
+            let order_number = order_number_for(&state.pool, &dispute.order_id).await;
             let _ = notify(
                 &state.pool,
                 &owner,
                 "dispute",
                 &format!(
                     "Buyer accepted your counter-offer (৳{amount}) on order {}",
-                    dispute.order_id
+                    order_number
                 ),
                 "",
                 Some(&dispute.order_id),
                 Some("/commerce.html?view=seller&tab=returns&sub=disputes"),
+                Some("dispute_counter_offer_accepted"),
+                &serde_json::json!({"order_number": order_number, "amount": amount}),
             )
             .await;
         }
@@ -776,13 +881,24 @@ async fn reject_counter_offer(
             "there is no pending counter-offer to reject".into(),
         ));
     }
-    sqlx::query(
+    // Loop 13 (BE-4): guarded flip, same race as accept — a reject
+    // that passed the pre-check must not land after a parallel
+    // accept/resolve commits and flip 'accepted' to 'rejected' on a
+    // resolved dispute. Single statement, so the guard is atomic.
+    let flipped = sqlx::query(
         "UPDATE disputes SET counter_offer_status = 'rejected', \
-         updated_at = datetime('now') WHERE id = ?",
+         updated_at = datetime('now') \
+         WHERE id = ? AND status NOT IN ('resolved', 'closed') \
+         AND counter_offer_status = 'pending'",
     )
     .bind(&id)
     .execute(&state.pool)
     .await?;
+    if flipped.rows_affected() != 1 {
+        return Err(ApiError::Conflict(
+            "there is no pending counter-offer to reject".into(),
+        ));
+    }
     let view = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
     Ok(Json(ApiResponse::new(view)))
 }
@@ -796,7 +912,21 @@ mod tests {
     use super::*;
     use crate::db::connect_and_migrate;
 
-    async fn test_pool() -> SqlitePool {
+    /// RAII guard for a test's temp DB dir: removed when the test ends.
+    /// Council Loop 3 (BE-1): same pattern as seller.rs — every test
+    /// leaked its temp DB dir (~140 MB per full run across these
+    /// modules), and a full TMPDIR made tests fail with SQLITE_FULL.
+    /// Unlinking open SQLite files is safe on Linux, so drop order vs.
+    /// the pool is harmless.
+    struct TestDir(std::path::PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    async fn test_pool() -> (SqlitePool, TestDir) {
         let dir = std::env::temp_dir().join(format!("nook-w6-disputes-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
@@ -818,7 +948,7 @@ mod tests {
         // o6 delivered 100 days ago (both windows over).
         sqlx::query("INSERT INTO order_status_history (id, order_id, status, at) VALUES ('h4','o4','delivered',datetime('now')), ('h5','o5','delivered',datetime('now','-20 days')), ('h6','o6','delivered',datetime('now','-100 days'))")
             .execute(&pool).await.unwrap();
-        pool
+        (pool, TestDir(dir))
     }
 
     fn req(order_id: &str) -> CreateDisputeRequest {
@@ -832,7 +962,7 @@ mod tests {
 
     #[tokio::test]
     async fn create_on_own_placed_order_is_open() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
         assert_eq!(view.status, "open");
         assert_eq!(view.order_id, "o1");
@@ -844,7 +974,7 @@ mod tests {
         // L11 P2: opening a dispute notifies the store owner with a
         // target on the seller Returns & disputes tab — never the dead
         // /seller/disputes/<uuid> URL.
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
         let target: Option<String> = sqlx::query_scalar(
             "SELECT target_url FROM notifications WHERE user_id = 'u1' AND kind = 'dispute' \
@@ -863,7 +993,7 @@ mod tests {
 
     #[tokio::test]
     async fn dispute_on_foreign_order_is_404() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let err = create_dispute_row(&pool, "u1", &req("o3"))
             .await
             .unwrap_err();
@@ -875,7 +1005,7 @@ mod tests {
 
     #[tokio::test]
     async fn dispute_on_cancelled_order_is_conflict() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let err = create_dispute_row(&pool, "u1", &req("o2"))
             .await
             .unwrap_err();
@@ -887,7 +1017,7 @@ mod tests {
 
     #[tokio::test]
     async fn invalid_type_and_empty_reason_are_400() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let mut bad = req("o1");
         bad.dispute_type = "lost".to_string();
         assert!(matches!(
@@ -907,7 +1037,7 @@ mod tests {
         // Full-scan 2026-12-06 (W23-M4): a Bangla char is ~3 bytes, so
         // the old byte caps cut Bangla text at ~666 chars instead of
         // the intended 2000.
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let state = AppState {
             pool: pool.clone(),
             jwt_secret: "test-secret".into(),
@@ -956,7 +1086,7 @@ mod tests {
 
     #[tokio::test]
     async fn completed_inside_window_is_disputable_expired_is_not() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let view = create_dispute_row(&pool, "u1", &req("o4")).await.unwrap();
         assert_eq!(view.status, "open");
         assert_eq!(view.resolution, None);
@@ -999,7 +1129,7 @@ mod tests {
 
     #[tokio::test]
     async fn second_open_dispute_on_same_order_is_409() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
         let err = create_dispute_row(&pool, "u1", &req("o1"))
             .await
@@ -1012,7 +1142,7 @@ mod tests {
 
     #[tokio::test]
     async fn buyer_reply_moves_waiting_seller_to_open() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let state = AppState {
             pool: pool.clone(),
             jwt_secret: "test-secret".into(),
@@ -1054,7 +1184,7 @@ mod tests {
     async fn buyer_reply_notifies_seller_returns_disputes_tab_l11() {
         // L11 P2: a buyer reply notifies the store owner with the
         // seller Returns & disputes tab target.
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let state = AppState {
             pool: pool.clone(),
             jwt_secret: "test-secret".into(),
@@ -1093,6 +1223,77 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn dispute_notifications_show_order_number_not_uuid_l3() {
+        // Loop 3, E4 P2: create + buyer reply + buyer escalate each
+        // notify with the human order number (N-1), never the raw
+        // order id (o1) — in the stored title, the stored params, and
+        // the EN/BN template rendering of those params.
+        let (pool, _dir) = test_pool().await;
+        let state = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test-secret".into(),
+        };
+        let auth = AuthUser {
+            user_id: "u1".into(),
+            email: "a@t".into(),
+            role: "buyer".into(),
+        };
+        let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        let _ = reply_dispute(
+            State(state.clone()),
+            auth.clone(),
+            Path(view.id.clone()),
+            Json(ReplyDisputeRequest {
+                message: "It arrived dented, see photos".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let _ = escalate_dispute(State(state.clone()), auth.clone(), Path(view.id.clone()))
+            .await
+            .unwrap();
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT title, params, template_key FROM notifications \
+             WHERE user_id = 'u1' AND kind = 'dispute' ORDER BY rowid",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 3, "create + reply + escalate notify once each");
+        for (title, params, key) in &rows {
+            assert!(
+                title.contains("N-1"),
+                "{key} stored title must show the order number, got: {title}"
+            );
+            assert!(
+                !title.contains("o1"),
+                "{key} stored title must not leak the raw order id, got: {title}"
+            );
+            assert!(
+                params.contains("\"order_number\":\"N-1\""),
+                "{key} stored params must carry the order number, got: {params}"
+            );
+            assert!(
+                !params.contains("o1"),
+                "{key} stored params must not leak the raw order id, got: {params}"
+            );
+            let parsed: serde_json::Value = serde_json::from_str(params).unwrap();
+            for lang in ["en", "bn"] {
+                let (rendered, _) =
+                    crate::notif_templates::render_template(key, &parsed, lang).unwrap();
+                assert!(
+                    rendered.contains("N-1"),
+                    "{key} [{lang}] rendering must show the order number, got: {rendered}"
+                );
+                assert!(
+                    !rendered.contains("o1"),
+                    "{key} [{lang}] rendering must not leak the raw order id, got: {rendered}"
+                );
+            }
+        }
+    }
+
     fn buyer_auth() -> AuthUser {
         AuthUser {
             user_id: "u1".into(),
@@ -1111,7 +1312,7 @@ mod tests {
     #[tokio::test]
     async fn messages_endpoint_returns_thread() {
         // Slice B2: GET /disputes/:id/messages (was stored, never readable).
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let state = test_state(pool.clone());
         let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
         let _ = reply_dispute(
@@ -1157,7 +1358,7 @@ mod tests {
     #[tokio::test]
     async fn escalate_and_auto_escalate() {
         // Slice B2 (PK-E C-22): buyer escalate + 5-day auto-escalation.
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let state = test_state(pool.clone());
         let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
         let escalated = escalate_dispute(State(state.clone()), buyer_auth(), Path(view.id.clone()))
@@ -1212,10 +1413,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn list_disputes_escalates_overdue_and_skips_write_when_none() {
+        // Loop 4 (S4-BE-2, E4): the list path auto-escalates an overdue
+        // dispute — and when nothing is overdue the pre-check must not
+        // change anything (the old code opened a write transaction on
+        // every read, which serialized the disputes list under load).
+        let (pool, _dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        sqlx::query("UPDATE disputes SET response_due_at = datetime('now', '-1 day') WHERE id = ?")
+            .bind(&view.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let page = list_disputes(
+            State(state.clone()),
+            buyer_auth(),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].status, "escalated");
+        // Second list: nothing overdue now — statuses untouched, and
+        // the pre-check path returns 0 escalations.
+        assert_eq!(escalate_overdue_disputes(&pool).await.unwrap(), 0);
+        let page = list_disputes(
+            State(state.clone()),
+            buyer_auth(),
+            Query(Pagination::default()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page.items[0].status, "escalated");
+    }
+
+    #[tokio::test]
     async fn counter_offer_accept_and_reject() {
         // Slice B2 (PK-E C-22): seller proposes, buyer accepts (refund
         // recorded) or rejects (dispute stays open).
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let state = test_state(pool.clone());
         // Accept path.
         let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
@@ -1269,6 +1506,230 @@ mod tests {
         assert_eq!(
             rejected.data.counter_offer_status.as_deref(),
             Some("rejected")
+        );
+    }
+
+    #[tokio::test]
+    async fn parallel_accept_counter_offer_refunds_once() {
+        // Loop 13 (BE-4): mirror of BE-3's seller resolve race on the
+        // buyer side. The resolved/pending checks and refund maths
+        // used to run only BEFORE the transaction and the UPDATE
+        // inside it was unguarded, so parallel accepts of the same
+        // counter-offer all passed the pre-check and each refunded,
+        // restored stock and returned coins. Now exactly one wins;
+        // the rest get 409 and money/stock/coins move exactly once.
+        let (pool, _dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        // o1: goods ৳100, spent 50 coins (coins_discount 0).
+        sqlx::query("UPDATE orders SET coins_used = 50 WHERE id = 'o1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Product: 8 left of 10 after this order took 2.
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, sold) \
+             VALUES ('p1', 's1', 'women', 'Race Scarf', 50, 50, 8, 2)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('oi1', 'o1', 'p1', 'Race Scarf', 50, 2, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        sqlx::query(
+            "UPDATE disputes SET counter_offer_amount = 40, counter_offer_by = 'seller', \
+             counter_offer_status = 'pending' WHERE id = ?",
+        )
+        .bind(&view.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let state = state.clone();
+            let dispute_id = view.id.clone();
+            handles.push(tokio::spawn(async move {
+                accept_counter_offer(State(state), buyer_auth(), Path(dispute_id)).await
+            }));
+        }
+        let mut wins = 0;
+        let mut conflicts = 0;
+        let mut other_errors = Vec::new();
+        for h in handles {
+            match h.await.expect("accept task panicked") {
+                Ok(accepted) => {
+                    wins += 1;
+                    assert_eq!(accepted.data.refund_amount, Some(40));
+                }
+                Err(ApiError::Conflict(_)) => conflicts += 1,
+                Err(e) => other_errors.push(format!("{e:?}")),
+            }
+        }
+        assert_eq!(wins, 1, "exactly one parallel accept may win");
+        assert_eq!(conflicts, 7, "losers must be 409, other: {other_errors:?}");
+        assert!(other_errors.is_empty());
+        let refund_total: i64 =
+            sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = 'o1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(refund_total, 40, "refund must land exactly once");
+        let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = 'p1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stock, 10, "stock must be restored exactly once");
+        let refunded_coins: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger \
+             WHERE order_id = 'o1' AND reason = 'refund'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        // Pro-rata: 50 coins * ৳40 / ৳100 unrefunded goods = 20, once.
+        assert_eq!(refunded_coins, 20, "coins must be returned exactly once");
+    }
+
+    #[tokio::test]
+    async fn buyer_reply_rate_limited_per_user_l17() {
+        // Loop 17 (item 11 / E8 §12): buyer replies were unlimited —
+        // each inserts a row + a seller notification (spam vector).
+        // Cap is DISPUTE_REPLY_PER_MIN per user per minute, keyed by
+        // user id (rotating disputes must not bypass), and a rejected
+        // reply creates no message row and no notification. The
+        // limiter is process-global, so this test uses unique user
+        // ids — the shared u1 bucket other tests draw on is untouched.
+        assert_eq!(DISPUTE_REPLY_PER_MIN, 20);
+        let (pool, _dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let spammer = format!("spam-{suffix}");
+        let other = format!("other-{suffix}");
+        for (id, email) in [
+            (spammer.as_str(), format!("spam-{suffix}@t")),
+            (other.as_str(), format!("other-{suffix}@t")),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, email, password_hash, name, role) \
+                 VALUES (?,?,'x','A','buyer')",
+            )
+            .bind(id)
+            .bind(&email)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        // Spammer: two orders/disputes (rotation check). Other: one.
+        let (o_a, o_b, o_c) = (
+            format!("ord-a-{suffix}"),
+            format!("ord-b-{suffix}"),
+            format!("ord-c-{suffix}"),
+        );
+        for (oid, uid, num) in [
+            (o_a.as_str(), spammer.as_str(), format!("N-a-{suffix}")),
+            (o_b.as_str(), spammer.as_str(), format!("N-b-{suffix}")),
+            (o_c.as_str(), other.as_str(), format!("N-c-{suffix}")),
+        ] {
+            sqlx::query(
+                "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+                 VALUES (?,?,'s1',?,'placed',100,100)",
+            )
+            .bind(oid)
+            .bind(uid)
+            .bind(&num)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let dispute_a = create_dispute_row(&pool, &spammer, &req(&o_a))
+            .await
+            .unwrap();
+        let dispute_b = create_dispute_row(&pool, &spammer, &req(&o_b))
+            .await
+            .unwrap();
+        let dispute_c = create_dispute_row(&pool, &other, &req(&o_c)).await.unwrap();
+        let auth_for = |uid: &str| AuthUser {
+            user_id: uid.to_string(),
+            email: "x@t".into(),
+            role: "buyer".into(),
+        };
+        let reply = |uid: String, dispute_id: String| {
+            let state = state.clone();
+            async move {
+                reply_dispute(
+                    State(state),
+                    auth_for(&uid),
+                    Path(dispute_id),
+                    Json(ReplyDisputeRequest {
+                        message: "any update?".into(),
+                    }),
+                )
+                .await
+            }
+        };
+        // Under the limit: the full allowance succeeds, normal flow.
+        for i in 0..DISPUTE_REPLY_PER_MIN {
+            let replied = reply(spammer.clone(), dispute_a.id.clone())
+                .await
+                .unwrap_or_else(|e| panic!("reply {} of allowance must pass: {e:?}", i + 1));
+            assert_eq!(replied.data.status, "open");
+        }
+        let counts = |pool: SqlitePool| async move {
+            let messages: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM dispute_messages WHERE author_role = 'buyer'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            let notifications: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM notifications WHERE kind = 'dispute' \
+                 AND title LIKE 'Buyer replied%'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            (messages, notifications)
+        };
+        assert_eq!(
+            counts(pool.clone()).await,
+            (
+                i64::from(DISPUTE_REPLY_PER_MIN),
+                i64::from(DISPUTE_REPLY_PER_MIN)
+            ),
+            "each allowed reply inserts one row + one seller notification"
+        );
+        // Over the limit: 429, and no extra row or notification —
+        // on the same dispute AND on a second dispute (user-keyed).
+        for dispute_id in [dispute_a.id.clone(), dispute_b.id.clone()] {
+            let err = reply(spammer.clone(), dispute_id).await.unwrap_err();
+            assert!(
+                matches!(err, ApiError::TooManyRequests(..)),
+                "reply over the limit must be 429, got {err:?}"
+            );
+        }
+        assert_eq!(
+            counts(pool.clone()).await,
+            (
+                i64::from(DISPUTE_REPLY_PER_MIN),
+                i64::from(DISPUTE_REPLY_PER_MIN)
+            ),
+            "rejected replies must create no row and no notification"
+        );
+        // A different user is unaffected by the spammer's bucket.
+        let replied = reply(other.clone(), dispute_c.id.clone()).await.unwrap();
+        assert_eq!(replied.data.status, "open");
+        assert_eq!(
+            counts(pool.clone()).await,
+            (
+                i64::from(DISPUTE_REPLY_PER_MIN) + 1,
+                i64::from(DISPUTE_REPLY_PER_MIN) + 1
+            )
         );
     }
 }

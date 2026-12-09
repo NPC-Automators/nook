@@ -52,10 +52,10 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-use crate::auth::{encode_token, hash_password, require_role, AuthUser, ROLE_SELLER};
+use crate::auth::{encode_token, hash_password_async, require_role, AuthUser, ROLE_SELLER};
 use crate::error::{ApiError, Result};
 use crate::models::seller::*;
-use crate::models::{ApiResponse, ListCounts, Paginated, Pagination};
+use crate::models::{de_page, de_per_page, ApiResponse, ListCounts, Paginated, Pagination};
 use crate::ratelimit::{
     check_rate_window, check_rate_window_n, check_seller_heavy_write, check_write_churn,
     limits::REGISTER_PER_HOUR,
@@ -372,9 +372,9 @@ struct SellerOrderListQuery {
     from: Option<String>,
     #[serde(default)]
     to: Option<String>,
-    #[serde(default = "default_page")]
+    #[serde(default = "default_page", deserialize_with = "de_page")]
     page: u32,
-    #[serde(default = "default_per_page")]
+    #[serde(default = "default_per_page", deserialize_with = "de_per_page")]
     per_page: u32,
 }
 
@@ -477,7 +477,7 @@ async fn register(
         ));
     }
     let user_id = Uuid::new_v4().to_string();
-    let hash = hash_password(&req.account.password)?;
+    let hash = hash_password_async(req.account.password.clone()).await?;
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO users (id, email, password_hash, name, phone, role) VALUES (?, ?, ?, ?, ?, 'seller')",
@@ -1572,9 +1572,9 @@ fn require_admin(user: &AuthUser) -> Result<()> {
 struct AdminKycQuery {
     #[serde(default)]
     status: Option<String>,
-    #[serde(default = "default_page")]
+    #[serde(default = "default_page", deserialize_with = "de_page")]
     page: u32,
-    #[serde(default = "default_per_page")]
+    #[serde(default = "default_per_page", deserialize_with = "de_per_page")]
     per_page: u32,
 }
 
@@ -5814,6 +5814,7 @@ async fn delete_coupon(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::hash_password;
     use crate::db::connect_and_migrate;
 
     /// RAII guard for a test's temp DB dir: removed when the test ends.
@@ -7608,7 +7609,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)), "{err}");
+        assert!(matches!(err, ApiError::TooManyRequests(..)), "{err}");
         // Existing-draft step save from the capped IP still works
         // (only minting counts against the tight cap).
         let _ = save_draft(
@@ -7685,7 +7686,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)), "{err}");
+        assert!(matches!(err, ApiError::TooManyRequests(..)), "{err}");
     }
 
     async fn post_json(
@@ -10283,7 +10284,7 @@ mod tests {
             )
             .await
             .unwrap_err(),
-            ApiError::TooManyRequests(_)
+            ApiError::TooManyRequests(..)
         ));
         assert_eq!(
             history_count(&pool, &order_id).await,
@@ -10376,7 +10377,7 @@ mod tests {
         // (last accepted amount was 200).
         assert!(matches!(
             offer(201).await.unwrap_err(),
-            ApiError::TooManyRequests(_)
+            ApiError::TooManyRequests(..)
         ));
         assert_eq!(
             dispute_notify_count(&pool, &buyer_id).await,
@@ -11890,7 +11891,7 @@ mod tests {
         // The 21st is a clean 429: no message row, no append to the
         // legacy seller_reply, no buyer notification.
         let err = reply("one too many".into()).await.unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let messages: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM dispute_messages WHERE dispute_id = ? AND author_role = 'seller'",
         )
@@ -11971,7 +11972,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE store_id = ?")
             .bind(&store_id)
             .fetch_one(&pool)
@@ -11998,7 +11999,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let err = bulk_products(
             State(state.clone()),
             seller.clone(),
@@ -12008,7 +12009,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE store_id = ?")
             .bind(&store_id)
             .fetch_one(&pool)
@@ -12046,7 +12047,7 @@ mod tests {
         }
         // The 21st in the window is a clean 429 and squats no code.
         let err = coupon("BEC17-OVER".into()).await.unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE store_id = ?")
                 .bind(&store_id)
@@ -12088,7 +12089,7 @@ mod tests {
         }
         // The next inventory PATCH is a clean 429 and writes nothing.
         let err = inventory(99).await.unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
             .bind(&pid)
             .fetch_one(&pool)
@@ -12104,7 +12105,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         // Store PATCH is a different bucket: full write-churn
         // allowance passes, then 429.
         let store_patch = || {
@@ -12118,7 +12119,7 @@ mod tests {
             let _ = store_patch().await.unwrap();
         }
         let err = store_patch().await.unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         // Another seller/store is unaffected by either bucket.
         let (other_id, _other_store) =
             make_seller(&pool, "be2churn2@nook.test", "be2-churn-2").await;

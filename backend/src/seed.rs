@@ -350,13 +350,28 @@ mod tests {
         ]
     }"#;
 
-    async fn test_pool() -> SqlitePool {
+    /// RAII guard for a test's temp DB dir: removed when the test ends.
+    /// Council Loop 3 (BE-1): same pattern as seller.rs — every test
+    /// leaked its temp DB dir (~140 MB per full run across these
+    /// modules), and a full TMPDIR made tests fail with SQLITE_FULL.
+    /// Unlinking open SQLite files is safe on Linux, so drop order vs.
+    /// the pool is harmless.
+    struct TestDir(std::path::PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    async fn test_pool() -> (SqlitePool, TestDir) {
         let dir = std::env::temp_dir().join(format!("nook-seed-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
-        connect_and_migrate(&url)
+        let pool = connect_and_migrate(&url)
             .await
-            .expect("migrations must run")
+            .expect("migrations must run");
+        (pool, TestDir(dir))
     }
 
     async fn count(pool: &SqlitePool, table: &str) -> i64 {
@@ -371,7 +386,7 @@ mod tests {
     /// loudly, and a set value creates the account.
     #[tokio::test]
     async fn demo_admin_password_comes_from_env_only() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let prev = std::env::var("NOOK_DEMO_ADMIN_PASSWORD").ok();
         // Unset → creation refuses, no account appears.
         std::env::remove_var("NOOK_DEMO_ADMIN_PASSWORD");
@@ -395,7 +410,7 @@ mod tests {
 
     #[tokio::test]
     async fn taxonomy_only_seeds_categories_and_nothing_else() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         // Migration 012 seeds the two hero coupons, so the baseline
         // is 2 — `seed_taxonomy` must not add any of its own.
         let coupons_before = count(&pool, "product_coupons").await;
@@ -449,7 +464,7 @@ mod tests {
 
     #[tokio::test]
     async fn catalog_seed_inserts_products_variants_attributes_images() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         seed_taxonomy(&pool, MINI_JSON).await.unwrap();
         let counts = seed_products(&pool, MINI_CATALOG_JSON).await.unwrap();
         // Store auto-created (ownerless — no seed path creates a seller

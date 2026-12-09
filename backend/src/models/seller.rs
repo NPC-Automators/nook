@@ -404,6 +404,14 @@ pub struct StoreView {
     pub rating: Option<f64>,
     pub followers: i64,
     pub created_at: String,
+    /// Year the business started: the explicit `stores.since` when the
+    /// seller set one in their profile, else the year the store was
+    /// created on Nook (`created_at`) — a real value, never invented
+    /// (Council Loop 1, S-BE-4: the supplier directory showed "—" for
+    /// every store because `since` was NULL for all of them).
+    /// Computed in `store_view_from_row` (seller.rs).
+    #[serde(default)]
+    pub since: Option<i64>,
     /// Registration profile (migration 011, steps 1–2): all optional.
     pub country: Option<String>,
     pub seller_type: Option<String>,
@@ -494,6 +502,13 @@ pub struct UpdateStoreRequest {
     pub brand_type: Option<String>,
     #[serde(default)]
     pub categories: Option<Vec<String>>,
+    /// Year the business started (seller profile "In business since").
+    /// 2000..=current year; validated in `update_store` (seller.rs).
+    /// Persisted to `stores.since`; until a seller sets one, the view
+    /// derives the join year from `created_at` instead (Council Loop 1,
+    /// S-BE-4).
+    #[serde(default)]
+    pub since: Option<i64>,
 }
 
 // ---------------------------------------------------------------------------

@@ -295,6 +295,90 @@ pub fn verify_password(password: &str, hash: &str) -> Result<bool, ApiError> {
         .is_ok())
 }
 
+// ---------------------------------------------------------------------------
+// Async Argon2 (Council Loop 27, E8 P2)
+// ---------------------------------------------------------------------------
+//
+// Argon2id at the crate defaults is deliberately expensive
+// (~30–100 ms of pure CPU + ~19 MiB per operation in release).
+// Running it inline in an async handler pins a Tokio worker thread
+// for the whole operation, so a burst of logins/registers stalls
+// every unrelated request sharing the runtime. All handler paths
+// therefore go through the `*_async` wrappers below, which run the
+// work on Tokio's blocking pool behind a bounded semaphore: at most
+// [`MAX_CONCURRENT_ARGON2`] operations execute at once (bounding CPU
+// and the ~19 MiB-per-op memory), further callers queue as cheap
+// async waiters instead of occupying worker or blocking threads.
+// The synchronous helpers above remain for startup/seed/test code
+// that is not on the async runtime's hot path.
+//
+// Timing parity: known-account and unknown-account (dummy) verifies
+// take the identical semaphore + spawn_blocking path, so moving off
+// the worker does not reopen the enumeration timing oracle (B1-12).
+
+/// Max Argon2 hash/verify operations executing concurrently.
+/// 4 × ~19 MiB ≈ 76 MiB worst case; this host has ~1.5 shared CPUs,
+/// so more parallelism would only queue on CPU anyway.
+const MAX_CONCURRENT_ARGON2: usize = 4;
+
+static ARGON2_SEMAPHORE: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
+    std::sync::LazyLock::new(|| {
+        std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_ARGON2))
+    });
+
+/// Run one Argon2 operation on the blocking pool, bounded by
+/// [`ARGON2_SEMAPHORE`]. The permit is held across the await and
+/// released when the operation finishes (or the caller is dropped —
+/// the blocking task itself still runs to completion, which is
+/// unavoidable for CPU work and harmless).
+async fn run_argon2<T, F>(op: F) -> Result<T, ApiError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, ApiError> + Send + 'static,
+{
+    let _permit = ARGON2_SEMAPHORE
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| ApiError::Internal("password hashing unavailable".into()))?;
+    tokio::task::spawn_blocking(op)
+        .await
+        .map_err(|e| ApiError::Internal(format!("password hashing task failed: {e}")))?
+}
+
+/// [`hash_password`] on the blocking pool. Use from async handlers.
+pub async fn hash_password_async(password: String) -> Result<String, ApiError> {
+    run_argon2(move || hash_password(&password)).await
+}
+
+/// [`verify_password`] on the blocking pool. Use from async handlers.
+pub async fn verify_password_async(password: String, hash: String) -> Result<bool, ApiError> {
+    run_argon2(move || verify_password(&password, &hash)).await
+}
+
+/// Fixed dummy Argon2 hash for the unknown-account paths (B1-12):
+/// unknown-email login and password-reset confirm verify against
+/// this so they cost the same as the real-hash path. Generated once
+/// per process; its plaintext is never a real password. Same Argon2
+/// parameters as real hashes (crate defaults via [`hash_password`]).
+static DUMMY_PASSWORD_HASH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    hash_password("nook-dummy-password-never-used").expect("dummy hash")
+});
+
+pub fn dummy_password_hash() -> &'static str {
+    &DUMMY_PASSWORD_HASH
+}
+
+/// Precompute the dummy hash at startup (Loop 27, E8 P2). Without
+/// this, the FIRST unknown-email login after a restart pays
+/// hash-generation + verify (~2× the steady-state cost) — a one-shot
+/// timing tell distinguishing unknown emails. Called from `main`
+/// before the listener accepts traffic; the ~one-hash cost lands on
+/// startup, where it is invisible.
+pub fn prewarm_dummy_password_hash() {
+    std::sync::LazyLock::force(&DUMMY_PASSWORD_HASH);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +389,33 @@ mod tests {
         assert!(hash.starts_with("$argon2id$"));
         assert!(verify_password("Demo1234", &hash).unwrap());
         assert!(!verify_password("wrong-password", &hash).unwrap());
+    }
+
+    #[tokio::test]
+    async fn password_roundtrip_async_and_dummy_prewarm() {
+        // Loop 27 (E8 P2): the async wrappers handlers use must behave
+        // exactly like the sync helpers, and the dummy hash must be a
+        // real Argon2id hash with the same parameters (so the
+        // unknown-account verify costs the same as a real one).
+        let hash = hash_password_async("Demo1234".to_string()).await.unwrap();
+        assert!(hash.starts_with("$argon2id$"));
+        assert!(verify_password_async("Demo1234".to_string(), hash.clone())
+            .await
+            .unwrap());
+        assert!(!verify_password_async("wrong-password".to_string(), hash)
+            .await
+            .unwrap());
+        prewarm_dummy_password_hash();
+        let dummy = dummy_password_hash();
+        assert!(dummy.starts_with("$argon2id$"));
+        // Same cost parameters as a fresh hash (m/t/p in the PHC string).
+        let params = |h: &str| h.split('$').nth(3).unwrap_or("").to_string();
+        assert_eq!(params(dummy), params(&hash_password("x").unwrap()));
+        assert!(
+            !verify_password_async("Demo1234".to_string(), dummy.to_string())
+                .await
+                .unwrap()
+        );
     }
 
     #[test]

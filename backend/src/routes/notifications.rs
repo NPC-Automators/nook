@@ -150,19 +150,29 @@ pub struct ReadAllResult {
 /// Render a stored row for the requested language. When the row has
 /// a known `template_key`, title/body come from the template; a
 /// template body of `None` (user-authored text) keeps the stored body.
-/// Unknown keys, unparsable params, and pre-028 rows (`template_key`
-/// NULL) fall back to the stored English title/body verbatim.
+/// Loop 23 (E6 P2): pre-028 rows (`template_key` NULL — most of the
+/// seller feed) and unknown keys / unparsable params are reverse-
+/// matched against the known English patterns the insert sites
+/// generate and rendered in Bangla at read time (no DB backfill).
+/// Rows matching no known pattern keep the stored text verbatim.
 fn to_view(row: NotificationRow, lang: &str) -> NotificationView {
-    let (title, body) = match row.template_key.as_deref() {
+    let templated = match row.template_key.as_deref() {
         Some(key) => {
             let params: serde_json::Value =
                 serde_json::from_str(&row.params).unwrap_or(serde_json::Value::Null);
-            match crate::notif_templates::render_template(key, &params, lang) {
-                Some((t, Some(b))) => (t, b),
-                Some((t, None)) => (t, row.body.clone()),
-                None => (row.title.clone(), row.body.clone()),
+            if params.is_object() {
+                crate::notif_templates::render_template(key, &params, lang)
+                    .map(|(t, b)| (t, b.unwrap_or_else(|| row.body.clone())))
+            } else {
+                None
             }
         }
+        None => None,
+    };
+    let (title, body) = match templated {
+        Some(pair) => pair,
+        None if lang == "bn" => crate::notif_templates::render_legacy_bn(&row.title, &row.body)
+            .unwrap_or_else(|| (row.title.clone(), row.body.clone())),
         None => (row.title.clone(), row.body.clone()),
     };
     NotificationView {
@@ -448,8 +458,9 @@ mod tests {
         assert_eq!(big.total_pages, 1);
     }
 
-    /// Loop 2, S-BE-2: templated rows render in Bangla at read time;
-    /// pre-028 rows (no template_key) keep their stored English text.
+    /// Loop 2, S-BE-2: templated rows render in Bangla at read time.
+    /// Loop 23 (E6 P2): pre-028 rows (no template_key) now reverse-
+    /// match their stored English text and render Bangla too.
     #[tokio::test]
     async fn list_renders_templates_in_bn_and_falls_back() {
         use crate::models::Pagination;
@@ -505,11 +516,14 @@ mod tests {
             }
         };
 
-        // Bangla: templated row translated, old row verbatim English.
+        // Bangla: templated row translated, and the legacy row too
+        // (Loop 23 E6 — reverse-matched at read time, no backfill).
         let page = list(Some("bn".to_string())).await;
         let titles: Vec<&str> = page.items.iter().map(|n| n.title.as_str()).collect();
         assert!(titles.contains(&"অর্ডার NK-1001 দেওয়া হয়েছে"), "{titles:?}");
-        assert!(titles.contains(&"Order NK-999 placed"), "{titles:?}");
+        assert!(titles.contains(&"অর্ডার NK-999 দেওয়া হয়েছে"), "{titles:?}");
+        // Unknown stored text stays verbatim in Bangla mode.
+        assert!(titles.contains(&"Shipped"), "{titles:?}");
 
         // Default (no lang): templated row renders the stored English.
         let page = list(None).await;
@@ -580,7 +594,7 @@ mod tests {
         let err = mark_all_read(State(state.clone()), auth.clone())
             .await
             .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         // Foreign id still 404s first; another user is fine.
         assert!(matches!(
             mark_read(

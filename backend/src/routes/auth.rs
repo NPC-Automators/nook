@@ -41,8 +41,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::auth::{
-    decode_token, encode_token_full, hash_password, validate_password, verify_password, AuthUser,
-    ROLE_BUYER,
+    decode_token, dummy_password_hash, encode_token_full, hash_password_async, validate_password,
+    verify_password_async, AuthUser, ROLE_BUYER,
 };
 use crate::config::JWT_MAX_SESSION_SECS;
 use crate::error::{ApiError, Result};
@@ -116,14 +116,27 @@ fn validate_name(name: &str) -> Result<String> {
 /// Failures before lockout, and how long the lockout lasts.
 const MAX_AUTH_FAILURES: u32 = 5;
 const AUTH_LOCKOUT: Duration = Duration::from_secs(15 * 60);
-/// Bound on tracked keys so a flood of distinct emails cannot grow the
-/// map without limit; when full, expired entries are pruned.
+/// Bound on tracked keys so a flood of distinct emails cannot grow
+/// the map without limit (Loop 30 P2). At the cap, inserting a NEW
+/// key evicts, in order: expired locks / stale partial counters,
+/// then the least-recently-failed unlocked record, then (only if
+/// every record is locked) the lock expiring soonest. Refusing to
+/// track a new key instead would leave that account/IP with NO
+/// lockout at all while the map is full of locks — worse than
+/// freeing the lock nearest expiry. Existing keys are never
+/// evicted by their own failure (the old prune deleted every
+/// unlocked record, including the caller's, resetting its count).
 const MAX_TRACKED_KEYS: usize = 10_000;
 
 #[derive(Debug, Clone, Copy)]
 struct AttemptRecord {
     failures: u32,
     locked_until: Option<Instant>,
+    /// Last recorded failure. A partial counter (1..max-1) older
+    /// than the lockout window is stale and restarts from zero —
+    /// previously 4 failures sat forever and one more months
+    /// later tripped a lock. Also the eviction age key.
+    last_failure: Instant,
 }
 
 /// Failure counter with lockout. Pure logic (no globals) so it is
@@ -152,27 +165,66 @@ impl AttemptTracker {
     /// Record a failure for `key`. Returns true if this failure trips (or
     /// re-trips) the lockout. A failure after an expired lockout restarts
     /// the counter from zero.
-    pub fn record_failure(&mut self, key: &str) -> bool {
-        if self.records.len() >= MAX_TRACKED_KEYS {
-            let now = Instant::now();
-            self.records
-                .retain(|_, r| r.locked_until.is_some_and(|u| u > now));
+    /// Make room for a new key at the cap (see MAX_TRACKED_KEYS).
+    fn evict_for_new_key(&mut self, now: Instant) {
+        if self.records.len() < MAX_TRACKED_KEYS {
+            return;
         }
+        let lockout = self.lockout;
+        self.records.retain(|_, r| match r.locked_until {
+            Some(until) => until > now,
+            None => now.duration_since(r.last_failure) < lockout,
+        });
+        while self.records.len() >= MAX_TRACKED_KEYS {
+            // Oldest unlocked first; if all locked, soonest expiry.
+            let victim = self
+                .records
+                .iter()
+                .filter(|(_, r)| r.locked_until.is_none())
+                .min_by_key(|(_, r)| r.last_failure)
+                .map(|(k, _)| k.clone())
+                .or_else(|| {
+                    self.records
+                        .iter()
+                        .min_by_key(|(_, r)| r.locked_until)
+                        .map(|(k, _)| k.clone())
+                });
+            match victim {
+                Some(k) => {
+                    self.records.remove(&k);
+                }
+                None => break,
+            }
+        }
+    }
+
+    pub fn record_failure(&mut self, key: &str) -> bool {
         let now = Instant::now();
+        if !self.records.contains_key(key) {
+            self.evict_for_new_key(now);
+        }
         let rec = self
             .records
             .entry(key.to_string())
             .or_insert(AttemptRecord {
                 failures: 0,
                 locked_until: None,
+                last_failure: now,
             });
-        if let Some(until) = rec.locked_until {
-            if until <= now {
+        match rec.locked_until {
+            Some(until) if until <= now => {
                 rec.failures = 0;
                 rec.locked_until = None;
             }
+            // Stale partial counter: failures older than the
+            // lockout window no longer count toward a lock.
+            None if now.duration_since(rec.last_failure) >= self.lockout => {
+                rec.failures = 0;
+            }
+            _ => {}
         }
         rec.failures += 1;
+        rec.last_failure = now;
         if rec.failures >= self.max_failures {
             rec.locked_until = Some(now + self.lockout);
             true
@@ -182,9 +234,20 @@ impl AttemptTracker {
     }
 
     pub fn is_locked(&self, key: &str) -> bool {
-        self.records
-            .get(key)
-            .is_some_and(|r| r.locked_until.is_some_and(|u| u > Instant::now()))
+        self.locked_remaining_secs(key).is_some()
+    }
+
+    /// Loop 28 (E7 P2-1): seconds until `key`'s lock opens, rounded
+    /// up (never 0 while still locked), or `None` when not locked.
+    /// This is what the 429's `Retry-After` must say — the lock is
+    /// 900 s, not the old hardcoded 60.
+    pub fn locked_remaining_secs(&self, key: &str) -> Option<u64> {
+        let until = self.records.get(key)?.locked_until?;
+        let remaining = until.checked_duration_since(Instant::now())?;
+        if remaining.is_zero() {
+            return None;
+        }
+        Some((remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0)).max(1))
     }
 
     pub fn clear(&mut self, key: &str) {
@@ -211,17 +274,22 @@ fn lock_tracker() -> std::sync::MutexGuard<'static, AttemptTracker> {
 
 /// 429 when the per-email or the per-IP counter is locked.
 fn check_auth_lockout(ip: Option<&str>, email: &str) -> Result<()> {
-    const LOCKED_MSG: &str = "too many failed attempts; try again later";
+    // Loop 28 (E7 P2-1): Retry-After is the real remaining
+    // lock (max of the account/IP locks — both must open),
+    // up to 900 s, never the old hardcoded 60.
     let tracker = lock_tracker();
-    if tracker.is_locked(&auth_key("email", email)) {
-        return Err(ApiError::TooManyRequests(LOCKED_MSG.into()));
-    }
+    let mut remaining: Option<u64> = None;
+    remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("email", email)));
     if let Some(ip) = ip {
-        if tracker.is_locked(&auth_key("ip", ip)) {
-            return Err(ApiError::TooManyRequests(LOCKED_MSG.into()));
-        }
+        remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("ip", ip)));
     }
-    Ok(())
+    match remaining {
+        Some(secs) => Err(ApiError::too_many_requests(
+            "too many failed attempts; try again later",
+            secs,
+        )),
+        None => Ok(()),
+    }
 }
 
 fn record_auth_failure(ip: Option<&str>, email: &str) {
@@ -249,17 +317,22 @@ fn clear_auth_failures(email: &str) {
 // the real client IP, and keying on `SocketAddr` (with its ephemeral
 // port) would give every connection a fresh key.
 fn check_password_action_lockout(ip: Option<&str>, user_id: &str) -> Result<()> {
-    const LOCKED_MSG: &str = "too many failed attempts; try again later";
+    // Loop 28 (E7 P2-1): Retry-After is the real remaining
+    // lock (max of the account/IP locks — both must open),
+    // up to 900 s, never the old hardcoded 60.
     let tracker = lock_tracker();
-    if tracker.is_locked(&auth_key("pwd-action-user", user_id)) {
-        return Err(ApiError::TooManyRequests(LOCKED_MSG.into()));
-    }
+    let mut remaining: Option<u64> = None;
+    remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("pwd-action-user", user_id)));
     if let Some(ip) = ip {
-        if tracker.is_locked(&auth_key("pwd-action-ip", ip)) {
-            return Err(ApiError::TooManyRequests(LOCKED_MSG.into()));
-        }
+        remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("pwd-action-ip", ip)));
     }
-    Ok(())
+    match remaining {
+        Some(secs) => Err(ApiError::too_many_requests(
+            "too many failed attempts; try again later",
+            secs,
+        )),
+        None => Ok(()),
+    }
 }
 
 fn record_password_action_failure(ip: Option<&str>, user_id: &str) {
@@ -274,14 +347,10 @@ fn clear_password_action_failures(user_id: &str) {
     lock_tracker().clear(&auth_key("pwd-action-user", user_id));
 }
 
-/// Fixed dummy Argon2 hash for the unknown-email login path (B1-12).
-/// Generated once per process; its plaintext is never a real password.
-static DUMMY_PASSWORD_HASH: LazyLock<String> =
-    LazyLock::new(|| hash_password("nook-dummy-password-never-used").expect("dummy hash"));
-
-fn dummy_password_hash() -> &'static str {
-    &DUMMY_PASSWORD_HASH
-}
+// The dummy Argon2 hash for unknown-account paths (B1-12) lives in
+// `crate::auth` and is precomputed at startup (Loop 27, E8 P2) so the
+// first unknown-email login after a restart does not pay
+// hash-generation + verify (~2x) as a one-shot timing tell.
 
 // ---------------------------------------------------------------------------
 // DB helpers
@@ -450,7 +519,7 @@ async fn register_inner(
     }
 
     let id = Uuid::new_v4().to_string();
-    let password_hash = hash_password(&req.password)?;
+    let password_hash = hash_password_async(req.password.clone()).await?;
     sqlx::query(
         "INSERT INTO users (id, email, password_hash, name, phone, role) \
          VALUES (?, ?, ?, ?, ?, ?)",
@@ -498,12 +567,13 @@ pub async fn login(
             // B1-12: dummy Argon2 verify so the unknown-email path costs
             // the same as the wrong-password path (no timing oracle for
             // the enumeration the generic 401 prevents).
-            let _ = verify_password(&req.password, dummy_password_hash());
+            let _ = verify_password_async(req.password.clone(), dummy_password_hash().to_string())
+                .await;
             record_auth_failure(ip_str.as_deref(), &email);
             return Err(ApiError::Unauthorized(BAD_CREDENTIALS.into()));
         }
     };
-    if !verify_password(&req.password, &row.password_hash)? {
+    if !verify_password_async(req.password.clone(), row.password_hash.clone()).await? {
         record_auth_failure(ip_str.as_deref(), &email);
         return Err(ApiError::Unauthorized(BAD_CREDENTIALS.into()));
     }
@@ -623,7 +693,7 @@ pub async fn change_password(
         .await?
         .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
     let stored: String = row.try_get("password_hash")?;
-    if !verify_password(&req.current_password, &stored)? {
+    if !verify_password_async(req.current_password.clone(), stored).await? {
         record_password_action_failure(ip_str.as_deref(), &auth.user_id);
         return Err(ApiError::Unauthorized(
             "current password is incorrect".into(),
@@ -634,7 +704,7 @@ pub async fn change_password(
             "new password must be different from the current password".into(),
         ));
     }
-    let new_hash = hash_password(&req.new_password)?;
+    let new_hash = hash_password_async(req.new_password.clone()).await?;
     sqlx::query(
         "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
     )
@@ -662,17 +732,24 @@ const RESET_TOKEN_TTL_SECS: i64 = 3600;
 /// handlers, and replace this in-memory counter (see the gap note in
 /// BACKEND.md). The counter is process-local and resets on restart.
 fn check_reset_limit(ip: Option<&str>, email: &str, kind: &str) -> Result<()> {
-    const MSG: &str = "too many reset attempts; try again later";
+    // Loop 28 (E7 P2-1): Retry-After is the real remaining
+    // lock (max of the account/IP locks — both must open),
+    // up to 900 s, never the old hardcoded 60.
     let tracker = lock_tracker();
-    if tracker.is_locked(&auth_key(&format!("reset-{kind}-email"), email)) {
-        return Err(ApiError::TooManyRequests(MSG.into()));
-    }
+    let mut remaining: Option<u64> = None;
+    remaining = remaining
+        .max(tracker.locked_remaining_secs(&auth_key(&format!("reset-{kind}-email"), email)));
     if let Some(ip) = ip {
-        if tracker.is_locked(&auth_key(&format!("reset-{kind}-ip"), ip)) {
-            return Err(ApiError::TooManyRequests(MSG.into()));
-        }
+        remaining = remaining
+            .max(tracker.locked_remaining_secs(&auth_key(&format!("reset-{kind}-ip"), ip)));
     }
-    Ok(())
+    match remaining {
+        Some(secs) => Err(ApiError::too_many_requests(
+            "too many reset attempts; try again later",
+            secs,
+        )),
+        None => Ok(()),
+    }
 }
 
 fn record_reset_attempt(ip: Option<&str>, email: &str, kind: &str) {
@@ -750,8 +827,13 @@ pub async fn request_password_reset(
         .bind(&email)
         .fetch_optional(&state.pool)
         .await?;
+    // Loop 27 (E8 P2): hash unconditionally, on the blocking pool.
+    // Previously only the known-account branch paid the Argon2 cost,
+    // so response timing revealed whether the email had an account
+    // despite the neutral body. The hash is discarded when there is
+    // no account.
+    let token_hash = hash_password_async(token).await?;
     if let Some(user_id) = user_id {
-        let token_hash = hash_password(&token)?;
         let expires_at =
             (chrono::Utc::now() + chrono::Duration::seconds(RESET_TOKEN_TTL_SECS)).to_rfc3339();
         let mut tx = state.pool.begin().await?;
@@ -816,7 +898,7 @@ pub async fn confirm_password_reset(
     .await?;
     let Some(user) = user else {
         // Same cost as a real verify (no timing oracle) + same 401.
-        let _ = verify_password(&req.token, dummy_password_hash());
+        let _ = verify_password_async(req.token.clone(), dummy_password_hash().to_string()).await;
         record_reset_attempt(ip_str.as_deref(), &email, "confirm");
         return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
     };
@@ -829,22 +911,34 @@ pub async fn confirm_password_reset(
     .await?;
     let now = chrono::Utc::now();
     let mut matched_id: Option<String> = None;
+    let mut paid_verify = false;
     for row in &rows {
         let hash: String = row.try_get("token_hash")?;
         let expires_at: String = row.try_get("expires_at")?;
         let expired = chrono::DateTime::parse_from_rfc3339(&expires_at)
             .map(|exp| exp.with_timezone(&chrono::Utc) <= now)
             .unwrap_or(true);
-        if !expired && verify_password(&req.token, &hash)? {
-            matched_id = Some(row.try_get("id")?);
-            break;
+        if !expired {
+            paid_verify = true;
+            if verify_password_async(req.token.clone(), hash).await? {
+                matched_id = Some(row.try_get("id")?);
+                break;
+            }
         }
+    }
+    if matched_id.is_none() && !paid_verify {
+        // Loop 27 (E8 P2): known account but no live token (none
+        // issued / all expired) previously paid NO Argon2 verify,
+        // unlike the unknown-email dummy path above — timing told
+        // the two apart. Pay the dummy verify so every confirm
+        // failure costs at least one verify.
+        let _ = verify_password_async(req.token.clone(), dummy_password_hash().to_string()).await;
     }
     let Some(token_id) = matched_id else {
         record_reset_attempt(ip_str.as_deref(), &email, "confirm");
         return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
     };
-    let new_hash = hash_password(&req.new_password)?;
+    let new_hash = hash_password_async(req.new_password.clone()).await?;
     // Loop 14 BE-5 P3: token single-use must be atomic. The match above
     // ran on the pool, so two parallel confirms with the same token can
     // both reach here. BEGIN IMMEDIATE serialises them (the loser waits
@@ -945,7 +1039,7 @@ pub async fn delete_account(
         .await?
         .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
     let stored: String = row.try_get("password_hash")?;
-    if !verify_password(&req.password, &stored)? {
+    if !verify_password_async(req.password.clone(), stored).await? {
         record_password_action_failure(ip_str.as_deref(), &auth.user_id);
         return Err(ApiError::Unauthorized(
             "current password is incorrect".into(),
@@ -1253,7 +1347,7 @@ pub async fn delete_account(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::{decode_token, AuthUser};
+    use crate::auth::{decode_token, hash_password, AuthUser};
     use crate::db::connect_and_migrate;
     use axum::extract::FromRequestParts;
     use axum::http::Request;
@@ -1355,6 +1449,42 @@ mod tests {
         tracker.clear("a@b.co");
         assert!(!tracker.record_failure("a@b.co"));
         assert!(!tracker.is_locked("a@b.co"));
+    }
+
+    #[test]
+    fn attempt_tracker_map_is_bounded_and_evicts_oldest() {
+        // Loop 30 (P2): 10 000 locked records + a new key used to
+        // insert past the cap (prune kept every live lock).
+        let mut tracker = AttemptTracker::with_limits(1, Duration::from_secs(900));
+        for i in 0..MAX_TRACKED_KEYS {
+            assert!(tracker.record_failure(&format!("email:u{i}@x.co")));
+        }
+        assert_eq!(tracker.records.len(), MAX_TRACKED_KEYS);
+        // New key is tracked (and locks at max=1); map stays capped
+        // by evicting a soonest-expiring lock, never growing.
+        assert!(tracker.record_failure("email:new@x.co"));
+        assert!(tracker.is_locked("email:new@x.co"));
+        assert_eq!(tracker.records.len(), MAX_TRACKED_KEYS);
+        // Existing key at cap: no eviction of itself, still capped.
+        assert!(tracker.record_failure("email:new@x.co"));
+        assert_eq!(tracker.records.len(), MAX_TRACKED_KEYS);
+    }
+
+    #[test]
+    fn attempt_tracker_stale_partial_counter_restarts() {
+        // Loop 30 (P2): failures older than the lockout window no
+        // longer count — 2 failures, wait past the window, the next
+        // failure is #1 again, not #3 (which would lock at max=3).
+        let mut tracker = AttemptTracker::with_limits(3, Duration::from_millis(50));
+        assert!(!tracker.record_failure("a@b.co"));
+        assert!(!tracker.record_failure("a@b.co"));
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(!tracker.record_failure("a@b.co"));
+        assert!(!tracker.is_locked("a@b.co"));
+        // And a fresh run of 3 still locks.
+        assert!(!tracker.record_failure("a@b.co"));
+        assert!(tracker.record_failure("a@b.co"));
+        assert!(tracker.is_locked("a@b.co"));
     }
 
     #[tokio::test]
@@ -1645,6 +1775,25 @@ mod tests {
         assert!(matches!(err, ApiError::Unauthorized(ref m) if m == "invalid email or password"));
     }
 
+    #[test]
+    fn locked_remaining_secs_reports_real_lock() {
+        // Loop 28 (E7 P2-1): a fresh 900 s lock reports ~900, not
+        // 60; an unlocked key reports None.
+        let mut tracker = AttemptTracker::new();
+        assert_eq!(tracker.locked_remaining_secs("email:x@y.co"), None);
+        for _ in 0..MAX_AUTH_FAILURES {
+            tracker.record_failure("email:x@y.co");
+        }
+        let remaining = tracker.locked_remaining_secs("email:x@y.co").unwrap();
+        assert!(
+            (895..=900).contains(&remaining),
+            "fresh lock remaining must be ~900, got {remaining}"
+        );
+        assert!(tracker.is_locked("email:x@y.co"));
+        tracker.clear("email:x@y.co");
+        assert_eq!(tracker.locked_remaining_secs("email:x@y.co"), None);
+    }
+
     #[tokio::test]
     async fn login_lockout_after_repeated_failures() {
         // B1-02: 5 failures lock the email out; the 6th attempt — even
@@ -1674,7 +1823,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         // A different email is unaffected (per-email scoping).
         register_user(&state, "other@nook.test", TEST_PASSWORD, "Other").await;
         assert!(login(
@@ -2011,7 +2160,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
     }
 
     #[tokio::test]
@@ -2322,7 +2471,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
     }
 
     #[tokio::test]
@@ -2940,7 +3089,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         // The refused write changed nothing; another user is fine.
         let name: String = sqlx::query_scalar("SELECT name FROM users WHERE id = 'l20-me-user'")
             .fetch_one(&state.pool)

@@ -151,21 +151,33 @@ async fn recent_ledger(pool: &SqlitePool, user_id: &str, limit: i64) -> Result<V
 /// UTC `at` is shifted +6h before taking the date, and the 005 unique
 /// index on `(user_id, date(at, '+6 hours')) WHERE reason='checkin'`
 /// turns any race into a 409 instead of a 500.
-/// A busy/snapshot error (a concurrent check-in committing first) is
-/// retried, not surfaced as a 500: after the retry the re-read sees the
-/// winner's row and returns AlreadyCheckedIn.
+///
+/// Loop 15 (E8 P3, carried from Loop 12): the transaction is
+/// `BEGIN IMMEDIATE` (cart.rs Loop 11 pattern), so contenders queue on
+/// the 5 s busy_timeout and then read the winner's committed state
+/// instead of snapshot-failing. A busy error that still slips through
+/// (a lock holder outliving busy_timeout) is retried with backoff.
+/// Exhausting the retries is a retryable "contended" conflict, NEVER
+/// AlreadyCheckedIn: the contending writer may not be a check-in at
+/// all, and a false already-checked-in silently costs the user that
+/// day's grant — a contended conflict lets them retry and still earn it.
 async fn do_check_in(pool: &SqlitePool, user_id: &str) -> Result<CheckinOutcome> {
-    for _ in 0..3 {
+    let mut delay = std::time::Duration::from_millis(50);
+    for attempt in 0..4 {
         match do_check_in_once(pool, user_id).await {
             Ok(outcome) => return Ok(outcome),
-            Err(e) if is_busy_error(&e) => continue,
+            Err(e) if is_busy_error(&e) => {
+                if attempt < 3 {
+                    tokio::time::sleep(delay).await;
+                    delay *= 2;
+                }
+            }
             Err(e) => return Err(ApiError::from(e)),
         }
     }
-    // Still contended after retries: report as already-checked-in rather
-    // than a 500 — the contending writer is a check-in for the same day.
-    let balance = balance(pool, user_id).await?;
-    Ok(CheckinOutcome::AlreadyCheckedIn { balance })
+    Err(ApiError::Conflict(
+        "check-in is contended, please try again".into(),
+    ))
 }
 
 fn is_busy_error(e: &sqlx::Error) -> bool {
@@ -182,7 +194,11 @@ async fn do_check_in_once(
     pool: &SqlitePool,
     user_id: &str,
 ) -> std::result::Result<CheckinOutcome, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    // BEGIN IMMEDIATE: take the write lock up front so the today/balance
+    // reads below see the latest committed state and no other writer can
+    // invalidate them before the insert (a deferred read-first tx dies
+    // with BUSY_SNAPSHOT, which busy_timeout never covers).
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let today: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM coins_ledger \
          WHERE user_id = ? AND reason = 'checkin' AND date(at, '+6 hours') = date('now', '+6 hours')",
@@ -211,8 +227,12 @@ async fn do_check_in_once(
         Err(e) if is_unique_violation(&e) => {
             // Lost the race to a concurrent check-in for the same Dhaka
             // day (005 unique index): already checked in, not a 500.
+            // Re-read the balance AFTER rolling back (Loop 15 E8 P3):
+            // `current` predates the winner's commit, so returning it
+            // understated the balance by the winner's grant.
             tx.rollback().await?;
-            return Ok(CheckinOutcome::AlreadyCheckedIn { balance: current });
+            let fresh = spendable_balance(pool, user_id).await?;
+            return Ok(CheckinOutcome::AlreadyCheckedIn { balance: fresh });
         }
         Err(e) => return Err(e),
     }
@@ -553,7 +573,21 @@ mod tests {
     use crate::db::connect_and_migrate;
     use sqlx::Row;
 
-    async fn test_pool() -> SqlitePool {
+    /// RAII guard for a test's temp DB dir: removed when the test ends.
+    /// Council Loop 3 (BE-1): same pattern as seller.rs — every test
+    /// leaked its temp DB dir (~140 MB per full run across these
+    /// modules), and a full TMPDIR made tests fail with SQLITE_FULL.
+    /// Unlinking open SQLite files is safe on Linux, so drop order vs.
+    /// the pool is harmless.
+    struct TestDir(std::path::PathBuf);
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    async fn test_pool() -> (SqlitePool, TestDir) {
         let dir = std::env::temp_dir().join(format!("nook-w6-coins-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
@@ -562,12 +596,12 @@ mod tests {
             .expect("migrations must run");
         sqlx::query("INSERT INTO users (id, email, password_hash, name, role) VALUES ('u1','a@t','x','A','buyer')")
             .execute(&pool).await.unwrap();
-        pool
+        (pool, TestDir(dir))
     }
 
     #[tokio::test]
     async fn check_in_once_per_day() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         assert_eq!(balance(&pool, "u1").await.unwrap(), 0);
         match do_check_in(&pool, "u1").await.unwrap() {
             CheckinOutcome::CheckedIn { balance: b } => assert_eq!(b, 20),
@@ -585,11 +619,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn parallel_check_ins_grant_exactly_once_with_fresh_balances() {
+        // Loop 15 (E8 P3): 8 concurrent check-ins for the same user/day
+        // must grant exactly once; every loser reports AlreadyCheckedIn
+        // with the FRESH balance (seed 100 + winner's 20 = 120), never
+        // the pre-winner 100 and never a false/contended error.
+        let (pool, _dir) = test_pool().await;
+        seed_coins(&pool, 100).await;
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let pool = pool.clone();
+            handles.push(tokio::spawn(async move { do_check_in(&pool, "u1").await }));
+        }
+        let mut granted = 0;
+        let mut already = 0;
+        for h in handles {
+            match h.await.unwrap().expect("check-in must not error") {
+                CheckinOutcome::CheckedIn { balance: b } => {
+                    granted += 1;
+                    assert_eq!(b, 120, "winner balance = seed + grant");
+                }
+                CheckinOutcome::AlreadyCheckedIn { balance: b } => {
+                    already += 1;
+                    assert_eq!(b, 120, "loser balance must include winner's grant");
+                }
+            }
+        }
+        assert_eq!((granted, already), (1, 7), "exactly one grant");
+        let rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM coins_ledger WHERE user_id = 'u1' AND reason = 'checkin'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows, 1, "exactly one check-in ledger row");
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 120);
+    }
+
+    #[tokio::test]
+    async fn check_in_waits_out_unrelated_writer_instead_of_false_already() {
+        // Loop 15 (E8 P3): contention from a writer that is NOT a
+        // check-in must not report AlreadyCheckedIn (that silently
+        // costs the day's grant). BEGIN IMMEDIATE queues on
+        // busy_timeout, so once the unrelated writer commits the
+        // check-in proceeds and grants.
+        let (pool, _dir) = test_pool().await;
+        let mut holder = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query(
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after, expires_at) \
+             VALUES (?, 'u1', 5, 'bonus', NULL, 5, NULL)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+        let check_pool = pool.clone();
+        let check = tokio::spawn(async move { do_check_in(&check_pool, "u1").await });
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        holder.commit().await.unwrap();
+        match check.await.unwrap().expect("check-in must not error") {
+            CheckinOutcome::CheckedIn { balance: b } => {
+                assert_eq!(b, 25, "bonus 5 + check-in grant 20")
+            }
+            CheckinOutcome::AlreadyCheckedIn { .. } => {
+                panic!("unrelated-writer contention must not false-report already checked in")
+            }
+        }
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 25);
+    }
+
+    #[tokio::test]
     async fn review_grant_once_per_review() {
         // Loop 4, F4: +5 per submitted review, keyed to the review id —
         // a second grant for the same review is a no-op, a review on
         // another product pays again, and the grant expires in 12 months.
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let mut tx = pool.begin().await.unwrap();
         assert!(grant_review_coins(&mut tx, "u1", "r1").await.unwrap());
         assert!(!grant_review_coins(&mut tx, "u1", "r1").await.unwrap());
@@ -612,7 +716,7 @@ mod tests {
 
     #[tokio::test]
     async fn check_in_second_time_is_standard_409_envelope() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         let (state, auth) = test_state(pool.clone());
         let first = check_in(State(state.clone()), auth.clone()).await.unwrap();
         assert_eq!(first.status(), StatusCode::CREATED);
@@ -637,7 +741,7 @@ mod tests {
 
     #[tokio::test]
     async fn balance_is_recomputed_from_ledger() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         // Manual rows (e.g. a delivery grant +5, a spend -100): the balance
         // must be their sum, with no cached column involved.
         for (delta, reason, after) in [
@@ -695,7 +799,7 @@ mod tests {
 
     #[tokio::test]
     async fn exchange_100_coins_issues_10_taka_user_bound_coupon() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         seed_coins(&pool, 250).await;
         let (state, auth) = test_state(pool.clone());
         let res = exchange_coins(
@@ -752,7 +856,7 @@ mod tests {
 
     #[tokio::test]
     async fn exchange_rejects_insufficient_balance_and_bad_amounts() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         seed_coins(&pool, 50).await;
         let (state, auth) = test_state(pool.clone());
         let err = exchange_coins(
@@ -783,7 +887,7 @@ mod tests {
 
     #[tokio::test]
     async fn exchange_cannot_double_spend_the_same_coins() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         seed_coins(&pool, 100).await;
         let (state, auth) = test_state(pool.clone());
         exchange_coins(
@@ -802,7 +906,7 @@ mod tests {
 
     #[tokio::test]
     async fn expired_coins_are_excluded_from_spendable_balance() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         // 500 coins whose expiry is past + 100 grandfathered (NULL expiry).
         sqlx::query(
             "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after, expires_at) \
@@ -825,7 +929,7 @@ mod tests {
 
     #[tokio::test]
     async fn checkin_grant_expires_12_months_after_grant() {
-        let pool = test_pool().await;
+        let (pool, _dir) = test_pool().await;
         match do_check_in(&pool, "u1").await.unwrap() {
             CheckinOutcome::CheckedIn { balance: b } => assert_eq!(b, 20),
             _ => panic!("first check-in must succeed"),

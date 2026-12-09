@@ -177,6 +177,49 @@ pub struct CouponDiscount {
     pub applies: bool,
     /// Human-readable reason when `applies` is false.
     pub reason: Option<String>,
+    /// Machine-readable reject code when `applies` is false
+    /// (Loop 1 Council, S-BE-3). Absent when the coupon applies.
+    /// Serialized as the snake_case code string; see
+    /// [`CouponRejectReason`]. Never rename a code, only add new ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason_code: Option<CouponRejectReason>,
+}
+
+/// Stable machine-readable coupon-reject codes (Loop 1 Council,
+/// S-BE-3). The English `reason` strings are kept verbatim for
+/// backward compatibility; the frontend maps these codes to EN/BN
+/// strings (agreed code table: `scan/council/loop-1/HANDOFFS.md`).
+/// Codes are stable API: never rename one, only add new ones.
+/// Serialized as their snake_case code string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CouponRejectReason {
+    NotFound,
+    Inactive,
+    Expired,
+    AlreadyRedeemed,
+    ProductNotInCart,
+    StoreNotInCart,
+    NoEligibleItems,
+    MinNotMet,
+    ZeroDiscount,
+}
+
+impl CouponRejectReason {
+    /// The wire value, e.g. `"min_not_met"`.
+    pub fn code(self) -> &'static str {
+        match self {
+            CouponRejectReason::NotFound => "not_found",
+            CouponRejectReason::Inactive => "inactive",
+            CouponRejectReason::Expired => "expired",
+            CouponRejectReason::AlreadyRedeemed => "already_redeemed",
+            CouponRejectReason::ProductNotInCart => "product_not_in_cart",
+            CouponRejectReason::StoreNotInCart => "store_not_in_cart",
+            CouponRejectReason::NoEligibleItems => "no_eligible_items",
+            CouponRejectReason::MinNotMet => "min_not_met",
+            CouponRejectReason::ZeroDiscount => "zero_discount",
+        }
+    }
 }
 
 /// Result of applying a set of coupons.
@@ -326,6 +369,8 @@ pub fn coupon_discount_for(coupon: &Coupon, lines: &[PricedLine], cart_subtotal:
 }
 
 /// Why a coupon that pays 0 does not apply (for preview transparency).
+/// Returns the stable [`CouponRejectReason`] code plus the unchanged
+/// English text (kept verbatim for backward compatibility).
 /// The cause is named in order of what actually failed, so a scope
 /// reason is never shown when the items ARE in scope (L11: a 0-cap
 /// store coupon on its own store's items was misreported as "no item
@@ -334,24 +379,41 @@ pub fn coupon_discount_for(coupon: &Coupon, lines: &[PricedLine], cart_subtotal:
 /// 2. eligible lines below `min_spend` → min-spend failure;
 /// 3. otherwise the coupon pays 0 on an in-scope, above-minimum cart
 ///    (0% percent, 0-off flat, rounding to 0) → zero-discount reason.
-fn coupon_reject_reason(coupon: &Coupon, lines: &[PricedLine], _cart_subtotal: i64) -> String {
+fn coupon_reject_reason(
+    coupon: &Coupon,
+    lines: &[PricedLine],
+    _cart_subtotal: i64,
+) -> (CouponRejectReason, String) {
     let eligible = eligible_subtotal(coupon, lines);
     if eligible <= 0 {
         return match coupon.scope {
-            CouponScope::Product => "doesn't apply to this cart (product not in cart)".to_string(),
-            CouponScope::Store => {
-                "doesn't apply to this cart (no item from that store)".to_string()
-            }
-            CouponScope::Sitewide => "doesn't apply to this cart".to_string(),
+            CouponScope::Product => (
+                CouponRejectReason::ProductNotInCart,
+                "doesn't apply to this cart (product not in cart)".to_string(),
+            ),
+            CouponScope::Store => (
+                CouponRejectReason::StoreNotInCart,
+                "doesn't apply to this cart (no item from that store)".to_string(),
+            ),
+            CouponScope::Sitewide => (
+                CouponRejectReason::NoEligibleItems,
+                "doesn't apply to this cart".to_string(),
+            ),
         };
     }
     if eligible < coupon.min_spend.max(0) {
-        return format!(
-            "requires an eligible subtotal of ৳{}",
-            coupon.min_spend.max(0)
+        return (
+            CouponRejectReason::MinNotMet,
+            format!(
+                "requires an eligible subtotal of ৳{}",
+                coupon.min_spend.max(0)
+            ),
         );
     }
-    ZERO_DISCOUNT_REASON.to_string()
+    (
+        CouponRejectReason::ZeroDiscount,
+        ZERO_DISCOUNT_REASON.to_string(),
+    )
 }
 
 /// Apply a list of coupons (in order) and cap the combined discount at
@@ -369,15 +431,22 @@ pub fn apply_coupons(
         let raw = coupon_discount_for(coupon, lines, cart_subtotal);
         let amount = raw.min(remaining).max(0);
         remaining -= amount;
+        // Loop 1 Council (S-BE-3): when the coupon pays 0, the
+        // machine-readable reject code travels with the unchanged
+        // English reason on the checkout preview — same codes as
+        // POST /coupons/validate.
+        let (reason_code, reason) = if amount > 0 {
+            (None, None)
+        } else {
+            let (code, reason) = coupon_reject_reason(coupon, lines, cart_subtotal);
+            (Some(code), Some(reason))
+        };
         discounts.push(CouponDiscount {
             code: coupon.code.clone(),
             amount,
             applies: amount > 0,
-            reason: if amount > 0 {
-                None
-            } else {
-                Some(coupon_reject_reason(coupon, lines, cart_subtotal))
-            },
+            reason,
+            reason_code,
         });
     }
     let total = discounts.iter().map(|d| d.amount).sum();
@@ -596,6 +665,60 @@ mod tests {
             .clone()
             .unwrap()
             .contains("no item from that store"));
+    }
+
+    #[test]
+    fn reject_reason_codes_are_stable_sbe3() {
+        // Loop 1 Council (S-BE-3): every reject branch carries a
+        // stable machine-readable code; the English text is unchanged.
+        let mut store_c = percent_coupon("URBAN5", 5);
+        store_c.scope = CouponScope::Store;
+        store_c.store_id = Some("urban".into());
+        let wrong_store = vec![line("p1", "forma", 5_000)];
+        let (code, text) = coupon_reject_reason(&store_c, &wrong_store, 5_000);
+        assert_eq!(code, CouponRejectReason::StoreNotInCart);
+        assert_eq!(code.code(), "store_not_in_cart");
+        assert_eq!(text, "doesn't apply to this cart (no item from that store)");
+
+        let mut prod_c = percent_coupon("NOTE500", 5);
+        prod_c.scope = CouponScope::Product;
+        prod_c.product_id = Some("n05".into());
+        let (code, text) = coupon_reject_reason(&prod_c, &wrong_store, 5_000);
+        assert_eq!(code, CouponRejectReason::ProductNotInCart);
+        assert_eq!(code.code(), "product_not_in_cart");
+        assert_eq!(text, "doesn't apply to this cart (product not in cart)");
+
+        let mut min_c = percent_coupon("BIG", 10);
+        min_c.min_spend = 1_000;
+        let small = vec![line("p1", "urban", 500)];
+        let (code, text) = coupon_reject_reason(&min_c, &small, 500);
+        assert_eq!(code, CouponRejectReason::MinNotMet);
+        assert_eq!(code.code(), "min_not_met");
+        assert_eq!(text, "requires an eligible subtotal of ৳1000");
+
+        let zero = percent_coupon("ZERO", 0);
+        let lines = vec![line("p1", "urban", 1_000)];
+        let (code, text) = coupon_reject_reason(&zero, &lines, 1_000);
+        assert_eq!(code, CouponRejectReason::ZeroDiscount);
+        assert_eq!(code.code(), "zero_discount");
+        assert_eq!(text, ZERO_DISCOUNT_REASON);
+
+        // Sitewide on an empty cart.
+        let site = percent_coupon("NOOK10", 10);
+        let (code, text) = coupon_reject_reason(&site, &[], 0);
+        assert_eq!(code, CouponRejectReason::NoEligibleItems);
+        assert_eq!(code.code(), "no_eligible_items");
+        assert_eq!(text, "doesn't apply to this cart");
+
+        // Codes serialize to their snake_case wire values.
+        assert_eq!(
+            serde_json::to_string(&CouponRejectReason::Expired).unwrap(),
+            "\"expired\""
+        );
+        assert_eq!(
+            serde_json::to_string(&CouponRejectReason::AlreadyRedeemed).unwrap(),
+            "\"already_redeemed\""
+        );
     }
 
     #[test]

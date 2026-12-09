@@ -322,6 +322,13 @@ pub struct StoreSummary {
     pub since: Option<i64>,
     /// Store country; NULL when unknown.
     pub country: Option<String>,
+    /// Store city, from `stores.address` (step-1 city is stored
+    /// there); NULL when unknown. Council Loop 1, S-BE-4.
+    pub city: Option<String>,
+    /// Department names the seller enrolled in (from
+    /// `stores.categories`), comma-separated; NULL when unenrolled.
+    /// Council Loop 1, S-BE-4. Never invented.
+    pub specialties: Option<String>,
 }
 
 /// Store detail: store fields + its products (paginated, same shape as
@@ -341,6 +348,12 @@ pub struct StoreDetail {
     pub tier: Option<String>,
     pub since: Option<i64>,
     pub country: Option<String>,
+    /// Store city, from `stores.address`; NULL when unknown.
+    /// Council Loop 1, S-BE-4.
+    pub city: Option<String>,
+    /// Enrolled department names, comma-separated; NULL when
+    /// unenrolled. Council Loop 1, S-BE-4. Never invented.
+    pub specialties: Option<String>,
     /// Store-level review aggregation over real per-product reviews
     /// (slice B4, PK-G2). See [`StoreFeedbackSummary`].
     pub feedback: StoreFeedbackSummary,

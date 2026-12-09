@@ -25,14 +25,14 @@
 //! every `Paginated` return site API-wide in one change — see the
 //! fuller contract in `routes::orders` module docs.
 
-use axum::extract::ConnectInfo;
+use axum::extract::{ConnectInfo, State};
 use axum::http::header::{self, HeaderValue};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use nook_backend::config::Config;
+use nook_backend::config::{Config, TrustProxy};
 use nook_backend::db;
 use nook_backend::error::ApiError;
 use nook_backend::state::AppState;
@@ -58,6 +58,79 @@ async fn security_headers(req: axum::http::Request<axum::body::Body>, next: Next
         header::CONTENT_SECURITY_POLICY,
         "default-src 'none'; sandbox".parse().unwrap(),
     );
+    // Loop 31 (P3-5): the API is JSON + images, never a document
+    // that needs device features or a cross-origin opener.
+    // Permissions-Policy denies the powerful features outright;
+    // COOP same-origin only affects document browsing contexts,
+    // so <img>/fetch consumers of uploads/API are unaffected
+    // (CORP is deliberately NOT set — it would block cross-origin
+    // image embedding).
+    h.insert(
+        "permissions-policy",
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+            .parse()
+            .unwrap(),
+    );
+    h.insert("cross-origin-opener-policy", "same-origin".parse().unwrap());
+    res
+}
+
+/// Loop 31 (P2-2) + Loop 33 (E7 P3-1): stamp the CORS grant on
+/// 429/404/405 responses. The read limiter sits OUTSIDE the CORS
+/// `route_layer` (so it can count unmatched paths too), so its
+/// 429s — read, coupon-validate, auth-refresh — never passed the
+/// CORS layer; likewise the fallback 404 and axum's 405 bypass
+/// the `route_layer`. All three carried no
+/// `Access-Control-Allow-Origin`: an allowlisted cross-origin
+/// caller got an opaque CORS failure instead of a readable error
+/// envelope (+ Retry-After on 429, `Allow` on 405, RateLimit-*).
+/// This layer wraps the limiter and, only on a 429/404/405 whose
+/// `Origin` exactly matches the configured allowlist, fills in
+/// ACAO + `Access-Control-Expose-Headers` (same list as the
+/// CorsLayer, `config::CORS_EXPOSE_HEADERS`, which includes
+/// `allow`) when absent. Bogus origins still get nothing; other
+/// responses are untouched (matched routes already carry the
+/// grant from the CorsLayer). Handler 404s on matched routes
+/// already carry the grant, so the `or_insert` fill is a no-op
+/// there — no duplicate ACAO is minted. Preflight requests are
+/// excluded: a bogus-path preflight must stay a grant-less 404
+/// (Loop 30), never look like a CORS grant.
+async fn cors_stamp_on_errors(
+    State(origins): State<Vec<String>>,
+    req: axum::http::Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    let origin = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let is_preflight = *req.method() == axum::http::Method::OPTIONS
+        && req
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_REQUEST_METHOD);
+    let mut res = next.run(req).await;
+    if !is_preflight
+        && matches!(
+            res.status(),
+            StatusCode::TOO_MANY_REQUESTS | StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+        )
+    {
+        if let Some(origin) = origin.filter(|o| origins.iter().any(|a| a == o)) {
+            let h = res.headers_mut();
+            if let Ok(value) = HeaderValue::from_str(&origin) {
+                h.entry(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .or_insert(value);
+            }
+            if let Ok(value) =
+                HeaderValue::from_str(&nook_backend::config::CORS_EXPOSE_HEADERS.join(", "))
+            {
+                h.entry(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+                    .or_insert(value);
+            }
+            merge_vary(h, &["Origin"]);
+        }
+    }
     res
 }
 
@@ -84,7 +157,10 @@ async fn health() -> Json<serde_json::Value> {
 ///    that and are ignored. An all-loopback chain yields `None`
 ///    (keep the peer).
 fn forwarded_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
-    if let Some(cf) = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()) {
+    if let Some(cf) = headers
+        .get("cf-connecting-ip")
+        .and_then(|v| v.to_str().ok())
+    {
         if let Ok(ip) = cf.trim().parse::<IpAddr>() {
             return Some(ip);
         }
@@ -105,18 +181,32 @@ fn forwarded_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
 /// frontend proxy on 127.0.0.1, and the backend keyed limits on the
 /// TCP peer. This middleware rewrites the `ConnectInfo` peer to the
 /// real client IP (see [`forwarded_client_ip`]: `CF-Connecting-IP`
-/// first, else the last trusted `X-Forwarded-For` hop) — but ONLY
-/// when the TCP peer is loopback (i.e. the trusted local frontend
-/// proxy). A non-loopback peer's proxy headers are ignored outright,
-/// so a direct caller can never spoof another user's IP bucket.
-/// When there is no usable header, the peer IP is kept as-is.
-async fn trusted_proxy_ip(mut req: axum::http::Request<axum::body::Body>, next: Next) -> Response {
+/// first, else the last trusted `X-Forwarded-For` hop).
+///
+/// Loop 29 (E7 P2-1): the rewrite happens ONLY when the TCP peer is
+/// a trusted proxy named by `TRUST_PROXY` (see
+/// `config::TrustProxy`). The previous unconditional loopback trust
+/// let any non-Cloudflare ingress rotate `CF-Connecting-IP` /
+/// `X-Forwarded-For` per request and mint a fresh rate-limit /
+/// auth-lockout IP bucket on demand. The safe default (env unset)
+/// trusts nobody: forwarded headers are ignored and buckets key on
+/// the TCP peer. Production behind the Cloudflare tunnel sets
+/// `TRUST_PROXY=loopback` (cloudflared + the frontend proxy are
+/// both local hops) — and must keep :3000/:3001 unreachable except
+/// through the tunnel, since only the Cloudflare edge overwrites
+/// `CF-Connecting-IP`. When there is no usable header, the peer IP
+/// is kept as-is.
+async fn trusted_proxy_ip(
+    State(trust): State<TrustProxy>,
+    mut req: axum::http::Request<axum::body::Body>,
+    next: Next,
+) -> Response {
     if let Some(peer) = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|c| c.0)
     {
-        if peer.ip().is_loopback() {
+        if trust.is_trusted(peer.ip()) {
             if let Some(real_ip) = forwarded_client_ip(req.headers()) {
                 req.extensions_mut()
                     .insert(ConnectInfo(SocketAddr::new(real_ip, peer.port())));
@@ -221,6 +311,18 @@ fn friendly_rejection_message(status: StatusCode, raw: &str) -> String {
     }
     if raw.contains("Failed to deserialize the JSON body") {
         return "request body is not valid".to_string();
+    }
+    // Loop 30 (P2): our own pagination guard's wording is safe
+    // and specific — pass it through instead of the generic line.
+    // Longest first: "per_page must…" contains "page must…".
+    for marker in [
+        "per_page must be at least 1",
+        "page must be at least 1",
+        "limit must be at least 1",
+    ] {
+        if raw.contains(marker) {
+            return marker.to_string();
+        }
     }
     if raw.contains("Failed to deserialize the query string")
         || raw.contains("Failed to deserialize query string")
@@ -328,6 +430,325 @@ async fn json_rejection_envelope(
         .into_response()
 }
 
+/// Loop 28 (E7 P3-3): responses that carry credentials or account
+/// data must never be stored by any cache. That is every
+/// `/api/v1/auth/*` response (login/register/refresh bodies carry a
+/// JWT, `/me` carries the profile, errors included), the seller
+/// register response (also mints a token), and ANY response to a
+/// request that presented an `Authorization` header. The old stack
+/// sent no Cache-Control from the backend at all (the FE proxy
+/// stamped `no-cache` — storable, revalidate-only). Public catalogue
+/// reads keep their ETag/`no-cache` policy untouched.
+fn needs_no_store(path: &str, has_authorization: bool) -> bool {
+    has_authorization
+        || path == "/api/v1/auth"
+        || path.starts_with("/api/v1/auth/")
+        || path == "/api/v1/seller/register"
+}
+
+/// Loop 28 (E7 P3-5): does `Accept-Language` prefer Bangla? Highest
+/// q wins; `bn`, `bn-BD`, … count, `bn;q=0` does not, and a higher-q
+/// other language beats a lower-q bn.
+fn prefers_bangla(headers: &HeaderMap) -> bool {
+    let Some(raw) = headers
+        .get(header::ACCEPT_LANGUAGE)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+    let mut best: Option<(f32, bool)> = None;
+    for part in raw.split(',') {
+        let mut bits = part.split(';');
+        let tag = bits.next().unwrap_or("").trim().to_ascii_lowercase();
+        if tag.is_empty() || tag == "*" {
+            continue;
+        }
+        let mut q = 1.0f32;
+        for param in bits {
+            if let Some(v) = param.trim().strip_prefix("q=") {
+                q = v.parse().unwrap_or(0.0);
+            }
+        }
+        if q <= 0.0 {
+            continue;
+        }
+        let is_bn = tag == "bn" || tag.starts_with("bn-");
+        if best.is_none_or(|(bq, _)| q > bq) {
+            best = Some((q, is_bn));
+        }
+    }
+    best.is_some_and(|(_, is_bn)| is_bn)
+}
+
+/// Bangla rendering of an error envelope message (Loop 28, E7
+/// P3-5). Additive by design: the English `message` is NEVER
+/// replaced, because the frontend mappers key on it
+/// (`auth.js` AUTH_ERRORS, `api.js` CREDENTIAL_401_RE distinguishing
+/// a wrong-current-password 401 from a dead session, suite/seller
+/// server-error maps) and browsers send `Accept-Language` from the
+/// OS locale, not the UI language — swapping `message` would break
+/// those paths for bn-locale browsers in EN UI mode. API consumers
+/// that ask for bn get `error.message_bn` alongside.
+fn bangla_error_message(code: &str, message: &str) -> String {
+    // Strip the ApiError Display prefix ("bad request: …").
+    let bare = [
+        "bad request: ",
+        "unauthorized: ",
+        "forbidden: ",
+        "not found: ",
+        "conflict: ",
+        "too many requests: ",
+        "method not allowed: ",
+        "internal error: ",
+    ]
+    .iter()
+    .find_map(|prefix| message.strip_prefix(prefix))
+    .unwrap_or(message)
+    .trim();
+    let lower = bare.to_ascii_lowercase();
+    let exact = match lower.as_str() {
+        "route not found" | "not found" | "record not found" => Some("পাওয়া যায়নি।"),
+        "invalid token" => Some("সেশনের মেয়াদ শেষ হয়েছে — অনুগ্রহ করে আবার সাইন ইন করুন।"),
+        "missing or malformed authorization header" => {
+            Some("সাইন ইন করা প্রয়োজন। অনুগ্রহ করে সাইন ইন করুন।")
+        }
+        "user no longer exists" => Some("অ্যাকাউন্টটি আর নেই।"),
+        "invalid email or password" => Some("ভুল ইমেইল বা পাসওয়ার্ড।"),
+        "current password is incorrect" => Some("বর্তমান পাসওয়ার্ডটি ভুল — আবার চেষ্টা করুন।"),
+        "invalid email address" | "account email is invalid" => Some("সঠিক ইমেইল ঠিকানা লিখুন।"),
+        "too many failed attempts; try again later" => {
+            Some("অনেকবার ব্যর্থ চেষ্টা হয়েছে; পরে আবার চেষ্টা করুন।")
+        }
+        "too many requests; try again later" => Some("অনেক বেশি অনুরোধ হয়েছে; পরে আবার চেষ্টা করুন।"),
+        "too many reset attempts; try again later" => {
+            Some("অনেকবার রিসেটের চেষ্টা হয়েছে; পরে আবার চেষ্টা করুন।")
+        }
+        "too many uploads in progress; try again in a few seconds" => {
+            Some("একসঙ্গে অনেক আপলোড চলছে; কয়েক সেকেন্ড পর আবার চেষ্টা করুন।")
+        }
+        "internal error" => Some("অভ্যন্তরীণ ত্রুটি হয়েছে। আবার চেষ্টা করুন।"),
+        "invalid query parameter" => Some("অনুরোধের প্যারামিটার সঠিক নয়।"),
+        "invalid request" => Some("অনুরোধটি সঠিক নয়।"),
+        "request body is not valid json" | "request body is not valid" => {
+            Some("অনুরোধের তথ্য সঠিক নয়।")
+        }
+        "request must use content-type: application/json" => {
+            Some("অনুরোধে Content-Type: application/json থাকতে হবে।")
+        }
+        "unsupported media type" => Some("এই ধরনের ফাইল/তথ্য সমর্থিত নয়।"),
+        "request body too large" | "payload too large" => Some("অনুরোধটি অনেক বড়।"),
+        "this method is not supported on this route" | "method not allowed" => {
+            Some("এই পদ্ধতিতে অনুরোধ করা যাবে না।")
+        }
+        "name must not be empty" => Some("নাম খালি রাখা যাবে না।"),
+        "an account with this email already exists. sign in instead."
+        | "could not create the account with the provided details."
+        | "a record with that unique value already exists" => {
+            Some("এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে। সাইন ইন করুন।")
+        }
+        _ => None,
+    };
+    if let Some(bn) = exact {
+        return bn.to_string();
+    }
+    // Parameterised messages: keep the useful identifier, translate
+    // the frame.
+    if let Some(field) = bare.strip_prefix("missing required field: ") {
+        return format!("প্রয়োজনীয় তথ্য দেওয়া হয়নি: {field}");
+    }
+    if let Some(field) = bare.strip_prefix("unknown field: ") {
+        return format!("অজানা তথ্য দেওয়া হয়েছে: {field}");
+    }
+    if lower.starts_with("unknown sort") {
+        return "সাজানোর ধরনটি সঠিক নয়।".to_string();
+    }
+    if lower.starts_with("unknown ") && lower.contains("status") {
+        return "অবস্থাটি সঠিক নয়।".to_string();
+    }
+    if lower.starts_with("unknown choice")
+        || lower.starts_with("unknown free_shipping")
+        || lower.starts_with("unknown in_stock")
+    {
+        return "ফিল্টারের মান সঠিক নয়।".to_string();
+    }
+    // Loop 29 (E7 P3-8): strict numeric range params.
+    if lower.starts_with("invalid min_price")
+        || lower.starts_with("invalid max_price")
+        || lower.starts_with("invalid price range")
+    {
+        return "দামের সীমা সঠিক নয়।".to_string();
+    }
+    if lower.starts_with("invalid rating") || lower.starts_with("invalid min_rating") {
+        return "রেটিংয়ের মান সঠিক নয় (০ থেকে ৫-এর মধ্যে হতে হবে)।".to_string();
+    }
+    if lower.contains("not found") {
+        return "পাওয়া যায়নি।".to_string();
+    }
+    // Fallback by stable code — the English `message` beside it
+    // keeps the specific detail.
+    match code {
+        "bad_request" | "unprocessable_entity" => "অনুরোধটি সঠিক নয়।",
+        "unauthorized" => "সাইন ইন করা প্রয়োজন। অনুগ্রহ করে সাইন ইন করুন।",
+        "forbidden" => "এটি করার অনুমতি আপনার নেই।",
+        "not_found" => "পাওয়া যায়নি।",
+        "conflict" => "এটি ইতিমধ্যে বিদ্যমান।",
+        "too_many_requests" => "অনেক বেশি অনুরোধ হয়েছে; পরে আবার চেষ্টা করুন।",
+        "method_not_allowed" => "এই পদ্ধতিতে অনুরোধ করা যাবে না।",
+        "payload_too_large" => "অনুরোধটি অনেক বড়।",
+        "unsupported_media_type" => "এই ধরনের ফাইল/তথ্য সমর্থিত নয়।",
+        _ => "কিছু ভুল হয়েছে — অনুগ্রহ করে আবার চেষ্টা করুন।",
+    }
+    .to_string()
+}
+
+/// Merge tokens into a `Vary` header without duplicating existing
+/// ones (case-insensitive). Creates the header when absent.
+fn merge_vary(headers: &mut HeaderMap, tokens: &[&str]) {
+    let existing = headers
+        .get(header::VARY)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let mut parts: Vec<String> = existing
+        .as_deref()
+        .map(|v| {
+            v.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    for token in tokens {
+        if !parts.iter().any(|p| p.eq_ignore_ascii_case(token)) {
+            parts.push((*token).to_string());
+        }
+    }
+    if let Ok(value) = HeaderValue::from_str(&parts.join(", ")) {
+        headers.insert(header::VARY, value);
+    }
+}
+
+/// Loop 28 response policy (E7 P3-3 + P3-5): stamp
+/// `Cache-Control: no-store` on auth/credentialed responses (see
+/// [`needs_no_store`]) and, when the client prefers Bangla, add
+/// `error.message_bn` to JSON error envelopes (see
+/// [`bangla_error_message`] for why `message` itself is untouched).
+/// Layered just inside `server_timing` so it wraps the rate
+/// limiters, the rejection envelope and the ETag layer — every
+/// error shape the stack can produce passes through here.
+///
+/// Loop 29 (E7 P3-1 + P3-3): this layer is also the guarantee of
+/// last resort for headers the inner layers miss. Axum's
+/// MethodRouter 405 bypasses the route layers (`security_headers`,
+/// CORS, ETag), so a 405 used to ship with no CSP, no
+/// X-Frame-Options, no Vary and no Cache-Control; and BE error
+/// responses in general carried no Cache-Control, leaving heuristic
+/// caching to intermediaries. Now every error response (405
+/// included) gets `Cache-Control: no-store` and a merged
+/// `Vary: Origin, Accept-Language` (error bodies vary by both:
+/// CORS reflects Origin, `message_bn` follows Accept-Language), and
+/// any response missing the security-header set gets it filled in
+/// here — existing values (e.g. uploads' own CSP) are never
+/// overwritten.
+async fn response_policy(req: axum::http::Request<axum::body::Body>, next: Next) -> Response {
+    // Loop 31 (P3-6): /health had no Cache-Control at all (the FE
+    // mints no-cache for it, direct BE did not) — a liveness answer
+    // must never be heuristically cached.
+    let no_store = req.uri().path() == "/health"
+        || needs_no_store(
+            req.uri().path(),
+            req.headers().contains_key(header::AUTHORIZATION),
+        );
+    let wants_bn = prefers_bangla(req.headers());
+    let mut res = next.run(req).await;
+    let status = res.status();
+    let is_error = status.is_client_error() || status.is_server_error();
+    if no_store || is_error {
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    {
+        let h = res.headers_mut();
+        // Fill only what is missing: the normal stack stamps these
+        // in `security_headers`; the 405 path never reaches it.
+        h.entry(header::X_CONTENT_TYPE_OPTIONS)
+            .or_insert(HeaderValue::from_static("nosniff"));
+        h.entry(header::X_FRAME_OPTIONS)
+            .or_insert(HeaderValue::from_static("DENY"));
+        h.entry(header::REFERRER_POLICY)
+            .or_insert(HeaderValue::from_static("strict-origin-when-cross-origin"));
+        h.entry(header::CONTENT_SECURITY_POLICY)
+            .or_insert(HeaderValue::from_static("default-src 'none'; sandbox"));
+        // Loop 31 (P3-5): same fill-missing guarantee for the new
+        // hardening headers (405 path bypasses security_headers).
+        h.entry("permissions-policy")
+            .or_insert(HeaderValue::from_static(
+                "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+            ));
+        h.entry("cross-origin-opener-policy")
+            .or_insert(HeaderValue::from_static("same-origin"));
+        if is_error {
+            merge_vary(h, &["Origin", "Accept-Language"]);
+        }
+    }
+    let is_json = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.starts_with("application/json"));
+    if !wants_bn || !(status.is_client_error() || status.is_server_error()) || !is_json {
+        return res;
+    }
+    let (mut parts, body) = res.into_parts();
+    // Error envelopes are a few hundred bytes; the cap only guards
+    // against buffering something that is not an envelope at all.
+    let bytes = match axum::body::to_bytes(body, 1024 * 1024).await {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return (
+                status,
+                Json(json!({ "error": {
+                    "code": "internal_error",
+                    "message": "internal error",
+                    "message_bn": bangla_error_message("internal_error", "internal error"),
+                } })),
+            )
+                .into_response();
+        }
+    };
+    let parsed = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+    let Some(mut value) = parsed else {
+        return Response::from_parts(parts, axum::body::Body::from(bytes));
+    };
+    let Some(error) = value.get_mut("error").and_then(|e| e.as_object_mut()) else {
+        return Response::from_parts(parts, axum::body::Body::from(bytes));
+    };
+    let code = error
+        .get("code")
+        .and_then(|c| c.as_str())
+        .unwrap_or("")
+        .to_string();
+    let message = error
+        .get("message")
+        .and_then(|m| m.as_str())
+        .unwrap_or("")
+        .to_string();
+    error.insert(
+        "message_bn".to_string(),
+        json!(bangla_error_message(&code, &message)),
+    );
+    let out = serde_json::to_vec(&value).unwrap_or_else(|_| bytes.to_vec());
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.remove(header::ETAG);
+    // The body now varies by Accept-Language; say so for any cache
+    // that is allowed to store it (no-store responses included —
+    // harmless, and correct if the policy ever relaxes). The error
+    // branch above already merged it; this keeps the invariant
+    // local to the body rewrite.
+    merge_vary(&mut parts.headers, &["Accept-Language"]);
+    Response::from_parts(parts, axum::body::Body::from(out))
+}
+
 fn build_router(state: AppState, config: &Config) -> Router {
     let cors = config.cors_layer();
     Router::new()
@@ -352,7 +773,22 @@ fn build_router(state: AppState, config: &Config) -> Router {
         // FX4 (W23-H1): unmatched routes answer the enveloped 404
         // instead of axum's empty-body default.
         .fallback(fallback_404)
-        .layer(cors)
+        // Council Loop 27 (E8 P3): strong body-hash ETag +
+        // If-None-Match 304 for uploads and the catalogue
+        // products/departments endpoints (see etag.rs). Innermost
+        // layer, so the validator covers the handler's exact bytes;
+        // outer layers (security headers, Server-Timing) still stamp
+        // the 304.
+        .layer(middleware::from_fn(nook_backend::etag::etag_middleware))
+        // Loop 30 (P2): route_layer, NOT layer — a plain layer lets
+        // tower-http answer preflights for ANY path, so OPTIONS
+        // /api/v1/bogus returned a CORS 200 instead of the enveloped
+        // 404. route_layer applies only to matched routes; the
+        // fallback 404 (preflight or not) stays a 404. Loop 33: the fallback 404 /
+        // 405 still get ACAO + expose-headers for allowlisted
+        // origins from `cors_stamp_on_errors` below, so the error
+        // envelope stays readable cross-origin.
+        .route_layer(cors)
         .layer(middleware::from_fn(security_headers))
         .layer(middleware::from_fn(json_rejection_envelope))
         // Council Loop 1 (S-BE-2, F17): per-IP rate limit on public
@@ -362,15 +798,34 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .layer(middleware::from_fn(
             nook_backend::ratelimit::read_rate_limit,
         ))
+        // Loop 31 (P2-2) + Loop 33 (E7 P3-1): added after the
+        // limiter so it wraps it — stamps ACAO + expose-headers
+        // on 429/404/405 for allowlisted origins (the CORS
+        // route_layer is inside the limiter and never sees
+        // limiter 429s, the fallback 404, or axum's 405).
+        .layer(middleware::from_fn_with_state(
+            config.cors_origins.clone(),
+            cors_stamp_on_errors,
+        ))
         // Account-fix 2026-12-09: request log. Added before
         // trusted_proxy_ip so it executes after it (layers run in
         // reverse) and logs the resolved client IP.
         .layer(middleware::from_fn(request_log))
-        // FX4 (P0-2): resolve the real client IP from
-        // CF-Connecting-IP / X-Forwarded-For (trusted only from the
-        // loopback proxy) before any handler extracts ConnectInfo
-        // for rate limiting / audit logging.
-        .layer(middleware::from_fn(trusted_proxy_ip))
+        // FX4 (P0-2) + Loop 29 (E7 P2-1): resolve the real client
+        // IP from CF-Connecting-IP / X-Forwarded-For, but ONLY from
+        // a peer named by TRUST_PROXY (default: nobody; production
+        // tunnel: loopback), before any handler extracts
+        // ConnectInfo for rate limiting / audit logging.
+        .layer(middleware::from_fn_with_state(
+            config.trust_proxy.clone(),
+            trusted_proxy_ip,
+        ))
+        // Loop 28 (E7 P3-3/P3-5): no-store on auth/credentialed
+        // responses + additive `message_bn` on error envelopes for
+        // Accept-Language: bn. Inside server_timing, outside
+        // everything else, so 429s/rejections/fallback 404s are
+        // covered too.
+        .layer(middleware::from_fn(response_policy))
         // Council Loop 4 (S-BE-1): Server-Timing on every response so
         // the council can split backend time from render time. Added
         // last, so it runs first (outermost) and measures the whole
@@ -379,9 +834,11 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .with_state(state)
 }
 
-/// Operational note (Council Loop 9, E3-P3-2): password hashing is
-/// Argon2id at the crate defaults (m=19456 KiB, t=2, p=1) and runs
-/// synchronously inside the auth handlers. In a RELEASE build one
+/// Operational note (Council Loop 9, E3-P3-2; updated Loop 27,
+/// E8 P2): password hashing is Argon2id at the crate defaults
+/// (m=19456 KiB, t=2, p=1) and now runs on Tokio's blocking pool
+/// behind a bounded semaphore (`auth::hash_password_async` /
+/// `verify_password_async`), never inline on an async worker. In a RELEASE build one
 /// verify measures ~30–100 ms; in a DEBUG build the same verify
 /// measures ~2.0–2.8 s on this host, and stretches past 12 s under
 /// council-level CPU load — that, not any language-specific path, is
@@ -397,6 +854,11 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
     let config = Config::from_env();
+    // Council Loop 27 (E8 P2): precompute the dummy Argon2 hash
+    // before accepting traffic, so the first unknown-email login
+    // after a restart does not pay hash-generation + verify (~2x)
+    // as a one-shot account-enumeration timing tell.
+    nook_backend::auth::prewarm_dummy_password_hash();
     let pool = db::connect_and_migrate(&config.database_url).await?;
     let state = AppState {
         pool,
@@ -406,6 +868,14 @@ async fn main() -> anyhow::Result<()> {
     let addr = format!("127.0.0.1:{}", config.port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!("nook-backend listening on http://{addr}");
+    // Loop 29 (E7 P2-1): make the forwarded-IP trust posture
+    // visible in every startup log — "none" behind the tunnel means
+    // TRUST_PROXY=loopback is missing from the launch env and all
+    // clients share one rate-limit bucket.
+    tracing::info!(
+        "trusted proxy peers (TRUST_PROXY): {}",
+        config.trust_proxy.describe()
+    );
     // ConnectInfo so the auth rate limiter (B1-02) sees the real peer IP.
     axum::serve(
         listener,
@@ -548,9 +1018,14 @@ mod tests {
             ip.map(|c| c.0.ip().to_string())
                 .unwrap_or_else(|| "none".to_string())
         }
+        // Loop 29 (E7 P2-1): the production posture, explicitly
+        // opted in — TRUST_PROXY=loopback.
         let app = Router::new()
             .route("/t", get(echo_ip))
-            .layer(middleware::from_fn(trusted_proxy_ip));
+            .layer(middleware::from_fn_with_state(
+                TrustProxy::loopback(),
+                trusted_proxy_ip,
+            ));
         // Loopback peer + XFF → the XFF client IP wins.
         let mut req = axum::http::Request::builder()
             .method("GET")
@@ -641,6 +1116,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn trusted_proxy_ip_default_trusts_nobody() {
+        // Loop 29 (E7 P2-1): with TRUST_PROXY unset (the safe
+        // default) even a loopback peer cannot speak for a
+        // forwarded client — rotating CF-Connecting-IP / XFF must
+        // not mint a fresh rate-limit bucket. This is the exact
+        // spoof E7 demonstrated live against the old stack.
+        use axum::extract::ConnectInfo;
+        async fn echo_ip(ip: Option<ConnectInfo<SocketAddr>>) -> String {
+            ip.map(|c| c.0.ip().to_string())
+                .unwrap_or_else(|| "none".to_string())
+        }
+        let app = Router::new()
+            .route("/t", get(echo_ip))
+            .layer(middleware::from_fn_with_state(
+                TrustProxy::none(),
+                trusted_proxy_ip,
+            ));
+        for (name, value) in [
+            ("cf-connecting-ip", "203.0.113.201"),
+            ("x-forwarded-for", "203.0.113.202"),
+        ] {
+            let mut req = axum::http::Request::builder()
+                .method("GET")
+                .uri("/t")
+                .header(name, value)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 51234))));
+            let res = app.clone().oneshot(req).await.unwrap();
+            let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&bytes), "127.0.0.1", "{name}");
+        }
+    }
+
+    #[tokio::test]
     async fn server_timing_header_is_present() {
         // Council Loop 4 (S-BE-1): every response carries
         // `Server-Timing: app;dur=<ms>` so render profiling can split
@@ -674,6 +1187,559 @@ mod tests {
         );
     }
 
+    #[test]
+    fn prefers_bangla_parses_accept_language() {
+        let h = |v: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::ACCEPT_LANGUAGE, v.parse().unwrap());
+            headers
+        };
+        assert!(prefers_bangla(&h("bn")));
+        assert!(prefers_bangla(&h("bn-BD,bn;q=0.9,en;q=0.8")));
+        assert!(prefers_bangla(&h("en;q=0.5,bn;q=0.9")));
+        assert!(!prefers_bangla(&h("en-US,en;q=0.9,bn;q=0.8")));
+        assert!(!prefers_bangla(&h("bn;q=0,en;q=0.5")));
+        assert!(!prefers_bangla(&h("en")));
+        assert!(!prefers_bangla(&HeaderMap::new()));
+    }
+
+    #[test]
+    fn bangla_error_message_maps_known_and_falls_back_by_code() {
+        assert_eq!(
+            bangla_error_message("not_found", "route not found"),
+            "পাওয়া যায়নি।"
+        );
+        assert_eq!(
+            bangla_error_message("unauthorized", "unauthorized: invalid email or password"),
+            "ভুল ইমেইল বা পাসওয়ার্ড।"
+        );
+        assert_eq!(
+            bangla_error_message(
+                "bad_request",
+                "bad request: missing required field: country"
+            ),
+            "প্রয়োজনীয় তথ্য দেওয়া হয়নি: country"
+        );
+        // Unknown specific message: code-level Bangla, EN detail
+        // stays in `message` beside it.
+        assert_eq!(
+            bangla_error_message("bad_request", "bad request: some new validation"),
+            "অনুরোধটি সঠিক নয়।"
+        );
+    }
+
+    #[tokio::test]
+    async fn response_policy_no_store_and_message_bn() {
+        // Loop 28 (E7 P3-3/P3-5): auth + credentialed responses are
+        // no-store; bn error envelopes gain message_bn while the
+        // English message the FE mappers key on is byte-unchanged.
+        async fn ok() -> Json<serde_json::Value> {
+            Json(json!({ "data": { "token": "x" } }))
+        }
+        async fn fail() -> Result<Json<serde_json::Value>, ApiError> {
+            Err(ApiError::Unauthorized("invalid email or password".into()))
+        }
+        let app = Router::new()
+            .route("/api/v1/auth/login", post(ok))
+            .route("/api/v1/auth/me", get(fail))
+            .route("/api/v1/products", get(ok))
+            .layer(middleware::from_fn(response_policy));
+        let req = |method: &str, uri: &str, auth: bool, lang: Option<&str>| {
+            let mut b = axum::http::Request::builder().method(method).uri(uri);
+            if auth {
+                b = b.header(header::AUTHORIZATION, "Bearer test");
+            }
+            if let Some(lang) = lang {
+                b = b.header(header::ACCEPT_LANGUAGE, lang);
+            }
+            b.body(axum::body::Body::empty()).unwrap()
+        };
+        // Auth path, no Authorization header yet (login): no-store.
+        let res = app
+            .clone()
+            .oneshot(req("POST", "/api/v1/auth/login", false, None))
+            .await
+            .unwrap();
+        assert_eq!(
+            res.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        // Credentialed non-auth path: no-store.
+        let res = app
+            .clone()
+            .oneshot(req("GET", "/api/v1/products", true, None))
+            .await
+            .unwrap();
+        assert_eq!(
+            res.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        // Public catalogue read: untouched (ETag layer owns it).
+        let res = app
+            .clone()
+            .oneshot(req("GET", "/api/v1/products", false, None))
+            .await
+            .unwrap();
+        assert!(!res.headers().contains_key(header::CACHE_CONTROL));
+        // BN error: message_bn added, message unchanged, Vary set.
+        let res = app
+            .clone()
+            .oneshot(req("GET", "/api/v1/auth/me", false, Some("bn-BD")))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            res.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        // Loop 29: error Vary merges Origin + Accept-Language.
+        assert_eq!(
+            res.headers().get(header::VARY).unwrap(),
+            "Origin, Accept-Language"
+        );
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["error"]["code"], "unauthorized");
+        assert_eq!(
+            v["error"]["message"],
+            "unauthorized: invalid email or password"
+        );
+        assert_eq!(v["error"]["message_bn"], "ভুল ইমেইল বা পাসওয়ার্ড।");
+        // EN error: no message_bn, envelope byte-shape unchanged.
+        let res = app
+            .oneshot(req("GET", "/api/v1/auth/me", false, Some("en")))
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(v["error"].get("message_bn").is_none());
+    }
+
+    #[tokio::test]
+    async fn error_and_405_responses_carry_full_header_set() {
+        // Loop 29 (E7 P3-1 + P3-3): axum's MethodRouter 405
+        // bypasses the route layers, so it shipped with no CSP /
+        // X-Frame-Options / Vary / Cache-Control, and BE errors in
+        // general had no Cache-Control. Drive the same layer order
+        // as build_router (security inside, response_policy
+        // outside) and assert the guarantee holds for both.
+        let app = Router::new()
+            .route("/t", get(health))
+            .fallback(fallback_404)
+            .layer(middleware::from_fn(security_headers))
+            .layer(middleware::from_fn(json_rejection_envelope))
+            .layer(middleware::from_fn(response_policy));
+        let check = |res: &Response| {
+            assert_eq!(
+                res.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(),
+                "default-src 'none'; sandbox"
+            );
+            assert_eq!(res.headers().get(header::X_FRAME_OPTIONS).unwrap(), "DENY");
+            assert_eq!(
+                res.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+                "nosniff"
+            );
+            assert_eq!(
+                res.headers().get(header::CACHE_CONTROL).unwrap(),
+                "no-store"
+            );
+            let vary = res
+                .headers()
+                .get(header::VARY)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_ascii_lowercase();
+            assert!(vary.contains("origin"), "Vary={vary}");
+            assert!(vary.contains("accept-language"), "Vary={vary}");
+        };
+        // 405: wrong method on a GET-only route.
+        let res = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("DELETE")
+                    .uri("/t")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert!(res.headers().contains_key(header::ALLOW));
+        check(&res);
+        // 404 fallback error: same header set.
+        let res = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("GET")
+                    .uri("/nope")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        check(&res);
+        // Success stays cacheable-policy-free here (ETag layer owns
+        // catalogue reads; response_policy must not no-store a 200).
+        let res = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("GET")
+                    .uri("/t")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(!res.headers().contains_key(header::CACHE_CONTROL));
+    }
+
+    #[tokio::test]
+    async fn unmatched_paths_share_bucket_and_429_carries_cors_grant() {
+        // Loop 31 (P2-1 + P2-2): distinct bogus paths from one IP
+        // draw down ONE __unmatched__ bucket (no per-path key
+        // minting), and the resulting 429 carries ACAO +
+        // expose-headers for an allowlisted Origin but nothing
+        // for a bogus one. Drives the REAL build_router stack.
+        // Fresh TEST-NET IPs so this never shares a bucket with
+        // any other test in the process.
+        use tower::ServiceExt;
+        let dir =
+            std::env::temp_dir().join(format!("nook-test-unmatched-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = Config {
+            database_url: format!("sqlite://{}/test.db?mode=rwc", dir.display()),
+            jwt_secret: "test-secret-test-secret-test-secret-0123456789".to_string(),
+            port: 3001,
+            cors_origins: nook_backend::config::parse_cors_origins(None),
+            trust_proxy: TrustProxy::none(),
+        };
+        let pool = db::connect_and_migrate(&config.database_url)
+            .await
+            .expect("migrations must run");
+        let state = AppState {
+            pool,
+            jwt_secret: config.jwt_secret.clone(),
+        };
+        let app = build_router(state, &config);
+        let limit = nook_backend::ratelimit::limits::READ_GETS_PER_MIN;
+        let req_for = |ip: [u8; 4], uri: String, origin: &'static str| {
+            let mut req = axum::http::Request::builder()
+                .method("GET")
+                .uri(uri)
+                .header(header::ORIGIN, origin)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from((ip, 51234))));
+            req
+        };
+        // Allowlisted origin: bogus paths decrement one bucket.
+        let ip_ok = [203, 0, 113, 220];
+        for (i, uri) in [
+            "/api/v1/bogus-a",
+            "/api/v1/bogus-b",
+            "/api/v1/BOGUS-A",
+            "/api/v1/deep/bogus/path",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let res = app
+                .clone()
+                .oneshot(req_for(
+                    ip_ok,
+                    uri.to_string(),
+                    "https://nook.npcautomators.com",
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_FOUND, "{uri}");
+            assert_eq!(
+                res.headers()
+                    .get("ratelimit-remaining")
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                (limit - 1 - i as u32).to_string(),
+                "{uri} must share the unmatched bucket"
+            );
+        }
+        // Burn the rest of the unmatched allowance with rotating
+        // bogus names, then the next bogus path is a 429 WITH the
+        // CORS grant + exposed RateLimit/Retry-After headers.
+        for i in 4..limit {
+            let res = app
+                .clone()
+                .oneshot(req_for(
+                    ip_ok,
+                    format!("/api/v1/bogus-{i}"),
+                    "https://nook.npcautomators.com",
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        }
+        let res = app
+            .clone()
+            .oneshot(req_for(
+                ip_ok,
+                "/api/v1/bogus-final".to_string(),
+                "https://nook.npcautomators.com",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            res.headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .expect("429 must carry ACAO for allowlisted origin")
+                .to_str()
+                .unwrap(),
+            "https://nook.npcautomators.com"
+        );
+        let expose = res
+            .headers()
+            .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+            .expect("429 must expose ratelimit headers")
+            .to_str()
+            .unwrap()
+            .to_ascii_lowercase();
+        for name in nook_backend::config::CORS_EXPOSE_HEADERS {
+            assert!(expose.contains(name), "429 expose missing {name}: {expose}");
+        }
+        assert!(res.headers().contains_key("retry-after"));
+        // Matched endpoint for the same IP is a separate bucket:
+        // still 200, with ACAO + expose + P3 hardening headers.
+        let res = app
+            .clone()
+            .oneshot(req_for(
+                ip_ok,
+                "/api/v1/products".to_string(),
+                "https://nook.npcautomators.com",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get("ratelimit-remaining")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            (limit - 1).to_string()
+        );
+        assert!(res
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+        assert!(res
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_EXPOSE_HEADERS));
+        assert!(res.headers().contains_key("permissions-policy"));
+        assert_eq!(
+            res.headers()
+                .get("cross-origin-opener-policy")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "same-origin"
+        );
+        // Loop 33 (E7 P3-1): fallback 404 + axum 405 carry ACAO
+        // + expose (incl. `allow`) for an allowlisted origin,
+        // and nothing for a bogus one.
+        for (ip, origin, granted) in [
+            ([203, 0, 113, 222], "https://nook.npcautomators.com", true),
+            ([203, 0, 113, 223], "https://evil.example.com", false),
+        ] {
+            for (uri, status) in [
+                ("/api/v1/bogus-l33", StatusCode::NOT_FOUND),
+                ("/api/v1/auth/login", StatusCode::METHOD_NOT_ALLOWED),
+            ] {
+                let res = app
+                    .clone()
+                    .oneshot(req_for(ip, uri.to_string(), origin))
+                    .await
+                    .unwrap();
+                assert_eq!(res.status(), status, "{uri}");
+                if status == StatusCode::METHOD_NOT_ALLOWED {
+                    assert!(res.headers().contains_key(header::ALLOW), "{uri}");
+                }
+                if granted {
+                    assert_eq!(
+                        res.headers()
+                            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                            .expect("404/405 must carry ACAO for allowlisted origin")
+                            .to_str()
+                            .unwrap(),
+                        origin,
+                        "{uri}"
+                    );
+                    let expose = res
+                        .headers()
+                        .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+                        .expect("404/405 must expose headers")
+                        .to_str()
+                        .unwrap()
+                        .to_ascii_lowercase();
+                    for name in nook_backend::config::CORS_EXPOSE_HEADERS {
+                        assert!(expose.contains(name), "{uri} expose missing {name}");
+                    }
+                } else {
+                    assert!(
+                        !res.headers()
+                            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+                        "{uri} bogus origin must get no ACAO"
+                    );
+                    assert!(
+                        !res.headers()
+                            .contains_key(header::ACCESS_CONTROL_EXPOSE_HEADERS),
+                        "{uri} bogus origin must get no expose grant"
+                    );
+                }
+            }
+        }
+        // Loop 33 (E7 P3-5 + P3-6): coupons/public carries
+        // Cache-Control: no-cache + ETag and answers 304 on
+        // revalidation; its trailing-slash 404 drains the
+        // unmatched bucket, not the real coupons/public bucket
+        // (remaining 599 -> 598 on the 304 -> still 597 after
+        // the slash 404, for a 600/min limit).
+        let ip_coupons = [203, 0, 113, 224];
+        let res = app
+            .clone()
+            .oneshot(req_for(
+                ip_coupons,
+                "/api/v1/coupons/public".to_string(),
+                "https://nook.npcautomators.com",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-cache"
+        );
+        let etag = res
+            .headers()
+            .get(header::ETAG)
+            .expect("coupons/public must carry an ETag")
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            res.headers().get("ratelimit-remaining").unwrap(),
+            (limit - 1).to_string().as_str()
+        );
+        let mut req = req_for(
+            ip_coupons,
+            "/api/v1/coupons/public".to_string(),
+            "https://nook.npcautomators.com",
+        );
+        req.headers_mut()
+            .insert(header::IF_NONE_MATCH, etag.parse().unwrap());
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(res.headers().get(header::ETAG).unwrap(), etag.as_str());
+        assert_eq!(
+            res.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-cache"
+        );
+        assert_eq!(
+            res.headers().get("ratelimit-remaining").unwrap(),
+            (limit - 2).to_string().as_str()
+        );
+        let res = app
+            .clone()
+            .oneshot(req_for(
+                ip_coupons,
+                "/api/v1/coupons/public/".to_string(),
+                "https://nook.npcautomators.com",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            res.headers().get("ratelimit-remaining").unwrap(),
+            (limit - 1).to_string().as_str(),
+            "trailing-slash 404 must draw the unmatched bucket"
+        );
+        let res = app
+            .clone()
+            .oneshot(req_for(
+                ip_coupons,
+                "/api/v1/coupons/public".to_string(),
+                "https://nook.npcautomators.com",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get("ratelimit-remaining").unwrap(),
+            (limit - 3).to_string().as_str(),
+            "trailing-slash 404 must not drain coupons/public"
+        );
+        // Bogus origin: exhaust its unmatched bucket, 429 gets
+        // NO ACAO and NO expose grant.
+        let ip_evil = [203, 0, 113, 221];
+        for i in 0..limit {
+            let res = app
+                .clone()
+                .oneshot(req_for(
+                    ip_evil,
+                    format!("/api/v1/evil-{i}"),
+                    "https://evil.example.com",
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        }
+        let res = app
+            .clone()
+            .oneshot(req_for(
+                ip_evil,
+                "/api/v1/evil-final".to_string(),
+                "https://evil.example.com",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(
+            !res.headers()
+                .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+            "bogus origin must get no ACAO on 429"
+        );
+        assert!(
+            !res.headers()
+                .contains_key(header::ACCESS_CONTROL_EXPOSE_HEADERS),
+            "bogus origin must get no expose grant on 429"
+        );
+        // P3-6: /health carries Cache-Control: no-store.
+        let res = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("GET")
+                    .uri("/health")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[tokio::test]
     async fn read_limit_buckets_are_per_xff_client_ip() {
         // Council Loop 4 (S-BE-1, E4/E5/E8): single page loads were
@@ -692,6 +1758,9 @@ mod tests {
             jwt_secret: "x".repeat(32),
             port: 3001,
             cors_origins: vec!["http://localhost:3000".to_string()],
+            // Loop 29 (E7 P2-1): this test drives the production
+            // posture — forwarded headers trusted from loopback.
+            trust_proxy: TrustProxy::loopback(),
         };
         let pool = db::connect_and_migrate(&config.database_url)
             .await
@@ -731,6 +1800,126 @@ mod tests {
                 .unwrap(),
             (limit - 1).to_string()
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn bogus_preflight_404s_and_valid_preflight_carries_max_age() {
+        // Loop 30 (P2): OPTIONS on an unknown path must be the
+        // enveloped 404, not a tower-http CORS 200; OPTIONS on a
+        // real route from the prod origin is a 200 preflight with
+        // Access-Control-Max-Age. Drives the REAL build_router.
+        use tower::ServiceExt;
+        let dir = std::env::temp_dir().join(format!("nook-test-cors-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = Config {
+            database_url: format!("sqlite://{}/test.db?mode=rwc", dir.display()),
+            jwt_secret: "x".repeat(32),
+            port: 3001,
+            cors_origins: nook_backend::config::parse_cors_origins(None),
+            trust_proxy: TrustProxy::none(),
+        };
+        let pool = db::connect_and_migrate(&config.database_url)
+            .await
+            .expect("migrations must run");
+        let state = AppState {
+            pool,
+            jwt_secret: config.jwt_secret.clone(),
+        };
+        let app = build_router(state, &config);
+        let preflight = |uri: &str, method: &str| {
+            axum::http::Request::builder()
+                .method("OPTIONS")
+                .uri(uri)
+                .header(header::ORIGIN, "https://nook.npcautomators.com")
+                .header(header::ACCESS_CONTROL_REQUEST_METHOD, method)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        // Valid route preflight: 200 + ACAO echo + Max-Age.
+        let res = app
+            .clone()
+            .oneshot(preflight("/api/v1/products", "GET"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "https://nook.npcautomators.com"
+        );
+        assert_eq!(
+            res.headers()
+                .get(header::ACCESS_CONTROL_MAX_AGE)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "3600"
+        );
+        // Nested-router route preflight also works (route_layer
+        // reaches merged/nested routes, not just top-level ones).
+        let res = app
+            .clone()
+            .oneshot(preflight("/api/v1/auth/login", "POST"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+        // Bogus path preflight: enveloped 404, no CORS grant.
+        let res = app
+            .clone()
+            .oneshot(preflight("/api/v1/bogus-xyz", "GET"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        assert!(!res
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["error"]["code"], "not_found");
+        // Loop 30 (P2) on the same stack: page=0 and an unknown
+        // query param are 400s, not silent page-1 / unfiltered 200s.
+        for (uri, needle) in [
+            ("/api/v1/products?page=0", "page must be at least 1"),
+            ("/api/v1/products?per_page=0", "per_page must be at least 1"),
+            ("/api/v1/products?limit=0", "limit must be at least 1"),
+            (
+                "/api/v1/products?bogus=1",
+                "unknown query parameter 'bogus'",
+            ),
+            ("/api/v1/stores?page=0", "page must be at least 1"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method("GET")
+                        .uri(uri)
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{uri}");
+            let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(v["error"]["code"], "bad_request", "{uri}");
+            assert!(
+                v["error"]["message"].as_str().unwrap().contains(needle),
+                "{uri}: {}",
+                v["error"]["message"]
+            );
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 
