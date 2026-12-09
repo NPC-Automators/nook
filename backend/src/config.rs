@@ -225,6 +225,7 @@ impl Config {
                 header::RANGE,
                 header::HeaderName::from_static("idempotency-key"),
             ]))
+            .max_age(std::time::Duration::from_secs(3600))
             .expose_headers(ExposeHeaders::list(
                 CORS_EXPOSE_HEADERS
                     .iter()

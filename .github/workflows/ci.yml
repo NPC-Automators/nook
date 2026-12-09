@@ -15,8 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      # No dependencies to install (package.json has no deps); the check
-      # is pure `node --check` over the storefront JS.
+      # The storefront syntax and module checks have no npm dependencies.
       - run: npm run check
 
   backend:

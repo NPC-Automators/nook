@@ -323,6 +323,13 @@ export function write(key, value) {
     // click/submit handler that called write().
   }
 }
+export function remove(key) {
+  try {
+    localStorage.removeItem("nook-market-" + key);
+  } catch {
+    // Storage may be unavailable in this browser.
+  }
+}
 export function recordId(prefix) {
   return (
     prefix +

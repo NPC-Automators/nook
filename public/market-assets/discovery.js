@@ -437,6 +437,25 @@ export function searchState(params) {
   const minRaw = number(params.get("min"));
   const maxRaw = number(params.get("max"));
   const brandRaw = (params.get("brand") || "").slice(0, 30);
+  const order = params.get("sort");
+  const rating = Number(params.get("rating"));
+  const rawPage = params.get("page");
+  const page = Number(rawPage);
+  const invalid = [];
+  if (order && !sorting.includes(order)) invalid.push({ key: "sort", value: order });
+  if (params.get("rating") && ![0, 3, 4, 5].includes(rating)) {
+    invalid.push({ key: "rating", value: params.get("rating") });
+  }
+  for (const [key, parsed] of [["min", minRaw], ["max", maxRaw]]) {
+    const value = params.get(key);
+    if (value && parsed === "") invalid.push({ key, value });
+  }
+  if (minRaw !== "" && maxRaw !== "" && minRaw > maxRaw) {
+    invalid.push({ key: "price-range" });
+  }
+  if (rawPage && (!Number.isSafeInteger(page) || page < 1)) {
+    invalid.push({ key: "page", value: rawPage });
+  }
   return {
     /* Loop 15 FE-1: `known` is frozen at module load from the local
        taxonomy, but refreshDepartments() merges API-only departments
@@ -454,8 +473,8 @@ export function searchState(params) {
        feed with no indication it was ignored. `?q=` stays canonical
        (urlState emits `q`); `search` only ever feeds the same query. */
     query: (params.get("q") || params.get("search") || "").slice(0, 140),
-    order: sorting.includes(params.get("sort"))
-      ? params.get("sort")
+    order: sorting.includes(order)
+      ? order
       : ({ best: "best", new: "new" }[params.get("feed")] ?? "featured"),
     /* A reversed range (?min=5000&max=1000) used to return 0 results; swap
        it like applyFilters already does for the facet form. */
@@ -467,9 +486,7 @@ export function searchState(params) {
       minRaw !== "" && maxRaw !== ""
         ? Math.max(minRaw, maxRaw)
         : maxRaw,
-    rating: [3, 4, 5].includes(Number(params.get("rating")))
-      ? Number(params.get("rating"))
-      : 0,
+    rating: [3, 4, 5].includes(rating) ? rating : 0,
     /* Unknown brands used to filter to 0 results while the Brand control
        showed "All brands". Drop them and normalise to catalogue casing so
        the control marks the active brand. */
@@ -484,10 +501,44 @@ export function searchState(params) {
     freeship: params.get("freeship") === "1",
     choice: params.get("choice") === "1",
     stock: params.get("stock") === "1",
-    page: Math.max(1, Math.trunc(Number(params.get("page"))) || 1),
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
     attrs: attrState(params),
+    invalid,
   };
 }
+
+export function invalidFilterNoticeHTML(state) {
+  const rating = state.invalid?.find(({ key }) => key === "rating");
+  return rating
+    ? t(
+        `The “${esc(rating.value)}” rating filter is unavailable. Choose 3, 4, or 5 stars.`,
+        `“${esc(bnDigits(rating.value))}” রেটিং ফিল্টারটি নেই। ৩, ৪ বা ৫ তারকা বেছে নিন।`,
+      )
+    : "";
+}
+
+export function invalidModifierNoticeHTML(state) {
+  return (state.invalid ?? []).map(({ key, value, reason }) => {
+    const en = esc(String(value ?? "").slice(0, 40));
+    const bn = esc(bnDigits(String(value ?? "").slice(0, 40)));
+    if (key === "page") {
+      return reason === "over-range"
+        ? t(`Page ${en} is unavailable, so the last page is shown.`, `${bn} নম্বর পৃষ্ঠা নেই, তাই শেষ পৃষ্ঠা দেখানো হচ্ছে।`)
+        : t(`The “${en}” page number is invalid, so the first page is shown.`, `“${bn}” পৃষ্ঠা নম্বরটি সঠিক নয়, তাই প্রথম পৃষ্ঠা দেখানো হচ্ছে।`);
+    }
+    if (key === "sort") {
+      return t(`The “${en}” sort option is unavailable, so the default order is used.`, `“${bn}” সাজানোর অপশনটি নেই, তাই ডিফল্ট ক্রম ব্যবহার করা হচ্ছে।`);
+    }
+    if (key === "price-range") {
+      return t("The minimum was higher than the maximum, so the price bounds were swapped.", "সর্বনিম্ন দাম সর্বোচ্চ দামের চেয়ে বেশি ছিল, তাই দামের সীমা উল্টে দেওয়া হয়েছে।");
+    }
+    if (key === "min" || key === "max") {
+      return t(`The price “${en}” was ignored because it is not a number.`, `“${bn}” দামটি সংখ্যা নয় বলে উপেক্ষা করা হয়েছে।`);
+    }
+    return "";
+  }).filter(Boolean).join(" ");
+}
+
 const number = (value) =>
   value === null || value === "" || !Number.isFinite(Number(value))
     ? ""

@@ -1823,7 +1823,11 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(..)));
+        assert!(matches!(
+            err,
+            ApiError::TooManyRequestsRetryAfter(_, seconds)
+                if (1..=AUTH_LOCKOUT.as_secs()).contains(&seconds)
+        ));
         // A different email is unaffected (per-email scoping).
         register_user(&state, "other@nook.test", TEST_PASSWORD, "Other").await;
         assert!(login(
@@ -2160,7 +2164,11 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(..)));
+        assert!(matches!(
+            err,
+            ApiError::TooManyRequestsRetryAfter(_, seconds)
+                if (1..=AUTH_LOCKOUT.as_secs()).contains(&seconds)
+        ));
     }
 
     #[tokio::test]
@@ -2471,7 +2479,11 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(..)));
+        assert!(matches!(
+            err,
+            ApiError::TooManyRequestsRetryAfter(_, seconds)
+                if (1..=AUTH_LOCKOUT.as_secs()).contains(&seconds)
+        ));
     }
 
     #[tokio::test]

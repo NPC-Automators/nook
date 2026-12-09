@@ -496,7 +496,12 @@ function render(mode) {
       }
       dialog.close();
       currentMode = null;
-      window.dispatchEvent(new CustomEvent("nook:auth-changed"));
+      const next = authReturnTo();
+      if (next) {
+        location.replace(next);
+      } else {
+        window.dispatchEvent(new CustomEvent("nook:auth-changed"));
+      }
     } catch (err) {
       // ApiError carries the backend's message (e.g. "invalid email or
       // password"); network failures carry a plain message too.
@@ -512,6 +517,23 @@ function render(mode) {
   const first = form.querySelector("input");
   if (first) first.focus();
   return true;
+}
+
+function authReturnTo() {
+  const page = new URL(location.href);
+  const next = page.searchParams.get("next");
+  if (page.pathname !== "/commerce.html" || page.searchParams.get("view") !== "account" || !next?.startsWith("/")) {
+    return "";
+  }
+  try {
+    const target = new URL(next, page.origin);
+    if (target.origin === page.origin && ["/affiliate.html", "/admin.html"].includes(target.pathname)) {
+      return target.pathname + target.search + target.hash;
+    }
+  } catch {
+    // A malformed return path should never interrupt a successful sign-in.
+  }
+  return "";
 }
 
 /** Open the sign-in modal. Safe to call repeatedly; no-ops if already open. */

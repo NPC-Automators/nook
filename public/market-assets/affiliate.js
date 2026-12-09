@@ -241,7 +241,7 @@ function signedOutHTML() {
   const back = encodeURIComponent(location.pathname + location.search);
   return gateHTML(`
     <h2>${t("Sign in to open the Affiliate Center", "অ্যাফিলিয়েট সেন্টার খুলতে সাইন ইন করুন")}</h2>
-    <p>${t("The Affiliate Center shows your own clicks, orders and earnings, so it needs your Nook account. Sign in, then come back to this page.", "অ্যাফিলিয়েট সেন্টারে আপনার নিজের ক্লিক, অর্ডার ও আয় দেখা যায়, তাই আপনার Nook অ্যাকাউন্ট দরকার। সাইন ইন করে আবার এই পাতায় ফিরুন।")}</p>
+    <p>${t("Sign in with your Nook account to see your affiliate clicks, orders and earnings.", "আপনার অ্যাফিলিয়েট ক্লিক, অর্ডার ও আয় দেখতে Nook অ্যাকাউন্ট দিয়ে সাইন ইন করুন।")}</p>
     <p><a class="af-btn" href="/commerce.html?view=account&next=${back}">${t("Sign in", "সাইন ইন")}${icon("arrow")}</a>
     <a class="af-btn af-btn-quiet" href="/commerce.html?view=affiliate">${t("About the programme", "প্রোগ্রাম সম্পর্কে")}</a></p>`);
 }
