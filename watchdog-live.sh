@@ -68,7 +68,7 @@ if ! health_ok http://127.0.0.1:3000/; then
   pkill -f "node server[.]mjs" 2>/dev/null || true
   sleep 1
   cd "$NOOK" || exit 1
-  PORT=3000 BACKEND_URL=http://127.0.0.1:3001 nohup node server.mjs >> /tmp/nook-frontend.log 2>&1 9>&- &
+  TRUST_PROXY=loopback PORT=3000 BACKEND_URL=http://127.0.0.1:3001 nohup node server.mjs >> /tmp/nook-frontend.log 2>&1 9>&- &
   sleep 3
   if health_ok http://127.0.0.1:3000/; then
     log "frontend back up"
@@ -95,6 +95,27 @@ if [ -n "$CRED_FILE" ] && [ -s "$CRED_FILE" ] && [ -s "$NOOK/systemd/cloudflared
   token_ok=1
 fi
 if [ "$token_ok" -eq 1 ]; then
+  # nook-tunnel's private resolv.conf points at 127.0.0.1 — cloudflared
+  # SRV edge discovery needs sarah-dnsfwd (DoH forwarder). After a VM
+  # replacement /etc/systemd/system is wiped; if dnsfwd is missing the
+  # tunnel crash-loops and the public site 530s (2026-12-09 12:18
+  # Dhaka, fixed manually). Ensure it FIRST, same install pattern.
+  DNSFWD_SRC="$HOME/workspace/SARAH/systemd/sarah-dnsfwd.service"
+  DNSFWD_DST=/etc/systemd/system/sarah-dnsfwd.service
+  if [ -f "$DNSFWD_SRC" ] && ! cmp -s "$DNSFWD_SRC" "$DNSFWD_DST" 2>/dev/null; then
+    cp "$DNSFWD_SRC" "$DNSFWD_DST" && systemctl daemon-reload && systemctl enable sarah-dnsfwd.service >/dev/null 2>&1
+    log "tunnel: installed sarah-dnsfwd.service (nook-tunnel dependency)"
+  fi
+  if ! systemctl is-active --quiet sarah-dnsfwd.service; then
+    log "tunnel: sarah-dnsfwd down — starting (nook-tunnel dependency)"
+    systemctl start sarah-dnsfwd.service >/dev/null 2>&1
+    sleep 2
+    if systemctl is-active --quiet sarah-dnsfwd.service; then
+      log "tunnel: sarah-dnsfwd back up"
+    else
+      log "tunnel: sarah-dnsfwd restart FAILED"
+    fi
+  fi
   if ! cmp -s "$UNIT_SRC" "$UNIT_DST" 2>/dev/null; then
     cp "$UNIT_SRC" "$UNIT_DST" && systemctl daemon-reload && systemctl enable nook-tunnel.service >/dev/null 2>&1
     log "tunnel: installed nook-tunnel.service"
