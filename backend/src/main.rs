@@ -14,8 +14,9 @@
 //!   `{"data": ...}` (batch arrays included, e.g. `/orders/details`).
 //! * Errors: `{"error": {"code": ..., "message": ...}}`, including the
 //!   unmatched-route 404 and normalised rejections below.
-//! * Sole exception in this file: `GET /health` → `{"status": "ok"}`
-//!   (a liveness probe, not an API resource).
+//! * Sole exception in this file: the probes `GET /health` →
+//!   `{"status": "ok"}` and `GET /ready` →
+//!   `{"status": "ready", "db": "ok"}` (not API resources).
 //!
 //! The frontend `api()` helper unwraps `data` when present and passes
 //! paginated objects through, so both shapes reach UI callers as the
@@ -134,8 +135,62 @@ async fn cors_stamp_on_errors(
     res
 }
 
-async fn health() -> Json<serde_json::Value> {
-    Json(json!({ "status": "ok" }))
+/// Probe paths (Loop 39 B2): liveness + readiness, with the
+/// trailing-slash / `*z` spellings monitors commonly try. All are
+/// JSON, never the FE HTML page (`/health/` used to fall through to
+/// it). The FE (`server.mjs`, FE-owned) proxies exact `/health`
+/// only, so the other spellings are BE-direct until it proxies them.
+const PROBE_PATHS: &[&str] = &[
+    "/health", "/health/", "/healthz", "/ready", "/ready/", "/readyz",
+];
+
+fn is_probe_path(path: &str) -> bool {
+    PROBE_PATHS.contains(&path)
+}
+
+/// Cheap DB ping for the probes: one `SELECT 1`, bounded so a wedged
+/// pool answers 503 instead of hanging the watchdog.
+async fn db_ok(pool: &sqlx::SqlitePool) -> bool {
+    matches!(
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            sqlx::query_scalar::<_, i64>("SELECT 1").fetch_one(pool),
+        )
+        .await,
+        Ok(Ok(1))
+    )
+}
+
+/// `GET /health` (+ `/health/`, `/healthz`): watchdog-compatible —
+/// success body is exactly the historical `{"status": "ok"}` — but
+/// it now checks the DB (Loop 39 B2): a live process with a dead DB
+/// answers 503 `{"status": "error", "db": "error"}` instead of
+/// reporting healthy.
+async fn health(State(state): State<AppState>) -> Response {
+    if db_ok(&state.pool).await {
+        Json(json!({ "status": "ok" })).into_response()
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "status": "error", "db": "error" })),
+        )
+            .into_response()
+    }
+}
+
+/// `GET /ready` (+ `/ready/`, `/readyz`): readiness — 200
+/// `{"status": "ready", "db": "ok"}` only when the DB answers,
+/// else 503 `{"status": "not_ready", "db": "error"}`.
+async fn ready(State(state): State<AppState>) -> Response {
+    if db_ok(&state.pool).await {
+        Json(json!({ "status": "ready", "db": "ok" })).into_response()
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "status": "not_ready", "db": "error" })),
+        )
+            .into_response()
+    }
 }
 
 /// Real client IP from proxy headers (account-fix 2026-12-09).
@@ -220,7 +275,7 @@ async fn trusted_proxy_ip(
 /// watchdog redirects it to /tmp/nook-backend.log) — method, path,
 /// status, wall ms, resolved client IP. No query string (draft /
 /// reset tokens ride there), no bodies, no headers, no secrets.
-/// `/health` is skipped: the watchdog polls it every 2 minutes and
+/// Probe paths are skipped: the watchdog polls them every 2 minutes and
 /// it would drown real traffic. Layered INSIDE `trusted_proxy_ip`
 /// so the IP logged is the resolved client, and OUTSIDE the rate
 /// limiters/handlers so 429s and errors are logged too.
@@ -234,7 +289,7 @@ async fn request_log(req: axum::http::Request<axum::body::Body>, next: Next) -> 
         .unwrap_or_else(|| "-".to_string());
     let start = std::time::Instant::now();
     let res = next.run(req).await;
-    if path != "/health" {
+    if !is_probe_path(&path) {
         println!(
             "req method={method} path={path} status={} ms={} ip={ip}",
             res.status().as_u16(),
@@ -654,7 +709,7 @@ async fn response_policy(req: axum::http::Request<axum::body::Body>, next: Next)
     // Loop 31 (P3-6): /health had no Cache-Control at all (the FE
     // mints no-cache for it, direct BE did not) — a liveness answer
     // must never be heuristically cached.
-    let no_store = req.uri().path() == "/health"
+    let no_store = is_probe_path(req.uri().path())
         || needs_no_store(
             req.uri().path(),
             req.headers().contains_key(header::AUTHORIZATION),
@@ -753,6 +808,11 @@ fn build_router(state: AppState, config: &Config) -> Router {
     let cors = config.cors_layer();
     Router::new()
         .route("/health", get(health))
+        .route("/health/", get(health))
+        .route("/healthz", get(health))
+        .route("/ready", get(ready))
+        .route("/ready/", get(ready))
+        .route("/readyz", get(ready))
         // Uploaded product images (W8): stored under backend/uploads/.
         .route("/uploads/:file", get(nook_backend::uploads::serve_upload))
         // Nest-style routers (relative paths inside).
@@ -769,6 +829,8 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::disputes::router())
         .merge(nook_backend::routes::notifications::router())
         .merge(nook_backend::routes::slice_b4::router())
+        .merge(nook_backend::routes::affiliate::router())
+        .merge(nook_backend::routes::admin::router())
         .merge(nook_backend::routes::contact::router())
         // FX4 (W23-H1): unmatched routes answer the enveloped 404
         // instead of axum's empty-body default.
@@ -903,6 +965,12 @@ mod tests {
         Json(json!({ "ok": true }))
     }
 
+    /// Generic 200 stub for middleware tests (the real `health`
+    /// handler needs `State<AppState>` since Loop 39 B2).
+    async fn ok_stub() -> Json<serde_json::Value> {
+        Json(json!({ "status": "ok" }))
+    }
+
     #[tokio::test]
     async fn json_rejection_is_enveloped() {
         // A missing required field is a 422 whose body must be the
@@ -989,7 +1057,7 @@ mod tests {
     #[tokio::test]
     async fn fallback_returns_enveloped_404() {
         let app = Router::new()
-            .route("/t", get(health))
+            .route("/t", get(ok_stub))
             .fallback(fallback_404)
             .layer(middleware::from_fn(json_rejection_envelope));
         let res = app
@@ -1159,7 +1227,7 @@ mod tests {
         // `Server-Timing: app;dur=<ms>` so render profiling can split
         // backend time from browser time.
         let app = Router::new()
-            .route("/t", get(health))
+            .route("/t", get(ok_stub))
             .layer(middleware::from_fn(server_timing));
         let res = app
             .oneshot(
@@ -1328,7 +1396,7 @@ mod tests {
         // as build_router (security inside, response_policy
         // outside) and assert the guarantee holds for both.
         let app = Router::new()
-            .route("/t", get(health))
+            .route("/t", get(ok_stub))
             .fallback(fallback_404)
             .layer(middleware::from_fn(security_headers))
             .layer(middleware::from_fn(json_rejection_envelope))
@@ -1960,7 +2028,7 @@ mod tests {
         // wrong-method call must answer the standard envelope, with
         // the `Allow` header preserved.
         let app = Router::new()
-            .route("/t", get(health))
+            .route("/t", get(ok_stub))
             .layer(middleware::from_fn(json_rejection_envelope));
         let res = app
             .oneshot(
@@ -1998,7 +2066,7 @@ mod tests {
             )
         }
         let app = Router::new()
-            .route("/t", get(health).post(already_json))
+            .route("/t", get(ok_stub).post(already_json))
             .layer(middleware::from_fn(json_rejection_envelope));
         // POST /t hits the handler (not axum's default 405), so the
         // middleware must pass its JSON envelope through untouched.
@@ -2018,5 +2086,80 @@ mod tests {
             .unwrap();
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["error"]["code"], "custom_405");
+    }
+
+    #[tokio::test]
+    async fn health_and_ready_check_db() {
+        // Loop 39 (B2): /health keeps the watchdog shape
+        // {"status":"ok"} but checks the DB; /ready is the readiness
+        // JSON; /health/ is JSON, not HTML. Dead DB -> 503 both.
+        let dir = std::env::temp_dir().join(format!("nook-test-probes-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = Config {
+            database_url: format!("sqlite://{}/test.db?mode=rwc", dir.display()),
+            jwt_secret: "test-secret".to_string(),
+            port: 3001,
+            cors_origins: vec!["http://localhost:3000".to_string()],
+            trust_proxy: TrustProxy::loopback(),
+        };
+        let pool = db::connect_and_migrate(&config.database_url)
+            .await
+            .expect("migrations must run");
+        let state = AppState {
+            pool: pool.clone(),
+            jwt_secret: config.jwt_secret.clone(),
+        };
+        let app = build_router(state, &config);
+        let get = |uri: &'static str| {
+            axum::http::Request::builder()
+                .method("GET")
+                .uri(uri)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        for (uri, status_field) in [
+            ("/health", "ok"),
+            ("/health/", "ok"),
+            ("/healthz", "ok"),
+            ("/ready", "ready"),
+            ("/ready/", "ready"),
+            ("/readyz", "ready"),
+        ] {
+            let res = app.clone().oneshot(get(uri)).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{uri}");
+            assert_eq!(
+                res.headers().get(header::CACHE_CONTROL).unwrap(),
+                "no-store",
+                "{uri}"
+            );
+            let ct = res
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_string();
+            assert!(ct.starts_with("application/json"), "{uri} ct {ct}");
+            let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(v["status"], status_field, "{uri}");
+            if uri.starts_with("/ready") {
+                assert_eq!(v["db"], "ok", "{uri}");
+            }
+        }
+        // Dead DB: both probes fail closed with 503 JSON.
+        pool.close().await;
+        for uri in ["/health", "/ready"] {
+            let res = app.clone().oneshot(get(uri)).await.unwrap();
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(v["db"], "error", "{uri}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#19191F" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/favicon.ico" />
+    <title>Admin Dashboard — Nook</title>
+    <!-- Same token/font source as commerce.html + affiliate.html:
+         market.css owns the palette (--red #F45116, --ink, --muted,
+         --line …) and the Plus Jakarta Sans @font-face. admin.css
+         only adds the admin shell + shared admin components.
+         Module views (admin-catalog.js, admin-orders.js,
+         admin-affiliate.js, admin-finance.js, admin-marketing.js,
+         admin-support.js) are dynamic-imported by admin.js AFTER the
+         window.NookAdmin registry exists, so a missing module file
+         degrades to an honest "module unavailable" state instead of
+         breaking the shell. -->
+    <link rel="stylesheet" href="/market-assets/market.css" />
+    <link rel="stylesheet" href="/market-assets/admin.css" />
+    <script type="module" src="/market-assets/admin.js"></script>
+  </head>
+  <body class="ad-body">
+    <div id="ad-root">
+      <div class="ad-boot" role="status" aria-label="Loading Admin Dashboard">
+        <span class="ad-boot-mark">nook<span class="ad-dot">.</span></span>
+        <span class="ad-boot-bar" aria-hidden="true"></span>
+      </div>
+    </div>
+    <noscript>
+      <p style="padding:24px;font-family:system-ui,sans-serif">
+        The Nook Admin Dashboard needs JavaScript. Please enable it, or
+        <a href="/commerce.html">return to the storefront</a>.
+      </p>
+    </noscript>
+  </body>
+</html>

@@ -74,7 +74,7 @@
    this worker's ignoreSearch shell match + the CF cache), pwa.js
    registers /sw.js?v=nook-v85 with updateViaCache:"none" + update(),
    and SHELL_FILES below use the same versioned paths. */
-const CACHE_VERSION = "nook-v103"; // Seller Center redesign Waves 1-3 final (shell/overview, orders/products, finance/customers/settings) + Council Loop 36, 2026-12-09
+const CACHE_VERSION = "nook-v109"; // Admin Dashboard build (admin.html + admin-*.js/css lazy, not precached) on Council Loop 41, 2026-12-09
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
@@ -142,6 +142,27 @@ const SHELL_FILES = [
 
 function isApiRequest(url) {
   return url.pathname.startsWith("/api/");
+}
+
+/* Council Loop 39 round 2: backend probe spellings are network
+   only, exactly like API JSON. They used to fall into the
+   stale-while-revalidate static branch, so a SW-controlled
+   fetch("/ready") could be answered with a cached 200 (masking a
+   dead backend) and the `no-store` probe JSON was stored in the
+   shell cache. Exact-match set mirrors server.mjs PROBE_PATHS.
+   CACHE_VERSION deliberately NOT bumped (Loop 39 order): the
+   byte-changed worker still updates under the same cache name. */
+const PROBE_PATHS = new Set([
+  "/health",
+  "/health/",
+  "/healthz",
+  "/ready",
+  "/ready/",
+  "/readyz",
+]);
+
+function isProbeRequest(url) {
+  return PROBE_PATHS.has(url.pathname);
 }
 
 function isProductImage(url) {
@@ -379,8 +400,11 @@ self.addEventListener("fetch", (event) => {
   if (!isSameOrigin(url)) return; // Cross-origin: let the browser handle it.
 
   // API JSON: network only. Never cache, never serve a stale catalogue,
-  // order, cart or auth response as if it were current.
-  if (isApiRequest(url)) return;
+  // order, cart or auth response as if it were current. Probe JSON
+  // (Loop 39 round 2) likewise: a cached probe verdict is a false
+  // health signal, and a probe navigation must never fall back to
+  // the offline shell.
+  if (isApiRequest(url) || isProbeRequest(url)) return;
 
   /* Council Loop 30 (fix-server): Range requests go straight to
      the network. The server now answers real 206/416 slices

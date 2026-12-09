@@ -1,0 +1,1286 @@
+// ============================================================
+// Nook Admin Dashboard — shell, router, Dashboard + User Mgmt.
+// Owner: SHELL+OVERVIEW+USERS specialist. Other specialists add
+// module files (admin-catalog.js, admin-orders.js,
+// admin-affiliate.js, admin-finance.js, admin-marketing.js,
+// admin-support.js) which this shell dynamic-imports AFTER the
+// registry below exists; a missing file never breaks the shell.
+//
+// REGISTRY CONTRACT (exact — code against this):
+//   window.NookAdmin = {
+//     register(id, renderFn),   // id = route id, e.g. "orders/all"
+//                               // renderFn(container, params)
+//                               //   container: empty <div> to paint
+//                               //   params: URLSearchParams of route
+//                               //   may be async; shell shows
+//                               //   skeleton until it settles and
+//                               //   an error state if it throws
+//     api(path, opts),          // api.js client (JWT, JSON, ApiError)
+//     esc(value),               // HTML-escape for template strings
+//     L(en, bn),                // EN/BN string by current language
+//     lang(),                   // "en" | "bn"
+//     fmtTk(n),                 // "৳1,234" (Bengali digits in BN)
+//     fmtNum(n),                // locale-grouped number
+//     fmtDate(s),               // localized date+time, "—" if invalid
+//     badge(status),            // semantic status badge HTML
+//     toast(msg, type),         // type: "success"|"error"|undefined
+//     confirmDialog({title, body, confirmLabel, danger}),
+//                               // -> Promise<boolean>
+//     pageHeader({title, subtitle, actionsHtml}), // -> HTML string
+//     emptyState(msg),          // -> HTML string
+//     errorState(err, retryFn), // -> HTML; retry button is wired by
+//                               //    the shell via data attributes
+//     skeleton(),               // -> loading skeleton HTML
+//     pagination({page, perPage, total, onPage}),
+//                               // -> HTML; clicks wired by shell,
+//                               //    onPage(newPage) is called
+//     debounce(fn, ms),
+//     navigate(route),          // e.g. navigate("orders/all?q=123")
+//   }
+//   Extras (additive, safe to use): icon(name), openDrawer(title,
+//   html), closeDrawer(), me (current admin user object).
+// Shared CSS classes: see the contract comment atop admin.css.
+// Routes are hash-based: /admin.html#/orders/all?q=…
+// ============================================================
+
+import { api, isLoggedIn, logout, me as fetchMe, getToken } from "/market-assets/api.js";
+import { storeLanguage, updateLanguage } from "/market-assets/store-language.js";
+
+/* ---------------- helpers ---------------- */
+export const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const lang = () => (storeLanguage() === "bn" ? "bn" : "en");
+const L = (en, bn) => (lang() === "bn" ? bn : en);
+const fmtNum = (v) => new Intl.NumberFormat(lang() === "bn" ? "bn-BD" : "en-BD").format(Number(v) || 0);
+const fmtTk = (v) => `৳${fmtNum(Math.round(Number(v) || 0))}`;
+function fmtDate(s) {
+  if (!s) return "—";
+  const d = new Date(String(s).replace(" ", "T") + (String(s).includes("T") || String(s).endsWith("Z") ? "" : "Z"));
+  if (Number.isNaN(d.getTime())) return esc(s);
+  return d.toLocaleString(lang() === "bn" ? "bn-BD" : "en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+function relTime(s) {
+  const d = new Date(String(s ?? "").replace(" ", "T") + (String(s ?? "").includes("T") ? "" : "Z"));
+  if (Number.isNaN(d.getTime())) return "";
+  const mins = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
+  if (mins < 1) return L("just now", "এইমাত্র");
+  if (mins < 60) return L(`${mins} min ago`, `${fmtNum(mins)} মিনিট আগে`);
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return L(`${hrs} hr ago`, `${fmtNum(hrs)} ঘণ্টা আগে`);
+  const days = Math.round(hrs / 24);
+  if (days < 30) return L(`${days} d ago`, `${fmtNum(days)} দিন আগে`);
+  return fmtDate(s);
+}
+const debounce = (fn, ms = 300) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+const pick = (obj, keys, fallback = undefined) => { for (const k of keys) if (obj && obj[k] !== undefined && obj[k] !== null) return obj[k]; return fallback; };
+const asList = (res, keys = ["items", "data", "results", "rows"]) => {
+  if (Array.isArray(res)) return { items: res, total: res.length };
+  for (const k of keys) if (Array.isArray(res?.[k])) return { items: res[k], total: Number(pick(res, ["total", "count", "total_count"], res[k].length)) };
+  return { items: [], total: 0 };
+};
+const maskId = (id) => { const s = String(id ?? ""); return s.length > 12 ? `${s.slice(0, 8)}…${s.slice(-4)}` : s; };
+const initials = (name, email) => (String(name || email || "A").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("") || "A").toUpperCase();
+
+const BADGE_KIND = {
+  approved: "success", active: "success", completed: "success", delivered: "success", paid: "success",
+  success: "success", verified: "success", resolved: "success", published: "success", live: "success",
+  pending: "warning", under_review: "warning", processing: "warning", awaiting: "warning", open: "warning",
+  shipped: "info", in_transit: "info", info: "info", admin: "brand", seller: "info", buyer: "neutral", affiliate: "brand",
+  rejected: "danger", suspended: "danger", banned: "danger", cancelled: "danger", canceled: "danger",
+  failed: "danger", disputed: "danger", refunded: "neutral", closed: "neutral", inactive: "neutral", draft: "neutral",
+};
+function badge(status) {
+  const s = String(status ?? "—");
+  const kind = BADGE_KIND[s.toLowerCase().replace(/[\s-]/g, "_")] || "neutral";
+  return `<span class="ad-badge is-${kind}">${esc(s.replace(/_/g, " "))}</span>`;
+}
+
+/* ---------------- icons (inline outline SVG, one family) ---------------- */
+const ICON_PATHS = {
+  home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M17.8 15.3c2 .7 3.3 2.2 3.7 4.7"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M3 3h2l2.4 12.2a1.5 1.5 0 0 0 1.5 1.2h8.9a1.5 1.5 0 0 0 1.5-1.2L21 7H6"/>',
+  link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  wallet: '<path d="M3 7a2 2 0 0 1 2-2h13a1 1 0 0 1 1 1v2"/><path d="M3 7v11a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2Z"/><circle cx="16.5" cy="14.5" r="1" fill="currentColor"/>',
+  mega: '<path d="m3 11 14-6v14L3 13v-2Z"/><path d="M7 13v5a2 2 0 0 0 4 0v-3.5"/>',
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+  bell: '<path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  chev: '<path d="m9 6 6 6-6 6"/>',
+  chevD: '<path d="m6 9 6 6 6-6"/>',
+  arrow: '<path d="M4 12h15M13 6l6 6-6 6"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  store: '<path d="M4 7 5.5 3h13L20 7M4 7h16v3a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0A2.7 2.7 0 0 1 4 10V7Z"/><path d="M5.5 13.5V21h13v-7.5M9.5 21v-5h5v5"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/>',
+  bolt: '<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/>',
+  pie: '<path d="M12 3a9 9 0 1 0 9 9h-9V3Z"/><path d="M14.5 2.6A9 9 0 0 1 21.4 9.5H14.5V2.6Z"/>',
+  trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4a2 2 0 0 0 2 4h1M17 6h3a2 2 0 0 1-2 4h-1"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4a3 3 0 0 1 6 0M9 11h6M9 15h4"/>',
+  rocket: '<path d="M5 15c-1.5 1.2-2 5-2 5s3.8-.5 5-2M14 4c3-2 7-2 7-2s0 4-2 7l-8 8H5v-6l9-7Z"/><circle cx="14.5" cy="9.5" r="1.8"/>',
+  shield: '<path d="M12 3 5 5.5v5c0 4.6 3 8.4 7 10 4-1.6 7-5.4 7-10v-5L12 3Z"/><path d="m9 11.5 2.2 2.2L15.5 9.5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>',
+  userPlus: '<circle cx="10" cy="8" r="3.5"/><path d="M3 20c.8-3.4 3.6-5 7-5 1.6 0 3 .4 4.2 1.2M18 15v6M15 18h6"/>',
+  out: '<path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3M16 17l5-5-5-5M21 12H9"/>',
+  alert: '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4.5M12 17.5v.1"/>',
+  inbox: '<path d="M3 13 5.5 4h13L21 13v6a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19v-6Z"/><path d="M3 13h6l1.5 2.5h3L15 13h6"/>',
+  doc: '<path d="M6 2.5h8L19 7v14.5H6v-19Z"/><path d="M13.5 2.5V7.5H19M9 13h6M9 17h6"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+  check: '<path d="m4.5 12.5 5 5L19.5 7"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5"/>',
+};
+const icon = (name, size = 19) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ICON_PATHS.grid}</svg>`;
+
+/* ---------------- navigation (brief §3, 8 groups) ---------------- */
+const NAV = [
+  { id: "dashboard", icon: "home", en: "Dashboard", bn: "ড্যাশবোর্ড" },
+  { id: "users", icon: "users", en: "User Management", bn: "ব্যবহারকারী ব্যবস্থাপনা", children: [
+    ["users/buyers", "Buyer Management", "ক্রেতা ব্যবস্থাপনা"],
+    ["users/sellers", "Seller Management", "বিক্রেতা ব্যবস্থাপনা"],
+    ["users/affiliates", "Affiliate Management", "অ্যাফিলিয়েট ব্যবস্থাপনা"],
+    ["users/kyc", "KYC & Verification", "KYC ও যাচাইকরণ"],
+    ["users/permissions", "Account Status & Permissions", "অ্যাকাউন্ট অবস্থা ও অনুমতি"],
+  ]},
+  { id: "products", icon: "box", en: "Product Management", bn: "পণ্য ব্যবস্থাপনা", children: [
+    ["products/all", "All Products", "সব পণ্য"],
+    ["products/moderation", "Product Approval & Moderation", "পণ্য অনুমোদন ও মডারেশন"],
+    ["products/categories", "Categories & Subcategories", "ক্যাটাগরি ও সাবক্যাটাগরি"],
+    ["products/brands", "Brands & Product Attributes", "ব্র্যান্ড ও পণ্যের বৈশিষ্ট্য"],
+    ["products/reports", "Product Reports & Complaints", "পণ্যের রিপোর্ট ও অভিযোগ"],
+  ]},
+  { id: "orders", icon: "cart", en: "Order Management", bn: "অর্ডার ব্যবস্থাপনা", children: [
+    ["orders/all", "All Orders", "সব অর্ডার"],
+    ["orders/seller-wise", "Seller-Wise Orders", "বিক্রেতা অনুযায়ী অর্ডার"],
+    ["orders/fulfillment", "Order Status & Fulfillment", "অর্ডারের অবস্থা ও পূরণ"],
+    ["orders/shipping", "Shipping & Courier Tracking", "শিপিং ও কুরিয়ার ট্র্যাকিং"],
+    ["orders/cancellations", "Cancellation & Returns", "বাতিল ও ফেরত"],
+    ["orders/refunds", "Refunds & Disputes", "রিফান্ড ও বিরোধ"],
+  ]},
+  { id: "affiliate", icon: "link", en: "Affiliate Management", bn: "অ্যাফিলিয়েট ব্যবস্থাপনা", children: [
+    ["affiliate/accounts", "Affiliate Accounts", "অ্যাফিলিয়েট অ্যাকাউন্ট"],
+    ["affiliate/commission-settings", "Product-Wise Commission Settings", "পণ্য অনুযায়ী কমিশন সেটিংস"],
+    ["affiliate/tracking", "Affiliate Link & Conversion Tracking", "লিংক ও কনভার্সন ট্র্যাকিং"],
+    ["affiliate/commission-approval", "Commission Approval", "কমিশন অনুমোদন"],
+    ["affiliate/reports", "Affiliate Performance Reports", "অ্যাফিলিয়েট পারফরম্যান্স রিপোর্ট"],
+  ]},
+  { id: "finance", icon: "wallet", en: "Financial Management", bn: "আর্থিক ব্যবস্থাপনা", children: [
+    ["finance/payments", "Payment Management", "পেমেন্ট ব্যবস্থাপনা"],
+    ["finance/seller-settlements", "Seller Commission & Settlements", "বিক্রেতা কমিশন ও নিষ্পত্তি"],
+    ["finance/affiliate-payouts", "Affiliate Commission & Payouts", "অ্যাফিলিয়েট কমিশন ও পেআউট"],
+    ["finance/withdrawals", "Withdrawal Requests", "উত্তোলনের অনুরোধ"],
+    ["finance/refunds", "Refund Transactions", "রিফান্ড লেনদেন"],
+    ["finance/revenue", "Platform Revenue", "প্ল্যাটফর্ম আয়"],
+    ["finance/transactions", "Financial Reports & Transaction History", "আর্থিক রিপোর্ট ও লেনদেন ইতিহাস"],
+  ]},
+  { id: "marketing", icon: "mega", en: "Marketing & Promotions", bn: "মার্কেটিং ও প্রমোশন", children: [
+    ["marketing/coupons", "Coupon & Discount Management", "কুপন ও ছাড় ব্যবস্থাপনা"],
+    ["marketing/ads", "Advertisement Management", "বিজ্ঞাপন ব্যবস্থাপনা"],
+    ["marketing/banners", "Banner Management", "ব্যানার ব্যবস্থাপনা"],
+    ["marketing/campaigns", "Promotional Campaigns", "প্রমোশনাল ক্যাম্পেইন"],
+  ]},
+  { id: "support", icon: "gear", en: "Support & Settings", bn: "সাপোর্ট ও সেটিংস", children: [
+    ["support/tickets", "Support Tickets", "সাপোর্ট টিকিট"],
+    ["support/reviews", "Review & Rating Moderation", "রিভিউ ও রেটিং মডারেশন"],
+    ["support/notifications", "Notification Management", "নোটিফিকেশন ব্যবস্থাপনা"],
+    ["support/settings", "Website & Platform Settings", "ওয়েবসাইট ও প্ল্যাটফর্ম সেটিংস"],
+    ["support/roles", "Admin Roles & Permissions", "অ্যাডমিন ভূমিকা ও অনুমতি"],
+    ["support/logs", "Security & Activity Logs", "নিরাপত্তা ও কার্যকলাপ লগ"],
+    ["support/backup", "Database & Backup Management", "ডাটাবেস ও ব্যাকআপ ব্যবস্থাপনা"],
+  ]},
+];
+const ROUTE_LABEL = {};
+for (const g of NAV) {
+  if (!g.children) ROUTE_LABEL[g.id] = g;
+  for (const [id, en, bn] of g.children || []) ROUTE_LABEL[id] = { en, bn, group: g };
+}
+const routeLabel = (id) => { const r = ROUTE_LABEL[id]; return r ? L(r.en, r.bn) : id; };
+
+/* ---------------- registry + shared components ---------------- */
+const registry = new Map();
+const state = { user: null, route: "dashboard", params: new URLSearchParams(), openGroups: new Set(), rail: false, overviewCache: null };
+let cbSeq = 0;
+const callbacks = new Map(); // data-cb id -> fn (pagination / retry)
+
+function toast(msg, type) {
+  let wrap = document.querySelector(".ad-toast-wrap");
+  if (!wrap) { wrap = document.createElement("div"); wrap.className = "ad-toast-wrap"; wrap.setAttribute("aria-live", "polite"); document.body.append(wrap); }
+  const el = document.createElement("div");
+  el.className = `ad-toast${type ? ` is-${type}` : ""}`;
+  el.innerHTML = `${icon(type === "error" ? "alert" : "check", 17)}<span>${esc(msg)}</span>`;
+  wrap.append(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+function confirmDialog({ title, body, confirmLabel, danger } = {}) {
+  return new Promise((resolve) => {
+    const prevFocus = document.activeElement;
+    const scrim = document.createElement("div");
+    scrim.className = "ad-scrim";
+    scrim.innerHTML = `<div class="ad-modal" role="alertdialog" aria-modal="true" aria-label="${esc(title || "")}">
+      <h2>${esc(title || L("Are you sure?", "আপনি কি নিশ্চিত?"))}</h2>
+      <div class="ad-modal-body">${body ? `<p>${esc(body)}</p>` : ""}</div>
+      <div class="ad-modal-actions">
+        <button type="button" class="ad-btn ad-btn-secondary" data-act="cancel">${L("Cancel", "বাতিল")}</button>
+        <button type="button" class="ad-btn ${danger ? "ad-btn-danger" : "ad-btn-primary"}" data-act="ok">${esc(confirmLabel || L("Confirm", "নিশ্চিত করুন"))}</button>
+      </div></div>`;
+    document.body.append(scrim);
+    const done = (v) => { scrim.remove(); document.removeEventListener("keydown", onKey); prevFocus?.focus?.(); resolve(v); };
+    const onKey = (e) => { if (e.key === "Escape") done(false); };
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", (e) => { if (e.target === scrim) done(false); });
+    scrim.querySelector('[data-act="cancel"]').addEventListener("click", () => done(false));
+    scrim.querySelector('[data-act="ok"]').addEventListener("click", () => done(true));
+    scrim.querySelector('[data-act="cancel"]').focus();
+  });
+}
+
+let drawerEl = null;
+function closeDrawer() { drawerEl?.remove(); drawerEl = null; document.removeEventListener("keydown", drawerKey); }
+function drawerKey(e) { if (e.key === "Escape") closeDrawer(); }
+function openDrawer(title, html) {
+  closeDrawer();
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `<div class="ad-drawer-scrim2" data-close></div>
+    <aside class="ad-drawer" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="ad-drawer-head"><h2>${esc(title)}</h2>
+        <button type="button" class="ad-icon-btn plain" data-close aria-label="${L("Close", "বন্ধ করুন")}">${icon("x")}</button></div>
+      <div class="ad-drawer-body">${html}</div>
+    </aside>`;
+  document.body.append(wrap);
+  drawerEl = wrap;
+  wrap.querySelectorAll("[data-close]").forEach((el) => el.addEventListener("click", closeDrawer));
+  document.addEventListener("keydown", drawerKey);
+  wrap.querySelector(".ad-drawer-head button")?.focus();
+  return wrap.querySelector(".ad-drawer-body");
+}
+
+const skeleton = () => `<div class="ad-skeleton" role="status" aria-label="${L("Loading", "লোড হচ্ছে")}">
+  <div class="ad-skel" style="height:34px;width:38%"></div>
+  <div class="ad-skel" style="height:110px"></div>
+  <div class="ad-skel" style="height:220px"></div></div>`;
+const emptyState = (msg) => `<div class="ad-empty">${icon("inbox", 34)}<h3>${esc(msg || L("Nothing here yet", "এখানে এখনো কিছু নেই"))}</h3></div>`;
+function errorState(err, retryFn) {
+  const id = ++cbSeq;
+  if (typeof retryFn === "function") callbacks.set(id, retryFn);
+  const msg = err?.status === 403
+    ? L("You do not have permission for this data. The server refused the request.", "এই তথ্যের অনুমতি আপনার নেই। সার্ভার অনুরোধটি প্রত্যাখ্যান করেছে।")
+    : err?.status === 404
+      ? L("This admin API is not available yet (404). The screen will work once the backend endpoint is wired.", "এই অ্যাডমিন API এখনো পাওয়া যাচ্ছে না (404)। ব্যাকএন্ড এন্ডপয়েন্ট যুক্ত হলেই স্ক্রিনটি কাজ করবে।")
+      : (err?.message || L("Something went wrong loading this data.", "তথ্য লোড করতে সমস্যা হয়েছে।"));
+  return `<div class="ad-error" role="alert">${icon("alert", 34)}
+    <h3>${L("Could not load", "লোড করা যায়নি")}</h3><p>${esc(msg)}</p>
+    ${typeof retryFn === "function" ? `<button type="button" class="ad-btn ad-btn-secondary" data-cb="${id}">${icon("refresh", 16)}${L("Try again", "আবার চেষ্টা করুন")}</button>` : ""}
+  </div>`;
+}
+function pagination({ page = 1, perPage = 20, total = 0, onPage } = {}) {
+  const pages = Math.max(1, Math.ceil(total / perPage));
+  if (total <= perPage && page <= 1) return `<div class="ad-pagination"><span class="ad-pg-info">${L(`${fmtNum(total)} result(s)`, `${fmtNum(total)}টি ফলাফল`)}</span></div>`;
+  const id = ++cbSeq;
+  if (typeof onPage === "function") callbacks.set(id, onPage);
+  const nums = [];
+  for (let p = 1; p <= pages; p++) if (p === 1 || p === pages || Math.abs(p - page) <= 2) nums.push(p);
+  let last = 0; let btns = "";
+  for (const p of nums) {
+    if (p - last > 1) btns += `<span aria-hidden="true">…</span>`;
+    btns += `<button type="button" data-cb="${id}" data-page="${p}" class="${p === page ? "is-active" : ""}" ${p === page ? 'aria-current="page"' : ""}>${fmtNum(p)}</button>`;
+    last = p;
+  }
+  return `<nav class="ad-pagination" aria-label="${L("Pagination", "পেজিনেশন")}">
+    <span class="ad-pg-info">${L(`Page ${fmtNum(page)} of ${fmtNum(pages)} · ${fmtNum(total)} result(s)`, `পৃষ্ঠা ${fmtNum(page)} / ${fmtNum(pages)} · ${fmtNum(total)}টি ফলাফল`)}</span>
+    <button type="button" data-cb="${id}" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""} aria-label="${L("Previous page", "আগের পৃষ্ঠা")}">‹</button>
+    ${btns}
+    <button type="button" data-cb="${id}" data-page="${page + 1}" ${page >= pages ? "disabled" : ""} aria-label="${L("Next page", "পরের পৃষ্ঠা")}">›</button>
+  </nav>`;
+}
+function pageHeader({ title, subtitle, actionsHtml } = {}) {
+  const r = ROUTE_LABEL[state.route];
+  const crumb = r?.group ? `<div class="ad-breadcrumb">${esc(L(r.group.en, r.group.bn))} / ${esc(routeLabel(state.route))}</div>` : "";
+  return `<div class="ad-page-head"><div>${crumb}
+    <h2 class="ad-page-title">${esc(title || routeLabel(state.route))}</h2>
+    ${subtitle ? `<p class="ad-page-sub">${esc(subtitle)}</p>` : ""}</div>
+    ${actionsHtml ? `<div class="ad-page-actions">${actionsHtml}</div>` : ""}</div>`;
+}
+function navigate(route) {
+  const target = `#/${String(route).replace(/^#?\/?/, "")}`;
+  if (location.hash === target) renderRoute();
+  else location.hash = target;
+}
+
+window.NookAdmin = {
+  register(id, renderFn) {
+    registry.set(id, renderFn);
+    if (state.user && state.route === id) renderRoute();
+  },
+  api, esc, L, lang, fmtTk, fmtNum, fmtDate, badge, toast,
+  confirmDialog, pageHeader, emptyState, errorState, skeleton,
+  pagination, debounce, navigate,
+  icon, openDrawer, closeDrawer,
+  get me() { return state.user; },
+};
+// Delegated wiring for pagination / retry buttons rendered as HTML.
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest?.("[data-cb]");
+  if (!btn || btn.disabled) return;
+  const fn = callbacks.get(Number(btn.dataset.cb));
+  if (fn) fn(btn.dataset.page ? Number(btn.dataset.page) : undefined);
+});
+
+/* ---------------- shell ---------------- */
+const root = document.getElementById("ad-root");
+
+function parseHash() {
+  const raw = location.hash.replace(/^#\/?/, "");
+  const [path, qs] = raw.split("?");
+  return { route: path || "dashboard", params: new URLSearchParams(qs || "") };
+}
+
+function sidebarHtml() {
+  const u = state.user || {};
+  const groups = NAV.map((g) => {
+    if (!g.children) {
+      return `<div class="ad-nav-group"><a class="ad-nav-item ${state.route === g.id ? "is-active" : ""}" href="#/${g.id}" ${state.route === g.id ? 'aria-current="page"' : ""}>${icon(g.icon)}<span class="ad-nav-label">${esc(L(g.en, g.bn))}</span></a></div>`;
+    }
+    const activeChild = g.children.some(([id]) => id === state.route);
+    const open = state.openGroups.has(g.id) || activeChild;
+    return `<div class="ad-nav-group ${open ? "is-open" : ""} ${activeChild ? "is-active" : ""}">
+      <button type="button" class="ad-nav-item" data-group="${g.id}" aria-expanded="${open}" title="${esc(L(g.en, g.bn))}">
+        ${icon(g.icon)}<span class="ad-nav-label">${esc(L(g.en, g.bn))}</span>
+        <span class="ad-nav-chev">${icon("chev", 15)}</span></button>
+      <div class="ad-nav-children">${g.children.map(([id, en, bn]) =>
+        `<a class="ad-nav-child ${state.route === id ? "is-active" : ""}" href="#/${id}" ${state.route === id ? 'aria-current="page"' : ""}><span class="ad-nav-label">${esc(L(en, bn))}</span></a>`).join("")}
+      </div></div>`;
+  }).join("");
+  return `<aside class="ad-sidebar" aria-label="${L("Admin navigation", "অ্যাডমিন নেভিগেশন")}">
+    <div class="ad-brand"><a class="ad-brand-mark" href="#/dashboard">nook<span class="ad-dot">.</span></a>
+      <span class="ad-brand-tag">Admin</span></div>
+    <nav class="ad-nav">${groups}</nav>
+    <div class="ad-sidebar-foot">
+      <div class="ad-sidebar-user"><span class="ad-avatar" aria-hidden="true">${esc(initials(u.name, u.email))}</span>
+        <div style="min-width:0"><div class="ad-su-name">${esc(u.name || u.email || "Admin")}</div>
+        <div class="ad-su-role">${esc(u.role === "admin" ? L("Super Admin", "সুপার অ্যাডমিন") : (u.role || ""))}</div></div></div>
+      <div class="ad-sidebar-copy">© ${new Date().getFullYear()} Nook. ${L("All rights reserved.", "সর্বস্বত্ব সংরক্ষিত।")}</div>
+    </div></aside>`;
+}
+
+function topbarHtml() {
+  const u = state.user || {};
+  const r = ROUTE_LABEL[state.route];
+  const title = state.route === "dashboard" ? L("Admin Dashboard", "অ্যাডমিন ড্যাশবোর্ড")
+    : (r?.group ? L(r.group.en, r.group.bn) : routeLabel(state.route));
+  const sub = state.route === "dashboard"
+    ? L("Overview of your platform performance and activities.", "আপনার প্ল্যাটফর্মের পারফরম্যান্স ও কার্যকলাপের সারসংক্ষেপ।")
+    : routeLabel(state.route);
+  return `<header class="ad-topbar">
+    <button type="button" class="ad-icon-btn plain" id="ad-menu-btn" aria-label="${L("Toggle navigation", "নেভিগেশন চালু/বন্ধ")}">${icon("menu", 21)}</button>
+    <div class="ad-topbar-title"><h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}</div>
+    <div class="ad-lang" role="group" aria-label="Language / ভাষা">
+      <button type="button" data-lang="en" class="${lang() === "en" ? "is-active" : ""}">EN</button>
+      <button type="button" data-lang="bn" class="${lang() === "bn" ? "is-active" : ""}">বাং</button>
+    </div>
+    <a class="ad-icon-btn" href="#/support/tickets" id="ad-bell" aria-label="${L("Support tickets needing attention", "মনোযোগ প্রয়োজন এমন সাপোর্ট টিকিট")}">${icon("bell", 20)}</a>
+    <div class="ad-profile">
+      <button type="button" class="ad-profile-btn" id="ad-profile-btn" aria-haspopup="menu" aria-expanded="false">
+        <span class="ad-avatar" aria-hidden="true">${esc(initials(u.name, u.email))}</span>
+        <span class="ad-profile-meta"><b>${esc(u.name || "Admin")}</b><span>${L("Super Admin", "সুপার অ্যাডমিন")}</span></span>
+        ${icon("chevD", 15)}
+      </button>
+      <div class="ad-menu" id="ad-profile-menu" role="menu" hidden>
+        <div class="ad-menu-head"><b>${esc(u.name || "Admin")}</b><span>${esc(u.email || "")}</span></div>
+        <a href="/commerce.html" role="menuitem">${icon("store", 17)}${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
+        <a href="#/users/permissions" role="menuitem">${icon("shield", 17)}${L("Permissions", "অনুমতি")}</a>
+        <button type="button" id="ad-logout" role="menuitem" class="is-danger">${icon("out", 17)}${L("Sign out", "সাইন আউট")}</button>
+      </div>
+    </div></header>`;
+}
+
+function renderShell() {
+  const rail = state.rail || (window.innerWidth <= 1024 && window.innerWidth >= 768);
+  root.innerHTML = `<div class="ad-shell ${rail ? "is-rail" : ""}" id="ad-shell">
+    ${sidebarHtml()}
+    <div class="ad-main">${topbarHtml()}<main class="ad-content" id="ad-content" tabindex="-1"></main></div>
+  </div>`;
+  const shell = document.getElementById("ad-shell");
+  document.getElementById("ad-menu-btn").addEventListener("click", () => {
+    if (window.innerWidth < 768) {
+      const open = shell.classList.toggle("is-drawer-open");
+      document.querySelector(".ad-drawer-scrim")?.remove();
+      if (open) {
+        const scrim = document.createElement("div");
+        scrim.className = "ad-drawer-scrim";
+        scrim.addEventListener("click", () => { shell.classList.remove("is-drawer-open"); scrim.remove(); });
+        shell.append(scrim);
+        shell.querySelector(".ad-nav-item.is-active, .ad-nav-child.is-active, .ad-nav-item")?.focus();
+      }
+    } else {
+      state.rail = !shell.classList.contains("is-rail");
+      shell.classList.toggle("is-rail", state.rail);
+    }
+  });
+  shell.querySelectorAll("[data-group]").forEach((btn) => btn.addEventListener("click", () => {
+    if (shell.classList.contains("is-rail") && window.innerWidth >= 768) {
+      state.rail = false; shell.classList.remove("is-rail");
+    }
+    const id = btn.dataset.group;
+    state.openGroups.has(id) ? state.openGroups.delete(id) : state.openGroups.add(id);
+    btn.closest(".ad-nav-group").classList.toggle("is-open", state.openGroups.has(id));
+    btn.setAttribute("aria-expanded", String(state.openGroups.has(id)));
+  }));
+  shell.querySelectorAll(".ad-nav a").forEach((a) => a.addEventListener("click", () => {
+    shell.classList.remove("is-drawer-open");
+    document.querySelector(".ad-drawer-scrim")?.remove();
+  }));
+  shell.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.lang === lang()) return;
+    updateLanguage(b.dataset.lang);
+    state.overviewCache = state.overviewCache; // data unchanged; labels re-render
+    renderShell(); renderRoute(); refreshBell();
+  }));
+  const pBtn = document.getElementById("ad-profile-btn");
+  const pMenu = document.getElementById("ad-profile-menu");
+  pBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = pMenu.hidden;
+    pMenu.hidden = !open;
+    pBtn.setAttribute("aria-expanded", String(open));
+  });
+  document.addEventListener("click", () => { if (pMenu.isConnected) { pMenu.hidden = true; pBtn.setAttribute("aria-expanded", "false"); } });
+  document.getElementById("ad-logout").addEventListener("click", async () => {
+    await logout();
+    location.href = "/commerce.html";
+  });
+}
+
+let renderSeq = 0;
+async function renderRoute() {
+  closeDrawer(); // QA: detail drawer must not survive route change
+  document.querySelectorAll('[data-adm-overlay]').forEach((n) => n.remove());
+  const { route, params } = parseHash();
+  state.route = route; state.params = params;
+  // Refresh sidebar/topbar active states without losing scroll of nav.
+  const navScroll = document.querySelector(".ad-nav")?.scrollTop || 0;
+  renderShell();
+  const nav = document.querySelector(".ad-nav");
+  if (nav) nav.scrollTop = navScroll;
+  refreshBell();
+  const content = document.getElementById("ad-content");
+  const seq = ++renderSeq;
+  const fn = registry.get(route);
+  if (!fn) {
+    content.innerHTML = `<div class="ad-page">${pageHeader({})}
+      <div class="ad-panel"><div class="ad-empty">${icon("box", 34)}
+        <h3>${ROUTE_LABEL[route] ? L("This module is not loaded yet", "এই মডিউলটি এখনো লোড হয়নি") : L("Page not found", "পৃষ্ঠা পাওয়া যায়নি")}</h3>
+        <p>${ROUTE_LABEL[route]
+          ? L("Its admin module file is missing or still being built. Nothing is broken — check back once it is wired.", "এর অ্যাডমিন মডিউল ফাইলটি নেই অথবা এখনো তৈরি হচ্ছে। কিছুই ভাঙেনি — যুক্ত হলে আবার দেখুন।")
+          : L("That admin route does not exist.", "এই অ্যাডমিন রুটটি নেই।")}</p>
+        <a class="ad-btn ad-btn-primary" href="#/dashboard">${L("Go to Dashboard", "ড্যাশবোর্ডে যান")}</a>
+      </div></div></div>`;
+    return;
+  }
+  content.innerHTML = skeleton();
+  const container = document.createElement("div");
+  try {
+    await fn(container, params);
+    if (seq !== renderSeq) return; // superseded by a newer navigation
+    content.replaceChildren(container);
+  } catch (err) {
+    if (seq !== renderSeq) return;
+    content.innerHTML = `<div class="ad-page">${pageHeader({})}<div class="ad-panel">${errorState(err, () => renderRoute())}</div></div>`;
+  }
+}
+
+/* Overview fetch shared by bell + dashboard (30s cache). */
+function fetchOverview(days = 30) {
+  const now = Date.now();
+  if (state.overviewCache && state.overviewCache.days === days && now - state.overviewCache.at < 30000) {
+    return state.overviewCache.promise;
+  }
+  const promise = api(`/api/v1/admin/overview?days=${days}`);
+  state.overviewCache = { days, at: now, promise };
+  promise.catch(() => { if (state.overviewCache?.promise === promise) state.overviewCache = null; });
+  return promise;
+}
+async function refreshBell() {
+  try {
+    const ov = await fetchOverview(30);
+    const pending = ov?.pending || ov?.pending_tasks || {};
+    const count = Number(pick(pending, ["support_tickets", "tickets", "open_tickets"], pick(ov, ["open_tickets", "pending_tickets"], 0))) || 0;
+    const bell = document.getElementById("ad-bell");
+    if (bell && count > 0) bell.insertAdjacentHTML("beforeend", `<span class="ad-bell-count">${fmtNum(count > 99 ? 99 : count)}</span>`);
+  } catch { /* bell stays plain; dashboard surfaces the real error */ }
+}
+
+/* ---------------- auth gate ---------------- */
+function gateHtml(kind) {
+  const back = encodeURIComponent("/admin.html");
+  if (kind === "denied") {
+    return `<div class="ad-gate"><div class="ad-gate-card">
+      <span class="ad-gate-mark">nook<span class="ad-dot">.</span></span>
+      <span class="ad-gate-icon">${icon("shield", 27)}</span>
+      <h1>${L("Permission denied", "অনুমতি নেই")}</h1>
+      <p>${L("This account does not have admin access. Admin APIs are enforced on the server, so this screen cannot be bypassed from the browser.", "এই অ্যাকাউন্টের অ্যাডমিন অ্যাক্সেস নেই। অ্যাডমিন API সার্ভারে সুরক্ষিত, তাই ব্রাউজার থেকে এটি এড়ানো যায় না।")}</p>
+      <a class="ad-btn ad-btn-primary ad-btn-block" href="/commerce.html">${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
+      <button type="button" class="ad-btn ad-btn-ghost" id="ad-gate-logout">${L("Sign out and use another account", "সাইন আউট করে অন্য অ্যাকাউন্ট ব্যবহার করুন")}</button>
+    </div></div>`;
+  }
+  return `<div class="ad-gate"><div class="ad-gate-card">
+    <span class="ad-gate-mark">nook<span class="ad-dot">.</span></span>
+    <span class="ad-gate-icon">${icon("shield", 27)}</span>
+    <h1>${L("Admin sign-in required", "অ্যাডমিন সাইন-ইন প্রয়োজন")}</h1>
+    <p>${L("Sign in with an admin account to open the Nook Admin Dashboard.", "Nook অ্যাডমিন ড্যাশবোর্ড খুলতে অ্যাডমিন অ্যাকাউন্ট দিয়ে সাইন ইন করুন।")}</p>
+    <a class="ad-btn ad-btn-primary ad-btn-block" href="/commerce.html?view=account&next=${back}">${L("Sign in", "সাইন ইন")}${icon("arrow", 16)}</a>
+    <a class="ad-btn ad-btn-ghost" href="/commerce.html">${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
+  </div></div>`;
+}
+
+async function boot() {
+  if (!isLoggedIn()) { root.innerHTML = gateHtml("signin"); return; }
+  let user;
+  try {
+    user = await fetchMe();
+  } catch (err) {
+    root.innerHTML = gateHtml(err?.status === 401 ? "signin" : "denied");
+    bindGateLogout();
+    return;
+  }
+  state.user = user;
+  if (user?.role && user.role !== "admin") {
+    root.innerHTML = gateHtml("denied");
+    bindGateLogout();
+    return;
+  }
+  if (!user?.role) {
+    // Role not exposed by /auth/me: probe the admin API; the server decides.
+    try { await fetchOverview(30); }
+    catch (err) {
+      if (err?.status === 403 || err?.status === 401) { root.innerHTML = gateHtml("denied"); bindGateLogout(); return; }
+      /* 404/network: backend not wired yet — show shell, views surface errors honestly. */
+    }
+  }
+  window.addEventListener("hashchange", renderRoute);
+  await loadModules();
+  renderRoute();
+}
+function bindGateLogout() {
+  document.getElementById("ad-gate-logout")?.addEventListener("click", async () => {
+    await logout();
+    location.href = `/commerce.html?view=account&next=${encodeURIComponent("/admin.html")}`;
+  });
+}
+
+/* Module files from other specialists; missing = honest placeholder. */
+const MODULE_FILES = ["admin-catalog.js", "admin-orders.js", "admin-affiliate.js", "admin-finance.js", "admin-marketing.js", "admin-support.js"];
+async function loadModules() {
+  await Promise.allSettled(MODULE_FILES.map((f) => import(`/market-assets/${f}`)));
+}
+
+/* ---------------- dashboard ---------------- */
+function sparkline(values, w = 92, h = 34) {
+  const nums = values.map(Number).filter((n) => Number.isFinite(n));
+  if (nums.length < 3) return "";
+  const max = Math.max(...nums), min = Math.min(...nums), span = max - min || 1;
+  const pts = nums.map((v, i) => `${(i / (nums.length - 1)) * w},${h - 3 - ((v - min) / span) * (h - 6)}`).join(" ");
+  return `<svg class="ad-kpi-spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--red)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+function seriesOf(ov) {
+  const raw = pick(ov, ["series", "sales_series", "daily", "chart", "timeseries"], []);
+  if (!Array.isArray(raw)) return [];
+  return raw.map((d) => ({
+    label: pick(d, ["date", "day", "label", "bucket"], ""),
+    sales: Number(pick(d, ["sales", "revenue", "total_sales", "amount", "gmv"], 0)) || 0,
+    orders: Number(pick(d, ["orders", "order_count", "count"], 0)) || 0,
+  }));
+}
+function salesChart(series) {
+  if (!series.length) return emptyState(L("No sales data for this period yet.", "এই সময়ের জন্য এখনো বিক্রির তথ্য নেই।"));
+  const W = 720, H = 260, padL = 68, padR = 14, padT = 14, padB = 30;
+  const iw = W - padL - padR, ih = H - padT - padB;
+  const maxSales = Math.max(...series.map((d) => d.sales), 1);
+  const maxOrders = Math.max(...series.map((d) => d.orders), 1);
+  const x = (i) => padL + (series.length === 1 ? iw / 2 : (i / (series.length - 1)) * iw);
+  const yS = (v) => padT + ih - (v / maxSales) * ih;
+  const yO = (v) => padT + ih - (v / maxOrders) * ih;
+  const line = (fn, key) => series.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${fn(d[key]).toFixed(1)}`).join(" ");
+  const area = `${line(yS, "sales")} L${x(series.length - 1).toFixed(1)},${padT + ih} L${x(0).toFixed(1)},${padT + ih} Z`;
+  const ticks = [0, 0.5, 1].map((f) => {
+    const y = padT + ih - f * ih;
+    return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--line)"/><text x="${padL - 8}" y="${y + 4}" text-anchor="end">${esc(fmtTk(maxSales * f).replace("৳", "৳"))}</text>`;
+  }).join("");
+  const labelIdx = [...new Set([0, Math.floor((series.length - 1) / 2), series.length - 1])];
+  const xLabels = labelIdx.map((i, k) => `<text x="${x(i)}" y="${H - 8}" text-anchor="${k === 0 ? "start" : k === labelIdx.length - 1 ? "end" : "middle"}">${esc(String(series[i].label).slice(0, 12))}</text>`).join("");
+  const points = series.map((d, i) =>
+    `<circle cx="${x(i)}" cy="${yS(d.sales)}" r="9" fill="transparent"><title>${esc(d.label)} — ${L("Sales", "বিক্রি")}: ${fmtTk(d.sales)} · ${L("Orders", "অর্ডার")}: ${fmtNum(d.orders)}</title></circle>
+     <circle cx="${x(i)}" cy="${yS(d.sales)}" r="3" fill="var(--red)"/>`).join("");
+  const hasOrders = series.some((d) => d.orders > 0);
+  return `<svg class="ad-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L("Sales overview chart", "বিক্রির সারসংক্ষেপ চার্ট")}">
+    ${ticks}${xLabels}
+    <path d="${area}" fill="var(--red-soft)" opacity="0.65"/>
+    ${hasOrders ? `<path d="${line(yO, "orders")}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linejoin="round"/>` : ""}
+    <path d="${line(yS, "sales")}" fill="none" stroke="var(--red)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${points}</svg>
+    <div class="ad-legend"><span><i style="background:var(--red)"></i>${L("Sales Revenue", "বিক্রির আয়")}</span>
+    ${hasOrders ? `<span><i style="background:var(--muted)"></i>${L("Orders (own scale)", "অর্ডার (নিজস্ব স্কেল)")}</span>` : ""}</div>`;
+}
+function categoryChart(cats) {
+  if (!cats.length) return emptyState(L("No category sales for this period yet.", "এই সময়ের জন্য ক্যাটাগরি বিক্রি নেই।"));
+  const top = cats.slice(0, 6);
+  const max = Math.max(...top.map((c) => c.value), 1);
+  const W = 460, H = 240, padB = 44, padT = 22;
+  const bw = Math.min(52, (W - 30) / top.length - 16);
+  const step = (W - 30) / top.length;
+  const bars = top.map((c, i) => {
+    const h = Math.max(3, (c.value / max) * (H - padB - padT));
+    const x = 15 + i * step + (step - bw) / 2, y = H - padB - h;
+    const name = String(c.name).length > 13 ? `${String(c.name).slice(0, 12)}…` : c.name;
+    return `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="5" fill="var(--red)"><title>${esc(c.name)}: ${fmtTk(c.value)}</title></rect>
+      <text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle" font-weight="700">${esc(fmtTk(c.value))}</text>
+      <text x="${x + bw / 2}" y="${H - padB + 17}" text-anchor="middle">${esc(name)}</text>`;
+  }).join("");
+  return `<svg class="ad-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L("Sales by category chart", "ক্যাটাগরি অনুযায়ী বিক্রির চার্ট")}">
+    <line x1="10" y1="${H - padB}" x2="${W - 10}" y2="${H - padB}" stroke="var(--line)"/>${bars}</svg>`;
+}
+function donut(parts) {
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  if (!total) return emptyState(L("No user data yet.", "এখনো ব্যবহারকারীর তথ্য নেই।"));
+  const R = 62, C = 2 * Math.PI * R;
+  let offset = 0;
+  const arcs = parts.filter((p) => p.value > 0).map((p) => {
+    const frac = p.value / total;
+    const seg = `<circle cx="80" cy="80" r="${R}" fill="none" stroke="${p.color}" stroke-width="24"
+      stroke-dasharray="${Math.max(0, frac * C - 2)} ${C}" stroke-dashoffset="${-offset * C}" transform="rotate(-90 80 80)"><title>${esc(p.label)}: ${fmtNum(p.value)} (${Math.round(frac * 100)}%)</title></circle>`;
+    offset += frac;
+    return seg;
+  }).join("");
+  return `<div class="ad-donut-wrap">
+    <svg width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="${L("User composition", "ব্যবহারকারীর গঠন")}">${arcs}
+      <text x="80" y="76" text-anchor="middle" font-size="21" font-weight="800" fill="var(--ink)">${esc(fmtNum(total))}</text>
+      <text x="80" y="95" text-anchor="middle" font-size="11" fill="var(--muted)">${L("Total users", "মোট ব্যবহারকারী")}</text></svg>
+    <div class="ad-donut-legend">${parts.map((p) =>
+      `<div><i style="background:${p.color}"></i>${esc(p.label)}<b>${fmtNum(p.value)} · ${total ? Math.round((p.value / total) * 100) : 0}%</b></div>`).join("")}
+    </div></div>`;
+}
+const ACT_ICON = { order: "cart", seller: "store", user: "userPlus", withdrawal: "wallet", payout: "wallet", product: "box", ticket: "clip", support: "clip", kyc: "shield", refund: "refresh", affiliate: "link" };
+function activityIcon(type) {
+  const t = String(type || "").toLowerCase();
+  for (const k of Object.keys(ACT_ICON)) if (t.includes(k)) return ACT_ICON[k];
+  return "bolt";
+}
+
+async function renderDashboard(container, params) {
+  let days = [7, 30, 90, 365].includes(Number(params.get("days"))) ? Number(params.get("days")) : 30;
+  const paint = async () => {
+    container.innerHTML = `<div class="ad-page"><div class="ad-page-head"><div></div>
+      <div class="ad-page-actions"><div class="ad-seg" role="group" aria-label="${L("Period", "সময়কাল")}">
+        ${[[7, "7D"], [30, "30D"], [90, "90D"], [365, "1Y"]].map(([d, lbl]) =>
+          `<button type="button" data-days="${d}" class="${d === days ? "is-active" : ""}">${lbl}</button>`).join("")}</div></div></div>
+    <div id="ad-dash-body">${skeleton()}</div></div>`;
+    container.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => {
+      days = Number(b.dataset.days);
+      history.replaceState(null, "", `#/dashboard?days=${days}`);
+      paint();
+    }));
+    const body = container.querySelector("#ad-dash-body");
+    let ov;
+    try {
+      ov = await fetchOverview(days);
+    } catch (err) {
+      body.innerHTML = `<div class="ad-panel">${errorState(err, paint)}</div>`;
+      return;
+    }
+    const kpis = ov?.kpis || ov?.totals || ov || {};
+    const totalSales = Number(pick(kpis, ["total_sales", "sales", "revenue", "total_revenue", "gmv"], 0)) || 0;
+    const buyers = Number(pick(kpis, ["total_buyers", "buyers", "buyer_count"], 0)) || 0;
+    const sellers = Number(pick(kpis, ["total_sellers", "sellers", "seller_count", "stores"], 0)) || 0;
+    const affiliates = Number(pick(kpis, ["total_affiliates", "affiliates", "affiliate_count"], 0)) || 0;
+    const series = seriesOf(ov);
+    const change = (key) => {
+      const v = pick(ov?.changes || kpis, [`${key}_change_pct`, `${key}_change`, `${key}_delta_pct`]);
+      if (v === undefined || v === null || Number.isNaN(Number(v))) return "";
+      const n = Number(v);
+      return `<div class="ad-kpi-delta ${n >= 0 ? "is-up" : "is-down"}">${n >= 0 ? "↑" : "↓"} ${fmtNum(Math.abs(n))}% <span>${L("vs prev. period", "আগের সময়ের তুলনায়")}</span></div>`;
+    };
+    const kpi = (iconName, label, value, changeHtml, spark) => `<div class="ad-kpi">
+      <span class="ad-kpi-icon">${icon(iconName, 25)}</span>
+      <div style="min-width:0"><div class="ad-kpi-label">${esc(label)}</div>
+      <div class="ad-kpi-value">${esc(value)}</div>${changeHtml}</div>${spark || ""}</div>`;
+    const activities = pick(ov, ["recent_activities", "activities", "recent_activity"], []);
+    const topProducts = pick(ov, ["top_products", "top_performing_products"], []);
+    const categories = (pick(ov, ["sales_by_category", "categories", "category_sales"], []) || [])
+      .map((c) => ({ name: pick(c, ["name", "category", "label"], "—"), value: Number(pick(c, ["sales", "revenue", "value", "total", "amount"], 0)) || 0 }))
+      .sort((a, b) => b.value - a.value);
+    const pending = ov?.pending || ov?.pending_tasks || {};
+    const taskDefs = [
+      ["kyc_pending", "users/kyc", (n) => L(`Verify ${fmtNum(n)} seller KYC submission(s)`, `${fmtNum(n)}টি বিক্রেতা KYC যাচাই করুন`), L("Review", "রিভিউ")],
+      ["products_pending", "products/moderation", (n) => L(`Approve ${fmtNum(n)} product listing(s)`, `${fmtNum(n)}টি পণ্যের তালিকা অনুমোদন করুন`), L("Review", "রিভিউ")],
+      ["withdrawals_pending", "finance/withdrawals", (n) => L(`Process ${fmtNum(n)} withdrawal request(s)`, `${fmtNum(n)}টি উত্তোলনের অনুরোধ প্রক্রিয়া করুন`), L("Process", "প্রক্রিয়া")],
+      ["support_tickets", "support/tickets", (n) => L(`Check ${fmtNum(n)} support ticket(s)`, `${fmtNum(n)}টি সাপোর্ট টিকিট দেখুন`), L("View", "দেখুন")],
+      ["disputes_open", "orders/refunds", (n) => L(`Resolve ${fmtNum(n)} dispute(s)`, `${fmtNum(n)}টি বিরোধ নিষ্পত্তি করুন`), L("View", "দেখুন")],
+      ["refunds_pending", "finance/refunds", (n) => L(`Review ${fmtNum(n)} refund(s)`, `${fmtNum(n)}টি রিফান্ড রিভিউ করুন`), L("Review", "রিভিউ")],
+      ["affiliate_commissions_pending", "affiliate/commission-approval", (n) => L(`Approve ${fmtNum(n)} affiliate commission(s)`, `${fmtNum(n)}টি অ্যাফিলিয়েট কমিশন অনুমোদন করুন`), L("Review", "রিভিউ")],
+    ];
+    const tasks = taskDefs
+      .map(([key, route, label, action]) => ({ route, label, action, n: Number(pick(pending, [key, key.replace("_pending", ""), key.replace("_open", "")], NaN)) }))
+      .filter((t) => Number.isFinite(t.n));
+    const quick = [
+      ["users", "users/buyers", L("Manage Users", "ব্যবহারকারী পরিচালনা")],
+      ["box", "products/all", L("Manage Products", "পণ্য পরিচালনা")],
+      ["cart", "orders/all", L("View Orders", "অর্ডার দেখুন")],
+      ["link", "affiliate/accounts", L("Manage Affiliates", "অ্যাফিলিয়েট পরিচালনা")],
+      ["chart", "finance/transactions", L("View Reports", "রিপোর্ট দেখুন")],
+      ["gear", "support/settings", L("Settings", "সেটিংস")],
+    ];
+    body.innerHTML = `<div class="ad-stack">
+      <div class="ad-kpi-row">
+        ${kpi("cart", L("Total Sales", "মোট বিক্রি"), fmtTk(totalSales), change("sales"), sparkline(series.map((d) => d.sales), 58, 28))}
+        ${kpi("users", L("Total Buyers", "মোট ক্রেতা"), fmtNum(buyers), change("buyers"))}
+        ${kpi("store", L("Total Sellers", "মোট বিক্রেতা"), fmtNum(sellers), change("sellers"))}
+        ${kpi("link", L("Total Affiliates", "মোট অ্যাফিলিয়েট"), fmtNum(affiliates), change("affiliates"))}
+      </div>
+      <div class="ad-dash-main">
+        <section class="ad-panel"><div class="ad-panel-head">
+          <h3 class="ad-panel-title">${icon("chart", 18)}${L("Sales Overview", "বিক্রির সারসংক্ষেপ")}</h3>
+          <span class="ad-small ad-muted">${L(`Last ${fmtNum(days)} days`, `গত ${fmtNum(days)} দিন`)}</span></div>
+          <div class="ad-panel-body">${salesChart(series)}</div></section>
+        <section class="ad-panel"><div class="ad-panel-head">
+          <h3 class="ad-panel-title">${icon("bolt", 18)}${L("Recent Activities", "সাম্প্রতিক কার্যকলাপ")}</h3>
+          <a class="ad-panel-link" href="#/support/logs">${L("View All", "সব দেখুন")} ${icon("arrow", 14)}</a></div>
+          <div class="ad-panel-body">${Array.isArray(activities) && activities.length
+            ? `<div class="ad-activity">${activities.slice(0, 6).map((a) => `<div class="ad-activity-row">
+                <span class="ad-activity-icon">${icon(activityIcon(pick(a, ["type", "kind", "action"])), 18)}</span>
+                <div class="ad-act-main"><div class="ad-act-title">${esc(pick(a, ["title", "text", "description", "action", "event"], "—"))}</div>
+                ${pick(a, ["subtitle", "detail", "actor", "entity"]) ? `<div class="ad-act-sub">${esc(pick(a, ["subtitle", "detail", "actor", "entity"]))}</div>` : ""}</div>
+                <time>${esc(relTime(pick(a, ["created_at", "at", "timestamp", "time"])))}</time></div>`).join("")}</div>`
+            : emptyState(L("No recent activity recorded.", "সাম্প্রতিক কোনো কার্যকলাপ রেকর্ড হয়নি।"))}
+          </div></section>
+      </div>
+      <div class="ad-dash-lower">
+        <section class="ad-panel"><div class="ad-panel-head">
+          <h3 class="ad-panel-title">${icon("pie", 18)}${L("Platform Statistics", "প্ল্যাটফর্ম পরিসংখ্যান")}</h3>
+          <a class="ad-panel-link" href="#/users/buyers">${L("View Details", "বিস্তারিত")} ${icon("arrow", 14)}</a></div>
+          <div class="ad-panel-body">${donut([
+            { label: L("Buyers", "ক্রেতা"), value: buyers, color: "var(--red)" },
+            { label: L("Sellers", "বিক্রেতা"), value: sellers, color: "var(--ink)" },
+            { label: L("Affiliates", "অ্যাফিলিয়েট"), value: affiliates, color: "var(--faint)" },
+          ])}</div></section>
+        <section class="ad-panel"><div class="ad-panel-head">
+          <h3 class="ad-panel-title">${icon("trophy", 18)}${L("Top Performing Products", "সেরা পারফর্মিং পণ্য")}</h3>
+          <a class="ad-panel-link" href="#/products/all">${L("View All", "সব দেখুন")} ${icon("arrow", 14)}</a></div>
+          <div class="ad-panel-body">${Array.isArray(topProducts) && topProducts.length
+            ? topProducts.slice(0, 5).map((p, i) => {
+                const name = pick(p, ["name", "title", "product_name"], "—");
+                const img = pick(p, ["image", "image_url", "thumb", "thumbnail"]);
+                const val = pick(p, ["sales", "revenue", "total", "amount"]);
+                const units = pick(p, ["units", "units_sold", "orders", "quantity"]);
+                return `<button type="button" class="ad-top-product" data-product="${esc(name)}">
+                  <span class="ad-top-rank">${fmtNum(i + 1)}</span>
+                  ${img ? `<img class="ad-thumb" src="${esc(img)}" alt="" loading="lazy">` : `<span class="ad-thumb" style="display:grid;place-items:center;color:var(--faint)">${icon("box", 19)}</span>`}
+                  <span style="flex:1;min-width:0"><span class="ad-cell-main">${esc(name)}</span>
+                  ${units !== undefined ? `<span class="ad-cell-sub" style="display:block">${fmtNum(units)} ${L("sold", "বিক্রি হয়েছে")}</span>` : ""}</span>
+                  ${val !== undefined ? `<b style="font-variant-numeric:tabular-nums">${fmtTk(val)}</b>` : ""}</button>`;
+              }).join("")
+            : emptyState(L("No product sales in this period yet.", "এই সময়ে এখনো পণ্য বিক্রি হয়নি।"))}
+          </div></section>
+        <section class="ad-panel"><div class="ad-panel-head">
+          <h3 class="ad-panel-title">${icon("grid", 18)}${L("Sales by Category", "ক্যাটাগরি অনুযায়ী বিক্রি")}</h3>
+          <span class="ad-small ad-muted">${L(`Last ${fmtNum(days)} days`, `গত ${fmtNum(days)} দিন`)}</span></div>
+          <div class="ad-panel-body">${categoryChart(categories)}</div></section>
+      </div>
+      <div class="ad-dash-actions">
+        <section class="ad-panel"><div class="ad-panel-head">
+          <h3 class="ad-panel-title">${icon("clip", 18)}${L("Pending Tasks", "অপেক্ষমাণ কাজ")}</h3></div>
+          <div class="ad-panel-body">${tasks.length
+            ? (tasks.every((t) => t.n === 0)
+              ? emptyState(L("All caught up — nothing is waiting for review.", "সব সম্পন্ন — রিভিউয়ের জন্য কিছু অপেক্ষা করছে না।"))
+              : tasks.filter((t) => t.n > 0).map((t) => `<div class="ad-task-row">
+                  <span class="ad-task-dot" aria-hidden="true"></span>
+                  <span class="ad-task-label">${esc(t.label(t.n))}</span>
+                  <a class="ad-btn ad-btn-secondary ad-btn-sm" href="#/${t.route}">${esc(t.action)}</a></div>`).join(""))
+            : emptyState(L("Pending-task counts are not available from the overview API yet.", "সারসংক্ষেপ API থেকে অপেক্ষমাণ কাজের সংখ্যা এখনো পাওয়া যাচ্ছে না।"))}
+          </div></section>
+        <section class="ad-panel"><div class="ad-panel-head">
+          <h3 class="ad-panel-title">${icon("rocket", 18)}${L("Quick Actions", "দ্রুত অ্যাকশন")}</h3></div>
+          <div class="ad-panel-body"><div class="ad-quick-grid">
+            ${quick.map(([ic, route, label]) => `<a class="ad-quick" href="#/${route}">${icon(ic, 24)}<span>${esc(label)}</span></a>`).join("")}
+          </div></div></section>
+      </div>
+    </div>`;
+    body.querySelectorAll("[data-product]").forEach((el) => el.addEventListener("click", () =>
+      navigate(`products/all?q=${encodeURIComponent(el.dataset.product)}`)));
+  };
+  await paint();
+}
+registry.set("dashboard", renderDashboard);
+
+/* ---------------- user management ---------------- */
+function personCell(name, sub) {
+  return `<div class="ad-person"><span class="ad-avatar" aria-hidden="true">${esc(initials(name, sub))}</span>
+    <span style="min-width:0"><span class="ad-cell-main">${esc(name || "—")}</span>
+    ${sub ? `<span class="ad-cell-sub" style="display:block">${esc(sub)}</span>` : ""}</span></div>`;
+}
+function kvHtml(pairs) {
+  return `<dl class="ad-kv">${pairs.filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+}
+
+/* Generic server-paginated list: search + optional status filter. */
+function listView({ title, subtitle, endpoint, columns, rowHtml, onRow, searchPlaceholder, statusOptions, extraParams }) {
+  return async (container, params) => {
+    let page = Math.max(1, Number(params.get("page")) || 1);
+    let q = params.get("q") || "";
+    let status = params.get("status") || "";
+    const perPage = 20;
+    const paint = async () => {
+      container.innerHTML = `<div class="ad-page">${pageHeader({ title, subtitle })}
+        <div class="ad-panel"><div class="ad-panel-body" style="display:grid;gap:14px">
+          <div class="ad-filterbar">
+            <div class="ad-search">${icon("search", 17)}
+              <input class="ad-input" type="search" id="ad-list-q" value="${esc(q)}"
+                placeholder="${esc(searchPlaceholder || L("Search…", "খুঁজুন…"))}" aria-label="${L("Search", "খুঁজুন")}"></div>
+            ${statusOptions ? `<select class="ad-select" id="ad-list-status" aria-label="${L("Status filter", "অবস্থা ফিল্টার")}">
+              <option value="">${L("All statuses", "সব অবস্থা")}</option>
+              ${statusOptions.map(([v, en, bn]) => `<option value="${esc(v)}" ${v === status ? "selected" : ""}>${esc(L(en, bn))}</option>`).join("")}
+            </select>` : ""}
+            ${q || status ? `<button type="button" class="ad-btn ad-btn-ghost ad-btn-sm" id="ad-list-clear">${L("Clear filters", "ফিল্টার মুছুন")}</button>` : ""}
+          </div>
+          <div id="ad-list-body">${skeleton()}</div>
+        </div></div></div>`;
+      const input = container.querySelector("#ad-list-q");
+      input.addEventListener("input", debounce(() => { q = input.value.trim(); page = 1; paint(); }, 350));
+      if (q) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+      container.querySelector("#ad-list-status")?.addEventListener("change", (e) => { status = e.target.value; page = 1; paint(); });
+      container.querySelector("#ad-list-clear")?.addEventListener("click", () => { q = ""; status = ""; page = 1; paint(); });
+      const bodyEl = container.querySelector("#ad-list-body");
+      const qs = new URLSearchParams({ page, per_page: perPage, ...(q ? { q } : {}), ...(status ? { status } : {}), ...(extraParams || {}) });
+      let res;
+      try {
+        res = await api(`${endpoint}?${qs}`);
+      } catch (err) {
+        bodyEl.innerHTML = errorState(err, paint);
+        return;
+      }
+      const { items, total } = asList(res, ["items", "users", "stores", "affiliates", "admins", "data", "results"]);
+      if (!items.length) {
+        bodyEl.innerHTML = emptyState(q || status
+          ? L("No results match these filters.", "এই ফিল্টারে কোনো ফলাফল মেলেনি।")
+          : L("Nothing here yet.", "এখানে এখনো কিছু নেই।"));
+        return;
+      }
+      bodyEl.innerHTML = `<div class="ad-table-wrap"><table class="ad-table">
+        <thead><tr>${columns.map((c) => `<th class="${c.num ? "ad-num" : ""}">${esc(c.label)}</th>`).join("")}</tr></thead>
+        <tbody>${items.map((item, i) => `<tr ${onRow ? `class="ad-row-link" data-row="${i}" tabindex="0" role="button" aria-label="${L("View details", "বিস্তারিত দেখুন")}"` : ""}>${rowHtml(item)}</tr>`).join("")}</tbody>
+        </table></div>
+        ${pagination({ page, perPage, total, onPage: (p) => { page = p; paint(); } })}`;
+      if (onRow) bodyEl.querySelectorAll("[data-row]").forEach((tr) => {
+        const open = () => onRow(items[Number(tr.dataset.row)]);
+        tr.addEventListener("click", open);
+        tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+      });
+    };
+    await paint();
+  };
+}
+
+async function detailDrawer(title, endpoint, fallback, render) {
+  const body = openDrawer(title, skeleton());
+  let data = fallback;
+  if (endpoint) {
+    try { data = await api(endpoint); }
+    catch { /* detail endpoint may not exist yet; row data still shown */ }
+  }
+  body.innerHTML = render(data || fallback || {});
+  return body;
+}
+
+const userStatusOptions = [
+  ["active", "Active", "সক্রিয়"], ["suspended", "Suspended", "স্থগিত"], ["pending", "Pending", "অপেক্ষমাণ"],
+];
+function userDetail(u) {
+  const orders = pick(u, ["orders", "recent_orders"], []);
+  return `${kvHtml([
+    [L("Name", "নাম"), esc(u.name || "—")],
+    [L("Email", "ইমেইল"), esc(u.email || "—")],
+    [L("Phone", "ফোন"), esc(u.phone || "—")],
+    [L("Role", "ভূমিকা"), badge(u.role || "buyer")],
+    [L("Status", "অবস্থা"), badge(u.status || "active")],
+    [L("User ID", "ব্যবহারকারী আইডি"), esc(maskId(u.id))],
+    [L("Joined", "যোগ দিয়েছেন"), fmtDate(u.created_at)],
+    [L("Orders", "অর্ডার"), u.order_count !== undefined ? fmtNum(u.order_count) : undefined],
+    [L("Total spent", "মোট খরচ"), u.total_spent !== undefined ? fmtTk(u.total_spent) : undefined],
+    [L("Last active", "শেষ সক্রিয়"), u.last_active_at ? fmtDate(u.last_active_at) : undefined],
+  ])}
+  ${Array.isArray(orders) && orders.length ? `<div><h3 class="ad-panel-title" style="margin-bottom:8px">${L("Recent orders", "সাম্প্রতিক অর্ডার")}</h3>
+    <div class="ad-table-wrap"><table class="ad-table" style="min-width:0"><tbody>
+    ${orders.slice(0, 8).map((o) => `<tr><td class="ad-cell-main">${esc(pick(o, ["id", "order_id", "code"], "—"))}</td>
+      <td>${badge(pick(o, ["status"], "—"))}</td>
+      <td class="ad-num">${pick(o, ["total", "amount"]) !== undefined ? fmtTk(pick(o, ["total", "amount"])) : "—"}</td>
+      <td class="ad-muted">${fmtDate(pick(o, ["created_at", "date"]))}</td></tr>`).join("")}
+    </tbody></table></div>
+    <p style="margin-top:10px"><a class="ad-panel-link" href="#/orders/all?q=${encodeURIComponent(u.email || u.id || "")}">${L("View all orders", "সব অর্ডার দেখুন")} ${icon("arrow", 14)}</a></p></div>` : ""}`;
+}
+
+registry.set("users/buyers", listView({
+  title: L("Buyer Management", "ক্রেতা ব্যবস্থাপনা"),
+  subtitle: L("Registered buyers, their orders and account status.", "নিবন্ধিত ক্রেতা, তাদের অর্ডার ও অ্যাকাউন্টের অবস্থা।"),
+  endpoint: "/api/v1/admin/users",
+  extraParams: { role: "buyer" },
+  searchPlaceholder: L("Search by name, email or phone…", "নাম, ইমেইল বা ফোন দিয়ে খুঁজুন…"),
+  statusOptions: userStatusOptions,
+  columns: [
+    { label: L("Buyer", "ক্রেতা") }, { label: L("Phone", "ফোন") },
+    { label: L("Orders", "অর্ডার"), num: true }, { label: L("Status", "অবস্থা") },
+    { label: L("Joined", "যোগ দিয়েছেন") },
+  ],
+  rowHtml: (u) => `<td>${personCell(u.name, u.email)}</td>
+    <td>${esc(u.phone || "—")}</td>
+    <td class="ad-num">${u.order_count !== undefined ? fmtNum(u.order_count) : "—"}</td>
+    <td>${badge(u.status || "active")}</td>
+    <td class="ad-muted">${fmtDate(u.created_at)}</td>`,
+  onRow: (u) => detailDrawer(u.name || u.email || L("Buyer", "ক্রেতা"),
+    u.id ? `/api/v1/admin/users/${encodeURIComponent(u.id)}` : null, u, userDetail),
+}));
+
+registry.set("users/sellers", listView({
+  title: L("Seller Management", "বিক্রেতা ব্যবস্থাপনা"),
+  subtitle: L("Stores, owners, KYC state and selling activity.", "স্টোর, মালিক, KYC অবস্থা ও বিক্রির কার্যকলাপ।"),
+  endpoint: "/api/v1/admin/stores",
+  searchPlaceholder: L("Search by store, owner or email…", "স্টোর, মালিক বা ইমেইল দিয়ে খুঁজুন…"),
+  statusOptions: [
+    ["active", "Active", "সক্রিয়"], ["pending", "Pending", "অপেক্ষমাণ"], ["suspended", "Suspended", "স্থগিত"],
+  ],
+  columns: [
+    { label: L("Store", "স্টোর") }, { label: L("Owner", "মালিক") },
+    { label: L("Products", "পণ্য"), num: true }, { label: L("Orders", "অর্ডার"), num: true },
+    { label: "KYC" }, { label: L("Status", "অবস্থা") },
+  ],
+  rowHtml: (s) => `<td>${personCell(pick(s, ["name", "store_name"]), pick(s, ["slug", "store_slug"]))}</td>
+    <td><span class="ad-cell-main">${esc(pick(s, ["owner_name"], "—"))}</span>
+      <span class="ad-cell-sub" style="display:block">${esc(pick(s, ["owner_email", "email"], ""))}</span></td>
+    <td class="ad-num">${pick(s, ["product_count", "products"]) !== undefined ? fmtNum(pick(s, ["product_count", "products"])) : "—"}</td>
+    <td class="ad-num">${pick(s, ["order_count", "orders"]) !== undefined ? fmtNum(pick(s, ["order_count", "orders"])) : "—"}</td>
+    <td>${badge(pick(s, ["kyc_status"], s.kyc?.status) || "pending")}</td>
+    <td>${badge(s.status || "active")}</td>`,
+  onRow: (s) => detailDrawer(pick(s, ["name", "store_name"], L("Store", "স্টোর")),
+    s.id ? `/api/v1/admin/stores/${encodeURIComponent(s.id)}` : null, s, (d) => `${kvHtml([
+      [L("Store", "স্টোর"), esc(pick(d, ["name", "store_name"], "—"))],
+      [L("Slug", "স্লাগ"), esc(pick(d, ["slug", "store_slug"], "—"))],
+      [L("Owner", "মালিক"), esc(pick(d, ["owner_name"], "—"))],
+      [L("Owner email", "মালিকের ইমেইল"), esc(pick(d, ["owner_email", "email"], "—"))],
+      [L("Store ID", "স্টোর আইডি"), esc(maskId(d.id))],
+      [L("Status", "অবস্থা"), badge(d.status || "active")],
+      ["KYC", badge(pick(d, ["kyc_status"], d.kyc?.status) || "pending")],
+      [L("Products", "পণ্য"), pick(d, ["product_count", "products"]) !== undefined ? fmtNum(pick(d, ["product_count", "products"])) : undefined],
+      [L("Orders", "অর্ডার"), pick(d, ["order_count", "orders"]) !== undefined ? fmtNum(pick(d, ["order_count", "orders"])) : undefined],
+      [L("Total sales", "মোট বিক্রি"), pick(d, ["total_sales", "sales"]) !== undefined ? fmtTk(pick(d, ["total_sales", "sales"])) : undefined],
+      [L("Created", "তৈরি হয়েছে"), fmtDate(d.created_at)],
+    ])}
+    <div class="ad-actions-row">
+      <a class="ad-btn ad-btn-secondary ad-btn-sm" href="#/users/kyc">${L("Review KYC", "KYC রিভিউ")}</a>
+      <a class="ad-btn ad-btn-secondary ad-btn-sm" href="#/orders/seller-wise?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Seller orders", "বিক্রেতার অর্ডার")}</a>
+      <a class="ad-btn ad-btn-secondary ad-btn-sm" href="#/products/all?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Products", "পণ্য")}</a>
+    </div>`),
+}));
+
+registry.set("users/affiliates", listView({
+  title: L("Affiliate Management", "অ্যাফিলিয়েট ব্যবস্থাপনা"),
+  subtitle: L("Affiliate accounts at a glance. Full affiliate operations live under Affiliate Management.", "অ্যাফিলিয়েট অ্যাকাউন্টের সারসংক্ষেপ। পূর্ণ কার্যক্রম অ্যাফিলিয়েট ব্যবস্থাপনায় রয়েছে।"),
+  endpoint: "/api/v1/admin/affiliates",
+  searchPlaceholder: L("Search by name, email or code…", "নাম, ইমেইল বা কোড দিয়ে খুঁজুন…"),
+  statusOptions: [
+    ["active", "Active", "সক্রিয়"], ["pending", "Pending", "অপেক্ষমাণ"], ["suspended", "Suspended", "স্থগিত"],
+  ],
+  columns: [
+    { label: L("Affiliate", "অ্যাফিলিয়েট") }, { label: L("Code", "কোড") },
+    { label: L("Conversions", "কনভার্সন"), num: true }, { label: L("Commission", "কমিশন"), num: true },
+    { label: L("Status", "অবস্থা") }, { label: L("Joined", "যোগ দিয়েছেন") },
+  ],
+  rowHtml: (a) => `<td>${personCell(a.name, a.email)}</td>
+    <td>${esc(a.code || "—")}</td>
+    <td class="ad-num">${pick(a, ["conversions", "conversion_count"]) !== undefined ? fmtNum(pick(a, ["conversions", "conversion_count"])) : "—"}</td>
+    <td class="ad-num">${pick(a, ["total_commission", "commission", "earnings"]) !== undefined ? fmtTk(pick(a, ["total_commission", "commission", "earnings"])) : "—"}</td>
+    <td>${badge(a.status || "pending")}</td>
+    <td class="ad-muted">${fmtDate(a.created_at)}</td>`,
+  onRow: (a) => detailDrawer(a.name || a.email || L("Affiliate", "অ্যাফিলিয়েট"), null, a, (d) => `${kvHtml([
+      [L("Name", "নাম"), esc(d.name || "—")],
+      [L("Email", "ইমেইল"), esc(d.email || "—")],
+      [L("Code", "কোড"), esc(d.code || "—")],
+      [L("Status", "অবস্থা"), badge(d.status || "pending")],
+      [L("Clicks", "ক্লিক"), d.clicks !== undefined ? fmtNum(d.clicks) : undefined],
+      [L("Conversions", "কনভার্সন"), pick(d, ["conversions", "conversion_count"]) !== undefined ? fmtNum(pick(d, ["conversions", "conversion_count"])) : undefined],
+      [L("Total commission", "মোট কমিশন"), pick(d, ["total_commission", "commission", "earnings"]) !== undefined ? fmtTk(pick(d, ["total_commission", "commission", "earnings"])) : undefined],
+      [L("Joined", "যোগ দিয়েছেন"), fmtDate(d.created_at)],
+    ])}
+    <div class="ad-actions-row"><a class="ad-btn ad-btn-primary ad-btn-sm" href="#/affiliate/accounts?q=${encodeURIComponent(d.email || d.code || "")}">${L("Open in Affiliate Management", "অ্যাফিলিয়েট ব্যবস্থাপনায় খুলুন")}</a></div>`),
+}));
+
+/* KYC queue — existing verified backend:
+   GET  /api/v1/seller/admin/kyc?status=&page=&per_page=
+   GET  /api/v1/seller/admin/kyc/:store_id
+   POST /api/v1/seller/admin/kyc/:store_id/review {decision, reason}
+   Documents carry no URL; bytes come from the authenticated
+   GET /api/v1/seller/kyc/documents/:id/file endpoint. */
+async function viewKycDocument(docId, btn) {
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/v1/seller/kyc/documents/${encodeURIComponent(docId)}/file`, {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error(L(`Document request failed (${res.status}).`, `নথির অনুরোধ ব্যর্থ হয়েছে (${res.status})।`));
+    const url = URL.createObjectURL(await res.blob());
+    window.open(url, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (err) {
+    toast(err.message, "error");
+  } finally { btn.disabled = false; }
+}
+
+registry.set("users/kyc", async (container, params) => {
+  let page = Math.max(1, Number(params.get("page")) || 1);
+  let status = params.get("status") || "pending";
+  const perPage = 20;
+  const paint = async () => {
+    container.innerHTML = `<div class="ad-page">${pageHeader({
+      title: L("KYC & Verification", "KYC ও যাচাইকরণ"),
+      subtitle: L("Seller identity review queue. Decisions are recorded with an audit log on the server.", "বিক্রেতার পরিচয় রিভিউয়ের সারি। সিদ্ধান্ত সার্ভারে অডিট লগসহ রেকর্ড হয়।"),
+    })}
+    <div class="ad-panel"><div class="ad-panel-body" style="display:grid;gap:14px">
+      <div class="ad-tabs" role="tablist" aria-label="KYC status">
+        ${[["pending", "Pending", "অপেক্ষমাণ"], ["under_review", "Under review", "রিভিউ চলছে"],
+           ["approved", "Approved", "অনুমোদিত"], ["rejected", "Rejected", "প্রত্যাখ্যাত"], ["", "All", "সব"]]
+          .map(([v, en, bn]) => `<button type="button" role="tab" class="ad-tab ${v === status ? "is-active" : ""}" data-kyc-status="${v}">${esc(L(en, bn))}</button>`).join("")}
+      </div>
+      <div id="ad-kyc-body">${skeleton()}</div>
+    </div></div></div>`;
+    container.querySelectorAll("[data-kyc-status]").forEach((b) => b.addEventListener("click", () => {
+      status = b.dataset.kycStatus; page = 1; paint();
+    }));
+    const bodyEl = container.querySelector("#ad-kyc-body");
+    let res;
+    try {
+      const qs = new URLSearchParams({ page, per_page: perPage, ...(status ? { status } : {}) });
+      res = await api(`/api/v1/seller/admin/kyc?${qs}`);
+    } catch (err) {
+      bodyEl.innerHTML = errorState(err, paint);
+      return;
+    }
+    const { items, total } = asList(res);
+    if (!items.length) {
+      bodyEl.innerHTML = emptyState(status === "pending"
+        ? L("No KYC submissions are waiting for review.", "রিভিউয়ের জন্য কোনো KYC জমা অপেক্ষা করছে না।")
+        : L("No KYC records with this status.", "এই অবস্থায় কোনো KYC রেকর্ড নেই।"));
+      return;
+    }
+    bodyEl.innerHTML = `<div class="ad-table-wrap"><table class="ad-table">
+      <thead><tr><th>${L("Store", "স্টোর")}</th><th>${L("Owner email", "মালিকের ইমেইল")}</th>
+      <th class="ad-num">${L("Documents", "নথি")}</th><th>${L("Status", "অবস্থা")}</th>
+      <th>${L("Submitted", "জমা দেওয়া হয়েছে")}</th><th></th></tr></thead>
+      <tbody>${items.map((r, i) => `<tr>
+        <td>${personCell(r.store_name, r.store_slug)}</td>
+        <td>${esc(r.owner_email || "—")}</td>
+        <td class="ad-num">${fmtNum((r.documents || []).length)}</td>
+        <td>${badge(r.status)}</td>
+        <td class="ad-muted">${fmtDate(r.submitted_at)}</td>
+        <td class="ad-num"><button type="button" class="ad-btn ad-btn-secondary ad-btn-sm" data-kyc-open="${i}">${L("Review", "রিভিউ")}</button></td>
+      </tr>`).join("")}</tbody></table></div>
+      ${pagination({ page, perPage, total, onPage: (p) => { page = p; paint(); } })}`;
+    bodyEl.querySelectorAll("[data-kyc-open]").forEach((btn) => btn.addEventListener("click", () =>
+      openKycDetail(items[Number(btn.dataset.kycOpen)], paint)));
+  };
+  await paint();
+});
+
+async function openKycDetail(record, refresh) {
+  const body = openDrawer(record.store_name || L("KYC review", "KYC রিভিউ"), skeleton());
+  let r = record;
+  try { r = await api(`/api/v1/seller/admin/kyc/${encodeURIComponent(record.store_id)}`); }
+  catch { /* list row already carries the same fields */ }
+  const decidable = r.status === "pending" || r.status === "under_review";
+  body.innerHTML = `${kvHtml([
+      [L("Store", "স্টোর"), esc(r.store_name || "—")],
+      [L("Slug", "স্লাগ"), esc(r.store_slug || "—")],
+      [L("Owner email", "মালিকের ইমেইল"), esc(r.owner_email || "—")],
+      [L("Store ID", "স্টোর আইডি"), esc(maskId(r.store_id))],
+      [L("Status", "অবস্থা"), badge(r.status)],
+      [L("Submitted", "জমা দেওয়া হয়েছে"), fmtDate(r.submitted_at)],
+      [L("Reviewed", "রিভিউ হয়েছে"), r.reviewed_at ? fmtDate(r.reviewed_at) : undefined],
+      [L("Rejection reason", "প্রত্যাখ্যানের কারণ"), r.rejection_reason ? esc(r.rejection_reason) : undefined],
+    ])}
+    <div><h3 class="ad-panel-title" style="margin-bottom:8px">${icon("doc", 17)}${L("Documents", "নথি")}</h3>
+    ${(r.documents || []).length ? `<div class="ad-table-wrap"><table class="ad-table" style="min-width:0"><tbody>
+      ${r.documents.map((d) => `<tr>
+        <td><span class="ad-cell-main">${esc(String(d.kind || "").replace(/_/g, " "))}</span>
+          <span class="ad-cell-sub" style="display:block">${esc(d.file_name || "")} · ${esc(maskId(d.id))}</span></td>
+        <td class="ad-muted">${fmtDate(d.created_at)}</td>
+        <td class="ad-num"><button type="button" class="ad-btn ad-btn-secondary ad-btn-sm" data-doc="${esc(d.id)}">${icon("eye", 15)}${L("View", "দেখুন")}</button></td>
+      </tr>`).join("")}</tbody></table></div>`
+      : emptyState(L("No documents uploaded yet. Approval requires the full document set.", "এখনো কোনো নথি আপলোড হয়নি। অনুমোদনের জন্য সম্পূর্ণ নথি সেট প্রয়োজন।"))}
+    </div>
+    ${decidable ? `<div class="ad-field">
+      <label class="ad-label" for="ad-kyc-reason">${L("Rejection reason", "প্রত্যাখ্যানের কারণ")} <span class="ad-req">*</span>
+        <span class="ad-help">(${L("required only when rejecting, max 500 characters", "শুধু প্রত্যাখ্যানের ক্ষেত্রে প্রয়োজন, সর্বোচ্চ ৫০০ অক্ষর")})</span></label>
+      <textarea class="ad-textarea" id="ad-kyc-reason" maxlength="500" placeholder="${L("Explain what the seller must fix…", "বিক্রেতাকে কী ঠিক করতে হবে তা লিখুন…")}"></textarea>
+      <p class="ad-field-error" id="ad-kyc-error" hidden></p>
+      <div class="ad-actions-row" style="margin-top:6px">
+        <button type="button" class="ad-btn ad-btn-primary" id="ad-kyc-approve">${icon("check", 16)}${L("Approve KYC", "KYC অনুমোদন")}</button>
+        <button type="button" class="ad-btn ad-btn-danger" id="ad-kyc-reject">${L("Reject", "প্রত্যাখ্যান")}</button>
+      </div></div>`
+    : `<p class="ad-muted ad-small">${r.status === "approved"
+        ? L("This KYC is approved. No further action is available here.", "এই KYC অনুমোদিত। এখানে আর কোনো অ্যাকশন নেই।")
+        : L("This KYC was rejected. The seller must resubmit before it can be approved.", "এই KYC প্রত্যাখ্যাত। অনুমোদনের আগে বিক্রেতাকে পুনরায় জমা দিতে হবে।")}</p>`}`;
+  body.querySelectorAll("[data-doc]").forEach((btn) => btn.addEventListener("click", () => viewKycDocument(btn.dataset.doc, btn)));
+  if (!decidable) return;
+  const decide = async (decision) => {
+    const reason = body.querySelector("#ad-kyc-reason").value.trim();
+    const errEl = body.querySelector("#ad-kyc-error");
+    if (decision === "reject" && !reason) {
+      errEl.textContent = L("A rejection reason is required.", "প্রত্যাখ্যানের কারণ প্রয়োজন।");
+      errEl.hidden = false;
+      body.querySelector("#ad-kyc-reason").focus();
+      return;
+    }
+    const ok = await confirmDialog({
+      title: decision === "approve" ? L("Approve this KYC?", "এই KYC অনুমোদন করবেন?") : L("Reject this KYC?", "এই KYC প্রত্যাখ্যান করবেন?"),
+      body: decision === "approve"
+        ? L(`"${r.store_name}" will be verified and able to publish products.`, `"${r.store_name}" যাচাইকৃত হবে এবং পণ্য প্রকাশ করতে পারবে।`)
+        : L(`"${r.store_name}" will be told: ${reason}`, `"${r.store_name}"-কে জানানো হবে: ${reason}`),
+      confirmLabel: decision === "approve" ? L("Approve", "অনুমোদন") : L("Reject", "প্রত্যাখ্যান"),
+      danger: decision === "reject",
+    });
+    if (!ok) return;
+    const btns = body.querySelectorAll("#ad-kyc-approve, #ad-kyc-reject");
+    btns.forEach((b) => { b.disabled = true; });
+    try {
+      await api(`/api/v1/seller/admin/kyc/${encodeURIComponent(r.store_id)}/review`, {
+        method: "POST", body: { decision, ...(reason ? { reason } : {}) },
+      });
+      toast(decision === "approve" ? L("KYC approved.", "KYC অনুমোদিত হয়েছে।") : L("KYC rejected.", "KYC প্রত্যাখ্যাত হয়েছে।"), "success");
+      closeDrawer();
+      refresh();
+    } catch (err) {
+      btns.forEach((b) => { b.disabled = false; });
+      errEl.textContent = err?.message || L("The decision could not be saved.", "সিদ্ধান্তটি সংরক্ষণ করা যায়নি।");
+      errEl.hidden = false;
+    }
+  };
+  body.querySelector("#ad-kyc-approve").addEventListener("click", () => decide("approve"));
+  body.querySelector("#ad-kyc-reject").addEventListener("click", () => decide("reject"));
+}
+
+/* Permissions: admin list + role change (server enforces; last-admin
+   guard errors are surfaced verbatim). */
+registry.set("users/permissions", async (container) => {
+  const paint = async () => {
+    container.innerHTML = `<div class="ad-page">${pageHeader({
+      title: L("Account Status & Permissions", "অ্যাকাউন্ট অবস্থা ও অনুমতি"),
+      subtitle: L("Who holds admin access, and role changes. Every change is checked and logged on the server — hiding a button is never the security boundary.", "কার কাছে অ্যাডমিন অ্যাক্সেস আছে এবং ভূমিকা পরিবর্তন। প্রতিটি পরিবর্তন সার্ভারে যাচাই ও লগ হয় — বোতাম লুকানো কখনোই নিরাপত্তার সীমানা নয়।"),
+    })}
+    <div class="ad-grid-2" style="align-items:start">
+      <section class="ad-panel"><div class="ad-panel-head">
+        <h3 class="ad-panel-title">${icon("shield", 18)}${L("Current admins", "বর্তমান অ্যাডমিন")}</h3></div>
+        <div class="ad-panel-body" id="ad-admins-body">${skeleton()}</div></section>
+      <section class="ad-panel"><div class="ad-panel-head">
+        <h3 class="ad-panel-title">${icon("userPlus", 18)}${L("Grant or revoke admin", "অ্যাডমিন দিন বা প্রত্যাহার করুন")}</h3></div>
+        <div class="ad-panel-body" style="display:grid;gap:12px">
+          <div class="ad-search" style="max-width:none">${icon("search", 17)}
+            <input class="ad-input" type="search" id="ad-role-q" placeholder="${L("Search users by name or email…", "নাম বা ইমেইল দিয়ে ব্যবহারকারী খুঁজুন…")}" aria-label="${L("Search users", "ব্যবহারকারী খুঁজুন")}"></div>
+          <div id="ad-role-results"><p class="ad-muted ad-small">${L("Search for a user, then change their role. A reason is required and recorded.", "ব্যবহারকারী খুঁজে তাদের ভূমিকা বদলান। কারণ প্রয়োজন এবং তা রেকর্ড হয়।")}</p></div>
+        </div></section>
+    </div></div>`;
+    const adminsBody = container.querySelector("#ad-admins-body");
+    try {
+      const res = await api("/api/v1/admin/admins");
+      const { items } = asList(res, ["items", "admins", "users", "data"]);
+      adminsBody.innerHTML = items.length
+        ? `<div class="ad-table-wrap"><table class="ad-table" style="min-width:0"><tbody>
+          ${items.map((u) => `<tr><td>${personCell(u.name, u.email)}</td>
+            <td>${badge(u.role || "admin")}</td>
+            <td class="ad-muted">${fmtDate(u.created_at)}</td></tr>`).join("")}
+          </tbody></table></div>`
+        : emptyState(L("No admins returned by the API.", "API থেকে কোনো অ্যাডমিন পাওয়া যায়নি।"));
+    } catch (err) {
+      adminsBody.innerHTML = errorState(err, paint);
+    }
+    const input = container.querySelector("#ad-role-q");
+    const results = container.querySelector("#ad-role-results");
+    input.addEventListener("input", debounce(async () => {
+      const q = input.value.trim();
+      if (q.length < 2) return;
+      results.innerHTML = skeleton();
+      try {
+        const res = await api(`/api/v1/admin/users?q=${encodeURIComponent(q)}&page=1&per_page=10`);
+        const { items } = asList(res, ["items", "users", "data"]);
+        results.innerHTML = items.length
+          ? `<div class="ad-table-wrap"><table class="ad-table" style="min-width:0"><tbody>
+            ${items.map((u, i) => `<tr><td>${personCell(u.name, u.email)}</td>
+              <td>${badge(u.role || "buyer")}</td>
+              <td class="ad-num"><button type="button" class="ad-btn ${u.role === "admin" ? "ad-btn-danger" : "ad-btn-primary"} ad-btn-sm" data-role-user="${i}">
+                ${u.role === "admin" ? L("Revoke admin", "অ্যাডমিন প্রত্যাহার") : L("Make admin", "অ্যাডমিন করুন")}</button></td></tr>`).join("")}
+            </tbody></table></div>`
+          : emptyState(L("No users match that search.", "সেই খোঁজে কোনো ব্যবহারকারী মেলেনি।"));
+        results.querySelectorAll("[data-role-user]").forEach((btn) =>
+          btn.addEventListener("click", () => changeRole(items[Number(btn.dataset.roleUser)], paint)));
+      } catch (err) {
+        results.innerHTML = errorState(err, () => input.dispatchEvent(new Event("input")));
+      }
+    }, 350));
+  };
+  await paint();
+});
+
+async function changeRole(user, refresh) {
+  const toAdmin = user.role !== "admin";
+  const newRole = toAdmin ? "admin" : "buyer";
+  const body = openDrawer(
+    toAdmin ? L("Make admin", "অ্যাডমিন করুন") : L("Revoke admin", "অ্যাডমিন প্রত্যাহার"),
+    `<div style="display:grid;gap:14px">
+      ${kvHtml([
+        [L("User", "ব্যবহারকারী"), esc(user.name || "—")],
+        [L("Email", "ইমেইল"), esc(user.email || "—")],
+        [L("Current role", "বর্তমান ভূমিকা"), badge(user.role || "buyer")],
+        [L("New role", "নতুন ভূমিকা"), badge(newRole)],
+      ])}
+      <div class="ad-field">
+        <label class="ad-label" for="ad-role-reason">${L("Reason", "কারণ")} <span class="ad-req">*</span></label>
+        <textarea class="ad-textarea" id="ad-role-reason" maxlength="500"
+          placeholder="${L("Why is this role changing? Recorded in the audit log.", "কেন এই ভূমিকা বদলাচ্ছে? অডিট লগে রেকর্ড হবে।")}"></textarea>
+        <p class="ad-field-error" id="ad-role-error" hidden></p>
+      </div>
+      <div class="ad-actions-row">
+        <button type="button" class="ad-btn ${toAdmin ? "ad-btn-primary" : "ad-btn-danger"}" id="ad-role-confirm">
+          ${toAdmin ? L("Grant admin access", "অ্যাডমিন অ্যাক্সেস দিন") : L("Revoke admin access", "অ্যাডমিন অ্যাক্সেস প্রত্যাহার করুন")}</button>
+        <button type="button" class="ad-btn ad-btn-secondary" id="ad-role-cancel">${L("Cancel", "বাতিল")}</button>
+      </div></div>`);
+  body.querySelector("#ad-role-cancel").addEventListener("click", closeDrawer);
+  body.querySelector("#ad-role-confirm").addEventListener("click", async (e) => {
+    const reason = body.querySelector("#ad-role-reason").value.trim();
+    const errEl = body.querySelector("#ad-role-error");
+    if (!reason) {
+      errEl.textContent = L("A reason is required for role changes.", "ভূমিকা পরিবর্তনের জন্য কারণ প্রয়োজন।");
+      errEl.hidden = false;
+      return;
+    }
+    const ok = await confirmDialog({
+      title: toAdmin ? L("Grant admin access?", "অ্যাডমিন অ্যাক্সেস দেবেন?") : L("Revoke admin access?", "অ্যাডমিন অ্যাক্সেস প্রত্যাহার করবেন?"),
+      body: toAdmin
+        ? L(`${user.email} will gain full admin access, including finance and user data.`, `${user.email} অর্থ ও ব্যবহারকারীর তথ্যসহ পূর্ণ অ্যাডমিন অ্যাক্সেস পাবেন।`)
+        : L(`${user.email} will immediately lose admin access. The server refuses to remove the last admin.`, `${user.email} অবিলম্বে অ্যাডমিন অ্যাক্সেস হারাবেন। শেষ অ্যাডমিনকে সরাতে সার্ভার অস্বীকার করে।`),
+      confirmLabel: toAdmin ? L("Grant", "দিন") : L("Revoke", "প্রত্যাহার"),
+      danger: !toAdmin,
+    });
+    if (!ok) return;
+    e.currentTarget.disabled = true;
+    try {
+      await api(`/api/v1/admin/users/${encodeURIComponent(user.id)}/role`, {
+        method: "PATCH", body: { role: newRole, reason },
+      });
+      toast(toAdmin ? L("Admin access granted.", "অ্যাডমিন অ্যাক্সেস দেওয়া হয়েছে।") : L("Admin access revoked.", "অ্যাডমিন অ্যাক্সেস প্রত্যাহার করা হয়েছে।"), "success");
+      closeDrawer();
+      refresh();
+    } catch (err) {
+      e.currentTarget.disabled = false;
+      errEl.textContent = err?.message || L("The role change was refused by the server.", "সার্ভার ভূমিকা পরিবর্তনটি প্রত্যাখ্যান করেছে।");
+      errEl.hidden = false;
+    }
+  });
+}
+
+boot();
