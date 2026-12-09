@@ -172,9 +172,9 @@ const ARTICLES = {
     "Account management",
     "register sign up create account new account join",
     `<p>Choose <strong>Sign in</strong> in the header, then <strong>Create an account</strong> in the sign-in dialog. You need a name, an email address and a password. Your cart, wishlist, orders and coins are saved to the account once you are signed in.</p>
-     <p><button type="button" class="solid" data-help-signin>Create an account</button></p>`,
+     <p><button type="button" class="solid" data-help-register>Create an account</button></p>`,
     `<p>হেডারে <strong>সাইন ইন</strong> বেছে, তারপর সাইন-ইন ডায়ালগে <strong>অ্যাকাউন্ট তৈরি করুন</strong> চাপুন। আপনার নাম, ইমেইল ঠিকানা ও পাসওয়ার্ড লাগবে। সাইন ইন করলে আপনার কার্ট, পছন্দের তালিকা, অর্ডার ও কয়েন অ্যাকাউন্টে সংরক্ষিত হয়।</p>
-     <p><button type="button" class="solid" data-help-signin>অ্যাকাউন্ট তৈরি করুন</button></p>`,
+     <p><button type="button" class="solid" data-help-register>অ্যাকাউন্ট তৈরি করুন</button></p>`,
   ),
   "acct-manage": A(
     "How do I manage my account?",
@@ -247,7 +247,21 @@ const ARTICLES = {
     `<p>A closed order is a cancelled order — it cannot be reopened. Open it in <a href="/commerce.html?view=orders">Orders &amp; returns</a> to see its status history and what it contained. To buy the items again, use <strong>Reorder</strong> on the order, or add them to the cart from the product pages.</p>`,
     `<p>বন্ধ অর্ডার মানেই বাতিল হওয়া অর্ডার — এটি আর খোলা যায় না। <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ খুলে এর অবস্থার ইতিহাস ও এতে কী ছিল তা দেখুন। পণ্যগুলো আবার কিনতে অর্ডারে <strong>আবার অর্ডার করুন</strong> ব্যবহার করুন, অথবা পণ্যের পৃষ্ঠা থেকে কার্টে যোগ করুন।</p>`,
   ),
+  "pay-cod": A(
+    "How does cash on delivery work?",
+    "Ordering & payment",
+    "cod cash on delivery payment checkout simulation",
+    `<p>Choose <strong>Cash on delivery (simulation)</strong> under Payment method at <a href="/commerce.html?view=checkout">checkout</a>. Nook records the payment choice and shows it in the order confirmation. Checkout currently simulates payment, and Nook does not collect money on these orders.</p>`,
+    `<p><a href="/commerce.html?view=checkout">চেকআউটের</a> পেমেন্ট পদ্ধতি থেকে <strong>ক্যাশ অন ডেলিভারি (সিমুলেশন)</strong> বেছে নিন। Nook আপনার পছন্দটি সংরক্ষণ করে অর্ডার নিশ্চিতকরণে দেখায়। চেকআউটে এখন পেমেন্টের সিমুলেশন চলে, আর এই অর্ডারে Nook কোনো টাকা নেয় না।</p>`,
+  ),
   /* Shipping & delivery */
+  "ship-fee": A(
+    "How is the delivery fee calculated?",
+    "Shipping & delivery",
+    "delivery fee shipping fee free shipping order total checkout",
+    `<p>At <a href="/commerce.html?view=checkout">checkout</a>, choose a delivery address and a shipping option. The order summary shows the charge and any eligible free shipping before you place the order. See the <a href="/shipping.html">Shipping Policy</a> for delivery estimates and fees.</p>`,
+    `<p><a href="/commerce.html?view=checkout">চেকআউটে</a> ডেলিভারির ঠিকানা ও শিপিং পদ্ধতি বেছে নিন। অর্ডার করার আগে অর্ডারের সারাংশে ডেলিভারির খরচ ও প্রযোজ্য বিনা মূল্যের ডেলিভারি দেখাবে। আনুমানিক সময় ও ফি জানতে <a href="/shipping.html">ডেলিভারি নীতি</a> দেখুন।</p>`,
+  ),
   "ship-pickup": A(
     "Where can I pick up my item?",
     "Shipping & delivery",
@@ -546,11 +560,12 @@ const ARTICLES = {
 
 /* All-categories index groups — the 10 live groups, in live order.
    Searching & communicating has 4 live questions (the live log lists
-   4, not 5); the other groups have 5, Feedback has 3. Total 47. */
+   4, not 5); Feedback has 3. The checkout entries are indexed under
+   Ordering & payment and Shipping & delivery. */
 const GROUPS = [
   ["Account management", ["acct-violations", "acct-delete", "acct-find", "acct-password", "acct-register"]],
-  ["Ordering & payment", ["order-change", "order-address", "order-cancelled-why", "order-bonus", "order-verifying"]],
-  ["Shipping & delivery", ["ship-pickup", "track", "ship-fast", "ship-tracking-change", "ship-track"]],
+  ["Ordering & payment", ["order-change", "order-address", "order-cancelled-why", "order-bonus", "order-verifying", "pay-cod"]],
+  ["Shipping & delivery", ["ship-pickup", "track", "ship-fast", "ship-tracking-change", "ship-track", "ship-fee"]],
   ["Returns", ["return-dropped", "return-label", "return-categories", "return-cancel", "return"]],
   ["Refunds", ["refund-request", "refund-delay", "refund-installment", "refund-korea-bank", "refund-arn"]],
   ["Searching & communicating", ["seller-nonresponse", "contact-seller", "find-item", "seller-reliable"]],
@@ -1726,11 +1741,12 @@ function boot() {
 
 /* ---- Events (delegated; survives suite.js repaints) ---- */
 document.addEventListener("click", async (event) => {
-  const t = event.target.closest("[data-help-signin],[data-help-faq-topic],[data-help-faq-q],[data-help-pick],[data-help-cancel],[data-help-recovery],[data-help-index-cat],[data-eva-toggle],[data-eva-topic],[data-eva-chip],[data-eva-rate],[data-eva-rate-n],[data-eva-history-toggle]");
+  const t = event.target.closest("[data-help-signin],[data-help-register],[data-help-faq-topic],[data-help-faq-q],[data-help-pick],[data-help-cancel],[data-help-recovery],[data-help-index-cat],[data-eva-toggle],[data-eva-topic],[data-eva-chip],[data-eva-rate],[data-eva-rate-n],[data-eva-history-toggle]");
   if (!t) return;
-  if (t.hasAttribute("data-help-signin")) {
+  if (t.hasAttribute("data-help-signin") || t.hasAttribute("data-help-register")) {
     const m = await import("./auth.js").catch(() => null);
-    m?.showLogin?.();
+    if (t.hasAttribute("data-help-register")) m?.showRegister?.();
+    else m?.showLogin?.();
     return;
   }
   if (t.hasAttribute("data-help-faq-topic")) {

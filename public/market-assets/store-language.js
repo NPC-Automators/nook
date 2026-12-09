@@ -1302,6 +1302,8 @@ const labels = {
   "Promotion Benefits Terms & Conditions": "প্রচারণা সুবিধার শর্তাবলি",
   "Do you have an Affiliate Program?": "আপনাদের কি অ্যাফিলিয়েট প্রোগ্রাম আছে?",
   "Fast Delivery Policy": "দ্রুত ডেলিভারি নীতি",
+  "How does cash on delivery work?": "ক্যাশ অন ডেলিভারি কীভাবে কাজ করে?",
+  "How is the delivery fee calculated?": "ডেলিভারি ফি কীভাবে হিসাব করা হয়?",
   "What are the detailed categories and items?": "বিস্তারিত বিভাগ ও পণ্যগুলো কী কী?",
   "Not applicable to Nook: Notice on New Zealand GST Tax": "Nook-এ প্রযোজ্য নয়: নিউজিল্যান্ড GST কর সংক্রান্ত বিজ্ঞপ্তি",
   "Notice on Quarantine-Subject Items": "কোয়ারেন্টাইন-সাপেক্ষ পণ্য সংক্রান্ত বিজ্ঞপ্তি",

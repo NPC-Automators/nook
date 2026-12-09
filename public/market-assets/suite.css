@@ -5139,6 +5139,8 @@ a.seller-ops-chip:hover { border-color: var(--ink); }
 .seller-w3-kyc-status.seller-w3-kyc-rejected { border-color: var(--error-border); }
 .seller-w3-facts { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .seller-w3-facts dd { overflow-wrap: anywhere; }
+.seller-w3-kyc-status .seller-w3-facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.seller-w3-kyc-status .seller-w3-facts .suite-badge { white-space: normal; }
 .seller-w3-kyc-rows { display: grid; }
 .seller-w3-kyc-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px;

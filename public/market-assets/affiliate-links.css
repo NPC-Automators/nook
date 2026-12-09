@@ -157,6 +157,9 @@
 .afl-table tbody tr:last-child td { border-bottom: 0; }
 .afl-table .afl-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .afl-table th.afl-num { text-align: right; }
+@media (min-width: 761px) {
+  .afl-table td.afl-cell-main { min-width: 180px; }
+}
 .afl-muted { color: var(--afl-muted); }
 .afl-nowrap { white-space: nowrap; }
 
