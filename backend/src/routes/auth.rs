@@ -284,7 +284,7 @@ fn check_auth_lockout(ip: Option<&str>, email: &str) -> Result<()> {
         remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("ip", ip)));
     }
     match remaining {
-        Some(secs) => Err(ApiError::too_many_requests(
+        Some(secs) => Err(ApiError::too_many_requests_retry_after(
             "too many failed attempts; try again later",
             secs,
         )),
@@ -327,7 +327,7 @@ fn check_password_action_lockout(ip: Option<&str>, user_id: &str) -> Result<()> 
         remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("pwd-action-ip", ip)));
     }
     match remaining {
-        Some(secs) => Err(ApiError::too_many_requests(
+        Some(secs) => Err(ApiError::too_many_requests_retry_after(
             "too many failed attempts; try again later",
             secs,
         )),
@@ -744,7 +744,7 @@ fn check_reset_limit(ip: Option<&str>, email: &str, kind: &str) -> Result<()> {
             .max(tracker.locked_remaining_secs(&auth_key(&format!("reset-{kind}-ip"), ip)));
     }
     match remaining {
-        Some(secs) => Err(ApiError::too_many_requests(
+        Some(secs) => Err(ApiError::too_many_requests_retry_after(
             "too many reset attempts; try again later",
             secs,
         )),

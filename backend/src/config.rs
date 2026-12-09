@@ -6,12 +6,14 @@
 //! | `JWT_SECRET`           | **(required)**          | ≥ 32 chars; startup fails without it unless `NOOK_DEV=1` (B1-01) |
 //! | `NOOK_DEV`             | unset                   | `1` = dev-only escape: allows a missing/short `JWT_SECRET` |
 //! | `NOOK_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS origins (B1-08) |
+//! | `TRUST_PROXY`         | unset                   | Trusted proxy peers (`loopback`, IP addresses, or CIDRs) |
 //! | `PORT`                 | `3001`                  | Listens on 127.0.0.1           |
 
 use std::env;
+use std::net::IpAddr;
 
 use axum::http::{header, HeaderValue, Method};
-use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
+use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer, ExposeHeaders};
 
 /// JWT lifetime for freshly issued tokens: 30 days.
 pub const JWT_TTL_SECS: i64 = 30 * 24 * 60 * 60;
@@ -27,12 +29,123 @@ pub const JWT_MIN_SECRET_LEN: usize = 32;
 /// Default CORS origin (local frontend).
 pub const DEFAULT_CORS_ORIGIN: &str = "http://localhost:3000";
 
+pub const CORS_EXPOSE_HEADERS: &[&str] = &[
+    "allow",
+    "etag",
+    "ratelimit-limit",
+    "ratelimit-remaining",
+    "ratelimit-reset",
+    "retry-after",
+    "server-timing",
+];
+
+#[derive(Debug, Clone, Default)]
+pub struct TrustProxy {
+    loopback: bool,
+    networks: Vec<TrustedNetwork>,
+}
+
+#[derive(Debug, Clone)]
+struct TrustedNetwork {
+    address: IpAddr,
+    prefix: u32,
+}
+
+impl TrustProxy {
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    pub fn loopback() -> Self {
+        Self {
+            loopback: true,
+            ..Self::default()
+        }
+    }
+
+    fn parse(raw: &str) -> Option<Self> {
+        let raw = raw.trim().to_ascii_lowercase();
+        let off = ["off", "false", "0", "none", "no"];
+        if raw.is_empty() || off.contains(&raw.as_str()) {
+            return Some(Self::none());
+        }
+
+        let mut trust = Self::none();
+        for value in raw.split(',').map(str::trim).filter(|value| !value.is_empty()) {
+            if ["loopback", "1", "true", "yes", "on"].contains(&value) {
+                trust.loopback = true;
+            } else {
+                trust.networks.push(TrustedNetwork::parse(value)?);
+            }
+        }
+        Some(trust)
+    }
+
+    pub fn is_trusted(&self, address: IpAddr) -> bool {
+        let address = address.to_canonical();
+        (self.loopback && address.is_loopback())
+            || self
+                .networks
+                .iter()
+                .any(|network| network.contains(address))
+    }
+
+    pub fn describe(&self) -> String {
+        let mut values = Vec::new();
+        if self.loopback {
+            values.push("loopback".to_owned());
+        }
+        values.extend(
+            self.networks
+                .iter()
+                .map(|network| format!("{}/{}", network.address, network.prefix)),
+        );
+        if values.is_empty() {
+            return "none".to_owned();
+        }
+        values.join(",")
+    }
+}
+
+impl TrustedNetwork {
+    fn parse(value: &str) -> Option<Self> {
+        let (host, prefix) = value
+            .split_once('/')
+            .map_or((value, None), |(host, prefix)| (host, Some(prefix)));
+        let address = host.parse::<IpAddr>().ok()?.to_canonical();
+        let bits = if address.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix {
+            Some(prefix) if prefix.bytes().all(|c| c.is_ascii_digit()) => prefix.parse().ok()?,
+            Some(_) => return None,
+            None => bits,
+        };
+        (prefix <= bits).then_some(Self { address, prefix })
+    }
+
+    fn contains(&self, peer: IpAddr) -> bool {
+        match (self.address, peer) {
+            (IpAddr::V4(network), IpAddr::V4(peer)) => {
+                self.prefix == 0
+                    || (u32::from(network) >> (32 - self.prefix))
+                        == (u32::from(peer) >> (32 - self.prefix))
+            }
+            (IpAddr::V6(network), IpAddr::V6(peer)) => {
+                self.prefix == 0
+                    || (u128::from(network) >> (128 - self.prefix))
+                        == (u128::from(peer) >> (128 - self.prefix))
+            }
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub database_url: String,
     pub jwt_secret: String,
     pub port: u16,
     pub cors_origins: Vec<String>,
+    pub trust_proxy: TrustProxy,
 }
 
 impl Config {
@@ -63,11 +176,19 @@ impl Config {
             .and_then(|v| v.parse().ok())
             .unwrap_or(3001);
         let cors_origins = cors_origins_from_env();
+        let trust_proxy = TrustProxy::parse(&env::var("TRUST_PROXY").unwrap_or_default())
+            .unwrap_or_else(|| {
+                tracing::warn!(
+                    "invalid TRUST_PROXY value; forwarded client IP headers are ignored"
+                );
+                TrustProxy::none()
+            });
         Self {
             database_url,
             jwt_secret,
             port,
             cors_origins,
+            trust_proxy,
         }
     }
 
@@ -88,6 +209,7 @@ impl Config {
             .allow_origin(AllowOrigin::list(origins))
             .allow_methods(AllowMethods::list([
                 Method::GET,
+                Method::HEAD,
                 Method::POST,
                 Method::PUT,
                 Method::PATCH,
@@ -97,7 +219,18 @@ impl Config {
                 header::AUTHORIZATION,
                 header::CONTENT_TYPE,
                 header::ACCEPT,
+                header::ACCEPT_LANGUAGE,
+                header::IF_NONE_MATCH,
+                header::IF_RANGE,
+                header::RANGE,
+                header::HeaderName::from_static("idempotency-key"),
             ]))
+            .expose_headers(ExposeHeaders::list(
+                CORS_EXPOSE_HEADERS
+                    .iter()
+                    .copied()
+                    .map(header::HeaderName::from_static),
+            ))
     }
 }
 
@@ -181,6 +314,23 @@ pub fn validate_jwt_secret(secret: Option<&str>, dev: bool) -> Result<String, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trusted_proxy_matches_only_configured_peers() {
+        let loopback = "::ffff:127.0.0.1".parse().unwrap();
+        let named_peer = "192.0.2.24".parse().unwrap();
+        let other_peer = "192.0.2.40".parse().unwrap();
+        let ipv6_peer = "2001:db8:1::2".parse().unwrap();
+        let trust = TrustProxy::parse("loopback, 192.0.2.16/28, 2001:db8:1::/64").unwrap();
+
+        assert!(trust.is_trusted(loopback));
+        assert!(trust.is_trusted(named_peer));
+        assert!(trust.is_trusted(ipv6_peer));
+        assert!(!trust.is_trusted(other_peer));
+        assert!(!TrustProxy::parse("off").unwrap().is_trusted(loopback));
+        assert!(TrustProxy::parse("loopback, invalid").is_none());
+        assert!(TrustProxy::parse("192.0.2.24/33").is_none());
+    }
 
     #[test]
     fn jwt_secret_validation() {

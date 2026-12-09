@@ -5,6 +5,9 @@
 //! (see `crate::error::ApiError`).
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+use crate::error::{ApiError, Result};
 
 pub mod order;
 pub mod seller;
@@ -29,6 +32,38 @@ fn default_per_page() -> u32 {
     20
 }
 
+pub fn de_page<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<u32, D::Error> {
+    deserialize_positive(d, "page")
+}
+
+pub fn de_per_page<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<u32, D::Error> {
+    deserialize_positive(d, "per_page")
+}
+
+fn deserialize_positive<'de, D: serde::Deserializer<'de>>(
+    d: D,
+    name: &str,
+) -> std::result::Result<u32, D::Error> {
+    let value = u32::deserialize(d)?;
+    if value == 0 {
+        return Err(serde::de::Error::custom(format!("{name} must be at least 1")));
+    }
+    Ok(value)
+}
+
+pub fn validate_query_params(query: &[(String, String)], allowed: &[&str]) -> Result<()> {
+    let mut seen = HashSet::new();
+    for (key, _) in query {
+        if !allowed.contains(&key.as_str()) {
+            return Err(ApiError::BadRequest(format!("unknown query parameter '{key}'")));
+        }
+        if !seen.insert(key) {
+            return Err(ApiError::BadRequest(format!("duplicate query parameter '{key}'")));
+        }
+    }
+    Ok(())
+}
+
 impl Default for Pagination {
     fn default() -> Self {
         Self {
@@ -46,7 +81,7 @@ impl Pagination {
 
     pub fn offset(&self) -> u32 {
         let (page, per_page) = self.normalized();
-        (page - 1) * per_page
+        (page - 1).saturating_mul(per_page)
     }
 
     pub fn limit(&self) -> u32 {

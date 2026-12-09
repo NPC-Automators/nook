@@ -113,6 +113,94 @@ const normText = (value) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/['’‘–—-]/g, "");
+/* Loop 39 FE-1 (E1 P3-1): did-you-mean for typo queries. q=shooe /
+   shose / labtop were a dead end (0 results, no suggestion anywhere).
+   Vocabulary is real catalogue language only: taxonomy department /
+   subcategory words (singularised — "Shoes" -> shoe, the form product
+   names carry), brand words, and, once hydrated, product-name words
+   with frequencies for ranking. A token already in the vocabulary is
+   never "corrected" (q=insole is a real word with 0 stock, not a
+   typo). Callers verify the corrected query actually returns results
+   before presenting it as a link where they can (market.js); the
+   suggestion dropdown shows it as a pick. Returns "" when nothing is
+   close enough. */
+const singularWord = (word) =>
+  word.length > 4 && word.endsWith("ies")
+    ? word.slice(0, -3) + "y"
+    : word.length > 3 && word.endsWith("sses")
+      ? word.slice(0, -2)
+      : word.length > 3 && word.endsWith("s") && !word.endsWith("ss")
+        ? word.slice(0, -1)
+        : word;
+const vocabStop = new Set(["and", "the", "for", "with", "from", "your", "our", "per", "all"]);
+let vocabCache = null;
+let vocabCacheKey = "";
+function searchVocabulary() {
+  const key = `${products.length}|${brands.length}`;
+  if (vocabCache && vocabCacheKey === key) return vocabCache;
+  const freq = new Map();
+  const add = (text, weight) => {
+    for (const raw of normText(text).split(/[^a-z0-9]+/)) {
+      if (raw.length < 3 || /^\d+$/.test(raw)) continue;
+      const word = singularWord(raw);
+      if (word.length < 3 || vocabStop.has(word)) continue;
+      freq.set(word, (freq.get(word) ?? 0) + weight);
+    }
+  };
+  for (const [, name, children] of departments) {
+    add(name, 2);
+    for (const child of String(children ?? "").split("|")) add(child, 2);
+  }
+  for (const brand of brands) add(brand, 3);
+  for (const item of products) add(item.name ?? "", 1);
+  vocabCache = freq;
+  vocabCacheKey = key;
+  return freq;
+}
+/* Damerau (optimal string alignment): a transposed pair (shose ->
+   shoe is a deletion; "phnoe" -> phone is a transposition) costs 1. */
+function editDistance(a, b) {
+  const rows = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) rows[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+    }
+  return rows[a.length][b.length];
+}
+export function didYouMean(query) {
+  const tokens = normText(query).split(/[^a-z0-9]+/).filter(Boolean);
+  if (!tokens.length || tokens.length > 4) return "";
+  const vocab = searchVocabulary();
+  let changed = false;
+  const corrected = tokens.map((token) => {
+    if (token.length < 3 || vocab.has(token) || vocab.has(singularWord(token))) return token;
+    const maxDist = token.length <= 5 ? 1 : 2;
+    let best = "";
+    let bestDist = Infinity;
+    let bestFreq = -1;
+    for (const [word, freq] of vocab) {
+      if (Math.abs(word.length - token.length) > maxDist) continue;
+      if (word[0] !== token[0] && editDistance(token.slice(0, 2), word.slice(0, 2)) > 1) continue;
+      const dist = editDistance(token, word);
+      if (dist > maxDist) continue;
+      /* A 2-edit correction on a short token is a different word too
+         often (labtop is 1); require the first letter to survive. */
+      if (dist === 2 && word[0] !== token[0]) continue;
+      if (dist < bestDist || (dist === bestDist && freq > bestFreq)) {
+        best = word;
+        bestDist = dist;
+        bestFreq = freq;
+      }
+    }
+    if (best) changed = true;
+    return best || token;
+  });
+  return changed ? corrected.join(" ") : "";
+}
 /* Deep attribute facets (same attr_<key> convention as the suite search
    view): values are validated against the catalogue so a junk URL value
    can never produce a silent 0-result filter. */
