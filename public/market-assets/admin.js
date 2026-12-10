@@ -91,7 +91,7 @@ const BADGE_KIND = {
 function badge(status) {
   const s = String(status ?? "—");
   const kind = BADGE_KIND[s.toLowerCase().replace(/[\s-]/g, "_")] || "neutral";
-  return `<span class="ad-badge is-${kind}">${esc(s.replace(/_/g, " "))}</span>`;
+  return `<span class="adm-badge is-${kind}">${esc(s.replace(/_/g, " "))}</span>`;
 }
 
 /* ---------------- icons (inline outline SVG, one family) ---------------- */
@@ -203,10 +203,10 @@ let cbSeq = 0;
 const callbacks = new Map(); // data-cb id -> fn (pagination / retry)
 
 function toast(msg, type) {
-  let wrap = document.querySelector(".ad-toast-wrap");
-  if (!wrap) { wrap = document.createElement("div"); wrap.className = "ad-toast-wrap"; wrap.setAttribute("aria-live", "polite"); document.body.append(wrap); }
+  let wrap = document.querySelector(".adm-toast-wrap");
+  if (!wrap) { wrap = document.createElement("div"); wrap.className = "adm-toast-wrap"; wrap.setAttribute("aria-live", "polite"); document.body.append(wrap); }
   const el = document.createElement("div");
-  el.className = `ad-toast${type ? ` is-${type}` : ""}`;
+  el.className = `adm-toast${type ? ` is-${type}` : ""}`;
   el.innerHTML = `${icon(type === "error" ? "alert" : "check", 17)}<span>${esc(msg)}</span>`;
   wrap.append(el);
   setTimeout(() => el.remove(), 4200);
@@ -216,13 +216,13 @@ function confirmDialog({ title, body, confirmLabel, danger } = {}) {
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
     const scrim = document.createElement("div");
-    scrim.className = "ad-scrim";
-    scrim.innerHTML = `<div class="ad-modal" role="alertdialog" aria-modal="true" aria-label="${esc(title || "")}">
+    scrim.className = "adm-scrim";
+    scrim.innerHTML = `<div class="adm-modal" role="alertdialog" aria-modal="true" aria-label="${esc(title || "")}">
       <h2>${esc(title || L("Are you sure?", "আপনি কি নিশ্চিত?"))}</h2>
-      <div class="ad-modal-body">${body ? `<p>${esc(body)}</p>` : ""}</div>
-      <div class="ad-modal-actions">
-        <button type="button" class="ad-btn ad-btn-secondary" data-act="cancel">${L("Cancel", "বাতিল")}</button>
-        <button type="button" class="ad-btn ${danger ? "ad-btn-danger" : "ad-btn-primary"}" data-act="ok">${esc(confirmLabel || L("Confirm", "নিশ্চিত করুন"))}</button>
+      <div class="adm-modal-body">${body ? `<p>${esc(body)}</p>` : ""}</div>
+      <div class="adm-modal-actions">
+        <button type="button" class="adm-btn adm-btn-secondary" data-act="cancel">${L("Cancel", "বাতিল")}</button>
+        <button type="button" class="adm-btn ${danger ? "adm-btn-danger" : "adm-btn-primary"}" data-act="ok">${esc(confirmLabel || L("Confirm", "নিশ্চিত করুন"))}</button>
       </div></div>`;
     document.body.append(scrim);
     const done = (v) => { scrim.remove(); document.removeEventListener("keydown", onKey); prevFocus?.focus?.(); resolve(v); };
@@ -241,25 +241,25 @@ function drawerKey(e) { if (e.key === "Escape") closeDrawer(); }
 function openDrawer(title, html) {
   closeDrawer();
   const wrap = document.createElement("div");
-  wrap.innerHTML = `<div class="ad-drawer-scrim2" data-close></div>
-    <aside class="ad-drawer" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-      <div class="ad-drawer-head"><h2>${esc(title)}</h2>
-        <button type="button" class="ad-icon-btn plain" data-close aria-label="${L("Close", "বন্ধ করুন")}">${icon("x")}</button></div>
-      <div class="ad-drawer-body">${html}</div>
+  wrap.innerHTML = `<div class="adm-drawer-scrim2" data-close></div>
+    <aside class="adm-drawer" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="adm-drawer-head"><h2>${esc(title)}</h2>
+        <button type="button" class="adm-icon-btn plain" data-close aria-label="${L("Close", "বন্ধ করুন")}">${icon("x")}</button></div>
+      <div class="adm-drawer-body">${html}</div>
     </aside>`;
   document.body.append(wrap);
   drawerEl = wrap;
   wrap.querySelectorAll("[data-close]").forEach((el) => el.addEventListener("click", closeDrawer));
   document.addEventListener("keydown", drawerKey);
-  wrap.querySelector(".ad-drawer-head button")?.focus();
-  return wrap.querySelector(".ad-drawer-body");
+  wrap.querySelector(".adm-drawer-head button")?.focus();
+  return wrap.querySelector(".adm-drawer-body");
 }
 
-const skeleton = () => `<div class="ad-skeleton" role="status" aria-label="${L("Loading", "লোড হচ্ছে")}">
-  <div class="ad-skel" style="height:34px;width:38%"></div>
-  <div class="ad-skel" style="height:110px"></div>
-  <div class="ad-skel" style="height:220px"></div></div>`;
-const emptyState = (msg) => `<div class="ad-empty">${icon("inbox", 34)}<h3>${esc(msg || L("Nothing here yet", "এখানে এখনো কিছু নেই"))}</h3></div>`;
+const skeleton = () => `<div class="adm-skeleton" role="status" aria-label="${L("Loading", "লোড হচ্ছে")}">
+  <div class="adm-skel" style="height:34px;width:38%"></div>
+  <div class="adm-skel" style="height:110px"></div>
+  <div class="adm-skel" style="height:220px"></div></div>`;
+const emptyState = (msg) => `<div class="adm-empty">${icon("inbox", 34)}<h3>${esc(msg || L("Nothing here yet", "এখানে এখনো কিছু নেই"))}</h3></div>`;
 function errorState(err, retryFn) {
   const id = ++cbSeq;
   if (typeof retryFn === "function") callbacks.set(id, retryFn);
@@ -268,14 +268,14 @@ function errorState(err, retryFn) {
     : err?.status === 404
       ? L("This admin API is not available yet (404). The screen will work once the backend endpoint is wired.", "এই অ্যাডমিন API এখনো পাওয়া যাচ্ছে না (404)। ব্যাকএন্ড এন্ডপয়েন্ট যুক্ত হলেই স্ক্রিনটি কাজ করবে।")
       : (err?.message || L("Something went wrong loading this data.", "তথ্য লোড করতে সমস্যা হয়েছে।"));
-  return `<div class="ad-error" role="alert">${icon("alert", 34)}
+  return `<div class="adm-error" role="alert">${icon("alert", 34)}
     <h3>${L("Could not load", "লোড করা যায়নি")}</h3><p>${esc(msg)}</p>
-    ${typeof retryFn === "function" ? `<button type="button" class="ad-btn ad-btn-secondary" data-cb="${id}">${icon("refresh", 16)}${L("Try again", "আবার চেষ্টা করুন")}</button>` : ""}
+    ${typeof retryFn === "function" ? `<button type="button" class="adm-btn adm-btn-secondary" data-cb="${id}">${icon("refresh", 16)}${L("Try again", "আবার চেষ্টা করুন")}</button>` : ""}
   </div>`;
 }
 function pagination({ page = 1, perPage = 20, total = 0, onPage } = {}) {
   const pages = Math.max(1, Math.ceil(total / perPage));
-  if (total <= perPage && page <= 1) return `<div class="ad-pagination"><span class="ad-pg-info">${L(`${fmtNum(total)} result(s)`, `${fmtNum(total)}টি ফলাফল`)}</span></div>`;
+  if (total <= perPage && page <= 1) return `<div class="adm-pagination"><span class="adm-pg-info">${L(`${fmtNum(total)} result(s)`, `${fmtNum(total)}টি ফলাফল`)}</span></div>`;
   const id = ++cbSeq;
   if (typeof onPage === "function") callbacks.set(id, onPage);
   const nums = [];
@@ -286,8 +286,8 @@ function pagination({ page = 1, perPage = 20, total = 0, onPage } = {}) {
     btns += `<button type="button" data-cb="${id}" data-page="${p}" class="${p === page ? "is-active" : ""}" ${p === page ? 'aria-current="page"' : ""}>${fmtNum(p)}</button>`;
     last = p;
   }
-  return `<nav class="ad-pagination" aria-label="${L("Pagination", "পেজিনেশন")}">
-    <span class="ad-pg-info">${L(`Page ${fmtNum(page)} of ${fmtNum(pages)} · ${fmtNum(total)} result(s)`, `পৃষ্ঠা ${fmtNum(page)} / ${fmtNum(pages)} · ${fmtNum(total)}টি ফলাফল`)}</span>
+  return `<nav class="adm-pagination" aria-label="${L("Pagination", "পেজিনেশন")}">
+    <span class="adm-pg-info">${L(`Page ${fmtNum(page)} of ${fmtNum(pages)} · ${fmtNum(total)} result(s)`, `পৃষ্ঠা ${fmtNum(page)} / ${fmtNum(pages)} · ${fmtNum(total)}টি ফলাফল`)}</span>
     <button type="button" data-cb="${id}" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""} aria-label="${L("Previous page", "আগের পৃষ্ঠা")}">‹</button>
     ${btns}
     <button type="button" data-cb="${id}" data-page="${page + 1}" ${page >= pages ? "disabled" : ""} aria-label="${L("Next page", "পরের পৃষ্ঠা")}">›</button>
@@ -295,11 +295,11 @@ function pagination({ page = 1, perPage = 20, total = 0, onPage } = {}) {
 }
 function pageHeader({ title, subtitle, actionsHtml } = {}) {
   const r = ROUTE_LABEL[state.route];
-  const crumb = r?.group ? `<div class="ad-breadcrumb">${esc(L(r.group.en, r.group.bn))} / ${esc(routeLabel(state.route))}</div>` : "";
-  return `<div class="ad-page-head"><div>${crumb}
-    <h2 class="ad-page-title">${esc(title || routeLabel(state.route))}</h2>
-    ${subtitle ? `<p class="ad-page-sub">${esc(subtitle)}</p>` : ""}</div>
-    ${actionsHtml ? `<div class="ad-page-actions">${actionsHtml}</div>` : ""}</div>`;
+  const crumb = r?.group ? `<div class="adm-breadcrumb">${esc(L(r.group.en, r.group.bn))} / ${esc(routeLabel(state.route))}</div>` : "";
+  return `<div class="adm-page-head"><div>${crumb}
+    <h2 class="adm-page-title">${esc(title || routeLabel(state.route))}</h2>
+    ${subtitle ? `<p class="adm-page-sub">${esc(subtitle)}</p>` : ""}</div>
+    ${actionsHtml ? `<div class="adm-page-actions">${actionsHtml}</div>` : ""}</div>`;
 }
 function navigate(route) {
   const target = `#/${String(route).replace(/^#?\/?/, "")}`;
@@ -327,7 +327,7 @@ document.addEventListener("click", (e) => {
 });
 
 /* ---------------- shell ---------------- */
-const root = document.getElementById("ad-root");
+const root = document.getElementById("adm-root");
 
 function parseHash() {
   const raw = location.hash.replace(/^#\/?/, "");
@@ -339,27 +339,27 @@ function sidebarHtml() {
   const u = state.user || {};
   const groups = NAV.map((g) => {
     if (!g.children) {
-      return `<div class="ad-nav-group"><a class="ad-nav-item ${state.route === g.id ? "is-active" : ""}" href="#/${g.id}" ${state.route === g.id ? 'aria-current="page"' : ""}>${icon(g.icon)}<span class="ad-nav-label">${esc(L(g.en, g.bn))}</span></a></div>`;
+      return `<div class="adm-nav-group"><a class="adm-nav-item ${state.route === g.id ? "is-active" : ""}" href="#/${g.id}" ${state.route === g.id ? 'aria-current="page"' : ""}>${icon(g.icon)}<span class="adm-nav-label">${esc(L(g.en, g.bn))}</span></a></div>`;
     }
     const activeChild = g.children.some(([id]) => id === state.route);
     const open = state.openGroups.has(g.id) || activeChild;
-    return `<div class="ad-nav-group ${open ? "is-open" : ""} ${activeChild ? "is-active" : ""}">
-      <button type="button" class="ad-nav-item" data-group="${g.id}" aria-expanded="${open}" title="${esc(L(g.en, g.bn))}">
-        ${icon(g.icon)}<span class="ad-nav-label">${esc(L(g.en, g.bn))}</span>
-        <span class="ad-nav-chev">${icon("chev", 15)}</span></button>
-      <div class="ad-nav-children">${g.children.map(([id, en, bn]) =>
-        `<a class="ad-nav-child ${state.route === id ? "is-active" : ""}" href="#/${id}" ${state.route === id ? 'aria-current="page"' : ""}><span class="ad-nav-label">${esc(L(en, bn))}</span></a>`).join("")}
+    return `<div class="adm-nav-group ${open ? "is-open" : ""} ${activeChild ? "is-active" : ""}">
+      <button type="button" class="adm-nav-item" data-group="${g.id}" aria-expanded="${open}" title="${esc(L(g.en, g.bn))}">
+        ${icon(g.icon)}<span class="adm-nav-label">${esc(L(g.en, g.bn))}</span>
+        <span class="adm-nav-chev">${icon("chev", 15)}</span></button>
+      <div class="adm-nav-children">${g.children.map(([id, en, bn]) =>
+        `<a class="adm-nav-child ${state.route === id ? "is-active" : ""}" href="#/${id}" ${state.route === id ? 'aria-current="page"' : ""}><span class="adm-nav-label">${esc(L(en, bn))}</span></a>`).join("")}
       </div></div>`;
   }).join("");
-  return `<aside class="ad-sidebar" aria-label="${L("Admin navigation", "অ্যাডমিন নেভিগেশন")}">
-    <div class="ad-brand"><a class="ad-brand-mark" href="#/dashboard">nook<span class="ad-dot">.</span></a>
-      <span class="ad-brand-tag">Admin</span></div>
-    <nav class="ad-nav">${groups}</nav>
-    <div class="ad-sidebar-foot">
-      <div class="ad-sidebar-user"><span class="ad-avatar" aria-hidden="true">${esc(initials(u.name, u.email))}</span>
-        <div style="min-width:0"><div class="ad-su-name">${esc(u.name || u.email || "Admin")}</div>
-        <div class="ad-su-role">${esc(u.role === "admin" ? L("Super Admin", "সুপার অ্যাডমিন") : (u.role || ""))}</div></div></div>
-      <div class="ad-sidebar-copy">© ${new Date().getFullYear()} Nook. ${L("All rights reserved.", "সর্বস্বত্ব সংরক্ষিত।")}</div>
+  return `<aside class="adm-sidebar" aria-label="${L("Admin navigation", "অ্যাডমিন নেভিগেশন")}">
+    <div class="adm-brand"><a class="adm-brand-mark" href="#/dashboard">nook<span class="adm-dot">.</span></a>
+      <span class="adm-brand-tag">Admin</span></div>
+    <nav class="adm-nav">${groups}</nav>
+    <div class="adm-sidebar-foot">
+      <div class="adm-sidebar-user"><span class="adm-avatar" aria-hidden="true">${esc(initials(u.name, u.email))}</span>
+        <div style="min-width:0"><div class="adm-su-name">${esc(u.name || u.email || "Admin")}</div>
+        <div class="adm-su-role">${esc(u.role === "admin" ? L("Super Admin", "সুপার অ্যাডমিন") : (u.role || ""))}</div></div></div>
+      <div class="adm-sidebar-copy">© ${new Date().getFullYear()} Nook. ${L("All rights reserved.", "সর্বস্বত্ব সংরক্ষিত।")}</div>
     </div></aside>`;
 }
 
@@ -371,46 +371,46 @@ function topbarHtml() {
   const sub = state.route === "dashboard"
     ? L("Overview of your platform performance and activities.", "আপনার প্ল্যাটফর্মের পারফরম্যান্স ও কার্যকলাপের সারসংক্ষেপ।")
     : routeLabel(state.route);
-  return `<header class="ad-topbar">
-    <button type="button" class="ad-icon-btn plain" id="ad-menu-btn" aria-label="${L("Toggle navigation", "নেভিগেশন চালু/বন্ধ")}">${icon("menu", 21)}</button>
-    <div class="ad-topbar-title"><h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}</div>
-    <div class="ad-lang" role="group" aria-label="Language / ভাষা">
+  return `<header class="adm-topbar">
+    <button type="button" class="adm-icon-btn plain" id="adm-menu-btn" aria-label="${L("Toggle navigation", "নেভিগেশন চালু/বন্ধ")}">${icon("menu", 21)}</button>
+    <div class="adm-topbar-title"><h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}</div>
+    <div class="adm-lang" role="group" aria-label="Language / ভাষা">
       <button type="button" data-lang="en" class="${lang() === "en" ? "is-active" : ""}">EN</button>
       <button type="button" data-lang="bn" class="${lang() === "bn" ? "is-active" : ""}">বাং</button>
     </div>
-    <a class="ad-icon-btn" href="#/support/tickets" id="ad-bell" aria-label="${L("Support tickets needing attention", "মনোযোগ প্রয়োজন এমন সাপোর্ট টিকিট")}">${icon("bell", 20)}</a>
-    <div class="ad-profile">
-      <button type="button" class="ad-profile-btn" id="ad-profile-btn" aria-haspopup="menu" aria-expanded="false">
-        <span class="ad-avatar" aria-hidden="true">${esc(initials(u.name, u.email))}</span>
-        <span class="ad-profile-meta"><b>${esc(u.name || "Admin")}</b><span>${L("Super Admin", "সুপার অ্যাডমিন")}</span></span>
+    <a class="adm-icon-btn" href="#/support/tickets" id="adm-bell" aria-label="${L("Support tickets needing attention", "মনোযোগ প্রয়োজন এমন সাপোর্ট টিকিট")}">${icon("bell", 20)}</a>
+    <div class="adm-profile">
+      <button type="button" class="adm-profile-btn" id="adm-profile-btn" aria-haspopup="menu" aria-expanded="false">
+        <span class="adm-avatar" aria-hidden="true">${esc(initials(u.name, u.email))}</span>
+        <span class="adm-profile-meta"><b>${esc(u.name || "Admin")}</b><span>${L("Super Admin", "সুপার অ্যাডমিন")}</span></span>
         ${icon("chevD", 15)}
       </button>
-      <div class="ad-menu" id="ad-profile-menu" role="menu" hidden>
-        <div class="ad-menu-head"><b>${esc(u.name || "Admin")}</b><span>${esc(u.email || "")}</span></div>
+      <div class="adm-menu" id="adm-profile-menu" role="menu" hidden>
+        <div class="adm-menu-head"><b>${esc(u.name || "Admin")}</b><span>${esc(u.email || "")}</span></div>
         <a href="/commerce.html" role="menuitem">${icon("store", 17)}${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
         <a href="#/users/permissions" role="menuitem">${icon("shield", 17)}${L("Permissions", "অনুমতি")}</a>
-        <button type="button" id="ad-logout" role="menuitem" class="is-danger">${icon("out", 17)}${L("Sign out", "সাইন আউট")}</button>
+        <button type="button" id="adm-logout" role="menuitem" class="is-danger">${icon("out", 17)}${L("Sign out", "সাইন আউট")}</button>
       </div>
     </div></header>`;
 }
 
 function renderShell() {
   const rail = state.rail || (window.innerWidth <= 1024 && window.innerWidth >= 768);
-  root.innerHTML = `<div class="ad-shell ${rail ? "is-rail" : ""}" id="ad-shell">
+  root.innerHTML = `<div class="adm-shell ${rail ? "is-rail" : ""}" id="adm-shell">
     ${sidebarHtml()}
-    <div class="ad-main">${topbarHtml()}<main class="ad-content" id="ad-content" tabindex="-1"></main></div>
+    <div class="adm-main">${topbarHtml()}<main class="adm-content" id="adm-content" tabindex="-1"></main></div>
   </div>`;
-  const shell = document.getElementById("ad-shell");
-  document.getElementById("ad-menu-btn").addEventListener("click", () => {
+  const shell = document.getElementById("adm-shell");
+  document.getElementById("adm-menu-btn").addEventListener("click", () => {
     if (window.innerWidth < 768) {
       const open = shell.classList.toggle("is-drawer-open");
-      document.querySelector(".ad-drawer-scrim")?.remove();
+      document.querySelector(".adm-drawer-scrim")?.remove();
       if (open) {
         const scrim = document.createElement("div");
-        scrim.className = "ad-drawer-scrim";
+        scrim.className = "adm-drawer-scrim";
         scrim.addEventListener("click", () => { shell.classList.remove("is-drawer-open"); scrim.remove(); });
         shell.append(scrim);
-        shell.querySelector(".ad-nav-item.is-active, .ad-nav-child.is-active, .ad-nav-item")?.focus();
+        shell.querySelector(".adm-nav-item.is-active, .adm-nav-child.is-active, .adm-nav-item")?.focus();
       }
     } else {
       state.rail = !shell.classList.contains("is-rail");
@@ -423,12 +423,12 @@ function renderShell() {
     }
     const id = btn.dataset.group;
     state.openGroups.has(id) ? state.openGroups.delete(id) : state.openGroups.add(id);
-    btn.closest(".ad-nav-group").classList.toggle("is-open", state.openGroups.has(id));
+    btn.closest(".adm-nav-group").classList.toggle("is-open", state.openGroups.has(id));
     btn.setAttribute("aria-expanded", String(state.openGroups.has(id)));
   }));
-  shell.querySelectorAll(".ad-nav a").forEach((a) => a.addEventListener("click", () => {
+  shell.querySelectorAll(".adm-nav a").forEach((a) => a.addEventListener("click", () => {
     shell.classList.remove("is-drawer-open");
-    document.querySelector(".ad-drawer-scrim")?.remove();
+    document.querySelector(".adm-drawer-scrim")?.remove();
   }));
   shell.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => {
     if (b.dataset.lang === lang()) return;
@@ -436,8 +436,8 @@ function renderShell() {
     state.overviewCache = state.overviewCache; // data unchanged; labels re-render
     renderShell(); renderRoute(); refreshBell();
   }));
-  const pBtn = document.getElementById("ad-profile-btn");
-  const pMenu = document.getElementById("ad-profile-menu");
+  const pBtn = document.getElementById("adm-profile-btn");
+  const pMenu = document.getElementById("adm-profile-menu");
   pBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     const open = pMenu.hidden;
@@ -445,7 +445,7 @@ function renderShell() {
     pBtn.setAttribute("aria-expanded", String(open));
   });
   document.addEventListener("click", () => { if (pMenu.isConnected) { pMenu.hidden = true; pBtn.setAttribute("aria-expanded", "false"); } });
-  document.getElementById("ad-logout").addEventListener("click", async () => {
+  document.getElementById("adm-logout").addEventListener("click", async () => {
     await logout();
     location.href = "/commerce.html";
   });
@@ -458,22 +458,22 @@ async function renderRoute() {
   const { route, params } = parseHash();
   state.route = route; state.params = params;
   // Refresh sidebar/topbar active states without losing scroll of nav.
-  const navScroll = document.querySelector(".ad-nav")?.scrollTop || 0;
+  const navScroll = document.querySelector(".adm-nav")?.scrollTop || 0;
   renderShell();
-  const nav = document.querySelector(".ad-nav");
+  const nav = document.querySelector(".adm-nav");
   if (nav) nav.scrollTop = navScroll;
   refreshBell();
-  const content = document.getElementById("ad-content");
+  const content = document.getElementById("adm-content");
   const seq = ++renderSeq;
   const fn = registry.get(route);
   if (!fn) {
-    content.innerHTML = `<div class="ad-page">${pageHeader({})}
-      <div class="ad-panel"><div class="ad-empty">${icon("box", 34)}
+    content.innerHTML = `<div class="adm-page">${pageHeader({})}
+      <div class="adm-panel"><div class="adm-empty">${icon("box", 34)}
         <h3>${ROUTE_LABEL[route] ? L("This module is not loaded yet", "এই মডিউলটি এখনো লোড হয়নি") : L("Page not found", "পৃষ্ঠা পাওয়া যায়নি")}</h3>
         <p>${ROUTE_LABEL[route]
           ? L("Its admin module file is missing or still being built. Nothing is broken — check back once it is wired.", "এর অ্যাডমিন মডিউল ফাইলটি নেই অথবা এখনো তৈরি হচ্ছে। কিছুই ভাঙেনি — যুক্ত হলে আবার দেখুন।")
           : L("That admin route does not exist.", "এই অ্যাডমিন রুটটি নেই।")}</p>
-        <a class="ad-btn ad-btn-primary" href="#/dashboard">${L("Go to Dashboard", "ড্যাশবোর্ডে যান")}</a>
+        <a class="adm-btn adm-btn-primary" href="#/dashboard">${L("Go to Dashboard", "ড্যাশবোর্ডে যান")}</a>
       </div></div></div>`;
     return;
   }
@@ -485,7 +485,7 @@ async function renderRoute() {
     content.replaceChildren(container);
   } catch (err) {
     if (seq !== renderSeq) return;
-    content.innerHTML = `<div class="ad-page">${pageHeader({})}<div class="ad-panel">${errorState(err, () => renderRoute())}</div></div>`;
+    content.innerHTML = `<div class="adm-page">${pageHeader({})}<div class="adm-panel">${errorState(err, () => renderRoute())}</div></div>`;
   }
 }
 
@@ -505,8 +505,8 @@ async function refreshBell() {
     const ov = await fetchOverview(30);
     const pending = ov?.pending || ov?.pending_tasks || {};
     const count = Number(pick(pending, ["support_tickets", "tickets", "open_tickets"], pick(ov, ["open_tickets", "pending_tickets"], 0))) || 0;
-    const bell = document.getElementById("ad-bell");
-    if (bell && count > 0) bell.insertAdjacentHTML("beforeend", `<span class="ad-bell-count">${fmtNum(count > 99 ? 99 : count)}</span>`);
+    const bell = document.getElementById("adm-bell");
+    if (bell && count > 0) bell.insertAdjacentHTML("beforeend", `<span class="adm-bell-count">${fmtNum(count > 99 ? 99 : count)}</span>`);
   } catch { /* bell stays plain; dashboard surfaces the real error */ }
 }
 
@@ -514,22 +514,22 @@ async function refreshBell() {
 function gateHtml(kind) {
   const back = encodeURIComponent("/admin.html");
   if (kind === "denied") {
-    return `<div class="ad-gate"><div class="ad-gate-card">
-      <span class="ad-gate-mark">nook<span class="ad-dot">.</span></span>
-      <span class="ad-gate-icon">${icon("shield", 27)}</span>
+    return `<div class="adm-gate"><div class="adm-gate-card">
+      <span class="adm-gate-mark">nook<span class="adm-dot">.</span></span>
+      <span class="adm-gate-icon">${icon("shield", 27)}</span>
       <h1>${L("Permission denied", "অনুমতি নেই")}</h1>
       <p>${L("This account does not have admin access. Admin APIs are enforced on the server, so this screen cannot be bypassed from the browser.", "এই অ্যাকাউন্টের অ্যাডমিন অ্যাক্সেস নেই। অ্যাডমিন API সার্ভারে সুরক্ষিত, তাই ব্রাউজার থেকে এটি এড়ানো যায় না।")}</p>
-      <a class="ad-btn ad-btn-primary ad-btn-block" href="/commerce.html">${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
-      <button type="button" class="ad-btn ad-btn-ghost" id="ad-gate-logout">${L("Sign out and use another account", "সাইন আউট করে অন্য অ্যাকাউন্ট ব্যবহার করুন")}</button>
+      <a class="adm-btn adm-btn-primary adm-btn-block" href="/commerce.html">${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
+      <button type="button" class="adm-btn adm-btn-ghost" id="adm-gate-logout">${L("Sign out and use another account", "সাইন আউট করে অন্য অ্যাকাউন্ট ব্যবহার করুন")}</button>
     </div></div>`;
   }
-  return `<div class="ad-gate"><div class="ad-gate-card">
-    <span class="ad-gate-mark">nook<span class="ad-dot">.</span></span>
-    <span class="ad-gate-icon">${icon("shield", 27)}</span>
+  return `<div class="adm-gate"><div class="adm-gate-card">
+    <span class="adm-gate-mark">nook<span class="adm-dot">.</span></span>
+    <span class="adm-gate-icon">${icon("shield", 27)}</span>
     <h1>${L("Admin sign-in required", "অ্যাডমিন সাইন-ইন প্রয়োজন")}</h1>
     <p>${L("Sign in with an admin account to open the Nook Admin Dashboard.", "Nook অ্যাডমিন ড্যাশবোর্ড খুলতে অ্যাডমিন অ্যাকাউন্ট দিয়ে সাইন ইন করুন।")}</p>
-    <a class="ad-btn ad-btn-primary ad-btn-block" href="/commerce.html?view=account&next=${back}">${L("Sign in", "সাইন ইন")}${icon("arrow", 16)}</a>
-    <a class="ad-btn ad-btn-ghost" href="/commerce.html">${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
+    <a class="adm-btn adm-btn-primary adm-btn-block" href="/commerce.html?view=account&next=${back}">${L("Sign in", "সাইন ইন")}${icon("arrow", 16)}</a>
+    <a class="adm-btn adm-btn-ghost" href="/commerce.html">${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
   </div></div>`;
 }
 
@@ -562,7 +562,7 @@ async function boot() {
   renderRoute();
 }
 function bindGateLogout() {
-  document.getElementById("ad-gate-logout")?.addEventListener("click", async () => {
+  document.getElementById("adm-gate-logout")?.addEventListener("click", async () => {
     await logout();
     location.href = `/commerce.html?view=account&next=${encodeURIComponent("/admin.html")}`;
   });
@@ -580,7 +580,7 @@ function sparkline(values, w = 92, h = 34) {
   if (nums.length < 3) return "";
   const max = Math.max(...nums), min = Math.min(...nums), span = max - min || 1;
   const pts = nums.map((v, i) => `${(i / (nums.length - 1)) * w},${h - 3 - ((v - min) / span) * (h - 6)}`).join(" ");
-  return `<svg class="ad-kpi-spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--red)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  return `<svg class="adm-kpi-spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--red)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
 function seriesOf(ov) {
   const raw = pick(ov, ["series", "sales_series", "daily", "chart", "timeseries"], []);
@@ -612,13 +612,13 @@ function salesChart(series) {
     `<circle cx="${x(i)}" cy="${yS(d.sales)}" r="9" fill="transparent"><title>${esc(d.label)} — ${L("Sales", "বিক্রি")}: ${fmtTk(d.sales)} · ${L("Orders", "অর্ডার")}: ${fmtNum(d.orders)}</title></circle>
      <circle cx="${x(i)}" cy="${yS(d.sales)}" r="3" fill="var(--red)"/>`).join("");
   const hasOrders = series.some((d) => d.orders > 0);
-  return `<svg class="ad-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L("Sales overview chart", "বিক্রির সারসংক্ষেপ চার্ট")}">
+  return `<svg class="adm-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L("Sales overview chart", "বিক্রির সারসংক্ষেপ চার্ট")}">
     ${ticks}${xLabels}
     <path d="${area}" fill="var(--red-soft)" opacity="0.65"/>
     ${hasOrders ? `<path d="${line(yO, "orders")}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linejoin="round"/>` : ""}
     <path d="${line(yS, "sales")}" fill="none" stroke="var(--red)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
     ${points}</svg>
-    <div class="ad-legend"><span><i style="background:var(--red)"></i>${L("Sales Revenue", "বিক্রির আয়")}</span>
+    <div class="adm-legend"><span><i style="background:var(--red)"></i>${L("Sales Revenue", "বিক্রির আয়")}</span>
     ${hasOrders ? `<span><i style="background:var(--muted)"></i>${L("Orders (own scale)", "অর্ডার (নিজস্ব স্কেল)")}</span>` : ""}</div>`;
 }
 function categoryChart(cats) {
@@ -636,7 +636,7 @@ function categoryChart(cats) {
       <text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle" font-weight="700">${esc(fmtTk(c.value))}</text>
       <text x="${x + bw / 2}" y="${H - padB + 17}" text-anchor="middle">${esc(name)}</text>`;
   }).join("");
-  return `<svg class="ad-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L("Sales by category chart", "ক্যাটাগরি অনুযায়ী বিক্রির চার্ট")}">
+  return `<svg class="adm-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L("Sales by category chart", "ক্যাটাগরি অনুযায়ী বিক্রির চার্ট")}">
     <line x1="10" y1="${H - padB}" x2="${W - 10}" y2="${H - padB}" stroke="var(--line)"/>${bars}</svg>`;
 }
 function donut(parts) {
@@ -651,11 +651,11 @@ function donut(parts) {
     offset += frac;
     return seg;
   }).join("");
-  return `<div class="ad-donut-wrap">
+  return `<div class="adm-donut-wrap">
     <svg width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="${L("User composition", "ব্যবহারকারীর গঠন")}">${arcs}
       <text x="80" y="76" text-anchor="middle" font-size="21" font-weight="800" fill="var(--ink)">${esc(fmtNum(total))}</text>
       <text x="80" y="95" text-anchor="middle" font-size="11" fill="var(--muted)">${L("Total users", "মোট ব্যবহারকারী")}</text></svg>
-    <div class="ad-donut-legend">${parts.map((p) =>
+    <div class="adm-donut-legend">${parts.map((p) =>
       `<div><i style="background:${p.color}"></i>${esc(p.label)}<b>${fmtNum(p.value)} · ${total ? Math.round((p.value / total) * 100) : 0}%</b></div>`).join("")}
     </div></div>`;
 }
@@ -669,22 +669,22 @@ function activityIcon(type) {
 async function renderDashboard(container, params) {
   let days = [7, 30, 90, 365].includes(Number(params.get("days"))) ? Number(params.get("days")) : 30;
   const paint = async () => {
-    container.innerHTML = `<div class="ad-page"><div class="ad-page-head"><div></div>
-      <div class="ad-page-actions"><div class="ad-seg" role="group" aria-label="${L("Period", "সময়কাল")}">
+    container.innerHTML = `<div class="adm-page"><div class="adm-page-head"><div></div>
+      <div class="adm-page-actions"><div class="adm-seg" role="group" aria-label="${L("Period", "সময়কাল")}">
         ${[[7, "7D"], [30, "30D"], [90, "90D"], [365, "1Y"]].map(([d, lbl]) =>
           `<button type="button" data-days="${d}" class="${d === days ? "is-active" : ""}">${lbl}</button>`).join("")}</div></div></div>
-    <div id="ad-dash-body">${skeleton()}</div></div>`;
+    <div id="adm-dash-body">${skeleton()}</div></div>`;
     container.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => {
       days = Number(b.dataset.days);
       history.replaceState(null, "", `#/dashboard?days=${days}`);
       paint();
     }));
-    const body = container.querySelector("#ad-dash-body");
+    const body = container.querySelector("#adm-dash-body");
     let ov;
     try {
       ov = await fetchOverview(days);
     } catch (err) {
-      body.innerHTML = `<div class="ad-panel">${errorState(err, paint)}</div>`;
+      body.innerHTML = `<div class="adm-panel">${errorState(err, paint)}</div>`;
       return;
     }
     const kpis = ov?.kpis || ov?.totals || ov || {};
@@ -697,12 +697,12 @@ async function renderDashboard(container, params) {
       const v = pick(ov?.changes || kpis, [`${key}_change_pct`, `${key}_change`, `${key}_delta_pct`]);
       if (v === undefined || v === null || Number.isNaN(Number(v))) return "";
       const n = Number(v);
-      return `<div class="ad-kpi-delta ${n >= 0 ? "is-up" : "is-down"}">${n >= 0 ? "↑" : "↓"} ${fmtNum(Math.abs(n))}% <span>${L("vs prev. period", "আগের সময়ের তুলনায়")}</span></div>`;
+      return `<div class="adm-kpi-delta ${n >= 0 ? "is-up" : "is-down"}">${n >= 0 ? "↑" : "↓"} ${fmtNum(Math.abs(n))}% <span>${L("vs prev. period", "আগের সময়ের তুলনায়")}</span></div>`;
     };
-    const kpi = (iconName, label, value, changeHtml, spark) => `<div class="ad-kpi">
-      <span class="ad-kpi-icon">${icon(iconName, 25)}</span>
-      <div style="min-width:0"><div class="ad-kpi-label">${esc(label)}</div>
-      <div class="ad-kpi-value">${esc(value)}</div>${changeHtml}</div>${spark || ""}</div>`;
+    const kpi = (iconName, label, value, changeHtml, spark) => `<div class="adm-kpi">
+      <span class="adm-kpi-icon">${icon(iconName, 25)}</span>
+      <div style="min-width:0"><div class="adm-kpi-label">${esc(label)}</div>
+      <div class="adm-kpi-value">${esc(value)}</div>${changeHtml}</div>${spark || ""}</div>`;
     const activities = pick(ov, ["recent_activities", "activities", "recent_activity"], []);
     const topProducts = pick(ov, ["top_products", "top_performing_products"], []);
     const categories = (pick(ov, ["sales_by_category", "categories", "category_sales"], []) || [])
@@ -729,78 +729,78 @@ async function renderDashboard(container, params) {
       ["chart", "finance/transactions", L("View Reports", "রিপোর্ট দেখুন")],
       ["gear", "support/settings", L("Settings", "সেটিংস")],
     ];
-    body.innerHTML = `<div class="ad-stack">
-      <div class="ad-kpi-row">
+    body.innerHTML = `<div class="adm-stack">
+      <div class="adm-kpi-row">
         ${kpi("cart", L("Total Sales", "মোট বিক্রি"), fmtTk(totalSales), change("sales"), sparkline(series.map((d) => d.sales), 58, 28))}
         ${kpi("users", L("Total Buyers", "মোট ক্রেতা"), fmtNum(buyers), change("buyers"))}
         ${kpi("store", L("Total Sellers", "মোট বিক্রেতা"), fmtNum(sellers), change("sellers"))}
         ${kpi("link", L("Total Affiliates", "মোট অ্যাফিলিয়েট"), fmtNum(affiliates), change("affiliates"))}
       </div>
-      <div class="ad-dash-main">
-        <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("chart", 18)}${L("Sales Overview", "বিক্রির সারসংক্ষেপ")}</h3>
-          <span class="ad-small ad-muted">${L(`Last ${fmtNum(days)} days`, `গত ${fmtNum(days)} দিন`)}</span></div>
-          <div class="ad-panel-body">${salesChart(series)}</div></section>
-        <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("bolt", 18)}${L("Recent Activities", "সাম্প্রতিক কার্যকলাপ")}</h3>
-          <a class="ad-panel-link" href="#/support/logs">${L("View All", "সব দেখুন")} ${icon("arrow", 14)}</a></div>
-          <div class="ad-panel-body">${Array.isArray(activities) && activities.length
-            ? `<div class="ad-activity">${activities.slice(0, 6).map((a) => `<div class="ad-activity-row">
-                <span class="ad-activity-icon">${icon(activityIcon(pick(a, ["type", "kind", "action"])), 18)}</span>
-                <div class="ad-act-main"><div class="ad-act-title">${esc(pick(a, ["title", "text", "description", "action", "event"], "—"))}</div>
-                ${pick(a, ["subtitle", "detail", "actor", "entity"]) ? `<div class="ad-act-sub">${esc(pick(a, ["subtitle", "detail", "actor", "entity"]))}</div>` : ""}</div>
+      <div class="adm-dash-main">
+        <section class="adm-panel"><div class="adm-panel-head">
+          <h3 class="adm-panel-title">${icon("chart", 18)}${L("Sales Overview", "বিক্রির সারসংক্ষেপ")}</h3>
+          <span class="adm-small adm-muted">${L(`Last ${fmtNum(days)} days`, `গত ${fmtNum(days)} দিন`)}</span></div>
+          <div class="adm-panel-body">${salesChart(series)}</div></section>
+        <section class="adm-panel"><div class="adm-panel-head">
+          <h3 class="adm-panel-title">${icon("bolt", 18)}${L("Recent Activities", "সাম্প্রতিক কার্যকলাপ")}</h3>
+          <a class="adm-panel-link" href="#/support/logs">${L("View All", "সব দেখুন")} ${icon("arrow", 14)}</a></div>
+          <div class="adm-panel-body">${Array.isArray(activities) && activities.length
+            ? `<div class="adm-activity">${activities.slice(0, 6).map((a) => `<div class="adm-activity-row">
+                <span class="adm-activity-icon">${icon(activityIcon(pick(a, ["type", "kind", "action"])), 18)}</span>
+                <div class="adm-act-main"><div class="adm-act-title">${esc(pick(a, ["title", "text", "description", "action", "event"], "—"))}</div>
+                ${pick(a, ["subtitle", "detail", "actor", "entity"]) ? `<div class="adm-act-sub">${esc(pick(a, ["subtitle", "detail", "actor", "entity"]))}</div>` : ""}</div>
                 <time>${esc(relTime(pick(a, ["created_at", "at", "timestamp", "time"])))}</time></div>`).join("")}</div>`
             : emptyState(L("No recent activity recorded.", "সাম্প্রতিক কোনো কার্যকলাপ রেকর্ড হয়নি।"))}
           </div></section>
       </div>
-      <div class="ad-dash-lower">
-        <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("pie", 18)}${L("Platform Statistics", "প্ল্যাটফর্ম পরিসংখ্যান")}</h3>
-          <a class="ad-panel-link" href="#/users/buyers">${L("View Details", "বিস্তারিত")} ${icon("arrow", 14)}</a></div>
-          <div class="ad-panel-body">${donut([
+      <div class="adm-dash-lower">
+        <section class="adm-panel"><div class="adm-panel-head">
+          <h3 class="adm-panel-title">${icon("pie", 18)}${L("Platform Statistics", "প্ল্যাটফর্ম পরিসংখ্যান")}</h3>
+          <a class="adm-panel-link" href="#/users/buyers">${L("View Details", "বিস্তারিত")} ${icon("arrow", 14)}</a></div>
+          <div class="adm-panel-body">${donut([
             { label: L("Buyers", "ক্রেতা"), value: buyers, color: "var(--red)" },
             { label: L("Sellers", "বিক্রেতা"), value: sellers, color: "var(--ink)" },
             { label: L("Affiliates", "অ্যাফিলিয়েট"), value: affiliates, color: "var(--faint)" },
           ])}</div></section>
-        <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("trophy", 18)}${L("Top Performing Products", "সেরা পারফর্মিং পণ্য")}</h3>
-          <a class="ad-panel-link" href="#/products/all">${L("View All", "সব দেখুন")} ${icon("arrow", 14)}</a></div>
-          <div class="ad-panel-body">${Array.isArray(topProducts) && topProducts.length
+        <section class="adm-panel"><div class="adm-panel-head">
+          <h3 class="adm-panel-title">${icon("trophy", 18)}${L("Top Performing Products", "সেরা পারফর্মিং পণ্য")}</h3>
+          <a class="adm-panel-link" href="#/products/all">${L("View All", "সব দেখুন")} ${icon("arrow", 14)}</a></div>
+          <div class="adm-panel-body">${Array.isArray(topProducts) && topProducts.length
             ? topProducts.slice(0, 5).map((p, i) => {
                 const name = pick(p, ["name", "title", "product_name"], "—");
                 const img = pick(p, ["image", "image_url", "thumb", "thumbnail"]);
                 const val = pick(p, ["sales", "revenue", "total", "amount"]);
                 const units = pick(p, ["units", "units_sold", "orders", "quantity"]);
-                return `<button type="button" class="ad-top-product" data-product="${esc(name)}">
-                  <span class="ad-top-rank">${fmtNum(i + 1)}</span>
-                  ${img ? `<img class="ad-thumb" src="${esc(img)}" alt="" loading="lazy">` : `<span class="ad-thumb" style="display:grid;place-items:center;color:var(--faint)">${icon("box", 19)}</span>`}
-                  <span style="flex:1;min-width:0"><span class="ad-cell-main">${esc(name)}</span>
-                  ${units !== undefined ? `<span class="ad-cell-sub" style="display:block">${fmtNum(units)} ${L("sold", "বিক্রি হয়েছে")}</span>` : ""}</span>
+                return `<button type="button" class="adm-top-product" data-product="${esc(name)}">
+                  <span class="adm-top-rank">${fmtNum(i + 1)}</span>
+                  ${img ? `<img class="adm-thumb" src="${esc(img)}" alt="" loading="lazy">` : `<span class="adm-thumb" style="display:grid;place-items:center;color:var(--faint)">${icon("box", 19)}</span>`}
+                  <span style="flex:1;min-width:0"><span class="adm-cell-main">${esc(name)}</span>
+                  ${units !== undefined ? `<span class="adm-cell-sub" style="display:block">${fmtNum(units)} ${L("sold", "বিক্রি হয়েছে")}</span>` : ""}</span>
                   ${val !== undefined ? `<b style="font-variant-numeric:tabular-nums">${fmtTk(val)}</b>` : ""}</button>`;
               }).join("")
             : emptyState(L("No product sales in this period yet.", "এই সময়ে এখনো পণ্য বিক্রি হয়নি।"))}
           </div></section>
-        <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("grid", 18)}${L("Sales by Category", "ক্যাটাগরি অনুযায়ী বিক্রি")}</h3>
-          <span class="ad-small ad-muted">${L(`Last ${fmtNum(days)} days`, `গত ${fmtNum(days)} দিন`)}</span></div>
-          <div class="ad-panel-body">${categoryChart(categories)}</div></section>
+        <section class="adm-panel"><div class="adm-panel-head">
+          <h3 class="adm-panel-title">${icon("grid", 18)}${L("Sales by Category", "ক্যাটাগরি অনুযায়ী বিক্রি")}</h3>
+          <span class="adm-small adm-muted">${L(`Last ${fmtNum(days)} days`, `গত ${fmtNum(days)} দিন`)}</span></div>
+          <div class="adm-panel-body">${categoryChart(categories)}</div></section>
       </div>
-      <div class="ad-dash-actions">
-        <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("clip", 18)}${L("Pending Tasks", "অপেক্ষমাণ কাজ")}</h3></div>
-          <div class="ad-panel-body">${tasks.length
+      <div class="adm-dash-actions">
+        <section class="adm-panel"><div class="adm-panel-head">
+          <h3 class="adm-panel-title">${icon("clip", 18)}${L("Pending Tasks", "অপেক্ষমাণ কাজ")}</h3></div>
+          <div class="adm-panel-body">${tasks.length
             ? (tasks.every((t) => t.n === 0)
               ? emptyState(L("All caught up — nothing is waiting for review.", "সব সম্পন্ন — রিভিউয়ের জন্য কিছু অপেক্ষা করছে না।"))
-              : tasks.filter((t) => t.n > 0).map((t) => `<div class="ad-task-row">
-                  <span class="ad-task-dot" aria-hidden="true"></span>
-                  <span class="ad-task-label">${esc(t.label(t.n))}</span>
-                  <a class="ad-btn ad-btn-secondary ad-btn-sm" href="#/${t.route}">${esc(t.action)}</a></div>`).join(""))
+              : tasks.filter((t) => t.n > 0).map((t) => `<div class="adm-task-row">
+                  <span class="adm-task-dot" aria-hidden="true"></span>
+                  <span class="adm-task-label">${esc(t.label(t.n))}</span>
+                  <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/${t.route}">${esc(t.action)}</a></div>`).join(""))
             : emptyState(L("Pending-task counts are not available from the overview API yet.", "সারসংক্ষেপ API থেকে অপেক্ষমাণ কাজের সংখ্যা এখনো পাওয়া যাচ্ছে না।"))}
           </div></section>
-        <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("rocket", 18)}${L("Quick Actions", "দ্রুত অ্যাকশন")}</h3></div>
-          <div class="ad-panel-body"><div class="ad-quick-grid">
-            ${quick.map(([ic, route, label]) => `<a class="ad-quick" href="#/${route}">${icon(ic, 24)}<span>${esc(label)}</span></a>`).join("")}
+        <section class="adm-panel"><div class="adm-panel-head">
+          <h3 class="adm-panel-title">${icon("rocket", 18)}${L("Quick Actions", "দ্রুত অ্যাকশন")}</h3></div>
+          <div class="adm-panel-body"><div class="adm-quick-grid">
+            ${quick.map(([ic, route, label]) => `<a class="adm-quick" href="#/${route}">${icon(ic, 24)}<span>${esc(label)}</span></a>`).join("")}
           </div></div></section>
       </div>
     </div>`;
@@ -813,12 +813,12 @@ registry.set("dashboard", renderDashboard);
 
 /* ---------------- user management ---------------- */
 function personCell(name, sub) {
-  return `<div class="ad-person"><span class="ad-avatar" aria-hidden="true">${esc(initials(name, sub))}</span>
-    <span style="min-width:0"><span class="ad-cell-main">${esc(name || "—")}</span>
-    ${sub ? `<span class="ad-cell-sub" style="display:block">${esc(sub)}</span>` : ""}</span></div>`;
+  return `<div class="adm-person"><span class="adm-avatar" aria-hidden="true">${esc(initials(name, sub))}</span>
+    <span style="min-width:0"><span class="adm-cell-main">${esc(name || "—")}</span>
+    ${sub ? `<span class="adm-cell-sub" style="display:block">${esc(sub)}</span>` : ""}</span></div>`;
 }
 function kvHtml(pairs) {
-  return `<dl class="ad-kv">${pairs.filter(([, v]) => v !== undefined && v !== null && v !== "")
+  return `<dl class="adm-kv">${pairs.filter(([, v]) => v !== undefined && v !== null && v !== "")
     .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
 }
 
@@ -830,26 +830,26 @@ function listView({ title, subtitle, endpoint, columns, rowHtml, onRow, searchPl
     let status = params.get("status") || "";
     const perPage = 20;
     const paint = async () => {
-      container.innerHTML = `<div class="ad-page">${pageHeader({ title, subtitle })}
-        <div class="ad-panel"><div class="ad-panel-body" style="display:grid;gap:14px">
-          <div class="ad-filterbar">
-            <div class="ad-search">${icon("search", 17)}
-              <input class="ad-input" type="search" id="ad-list-q" value="${esc(q)}"
+      container.innerHTML = `<div class="adm-page">${pageHeader({ title, subtitle })}
+        <div class="adm-panel"><div class="adm-panel-body" style="display:grid;gap:14px">
+          <div class="adm-filterbar">
+            <div class="adm-search">${icon("search", 17)}
+              <input class="adm-input" type="search" id="adm-list-q" value="${esc(q)}"
                 placeholder="${esc(searchPlaceholder || L("Search…", "খুঁজুন…"))}" aria-label="${L("Search", "খুঁজুন")}"></div>
-            ${statusOptions ? `<select class="ad-select" id="ad-list-status" aria-label="${L("Status filter", "অবস্থা ফিল্টার")}">
+            ${statusOptions ? `<select class="adm-select" id="adm-list-status" aria-label="${L("Status filter", "অবস্থা ফিল্টার")}">
               <option value="">${L("All statuses", "সব অবস্থা")}</option>
               ${statusOptions.map(([v, en, bn]) => `<option value="${esc(v)}" ${v === status ? "selected" : ""}>${esc(L(en, bn))}</option>`).join("")}
             </select>` : ""}
-            ${q || status ? `<button type="button" class="ad-btn ad-btn-ghost ad-btn-sm" id="ad-list-clear">${L("Clear filters", "ফিল্টার মুছুন")}</button>` : ""}
+            ${q || status ? `<button type="button" class="adm-btn adm-btn-ghost adm-btn-sm" id="adm-list-clear">${L("Clear filters", "ফিল্টার মুছুন")}</button>` : ""}
           </div>
-          <div id="ad-list-body">${skeleton()}</div>
+          <div id="adm-list-body">${skeleton()}</div>
         </div></div></div>`;
-      const input = container.querySelector("#ad-list-q");
+      const input = container.querySelector("#adm-list-q");
       input.addEventListener("input", debounce(() => { q = input.value.trim(); page = 1; paint(); }, 350));
       if (q) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
-      container.querySelector("#ad-list-status")?.addEventListener("change", (e) => { status = e.target.value; page = 1; paint(); });
-      container.querySelector("#ad-list-clear")?.addEventListener("click", () => { q = ""; status = ""; page = 1; paint(); });
-      const bodyEl = container.querySelector("#ad-list-body");
+      container.querySelector("#adm-list-status")?.addEventListener("change", (e) => { status = e.target.value; page = 1; paint(); });
+      container.querySelector("#adm-list-clear")?.addEventListener("click", () => { q = ""; status = ""; page = 1; paint(); });
+      const bodyEl = container.querySelector("#adm-list-body");
       const qs = new URLSearchParams({ page, per_page: perPage, ...(q ? { q } : {}), ...(status ? { status } : {}), ...(extraParams || {}) });
       let res;
       try {
@@ -865,9 +865,9 @@ function listView({ title, subtitle, endpoint, columns, rowHtml, onRow, searchPl
           : L("Nothing here yet.", "এখানে এখনো কিছু নেই।"));
         return;
       }
-      bodyEl.innerHTML = `<div class="ad-table-wrap"><table class="ad-table">
-        <thead><tr>${columns.map((c) => `<th class="${c.num ? "ad-num" : ""}">${esc(c.label)}</th>`).join("")}</tr></thead>
-        <tbody>${items.map((item, i) => `<tr ${onRow ? `class="ad-row-link" data-row="${i}" tabindex="0" role="button" aria-label="${L("View details", "বিস্তারিত দেখুন")}"` : ""}>${rowHtml(item)}</tr>`).join("")}</tbody>
+      bodyEl.innerHTML = `<div class="adm-table-wrap"><table class="adm-table">
+        <thead><tr>${columns.map((c) => `<th class="${c.num ? "adm-num" : ""}">${esc(c.label)}</th>`).join("")}</tr></thead>
+        <tbody>${items.map((item, i) => `<tr ${onRow ? `class="adm-row-link" data-row="${i}" tabindex="0" role="button" aria-label="${L("View details", "বিস্তারিত দেখুন")}"` : ""}>${rowHtml(item)}</tr>`).join("")}</tbody>
         </table></div>
         ${pagination({ page, perPage, total, onPage: (p) => { page = p; paint(); } })}`;
       if (onRow) bodyEl.querySelectorAll("[data-row]").forEach((tr) => {
@@ -908,14 +908,14 @@ function userDetail(u) {
     [L("Total spent", "মোট খরচ"), u.total_spent !== undefined ? fmtTk(u.total_spent) : undefined],
     [L("Last active", "শেষ সক্রিয়"), u.last_active_at ? fmtDate(u.last_active_at) : undefined],
   ])}
-  ${Array.isArray(orders) && orders.length ? `<div><h3 class="ad-panel-title" style="margin-bottom:8px">${L("Recent orders", "সাম্প্রতিক অর্ডার")}</h3>
-    <div class="ad-table-wrap"><table class="ad-table" style="min-width:0"><tbody>
-    ${orders.slice(0, 8).map((o) => `<tr><td class="ad-cell-main">${esc(pick(o, ["id", "order_id", "code"], "—"))}</td>
+  ${Array.isArray(orders) && orders.length ? `<div><h3 class="adm-panel-title" style="margin-bottom:8px">${L("Recent orders", "সাম্প্রতিক অর্ডার")}</h3>
+    <div class="adm-table-wrap"><table class="adm-table" style="min-width:0"><tbody>
+    ${orders.slice(0, 8).map((o) => `<tr><td class="adm-cell-main">${esc(pick(o, ["id", "order_id", "code"], "—"))}</td>
       <td>${badge(pick(o, ["status"], "—"))}</td>
-      <td class="ad-num">${pick(o, ["total", "amount"]) !== undefined ? fmtTk(pick(o, ["total", "amount"])) : "—"}</td>
-      <td class="ad-muted">${fmtDate(pick(o, ["created_at", "date"]))}</td></tr>`).join("")}
+      <td class="adm-num">${pick(o, ["total", "amount"]) !== undefined ? fmtTk(pick(o, ["total", "amount"])) : "—"}</td>
+      <td class="adm-muted">${fmtDate(pick(o, ["created_at", "date"]))}</td></tr>`).join("")}
     </tbody></table></div>
-    <p style="margin-top:10px"><a class="ad-panel-link" href="#/orders/all?q=${encodeURIComponent(u.email || u.id || "")}">${L("View all orders", "সব অর্ডার দেখুন")} ${icon("arrow", 14)}</a></p></div>` : ""}`;
+    <p style="margin-top:10px"><a class="adm-panel-link" href="#/orders/all?q=${encodeURIComponent(u.email || u.id || "")}">${L("View all orders", "সব অর্ডার দেখুন")} ${icon("arrow", 14)}</a></p></div>` : ""}`;
 }
 
 registry.set("users/buyers", listView({
@@ -932,9 +932,9 @@ registry.set("users/buyers", listView({
   ],
   rowHtml: (u) => `<td>${personCell(u.name, u.email)}</td>
     <td>${esc(u.phone || "—")}</td>
-    <td class="ad-num">${u.order_count !== undefined ? fmtNum(u.order_count) : "—"}</td>
+    <td class="adm-num">${u.order_count !== undefined ? fmtNum(u.order_count) : "—"}</td>
     <td>${badge(u.status || "active")}</td>
-    <td class="ad-muted">${fmtDate(u.created_at)}</td>`,
+    <td class="adm-muted">${fmtDate(u.created_at)}</td>`,
   onRow: (u) => detailDrawer(u.name || u.email || L("Buyer", "ক্রেতা"),
     u.id ? `/api/v1/admin/users/${encodeURIComponent(u.id)}` : null, u, userDetail),
 }));
@@ -953,10 +953,10 @@ registry.set("users/sellers", listView({
     { label: "KYC" }, { label: L("Status", "অবস্থা") },
   ],
   rowHtml: (s) => `<td>${personCell(pick(s, ["name", "store_name"]), pick(s, ["slug", "store_slug"]))}</td>
-    <td><span class="ad-cell-main">${esc(pick(s, ["owner_name"], "—"))}</span>
-      <span class="ad-cell-sub" style="display:block">${esc(pick(s, ["owner_email", "email"], ""))}</span></td>
-    <td class="ad-num">${pick(s, ["product_count", "products"]) !== undefined ? fmtNum(pick(s, ["product_count", "products"])) : "—"}</td>
-    <td class="ad-num">${pick(s, ["order_count", "orders"]) !== undefined ? fmtNum(pick(s, ["order_count", "orders"])) : "—"}</td>
+    <td><span class="adm-cell-main">${esc(pick(s, ["owner_name"], "—"))}</span>
+      <span class="adm-cell-sub" style="display:block">${esc(pick(s, ["owner_email", "email"], ""))}</span></td>
+    <td class="adm-num">${pick(s, ["product_count", "products"]) !== undefined ? fmtNum(pick(s, ["product_count", "products"])) : "—"}</td>
+    <td class="adm-num">${pick(s, ["order_count", "orders"]) !== undefined ? fmtNum(pick(s, ["order_count", "orders"])) : "—"}</td>
     <td>${badge(pick(s, ["kyc_status"], s.kyc?.status) || "pending")}</td>
     <td>${badge(s.status || "active")}</td>`,
   onRow: (s) => detailDrawer(pick(s, ["name", "store_name"], L("Store", "স্টোর")),
@@ -973,10 +973,10 @@ registry.set("users/sellers", listView({
       [L("Total sales", "মোট বিক্রি"), pick(d, ["total_sales", "sales"]) !== undefined ? fmtTk(pick(d, ["total_sales", "sales"])) : undefined],
       [L("Created", "তৈরি হয়েছে"), fmtDate(d.created_at)],
     ])}
-    <div class="ad-actions-row">
-      <a class="ad-btn ad-btn-secondary ad-btn-sm" href="#/users/kyc">${L("Review KYC", "KYC রিভিউ")}</a>
-      <a class="ad-btn ad-btn-secondary ad-btn-sm" href="#/orders/seller-wise?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Seller orders", "বিক্রেতার অর্ডার")}</a>
-      <a class="ad-btn ad-btn-secondary ad-btn-sm" href="#/products/all?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Products", "পণ্য")}</a>
+    <div class="adm-actions-row">
+      <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/users/kyc">${L("Review KYC", "KYC রিভিউ")}</a>
+      <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/orders/seller-wise?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Seller orders", "বিক্রেতার অর্ডার")}</a>
+      <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/products/all?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Products", "পণ্য")}</a>
     </div>`),
 }));
 
@@ -995,10 +995,10 @@ registry.set("users/affiliates", listView({
   ],
   rowHtml: (a) => `<td>${personCell(a.name, a.email)}</td>
     <td>${esc(a.code || "—")}</td>
-    <td class="ad-num">${pick(a, ["conversions", "conversion_count"]) !== undefined ? fmtNum(pick(a, ["conversions", "conversion_count"])) : "—"}</td>
-    <td class="ad-num">${pick(a, ["total_commission", "commission", "earnings"]) !== undefined ? fmtTk(pick(a, ["total_commission", "commission", "earnings"])) : "—"}</td>
+    <td class="adm-num">${pick(a, ["conversions", "conversion_count"]) !== undefined ? fmtNum(pick(a, ["conversions", "conversion_count"])) : "—"}</td>
+    <td class="adm-num">${pick(a, ["total_commission", "commission", "earnings"]) !== undefined ? fmtTk(pick(a, ["total_commission", "commission", "earnings"])) : "—"}</td>
     <td>${badge(a.status || "pending")}</td>
-    <td class="ad-muted">${fmtDate(a.created_at)}</td>`,
+    <td class="adm-muted">${fmtDate(a.created_at)}</td>`,
   onRow: (a) => detailDrawer(a.name || a.email || L("Affiliate", "অ্যাফিলিয়েট"), null, a, (d) => `${kvHtml([
       [L("Name", "নাম"), esc(d.name || "—")],
       [L("Email", "ইমেইল"), esc(d.email || "—")],
@@ -1009,7 +1009,7 @@ registry.set("users/affiliates", listView({
       [L("Total commission", "মোট কমিশন"), pick(d, ["total_commission", "commission", "earnings"]) !== undefined ? fmtTk(pick(d, ["total_commission", "commission", "earnings"])) : undefined],
       [L("Joined", "যোগ দিয়েছেন"), fmtDate(d.created_at)],
     ])}
-    <div class="ad-actions-row"><a class="ad-btn ad-btn-primary ad-btn-sm" href="#/affiliate/accounts?q=${encodeURIComponent(d.email || d.code || "")}">${L("Open in Affiliate Management", "অ্যাফিলিয়েট ব্যবস্থাপনায় খুলুন")}</a></div>`),
+    <div class="adm-actions-row"><a class="adm-btn adm-btn-primary adm-btn-sm" href="#/affiliate/accounts?q=${encodeURIComponent(d.email || d.code || "")}">${L("Open in Affiliate Management", "অ্যাফিলিয়েট ব্যবস্থাপনায় খুলুন")}</a></div>`),
 }));
 
 /* KYC queue — existing verified backend:
@@ -1038,22 +1038,22 @@ registry.set("users/kyc", async (container, params) => {
   let status = params.get("status") || "pending";
   const perPage = 20;
   const paint = async () => {
-    container.innerHTML = `<div class="ad-page">${pageHeader({
+    container.innerHTML = `<div class="adm-page">${pageHeader({
       title: L("KYC & Verification", "KYC ও যাচাইকরণ"),
       subtitle: L("Seller identity review queue. Decisions are recorded with an audit log on the server.", "বিক্রেতার পরিচয় রিভিউয়ের সারি। সিদ্ধান্ত সার্ভারে অডিট লগসহ রেকর্ড হয়।"),
     })}
-    <div class="ad-panel"><div class="ad-panel-body" style="display:grid;gap:14px">
-      <div class="ad-tabs" role="tablist" aria-label="KYC status">
+    <div class="adm-panel"><div class="adm-panel-body" style="display:grid;gap:14px">
+      <div class="adm-tabs" role="tablist" aria-label="KYC status">
         ${[["pending", "Pending", "অপেক্ষমাণ"], ["under_review", "Under review", "রিভিউ চলছে"],
            ["approved", "Approved", "অনুমোদিত"], ["rejected", "Rejected", "প্রত্যাখ্যাত"], ["", "All", "সব"]]
-          .map(([v, en, bn]) => `<button type="button" role="tab" class="ad-tab ${v === status ? "is-active" : ""}" data-kyc-status="${v}">${esc(L(en, bn))}</button>`).join("")}
+          .map(([v, en, bn]) => `<button type="button" role="tab" class="adm-tab ${v === status ? "is-active" : ""}" data-kyc-status="${v}">${esc(L(en, bn))}</button>`).join("")}
       </div>
-      <div id="ad-kyc-body">${skeleton()}</div>
+      <div id="adm-kyc-body">${skeleton()}</div>
     </div></div></div>`;
     container.querySelectorAll("[data-kyc-status]").forEach((b) => b.addEventListener("click", () => {
       status = b.dataset.kycStatus; page = 1; paint();
     }));
-    const bodyEl = container.querySelector("#ad-kyc-body");
+    const bodyEl = container.querySelector("#adm-kyc-body");
     let res;
     try {
       const qs = new URLSearchParams({ page, per_page: perPage, ...(status ? { status } : {}) });
@@ -1069,17 +1069,17 @@ registry.set("users/kyc", async (container, params) => {
         : L("No KYC records with this status.", "এই অবস্থায় কোনো KYC রেকর্ড নেই।"));
       return;
     }
-    bodyEl.innerHTML = `<div class="ad-table-wrap"><table class="ad-table">
+    bodyEl.innerHTML = `<div class="adm-table-wrap"><table class="adm-table">
       <thead><tr><th>${L("Store", "স্টোর")}</th><th>${L("Owner email", "মালিকের ইমেইল")}</th>
-      <th class="ad-num">${L("Documents", "নথি")}</th><th>${L("Status", "অবস্থা")}</th>
+      <th class="adm-num">${L("Documents", "নথি")}</th><th>${L("Status", "অবস্থা")}</th>
       <th>${L("Submitted", "জমা দেওয়া হয়েছে")}</th><th></th></tr></thead>
       <tbody>${items.map((r, i) => `<tr>
         <td>${personCell(r.store_name, r.store_slug)}</td>
         <td>${esc(r.owner_email || "—")}</td>
-        <td class="ad-num">${fmtNum((r.documents || []).length)}</td>
+        <td class="adm-num">${fmtNum((r.documents || []).length)}</td>
         <td>${badge(r.status)}</td>
-        <td class="ad-muted">${fmtDate(r.submitted_at)}</td>
-        <td class="ad-num"><button type="button" class="ad-btn ad-btn-secondary ad-btn-sm" data-kyc-open="${i}">${L("Review", "রিভিউ")}</button></td>
+        <td class="adm-muted">${fmtDate(r.submitted_at)}</td>
+        <td class="adm-num"><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-kyc-open="${i}">${L("Review", "রিভিউ")}</button></td>
       </tr>`).join("")}</tbody></table></div>
       ${pagination({ page, perPage, total, onPage: (p) => { page = p; paint(); } })}`;
     bodyEl.querySelectorAll("[data-kyc-open]").forEach((btn) => btn.addEventListener("click", () =>
@@ -1104,37 +1104,37 @@ async function openKycDetail(record, refresh) {
       [L("Reviewed", "রিভিউ হয়েছে"), r.reviewed_at ? fmtDate(r.reviewed_at) : undefined],
       [L("Rejection reason", "প্রত্যাখ্যানের কারণ"), r.rejection_reason ? esc(r.rejection_reason) : undefined],
     ])}
-    <div><h3 class="ad-panel-title" style="margin-bottom:8px">${icon("doc", 17)}${L("Documents", "নথি")}</h3>
-    ${(r.documents || []).length ? `<div class="ad-table-wrap"><table class="ad-table" style="min-width:0"><tbody>
+    <div><h3 class="adm-panel-title" style="margin-bottom:8px">${icon("doc", 17)}${L("Documents", "নথি")}</h3>
+    ${(r.documents || []).length ? `<div class="adm-table-wrap"><table class="adm-table" style="min-width:0"><tbody>
       ${r.documents.map((d) => `<tr>
-        <td><span class="ad-cell-main">${esc(String(d.kind || "").replace(/_/g, " "))}</span>
-          <span class="ad-cell-sub" style="display:block">${esc(d.file_name || "")} · ${esc(maskId(d.id))}</span></td>
-        <td class="ad-muted">${fmtDate(d.created_at)}</td>
-        <td class="ad-num"><button type="button" class="ad-btn ad-btn-secondary ad-btn-sm" data-doc="${esc(d.id)}">${icon("eye", 15)}${L("View", "দেখুন")}</button></td>
+        <td><span class="adm-cell-main">${esc(String(d.kind || "").replace(/_/g, " "))}</span>
+          <span class="adm-cell-sub" style="display:block">${esc(d.file_name || "")} · ${esc(maskId(d.id))}</span></td>
+        <td class="adm-muted">${fmtDate(d.created_at)}</td>
+        <td class="adm-num"><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-doc="${esc(d.id)}">${icon("eye", 15)}${L("View", "দেখুন")}</button></td>
       </tr>`).join("")}</tbody></table></div>`
       : emptyState(L("No documents uploaded yet. Approval requires the full document set.", "এখনো কোনো নথি আপলোড হয়নি। অনুমোদনের জন্য সম্পূর্ণ নথি সেট প্রয়োজন।"))}
     </div>
-    ${decidable ? `<div class="ad-field">
-      <label class="ad-label" for="ad-kyc-reason">${L("Rejection reason", "প্রত্যাখ্যানের কারণ")} <span class="ad-req">*</span>
-        <span class="ad-help">(${L("required only when rejecting, max 500 characters", "শুধু প্রত্যাখ্যানের ক্ষেত্রে প্রয়োজন, সর্বোচ্চ ৫০০ অক্ষর")})</span></label>
-      <textarea class="ad-textarea" id="ad-kyc-reason" maxlength="500" placeholder="${L("Explain what the seller must fix…", "বিক্রেতাকে কী ঠিক করতে হবে তা লিখুন…")}"></textarea>
-      <p class="ad-field-error" id="ad-kyc-error" hidden></p>
-      <div class="ad-actions-row" style="margin-top:6px">
-        <button type="button" class="ad-btn ad-btn-primary" id="ad-kyc-approve">${icon("check", 16)}${L("Approve KYC", "KYC অনুমোদন")}</button>
-        <button type="button" class="ad-btn ad-btn-danger" id="ad-kyc-reject">${L("Reject", "প্রত্যাখ্যান")}</button>
+    ${decidable ? `<div class="adm-field">
+      <label class="adm-label" for="adm-kyc-reason">${L("Rejection reason", "প্রত্যাখ্যানের কারণ")} <span class="adm-req">*</span>
+        <span class="adm-help">(${L("required only when rejecting, max 500 characters", "শুধু প্রত্যাখ্যানের ক্ষেত্রে প্রয়োজন, সর্বোচ্চ ৫০০ অক্ষর")})</span></label>
+      <textarea class="adm-textarea" id="adm-kyc-reason" maxlength="500" placeholder="${L("Explain what the seller must fix…", "বিক্রেতাকে কী ঠিক করতে হবে তা লিখুন…")}"></textarea>
+      <p class="adm-field-error" id="adm-kyc-error" hidden></p>
+      <div class="adm-actions-row" style="margin-top:6px">
+        <button type="button" class="adm-btn adm-btn-primary" id="adm-kyc-approve">${icon("check", 16)}${L("Approve KYC", "KYC অনুমোদন")}</button>
+        <button type="button" class="adm-btn adm-btn-danger" id="adm-kyc-reject">${L("Reject", "প্রত্যাখ্যান")}</button>
       </div></div>`
-    : `<p class="ad-muted ad-small">${r.status === "approved"
+    : `<p class="adm-muted adm-small">${r.status === "approved"
         ? L("This KYC is approved. No further action is available here.", "এই KYC অনুমোদিত। এখানে আর কোনো অ্যাকশন নেই।")
         : L("This KYC was rejected. The seller must resubmit before it can be approved.", "এই KYC প্রত্যাখ্যাত। অনুমোদনের আগে বিক্রেতাকে পুনরায় জমা দিতে হবে।")}</p>`}`;
   body.querySelectorAll("[data-doc]").forEach((btn) => btn.addEventListener("click", () => viewKycDocument(btn.dataset.doc, btn)));
   if (!decidable) return;
   const decide = async (decision) => {
-    const reason = body.querySelector("#ad-kyc-reason").value.trim();
-    const errEl = body.querySelector("#ad-kyc-error");
+    const reason = body.querySelector("#adm-kyc-reason").value.trim();
+    const errEl = body.querySelector("#adm-kyc-error");
     if (decision === "reject" && !reason) {
       errEl.textContent = L("A rejection reason is required.", "প্রত্যাখ্যানের কারণ প্রয়োজন।");
       errEl.hidden = false;
-      body.querySelector("#ad-kyc-reason").focus();
+      body.querySelector("#adm-kyc-reason").focus();
       return;
     }
     const ok = await confirmDialog({
@@ -1146,7 +1146,7 @@ async function openKycDetail(record, refresh) {
       danger: decision === "reject",
     });
     if (!ok) return;
-    const btns = body.querySelectorAll("#ad-kyc-approve, #ad-kyc-reject");
+    const btns = body.querySelectorAll("#adm-kyc-approve, #adm-kyc-reject");
     btns.forEach((b) => { b.disabled = true; });
     try {
       await api(`/api/v1/seller/admin/kyc/${encodeURIComponent(r.store_id)}/review`, {
@@ -1161,46 +1161,46 @@ async function openKycDetail(record, refresh) {
       errEl.hidden = false;
     }
   };
-  body.querySelector("#ad-kyc-approve").addEventListener("click", () => decide("approve"));
-  body.querySelector("#ad-kyc-reject").addEventListener("click", () => decide("reject"));
+  body.querySelector("#adm-kyc-approve").addEventListener("click", () => decide("approve"));
+  body.querySelector("#adm-kyc-reject").addEventListener("click", () => decide("reject"));
 }
 
 /* Permissions: admin list + role change (server enforces; last-admin
    guard errors are surfaced verbatim). */
 registry.set("users/permissions", async (container) => {
   const paint = async () => {
-    container.innerHTML = `<div class="ad-page">${pageHeader({
+    container.innerHTML = `<div class="adm-page">${pageHeader({
       title: L("Account Status & Permissions", "অ্যাকাউন্ট অবস্থা ও অনুমতি"),
       subtitle: L("Who holds admin access, and role changes. Every change is checked and logged on the server — hiding a button is never the security boundary.", "কার কাছে অ্যাডমিন অ্যাক্সেস আছে এবং ভূমিকা পরিবর্তন। প্রতিটি পরিবর্তন সার্ভারে যাচাই ও লগ হয় — বোতাম লুকানো কখনোই নিরাপত্তার সীমানা নয়।"),
     })}
-    <div class="ad-grid-2" style="align-items:start">
-      <section class="ad-panel"><div class="ad-panel-head">
-        <h3 class="ad-panel-title">${icon("shield", 18)}${L("Current admins", "বর্তমান অ্যাডমিন")}</h3></div>
-        <div class="ad-panel-body" id="ad-admins-body">${skeleton()}</div></section>
-      <section class="ad-panel"><div class="ad-panel-head">
-        <h3 class="ad-panel-title">${icon("userPlus", 18)}${L("Grant or revoke admin", "অ্যাডমিন দিন বা প্রত্যাহার করুন")}</h3></div>
-        <div class="ad-panel-body" style="display:grid;gap:12px">
-          <div class="ad-search" style="max-width:none">${icon("search", 17)}
-            <input class="ad-input" type="search" id="ad-role-q" placeholder="${L("Search users by name or email…", "নাম বা ইমেইল দিয়ে ব্যবহারকারী খুঁজুন…")}" aria-label="${L("Search users", "ব্যবহারকারী খুঁজুন")}"></div>
-          <div id="ad-role-results"><p class="ad-muted ad-small">${L("Search for a user, then change their role. A reason is required and recorded.", "ব্যবহারকারী খুঁজে তাদের ভূমিকা বদলান। কারণ প্রয়োজন এবং তা রেকর্ড হয়।")}</p></div>
+    <div class="adm-grid-2" style="align-items:start">
+      <section class="adm-panel"><div class="adm-panel-head">
+        <h3 class="adm-panel-title">${icon("shield", 18)}${L("Current admins", "বর্তমান অ্যাডমিন")}</h3></div>
+        <div class="adm-panel-body" id="adm-admins-body">${skeleton()}</div></section>
+      <section class="adm-panel"><div class="adm-panel-head">
+        <h3 class="adm-panel-title">${icon("userPlus", 18)}${L("Grant or revoke admin", "অ্যাডমিন দিন বা প্রত্যাহার করুন")}</h3></div>
+        <div class="adm-panel-body" style="display:grid;gap:12px">
+          <div class="adm-search" style="max-width:none">${icon("search", 17)}
+            <input class="adm-input" type="search" id="adm-role-q" placeholder="${L("Search users by name or email…", "নাম বা ইমেইল দিয়ে ব্যবহারকারী খুঁজুন…")}" aria-label="${L("Search users", "ব্যবহারকারী খুঁজুন")}"></div>
+          <div id="adm-role-results"><p class="adm-muted adm-small">${L("Search for a user, then change their role. A reason is required and recorded.", "ব্যবহারকারী খুঁজে তাদের ভূমিকা বদলান। কারণ প্রয়োজন এবং তা রেকর্ড হয়।")}</p></div>
         </div></section>
     </div></div>`;
-    const adminsBody = container.querySelector("#ad-admins-body");
+    const adminsBody = container.querySelector("#adm-admins-body");
     try {
       const res = await api("/api/v1/admin/admins");
       const { items } = asList(res, ["items", "admins", "users", "data"]);
       adminsBody.innerHTML = items.length
-        ? `<div class="ad-table-wrap"><table class="ad-table" style="min-width:0"><tbody>
+        ? `<div class="adm-table-wrap"><table class="adm-table" style="min-width:0"><tbody>
           ${items.map((u) => `<tr><td>${personCell(u.name, u.email)}</td>
             <td>${badge(u.role || "admin")}</td>
-            <td class="ad-muted">${fmtDate(u.created_at)}</td></tr>`).join("")}
+            <td class="adm-muted">${fmtDate(u.created_at)}</td></tr>`).join("")}
           </tbody></table></div>`
         : emptyState(L("No admins returned by the API.", "API থেকে কোনো অ্যাডমিন পাওয়া যায়নি।"));
     } catch (err) {
       adminsBody.innerHTML = errorState(err, paint);
     }
-    const input = container.querySelector("#ad-role-q");
-    const results = container.querySelector("#ad-role-results");
+    const input = container.querySelector("#adm-role-q");
+    const results = container.querySelector("#adm-role-results");
     input.addEventListener("input", debounce(async () => {
       const q = input.value.trim();
       if (q.length < 2) return;
@@ -1209,10 +1209,10 @@ registry.set("users/permissions", async (container) => {
         const res = await api(`/api/v1/admin/users?q=${encodeURIComponent(q)}&page=1&per_page=10`);
         const { items } = asList(res, ["items", "users", "data"]);
         results.innerHTML = items.length
-          ? `<div class="ad-table-wrap"><table class="ad-table" style="min-width:0"><tbody>
+          ? `<div class="adm-table-wrap"><table class="adm-table" style="min-width:0"><tbody>
             ${items.map((u, i) => `<tr><td>${personCell(u.name, u.email)}</td>
               <td>${badge(u.role || "buyer")}</td>
-              <td class="ad-num"><button type="button" class="ad-btn ${u.role === "admin" ? "ad-btn-danger" : "ad-btn-primary"} ad-btn-sm" data-role-user="${i}">
+              <td class="adm-num"><button type="button" class="adm-btn ${u.role === "admin" ? "adm-btn-danger" : "adm-btn-primary"} adm-btn-sm" data-role-user="${i}">
                 ${u.role === "admin" ? L("Revoke admin", "অ্যাডমিন প্রত্যাহার") : L("Make admin", "অ্যাডমিন করুন")}</button></td></tr>`).join("")}
             </tbody></table></div>`
           : emptyState(L("No users match that search.", "সেই খোঁজে কোনো ব্যবহারকারী মেলেনি।"));
@@ -1238,21 +1238,21 @@ async function changeRole(user, refresh) {
         [L("Current role", "বর্তমান ভূমিকা"), badge(user.role || "buyer")],
         [L("New role", "নতুন ভূমিকা"), badge(newRole)],
       ])}
-      <div class="ad-field">
-        <label class="ad-label" for="ad-role-reason">${L("Reason", "কারণ")} <span class="ad-req">*</span></label>
-        <textarea class="ad-textarea" id="ad-role-reason" maxlength="500"
+      <div class="adm-field">
+        <label class="adm-label" for="adm-role-reason">${L("Reason", "কারণ")} <span class="adm-req">*</span></label>
+        <textarea class="adm-textarea" id="adm-role-reason" maxlength="500"
           placeholder="${L("Why is this role changing? Recorded in the audit log.", "কেন এই ভূমিকা বদলাচ্ছে? অডিট লগে রেকর্ড হবে।")}"></textarea>
-        <p class="ad-field-error" id="ad-role-error" hidden></p>
+        <p class="adm-field-error" id="adm-role-error" hidden></p>
       </div>
-      <div class="ad-actions-row">
-        <button type="button" class="ad-btn ${toAdmin ? "ad-btn-primary" : "ad-btn-danger"}" id="ad-role-confirm">
+      <div class="adm-actions-row">
+        <button type="button" class="adm-btn ${toAdmin ? "adm-btn-primary" : "adm-btn-danger"}" id="adm-role-confirm">
           ${toAdmin ? L("Grant admin access", "অ্যাডমিন অ্যাক্সেস দিন") : L("Revoke admin access", "অ্যাডমিন অ্যাক্সেস প্রত্যাহার করুন")}</button>
-        <button type="button" class="ad-btn ad-btn-secondary" id="ad-role-cancel">${L("Cancel", "বাতিল")}</button>
+        <button type="button" class="adm-btn adm-btn-secondary" id="adm-role-cancel">${L("Cancel", "বাতিল")}</button>
       </div></div>`);
-  body.querySelector("#ad-role-cancel").addEventListener("click", closeDrawer);
-  body.querySelector("#ad-role-confirm").addEventListener("click", async (e) => {
-    const reason = body.querySelector("#ad-role-reason").value.trim();
-    const errEl = body.querySelector("#ad-role-error");
+  body.querySelector("#adm-role-cancel").addEventListener("click", closeDrawer);
+  body.querySelector("#adm-role-confirm").addEventListener("click", async (e) => {
+    const reason = body.querySelector("#adm-role-reason").value.trim();
+    const errEl = body.querySelector("#adm-role-error");
     if (!reason) {
       errEl.textContent = L("A reason is required for role changes.", "ভূমিকা পরিবর্তনের জন্য কারণ প্রয়োজন।");
       errEl.hidden = false;

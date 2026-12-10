@@ -1,4 +1,4 @@
-// Nook Affiliate Center — shell, routing, auth gate, Dashboard section.
+// Nook Affiliate Dashboard — shell, routing, auth gate, Dashboard section.
 //
 // SECTION MODULE API (affiliate-products.js / affiliate-links.js /
 // affiliate-money.js / affiliate-account.js):
@@ -130,7 +130,7 @@ function shellHTML() {
   return `
   <div class="af-shell">
     <div class="af-scrim" id="af-scrim"></div>
-    <aside class="af-side" id="af-side" aria-label="${t("Affiliate Center navigation", "অ্যাফিলিয়েট সেন্টার নেভিগেশন")}">
+    <aside class="af-side" id="af-side" aria-label="${t("Affiliate Dashboard navigation", "অ্যাফিলিয়েট ড্যাশবোর্ড নেভিগেশন")}">
       <a class="af-logo" href="/" aria-label="Nook home">nook<span class="af-dot">.</span></a>
       <nav class="af-nav">
         ${SECTIONS.map((s) => `<a href="/affiliate.html?section=${s.name}" data-nav="${s.name}">${icon(s.icon)}${esc(s.label())}</a>`).join("")}
@@ -145,7 +145,7 @@ function shellHTML() {
     <div class="af-main">
       <header class="af-top">
         <button class="af-icon-btn af-burger" id="af-burger" aria-label="${t("Open menu", "মেনু খুলুন")}" aria-expanded="false">${icon("menu")}</button>
-        <h1>${t("Affiliate Center", "অ্যাফিলিয়েট সেন্টার")}</h1>
+        <h1>${t("Affiliate Dashboard", "অ্যাফিলিয়েট ড্যাশবোর্ড")}</h1>
         <div class="af-top-right">
           <div class="af-lang" role="group" aria-label="${t("Language", "ভাষা")}">
             <button type="button" data-lang="en" aria-pressed="${storeLanguage() === "en"}">EN</button>
@@ -240,8 +240,8 @@ function gateHTML(inner) {
 function signedOutHTML() {
   const back = encodeURIComponent(location.pathname + location.search);
   return gateHTML(`
-    <h2>${t("Sign in to open the Affiliate Center", "অ্যাফিলিয়েট সেন্টার খুলতে সাইন ইন করুন")}</h2>
-    <p>${t("The Affiliate Center shows your own clicks, orders and earnings, so it needs your Nook account. Sign in, then come back to this page.", "অ্যাফিলিয়েট সেন্টারে আপনার নিজের ক্লিক, অর্ডার ও আয় দেখা যায়, তাই আপনার Nook অ্যাকাউন্ট দরকার। সাইন ইন করে আবার এই পাতায় ফিরুন।")}</p>
+    <h2>${t("Sign in to open the Affiliate Dashboard", "অ্যাফিলিয়েট ড্যাশবোর্ড খুলতে সাইন ইন করুন")}</h2>
+    <p>${t("The Affiliate Dashboard shows your own clicks, orders and earnings, so it needs your Nook account. Sign in, then come back to this page.", "অ্যাফিলিয়েট ড্যাশবোর্ডে আপনার নিজের ক্লিক, অর্ডার ও আয় দেখা যায়, তাই আপনার Nook অ্যাকাউন্ট দরকার। সাইন ইন করে আবার এই পাতায় ফিরুন।")}</p>
     <p><a class="af-btn" href="/commerce.html?view=account&next=${back}">${t("Sign in", "সাইন ইন")}${icon("arrow")}</a>
     <a class="af-btn af-btn-quiet" href="/commerce.html?view=affiliate">${t("About the programme", "প্রোগ্রাম সম্পর্কে")}</a></p>`);
 }
@@ -307,13 +307,13 @@ async function renderRoute() {
   state.route = section.name;
   state.params = params;
   const seq = ++state.renderSeq;
-  document.title = `${section.title()} — Nook Affiliate Center`;
+  document.title = `${section.title()} — Nook Affiliate Dashboard`;
   document.querySelectorAll("[data-nav]").forEach((a) =>
     a.dataset.nav === section.name && !a.dataset.sub ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
 
   const content = document.getElementById("af-content");
   content.innerHTML = `
-    <nav class="af-crumb" aria-label="Breadcrumb"><a href="/">${t("Home", "হোম")}</a><span aria-hidden="true">›</span><span aria-current="page">${t("Affiliate Center", "অ্যাফিলিয়েট সেন্টার")}</span></nav>
+    <nav class="af-crumb" aria-label="Breadcrumb"><a href="/">${t("Home", "হোম")}</a><span aria-hidden="true">›</span><span aria-current="page">${t("Affiliate Dashboard", "অ্যাফিলিয়েট ড্যাশবোর্ড")}</span></nav>
     <div class="af-head">
       <div><h2 id="af-page-title">${esc(section.title())}</h2><p id="af-page-desc">${esc(section.desc())}</p></div>
       <div class="af-head-actions" id="af-head-actions"></div>

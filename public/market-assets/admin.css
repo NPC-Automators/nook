@@ -47,9 +47,9 @@
 @keyframes ad-boot-slide { from { transform: translateX(-60%);} to { transform: translateX(210%);} }
 
 /* ---------- shell layout ---------- */
-.ad-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100dvh; }
+.ad-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100dvh; width: 100%; }
 .ad-shell.is-rail { grid-template-columns: 68px minmax(0, 1fr); }
-.ad-main { min-width: 0; display: flex; flex-direction: column; }
+.ad-main { grid-column: 2; min-width: 0; display: flex; flex-direction: column; }
 .ad-content { padding: 22px 24px 40px; max-width: 1560px; width: 100%; margin: 0 auto; }
 .ad-page { display: grid; gap: 16px; align-content: start; }
 .ad-stack { display: grid; gap: 16px; align-content: start; }
@@ -57,7 +57,7 @@
 .ad-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; }
 
 /* ---------- sidebar ---------- */
-.ad-sidebar { background: var(--ink); color: var(--on-dark); position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; z-index: 60; }
+.ad-sidebar { grid-column: 1; background: var(--ink); color: var(--on-dark); position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; z-index: 60; }
 .ad-brand { display: flex; align-items: center; gap: 8px; padding: 20px 20px 14px; }
 .ad-brand-mark { font-size: 27px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; color: var(--on-dark); }
 .ad-brand-tag { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--on-dark-dim); border: 1px solid rgba(255,255,255,.22); padding: 2px 6px; border-radius: 999px; }
@@ -354,6 +354,7 @@ table.ad-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-
 }
 @media (max-width: 767px) {
   .ad-shell, .ad-shell.is-rail { grid-template-columns: minmax(0,1fr); }
+  .ad-main { grid-column: 1; }
   .ad-sidebar {
     position: fixed; left: 0; top: 0; bottom: 0; width: min(280px, 86vw);
     transform: translateX(-105%); transition: transform .22s ease; box-shadow: 18px 0 48px rgba(25,25,31,.3);
@@ -403,9 +404,9 @@ table.ad-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-
 @keyframes adm-boot-slide { from { transform: translateX(-60%);} to { transform: translateX(210%);} }
 
 /* ---------- shell layout ---------- */
-.adm-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100dvh; }
+.adm-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100dvh; width: 100%; }
 .adm-shell.is-rail { grid-template-columns: 68px minmax(0, 1fr); }
-.adm-main { min-width: 0; display: flex; flex-direction: column; }
+.adm-main { grid-column: 2; min-width: 0; display: flex; flex-direction: column; }
 .adm-content { padding: 22px 24px 40px; max-width: 1560px; width: 100%; margin: 0 auto; }
 .adm-page { display: grid; gap: 16px; align-content: start; }
 .adm-stack { display: grid; gap: 16px; align-content: start; }
@@ -413,7 +414,7 @@ table.ad-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-
 .adm-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; }
 
 /* ---------- sidebar ---------- */
-.adm-sidebar { background: var(--ink); color: var(--on-dark); position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; z-index: 60; }
+.adm-sidebar { grid-column: 1; background: var(--ink); color: var(--on-dark); position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; z-index: 60; }
 .adm-brand { display: flex; align-items: center; gap: 8px; padding: 20px 20px 14px; }
 .adm-brand-mark { font-size: 27px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; color: var(--on-dark); }
 .adm-brand-tag { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--on-dark-dim); border: 1px solid rgba(255,255,255,.22); padding: 2px 6px; border-radius: 999px; }
@@ -710,6 +711,7 @@ table.adm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min
 }
 @media (max-width: 767px) {
   .adm-shell, .adm-shell.is-rail { grid-template-columns: minmax(0,1fr); }
+  .adm-main { grid-column: 1; }
   .adm-sidebar {
     position: fixed; left: 0; top: 0; bottom: 0; width: min(280px, 86vw);
     transform: translateX(-105%); transition: transform .22s ease; box-shadow: 18px 0 48px rgba(25,25,31,.3);
