@@ -59,12 +59,14 @@
       rejected: ['Rejected', 'প্রত্যাখ্যাত'], closed: ['Closed', 'বন্ধ']
     };
     var m = map[s];
-    return m ? L(m[0], m[1]) : String(s).replace(/_/g, ' ');
+    return m ? L(m[0], m[1]) : (A().statusLabel ? A().statusLabel(s) : String(s).replace(/_/g, ' '));
   }
   function toast(msg, type) { var a = A(); if (a.toast) a.toast(msg, type || 'success'); }
   function errMsg(err) {
-    if (!err) return L('Something went wrong.', 'কিছু একটা ভুল হয়েছে।');
-    return err.message || err.error || String(err);
+    /* L50 P3-17: never verbatim server text (500/EN-in-BN leak). */
+    var a = A();
+    if (a.localizedError) return a.localizedError(err);
+    return L('Something went wrong.', 'কিছু একটা ভুল হয়েছে।');
   }
   function isForbidden(err) { return err && (err.status === 403 || err.statusCode === 403); }
   function debounce(fn, ms) {
@@ -907,7 +909,7 @@
         [L('Store', 'স্টোর'), pick(r, ['store_name', 'store_id']), esc(pick(r, ['store_name', 'store_id']) || '')],
         [L('Reporter', 'রিপোর্টকারী'), pick(r, ['reporter_name', 'reporter_email', 'reporter']),
           esc(pick(r, ['reporter_name', 'reporter_email', 'reporter']) || '')],
-        [L('Type', 'ধরন'), pick(r, ['type', 'report_type', 'category']), esc(pick(r, ['type', 'report_type', 'category']) || '')],
+        [L('Type', 'ধরন'), pick(r, ['type', 'report_type', 'category']), esc(statusLabel(pick(r, ['type', 'report_type', 'category']) || ''))],
         [L('Filed', 'দাখিল'), pick(r, ['created_at']), esc(fmtDate(pick(r, ['created_at'])))]
       ]);
       var detail = pick(r, ['details', 'description', 'reason', 'message', 'claim']);
@@ -998,7 +1000,7 @@
             return '<tr><td style="white-space:nowrap;font-weight:600">' + esc(pick(r, ['ref', 'reference', 'id']) || '—') + '</td>' +
               '<td style="min-width:160px">' + esc(pick(r, ['product_name', 'product_title', 'product_id']) || '—') + '</td>' +
               '<td>' + esc(pick(r, ['reporter_name', 'reporter_email', 'reporter']) || '—') + '</td>' +
-              '<td>' + esc(pick(r, ['type', 'report_type', 'category']) || '—') + '</td>' +
+              '<td>' + esc(pick(r, ['type', 'report_type', 'category']) ? statusLabel(pick(r, ['type', 'report_type', 'category'])) : '—') + '</td>' +
               '<td>' + badgeHtml(r.status) + '</td>' +
               '<td style="white-space:nowrap">' + esc(fmtDate(pick(r, ['created_at']))) + '</td>' +
               '<td><button type="button" class="adm-btn adm-btn-ghost" data-action="view" data-id="' + esc(id) + '">' +

@@ -306,13 +306,12 @@ pub struct StoreSummary {
     pub name: String,
     pub slug: String,
     pub rating: Option<f64>,
+    /// Loop 52 (E7 P3-4): always the live `store_follows` count,
+    /// identical to `follow_count` below — the legacy catalogue
+    /// column (0 on stores with real follows) contradicted it in
+    /// the same payload. Set by [`StoreSummary::sanitize_public`].
     pub followers: i64,
-    /// Real follow count from `store_follows` (slice B4) — the
-    /// catalogue `followers` above is a stale display figure (0 for
-    /// stores nobody has followed through the UI yet) and must never
-    /// be shown where the real count is known. Loop 6: the Followed
-    /// tab showed "0 followers" for a store the PDP/storefront
-    /// showed as followed, because this list carried no real count.
+    /// Real follow count from `store_follows` (slice B4).
     pub follow_count: i64,
     pub product_count: i64,
     /// Gold-style tier badge; NULL = no tier (never invented for
@@ -322,8 +321,9 @@ pub struct StoreSummary {
     pub since: Option<i64>,
     /// Store country; NULL when unknown.
     pub country: Option<String>,
-    /// Store city, from `stores.address` (step-1 city is stored
-    /// there); NULL when unknown. Council Loop 1, S-BE-4.
+    /// Store city only, sanitized on output from `stores.address`
+    /// (Loop 52, E7 P3-4: the raw column can hold a full street
+    /// address — see [`sanitize_city`]); NULL when unknown.
     pub city: Option<String>,
     /// Department names the seller enrolled in (from
     /// `stores.categories`), comma-separated; NULL when unenrolled.
@@ -340,16 +340,15 @@ pub struct StoreDetail {
     pub slug: String,
     pub description: Option<String>,
     pub rating: Option<f64>,
+    /// Loop 52 (E7 P3-4): always the live count, = `follow_count`.
     pub followers: i64,
-    /// Real follow count from `store_follows` (slice B4). `followers`
-    /// above is the legacy catalogue display figure; the two can differ
-    /// until the catalogue figure is retired.
+    /// Real follow count from `store_follows` (slice B4).
     pub follow_count: i64,
     pub tier: Option<String>,
     pub since: Option<i64>,
     pub country: Option<String>,
-    /// Store city, from `stores.address`; NULL when unknown.
-    /// Council Loop 1, S-BE-4.
+    /// Store city only, sanitized on output from `stores.address`
+    /// (Loop 52, E7 P3-4 — see [`sanitize_city`]); NULL when unknown.
     pub city: Option<String>,
     /// Enrolled department names, comma-separated; NULL when
     /// unenrolled. Council Loop 1, S-BE-4. Never invented.
@@ -358,6 +357,94 @@ pub struct StoreDetail {
     /// (slice B4, PK-G2). See [`StoreFeedbackSummary`].
     pub feedback: StoreFeedbackSummary,
     pub products: crate::models::Paginated<ProductSummary>,
+}
+
+/// Loop 52 (E7 P3-4): reduce a stored `stores.address` value to
+/// the CITY only for public payloads, on output — the column is
+/// never rewritten (seller-private data stays intact; no DB
+/// write). Step-1 registration stores a plain city there
+/// (`Dhaka`, `Chattogram`), but demo/seeded rows hold full
+/// street addresses (`House 3, Road 3, Gulshan, Dhaka,
+/// Bangladesh`, `House 9, Dhaka`) which the public stores API
+/// was publishing verbatim in a field clients render as city.
+///
+/// Rules: split on commas/semicolons/newlines; drop a trailing
+/// country part; take the LAST remaining part that is not
+/// street-like (house/road/flat/holding/block/sector/… or
+/// carrying a house number) — in `…, Gulshan, Dhaka` that is
+/// the city, in `House 9, Dhaka` likewise, and a plain
+/// `Chattogram` passes through unchanged. A trailing postal
+/// code (`Dhaka 1212`) is stripped. When every part is
+/// street-like, return `None` rather than leak any of it.
+pub fn sanitize_city(raw: Option<String>) -> Option<String> {
+    fn street_like(part: &str) -> bool {
+        let lower = part.to_ascii_lowercase();
+        let first = lower.split_whitespace().next().unwrap_or("");
+        part.chars().all(|c| c.is_ascii_digit() || c == '-')
+            || matches!(
+            first,
+            "house" | "road" | "rd" | "flat" | "apartment" | "apt" | "holding"
+                | "block" | "sector" | "plot" | "lane" | "avenue" | "ave"
+                | "street" | "st" | "floor" | "building" | "shop" | "unit"
+                | "suite" | "room" | "village" | "vill" | "para" | "moholla"
+        ) || part.chars().any(|c| c.is_ascii_digit())
+            && lower.split_whitespace().count() > 1
+            && !part
+                .split_whitespace()
+                .last()
+                .is_some_and(|w| w.chars().all(|c| c.is_ascii_digit()))
+    }
+    let raw = raw?;
+    let mut parts: Vec<&str> = raw
+        .split([',', ';', '\n', '\r'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    // Drop trailing country part(s).
+    while parts.last().is_some_and(|p| {
+        matches!(
+            p.to_ascii_lowercase().as_str(),
+            "bangladesh" | "bd" | "india" | "pakistan" | "nepal" | "bhutan"
+                | "sri lanka" | "myanmar" | "china" | "usa" | "uk"
+        )
+    }) {
+        parts.pop();
+    }
+    let city = parts.iter().rev().find(|p| !street_like(p))?;
+    // Strip a trailing postal-code token (`Dhaka 1212` → `Dhaka`).
+    let mut words: Vec<&str> = city.split_whitespace().collect();
+    while words.len() > 1
+        && words
+            .last()
+            .is_some_and(|w| w.chars().all(|c| c.is_ascii_digit() || c == '-'))
+    {
+        words.pop();
+    }
+    let city = words.join(" ");
+    if city.is_empty() || street_like(&city) {
+        None
+    } else {
+        Some(city)
+    }
+}
+
+impl StoreSummary {
+    /// Loop 52 (E7 P3-4): make a public store payload safe and
+    /// self-consistent on output — city only (no street
+    /// address), and `followers` = the live `follow_count`
+    /// (the legacy column contradicted it: 0 vs 1 on 3 stores).
+    pub fn sanitize_public(&mut self) {
+        self.city = sanitize_city(self.city.take());
+        self.followers = self.follow_count;
+    }
+}
+
+impl StoreDetail {
+    /// Same output contract as [`StoreSummary::sanitize_public`].
+    pub fn sanitize_public(&mut self) {
+        self.city = sanitize_city(self.city.take());
+        self.followers = self.follow_count;
+    }
 }
 
 /// One DSR (Detailed Seller Rating) dimension. The `reviews` table
@@ -461,4 +548,35 @@ pub struct Review {
     /// `completed` order — the "Verified purchase" marker. Seeded
     /// (anonymous) reviews are never verified.
     pub verified_purchase: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_city;
+
+    #[test]
+    fn sanitize_city_strips_street_address_l52() {
+        // Loop 52 (E7 P3-4) live shapes → city only.
+        let cases = [
+            (Some("House 3, Road 3, Gulshan, Dhaka, Bangladesh"), Some("Dhaka")),
+            (Some("House 2, Road 2, Banani, Dhaka, Bangladesh"), Some("Dhaka")),
+            (Some("House 9, Dhaka"), Some("Dhaka")),
+            (Some("Dhaka"), Some("Dhaka")),
+            (Some("Chattogram"), Some("Chattogram")),
+            (Some("Gulshan, Dhaka"), Some("Dhaka")),
+            (Some("Dhaka, Bangladesh"), Some("Dhaka")),
+            (Some("Dhaka 1212"), Some("Dhaka")),
+            (Some("House 9"), None),
+            (Some("Road 3, House 9"), None),
+            (Some(""), None),
+            (None, None),
+        ];
+        for (raw, want) in cases {
+            assert_eq!(
+                sanitize_city(raw.map(str::to_string)).as_deref(),
+                want,
+                "raw={raw:?}"
+            );
+        }
+    }
 }

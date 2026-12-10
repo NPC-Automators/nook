@@ -3446,3 +3446,46 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 }
 /* Nav row collapses on scroll — cue must collapse with it. */
 body:not(.nav-at-top) .nav-overflow-cue { display: none !important; }
+
+/* Loop 50 FE-1 (E6 P3-1): categories dept cards — header swapped to
+   .dept-card-head div by the storefront.js sweep (30 banner
+   landmarks -> 1); keep the suite.css header geometry, and give
+   the wholesale link a 44px tap target (was 49.5x32 BN390, 66x32
+   EN). Higher specificity than .department-card div a, which the
+   head div now matches. */
+.department-card .dept-card-head {
+  display: block;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+.directory-grid .department-card .dept-card-head .dept-wholesale-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  font-size: 13px;
+  font-weight: 800;
+  color: inherit;
+}
+
+/* Loop 52 FE-1 (E1 P3-5 / E6 P3-2): saved-RFQ edit/delete controls
+   + associated form errors (suite.js renders the list/form). */
+.fe1-rfq-actions { display: flex; flex: 1 1 100%; gap: 8px; flex-wrap: wrap; margin-top: 6px; box-sizing: border-box; }
+.fe1-rfq-actions button {
+  min-height: 44px; padding: 10px 14px; border: 1px solid #EAEAEA;
+  border-radius: 999px; background: #fff; font: inherit; font-size: 13px;
+  font-weight: 700; cursor: pointer;
+}
+.fe1-rfq-actions button[data-fe1-rfq-delete] { color: #B3261E; }
+.fe1-field-error { display: block; color: #B3261E; font-size: 13px; margin-top: 4px; }
+.fe1-field-error[hidden] { display: none; }
+.fe1-form-alert {
+  border: 1px solid #F3C2BE; border-radius: 8px; background: #FDF0EF;
+  color: #7A1F1A; padding: 10px 14px; margin: 0 0 12px; font-size: 14px;
+}
+.fe1-form-alert[hidden] { display: none; }
+form[data-form="quote"] [aria-invalid="true"] { border-color: #B3261E; outline-color: #B3261E; }
+.list-line[data-fe1-rfq-actions] { flex-wrap: wrap; }

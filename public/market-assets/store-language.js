@@ -76,6 +76,25 @@ function syncAuthAlert() {
     el.removeAttribute("role");
   }
 }
+/* Loop 43 FE-2 (E2 P3): image-search outcome notes are minted in
+   storefront.js as hardcoded English ("Couldn't guess keywords…" /
+   "Image search matched filename keywords only…") and shown in BN
+   verbatim. This module loads on every shell, so translate the note
+   centrally when it lands in .search-image-note — same pattern as
+   the lang=en / auth-alert normalisers above. The filename keywords
+   themselves stay as typed. EN is untouched. */
+function syncImageSearchNote() {
+  if (current !== "bn") return;
+  for (const el of document.querySelectorAll(".search-image-note")) {
+    const text = el.textContent.trim();
+    if (text.startsWith("Couldn't guess keywords"))
+      el.textContent = "ফাইলের নাম থেকে কীওয়ার্ড বোঝা যায়নি — বরং টাইপ করে খুঁজুন।";
+    else {
+      const m = text.match(/^Image search matched filename keywords only \([“"]([^”"]*)[”"]\)/);
+      if (m) el.textContent = `ছবি খোঁজে শুধু ফাইলের নামের কীওয়ার্ড মিলেছে ("${m[1]}") — ছবি চেনা হয়নি।`;
+    }
+  }
+}
 if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
   normalizeLangEn();
   /* Commerce syncMeta re-mints ?lang=en on title changes; watch the
@@ -99,6 +118,23 @@ if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") 
       attributes: true, attributeFilter: ["hidden", "role"],
     });
     syncAuthAlert();
+  }
+  /* Image-search note: header repaints recreate the element, so watch
+     the body subtree for the note text landing. Set-only-on-change
+     above, so our own write settles in one extra pass. */
+  if (document.body) {
+    new MutationObserver(syncImageSearchNote).observe(document.body, {
+      childList: true, subtree: true, characterData: true,
+    });
+    syncImageSearchNote();
+  } else {
+    document.addEventListener("DOMContentLoaded", () => {
+      if (!document.body) return;
+      new MutationObserver(syncImageSearchNote).observe(document.body, {
+        childList: true, subtree: true, characterData: true,
+      });
+      syncImageSearchNote();
+    }, { once: true });
   }
 }
 export function updateLanguage(value) {
@@ -130,7 +166,7 @@ export const displayNumber = (value) => numberFormatter.format(value);
    API appends, or departmentLabel() silently mistranslates. */
 const departmentsBn = [
   "নারীদের ফ্যাশন", "পুরুষদের ফ্যাশন", "মেয়েদের ফ্যাশন", "ছেলেদের ফ্যাশন",
-  "জুতা", "গয়না, ঘড়ি ও অনুষঙ্গ", "লাগেজ ও ভ্রমণ সামগ্রী", "ইলেকট্রনিকস",
+  "জুতা", "গয়না, ঘড়ি ও অনুষঙ্গ", "লাগেজ ও ভ্রমণ সামগ্রী", "টেক",
   "ফোন ও টেলিযোগাযোগ", "কম্পিউটার, অফিস ও নিরাপত্তা", "বাড়ি ও রান্নাঘর",
   "আসবাবপত্র", "বাতি ও আলো", "গৃহস্থালি যন্ত্রপাতি", "সৌন্দর্য ও ব্যক্তিগত যত্ন",
   "স্বাস্থ্য ও গৃহস্থালি", "খেলাধুলা ও বাইরের কার্যক্রম", "গাড়ি ও মোটরসাইকেল",
@@ -144,7 +180,21 @@ const departmentsBn = [
   "শিল্প ও বিজ্ঞান", "কিন্ডল ও ই-বুক", "চলচ্চিত্র ও টিভি", "গান, সিডি ও ভিনাইল",
   "স্ট্রিমিং ও ভিডিও",
 ];
-export const departmentLabel = (english, index) => t(english, departmentsBn[index] ?? english);
+/* Loop 38 FE-2r2 (F1-6, taxonomy/store-language layer): the tech
+   department (index 7) carries the taxonomy/AE name "Electronics",
+   byte-identical to the electronics GROUP (Electronics / ইলেকট্রনিকস
+   in the label dict below), so shoppers saw two different
+   departments under one name. Its display name is Tech / টেক on
+   every surface that goes through departmentLabel() (suite
+   categories + department views, categoryName(), seller selects,
+   mega-menu); the label dict keeps "Electronics" → ইলেকট্রনিকস for
+   the group. Index 7 is tech in the runtime order documented
+   above; the english-name guard keeps this from firing if the
+   taxonomy row is ever renamed. */
+export const departmentLabel = (english, index) =>
+  index === 7 && english === "Electronics"
+    ? t("Tech", "টেক")
+    : t(english, departmentsBn[index] ?? english);
 
 const labels = {
   /* Wave 2 Seller Center (orders/products): new shared labels. */
@@ -172,7 +222,6 @@ const labels = {
   "Fashion": "ফ্যাশন",
   "Sports": "খেলাধুলা",
   "Shop by Category": "বিভাগ অনুযায়ী কিনুন",
-  "More to love": "আরও পছন্দের পণ্য",
   "Welcome back!": "আবার স্বাগতম!",
   "Sign in to get the best deals and offers.": "সেরা ডিল ও অফার পেতে সাইন ইন করুন।",
   "Create Account": "অ্যাকাউন্ট তৈরি করুন",
@@ -182,7 +231,6 @@ const labels = {
   "daily deals": "প্রতিদিনের ডিল",
   "Explore now": "এখনই দেখুন",
   "Price Range": "দামের সীমা",
-  "Rating": "রেটিং",
   "Others": "অন্যান্য",
   "Track Order": "অর্ডার ট্র্যাক করুন",
   "Return & Refund": "ফেরত ও রিফান্ড",
@@ -197,7 +245,6 @@ const labels = {
   "Shipping Policy": "ডেলিভারি নীতি",
   "Return Policy": "ফেরত নীতি",
   "Become a Seller": "বিক্রেতা হোন",
-  "Help": "সাহায্য",
   "Search for products...": "পণ্য খুঁজুন...",
   "Sign In": "সাইন ইন",
   "Shop Smarter. Live Better.": "স্মার্ট কেনাকাটা করুন। ভালোভাবে বাঁচুন।",
@@ -207,14 +254,16 @@ const labels = {
   "Made with ♥ in Bangladesh": "ভালোবাসা দিয়ে বাংলাদেশে তৈরি",
   "You're signed in — your orders, coins and wishlist are saved.": "আপনি সাইন ইন করেছেন — আপনার অর্ডার, কয়েন ও উইশলিস্ট সংরক্ষিত আছে।",
   "View orders": "অর্ডার দেখুন",
-  "Big Sale": "বড় ছাড়",
   "Price cut with coupons": "কুপনে মূল্য ছাড়",
   "Big Sale — daily deals": "বড় ছাড় — প্রতিদিনের অফার",
   "Copy": "কপি",
   "Copied": "কপি হয়েছে",
   "Coupon Center": "কুপন সেন্টার",
   "See all coupons in the Coupon Center": "কুপন সেন্টারে সব কুপন দেখুন",
-  "On orders over ৳1,500": "১,৫০০ টাকার বেশি অর্ডারে",
+  "On orders over ৳1,500": "১,৫০০ টাকা বা তার বেশি অর্ডারে",
+  "On orders of ৳1,500 or more": "১,৫০০ টাকা বা তার বেশি অর্ডারে",
+  "Free shipping — ৳1,500 or more": "১,৫০০ টাকা বা তার বেশি অর্ডারে বিনামূল্যে ডেলিভারি",
+  "Free shipping on orders of ৳1,500 or more": "১,৫০০ টাকা বা তার বেশি অর্ডারে বিনামূল্যে ডেলিভারি",
   "Our promise": "আমাদের প্রতিশ্রুতি",
   "Tax exemptions": "কর ছাড়",
   "Express payment": "দ্রুত পেমেন্ট",
@@ -272,6 +321,13 @@ const labels = {
   "Jewelry, Watches & Accessories": "গয়না, ঘড়ি ও অনুষঙ্গ",
   "Luggage & Travel Gear": "লাগেজ ও ভ্রমণ সামগ্রী",
   "Electronics": "ইলেকট্রনিকস",
+  /* L41 FE-2r2 (FE-1 handoff): aeMenuRows tech label is now "Tech"
+     (was "Electronics"); wholesale-cat H1/crumb/nav + header prefill
+     go through label()/local(), so BN needs the dict key to read
+     টেক — matching departmentLabel() (index 7) / mega-menu. Exact-
+     key only, so product names containing "Tech" are untouched and
+     the Electronics group keeps ইলেকট্রনিকস above. */
+  "Tech": "টেক",
   "Phones & Telecommunications": "ফোন ও টেলিযোগাযোগ",
   "Computers, Office & Security": "কম্পিউটার, অফিস ও নিরাপত্তা",
   "Home & Kitchen": "বাড়ি ও রান্নাঘর",
@@ -517,10 +573,10 @@ const labels = {
   /* L8-J1: the freeship facet/chip now states the ৳1,500 rule, so it
      needs its own bn string (the old key's translation no longer
      applies to it). */
-  "Free shipping over ৳1,500": "১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলিভারি",
+  "Free shipping over ৳1,500": "১,৫০০ টাকা বা তার বেশি অর্ডারে বিনামূল্যে ডেলিভারি",
   /* Loop 16 R1: the card/PDP string is "on orders over…", not "over…" —
      the old key never matched it, so bn mode showed it in English. */
-  "Free shipping on orders over ৳1,500": "১,৫০০ টাকার বেশি অর্ডারে বিনামূল্যে ডেলিভারি",
+  "Free shipping on orders over ৳1,500": "১,৫০০ টাকা বা তার বেশি অর্ডারে বিনামূল্যে ডেলিভারি",
   "Nook Choice": "নুক চয়েস",
   "Active filters": "সক্রিয় ফিল্টার",
   "Clear all": "সব মুছুন",
@@ -719,7 +775,6 @@ const labels = {
   "Your cart is empty": "আপনার কার্ট খালি",
   "Browse the marketplace": "মার্কেটপ্লেস দেখুন",
   "Calculated at checkout": "চেকআউটে হিসাব হবে",
-  "Cash on delivery": "ডেলিভারির সময় নগদ",
   "Card (simulation)": "কার্ড (সিমুলেশন)",
   "Mobile wallet (simulation)": "মোবাইল ওয়ালেট (সিমুলেশন)",
   "Preview delivery and review your order.": "ডেলিভারি ও অর্ডারের তথ্য দেখে নিন।",
@@ -925,7 +980,6 @@ const labels = {
   "Move to cart": "কার্টে নিন",
   "Move to wishlist": "পছন্দের তালিকায় নিন",
   /* Checkout */
-  "No real payment is taken.": "আসলে কোনো পেমেন্ট নেওয়া হয় না।",
   "No saved address yet — fill in the delivery details below and we'll save the address when you place your order.": "এখনো কোনো ঠিকানা সংরক্ষিত নেই — নিচে ডেলিভারির তথ্য পূরণ করুন, অর্ডার দিলে ঠিকানাটি সংরক্ষণ করা হবে।",
   "Country/region": "দেশ/অঞ্চল",
   "Contact name*": "যোগাযোগের নাম*",
@@ -1349,6 +1403,12 @@ const labels = {
   "Privacy Policy": "গোপনীয়তা নীতি",
   "Accessibility": "অ্যাক্সেসিবিলিটি",
   "Seller Center": "বিক্রেতা কেন্দ্র",
+  /* L45 FE-2 (FE-4 handoff): help article/group titles minted in
+     help.js — BN title/meta/group headings localize via this dict. */
+  "Seller commission and fees": "বিক্রেতার কমিশন ও ফি",
+  "Gift options": "উপহারের অপশন",
+  "Exchange an item": "পণ্য বদলি",
+  "Selling on Nook": "Nook-এ বিক্রি",
   "Sitemap": "সাইটম্যাপ",
   "Robots": "রোবট",
   "Shop deals on the go. Nook has no published app yet — the web store is the full experience for now.": "চলতে চলতে অফার কিনুন। নুকের এখনো কোনো প্রকাশিত অ্যাপ নেই — আপাতত ওয়েব স্টোরই পুরো অভিজ্ঞতা।",
@@ -1519,6 +1579,7 @@ const labels = {
   "Search in this store": "এই দোকানে খুঁজুন",
   "Best Match": "সেরা মিল",
   "Orders": "অর্ডার",
+  "Orders also carry a ship-by date 3 days after the order was placed; an order still unshipped past that date is auto-cancelled.": "অর্ডারে পাঠানোর তারিখও থাকে — অর্ডার দেওয়ার ৩ দিন পর; সেই তারিখ পেরিয়ে গেলেও না পাঠানো অর্ডার নিজে থেকেই বাতিল হয়ে যায়।",
   "New": "নতুন",
   "Price": "মূল্য",
   /* Loop 19 (V3): store-page chrome strings wrapped in label() by V3
@@ -1723,6 +1784,7 @@ const labels = {
   "Marketing": "মার্কেটিং",
   "Marketplace fee (5%)": "মার্কেটপ্লেস ফি (৫%)",
   "Markets": "বাজার",
+  "Material": "উপাদান",
   "Material Center": "মেটেরিয়াল সেন্টার",
   "Message buyer": "ক্রেতাকে বার্তা দিন",
   "Messages": "বার্তা",
@@ -2063,7 +2125,7 @@ const labels = {
   "Email": "ইমেইল",
   "End date": "শেষের তারিখ",
   "End sale": "ছাড় শেষ করুন",
-  "Enjoy speedy shipping service here — free-shipping picks (free over ৳1,500), fastest first by sales.": "এখানে দ্রুত শিপিং সেবা উপভোগ করুন — বিনামূল্যে শিপিংয়ের পছন্দ (৳১,৫০০-এর বেশি হলে বিনামূল্যে), বিক্রি অনুযায়ী দ্রুততম প্রথমে।",
+  "Enjoy speedy shipping service here — free-shipping picks (free over ৳1,500), fastest first by sales.": "এখানে দ্রুত শিপিং সেবা উপভোগ করুন — বিনামূল্যে শিপিংয়ের পছন্দ (৳১,৫০০ বা তার বেশি হলে বিনামূল্যে), বিক্রি অনুযায়ী দ্রুততম প্রথমে।",
   "Enter a valid email address, e.g. you@example.com.": "একটি বৈধ ইমেইল ঠিকানা লিখুন, যেমন you@example.com।",
   "Enter your full name.": "আপনার পুরো নাম লিখুন।",
   "Enter your details to continue": "চালিয়ে যেতে আপনার তথ্য দিন",
@@ -2083,7 +2145,7 @@ const labels = {
   "Flash deals & campaigns": "ফ্ল্যাশ ডিল ও ক্যাম্পেইন",
   "Follow & rewards": "ফলো ও পুরস্কার",
   "For a quote, use the ": "উদ্ধৃতির জন্য, ",
-  "Free shipping (orders over ৳1,500)": "বিনামূল্যে শিপিং (৳১,৫০০-এর বেশি অর্ডারে)",
+  "Free shipping (orders over ৳1,500)": "বিনামূল্যে শিপিং (৳১,৫০০ বা তার বেশি অর্ডারে)",
   "Freight & shipment": "মালবাহী ও শিপমেন্ট",
   "Full name": "পুরো নাম",
   "Go to analyze ↗": "বিশ্লেষণে যান ↗",
@@ -2313,7 +2375,7 @@ const labels = {
   "Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there).": "বিক্রেতার নিজের তৈরি গ্রুপ, মার্কেটপ্লেসের বিভাগ থেকে আলাদা। শুধু এই ব্রাউজারে সংরক্ষিত হয় — এই ব্রাউজারে সংরক্ষিত থাকলে লাইভ দোকানে দোকানের Products ড্রপডাউনে দেখা যায় (সেখানে ব্রাউজার-শুধু বলে চিহ্নিত)।",
   "Selling to local customers: pick your store type in step 2 — Nook Direct Store for your own warehouse and fast delivery, Marketplace Store for standard selling.": "স্থানীয় গ্রাহকদের কাছে বিক্রি: ধাপ ২-এ আপনার দোকানের ধরন বেছে নিন — নিজের গুদাম ও দ্রুত ডেলিভারির জন্য Nook Direct Store, সাধারণ বিক্রির জন্য Marketplace Store।",
   "Send to support": "সহায়তায় পাঠান",
-  "Set per-zone rates and windows in Shipping templates (saved in this browser only for now). Free shipping over ৳1,500 is the default threshold.": "Shipping templates-এ প্রতি অঞ্চলের হার ও সময়সীমা নির্ধারণ করুন (আপাতত শুধু এই ব্রাউজারে সংরক্ষিত)। ৳১,৫০০-এর বেশি হলে বিনামূল্যে শিপিং ডিফল্ট সীমা।",
+  "Set per-zone rates and windows in Shipping templates (saved in this browser only for now). Free shipping on orders of ৳1,500 or more is the default threshold.": "Shipping templates-এ প্রতি অঞ্চলের হার ও সময়সীমা নির্ধারণ করুন (আপাতত শুধু এই ব্রাউজারে সংরক্ষিত)। ৳১,৫০০ বা তার বেশি হলে বিনামূল্যে শিপিং ডিফল্ট সীমা।",
   "Set up a follow reward. The activity builder below is saved in this browser only — rewards are NOT auto-issued yet, and there are no follower-only coupons yet.": "ফলো পুরস্কার সাজান। নিচের অ্যাক্টিভিটি বিল্ডার শুধু এই ব্রাউজারেই সংরক্ষিত হয় — পুরস্কার এখনো স্বয়ংক্রিয়ভাবে দেওয়া হয় না, এবং এখনো কোনো ফলোয়ার-শুধু কুপন নেই।",
   "Settings saved.": "সেটিংস সংরক্ষিত হয়েছে।",
   "Ship from (city)": "পাঠাবেন (শহর)",
@@ -2774,7 +2836,7 @@ const labels = {
   "Amplifiers & Converters": "অ্যামপ্লিফায়ার ও কনভার্টার",
   "Anklets & Body Jewelry": "পায়ের নূপুর ও শরীরের গয়না",
   "Antennas": "অ্যান্টেনা",
-  "Appliance Parts & Accessories": "যন্ত্রাংশ ও অনুষঙ্গ",
+  "Appliance Parts & Accessories": "গৃহস্থালি যন্ত্রপাতির যন্ত্রাংশ ও অনুষঙ্গ",
   "Aromatherapy & Home Scents": "অ্যারোমাথেরাপি ও ঘরের সুগন্ধি",
   "Artificial Plants & Flowers": "কৃত্রিম গাছ ও ফুল",
   "Audio Components": "অডিও যন্ত্রাংশ",
@@ -3620,6 +3682,9 @@ const labels = {
   "If you believe a listing infringes your rights, use the “Report IPR infringement” link in the site footer.": "কোনো তালিকা আপনার অধিকার লঙ্ঘন করে বলে মনে হলে, সাইটের ফুটারে থাকা “আইপিআর লঙ্ঘনের প্রতিবেদন” লিঙ্কটি ব্যবহার করুন।",
   "We may update these terms when the marketplace changes; the date at the top shows the latest version. If you keep using Nook after a change, you accept the updated terms.": "মার্কেটপ্লেস বদলালে আমরা এই শর্তাবলী আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। পরিবর্তনের পরও Nook ব্যবহার চালিয়ে গেলে, আপনি আপডেট করা শর্তাবলী মেনে নিচ্ছেন।",
   "Nook Market is a marketplace for Bangladesh, operating under Bangladesh law. Questions about these terms: contact us through the": "Nook Market বাংলাদেশের একটি মার্কেটপ্লেস, বাংলাদেশের আইনে পরিচালিত। এই শর্তাবলী সম্পর্কে প্রশ্ন থাকলে:",
+  "Explore products you can request before placing a bulk order.": "বাল্ক অর্ডার দেওয়ার আগে যেসব পণ্যের নমুনা চাইতে পারেন, সেগুলো দেখুন।",
+  "No requests saved yet. Describe what you need in the form, or browse suppliers first.": "এখনো কোনো অনুরোধ সংরক্ষণ করা হয়নি। ফর্মে আপনার প্রয়োজন লিখুন, অথবা আগে সরবরাহকারীদের দেখুন।",
+  "Buyer photo": "ক্রেতার ছবি",
 };
 export const label = (value) => t(value, Object.hasOwn(labels, value) ? labels[value] : value);
 /* F100 Loop 11 W5: PDP overview "Key details" line — the detail API

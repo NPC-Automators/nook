@@ -73,7 +73,7 @@
       cod: ['Cash on delivery', 'ক্যাশ অন ডেলিভারি']
     };
     var m = map[s];
-    return m ? L(m[0], m[1]) : String(s || '').replace(/_/g, ' ');
+    return m ? L(m[0], m[1]) : (A().statusLabel ? A().statusLabel(s) : String(s || '').replace(/_/g, ' '));
   }
   function badgeHtml(status) {
     if (!status) return '<span class="adm-muted">—</span>';
@@ -87,8 +87,10 @@
   }
   function toast(msg, type) { var a = A(); if (a.toast) a.toast(msg, type || 'success'); }
   function errMsg(err) {
-    if (!err) return L('Something went wrong.', 'কিছু একটা ভুল হয়েছে।');
-    return err.message || err.error || String(err);
+    /* L50 P3-17: never verbatim server text (500/EN-in-BN leak). */
+    var a = A();
+    if (a.localizedError) return a.localizedError(err);
+    return L('Something went wrong.', 'কিছু একটা ভুল হয়েছে।');
   }
   function isForbidden(err) { return err && (err.status === 403 || err.statusCode === 403); }
   function debounce(fn, ms) {

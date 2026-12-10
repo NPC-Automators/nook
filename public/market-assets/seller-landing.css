@@ -12,10 +12,25 @@
    body copy directly below. word-spacing restores a readable gap on
    both (BN already reads fine at 3.5/5.5px; the em bump is harmless
    there). Scoped to the seller pages: the landing's other h2s are
-   short headings that take a wider word gap fine, and the register
-   page's only h3 is this heading. */
-.seller-landing h2,
-.seller-register h3 { word-spacing: 0.12em; }
+   short headings that take a wider word gap fine. */
+.seller-landing h2 { word-spacing: 0.12em; }
+
+/* ============ Loop 47 FE-3 (E6 P3-2): register heading order ============
+   seller-register went H1 -> H3 (success stories step 1; same skip on
+   steps 3/5/6: terms summary, setup checklist, KYC). Those four are
+   now H2.seller-register-subhead; this pins the exact old H3 look
+   (suite.css .suite-main h3: 14px/700, lh 1.4, ls -0.01em, margin 0,
+   plus the 0.12em word-spacing above) so nothing moves visually —
+   a bare H2 would render clamp(19px,2vw,25px)/800 lh 1.18 and, as a
+   .pad child on step 1, gain margin-bottom:10px. */
+.seller-register .seller-register-subhead {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  word-spacing: 0.12em;
+  margin: 0;
+}
 
 /* ============ F-NEW-3: store-brand loading skeleton ============
    While the Seller Center shell paints before GET /seller/store
@@ -260,6 +275,10 @@ input[type="file"]::file-selector-button {
    Inter alternative; Inter is not bundled). White-dominant, orange
    sparingly. No emoji icons — inline SVG only. */
 .seller-landing.slr {
+  /* Loop 49 FE-3 (E6): --faint #92929A was 3.09:1 on white at 12px.
+     Scoped override #6E6E78 = 5.04:1 on white (AA for normal text);
+     the global token in market.css is another owner's file. */
+  --faint: #6E6E78;
   /* FX6 (full-scan D01-H-02): the --slr-* duplicates are gone — every
      colour now uses the canonical tokens from market.css. Only the two
      purple spec tokens remain (D01 L-01: purple #7046E8 is spec-exact
@@ -292,6 +311,9 @@ input[type="file"]::file-selector-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  /* Loop 29 FE-3 (E6 P2-2): landing CTAs measured h39 — 44px tap floor. */
+  box-sizing: border-box;
+  min-height: 44px;
   gap: 6px;
   border-radius: 26px;
   padding: 10px 22px;
@@ -578,8 +600,25 @@ input[type="file"]::file-selector-button {
 .catpick-selected-label { font-size: 13px; font-weight: 800; color: var(--ink); }
 .catpick-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .catpick-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--red-soft); border: 1px solid var(--red); color: var(--ink); border-radius: 999px; padding: 5px 6px 5px 12px; font-size: 13px; font-weight: 700; }
-.catpick-chip-x { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; color: var(--red); font-size: 14px; line-height: 1; cursor: pointer; }
-.catpick-chip-x:hover { background: var(--red); color: #fff; }
+/* Council L32 FE-3 (E4 P3-1): the remove × was a 20×20 tap target.
+   The button box is now 44×44 (the tap floor) with -12px margins, so
+   its net layout contribution stays 20×20 and the chip/row heights —
+   and CLS — are unchanged; the visible 20px circle is the ::before,
+   centred in the box exactly where the old button sat. */
+.catpick-chip-x { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: -12px; border: 0; border-radius: 50%; background: transparent; color: var(--red); font-size: 14px; line-height: 1; cursor: pointer; }
+.catpick-chip-x::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 20px; height: 20px; border-radius: 50%; background: #fff; transform: translate(-50%, -50%); }
+.catpick-chip-x:hover { color: #fff; }
+.catpick-chip-x:hover::before { background: var(--red); }
+/* Council L32 FE-3 (E4 P3-2): KYC status note reserve. The unknown
+   state (loading, then error+retry on a failed GET with no cache)
+   swaps text inside this block; reserving the error state's height
+   from the first paint means the loading→error swap moves nothing
+   below it (CLS 0). Mobile copy wraps taller, so reserve more. */
+.kyc-status-note { min-height: 116px; }
+.kyc-status-note p { margin: 0 0 10px; }
+@media (max-width: 640px) {
+  .kyc-status-note { min-height: 156px; }
+}
 .catpick [data-catpick-search] { width: 100%; }
 .catpick-tags { display: flex; flex-wrap: wrap; gap: 6px; max-height: 188px; overflow-y: auto; padding: 2px; }
 .catpick-tag { background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 700; color: var(--ink); cursor: pointer; }
@@ -694,3 +733,258 @@ input[type="file"]::file-selector-button {
     font-size: 16px;
   }
 }
+
+/* ============ Council L28 FE-3 (E4 P3-1): confirm buttons 44px ============
+   confirmDeleteModal's primary (.solid, outside .suite-form/.suite-main)
+   fell back to market.css min-height:42px at 1280 (44 only at 390 by
+   wrapping) — 2px under the 44px tap floor; its Cancel (.quiet) was
+   already 44. Product/coupon delete now carry the same explicit Cancel
+   and the same .seller-confirm-actions row, so one scoped rule floors
+   every confirm/dismiss pair at 44px at both widths. */
+.seller-confirm-actions :is(.solid, .quiet) { min-height: 44px; }
+
+/* ============ Council L38 FE-3 (F3-1): sidebar nav rows 44px ============
+   The Seller Center redesign (suite.css, not owned here) set desktop
+   nav rows to min-height:40px — all 38 measured 224×40 at 1280, under
+   the 44px tap floor; the ≤1024 icon rail and ≤768 drawer already
+   carry 44px. This sheet loads after suite.css on commerce.html, so
+   the same-specificity rule wins the tie. Height only: padding,
+   palette and the active-item colours are untouched (contrast is a
+   brand decision, carried). Mobile keeps its existing 44px — same
+   value, no regression. */
+.seller-sidebar nav a { min-height: 44px; }
+
+/* ============ Council L39 FE-3: analytics 90d + chart tooltip/focus ============
+   .trend gap:11px (suite.css) made 89 gaps = 979px in a ~940px card at
+   90d desktop (overflowX=78, last bars clipped). seller.js now sets gap
+   inline by range (11/6/2px); these rules keep tracks shrinkable and the
+   Today label inside the card. Tooltip node is created by seller.js for
+   [data-tip] chart points/bars (hover + keyboard focus + tap). */
+.seller-w3-trend > div { min-width: 0; }
+.seller-w3-trend small { white-space: nowrap; }
+.seller-w3-trend > div:focus-visible { outline: 2px solid var(--red, #F45116); outline-offset: 1px; border-radius: 4px; }
+.seller-chart-hit { cursor: pointer; outline: none; }
+.seller-chart-hit:focus, .seller-chart-hit:hover { fill: rgba(244, 81, 22, .25); stroke: #F45116; stroke-width: 1.5; }
+.seller-chart-tip {
+  position: fixed; z-index: 1200; pointer-events: none;
+  background: #19191F; color: #fff; font-size: 12px; font-weight: 600;
+  padding: 6px 9px; border-radius: 8px; white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0,0,0,.25);
+}
+.seller-chart-tip[hidden] { display: none; }
+
+/* ============ Council L40 FE-3 (E6 P3-1): Seller Center taps <44 ============
+   BN390 measured: reviews 6/6 + Q&A 5/5 product links h16, products/
+   orders bulk checkboxes 20x44, DS Centre checkbox 13x24, promotions/
+   discounts/shipping delete buttons 42.6x44. This sheet loads after
+   suite.css on commerce.html. Checkbox hit area is 44x44 with the
+   visible box kept at 20px (appearance:none + centred ::before), so
+   row height/visuals do not grow; checked/indeterminate keep the
+   brand orange. Review/Q&A links get min-height 44 (inline-flex,
+   centred) — CLS re-verified 0 on both tabs. */
+.seller-w3-review small a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.seller-content input[type="checkbox"][name="sel"],
+.seller-content input[type="checkbox"][name="osel"],
+.seller-content input[type="checkbox"][data-select-all],
+.seller-content .facet-check input[type="checkbox"],
+form[data-form^="seller-"] .facet-check input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.seller-content input[type="checkbox"][name="sel"]::before,
+.seller-content input[type="checkbox"][name="osel"]::before,
+.seller-content input[type="checkbox"][data-select-all]::before,
+.seller-content .facet-check input[type="checkbox"]::before,
+form[data-form^="seller-"] .facet-check input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid #b9b9c2;
+  border-radius: 5px;
+  background: #fff;
+  box-sizing: border-box;
+}
+.seller-content input[type="checkbox"][name="sel"]:checked::before,
+.seller-content input[type="checkbox"][name="osel"]:checked::before,
+.seller-content input[type="checkbox"][data-select-all]:checked::before,
+.seller-content input[type="checkbox"][data-select-all]:indeterminate::before,
+.seller-content .facet-check input[type="checkbox"]:checked::before,
+form[data-form^="seller-"] .facet-check input[type="checkbox"]:checked::before {
+  background: #F45116;
+  border-color: #F45116;
+}
+.seller-content input[type="checkbox"][name="sel"]:checked::after,
+.seller-content input[type="checkbox"][name="osel"]:checked::after,
+.seller-content input[type="checkbox"][data-select-all]:checked::after,
+.seller-content .facet-check input[type="checkbox"]:checked::after,
+form[data-form^="seller-"] .facet-check input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 6px;
+  border-left: 2.5px solid #fff;
+  border-bottom: 2.5px solid #fff;
+  transform: translate(-50%, -65%) rotate(-45deg);
+}
+.seller-content input[type="checkbox"][data-select-all]:indeterminate::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 2.5px;
+  background: #fff;
+  transform: translate(-50%, -50%);
+}
+.seller-content input[type="checkbox"][name="sel"]:focus-visible,
+.seller-content input[type="checkbox"][name="osel"]:focus-visible,
+.seller-content input[type="checkbox"][data-select-all]:focus-visible,
+.seller-content .facet-check input[type="checkbox"]:focus-visible,
+form[data-form^="seller-"] .facet-check input[type="checkbox"]:focus-visible {
+  outline: 2px solid #F45116;
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.seller-ops-row-actions :is(button, a.quiet) { min-width: 44px; }
+/* L40 FE-3 specificity fix: suite.css `.seller-filters label.facet-check
+   input[type="checkbox"]` (0,3,2) set width:auto/min-width:0 and beat
+   the (0,3,1) rule above — DS checkbox measured 0x44. Match+beat it. */
+.seller-content .seller-filters label.facet-check input[type="checkbox"],
+.seller-content .suite-form label.facet-check input[type="checkbox"],
+form[data-form^="seller-"].suite-form label.facet-check input[type="checkbox"] {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  flex: none;
+}
+
+/* ============ Council L41 FE-3 (E4 P3-2): tap residue ============
+   Overview "View all →" x2 measured h18.8, Settings "Payments →" and
+   DS-API "Developer & API →" h18, EN 7D pill 36 wide. Inline text
+   links get a real 44px target without changing their look. */
+.seller-content a.seller-tap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+.seller-content .seller-seg a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  box-sizing: border-box;
+}
+
+/* L42 FE-3: stock mismatch flag, deep-linked order row, live preview */
+.seller-stock-mismatch{display:block;color:#b3261e;font-size:.82rem;line-height:1.35;margin-top:4px;overflow-wrap:anywhere}
+p.seller-stock-mismatch{border:1px solid #b3261e;border-radius:8px;padding:8px 10px}
+.seller-ops-row-highlight{outline:2px solid #f45116;outline-offset:-2px}
+.seller-preview-headline{margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}
+.seller-preview-announcement{margin:8px 0 0;padding:6px 10px;border-radius:8px;background:#fff3ec;color:#7a2e0e;overflow-wrap:anywhere}
+
+/* Loop 44 FE-3: deep-link anchor sections (tax/vacation/security/
+   featured) clear the sticky topbar and show where focus landed;
+   picker search/count rows in featured + category pickers. */
+.seller-anchor { scroll-margin-top: 96px; }
+.seller-anchor:focus { outline: 2px solid #F45116; outline-offset: 2px; }
+[data-picker] [data-picker-count] { margin: 4px 0 8px; font-size: 12px; }
+[data-picker] [data-picker-item][hidden] { display: none; }
+
+/* Loop 48 FE-3 (E4 P3-11): notifications/returns/developer section
+   titles were h3 directly under the tab h1 (heading skip). They are
+   h2 now (seller.js); suite.css is not FE-3's file and its
+   .seller-content h2 (16px) out-specifies .seller-note-group /
+   .seller-ops-sec-title, while .seller-w3-dev-sec h3 no longer
+   matches — these rules restore the exact pre-change computed look
+   (14px/800 note group, 14px sec title, 15px flex dev title).
+   Scoped to h2, so remaining h3 uses under an h2 are untouched. */
+.seller-content h2.seller-note-group { font-size: 14px; font-weight: 800; letter-spacing: -0.01em; margin-bottom: 6px; }
+.seller-content h2.seller-ops-sec-title { font-size: 14px; letter-spacing: -0.01em; margin-bottom: 6px; }
+.seller-w3-dev-sec h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 15px; letter-spacing: -0.01em; }
+
+/* ============ Council L53 FE-3 (#14, E4 P3-5): register 24x24 targets ====
+   Seller-register step-1/2/5 radios carried inline width/height:24px
+   (the two 24x24 targets measured on the register page; the auth-modal
+   password toggle is already 44x44 in auth-modal.css and is pinned
+   below too). Same model as the L40 checkboxes: 44x44 hit area,
+   visible 20px circle centred via ::before, brand-orange checked dot,
+   so row height/visuals do not grow. Inline styles removed in
+   seller.js so this rule can win. */
+form[data-form="seller-register"] input[type="radio"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  vertical-align: middle;
+}
+form[data-form="seller-register"] input[type="radio"]::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid #b9b9c2;
+  border-radius: 50%;
+  background: #fff;
+  box-sizing: border-box;
+}
+form[data-form="seller-register"] input[type="radio"]:checked::before {
+  border-color: #F45116;
+}
+form[data-form="seller-register"] input[type="radio"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #F45116;
+  transform: translate(-50%, -50%);
+}
+form[data-form="seller-register"] input[type="radio"]:focus-visible {
+  outline: 2px solid #F45116;
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.auth-pw-toggle { min-width: 44px; min-height: 44px; }

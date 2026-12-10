@@ -52,6 +52,15 @@ const lang = () => (storeLanguage() === "bn" ? "bn" : "en");
 const L = (en, bn) => (lang() === "bn" ? bn : en);
 const fmtNum = (v) => new Intl.NumberFormat(lang() === "bn" ? "bn-BD" : "en-BD").format(Number(v) || 0);
 const fmtTk = (v) => `৳${fmtNum(Math.round(Number(v) || 0))}`;
+/* L53 P3-18: percents/dates must carry BN digits in BN (donut 91%,
+   chart ISO dates, 7D range leaked EN). fmtPct keeps <=2 decimals. */
+const fmtPct = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "—";
+  return `${new Intl.NumberFormat(lang() === "bn" ? "bn-BD" : "en-BD", { maximumFractionDigits: 2 }).format(n)}%`;
+};
+const bnDigits = (v) => (lang() === "bn"
+  ? String(v).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]) : String(v));
 function fmtDate(s) {
   if (!s) return "—";
   const d = new Date(String(s).replace(" ", "T") + (String(s).includes("T") || String(s).endsWith("Z") ? "" : "Z"));
@@ -88,10 +97,54 @@ const BADGE_KIND = {
   rejected: "danger", suspended: "danger", banned: "danger", cancelled: "danger", canceled: "danger",
   failed: "danger", disputed: "danger", refunded: "neutral", closed: "neutral", inactive: "neutral", draft: "neutral",
 };
+/* L53 P3-17: BN tables rendered raw EN status enums (pending/active…)
+   on 28 route-cells. One shared label map for every admin module
+   (badge + filter options + kind/type/role cells via NookAdmin).
+   EN keeps the raw enum wording; BN never shows it — an unknown
+   enum falls back to a generic BN label with the raw value in
+   title= so no information is silently invented or lost. */
+const STATUS_BN = {
+  pending: "অপেক্ষমাণ", approved: "অনুমোদিত", active: "সক্রিয়", inactive: "নিষ্ক্রিয়",
+  suspended: "স্থগিত", rejected: "প্রত্যাখ্যাত", completed: "সম্পন্ন", shipped: "পাঠানো হয়েছে",
+  delivered: "ডেলিভারি হয়েছে", cancelled: "বাতিল", canceled: "বাতিল", resolved: "সমাধান হয়েছে",
+  open: "খোলা", paid: "পরিশোধিত", unpaid: "অপরিশোধিত", partially_paid: "আংশিক পরিশোধিত",
+  partially_refunded: "আংশিক রিফান্ড হয়েছে", refunded: "রিফান্ড হয়েছে", under_review: "রিভিউ চলছে",
+  processing: "প্রক্রিয়াধীন", awaiting: "অপেক্ষমাণ", verified: "যাচাইকৃত", published: "প্রকাশিত",
+  live: "লাইভ", draft: "ড্রাফট", expired: "মেয়াদ শেষ", off: "বন্ধ", on: "চালু", new: "নতুন",
+  read: "পড়া হয়েছে", unread: "অপঠিত", closed: "বন্ধ", failed: "ব্যর্থ", disputed: "বিরোধে আছে",
+  banned: "নিষিদ্ধ", success: "সফল", info: "তথ্য", placed: "অর্ডার হয়েছে", confirmed: "নিশ্চিত",
+  waiting_seller: "সেলারের অপেক্ষায়", escalated: "এসকেলেটেড", return: "ফেরত", returned: "ফেরত এসেছে",
+  refund: "রিফান্ড", not_received: "পৌঁছায়নি", damaged: "ক্ষতিগ্রস্ত", cod: "ক্যাশ অন ডেলিভারি",
+  received: "গৃহীত", action_taken: "ব্যবস্থা নেওয়া হয়েছে", buyer: "ক্রেতা", seller: "বিক্রেতা",
+  admin: "অ্যাডমিন", affiliate: "অ্যাফিলিয়েট", reversed: "ফেরত নেওয়া", paused: "বিরত",
+  withdrawn: "উত্তোলিত", in_transit: "পথে আছে", out_for_delivery: "ডেলিভারির পথে",
+  not_started: "শুরু হয়নি", submitted: "জমা দেওয়া", percentage: "শতাংশ", percent: "শতাংশ",
+  fixed: "নির্দিষ্ট", flat: "ফ্ল্যাট", free_shipping: "ফ্রি শিপিং", store: "স্টোর", product: "পণ্য",
+  platform: "প্ল্যাটফর্ম", category: "ক্যাটাগরি", order: "অর্ডার", dispute: "বিরোধ", support: "সাপোর্ট",
+  system: "সিস্টেম", notification: "বিজ্ঞপ্তি", commission: "কমিশন", withdrawal: "উত্তোলন",
+  payout: "পেআউট", sale: "বিক্রি", click: "ক্লিক", conversion: "কনভার্সন", manual: "ম্যানুয়াল",
+  automatic: "স্বয়ংক্রিয়", bank: "ব্যাংক", bkash: "বিকাশ", nagad: "নগদ", cash: "নগদ", card: "কার্ড",
+  online: "অনলাইন", wallet: "ওয়ালেট", user: "ব্যবহারকারী", role: "ভূমিকা", changed: "পরিবর্তিত",
+  created: "তৈরি হয়েছে", updated: "হালনাগাদ হয়েছে", deleted: "মুছে ফেলা হয়েছে",
+  nid: "জাতীয় পরিচয়পত্র", trade_licence: "ট্রেড লাইসেন্স", trade_license: "ট্রেড লাইসেন্স",
+  passport: "পাসপোর্ট", document: "নথি", other: "অন্যান্য", general: "সাধারণ",
+};
+function statusLabel(status) {
+  const s = String(status ?? "").trim();
+  if (!s || s === "—") return "—";
+  if (lang() !== "bn") return s.replace(/_/g, " ");
+  const key = s.toLowerCase().replace(/[\s-]+/g, "_");
+  if (STATUS_BN[key]) return STATUS_BN[key];
+  const parts = key.split(/[._/]+/).filter(Boolean);
+  if (parts.length > 1 && parts.every((p) => STATUS_BN[p])) return parts.map((p) => STATUS_BN[p]).join(" ");
+  return "অন্যান্য অবস্থা";
+}
 function badge(status) {
   const s = String(status ?? "—");
   const kind = BADGE_KIND[s.toLowerCase().replace(/[\s-]/g, "_")] || "neutral";
-  return `<span class="ad-badge is-${kind}">${esc(s.replace(/_/g, " "))}</span>`;
+  const label = statusLabel(s);
+  const title = lang() === "bn" && label === "অন্যান্য অবস্থা" ? ` title="${esc(s)}"` : "";
+  return `<span class="ad-badge is-${kind}"${title}>${esc(label)}</span>`;
 }
 
 /* ---------------- icons (inline outline SVG, one family) ---------------- */
@@ -194,7 +247,8 @@ for (const g of NAV) {
   if (!g.children) ROUTE_LABEL[g.id] = g;
   for (const [id, en, bn] of g.children || []) ROUTE_LABEL[id] = { en, bn, group: g };
 }
-const routeLabel = (id) => { const r = ROUTE_LABEL[id]; return r ? L(r.en, r.bn) : id; };
+/* L53 P3-20: unknown route must not echo the raw slug in H1/H2/title. */
+const routeLabel = (id) => { const r = ROUTE_LABEL[id]; return r ? L(r.en, r.bn) : L("Page not found", "পৃষ্ঠা পাওয়া যায়নি"); };
 
 /* ---------------- registry + shared components ---------------- */
 const registry = new Map();
@@ -260,14 +314,35 @@ const skeleton = () => `<div class="ad-skeleton" role="status" aria-label="${L("
   <div class="ad-skel" style="height:110px"></div>
   <div class="ad-skel" style="height:220px"></div></div>`;
 const emptyState = (msg) => `<div class="ad-empty">${icon("inbox", 34)}<h3>${esc(msg || L("Nothing here yet", "এখানে এখনো কিছু নেই"))}</h3></div>`;
+/* L50 P3-17: server error text is never shown verbatim (EN leaks into
+   BN, 5xx bodies are not user copy). Known BE messages map to EN+BN;
+   everything else is the caller's localized fallback / generic. */
+function localizedError(err, fallback) {
+  const msg = String(err?.message || err?.error || "").trim().toLowerCase();
+  if (msg.includes("cannot remove the last admin"))
+    return L("The last admin cannot be removed.", "শেষ অ্যাডমিনকে সরানো যায় না।");
+  if (msg.includes("cannot demote yourself"))
+    return L("You cannot remove your own admin access.", "আপনি নিজের অ্যাডমিন অ্যাক্সেস সরাতে পারবেন না।");
+  if (msg.includes("already has role"))
+    return L("This user already has that role.", "এই ব্যবহারকারীর ইতিমধ্যে সেই ভূমিকা আছে।");
+  if (msg.includes("role must be"))
+    return L("Choose a valid role.", "সঠিক ভূমিকা বেছে নিন।");
+  if (msg.includes("reason") && (msg.includes("required") || msg.includes("must")))
+    return L("A reason is required.", "কারণ প্রয়োজন।");
+  if (err?.status === 401 || err?.status === 403)
+    return L("You do not have permission for this data. The server refused the request.", "এই তথ্যের অনুমতি আপনার নেই। সার্ভার অনুরোধটি প্রত্যাখ্যান করেছে।");
+  if (err?.status === 404)
+    return L("This admin API is not available yet (404). The screen will work once the backend endpoint is wired.", "এই অ্যাডমিন API এখনো পাওয়া যাচ্ছে না (404)। ব্যাকএন্ড এন্ডপয়েন্ট যুক্ত হলেই স্ক্রিনটি কাজ করবে।");
+  if (err?.status === 429)
+    return L("Too many tries — please wait a moment and try again.", "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।");
+  if (err?.status === 409)
+    return fallback || L("That change conflicts with the current state. Refresh and try again.", "এই পরিবর্তন বর্তমান অবস্থার সঙ্গে মিলছে না। রিফ্রেশ করে আবার চেষ্টা করুন।");
+  return fallback || L("Something went wrong. Please try again.", "কিছু ভুল হয়েছে। আবার চেষ্টা করুন।");
+}
 function errorState(err, retryFn) {
   const id = ++cbSeq;
   if (typeof retryFn === "function") callbacks.set(id, retryFn);
-  const msg = err?.status === 403
-    ? L("You do not have permission for this data. The server refused the request.", "এই তথ্যের অনুমতি আপনার নেই। সার্ভার অনুরোধটি প্রত্যাখ্যান করেছে।")
-    : err?.status === 404
-      ? L("This admin API is not available yet (404). The screen will work once the backend endpoint is wired.", "এই অ্যাডমিন API এখনো পাওয়া যাচ্ছে না (404)। ব্যাকএন্ড এন্ডপয়েন্ট যুক্ত হলেই স্ক্রিনটি কাজ করবে।")
-      : (err?.message || L("Something went wrong loading this data.", "তথ্য লোড করতে সমস্যা হয়েছে।"));
+  const msg = localizedError(err, L("Something went wrong loading this data.", "তথ্য লোড করতে সমস্যা হয়েছে।"));
   return `<div class="ad-error" role="alert">${icon("alert", 34)}
     <h3>${L("Could not load", "লোড করা যায়নি")}</h3><p>${esc(msg)}</p>
     ${typeof retryFn === "function" ? `<button type="button" class="ad-btn ad-btn-secondary" data-cb="${id}">${icon("refresh", 16)}${L("Try again", "আবার চেষ্টা করুন")}</button>` : ""}
@@ -312,8 +387,8 @@ window.NookAdmin = {
     registry.set(id, renderFn);
     if (state.user && state.route === id) renderRoute();
   },
-  api, esc, L, lang, fmtTk, fmtNum, fmtDate, badge, toast,
-  confirmDialog, pageHeader, emptyState, errorState, skeleton,
+  api, esc, L, lang, fmtTk, fmtNum, fmtPct, fmtDate, badge, statusLabel, toast,
+  confirmDialog, pageHeader, emptyState, errorState, localizedError, skeleton,
   pagination, debounce, navigate,
   icon, openDrawer, closeDrawer,
   get me() { return state.user; },
@@ -328,6 +403,15 @@ document.addEventListener("click", (e) => {
 
 /* ---------------- shell ---------------- */
 const root = document.getElementById("ad-root");
+/* L50 P3-22: localized document title + skip link + main landmark
+   on gate and shell alike (BN gate kept the EN static title). */
+const skipLink = () => `<a class="skip" href="#ad-content">${L("Skip to content", "কন্টেন্টে যান")}</a>`;
+function syncTitle() {
+  document.documentElement.lang = lang();
+  document.title = state.route === "dashboard"
+    ? L("Admin Dashboard — Nook", "অ্যাডমিন ড্যাশবোর্ড — Nook")
+    : `${routeLabel(state.route)} — ${L("Nook Admin", "Nook অ্যাডমিন")}`;
+}
 
 function parseHash() {
   const raw = location.hash.replace(/^#\/?/, "");
@@ -358,7 +442,7 @@ function sidebarHtml() {
     <div class="ad-sidebar-foot">
       <div class="ad-sidebar-user"><span class="ad-avatar" aria-hidden="true">${esc(initials(u.name, u.email))}</span>
         <div style="min-width:0"><div class="ad-su-name">${esc(u.name || u.email || "Admin")}</div>
-        <div class="ad-su-role">${esc(u.role === "admin" ? L("Super Admin", "সুপার অ্যাডমিন") : (u.role || ""))}</div></div></div>
+        <div class="ad-su-role">${esc(u.role === "admin" ? L("Super Admin", "সুপার অ্যাডমিন") : statusLabel(u.role || ""))}</div></div></div>
       <div class="ad-sidebar-copy">© ${new Date().getFullYear()} Nook. ${L("All rights reserved.", "সর্বস্বত্ব সংরক্ষিত।")}</div>
     </div></aside>`;
 }
@@ -370,7 +454,7 @@ function topbarHtml() {
     : (r?.group ? L(r.group.en, r.group.bn) : routeLabel(state.route));
   const sub = state.route === "dashboard"
     ? L("Overview of your platform performance and activities.", "আপনার প্ল্যাটফর্মের পারফরম্যান্স ও কার্যকলাপের সারসংক্ষেপ।")
-    : routeLabel(state.route);
+    : (r ? routeLabel(state.route) : L("That admin route does not exist.", "এই অ্যাডমিন রুটটি নেই।"));
   return `<header class="ad-topbar">
     <button type="button" class="ad-icon-btn plain" id="ad-menu-btn" aria-label="${L("Toggle navigation", "নেভিগেশন চালু/বন্ধ")}">${icon("menu", 21)}</button>
     <div class="ad-topbar-title"><h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}</div>
@@ -396,7 +480,8 @@ function topbarHtml() {
 
 function renderShell() {
   const rail = state.rail || (window.innerWidth <= 1024 && window.innerWidth >= 768);
-  root.innerHTML = `<div class="ad-shell ${rail ? "is-rail" : ""}" id="ad-shell">
+  syncTitle();
+  root.innerHTML = `${skipLink()}<div class="ad-shell ${rail ? "is-rail" : ""}" id="ad-shell">
     ${sidebarHtml()}
     <div class="ad-main">${topbarHtml()}<main class="ad-content" id="ad-content" tabindex="-1"></main></div>
   </div>`;
@@ -513,33 +598,47 @@ async function refreshBell() {
 /* ---------------- auth gate ---------------- */
 function gateHtml(kind) {
   const back = encodeURIComponent("/admin.html");
+  /* L52 P3-23: gate had 0 banner landmarks (brand sat inside
+     <main>). Brand now lives in a top-level <header> banner above
+     the gate card, same identity as the shell sidebar. */
+  const banner = `<header class="ad-gate-banner"><a class="ad-gate-brand" href="/commerce.html" aria-label="${L("Nook home", "Nook হোম")}">nook<span class="ad-dot">.</span></a><span class="ad-gate-tag">Admin</span></header>`;
+  if (kind === "trouble") {
+    /* L47 E4: a 500/network failure proves nothing about this
+       account's role — never render it as "permission denied". */
+    return `${skipLink()}<div class="ad-gate-wrap">${banner}<main class="ad-gate" id="ad-content" tabindex="-1"><div class="ad-gate-card">
+      <span class="ad-gate-icon">${icon("alert", 27)}</span>
+      <h1>${L("Could not verify admin access", "অ্যাডমিন অ্যাক্সেস যাচাই করা যায়নি")}</h1>
+      <p>${L("Nook is having trouble right now, so we could not check this account. This does not mean the account lacks admin access — please try again.", "Nook-এ এখন সমস্যা হচ্ছে, তাই এই অ্যাকাউন্ট যাচাই করা যায়নি। এর মানে এই নয় যে অ্যাকাউন্টের অ্যাডমিন অ্যাক্সেস নেই — আবার চেষ্টা করুন।")}</p>
+      <button type="button" class="ad-btn ad-btn-primary ad-btn-block" id="ad-gate-retry">${L("Try again", "আবার চেষ্টা করুন")}</button>
+      <a class="ad-btn ad-btn-ghost" href="/commerce.html">${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
+    </div></main></div>`;
+  }
   if (kind === "denied") {
-    return `<div class="ad-gate"><div class="ad-gate-card">
-      <span class="ad-gate-mark">nook<span class="ad-dot">.</span></span>
+    return `${skipLink()}<div class="ad-gate-wrap">${banner}<main class="ad-gate" id="ad-content" tabindex="-1"><div class="ad-gate-card">
       <span class="ad-gate-icon">${icon("shield", 27)}</span>
       <h1>${L("Permission denied", "অনুমতি নেই")}</h1>
       <p>${L("This account does not have admin access. Admin APIs are enforced on the server, so this screen cannot be bypassed from the browser.", "এই অ্যাকাউন্টের অ্যাডমিন অ্যাক্সেস নেই। অ্যাডমিন API সার্ভারে সুরক্ষিত, তাই ব্রাউজার থেকে এটি এড়ানো যায় না।")}</p>
       <a class="ad-btn ad-btn-primary ad-btn-block" href="/commerce.html">${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
       <button type="button" class="ad-btn ad-btn-ghost" id="ad-gate-logout">${L("Sign out and use another account", "সাইন আউট করে অন্য অ্যাকাউন্ট ব্যবহার করুন")}</button>
-    </div></div>`;
+    </div></main></div>`;
   }
-  return `<div class="ad-gate"><div class="ad-gate-card">
-    <span class="ad-gate-mark">nook<span class="ad-dot">.</span></span>
+  return `${skipLink()}<div class="ad-gate-wrap">${banner}<main class="ad-gate" id="ad-content" tabindex="-1"><div class="ad-gate-card">
     <span class="ad-gate-icon">${icon("shield", 27)}</span>
     <h1>${L("Admin sign-in required", "অ্যাডমিন সাইন-ইন প্রয়োজন")}</h1>
     <p>${L("Sign in with an admin account to open the Nook Admin Dashboard.", "Nook অ্যাডমিন ড্যাশবোর্ড খুলতে অ্যাডমিন অ্যাকাউন্ট দিয়ে সাইন ইন করুন।")}</p>
     <a class="ad-btn ad-btn-primary ad-btn-block" href="/commerce.html?view=account&next=${back}">${L("Sign in", "সাইন ইন")}${icon("arrow", 16)}</a>
     <a class="ad-btn ad-btn-ghost" href="/commerce.html">${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
-  </div></div>`;
+  </div></main></div>`;
 }
 
 async function boot() {
+  syncTitle();
   if (!isLoggedIn()) { root.innerHTML = gateHtml("signin"); return; }
   let user;
   try {
     user = await fetchMe();
   } catch (err) {
-    root.innerHTML = gateHtml(err?.status === 401 ? "signin" : "denied");
+    root.innerHTML = gateHtml(err?.status === 401 ? "signin" : err?.status === 403 ? "denied" : "trouble");
     bindGateLogout();
     return;
   }
@@ -554,7 +653,9 @@ async function boot() {
     try { await fetchOverview(30); }
     catch (err) {
       if (err?.status === 403 || err?.status === 401) { root.innerHTML = gateHtml("denied"); bindGateLogout(); return; }
-      /* 404/network: backend not wired yet — show shell, views surface errors honestly. */
+      /* L47 E4: role unproven + overview 500/404/network must not
+         unlock the shell — honest trouble gate with retry. */
+      root.innerHTML = gateHtml("trouble"); bindGateLogout(); return;
     }
   }
   window.addEventListener("hashchange", renderRoute);
@@ -562,6 +663,12 @@ async function boot() {
   renderRoute();
 }
 function bindGateLogout() {
+  document.getElementById("ad-gate-retry")?.addEventListener("click", (e) => {
+    e.currentTarget.disabled = true;
+    /* Clean reload, not boot(): api.js reuses a transient /auth/me
+       failure for 30s in-tab, so re-booting would replay the 500. */
+    location.reload();
+  });
   document.getElementById("ad-gate-logout")?.addEventListener("click", async () => {
     await logout();
     location.href = `/commerce.html?view=account&next=${encodeURIComponent("/admin.html")}`;
@@ -607,9 +714,18 @@ function salesChart(series) {
     return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--line)"/><text x="${padL - 8}" y="${y + 4}" text-anchor="end">${esc(fmtTk(maxSales * f).replace("৳", "৳"))}</text>`;
   }).join("");
   const labelIdx = [...new Set([0, Math.floor((series.length - 1) / 2), series.length - 1])];
-  const xLabels = labelIdx.map((i, k) => `<text x="${x(i)}" y="${H - 8}" text-anchor="${k === 0 ? "start" : k === labelIdx.length - 1 ? "end" : "middle"}">${esc(String(series[i].label).slice(0, 12))}</text>`).join("");
+  /* L53 P3-18: ISO bucket dates (2026-11-01) -> localized short date. */
+  const chartDate = (label, withYear) => {
+    const s = String(label ?? "").trim();
+    const d = /^\d{4}-\d{2}-\d{2}/.test(s) ? new Date(`${s.slice(0, 10)}T00:00:00Z`) : null;
+    if (d && !Number.isNaN(d.getTime()))
+      return d.toLocaleDateString(lang() === "bn" ? "bn-BD" : "en-GB",
+        { day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" });
+    return bnDigits(s.slice(0, 12));
+  };
+  const xLabels = labelIdx.map((i, k) => `<text x="${x(i)}" y="${H - 8}" text-anchor="${k === 0 ? "start" : k === labelIdx.length - 1 ? "end" : "middle"}">${esc(chartDate(series[i].label))}</text>`).join("");
   const points = series.map((d, i) =>
-    `<circle cx="${x(i)}" cy="${yS(d.sales)}" r="9" fill="transparent"><title>${esc(d.label)} — ${L("Sales", "বিক্রি")}: ${fmtTk(d.sales)} · ${L("Orders", "অর্ডার")}: ${fmtNum(d.orders)}</title></circle>
+    `<circle cx="${x(i)}" cy="${yS(d.sales)}" r="9" fill="transparent"><title>${esc(chartDate(d.label, true))} — ${L("Sales", "বিক্রি")}: ${fmtTk(d.sales)} · ${L("Orders", "অর্ডার")}: ${fmtNum(d.orders)}</title></circle>
      <circle cx="${x(i)}" cy="${yS(d.sales)}" r="3" fill="var(--red)"/>`).join("");
   const hasOrders = series.some((d) => d.orders > 0);
   return `<svg class="ad-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L("Sales overview chart", "বিক্রির সারসংক্ষেপ চার্ট")}">
@@ -647,7 +763,7 @@ function donut(parts) {
   const arcs = parts.filter((p) => p.value > 0).map((p) => {
     const frac = p.value / total;
     const seg = `<circle cx="80" cy="80" r="${R}" fill="none" stroke="${p.color}" stroke-width="24"
-      stroke-dasharray="${Math.max(0, frac * C - 2)} ${C}" stroke-dashoffset="${-offset * C}" transform="rotate(-90 80 80)"><title>${esc(p.label)}: ${fmtNum(p.value)} (${Math.round(frac * 100)}%)</title></circle>`;
+      stroke-dasharray="${Math.max(0, frac * C - 2)} ${C}" stroke-dashoffset="${-offset * C}" transform="rotate(-90 80 80)"><title>${esc(p.label)}: ${fmtNum(p.value)} (${fmtPct(Math.round(frac * 100))})</title></circle>`;
     offset += frac;
     return seg;
   }).join("");
@@ -656,7 +772,7 @@ function donut(parts) {
       <text x="80" y="76" text-anchor="middle" font-size="21" font-weight="800" fill="var(--ink)">${esc(fmtNum(total))}</text>
       <text x="80" y="95" text-anchor="middle" font-size="11" fill="var(--muted)">${L("Total users", "মোট ব্যবহারকারী")}</text></svg>
     <div class="ad-donut-legend">${parts.map((p) =>
-      `<div><i style="background:${p.color}"></i>${esc(p.label)}<b>${fmtNum(p.value)} · ${total ? Math.round((p.value / total) * 100) : 0}%</b></div>`).join("")}
+      `<div><i style="background:${p.color}"></i>${esc(p.label)}<b>${fmtNum(p.value)} · ${fmtPct(total ? Math.round((p.value / total) * 100) : 0)}</b></div>`).join("")}
     </div></div>`;
 }
 const ACT_ICON = { order: "cart", seller: "store", user: "userPlus", withdrawal: "wallet", payout: "wallet", product: "box", ticket: "clip", support: "clip", kyc: "shield", refund: "refresh", affiliate: "link" };
@@ -671,8 +787,8 @@ async function renderDashboard(container, params) {
   const paint = async () => {
     container.innerHTML = `<div class="ad-page"><div class="ad-page-head"><div></div>
       <div class="ad-page-actions"><div class="ad-seg" role="group" aria-label="${L("Period", "সময়কাল")}">
-        ${[[7, "7D"], [30, "30D"], [90, "90D"], [365, "1Y"]].map(([d, lbl]) =>
-          `<button type="button" data-days="${d}" class="${d === days ? "is-active" : ""}">${lbl}</button>`).join("")}</div></div></div>
+        ${[[7, "7D", "৭দিন"], [30, "30D", "৩০দিন"], [90, "90D", "৯০দিন"], [365, "1Y", "১বছর"]].map(([d, en, bn]) =>
+          `<button type="button" data-days="${d}" class="${d === days ? "is-active" : ""}" aria-pressed="${d === days}" aria-label="${esc(L(`Last ${d} days`, `গত ${fmtNum(d)} দিন`))}">${esc(L(en, bn))}</button>`).join("")}</div></div></div>
     <div id="ad-dash-body">${skeleton()}</div></div>`;
     container.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => {
       days = Number(b.dataset.days);
@@ -684,7 +800,7 @@ async function renderDashboard(container, params) {
     try {
       ov = await fetchOverview(days);
     } catch (err) {
-      body.innerHTML = `<div class="ad-panel">${errorState(err, paint)}</div>`;
+      body.innerHTML = `<div class="ad-panel"><h2 class="sr-only">${L("Overview", "সারসংক্ষেপ")}</h2>${errorState(err, paint)}</div>`;
       return;
     }
     const kpis = ov?.kpis || ov?.totals || ov || {};
@@ -697,7 +813,7 @@ async function renderDashboard(container, params) {
       const v = pick(ov?.changes || kpis, [`${key}_change_pct`, `${key}_change`, `${key}_delta_pct`]);
       if (v === undefined || v === null || Number.isNaN(Number(v))) return "";
       const n = Number(v);
-      return `<div class="ad-kpi-delta ${n >= 0 ? "is-up" : "is-down"}">${n >= 0 ? "↑" : "↓"} ${fmtNum(Math.abs(n))}% <span>${L("vs prev. period", "আগের সময়ের তুলনায়")}</span></div>`;
+      return `<div class="ad-kpi-delta ${n >= 0 ? "is-up" : "is-down"}">${n >= 0 ? "↑" : "↓"} ${fmtPct(Math.abs(n))} <span>${L("vs prev. period", "আগের সময়ের তুলনায়")}</span></div>`;
     };
     const kpi = (iconName, label, value, changeHtml, spark) => `<div class="ad-kpi">
       <span class="ad-kpi-icon">${icon(iconName, 25)}</span>
@@ -738,12 +854,12 @@ async function renderDashboard(container, params) {
       </div>
       <div class="ad-dash-main">
         <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("chart", 18)}${L("Sales Overview", "বিক্রির সারসংক্ষেপ")}</h3>
+          <h2 class="ad-panel-title">${icon("chart", 18)}${L("Sales Overview", "বিক্রির সারসংক্ষেপ")}</h2>
           <span class="ad-small ad-muted">${L(`Last ${fmtNum(days)} days`, `গত ${fmtNum(days)} দিন`)}</span></div>
           <div class="ad-panel-body">${salesChart(series)}</div></section>
         <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("bolt", 18)}${L("Recent Activities", "সাম্প্রতিক কার্যকলাপ")}</h3>
-          <a class="ad-panel-link" href="#/support/logs">${L("View All", "সব দেখুন")} ${icon("arrow", 14)}</a></div>
+          <h2 class="ad-panel-title">${icon("bolt", 18)}${L("Recent Activities", "সাম্প্রতিক কার্যকলাপ")}</h2>
+          <a class="ad-panel-link" href="#/support/logs" aria-label="${esc(L("View all recent activities", "সব সাম্প্রতিক কার্যকলাপ দেখুন"))}">${L("View All", "সব দেখুন")} ${icon("arrow", 14)}</a></div>
           <div class="ad-panel-body">${Array.isArray(activities) && activities.length
             ? `<div class="ad-activity">${activities.slice(0, 6).map((a) => `<div class="ad-activity-row">
                 <span class="ad-activity-icon">${icon(activityIcon(pick(a, ["type", "kind", "action"])), 18)}</span>
@@ -755,16 +871,16 @@ async function renderDashboard(container, params) {
       </div>
       <div class="ad-dash-lower">
         <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("pie", 18)}${L("Platform Statistics", "প্ল্যাটফর্ম পরিসংখ্যান")}</h3>
-          <a class="ad-panel-link" href="#/users/buyers">${L("View Details", "বিস্তারিত")} ${icon("arrow", 14)}</a></div>
+          <h2 class="ad-panel-title">${icon("pie", 18)}${L("Platform Statistics", "প্ল্যাটফর্ম পরিসংখ্যান")}</h2>
+          <a class="ad-panel-link" href="#/users/buyers" aria-label="${esc(L("View platform statistics details", "প্ল্যাটফর্ম পরিসংখ্যানের বিস্তারিত দেখুন"))}">${L("View Details", "বিস্তারিত")} ${icon("arrow", 14)}</a></div>
           <div class="ad-panel-body">${donut([
             { label: L("Buyers", "ক্রেতা"), value: buyers, color: "var(--red)" },
             { label: L("Sellers", "বিক্রেতা"), value: sellers, color: "var(--ink)" },
             { label: L("Affiliates", "অ্যাফিলিয়েট"), value: affiliates, color: "var(--faint)" },
           ])}</div></section>
         <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("trophy", 18)}${L("Top Performing Products", "সেরা পারফর্মিং পণ্য")}</h3>
-          <a class="ad-panel-link" href="#/products/all">${L("View All", "সব দেখুন")} ${icon("arrow", 14)}</a></div>
+          <h2 class="ad-panel-title">${icon("trophy", 18)}${L("Top Performing Products", "সেরা পারফর্মিং পণ্য")}</h2>
+          <a class="ad-panel-link" href="#/products/all" aria-label="${esc(L("View all top performing products", "সব সেরা পারফর্মিং পণ্য দেখুন"))}">${L("View All", "সব দেখুন")} ${icon("arrow", 14)}</a></div>
           <div class="ad-panel-body">${Array.isArray(topProducts) && topProducts.length
             ? topProducts.slice(0, 5).map((p, i) => {
                 const name = pick(p, ["name", "title", "product_name"], "—");
@@ -781,24 +897,24 @@ async function renderDashboard(container, params) {
             : emptyState(L("No product sales in this period yet.", "এই সময়ে এখনো পণ্য বিক্রি হয়নি।"))}
           </div></section>
         <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("grid", 18)}${L("Sales by Category", "ক্যাটাগরি অনুযায়ী বিক্রি")}</h3>
+          <h2 class="ad-panel-title">${icon("grid", 18)}${L("Sales by Category", "ক্যাটাগরি অনুযায়ী বিক্রি")}</h2>
           <span class="ad-small ad-muted">${L(`Last ${fmtNum(days)} days`, `গত ${fmtNum(days)} দিন`)}</span></div>
           <div class="ad-panel-body">${categoryChart(categories)}</div></section>
       </div>
       <div class="ad-dash-actions">
         <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("clip", 18)}${L("Pending Tasks", "অপেক্ষমাণ কাজ")}</h3></div>
+          <h2 class="ad-panel-title">${icon("clip", 18)}${L("Pending Tasks", "অপেক্ষমাণ কাজ")}</h2></div>
           <div class="ad-panel-body">${tasks.length
             ? (tasks.every((t) => t.n === 0)
               ? emptyState(L("All caught up — nothing is waiting for review.", "সব সম্পন্ন — রিভিউয়ের জন্য কিছু অপেক্ষা করছে না।"))
               : tasks.filter((t) => t.n > 0).map((t) => `<div class="ad-task-row">
                   <span class="ad-task-dot" aria-hidden="true"></span>
                   <span class="ad-task-label">${esc(t.label(t.n))}</span>
-                  <a class="ad-btn ad-btn-secondary ad-btn-sm" href="#/${t.route}">${esc(t.action)}</a></div>`).join(""))
+                  <a class="ad-btn ad-btn-secondary ad-btn-sm" href="#/${t.route}" aria-label="${esc(`${t.action}: ${t.label(t.n)}`)}">${esc(t.action)}</a></div>`).join(""))
             : emptyState(L("Pending-task counts are not available from the overview API yet.", "সারসংক্ষেপ API থেকে অপেক্ষমাণ কাজের সংখ্যা এখনো পাওয়া যাচ্ছে না।"))}
           </div></section>
         <section class="ad-panel"><div class="ad-panel-head">
-          <h3 class="ad-panel-title">${icon("rocket", 18)}${L("Quick Actions", "দ্রুত অ্যাকশন")}</h3></div>
+          <h2 class="ad-panel-title">${icon("rocket", 18)}${L("Quick Actions", "দ্রুত অ্যাকশন")}</h2></div>
           <div class="ad-panel-body"><div class="ad-quick-grid">
             ${quick.map(([ic, route, label]) => `<a class="ad-quick" href="#/${route}">${icon(ic, 24)}<span>${esc(label)}</span></a>`).join("")}
           </div></div></section>
@@ -1029,7 +1145,7 @@ async function viewKycDocument(docId, btn) {
     window.open(url, "_blank", "noopener");
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (err) {
-    toast(err.message, "error");
+    toast(localizedError(err, L("The document could not be opened.", "নথিটি খোলা যায়নি।")), "error");
   } finally { btn.disabled = false; }
 }
 
@@ -1107,7 +1223,7 @@ async function openKycDetail(record, refresh) {
     <div><h3 class="ad-panel-title" style="margin-bottom:8px">${icon("doc", 17)}${L("Documents", "নথি")}</h3>
     ${(r.documents || []).length ? `<div class="ad-table-wrap"><table class="ad-table" style="min-width:0"><tbody>
       ${r.documents.map((d) => `<tr>
-        <td><span class="ad-cell-main">${esc(String(d.kind || "").replace(/_/g, " "))}</span>
+        <td><span class="ad-cell-main">${esc(statusLabel(d.kind || ""))}</span>
           <span class="ad-cell-sub" style="display:block">${esc(d.file_name || "")} · ${esc(maskId(d.id))}</span></td>
         <td class="ad-muted">${fmtDate(d.created_at)}</td>
         <td class="ad-num"><button type="button" class="ad-btn ad-btn-secondary ad-btn-sm" data-doc="${esc(d.id)}">${icon("eye", 15)}${L("View", "দেখুন")}</button></td>
@@ -1157,10 +1273,15 @@ async function openKycDetail(record, refresh) {
       refresh();
     } catch (err) {
       btns.forEach((b) => { b.disabled = false; });
-      errEl.textContent = err?.message || L("The decision could not be saved.", "সিদ্ধান্তটি সংরক্ষণ করা যায়নি।");
+      errEl.textContent = localizedError(err, L("The decision could not be saved.", "সিদ্ধান্তটি সংরক্ষণ করা যায়নি।"));
       errEl.hidden = false;
     }
   };
+  /* L50 P3-18 family: stale required-error clears once filled. */
+  body.querySelector("#ad-kyc-reason").addEventListener("input", (ev) => {
+    if (!ev.currentTarget.value.trim()) return;
+    const e2 = body.querySelector("#ad-kyc-error"); e2.hidden = true; e2.textContent = "";
+  });
   body.querySelector("#ad-kyc-approve").addEventListener("click", () => decide("approve"));
   body.querySelector("#ad-kyc-reject").addEventListener("click", () => decide("reject"));
 }
@@ -1250,7 +1371,15 @@ async function changeRole(user, refresh) {
         <button type="button" class="ad-btn ad-btn-secondary" id="ad-role-cancel">${L("Cancel", "বাতিল")}</button>
       </div></div>`);
   body.querySelector("#ad-role-cancel").addEventListener("click", closeDrawer);
+  /* L50 P3-18: required-error clears as soon as a reason is typed. */
+  body.querySelector("#ad-role-reason").addEventListener("input", (ev) => {
+    if (!ev.currentTarget.value.trim()) return;
+    const e2 = body.querySelector("#ad-role-error"); e2.hidden = true; e2.textContent = "";
+  });
   body.querySelector("#ad-role-confirm").addEventListener("click", async (e) => {
+    /* L50 P2: capture before any await — e.currentTarget is null in
+       the async continuation and crashed before the PATCH fired. */
+    const btn = e.currentTarget;
     const reason = body.querySelector("#ad-role-reason").value.trim();
     const errEl = body.querySelector("#ad-role-error");
     if (!reason) {
@@ -1258,6 +1387,7 @@ async function changeRole(user, refresh) {
       errEl.hidden = false;
       return;
     }
+    errEl.hidden = true; errEl.textContent = "";
     const ok = await confirmDialog({
       title: toAdmin ? L("Grant admin access?", "অ্যাডমিন অ্যাক্সেস দেবেন?") : L("Revoke admin access?", "অ্যাডমিন অ্যাক্সেস প্রত্যাহার করবেন?"),
       body: toAdmin
@@ -1267,7 +1397,7 @@ async function changeRole(user, refresh) {
       danger: !toAdmin,
     });
     if (!ok) return;
-    e.currentTarget.disabled = true;
+    btn.disabled = true;
     try {
       await api(`/api/v1/admin/users/${encodeURIComponent(user.id)}/role`, {
         method: "PATCH", body: { role: newRole, reason },
@@ -1276,8 +1406,8 @@ async function changeRole(user, refresh) {
       closeDrawer();
       refresh();
     } catch (err) {
-      e.currentTarget.disabled = false;
-      errEl.textContent = err?.message || L("The role change was refused by the server.", "সার্ভার ভূমিকা পরিবর্তনটি প্রত্যাখ্যান করেছে।");
+      btn.disabled = false;
+      errEl.textContent = localizedError(err, L("The role change was refused by the server.", "সার্ভার ভূমিকা পরিবর্তনটি প্রত্যাখ্যান করেছে।"));
       errEl.hidden = false;
     }
   });

@@ -5,8 +5,48 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#F45116" />
     <meta name="description" content="Nook Market accessibility statement — keyboard shortcuts, skip links, reduced-motion support, and how to report an access problem." />
+    <meta property="og:title" content="Accessibility — Nook Market" />
+    <meta property="og:description" content="Nook Market accessibility statement — keyboard shortcuts, skip links, reduced-motion support, and how to report an access problem." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Nook Market" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="bn_BD" />
+    <meta property="og:url" content="https://nook.npcautomators.com/accessibility.html" />
+    <link rel="canonical" href="https://nook.npcautomators.com/accessibility.html" />
+    <!-- Council Loop 27 FE-4 (E5 P3-3): og:image is the existing brand
+         favicon (only brand image asset on the site; no product photo
+         is passed off as a share image). twitter:card=summary matches
+         that small square asset. hreflang points at real ?lang= URLs:
+         the head script below honours lang=en|bn (persisting it like
+         the on-page toggle, then stripping it so the toggle still
+         works), so each alternate really renders in its language. -->
+    <meta property="og:image" content="https://nook.npcautomators.com/favicon.ico" />
+    <meta property="og:image:alt" content="Nook Market logo" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:image" content="https://nook.npcautomators.com/favicon.ico" />
+    <meta name="twitter:title" content="Accessibility — Nook Market" />
+    <meta name="twitter:description" content="Nook Market accessibility statement — keyboard shortcuts, skip links, reduced-motion support, and how to report an access problem." />
+    <link rel="alternate" hreflang="en" href="https://nook.npcautomators.com/accessibility.html?lang=en" />
+    <link rel="alternate" hreflang="bn" href="https://nook.npcautomators.com/accessibility.html?lang=bn" />
+    <link rel="alternate" hreflang="x-default" href="https://nook.npcautomators.com/accessibility.html" />
+    <!-- Council Loop 28 FE-4 (E5 P3-4): Organization/WebSite structured
+         data (truthful fields only; logo is the existing brand favicon).
+         Static URLs name the canonical public origin; the head script
+         rewrites them to the allowlisted serving origin (loopback in
+         dev), same rule as canonical/og:url/hreflang below. -->
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://nook.npcautomators.com/#organization","name":"Nook Market","url":"https://nook.npcautomators.com/","logo":"https://nook.npcautomators.com/favicon.ico"},{"@type":"WebSite","@id":"https://nook.npcautomators.com/#website","name":"Nook Market","url":"https://nook.npcautomators.com/","publisher":{"@id":"https://nook.npcautomators.com/#organization"},"inLanguage":["en","bn"],"potentialAction":{"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://nook.npcautomators.com/commerce.html?view=search&q={search_term_string}"},"query-input":"required name=search_term_string"}}]}
+    </script>
     <title>Accessibility — Nook Market</title>
     <link rel="icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link
+      rel="preload"
+      href="/market-assets/jakarta.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <script>
       /* Council Loop 11 FE-4 (E5 P3-1): legal HTML is static English and the
          store-language module swaps Bangla in after first paint, reflowing
@@ -17,7 +57,66 @@
          Failsafe reveals after 4s if localization never runs, so the page
          can never stay blank. EN is untouched. */
       try {
-        if (localStorage.getItem("nook-market-store-language") === "bn") {
+        /* Council Loop 27 FE-4 (E5 P3-1/P3-3): ?lang=en|bn is a real
+           language URL (hreflang above). Persist it exactly like the
+           on-page toggle, then strip it from the address bar so a
+           later toggle + reload is not overridden by the stale param.
+           BN meta (description/og) swaps here, pre-paint, alongside
+           the title/body localization below — it stayed English. */
+        var langParam = new URLSearchParams(location.search).get("lang");
+        if (langParam === "en" || langParam === "bn") {
+          localStorage.setItem("nook-market-store-language", langParam);
+          var clean = new URL(location.href);
+          clean.searchParams.delete("lang");
+          history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
+        }
+        var isBn = localStorage.getItem("nook-market-store-language") === "bn";
+        var canonLang = langParam === "en" || langParam === "bn" ? langParam : (isBn ? "bn" : null);
+        if (canonLang) {
+          var canon = "/accessibility.html?lang=" + canonLang;
+          document.querySelector('link[rel="canonical"]').setAttribute("href", canon);
+          document.querySelector('meta[property="og:url"]').setAttribute("content", canon);
+        }
+
+        /* Council Loop 28 FE-4 (E5 P3-2/P3-4): absolutize canonical/
+           og:url/hreflang/og:image allowlist-aware (mirrors server.mjs
+           siteOrigin: loopback keeps its origin, every other host
+           resolves to the canonical public origin, never reflected),
+           swap og:locale for BN, and point JSON-LD at the same origin. */
+        var siteOrigin = (function () {
+          var h = location.hostname.toLowerCase();
+          if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]") return location.origin;
+          return "https://nook.npcautomators.com";
+        })();
+        document.querySelectorAll('link[rel="canonical"], link[rel="alternate"][hreflang]').forEach(function (l) {
+          l.setAttribute("href", siteOrigin + l.getAttribute("href").replace(/^https?:\/\/[^/]+/, ""));
+        });
+        ["og:url", "og:image"].forEach(function (p) {
+          var m = document.querySelector('meta[property="' + p + '"]');
+          if (m) m.setAttribute("content", siteOrigin + m.getAttribute("content").replace(/^https?:\/\/[^/]+/, ""));
+        });
+        var tw = document.querySelector('meta[name="twitter:image"]');
+        if (tw) tw.setAttribute("content", siteOrigin + tw.getAttribute("content").replace(/^https?:\/\/[^/]+/, ""));
+        document.querySelector('meta[property="og:locale"]').setAttribute("content", isBn ? "bn_BD" : "en_US");
+        document.querySelector('meta[property="og:locale:alternate"]').setAttribute("content", isBn ? "en_US" : "bn_BD");
+        var ld = document.querySelector('script[type="application/ld+json"]');
+        if (ld && siteOrigin !== "https://nook.npcautomators.com") {
+          ld.textContent = ld.textContent.split("https://nook.npcautomators.com").join(siteOrigin);
+        }
+        if (isBn) {
+          var bnDesc = "Nook Market অ্যাক্সেসিবিলিটি বিবৃতি — কীবোর্ড শর্টকাট, স্কিপ লিংক, রিডিউসড-মোশন সাপোর্ট, এবং অ্যাক্সেস সমস্যা জানানোর উপায়।";
+          document.querySelector('meta[name="description"]').setAttribute("content", bnDesc);
+          document.querySelector('meta[property="og:description"]').setAttribute("content", bnDesc);
+          document.querySelector('meta[property="og:title"]').setAttribute("content", "অ্যাক্সেসিবিলিটি — Nook Market");
+        }
+        /* Loop 41 FE-4 (E5 P3-4): twitter title/desc mirror og
+           (BN values above included). */
+        ["title", "description"].forEach(function (k) {
+          var og = document.querySelector('meta[property="og:' + k + '"]');
+          var twm = document.querySelector('meta[name="twitter:' + k + '"]');
+          if (og && twm) twm.setAttribute("content", og.getAttribute("content"));
+        });
+        if (isBn) {
           document.documentElement.lang = "bn";
           document.documentElement.classList.add("bn-pending");
           setTimeout(function () { document.documentElement.classList.remove("bn-pending"); }, 4000);
@@ -25,15 +124,33 @@
       } catch (e) {}
     </script>
     <style>
-      @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+      /* Council Loop 17 FE-4: preload (above) + font-display:optional.
+         Swap reflowed text when Jakarta landed after first paint
+         (seller-terms CLS 0.0648 @1280, 0.17281 @768 delayed-font).
+         Optional never swaps late: preload normally lands Jakarta
+         inside the block period; on a slow first load this view
+         stays in the system fallback and the cached font applies
+         from the next page on. Zero font-swap CLS either way. */
+      @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: optional; }
       :root { --red: #F45116; --ink: #191919; --muted: #5c5c5c; --line: #e8e8e8; --soft: #FFF1E9; }
       * { box-sizing: border-box; }
       html.bn-pending body { visibility: hidden; }
       body { margin: 0; font-family: Jakarta, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
-      .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; }
+      .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; display: inline-flex; align-items: center; min-height: 44px; } /* Loop 28 FE-4: 42.4px -> 44px tap floor */
       .skip:focus { left: 8px; top: 8px; }
       header { border-bottom: 1px solid var(--line); padding: 4px 20px; }
       header a { display: inline-flex; align-items: center; min-height: 44px; color: var(--red); font-weight: 700; text-decoration: none; }
+      /* Council Loop 26 FE-4 (E5 P3-2): on-page EN/BN switch. Static markup
+         (reserved space, no CLS); active side painted from html[lang],
+         which the head script sets pre-paint in BN, so no wrong highlight
+         flash. Labels are fixed bilingual text with NO data-i18n, so the
+         bnLabels length guard below is untouched. */
+      header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+      .lang-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
+      .lang-switch button { appearance: none; border: 0; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; min-height: 44px; padding: 0 12px; cursor: pointer; }
+      html[lang="en"] .lang-switch button[data-lang="en"],
+      html[lang="bn"] .lang-switch button[data-lang="bn"] { background: var(--red); color: #fff; }
+      .lang-switch button:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
       main { max-width: 720px; margin: 0 auto; padding: 24px 20px 64px; }
       h1 { font-size: 28px; line-height: 1.25; margin: 8px 0 4px; }
       h2 { font-size: 19px; margin: 32px 0 8px; }
@@ -45,18 +162,36 @@
       th { background: #fafafa; }
       kbd { background: #f4f4f4; border: 1px solid #d8d8d8; border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; font-family: inherit; font-size: 13px; white-space: nowrap; }
       a { color: var(--red); }
-      /* Council Loop 6 (SFE4, E5-P3-1/E7-P3-2): in-body links were 20px
-         tall (15px font, 0 padding). Pad to the 24px tap floor, same
-         pattern as the footer links (28px) — footer untouched. */
+      /* Council Loop 6 (SFE4): in-body links padded to the 24px floor.
+         Loop 37 FE-4 (F4-1): prose links measured 24.8px tall (3-8/page)
+         -> 44px hit area. Inline (not inline-flex) + vertical padding:
+         padding on an inline box extends the hit/focus area ~10px above
+         and below the glyphs WITHOUT growing the 24.75px line box, so
+         prose rhythm, wrapping and CLS are untouched (a 44px line box
+         would gap every line containing a link). 2px inline padding is
+         cancelled by -2px margin so link text does not move. TOC /
+         contents / breadcrumb links keep their own 44px flex rules. */
       main a { display: inline-flex; align-items: center; min-height: 24px; }
+      main p a { display: inline; position: relative; padding: 13px 2px; margin: 0 -2px; } /* 19px content box + 26px = 45px */
       footer { border-top: 1px solid var(--line); padding: 12px 20px; text-align: center; color: var(--muted); font-size: 14px; }
       footer a { display: inline-flex; align-items: center; min-height: 44px; margin: 0 8px; }
+      /* Loop 43 FE-4 (E5 P3-1/E6 P3-4): contents nav matching terms.html
+         .contents (44px links), heading scroll-margin + visible focus
+         for TOC landings. */
+      h2 { scroll-margin-top: 16px; }
+      .contents { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 20px 0 4px; }
+      .contents h2 { font-size: 15px; margin: 0 0 6px; }
+      .contents ol { margin: 0; padding-left: 0; list-style: none; }
+      .contents li { font-size: 14px; margin: 2px 0; }
+      .contents a { color: var(--ink); text-decoration: none; display: flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+      .contents a:hover { color: var(--red); text-decoration: underline; }
+      a:focus-visible, h2[tabindex="-1"]:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
       @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
     </style>
   </head>
   <body>
     <a class="skip" href="#main"><span data-i18n="Skip to accessibility statement">Skip to accessibility statement</span></a>
-    <header><a href="/"> <span data-i18n="← Back to Nook Market">&larr; Back to Nook Market</span></a></header>
+    <header><a href="/"> <span data-i18n="← Back to Nook Market">&larr; Back to Nook Market</span></a><div class="lang-switch" role="group" aria-label="Language / ভাষা"><button type="button" data-lang="en" lang="en" aria-pressed="true">English</button><button type="button" data-lang="bn" lang="bn" aria-pressed="false">বাংলা</button></div></header>
     <main id="main" tabindex="-1">
       <h1><span data-i18n="Accessibility statement">Accessibility statement</span></h1>
       <p class="updated"><span data-i18n="Last updated: 29 November 2026">Last updated: 29 November 2026</span></p>
@@ -67,7 +202,18 @@
         Nook going beyond it, and we keep improving it.</span>
       </div>
 
-      <h2><span data-i18n="Keyboard shortcuts">Keyboard shortcuts</span></h2>
+      <nav class="contents" aria-labelledby="contents-heading">
+        <h2 id="contents-heading"><span data-i18n="On this page">On this page</span></h2>
+        <ol>
+          <li><a href="#keyboard-shortcuts"><span data-i18n="Keyboard shortcuts">Keyboard shortcuts</span></a></li>
+          <li><a href="#skip-links"><span data-i18n="Skip links">Skip links</span></a></li>
+          <li><a href="#reduced-motion"><span data-i18n="Reduced motion">Reduced motion</span></a></li>
+          <li><a href="#still-working-on"><span data-i18n="What we are still working on">What we are still working on</span></a></li>
+          <li><a href="#report-access-problem"><span data-i18n="Report an access problem">Report an access problem</span></a></li>
+        </ol>
+      </nav>
+
+      <h2 id="keyboard-shortcuts" tabindex="-1"><span data-i18n="Keyboard shortcuts">Keyboard shortcuts</span></h2>
       <p><span data-i18n="These work on the homepage and on commerce pages. Shortcuts are ignored while you are typing in a search box, form field or other text input.">These work on the homepage and on commerce pages. Shortcuts are
       ignored while you are typing in a search box, form field or other
       text input.</span></p>
@@ -85,17 +231,17 @@
       </table>
       <p class="muted"><span data-i18n="A “Keyboard shortcuts” button in the page footer opens the same list at any time.">A &ldquo;Keyboard shortcuts&rdquo; button in the page footer opens the same list at any time.</span></p>
 
-      <h2><span data-i18n="Skip links">Skip links</span></h2>
+      <h2 id="skip-links" tabindex="-1"><span data-i18n="Skip links">Skip links</span></h2>
       <p><span data-i18n="Every page starts with a skip link: “Skip to products” on the homepage and “Skip to content” on commerce pages. It appears when you press">Every page starts with a skip link: &ldquo;Skip to products&rdquo; on the homepage and &ldquo;Skip to content&rdquo; on commerce pages. It appears when you press</span> <kbd>Tab</kbd> <span data-i18n="and jumps straight to the main content, past the header and navigation.">and jumps straight to the main
       content, past the header and navigation.</span></p>
 
-      <h2><span data-i18n="Reduced motion">Reduced motion</span></h2>
+      <h2 id="reduced-motion" tabindex="-1"><span data-i18n="Reduced motion">Reduced motion</span></h2>
       <p><span data-i18n="Nook respects your system’s reduced-motion setting. When “Reduce motion” is on, the site’s animations — including the hero and deal-rail motion — are toned down or turned off.">Nook respects your system&rsquo;s reduced-motion setting. When &ldquo;Reduce motion&rdquo; is on, the site&rsquo;s animations &mdash; including the hero and deal-rail motion &mdash; are toned down or turned off.</span></p>
 
-      <h2><span data-i18n="What we are still working on">What we are still working on</span></h2>
+      <h2 id="still-working-on" tabindex="-1"><span data-i18n="What we are still working on">What we are still working on</span></h2>
       <p><span data-i18n="Nook is a marketplace and accessibility work is ongoing. Some controls are still small on narrow screens, and some pages are still being checked at 320px width. If a part of Nook is hard for you to use, tell us — see below — and we will fix it or offer another way to do the same thing.">Nook is a marketplace and accessibility work is ongoing. Some controls are still small on narrow screens, and some pages are still being checked at 320px width. If a part of Nook is hard for you to use, tell us &mdash; see below &mdash; and we will fix it or offer another way to do the same thing.</span></p>
 
-      <h2><span data-i18n="Report an access problem">Report an access problem</span></h2>
+      <h2 id="report-access-problem" tabindex="-1"><span data-i18n="Report an access problem">Report an access problem</span></h2>
       <p><span data-i18n="If you hit a barrier on Nook — a control you cannot reach by keyboard, text you cannot read, or anything else — please tell us through the">If you hit a barrier on Nook &mdash; a control you cannot reach by keyboard, text you cannot read, or anything else &mdash; please tell us through the</span> <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a><span data-i18n=". Say which page it was on, what you were trying to do, and what device or assistive technology you use, and we will look into it.">. Say
       which page it was on, what you were trying to do, and what device or
       assistive technology you use, and we will look into it.</span></p>
@@ -108,6 +254,7 @@
       <a href="/terms.html"><span data-i18n="Terms of Use">Terms of Use</span></a>
       <a href="/seller-terms.html"><span data-i18n="Seller Terms">Seller Terms</span></a>
       <a href="/privacy.html"><span data-i18n="Privacy Policy">Privacy Policy</span></a>
+      <a href="/shipping.html"><span data-i18n="Shipping policy">Shipping policy</span></a>
       <a href="/accessibility.html"><span data-i18n="Accessibility">Accessibility</span></a>
       <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a>
     </footer>
@@ -117,13 +264,13 @@
          document order, copied from the store-language.js dictionary.
          Applied synchronously at parse end (body still hidden by the head
          script), so BN readers get Bangla at first paint with no EN flash,
-         no reflow and no wait for the 415KB module; the module below then
-         re-applies the same labels as a no-op and stays authoritative.
+         no reflow and no wait for the 415KB module; the module below
+         now loads only as a fallback if this list did not apply.
          If nodes are added/removed without regenerating this list, the
          length guard skips it and the module path localizes as before. */
       try {
         if (document.documentElement.classList.contains("bn-pending")) {
-          var bnLabels = ["অ্যাক্সেসিবিলিটি বিবৃতিতে এড়িয়ে যান","← Nook Market-এ ফিরে যান","অ্যাক্সেসিবিলিটি বিবৃতি","সর্বশেষ আপডেট: ২৯ নভেম্বর ২০২৬","Nook Market সবার জন্য ব্যবহারযোগ্য হওয়ার লক্ষ্য রাখে — যারা কীবোর্ড দিয়ে চলাচল করেন, স্ক্রিন রিডার ব্যবহার করেন, বা কম মোশন পছন্দ করেন, তাদেরসহ। AliExpress-এর মূল সাইটে (aliexpress.com) কোনো অ্যাক্সেসিবিলিটি বিবৃতির পাতা নেই; এই পাতাটি Nook-এর সেটিকে ছাড়িয়ে যাওয়া, এবং আমরা এটি উন্নত করতেই থাকি।","কীবোর্ড শর্টকাট","এগুলো হোমপেজ ও কমার্স পাতায় কাজ করে। সার্চ বক্স, ফর্ম ফিল্ড বা অন্য কোনো টেক্সট ইনপুটে টাইপ করার সময় শর্টকাটগুলো উপেক্ষা করা হয়।","কী","এটি যা করে","হেডারের সার্চ বক্সে ফোকাস করুন","হেডারের সার্চ বক্সে ফোকাস করুন (বিকল্প)","কার্ট খুলুন","কীবোর্ড-শর্টকাটের তালিকা খুলুন","খোলা ডায়ালগ, প্যানেল বা মেনু বন্ধ করুন; সার্চ বক্সে ফোকাস থাকলে সেখান থেকে সরে আসুন","তারপর","সার্চের পরামর্শগুলোর মধ্যে চলাচল করুন, তারপর হাইলাইট করা পরামর্শটি খুলুন","লিঙ্ক, বোতাম ও ফর্ম ফিল্ডের মধ্যে চলাচল করুন","পাতার ফুটারে থাকা “কীবোর্ড শর্টকাট” বোতামটি যেকোনো সময় একই তালিকা খোলে।","স্কিপ লিঙ্ক","প্রতিটি পাতা একটি স্কিপ লিঙ্ক দিয়ে শুরু হয়: হোমপেজে “পণ্যে যান” এবং কমার্স পাতায় “কনটেন্টে যান”। Tab চাপলে এটি দেখা যায়","এবং হেডার ও নেভিগেশন পেরিয়ে সরাসরি মূল কনটেন্টে নিয়ে যায়।","কম মোশন","Nook আপনার সিস্টেমের reduced-motion সেটিং মেনে চলে। “Reduce motion” চালু থাকলে, সাইটের অ্যানিমেশন — হিরো ও ডিল-রেলের মোশনসহ — কমিয়ে দেওয়া হয় বা বন্ধ করে দেওয়া হয়।","আমরা এখনো যা নিয়ে কাজ করছি","Nook একটি মার্কেটপ্লেস এবং অ্যাক্সেসিবিলিটি নিয়ে কাজ চলমান। কিছু নিয়ন্ত্রণ সরু স্ক্রিনে এখনো ছোট, এবং কিছু পাতা এখনো ৩২০px প্রস্থে যাচাই করা হচ্ছে। Nook-এর কোনো অংশ ব্যবহার করা আপনার জন্য কঠিন হলে, আমাদের জানান — নিচে দেখুন — আমরা তা ঠিক করব অথবা একই কাজের অন্য কোনো উপায় দেব।","অ্যাক্সেসের সমস্যা জানান","Nook-এ কোনো বাধার মুখে পড়লে — কীবোর্ড দিয়ে পৌঁছানো যায় না এমন কোনো নিয়ন্ত্রণ, পড়া যায় না এমন কোনো লেখা, বা অন্য কিছু — অনুগ্রহ করে আমাদের জানান","সহায়তা কেন্দ্র","-এর মাধ্যমে। কোন পাতায় ছিল, আপনি কী করতে চাইছিলেন, এবং কোন ডিভাইস বা সহায়ক প্রযুক্তি ব্যবহার করেন, তা জানান, এবং আমরা বিষয়টি দেখব।","আরও দেখুন আমাদের","ব্যবহারের শর্তাবলি","ও","গোপনীয়তা নীতি","।","নুক মার্কেট","ব্যবহারের শর্তাবলি","বিক্রেতার শর্তাবলি","গোপনীয়তা নীতি","অ্যাক্সেসিবিলিটি","সহায়তা কেন্দ্র"];
+          var bnLabels = ["অ্যাক্সেসিবিলিটি বিবৃতিতে এড়িয়ে যান", "← Nook Market-এ ফিরে যান", "অ্যাক্সেসিবিলিটি বিবৃতি", "সর্বশেষ আপডেট: ২৯ নভেম্বর ২০২৬", "Nook Market সবার জন্য ব্যবহারযোগ্য হওয়ার লক্ষ্য রাখে — যারা কীবোর্ড দিয়ে চলাচল করেন, স্ক্রিন রিডার ব্যবহার করেন, বা কম মোশন পছন্দ করেন, তাদেরসহ। AliExpress-এর মূল সাইটে (aliexpress.com) কোনো অ্যাক্সেসিবিলিটি বিবৃতির পাতা নেই; এই পাতাটি Nook-এর সেটিকে ছাড়িয়ে যাওয়া, এবং আমরা এটি উন্নত করতেই থাকি।", "এই পাতায়", "কীবোর্ড শর্টকাট", "স্কিপ লিঙ্ক", "কম মোশন", "আমরা এখনো যা নিয়ে কাজ করছি", "অ্যাক্সেসের সমস্যা জানান", "কীবোর্ড শর্টকাট", "এগুলো হোমপেজ ও কমার্স পাতায় কাজ করে। সার্চ বক্স, ফর্ম ফিল্ড বা অন্য কোনো টেক্সট ইনপুটে টাইপ করার সময় শর্টকাটগুলো উপেক্ষা করা হয়।", "কী", "এটি যা করে", "হেডারের সার্চ বক্সে ফোকাস করুন", "হেডারের সার্চ বক্সে ফোকাস করুন (বিকল্প)", "কার্ট খুলুন", "কীবোর্ড-শর্টকাটের তালিকা খুলুন", "খোলা ডায়ালগ, প্যানেল বা মেনু বন্ধ করুন; সার্চ বক্সে ফোকাস থাকলে সেখান থেকে সরে আসুন", "তারপর", "সার্চের পরামর্শগুলোর মধ্যে চলাচল করুন, তারপর হাইলাইট করা পরামর্শটি খুলুন", "লিঙ্ক, বোতাম ও ফর্ম ফিল্ডের মধ্যে চলাচল করুন", "পাতার ফুটারে থাকা “কীবোর্ড শর্টকাট” বোতামটি যেকোনো সময় একই তালিকা খোলে।", "স্কিপ লিঙ্ক", "প্রতিটি পাতা একটি স্কিপ লিঙ্ক দিয়ে শুরু হয়: হোমপেজে “পণ্যে যান” এবং কমার্স পাতায় “কনটেন্টে যান”। Tab চাপলে এটি দেখা যায়", "এবং হেডার ও নেভিগেশন পেরিয়ে সরাসরি মূল কনটেন্টে নিয়ে যায়।", "কম মোশন", "Nook আপনার সিস্টেমের reduced-motion সেটিং মেনে চলে। “Reduce motion” চালু থাকলে, সাইটের অ্যানিমেশন — হিরো ও ডিল-রেলের মোশনসহ — কমিয়ে দেওয়া হয় বা বন্ধ করে দেওয়া হয়।", "আমরা এখনো যা নিয়ে কাজ করছি", "Nook একটি মার্কেটপ্লেস এবং অ্যাক্সেসিবিলিটি নিয়ে কাজ চলমান। কিছু নিয়ন্ত্রণ সরু স্ক্রিনে এখনো ছোট, এবং কিছু পাতা এখনো ৩২০px প্রস্থে যাচাই করা হচ্ছে। Nook-এর কোনো অংশ ব্যবহার করা আপনার জন্য কঠিন হলে, আমাদের জানান — নিচে দেখুন — আমরা তা ঠিক করব অথবা একই কাজের অন্য কোনো উপায় দেব।", "অ্যাক্সেসের সমস্যা জানান", "Nook-এ কোনো বাধার মুখে পড়লে — কীবোর্ড দিয়ে পৌঁছানো যায় না এমন কোনো নিয়ন্ত্রণ, পড়া যায় না এমন কোনো লেখা, বা অন্য কিছু — অনুগ্রহ করে আমাদের জানান", "সহায়তা কেন্দ্র", "-এর মাধ্যমে। কোন পাতায় ছিল, আপনি কী করতে চাইছিলেন, এবং কোন ডিভাইস বা সহায়ক প্রযুক্তি ব্যবহার করেন, তা জানান, এবং আমরা বিষয়টি দেখব।", "আরও দেখুন আমাদের", "ব্যবহারের শর্তাবলি", "ও", "গোপনীয়তা নীতি", "।", "নুক মার্কেট", "ব্যবহারের শর্তাবলি", "বিক্রেতার শর্তাবলি", "গোপনীয়তা নীতি", "ডেলিভারি নীতি", "অ্যাক্সেসিবিলিটি", "সহায়তা কেন্দ্র"];
           var bnNodes = document.querySelectorAll("[data-i18n]");
           if (bnNodes.length === bnLabels.length) {
             bnNodes.forEach(function (el, i) { el.textContent = bnLabels[i]; });
@@ -134,13 +281,90 @@
       } catch (e) {}
     </script>
     <script type="module">
-      import { applyStaticLabels, label, storeLanguage } from "/market-assets/store-language.js";
-      try {
-        applyStaticLabels(document);
-        if (storeLanguage() === "bn") document.title = label(document.title);
-      } finally {
-        document.documentElement.classList.remove("bn-pending");
+      /* Council Loop 39 FE-4 (E8 P3-1): store-language.js is 114 KB
+         wire / 470 KB decoded — 74% of this page — yet EN needs no
+         labels (static English) and BN already got its labels +
+         title synchronously from the inline bnLabels script above
+         (which also removed bn-pending). Load the module only as
+         the fallback it now is: bn-pending still present means the
+         inline list did not apply (length mismatch), so localize
+         from the dictionary and reveal. Language toggle reloads,
+         so no in-page switch needs the module either. */
+      if (document.documentElement.classList.contains("bn-pending")) {
+        try {
+          const m = await import("/market-assets/store-language.js");
+          m.applyStaticLabels(document);
+          if (m.storeLanguage() === "bn") document.title = m.label(document.title);
+        } finally {
+          document.documentElement.classList.remove("bn-pending");
+        }
       }
+    </script>
+    <script>
+      /* Council Loop 26 FE-4 (E5 P3-2): language switch wiring. Persists to
+         the site-wide key (store-language.js) and reloads, the same flow
+         as the commerce language Save, so the bn-pending/bnLabels path
+         renders Bangla pre-paint and EN renders the static page. */
+      (function () {
+        var cur = "en";
+        try { cur = localStorage.getItem("nook-market-store-language") === "bn" ? "bn" : "en"; } catch (e) {}
+        document.querySelectorAll(".lang-switch button[data-lang]").forEach(function (b) {
+          b.setAttribute("aria-pressed", String(b.dataset.lang === cur));
+          b.addEventListener("click", function () {
+            if (b.dataset.lang === cur) return;
+            try { localStorage.setItem("nook-market-store-language", b.dataset.lang); } catch (e) {}
+            location.reload();
+          });
+        });
+      })();
+    </script>
+
+    <script>
+      /* Loop 43 FE-4 (E6 P3-4): TOC anchor click left focus on <body>
+         (targets had no tabindex) — keyboard/SR users lost their place.
+         Loop 44 FE-4 (E5 P3-2): focus() alone only scrolls the minimum
+         to reveal the heading (mid/lower viewport, 407-614px) and a
+         direct #hash load left focus on BODY (privacy section target).
+         Explicitly scroll the target to its scroll-margin, then focus
+         the heading with preventScroll — for TOC clicks AND direct
+         deep-link loads (re-applied on rAF after BN reflow). */
+      (function () {
+        function go(target) {
+          if (!target) return false;
+          var heading = target.tagName === "H2" ? target : target.querySelector("h2");
+          if (!heading) return false;
+          heading.setAttribute("tabindex", "-1");
+          target.scrollIntoView({ block: "start" });
+          heading.focus({ preventScroll: true });
+          return true;
+        }
+        document.querySelectorAll(".toc a[href^='#'], .contents a[href^='#']").forEach(function (a) {
+          a.addEventListener("click", function (e) {
+            var target = document.getElementById(a.getAttribute("href").slice(1));
+            if (!target || !go(target)) return;
+            e.preventDefault();
+            try { history.pushState(null, "", a.getAttribute("href")); } catch (err) {}
+          });
+        });
+        if (location.hash.length > 1) {
+          var deep = document.getElementById(location.hash.slice(1));
+          if (deep && go(deep)) {
+            /* Native fragment navigation runs after this script and
+               resets focus to BODY when the target is a non-focusable
+               <section> (privacy); BN reflow can also shift the
+               heading. Re-apply once per frame/load while focus is
+               still on BODY or on the heading — never steal it from
+               a control the user has moved to. */
+            var reapply = function () {
+              var ae = document.activeElement;
+              if (ae === document.body) go(deep);
+              else if (ae && ae.tagName === "H2") deep.scrollIntoView({ block: "start" });
+            };
+            if (window.requestAnimationFrame) requestAnimationFrame(reapply);
+            window.addEventListener("load", reapply);
+          }
+        }
+      })();
     </script>
   </body>
 </html>

@@ -274,7 +274,10 @@ html.hdr-simple:not(.hdr-simple-real) .hb-nav { display: block; }
   width: fit-content;
 }
 .suite-badge.red {
-  color: var(--red-dark);
+  /* L49 FE-2 (E6 P3): --red-dark #E8490B on --red-soft #FFF1E9 was
+     3.53:1 at 10px (PDP discount badge). --red-text #C2410C on the
+     same soft ground is 4.69:1 — AA for normal text. */
+  color: var(--red-text);
   background: var(--red-soft);
 }
 /* Council L4 (S-FE-2): .suite-badge sets display:inline-flex, which
@@ -2336,6 +2339,11 @@ body:has(#eva-widget) .suite-footer { padding-bottom: 80px; }
    in Chrome — margin 130 + padding 130 landed sections ~260px down.
    Padding alone gives the header clearance, so margins here are 0. */
 html { scroll-padding-top: 130px; }
+/* L51 FE-2 (E6 P3-6): focused controls landed under the mobile
+   bottom nav — reserve its height (+safe area) at the bottom. */
+@media (max-width: 767px) {
+  html { scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
 .seller-register .suite-heading,
 .seller-register > section,
 .seller-register .seller-step,
@@ -2937,7 +2945,8 @@ html { scroll-padding-top: 130px; }
     border-radius: 50%;
     background: var(--line);
   }
-  .pdp-dot[aria-selected="true"]::after {
+  .pdp-dot[aria-selected="true"]::after,
+  .pdp-dot.active::after {
     background: var(--ink);
     width: 10px;
     height: 10px;
@@ -2990,6 +2999,12 @@ html { scroll-padding-top: 130px; }
   .pdp-buybar .solid {
     flex: none;
     min-height: 44px;
+  }
+  /* L49 FE-2 (E2 P3): sold-out variant disables sticky Add/Buy —
+     show it, don't leave a live-looking dead button. */
+  .pdp-buybar button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
   /* A PDP's bottom chrome is taller than the nav — keep the page
      end clear of it. */
@@ -5556,3 +5571,10 @@ body #suite-main .suite-form[data-form] label.facet-check input[type="checkbox"]
   .app-promo .footer-app-phone { display: none; }
   .app-promo { justify-content: flex-start; }
 }
+
+/* L50 FE-2 (E6 P3): promoted Coupon Center h1 keeps the h2 look
+   (market.css sizes .coupon-center-head h2 only). */
+.coupon-center-head h1 { font-size: clamp(22px, 2.4vw, 32px); letter-spacing: -.03em; margin: 0; }
+
+/* L51 FE-2: promoted Coupon Center section h2 keeps the h3 look. */
+.coupon-center-view section > h2 { font-size: 18px; margin: 4px 0 10px; letter-spacing: -.02em; }

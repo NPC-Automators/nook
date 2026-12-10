@@ -47,7 +47,7 @@ use sqlx::{FromRow, SqlitePool};
 
 use crate::auth::AuthUser;
 use crate::error::{ApiError, Result};
-use crate::models::{ApiResponse, Paginated, Pagination};
+use crate::models::{de_limit, de_page, de_per_page_opt, ApiResponse, Paginated, Pagination};
 use crate::ratelimit::{check_rate, limits::COIN_EXCHANGE_PER_MIN};
 use crate::state::AppState;
 
@@ -352,12 +352,48 @@ async fn get_coins(
     })))
 }
 
+/// Ledger pagination: `page`/`per_page`, plus `limit` as an
+/// alias for `per_page` only when `per_page` is absent
+/// (Loop 50 precedence, same as /products: explicit
+/// `per_page` wins).
+/// The frontend sends `?limit=100&page=1` (suite.js) — before
+/// Loop 42 `limit` was silently ignored and the ledger always
+/// paged at the default 20, truncating the streak/activity
+/// view the FE asked 100 rows for.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct LedgerQuery {
+    #[serde(default = "ledger_default_page", deserialize_with = "de_page")]
+    pub page: u32,
+    #[serde(default, deserialize_with = "de_per_page_opt")]
+    pub per_page: Option<u32>,
+    #[serde(default, deserialize_with = "de_limit")]
+    pub limit: Option<u32>,
+}
+
+fn ledger_default_page() -> u32 {
+    1
+}
+
+impl LedgerQuery {
+    fn pagination(&self) -> Pagination {
+        Pagination {
+            page: self.page,
+            per_page: self.per_page.or(self.limit).unwrap_or(20),
+        }
+    }
+}
+
 /// GET /api/v1/coins/ledger?page= — full ledger, newest first.
 async fn get_ledger(
     State(state): State<AppState>,
     auth: AuthUser,
-    Query(pagination): Query<Pagination>,
+    Query(query): Query<LedgerQuery>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Paginated<LedgerEntry>>> {
+    // Loop 42 strict params: bogus/sort → 400; page/per_page/
+    // limit are the accepted set (FE sends limit+page).
+    crate::models::validate_query_params(&raw_query, &["page", "per_page", "limit"])?;
+    let pagination = query.pagination();
     let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM coins_ledger WHERE user_id = ?")
         .bind(&auth.user_id)
         .fetch_one(&state.pool)
@@ -599,6 +635,50 @@ mod tests {
         (pool, TestDir(dir))
     }
 
+    #[test]
+    fn ledger_limit_alias_honoured_l42() {
+        // FE sends ?limit=100&page=1 (no per_page): alias applies.
+        // Loop 50: explicit per_page wins over limit.
+        let q: LedgerQuery = serde_json::from_str(r#"{"limit":100,"page":1}"#).unwrap();
+        assert_eq!((q.pagination().page, q.pagination().per_page), (1, 100));
+        let q: LedgerQuery = serde_json::from_str(r#"{"per_page":5}"#).unwrap();
+        assert_eq!(q.pagination().per_page, 5);
+        let q: LedgerQuery =
+            serde_json::from_str(r#"{"per_page":2,"limit":5}"#).unwrap();
+        assert_eq!(q.pagination().per_page, 2);
+        let q: LedgerQuery = serde_json::from_str(r#"{"per_page":"","limit":5}"#).unwrap();
+        assert_eq!(q.pagination().per_page, 5);
+        assert!(serde_json::from_str::<LedgerQuery>(r#"{"limit":0}"#).is_err());
+    }
+
+    #[tokio::test]
+    async fn ledger_strict_params_l42() {
+        let (pool, _dir) = test_pool().await;
+        let (state, auth) = test_state(pool.clone());
+        for (k, v) in [("bogus", "1"), ("sort", "banana")] {
+            let err = get_ledger(
+                State(state.clone()),
+                auth.clone(),
+                Query(LedgerQuery { page: 1, per_page: None, limit: None }),
+                Query(vec![(k.into(), v.into())]),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::BadRequest(_)), "{k}: {err}");
+        }
+        // FE shape limit=100&page=1 is accepted and honoured.
+        let page = get_ledger(
+            State(state),
+            auth,
+            Query(LedgerQuery { page: 1, per_page: None, limit: Some(100) }),
+            Query(vec![("limit".into(), "100".into()), ("page".into(), "1".into())]),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(page.per_page, 100);
+    }
+
     #[tokio::test]
     async fn check_in_once_per_day() {
         let (pool, _dir) = test_pool().await;
@@ -731,9 +811,9 @@ mod tests {
             .unwrap();
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["error"]["code"], "conflict");
-        // ApiError::Conflict renders with its "conflict: " Display
-        // prefix, like every other variant (see error.rs).
-        assert_eq!(v["error"]["message"], "conflict: already checked in today");
+        // Loop 45: wire message is the bare inner text, no
+        // Display prefix (see error.rs `ApiError::message`).
+        assert_eq!(v["error"]["message"], "already checked in today");
         assert!(v.get("already_checked_in").is_none());
         assert!(v.get("balance").is_none());
         assert!(v.get("date").is_none());

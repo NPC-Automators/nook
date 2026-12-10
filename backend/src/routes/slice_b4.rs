@@ -86,14 +86,6 @@ fn valid_email(email: &str) -> bool {
     !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
 }
 
-fn valid_url(url: &str) -> bool {
-    let url = url.trim();
-    !url.is_empty()
-        && url.len() <= 500
-        && (url.starts_with("http://") || url.starts_with("https://"))
-        && !url.contains(' ')
-}
-
 /// Active store id for an id-or-slug path segment; 404 otherwise.
 /// Follows only apply to stores a buyer can actually see.
 async fn active_store_id(pool: &SqlitePool, id: &str) -> Result<String> {
@@ -201,7 +193,11 @@ async fn list_followed_stores(
     State(state): State<AppState>,
     auth: AuthUser,
     Query(pagination): Query<Pagination>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Paginated<StoreSummary>>> {
+    // Loop 42 strict params: bogus/sort/limit → 400 (FE sends
+    // page/per_page only, suite.js syncFollowedStores).
+    crate::models::validate_query_params(&raw_query, &["page", "per_page"])?;
     let total: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM store_follows f JOIN stores s ON s.id = f.store_id \
          WHERE f.user_id = ? AND s.status = 'active'",
@@ -210,7 +206,7 @@ async fn list_followed_stores(
     .fetch_one(&state.pool)
     .await?;
     let (page, per_page) = pagination.normalized();
-    let items: Vec<StoreSummary> = sqlx::query_as(
+    let mut items: Vec<StoreSummary> = sqlx::query_as(
         "SELECT s.id, s.name, s.slug, s.rating, s.followers, \
          (SELECT COUNT(*) FROM store_follows f2 WHERE f2.store_id = s.id) AS follow_count, \
          COUNT(p.id) AS product_count, \
@@ -228,6 +224,10 @@ async fn list_followed_stores(
     .bind(((page - 1) * per_page) as i64)
     .fetch_all(&state.pool)
     .await?;
+    // Loop 52 (E7 P3-4): city-only + followers == follow_count.
+    for item in &mut items {
+        item.sanitize_public();
+    }
     Ok(Json(Paginated::new(
         items,
         total.max(0) as u64,
@@ -599,21 +599,9 @@ async fn create_ipr(
             "description must be 20–2000 characters".into(),
         ));
     }
-    if body.evidence_urls.len() > 5 {
-        return Err(ApiError::BadRequest(
-            "at most 5 evidence URLs are allowed".into(),
-        ));
-    }
-    let mut evidence_urls: Vec<String> = Vec::with_capacity(body.evidence_urls.len());
-    for url in &body.evidence_urls {
-        let url = url.trim().to_string();
-        if !valid_url(&url) {
-            return Err(ApiError::BadRequest(format!(
-                "evidence URL must be an http(s) URL: {url}"
-            )));
-        }
-        evidence_urls.push(url);
-    }
+    // Loop 42: same host-required + dedupe validation as
+    // dispute evidence (bare `https://` used to store).
+    let evidence_urls = super::disputes::clean_evidence_urls(&body.evidence_urls, 5)?;
     let id = Uuid::new_v4().to_string();
     let reference = new_ipr_ref();
     sqlx::query(
@@ -930,7 +918,12 @@ pub struct PublicStats {
     pub reviews: i64,
 }
 
-async fn public_stats(State(state): State<AppState>) -> Result<Json<ApiResponse<PublicStats>>> {
+async fn public_stats(
+    State(state): State<AppState>,
+    Query(raw_query): Query<Vec<(String, String)>>,
+) -> Result<Json<ApiResponse<PublicStats>>> {
+    // Loop 41 strict params: FE sends none (suite-data.js).
+    crate::models::validate_query_params(&raw_query, &[])?;
     let products: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE deleted = 0 AND status = 'active'")
             .fetch_one(&state.pool)
@@ -1060,6 +1053,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn followed_stores_strict_params_l42() {
+        let (pool, dir) = test_pool().await;
+        let st = state(pool);
+        for (k, v) in [("bogus", "1"), ("sort", "banana"), ("limit", "5")] {
+            let err = list_followed_stores(
+                State(st.clone()),
+                buyer(),
+                Query(Pagination::default()),
+                Query(vec![(k.into(), v.into())]),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::BadRequest(_)), "{k}: {err}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
     async fn follow_is_idempotent_and_private() {
         let (pool, dir) = test_pool().await;
         fixture(&pool).await;
@@ -1085,7 +1096,7 @@ mod tests {
         assert!(!status.followed);
         assert_eq!(status.follow_count, 1);
         // Followed-stores list is per-user.
-        let mine = list_followed_stores(State(st.clone()), buyer(), Query(Pagination::default()))
+        let mine = list_followed_stores(State(st.clone()), buyer(), Query(Pagination::default()), Query(vec![]))
             .await
             .unwrap()
             .0;
@@ -1095,7 +1106,7 @@ mod tests {
         // Loop 6 (H3): the list carries the real follow count, not the
         // stale catalogue `followers` figure (0 for this fixture store).
         assert_eq!(mine.items[0].follow_count, 1);
-        let theirs = list_followed_stores(State(st.clone()), other(), Query(Pagination::default()))
+        let theirs = list_followed_stores(State(st.clone()), other(), Query(Pagination::default()), Query(vec![]))
             .await
             .unwrap()
             .0;
@@ -1466,7 +1477,11 @@ mod tests {
         let (pool, dir) = test_pool().await;
         fixture(&pool).await;
         let st = state(pool);
-        let stats = public_stats(State(st.clone())).await.unwrap().0.data;
+        let stats = public_stats(State(st.clone()), Query(vec![]))
+            .await
+            .unwrap()
+            .0
+            .data;
         assert_eq!(stats.products, 1);
         assert_eq!(stats.stores, 1);
         assert_eq!(stats.orders, 0);
@@ -1477,7 +1492,11 @@ mod tests {
         .execute(&st.pool)
         .await
         .unwrap();
-        let stats = public_stats(State(st.clone())).await.unwrap().0.data;
+        let stats = public_stats(State(st.clone()), Query(vec![]))
+            .await
+            .unwrap()
+            .0
+            .data;
         assert_eq!(stats.reviews, 1);
         // Service records: empty list, honest note, never invented rows.
         let recs = service_records(State(st.clone()), buyer())
@@ -1569,7 +1588,7 @@ mod tests {
         let err = collect_coupon(State(st.clone()), Path("GUESS".into()), guesser)
             .await
             .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1603,7 +1622,7 @@ mod tests {
         let err = follow_store(State(st.clone()), Path("urban".into()), auth.clone())
             .await
             .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let n: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM store_follows WHERE user_id = 'l20-follow'")
                 .fetch_one(&pool)

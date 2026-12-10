@@ -333,13 +333,6 @@ const ARTICLES = {
     `<p>Nook শুধু বাংলাদেশে বিক্রি করে। চেকআউটে অর্ডারের সারাংশে <strong>কর (ভ্যাট)</strong> লাইন দেখা যায়, এবং তা এখন <strong>৳০</strong> — আপনার মোট অঙ্কে কোনো ভ্যাট যোগ হয় না, আর এখনো কোনো আসল পেমেন্টও নেওয়া হয় না। অর্ডারের খরচ কত তা চেকআউটের মোট অঙ্কই চূড়ান্তভাবে জানায়। রসিদের জন্য দেখুন <a href="${articleUrl("tax-invoice")}">ইনভয়েস/ রসিদ কীভাবে পাব?</a> বিদেশি করের বিজ্ঞপ্তি (ইইউ, কোরিয়া, নিউজিল্যান্ড, যুক্তরাষ্ট্র) Nook-এর ক্ষেত্রে প্রযোজ্য নয়।</p>`,
   ),
   /* Shipping & delivery */
-  "ship-fee": A(
-    "How is the delivery fee calculated?",
-    "Shipping & delivery",
-    "delivery fee shipping fee free shipping order total checkout",
-    `<p>At <a href="/commerce.html?view=checkout">checkout</a>, choose a delivery address and a shipping option. The order summary shows the charge and any eligible free shipping before you place the order. See the <a href="/shipping.html">Shipping Policy</a> for delivery estimates and fees.</p>`,
-    `<p><a href="/commerce.html?view=checkout">চেকআউটে</a> ডেলিভারির ঠিকানা ও শিপিং পদ্ধতি বেছে নিন। অর্ডার করার আগে অর্ডারের সারাংশে ডেলিভারির খরচ ও প্রযোজ্য বিনা মূল্যের ডেলিভারি দেখাবে। আনুমানিক সময় ও ফি জানতে <a href="/shipping.html">ডেলিভারি নীতি</a> দেখুন।</p>`,
-  ),
   "ship-pickup": A(
     "Where can I pick up my item?",
     "Shipping & delivery",
@@ -382,14 +375,16 @@ const ARTICLES = {
     `<p>Nook has no faster-delivery option to pick at checkout, and delivery speed cannot be changed after an order is placed. The estimate shown on the order detail page is the one the seller and shipping method give. For a future order, check the estimate before you pay.</p>`,
     `<p>Nook-এ চেকআউটে বেছে নেওয়ার মতো দ্রুত ডেলিভারির কোনো অপশন নেই, এবং অর্ডার দেওয়ার পর ডেলিভারির গতি বদলানো যায় না। অর্ডারের বিস্তারিত পৃষ্ঠায় দেখানো আনুমানিক সময়টিই বিক্রেতা ও শিপিং পদ্ধতি অনুযায়ী নির্ধারিত। পরের অর্ডারের জন্য পেমেন্টের আগে আনুমানিক সময়টি দেখে নিন।</p>`,
   ),
-  /* Loop 44 FE-4 (E5 P3-1): "delivery charge" had no fee article in
+  /* Loop 50 FE-4 (E5 P3-2): dead duplicate "ship-fee" removed, its
+     keywords (free shipping/order total/checkout/calculated) merged
+     into this live article. Loop 44 FE-4 (E5 P3-1): "delivery charge" had no fee article in
      the top 10. Title reuses the dict string ("Shipping fee" -> BN
      ডেলিভারি চার্জ); body is shipping.html's estimates/fees truth
      plus the site-wide free-shipping threshold, nothing invented. */
   "ship-fee": A(
     "Shipping fee",
     "Shipping & delivery",
-    "delivery charge shipping fee delivery cost shipping cost charge কত ডেলিভারি চার্জ শিপিং ফি",
+    "delivery charge shipping fee ship fee delivery fee delivery cost shipping cost charge free shipping order total checkout calculated কত ডেলিভারি চার্জ শিপিং ফি",
     `<p>Delivery times and costs are estimates — check them on the product page and at checkout before you order. The estimate shown depends on the seller and your delivery city, and the checkout total is the authority on what delivery costs for that order. Orders of ৳1,500 or more get free shipping. See <a href="/shipping.html#delivery-estimates-fees">Delivery estimates and fees</a> in the Shipping Policy.</p>`,
     `<p>ডেলিভারির সময় ও খরচ আনুমানিক — অর্ডার করার আগে পণ্যের পৃষ্ঠায় ও চেকআউটে দেখে নিন। দেখানো আনুমানিক সময় বিক্রেতা ও আপনার ডেলিভারি শহরের উপর নির্ভর করে, এবং ওই অর্ডারে ডেলিভারি খরচ কত তা চেকআউটের মোট অঙ্কই চূড়ান্তভাবে জানায়। ৳১,৫০০ বা তার বেশি অর্ডারে ডেলিভারি বিনামূল্যে। ডেলিভারি নীতিতে দেখুন <a href="/shipping.html#delivery-estimates-fees">ডেলিভারির আনুমানিক সময় ও ফি</a>।</p>`,
   ),
@@ -440,7 +435,7 @@ const ARTICLES = {
   "refund-delay": A(
     "Why haven't I received the refund after the refund process was completed?",
     "Refunds",
-    "refund not received delay refund completed where is refund",
+    "refund not received delay refund completed where is refund refund delay রিফান্ড দেরি",
     `<p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method after the refund is approved — the time depends on the bank or wallet, not on Nook. Check the refund in the <a href="${articleUrl("refund")}">Refund Progress</a> picker first: if it shows no refund in progress for the order, no refund was started. Note that no real money moves on Nook.</p>`,
     `<p>রিফান্ড অনুমোদনের পর আসল পেমেন্ট মাধ্যমে পৌঁছাতে সাধারণত <strong>৩–২০ কর্মদিবস</strong> লাগে — সময়টি ব্যাংক বা ওয়ালেটের উপর নির্ভর করে, Nook-এর উপর নয়। প্রথমে <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে অর্ডারের রিফান্ড দেখুন: সেখানে কোনো রিফান্ড চলমান না দেখালে কোনো রিফান্ড শুরুই হয়নি। মনে রাখবেন, Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
   ),
@@ -619,7 +614,7 @@ const ARTICLES = {
   "tax-invoice": A(
     "How do I get an invoice/ receipt?",
     "Tax & invoice",
-    "invoice receipt get invoice download receipt bill",
+    "invoice receipt get invoice download receipt bill tax invoice কর ইনভয়েস",
     `<p>Open the order in <a href="/commerce.html?view=orders">Orders &amp; returns</a> and choose <strong>Invoice</strong> on the order detail page. The invoice shows the order number, items, totals and payment method. Cancelled orders are marked as cancelled on the invoice.</p>`,
     `<p><a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ অর্ডারটি খুলে অর্ডারের বিস্তারিত পৃষ্ঠায় <strong>ইনভয়েস</strong> বেছে নিন। ইনভয়েসে অর্ডার নম্বর, পণ্য, মোট অঙ্ক ও পেমেন্টের মাধ্যম দেখা যায়। বাতিল হওয়া অর্ডার ইনভয়েসে বাতিল হিসেবে চিহ্নিত থাকে।</p>`,
   ),
@@ -1075,12 +1070,12 @@ function helpHomeHTML() {
     <div class="help-faq-head"><h2 id="help-faq">${local("FAQs")}</h2><a href="${helpUrl({ section: "index" })}">${local("More topics")}</a></div>
     <div class="help-faqs">${FAQ_TOPICS.map(
       ([topic, qs], i) => `<div class="help-faq-topic">
-        <button type="button" class="help-faq-topic-btn" data-help-faq-topic="${i}" aria-expanded="false">${esc(local(topic))} <span aria-hidden="true">›</span></button>
+        <button type="button" class="help-faq-topic-btn" data-help-faq-topic="${i}" aria-expanded="false" aria-controls="help-faq-topic-${i}">${esc(local(topic))} <span aria-hidden="true">›</span></button>
         <div class="help-faq-qs" id="help-faq-topic-${i}" hidden>
           ${qs
             .map(
               (qid) => `<div class="help-faq-q">
-              <button type="button" class="help-faq-q-btn" data-help-faq-q="${esc(qid)}" aria-expanded="false">${esc(local(articleTitle(qid)))}</button>
+              <button type="button" class="help-faq-q-btn" data-help-faq-q="${esc(qid)}" aria-expanded="false" aria-controls="help-faq-a-${esc(qid)}">${esc(local(articleTitle(qid)))}</button>
               <div class="help-faq-a" id="help-faq-a-${esc(qid)}" hidden></div>
             </div>`,
             )
@@ -1123,6 +1118,20 @@ function renderSearchResults(query) {
        substring inside "return items"). */
     const phraseMatched = score > 0 && words.length > 1 && ` ${a.phraseHay} `.includes(` ${phrase} `);
     if (phraseMatched) score += 15;
+    /* Loop 49 FE-4 (E5 P3-2): exact-coverage boost. A multi-word
+       query whose every word exact-matches this article's title or
+       keywords is asking for this specific article, so it must beat
+       a generic parent-topic article that matches one word plus the
+       main-article boost below ("refund delay" -> refund-delay, not
+       refund; "tax invoice" -> tax-invoice, not tax-vat; BN
+       "রিফান্ড দেরি" likewise — those articles now carry the exact
+       EN+BN phrases in keywords, so they also earn the phrase
+       bonus above). Exact tokens only, group excluded: prefix-only
+       coverage ("return item" vs return-add-cancel's "items") and
+       shared group tokens ("invoice" in every Tax & invoice
+       article) earn nothing, and single-word queries are untouched,
+       so generic "refund"/"tax"/"invoice" rankings do not move. */
+    if (words.length > 1 && words.every((w) => a.titleTokens.has(w) || a.keywordTokens.has(w))) score += 12;
     /* Main-article boost only on a title match, so "refund" does
        not lift Return Goods (keyword-only) over refund articles.
        Loop 45: a phrase match also earns it (BN ভুল/নষ্ট পণ্য ->
@@ -1776,7 +1785,7 @@ function mountEvaWidget() {
      schedule in evaBindPillWatchers) shows it only if the spot is clear. */
   wrap.classList.add("eva-pill-hidden");
   wrap.innerHTML = `
-    <button type="button" class="eva-pill" data-eva-toggle aria-expanded="false">${local("Need help?")}</button>
+    <button type="button" class="eva-pill" data-eva-toggle aria-expanded="false" aria-controls="eva-panel">${local("Need help?")}</button>
     <section class="eva-panel" id="eva-panel" hidden aria-label="${local("Eva automated help")}">
       <header class="eva-panel-head"><strong>Eva</strong><span class="muted">${local("Automated help")}</span>
         <button type="button" class="icon-button" data-eva-toggle aria-label="${local("Close help panel")}">×</button></header>

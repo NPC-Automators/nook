@@ -266,6 +266,16 @@ pub fn validate_password(password: &str) -> Result<(), ApiError> {
             "password must be at most 128 characters".into(),
         ));
     }
+    // Loop 53 (E3 P3-1): an all-whitespace password (8 spaces)
+    // passed length + common-list checks — trivially guessable
+    // and near-impossible to reproduce deliberately at login.
+    // Reject trim-empty; spaces around real content stay legal
+    // (passphrases).
+    if password.trim().is_empty() {
+        return Err(ApiError::BadRequest(
+            "password must not be only whitespace".into(),
+        ));
+    }
     if COMMON_PASSWORDS.contains(&password.to_lowercase().as_str()) {
         return Err(ApiError::BadRequest(
             "password is too common; choose a less predictable password".into(),
@@ -509,6 +519,13 @@ mod tests {
                 "{common} must be rejected"
             );
         }
+        // Loop 53 (E3 P3-1): all-whitespace rejected (spaces,
+        // tabs/newlines, mixed); whitespace around real content
+        // is a legitimate passphrase and still passes.
+        for ws in ["        ", "\t\t\t\t\t\t\t\t", " \t\n \t\n \t\n"] {
+            assert!(validate_password(ws).is_err(), "{ws:?} must be rejected");
+        }
+        assert!(validate_password("  correct horse  ").is_ok());
         // A normal strong password passes.
         assert!(validate_password("Str0ng-Passw0rd!").is_ok());
     }

@@ -56,6 +56,44 @@
     var notif = { items: null, filter: "all", error: "", busy: false };
     var support = { sending: false, status: "", kind: "" };
 
+    /* L51 P3-16: localized copy only, never raw server text (500
+       bodies / EN validation strings leaked EN+BN). Known BE
+       validation messages map to EN+BN; 429 its own line; all else
+       (5xx/network/unknown) is the caller's generic fallback. */
+    function errText(err, en, bn) {
+      var msg = String((err && err.message) || "").toLowerCase();
+      if (msg.indexOf("phone") !== -1 && (msg.indexOf("already in use") !== -1 || msg.indexOf("already used") !== -1 || msg.indexOf("another account") !== -1))
+        return t("That phone number is already in use by another account.",
+          "এই ফোন নম্বরটি অন্য একটি অ্যাকাউন্টে ইতিমধ্যে ব্যবহৃত হচ্ছে।");
+      if (msg.indexOf("phone must be a bd mobile") !== -1 || msg.indexOf("valid bd") !== -1)
+        return t("Phone must be a Bangladeshi mobile (01XXXXXXXXX).",
+          "ফোন বাংলাদেশি মোবাইল হতে হবে (01XXXXXXXXX)।");
+      if (msg.indexOf("name must not be empty") !== -1 || msg.indexOf("name is required") !== -1)
+        return t("Enter your name.", "আপনার নাম লিখুন।");
+      if (msg.indexOf("nothing to update") !== -1)
+        return t("Nothing changed yet.", "এখনো কিছু বদলায়নি।");
+      if (msg.indexOf("blocked word") !== -1)
+        return t("Your message contains a word that is not allowed. Please reword it and try again.",
+          "আপনার বার্তায় অনুমোদিত নয় এমন একটি শব্দ আছে। শব্দ বদলে আবার চেষ্টা করুন।");
+      if (msg.indexOf("message must be between") !== -1)
+        return t("Write a message between 20 and 2000 characters.",
+          "২০ থেকে ২০০০ অক্ষরের মধ্যে বার্তা লিখুন।");
+      if (msg.indexOf("invalid email") !== -1 || msg.indexOf("valid email") !== -1)
+        return t("Enter a valid email address.", "সঠিক ইমেইল ঠিকানা লিখুন।");
+      if (msg.indexOf("topic must be") !== -1)
+        return t("Choose a topic.", "একটি বিষয় বেছে নিন।");
+      if (msg.indexOf("notification not found") !== -1)
+        return t("That notification is no longer available. Refresh and try again.",
+          "সেই বিজ্ঞপ্তিটি আর পাওয়া যাচ্ছে না। রিফ্রেশ করে আবার চেষ্টা করুন।");
+      if (err && err.status === 429)
+        return t("Too many tries — please wait a moment and try again.",
+          "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।");
+      if (err && err.status === 401)
+        return t("Your session has expired. Please sign in again.",
+          "আপনার সেশন শেষ হয়ে গেছে। আবার সাইন ইন করুন।");
+      return t(en, bn);
+    }
+
     function fmtDate(v) {
       if (!v) return "—";
       var d = new Date(v);
@@ -203,8 +241,31 @@
             "আপনার অ্যাকাউন্টের হালনাগাদ এখানে দেখা যাবে।")) + "</p></div>";
       } else {
         html += '<ul class="affm-list">' + notif.items.map(function (n) {
-          var link = typeof n.target_url === "string" && n.target_url.charAt(0) === "/"
-            ? ' <a class="affm-link" href="' + esc(n.target_url) + '">' + esc(t("Open", "খুলুন")) + "</a>" : "";
+          /* L51 P2-1: internal paths only (suite.js L42 rule) —
+             //evil, /\evil, javascript:, http(s)://external and
+             whitespace/control/backslash tricks render no link.
+             L52 P3-24: encoded /%2f /%5c right after the leading
+             slash render no link either (same-origin today, but a
+             downstream decode must never turn it protocol-relative).
+             L53 P3-22: encoded controls/dot-segments (/%09/ /%0a/
+             /%0d/ /%2e%2e/ /..;/ /%252f%252f) also render no link:
+             reject %09/%0a/%0d/%2e and %-encoded slash/backslash
+             anywhere in the path part (before ?/#, so a legit
+             ?next=%2Forders query value stays allowed), reject
+             .. / ..; path segments, and reject a second leading
+             slash after one decode layer (%252f). Legit internal
+             paths (/commerce.html?view=orders, /affiliate.html?
+             section=earnings) are kept. */
+          var rawTarget = typeof n.target_url === "string" ? n.target_url.trim() : "";
+          var targetPath = rawTarget.split(/[?#]/)[0];
+          var safeTarget = rawTarget &&
+            /^\/(?![\/\\])[^\s\\\u0000-\u001f\u007f]*$/i.test(rawTarget) &&
+            !/%(?:09|0a|0d|2e|2f|5c)/i.test(targetPath) &&
+            !/%252f|%255c/i.test(targetPath) &&
+            !/(?:^|\/)\.\.(?:;[^\/]*)?(?:\/|$)/.test(targetPath)
+            ? rawTarget : null;
+          var link = safeTarget
+            ? ' <a class="affm-link" href="' + esc(safeTarget) + '">' + esc(t("Open", "খুলুন")) + "</a>" : "";
           return "<li><div class=\"affm-row\" style=\"align-items:flex-start;flex-wrap:nowrap\">" +
             (n.read ? "" : '<span class="affm-unread-dot" aria-label="' + esc(t("Unread", "অপঠিত")) + '"></span>') +
             '<div class="affm-notif"><strong>' + esc(n.title || "") + "</strong>" +
@@ -327,7 +388,7 @@
             if (again) { again.elements.name.value = name; again.elements.phone.value = phone; }
             var el = container.querySelector("[data-affm-profile-error]");
             if (el) {
-              el.textContent = (err && err.message) || t("Profile could not be saved. Your changes are still here.",
+              el.textContent = errText(err, "Profile could not be saved. Your changes are still here.",
                 "প্রোফাইল সংরক্ষণ করা যায়নি। আপনার পরিবর্তন এখানেই আছে।");
               el.hidden = false;
             }
@@ -351,7 +412,7 @@
             notif.busy = false; return loadNotifications();
           }).catch(function (err) {
             notif.busy = false;
-            notif.error = (err && err.message) || t("Could not mark as read.", "পঠিত করা যায়নি।");
+            notif.error = errText(err, "Could not mark as read.", "পঠিত করা যায়নি।");
             render();
           });
         });
@@ -364,7 +425,7 @@
           notif.busy = false; return loadNotifications();
         }).catch(function (err) {
           notif.busy = false;
-          notif.error = (err && err.message) || t("Could not mark all as read.", "সব পঠিত করা যায়নি।");
+          notif.error = errText(err, "Could not mark all as read.", "সব পঠিত করা যায়নি।");
           render();
         });
       });
@@ -397,7 +458,7 @@
         }).catch(function (err) {
           support.sending = false;
           support.kind = "error";
-          support.status = (err && err.message) || t("The message was not sent. Please try again.",
+          support.status = errText(err, "The message was not sent. Please try again.",
             "বার্তা পাঠানো হয়নি। আবার চেষ্টা করুন।");
           render();
           /* Restore typed text after the re-render so nothing is lost. */
@@ -416,7 +477,7 @@
       render();
       var meP = api("/api/v1/auth/me").then(function (me) { profile = me || {}; })
         .catch(function (err) {
-          profileError = (err && err.message) || t("Profile could not be loaded.", "প্রোফাইল লোড করা যায়নি।");
+          profileError = errText(err, "Profile could not be loaded.", "প্রোফাইল লোড করা যায়নি।");
         });
       var affP = api("/api/v1/affiliate/me").then(function (rec) { affiliate = rec || null; })
         .catch(function () { affiliate = null; });
@@ -431,7 +492,7 @@
         render();
       }).catch(function (err) {
         notif.items = notif.items || [];
-        notif.error = (err && err.message) || t("Notifications could not be loaded.", "বিজ্ঞপ্তি লোড করা যায়নি।");
+        notif.error = errText(err, "Notifications could not be loaded.", "বিজ্ঞপ্তি লোড করা যায়নি।");
         render();
       });
     }

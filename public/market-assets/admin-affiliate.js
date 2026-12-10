@@ -30,7 +30,8 @@
     function pct(v) {
       var n = num0(v); if (n === null) return '—';
       var p = n <= 1 ? n * 100 : n;
-      return (Math.round(p * 100) / 100) + '%';
+      /* L53 P3-18: BN digits (was raw 5% / 3.16% in BN). */
+      return A.fmtPct ? A.fmtPct(Math.round(p * 100) / 100) : (Math.round(p * 100) / 100) + '%';
     }
     function qs(obj) {
       var parts = [];
@@ -55,8 +56,9 @@
       };
     }
     function errMsg(err) {
-      if (!err) return L('Something went wrong.', 'কিছু একটা ভুল হয়েছে।');
-      return err.message || err.error || String(err);
+      /* L50 P3-17: never verbatim server text (500/EN-in-BN leak). */
+      if (A.localizedError) return A.localizedError(err);
+      return L('Something went wrong.', 'কিছু একটা ভুল হয়েছে।');
     }
     function isForbidden(err) { return err && (err.status === 403 || err.status === 401); }
     function mount(arg) {
@@ -122,10 +124,11 @@
         });
       }
     }
+    function statusLabel(v) { return A.statusLabel ? A.statusLabel(v) : String(v == null ? '' : v).replace(/_/g, ' '); }
     function badge(status) {
       if (!status) return '—';
       if (A.badge) { var b = A.badge(status); if (typeof b === 'string' && b) return b; }
-      return '<span class="adm-badge">' + esc(status) + '</span>';
+      return '<span class="adm-badge">' + esc(statusLabel(status)) + '</span>';
     }
     function banner(kind, en, bn) {
       return '<div class="adm-banner adm-banner-' + kind + '" role="note">' + esc(L(en, bn)) + '</div>';
@@ -189,7 +192,7 @@
     }
     function statusOptions(current, values) {
       return '<option value="">' + esc(L('All statuses', 'সব স্ট্যাটাস')) + '</option>' + values.map(function (v) {
-        return '<option value="' + esc(v) + '"' + (v === current ? ' selected' : '') + '>' + esc(v) + '</option>';
+        return '<option value="' + esc(v) + '"' + (v === current ? ' selected' : '') + '>' + esc(statusLabel(v)) + '</option>';
       }).join('');
     }
     function csvDownload(filename, rows) {
@@ -293,7 +296,7 @@
             [L('Email', 'ইমেইল'), pick(a, 'email')],
             [L('Code', 'কোড'), pick(a, 'code', 'affiliate_code', 'referral_code')],
             [L('Channel', 'চ্যানেল'), pick(a, 'channel')],
-            [L('Status', 'স্ট্যাটাস'), pick(a, 'status')],
+            [L('Status', 'স্ট্যাটাস'), pick(a, 'status') ? statusLabel(pick(a, 'status')) : undefined],
             [L('Commission rate', 'কমিশনের হার'), pick(a, 'commission_rate', 'rate') != null ? pct(pick(a, 'commission_rate', 'rate')) : undefined],
             [L('Clicks', 'ক্লিক'), pick(a, 'clicks', 'click_count', 'total_clicks') != null ? cnt(pick(a, 'clicks', 'click_count', 'total_clicks')) : (pick(res, 'clicks') != null ? cnt(pick(res, 'clicks')) : undefined)],
             [L('Orders', 'অর্ডার'), pick(a, 'orders', 'order_count', 'conversions') != null ? cnt(pick(a, 'orders', 'order_count', 'conversions')) : undefined],
@@ -406,7 +409,7 @@
           var clicks = num0(pick(lk, 'clicks', 'click_count'));
           var conv = num0(pick(lk, 'conversions', 'orders', 'conversion_count'));
           var rate = pick(lk, 'conversion_rate') != null ? pct(pick(lk, 'conversion_rate'))
-            : (clicks && conv !== null ? (Math.round((conv / clicks) * 10000) / 100) + '%' : '—');
+            : (clicks && conv !== null ? (A.fmtPct ? A.fmtPct(Math.round((conv / clicks) * 10000) / 100) : (Math.round((conv / clicks) * 10000) / 100) + '%') : '—');
           var dest = pick(lk, 'destination', 'destination_url', 'url', 'target_url');
           return '<tr><td>' + esc(pick(lk, 'affiliate_name', 'affiliate', 'affiliate_email') || '—') + '</td>' +
             '<td>' + esc(pick(lk, 'product_name', 'product', 'product_title') || '—') + '</td>' +
@@ -507,16 +510,25 @@
                 });
             ask.then(function (reason) {
               if (reason === null) return;
-              /* Duplicate-action guard: disable both buttons in the row. */
+              /* L51 P2-2: do NOT pre-disable btn — mutate() bails on
+                 btn.disabled, so the PATCH never fired. mutate disables
+                 btn synchronously (double-click guard); the sibling is
+                 disabled in the same tick after mutate starts and
+                 re-enabled if it fails (success reloads via load). */
               var row = btn.closest('tr');
-              if (row) row.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
-              mutate(btn, function () {
+              var siblings = row ? Array.prototype.slice.call(row.querySelectorAll('button')).filter(function (b) { return b !== btn; }) : [];
+              var done = mutate(btn, function () {
                 return A.api('/api/v1/admin/affiliate-commissions/' + encodeURIComponent(id), {
                   method: 'PATCH', body: { status: next, reason: reason || undefined }
                 });
               }, approve
                 ? L('Commission approved — record updated, no money moved.', 'কমিশন অনুমোদিত — রেকর্ড আপডেট হয়েছে, কোনো টাকা নড়েনি।')
                 : L('Commission rejected — record updated.', 'কমিশন প্রত্যাখ্যাত — রেকর্ড আপডেট হয়েছে।'), load);
+              siblings.forEach(function (b) { b.disabled = true; });
+              if (done && done.then) done.then(function () {
+                if (row && document.contains(row) && !btn.disabled)
+                  siblings.forEach(function (b) { b.disabled = false; });
+              });
             });
           });
         });
@@ -557,7 +569,7 @@
             '<td>' + badge(pick(a, 'status')) + '</td>' +
             '<td class="adm-num">' + cnt(c) + '</td>' +
             '<td class="adm-num">' + cnt(o) + '</td>' +
-            '<td class="adm-num">' + esc(c && o !== null ? (Math.round((o / c) * 10000) / 100) + '%' : '—') + '</td>' +
+            '<td class="adm-num">' + esc(c && o !== null ? (A.fmtPct ? A.fmtPct(Math.round((o / c) * 10000) / 100) : (Math.round((o / c) * 10000) / 100) + '%') : '—') + '</td>' +
             '<td class="adm-num">' + money(pick(a, 'commissions', 'total_commission', 'commission_total', 'total_commissions')) + '</td></tr>';
         }).join('');
         setContent(el, '<div class="adm-page">' + head +
