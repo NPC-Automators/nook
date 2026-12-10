@@ -54,9 +54,7 @@
   }
   function toastOk(msg) { try { A().toast(msg, "success"); } catch { A().toast(msg); } }
   function toastErr(err) {
-    /* L50 P3-17: never verbatim server text (500/EN-in-BN leak). */
-    const msg = A().localizedError ? A().localizedError(err)
-      : L("Something went wrong. Please try again.", "কিছু ভুল হয়েছে। আবার চেষ্টা করুন।");
+    const msg = (err && err.message) || L("Something went wrong. Please try again.", "কিছু ভুল হয়েছে। আবার চেষ্টা করুন।");
     try { A().toast(msg, "error"); } catch { A().toast(msg); }
   }
   function gapPanel({ todayTitle, today, neededTitle, needed }) {
@@ -191,7 +189,7 @@
             return `<tr>
               <td><strong>${esc(c.code || "—")}</strong></td>
               <td>${esc(c.store_name || c.store_id || c.scope || "—")}</td>
-              <td>${esc(A().statusLabel ? A().statusLabel(c.kind || c.type || c.stacking_type || "—") : (c.kind || c.type || c.stacking_type || "—"))}</td>
+              <td>${esc(c.kind || c.type || c.stacking_type || "—")}</td>
               <td class="adm-num">${esc(couponValue(c))}</td>
               <td class="adm-num">${esc(c.min_spend != null ? A().fmtTk(c.min_spend) : "—")}</td>
               <td class="adm-num">${esc(c.max_discount != null ? A().fmtTk(c.max_discount) : "—")}</td>

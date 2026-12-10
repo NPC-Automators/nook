@@ -23,15 +23,6 @@
      TEXT (links, View-all, Save lines). Button gradients and
      backgrounds keep --red (reported as a follow-up, not rebranded). */
   --red-text: #C2410C;
-  /* Audit U01: white label text on the old #FF641F->#F45116 button
-     gradient measured 2.96:1-3.48:1 (WCAG AA needs 4.5:1). Primary
-     buttons now use a darker SOLID token derived from the existing
-     --red-text (#C2410C): white on it is 5.18:1. Hover is the same
-     colour darkened to 88% (#AB390B): white on it is 6.32:1.
-     Brand #F45116 stays for accents (dots, borders, icons, badges'
-     outlines) where no white text sits on it. */
-  --brand-button: var(--red-text);
-  --brand-button-hover: #AB390B;
   --brand-bright: #FF641F;
   --page: #ffffff;
   --paper: #fff;
@@ -124,21 +115,13 @@ p {
   white-space: nowrap;
   border: 0;
 }
-/* Loop 51 FE-1 (E6 P2): z9 sat under the sticky .market-header
-   (z75) — focused skip link was completely invisible (0/9 hit-test)
-   on home/commerce/w shells. 130 matches admin/affiliate shells. */
 .skip {
   position: absolute;
-  z-index: 130;
+  z-index: 9;
   top: 4px;
   left: 4px;
   background: #fff;
   padding: 12px;
-}
-/* Loop 51 FE-1 (E6 P3-6): focus centre-obscured by the mobile
-   bottom nav — reserve scroll room below the focused element. */
-html {
-  scroll-padding-bottom: 76px;
 }
 .glyph {
   width: 21px;
@@ -194,16 +177,16 @@ html {
   border: 0;
   border-radius: 0 999px 999px 0;
   padding: 0 13px;
-  background: var(--brand-button);
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: white;
   font-size: 12px;
   font-weight: 750;
 }
 .search button:hover {
-  background: var(--brand-button-hover);
+  background: linear-gradient(135deg, #F45116, #E8490B);
 }
 .solid:hover {
-  background: var(--brand-button-hover);
+  background: linear-gradient(135deg, #F45116, #E8490B);
 }
 #cart-count {
   min-width: 20px;
@@ -211,15 +194,10 @@ html {
   display: inline-grid;
   place-items: center;
   border-radius: 20px;
-  background: var(--brand-button);
+  background: var(--red);
   color: #fff;
   padding: 0 3px;
   font-weight: 800;
-}
-/* Loop 22 FIX-FE1: hidden at zero (display above would otherwise beat
-   the UA [hidden] rule; the global [hidden] !important also covers). */
-#cart-count[hidden] {
-  display: none;
 }
 .workspace {
   display: grid;
@@ -388,8 +366,8 @@ html {
   border-color: var(--ink);
 }
 .filter[aria-pressed="true"] {
-  background: var(--brand-button);
-  border-color: var(--brand-button);
+  background: #F45116;
+  border-color: #F45116;
   color: white;
 }
 .product-grid {
@@ -584,7 +562,7 @@ html {
   position: absolute;
   left: 5px;
   top: 7px;
-  background: var(--brand-button);
+  background: var(--ax-pinkhot);
   color: #fff;
   padding: 3px 5px;
   border-radius: 4px;
@@ -684,92 +662,6 @@ html {
   padding: 16px;
   color: var(--muted);
 }
-/* Loop 39 FE-1 (E1 P3-1): did-you-mean slot under the zero-result
-   empty state. Fixed 44px row reserved in the first paint so the
-   verified correction fills it without shifting the deals rail
-   below (CLS); the link itself is a 44px target. */
-.did-you-mean {
-  grid-column: 1/-1;
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  margin: 0;
-  font-size: 14px;
-  color: var(--muted);
-}
-.did-you-mean a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  margin: 0 2px;
-  padding: 0 4px;
-  font-weight: 800;
-  color: var(--red-text, var(--ink));
-}
-/* Loop 28 FE-1: invalid sort/min/max/deals notice above the grid. */
-.invalid-param-notice {
-  border: 1px solid #FFE3D4;
-  border-radius: 8px;
-  background: #FFF1E9;
-  color: var(--ink);
-  padding: 10px 14px;
-  margin: 0 0 12px;
-  font-size: 14px;
-}
-/* Loop 46 FE-1 (E1 P3-3): typo-partial notice height reserve on the
-   home banner — the verdict is post-fetch, so market.js reserves
-   this box (invisible while empty) from the boot paint for likely
-   candidates and keeps the class on the filled notice so the box
-   never changes height. 1 line desktop / 2 lines phone / 3 lines
-   at 320, matching the EN+BN wrapped text. */
-.invalid-param-notice.typo-reserve { min-height: 43px; }
-.invalid-param-notice.typo-reserve:empty {
-  visibility: hidden;
-  border-color: transparent;
-  background: transparent;
-}
-@media (max-width: 760px) {
-  .invalid-param-notice.typo-reserve { min-height: 64px; }
-}
-@media (max-width: 400px) {
-  .invalid-param-notice.typo-reserve { min-height: 85px; }
-}
-/* Loop 34 FE-1: #page-notice reserves its settled height from the
-   first paint on page>1 views (market.js fills it with "Page X"
-   at boot, then "Page X of Y" or the over-range notice) — the
-   over-range verdict is only known post-fetch, and inserting the
-   box then shoved #product-grid down (CLS 0.02–0.08). One line
-   at desktop width, two at phone width, matching the wrapped
-   over-range text in EN + BN. */
-#page-notice { min-height: 43px; }
-@media (max-width: 760px) {
-  #page-notice { min-height: 64px; }
-}
-/* Loop 28 FE-1 round 3 (R FAIL 3): phone active-filter chip row.
-   Desktop keeps the chips inside the facet rail (this row never
-   displays, so 1280 geometry is unchanged); at <=760px the facet
-   form is inside the collapsed #facet-shell <details>, so the row
-   above .catalogue-body is the visible copy and the in-facet copy
-   hides (exactly one row even with the facet expanded). Chips get
-   the 44px tap floor here. Loop 29 FE-1: a ?seller= load now paints
-   the chip row filtered-from-start (discovery.js keeps the stated
-   seller applied), so the row is at its exact settled height from
-   the first paint — 44px chip + 12px .filter-chips margin = 56px,
-   which is also the .chips-pending reserve for any param the state
-   somehow dropped. The old home->filtered flip moved #workspace
-   +12px seconds after load (CLS 0.642/0.754). */
-#filter-chips-row { display: none; }
-@media (max-width: 760px) {
-  #filter-chips-row { display: block; }
-  #filter-chips-row[hidden] { display: none; }
-  #filter-chips-row.chips-pending { min-height: 56px; }
-  #filter-chips-row .filter-chip {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-  #search-facets .filter-chips { display: none; }
-}
 dialog {
   position: fixed;
   inset: 0 0 0 auto;
@@ -819,7 +711,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: var(--brand-button);
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: white;
   border: 0;
   border-radius: 999px;
@@ -1004,7 +896,7 @@ dialog::backdrop {
 /* Phase 4 — SuperDeals badge (AliExpress SuperDeals red) + bundle-deal tag,
    driven by Seller Center promotions in nook-market-seller-promotions. */
 .superdeals-badge {
-  background: var(--brand-button);
+  background: var(--ax-super);
   color: #fff;
   padding: 3px 6px;
   border-radius: 4px;
@@ -1149,7 +1041,7 @@ dialog::backdrop {
 .coupon-chip button {
   border: 0;
   border-radius: 999px;
-  background: var(--brand-button);
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: #fff;
   min-height: 44px;
   padding: 10px 12px;
@@ -1157,7 +1049,7 @@ dialog::backdrop {
   font-weight: 800;
 }
 .coupon-chip button:hover {
-  background: var(--brand-button-hover);
+  background: linear-gradient(135deg, #F45116, #E8490B);
 }
 .deals-subhead { font-size: 18px; margin: 8px 0 10px; letter-spacing: -.02em; }
 .deals-carousel {
@@ -1211,19 +1103,12 @@ dialog::backdrop {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #fff;
-  /* Loop 37 FE-1 r2: 76 -> 86px (desktop info 140 -> 150px with the
-     real 44px card-cart; <=900px padding below unchanged). */
-  padding-bottom: 106px; /* Loop 38 FE-1: +20, 44px coins-note slot */
+  padding-bottom: 76px;
   scroll-snap-align: start;
 }
-/* Loop 33 FE-1 (E1 P3-C1, deals-390 CLS 0.002443 EN / 0.001592 BN):
-   the rail .product-info is now 170px at <=900px in BOTH languages
-   (measured 320–900, EN+BN — the 150/156px the Loop 17/20 padding
-   was sized from no longer holds), so the skeleton card under-
-   reserved by 20px EN / 14px BN and #catalogue dropped that far
-   when the ready block swapped in. Padding = info − 64 = 106px. */
 @media (max-width: 900px) {
-  .deals-carousel .deals-skel-card { flex-basis: calc((100% - 16px) / 3); padding-bottom: 106px; }
+  .deals-carousel .deals-skel-card { flex-basis: calc((100% - 16px) / 3); padding-bottom: 86px; }
+  html[lang="bn"] .deals-carousel .deals-skel-card { padding-bottom: 92px; }
 }
 /* Council Loop 20 (FIX-FE1, deals @768 BN skeleton 603.48 → ready
    597.48, CLS 0.000563): the BN +6px info height only holds while
@@ -1232,8 +1117,9 @@ dialog::backdrop {
    ≤613px (390/360 exactness untouched) and 150px — same as EN —
    from 614px through 900px, so the BN skeleton padding drops back
    to the EN 86px in that band and the reserve is exact. */
-/* (Loop 33 FE-1: the BN 614–900px padding step above is gone — BN
-   info is 170px there too now, same 106px as EN.) */
+@media (min-width: 614px) and (max-width: 900px) {
+  html[lang="bn"] .deals-carousel .deals-skel-card { padding-bottom: 86px; }
+}
 /* Council Loop 19 (FIX-FE1 round 2, deals CLS 0.0015 @1025 BN): the
    Loop 17 "140px above 900px" info height only holds once the rail
    card is wide enough for the coins note to fit its 24px slot. Below
@@ -1241,15 +1127,11 @@ dialog::backdrop {
    2026-12-08: EN info 146 at 901–1020px, BN (longer note) 146 at
    901–1222px, 140 above each edge (1280 exactness untouched). The
    skeleton padding follows: 82px (= 146 − 64) inside those bands. */
-/* Loop 37 FE-1 r2: padding 82->92px with the 44px card-cart, and
-   the EN band edge re-measured 1020 -> 1046px (rail info is 156px
-   at 901-1046 EN, 150px from 1047; the stale edge left a 6px
-   skeleton->real jump, CLS 0.001 deals EN @1024). */
-@media (min-width: 901px) and (max-width: 1046px) {
-  .deals-carousel .deals-skel-card { padding-bottom: 106px; }
+@media (min-width: 901px) and (max-width: 1020px) {
+  .deals-carousel .deals-skel-card { padding-bottom: 82px; }
 }
 @media (min-width: 901px) and (max-width: 1222px) {
-  html[lang="bn"] .deals-carousel .deals-skel-card { padding-bottom: 106px; } /* Loop 37 FE-1 r2: 82->92, 44px card-cart */
+  html[lang="bn"] .deals-carousel .deals-skel-card { padding-bottom: 82px; }
 }
 @media (max-width: 560px) {
   .deals-carousel .deals-skel-card { flex-basis: calc((100% - 8px) / 2); }
@@ -1290,7 +1172,7 @@ dialog::backdrop {
   white-space: nowrap;
 }
 .deal-pill:hover { border-color: var(--ink); }
-.deal-pill[aria-pressed="true"] { background: var(--brand-button); border-color: var(--brand-button); color: #fff; }
+.deal-pill[aria-pressed="true"] { background: #F45116; border-color: #F45116; color: #fff; }
 .trending-searches { padding: 18px clamp(10px, 1.1vw, 24px); border-top: 1px solid var(--line); }
 .trending-searches h2 { font-size: 15px; margin-bottom: 8px; }
 .trending-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1480,17 +1362,11 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
 .hero-row.title-only .sale-hero-inner { padding: 0; gap: 0; }
 .hero-row.title-only .sale-hero-headline { font-size: clamp(24px, 2.6vw, 32px); }
 .hero-row.title-only .sale-hero-sub,
-.hero-row.title-only .sale-hero-offer,
 .hero-row.title-only .sale-hero-cta,
 .hero-row.title-only .sale-hero-photo,
 .hero-row.title-only .hero-controls,
 .hero-row.title-only .hero-rail { display: none; }
 .sale-hero-headline { font-size: clamp(28px, 5vw, 56px); line-height: 1.02; letter-spacing: -0.04em; font-weight: 800; }
-/* Loop 37 FE-1 (E1 P3-5): a long single-token query in the browse
-   H1 (capped at 48 chars in market.js) must wrap, never clip
-   mid-glyph at the viewport edge. Same for the catalogue h2. */
-.hero-row.title-only .sale-hero-headline,
-#catalogue-title { overflow-wrap: anywhere; }
 .sale-hero-headline a {
   background: linear-gradient(90deg, #FF641F, #F45116);
   -webkit-background-clip: text;
@@ -1518,14 +1394,14 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
   flex: none;
   border: 0;
   border-radius: 999px;
-  background: var(--brand-button);
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: #fff;
   min-height: 44px;
   padding: 12px 14px;
   font-size: 12px;
   font-weight: 800;
 }
-.coupon-copy:hover { background: var(--brand-button-hover); }
+.coupon-copy:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
 /* Loop 2 W2 (L2-W4-X2, root cause): the hero controls' flex-basis: 100%
    (storefront.css:1717) steals the flex line's space at 1280 — the hero
    is nowrap there, so the controls sit on the same line and squeeze this
@@ -1537,7 +1413,7 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--brand-button);
+  background: var(--ax-pinkhot);
   color: #fff;
   border-radius: 12px;
   padding: 12px 18px;
@@ -1797,8 +1673,6 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
    suite.css:1846) already has this rule; home was missing it. */
 @media (hover: none) { .product-card .card-hover { opacity: 1; pointer-events: auto; } }
 .preview-btn {
-  /* Loop 27 FE-1 (E7 tap44): overlay is absolute, so 44px costs no CLS. */
-  min-height: 44px;
   flex: 1;
   min-width: 0;
   border: 0;
@@ -1811,7 +1685,6 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
   font-weight: 800;
 }
 .similar-btn {
-  min-height: 44px;
   flex: 1;
   min-width: 0;
   display: grid;
@@ -1841,26 +1714,8 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
 body.search-view .more-loading[hidden] { display: block !important; visibility: hidden; }
 /* Loop 7 I3 — "Load more" after the auto-append cap: centred button
    under the feed. The global [hidden] rule (display:none !important)
-   keeps it hidden until the cap is reached.
-   Council Loop 26 FE-1: with the feed chain fixed, the cap is
-   actually reached mid-scroll (deals jump/stepwise) and the
-   button appearing would shove the in-viewport footer down
-   60px. Reserve its box for the whole browse view, same
-   visibility treatment as .more-loading above, so
-   showing/hiding moves nothing. */
-.more-load { display: block; margin: 14px auto 4px; min-height: 44px; min-width: 160px; text-align: center; }
-body.search-view .more-load[hidden] { display: block !important; visibility: hidden; }
-.more-load[aria-disabled="true"] { opacity: .55; cursor: default; }
-/* Loop 33 FE-1 (E1 P3-C2): the numbered page links are visible and
-   keyboard-focusable on browse views now (market.js unhides the nav
-   when pages > 1) — 44px targets at every width, not just phones. */
-.result-pages a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-}
+   keeps it hidden until the cap is reached. */
+.more-load { display: block; margin: 14px auto 4px; }
 #more-sentinel { height: 1px; }
 
 /* Popular searches: pipe-separated links + Show more. */
@@ -1928,7 +1783,7 @@ body.reduced-footer .trending-searches { display: none; }
   align-items: center;
   gap: 10px;
   width: 34px;
-  background: var(--brand-button);
+  background: var(--ax-pinkhot);
   color: #fff;
   border-radius: 0 10px 10px 0;
   box-shadow: 0 8px 28px rgb(25 25 25 / 0.2);
@@ -1975,19 +1830,7 @@ body.reduced-footer .trending-searches { display: none; }
 .coupon-center-view { display: grid; gap: 20px; padding: 8px 0 24px; }
 .coupon-center-head h2 { font-size: clamp(22px, 2.4vw, 32px); letter-spacing: -.03em; }
 .coupon-center-head p { margin-top: 6px; color: var(--muted); font-size: 13px; max-width: 640px; }
-/* Council Loop 26 FE-1 (E7 P3): the standalone wallet link
-   measured 150x16 EN / 150x17 BN @390 — under the 24px tap
-   floor. Same inline-flex + 44px treatment as
-   .coupon-center-link a below; it sits on its own line under
-   the intro, so the taller box breaks no layout. */
-.coupon-center-head a {
-  color: var(--red-text);
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 2px 0;
-}
+.coupon-center-head a { color: var(--red-text); font-weight: 700; }
 .coupon-center-view h3 { font-size: 18px; margin: 4px 0 10px; letter-spacing: -.02em; }
 .coupon-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .coupon-tile { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 12px; }
@@ -2018,7 +1861,7 @@ body.reduced-footer .trending-searches { display: none; }
 .coupon-type--store { background: #FFF1E9; color: var(--red-text); }
 .coupon-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .coupon-pill { border: 1px solid var(--line); border-radius: 999px; background: #fff; padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer; }
-.coupon-pill[aria-pressed="true"] { background: var(--brand-button); color: #fff; border-color: var(--brand-button); }
+.coupon-pill[aria-pressed="true"] { background: #F45116; color: #fff; border-color: #F45116; }
 .coupon-center-link { margin: 4px 0 0; font-size: 13px; }
 /* Council Loop 11 (FE-1, E7 P3): bare inline link measured 242x16 EN /
    173x17 BN — under the 24px tap minimum. inline-flex + 44px
@@ -2111,7 +1954,7 @@ body.reduced-footer .trending-searches { display: none; }
 .help-article-body { font-size: 15px; line-height: 1.6; max-width: 720px; }
 /* Eva widget + full page */
 #eva-widget { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
-.eva-pill { background: var(--brand-button); color: #fff; border: 0; border-radius: 999px; padding: 12px 20px; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
+.eva-pill { background: linear-gradient(135deg, #FF641F, #F45116); color: #fff; border: 0; border-radius: 999px; padding: 12px 20px; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
 /* Loop 2 W2 (F-C3): at ≤760px the fixed mobile bottom nav (56px tall,
    z-index 90) paints over the pill (z-index 60) — only a 5px red sliver
    showed and the pill was unclickable. Lift it clear of the nav, plus
@@ -2144,7 +1987,7 @@ body.reduced-footer .trending-searches { display: none; }
 .eva-full-head h1 { margin: 0; }
 .eva-full-head p { margin: 0; }
 .eva-full-head .quiet { margin-left: auto; }
-.eva-avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--brand-button); color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 700; flex: none; }
+.eva-avatar { width: 44px; height: 44px; border-radius: 50%; background: #F45116; color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 700; flex: none; }
 .eva-topic-card { background: #fff; border: 1px solid #EAEAEA; border-radius: 12px; padding: 16px; margin-top: 16px; }
 .eva-topic-card .eva-log { max-height: 380px; }
 .eva-history { background: #fff; border: 1px solid #EAEAEA; border-radius: 12px; padding: 14px; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -2220,30 +2063,16 @@ body.reduced-footer .trending-searches { display: none; }
    height from the first paint (discovery.js renders the shell before
    brands hydrate), so the price fieldset below it never moves when
    the list lands. Heights measured settled @1280 EN+BN: home
-   catalogue (#search-facets) 620px, commerce search (.search-facets)
-   636px (larger radios); home @390 is 652px. (Loop 27 FE-1 tap44:
-   home reserves re-measured with 44px rows, EN1280/BN390.) A scoped set with
+   catalogue (#search-facets) 440px, commerce search (.search-facets)
+   636px (larger radios); home @390 is 466px. A scoped set with
    fewer than 8 brands settles shorter and simply leaves whitespace
    inside the group box instead of shifting the rail. */
-#search-facets .facet-brand { min-height: 620px; }
+#search-facets .facet-brand { min-height: 440px; }
 .search-facets .facet-brand { min-height: 636px; }
 @media (max-width: 760px) {
-  #search-facets .facet-brand { min-height: 652px; }
+  #search-facets .facet-brand { min-height: 466px; }
 }
 .brand-more { align-self: flex-start; padding: 4px 0; }
-/* Loop 37 FE-1 (E1 P3-5): the >=901px block floors .brand-more at
-   44px, but the tablet band was missed — deals @768 measured
-   "Show all 67 brands" 120x26 and the brand-search input h40.
-   Floor both at 44px at <=900px too (390 included: the facet sits
-   in the collapsed shell there, same controls when expanded). */
-@media (max-width: 900px) {
-  .brand-more {
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-  }
-  .brand-search input { min-height: 44px; }
-}
 .brand-none { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 
 /* --- Home grid skeletons: clean cards (market.js cleanCardHTML) use a
@@ -2345,7 +2174,7 @@ body.reduced-footer .trending-searches { display: none; }
   font-weight: 800;
 }
 .sale-hero-headline .hero-line-1 { display: block; color: var(--ink); }
-.sale-hero-headline .hero-line-2 { display: block; color: var(--red-text); }
+.sale-hero-headline .hero-line-2 { display: block; color: #F45116; }
 .sale-hero-sub { font-size: 15px; font-weight: 600; color: #55555F; }
 .sale-hero-cta {
   display: inline-flex;
@@ -2356,13 +2185,13 @@ body.reduced-footer .trending-searches { display: none; }
   min-height: 44px;
   padding: 12px 24px;
   border-radius: 999px;
-  background: var(--brand-button);
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: #fff;
   font-size: 14px;
   font-weight: 800;
   white-space: nowrap;
 }
-.sale-hero-cta:hover { background: var(--brand-button-hover); }
+.sale-hero-cta:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
 .sale-hero-photo {
   display: grid;
   place-items: center;
@@ -2391,61 +2220,13 @@ body.reduced-footer .trending-searches { display: none; }
   border-radius: 12px;
   background: var(--peach-deep);
 }
-/* Audit U07: the featured slide's real name/price/discount, set from
-   live catalogue data by market.js (never hard-coded). Two lines are
-   reserved so rotation does not shift the CTA. */
-.sale-hero-offer {
-  font-size: 14px;
-  line-height: 1.45;
-  font-weight: 600;
-  color: var(--ink);
-  max-width: 42ch;
-  min-height: 2.9em;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-/* Loop 47 FE-1 (E6 P2-1 + E8 home CLS): the whole price line was one
-   nowrap span — on phones it overflowed the text column, the 2-line
-   clamp cut the price, and slide-to-slide width changes reflowed
-   the hero (EN390 CLS 0.0134). Parts wrap between separators now
-   (market.js emits .hero-offer-part spans), and the product name
-   takes its own line so rotation never moves it sideways. The
-   reserved min-height above keeps the box height constant. */
-.sale-hero-offer .hero-offer-price { font-weight: 800; color: var(--red-text); }
-.sale-hero-offer .hero-offer-part { white-space: nowrap; }
-.sale-hero-offer #hero-offer-name {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sale-hero-inner, .sale-hero-photo { min-width: 0; }
 .hero-controls {
   position: absolute;
   bottom: 8px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
-/* Audit U04: persistent visible pause/play for the auto-rotating hero. */
-/* Loop 47 FE-1 (E6 P2-1): pause was h40 at every width — 44px floor. */
-.hero-pause {
-  min-height: 44px;
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.94);
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.hero-pause:hover { border-color: var(--ink); }
 .sale-hero .hero-dots { gap: 0; }
 .sale-hero .hero-dot { width: 28px; height: 28px; }
 .sale-hero .hero-dot span { background: rgb(25 25 25 / 0.25); }
@@ -2506,8 +2287,7 @@ body.reduced-footer .trending-searches { display: none; }
    width/language (measured 181.7->309.7 @1280 EN+BN, 180->308
    @390); skeleton card = width (square media) + 64px of lines/gaps,
    so 64px bottom padding makes skeleton == real exactly. */
-/* Loop 37 FE-1 r2: 64 -> 74px with the real 44px card-cart. */
-#deals-row .skeleton-card { padding-bottom: 94px; } /* Loop 38 FE-1: +20, 44px coins-note slot */
+#deals-row .skeleton-card { padding-bottom: 64px; }
 /* Council Loop 3 (SFE1, deals rail slices the last card): fixed 190px
    cards + 8px gaps never divide the track width (6 x 190 + 5 x 8 =
    1180 > 1140), so the last visible card was always cut mid-title.
@@ -2564,18 +2344,8 @@ body.reduced-footer .trending-searches { display: none; }
      without this reset all 15 homepage cart buttons pile at one spot
      (nearest positioned ancestor) and no card shows its own button. */
   position: static;
-  /* Council Loop 37 FE-1 round 2 (desktop taps): real 44x44 box at
-     every width (was 34px above 900px with only a Loop 31 pseudo
-     hit area — the audit measures the box, and a pseudo is not a
-     target). Price row is nowrap with an ellipsising old price
-     (Loop 1/3 below), so the +10px width comes out of the old-price
-     slack, never a wrap; the +10px height grows every clean card
-     uniformly and the skeleton reserves below follow by +10px
-     (#deals-row skeleton 64->74, deals-skel-card 76->86 / 82->92,
-     storefront.css #deals-row:empty 246->256). <=900px was already
-     44px (D1-16), so phones/tablets are unchanged. */
-  width: 44px;
-  height: 44px;
+  width: 34px;
+  height: 34px;
   border-radius: 8px;
   background: var(--red-soft);
   border: 0;
@@ -2592,13 +2362,7 @@ body.reduced-footer .trending-searches { display: none; }
    Council Loop 4 (SFE1, P3): the slot is 24px now, not 15px — the
    out-of-stock "Check availability" button inside it must be a
    ≥24px tappable, so the reserve grows with it and rows stay even. */
-/* Loop 38 FE-1 (E8, F1-5): Check availability was 99x24 above
-   900px (44px only <=900px). The slot reserve is 44px at every
-   width now, so the button is a real 44px target on desktop too
-   and rows stay even; skeleton reserves follow +20px desktop
-   (#deals-row 74->94, deals-skel-card 86/92->106 — the wrapped-note
-   bands land at the same 170px info once the slot is 44px). */
-.clean-card .coins-note { min-height: 44px; margin: 4px 0 0; line-height: 15px; }
+.clean-card .coins-note { min-height: 24px; margin: 4px 0 0; line-height: 15px; }
 /* Council Loop 1 P3: "Out of stock" badge on the photo (dark pill,
    same 11px/800 badge treatment as .choice-badge) — it lives in the
    fixed-aspect photo area, so it adds no card height. */
@@ -2641,10 +2405,9 @@ body.search-view .clean-card .old-price { font-size: 10px; }
    + 16px line-height, border-box), and the slot reserve grew to match,
    so an out-of-stock card stays exactly as tall as any other card. */
 .clean-card .coins-note .result-action--inline {
-  display: flex;
-  align-items: center;
+  display: block;
   text-align: left;
-  min-height: 44px;
+  min-height: 24px;
   margin-top: 0; /* overrides .clean-card .result-action's 8px margin-top,
     which otherwise inflates this 24px slot to 32px */
   border: 0;
@@ -2679,7 +2442,7 @@ body.search-view .clean-card .old-price { font-size: 10px; }
 }
 .category-copy { display: grid; align-content: space-between; gap: 8px; min-width: 0; }
 .category-copy h3 { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
-.category-explore { color: var(--red-text); font-size: 13px; font-weight: 800; white-space: nowrap; /* Council Loop 5 (SFE1, E7-P3-4): 19.5px tall, under the 24px tap floor. */ display: inline-flex; align-items: center; min-height: 44px; }
+.category-explore { color: var(--red-text); font-size: 13px; font-weight: 800; white-space: nowrap; /* Council Loop 5 (SFE1, E7-P3-4): 19.5px tall, under the 24px tap floor. */ display: inline-flex; align-items: center; min-height: 24px; }
 .category-explore:hover { text-decoration: underline; }
 .category-thumbs {
   display: grid;
@@ -2765,17 +2528,6 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
    the intended one-row flex here; the (1,1,0) id selector wins. */
 #search-facets .facet-radio { display: flex; align-items: center; gap: 7px; }
 #search-facets .facet-radio input { flex: none; margin: 0; }
-/* Loop 27 FE-1 (E7 tap44): filter rows to the 44px tap floor. Rows are
-   in the first-paint facet render (CSS in <head>), so no CLS; the
-   brand-group reserves above are re-measured for the taller rows.
-   Commerce search facets share the discovery markup — cover them too. */
-#search-facets .facet-radio,
-#search-facets .facet-check,
-.search-facets .facet-radio,
-.search-facets .facet-check,
-.home-facet-group .facet-check { min-height: 44px; align-items: center; }
-/* Guest/empty drawer Continue-shopping CTA (market.js) at 44px. */
-#panel-body .solid { min-height: 44px; }
 
 /* ---- Footer: peach, reference columns + newsletter ---- */
 .site-footer {
@@ -2834,19 +2586,12 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
   width: 44px;
   min-height: 44px;
   border: 0;
-  background: var(--brand-button);
+  background: linear-gradient(135deg, #FF641F, #F45116);
   color: #fff;
   font-size: 18px;
   line-height: 1;
 }
 .newsletter-note { margin-top: 8px; font-size: 12px; color: var(--muted); }
-/* Audit F14: newsletter has no backend yet — availability is stated
-   BEFORE the form and the controls are visibly disabled, so the form
-   never reads as a working subscribe affordance. */
-.footer-newsletter .newsletter-availability { color: var(--ink); font-weight: 600; }
-.footer-newsletter input:disabled { background: var(--tile); color: var(--muted); cursor: not-allowed; }
-.footer-newsletter input:disabled::placeholder { color: var(--muted); }
-.footer-newsletter button[type="submit"]:disabled { background: var(--muted); cursor: not-allowed; }
 .footer-seo { padding: 20px 0; border-bottom: 1px solid var(--peach-deep); }
 .footer-bottom {
   display: flex;
@@ -2935,55 +2680,9 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
 }
 /* D1-09: hero dots are bottom-centre and crossed the Shop Now CTA at
    390/320px. On phones park them bottom-right over the photo column
-   (its 30px bottom padding already reserves the strip).
-   Loop 47 FE-1 (E6 P2-1): the pause pill joined the dots row and
-   the cluster (pause + 3x44px dots) is wider than the photo column,
-   so bottom-right parking overlapped the deal CTA by 60px @390 and
-   the full pause width @320, covering its label and stealing taps.
-   On phones the controls are now an in-flow row under both hero
-   columns (pause left, dots right) — nothing overlays the CTA.
-   min-height reserves the row before JS unhides pause/fills dots,
-   so the hero height never changes when they land (CLS). The
-   photo's 30px bottom padding existed only for the old overlay. */
+   (its 30px bottom padding already reserves the strip). */
 @media (max-width: 560px) {
-  .sale-hero .hero-controls {
-    position: static;
-    transform: none;
-    grid-column: 1 / -1;
-    justify-content: space-between;
-    /* 44px targets + 12px bottom padding, border-box: reserving
-       only 44 grew the row 44->56 when pause/dots landed (CLS). */
-    min-height: 56px;
-    padding: 0 16px 12px;
-  }
-  /* Reserve the filled dots width (3 slides x 44px) so the dots do
-     not slide sideways when pause unhides / dots fill. */
-  .sale-hero .hero-dots { min-width: 132px; justify-content: flex-end; }
-  .sale-hero .sale-hero-photo { padding-bottom: 10px; overflow: hidden; }
-  /* EN sub reserve (E8 home EN390 CLS 0.0134): the inner grid
-     column is sized by the widest item — the static CTA label
-     (192px) before the catalogue lands, the featured-deal CTA
-     (167px) after — so the EN sub rewrapped 2->3 lines and the
-     hero grew 23px, shoving offer/CTA/controls/rail. At <=420px
-     the settled sub is 3 lines (68px; measured 414/390/360/320),
-     so reserve that height from first paint. BN sub is 2 lines
-     before and after, and wider phones settle at 2 lines — both
-     untouched. */
-  @media (max-width: 420px) {
-    html[lang="en"] .sale-hero-sub { min-height: 68px; }
-  }
-  /* The landing photo's intrinsic width widened its grid track and
-     squeezed the text column (EN sub rewrapped 2->3 lines, hero
-     grew 35px — the EN390 CLS). The image must never size the
-     track: tracks keep their 1.12fr/1fr split from first paint. */
-  .sale-hero .sale-hero-photo img { min-width: 0; max-width: 100%; }
-  /* Offer gets a third line on phones (price wraps between parts,
-     name on its own line) with the height reserved up front, so
-     the price is never clamp-cut and rotation cannot shift. */
-  .sale-hero-offer {
-    min-height: 4.35em;
-    -webkit-line-clamp: 3;
-  }
+  .sale-hero .hero-controls { left: auto; right: 10px; transform: none; }
 }
 /* D1-16: touch-width hit areas to the 44px floor (filter pills were
    33px, cart 34px, heart 36px). Visual glyphs unchanged. */
@@ -2992,23 +2691,6 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
   .clean-card .save { width: 44px; height: 44px; }
   .clean-card .card-cart { width: 44px; height: 44px; }
   .sale-hero .hero-dot { width: 44px; height: 44px; }
-  /* Loop 30 FE-1 (home tap, primary 2): at 390 the last two
-     main-content targets under the 44px floor were the facet
-     "Clear" text-button (31px wide) and the out-of-stock
-     "Check availability" inline action (24px tall, the WCAG-AA
-     floor but under the site's 44px touch floor). Clear gets a
-     44x44 box; the coins-note slot reserve grows 24->44px on
-     EVERY clean card (not just out-of-stock) so rows stay even,
-     and the deals skeleton reserve grows by the same 20px so
-     skeleton == real and nothing shifts when deals land. */
-  [data-search-clear] { min-width: 44px; min-height: 44px; justify-content: center; }
-  .clean-card .coins-note { min-height: 44px; }
-  .clean-card .coins-note .result-action--inline {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-  }
-  #deals-row .skeleton-card { padding-bottom: 84px; }
 }
 /* D1-11: filter-pill scroller clipped mid-pill with no cue. Inset
    right shadow + snap so scrollability reads at a glance. */
@@ -3031,18 +2713,10 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
   .sort select,
   .brand-search input,
   .footer-newsletter input,
-  .feedback-label textarea { font-size: 16px; }
-}
-/* Council Loop 22 FIX-FE1 (E7 static note): help-search (15px base),
-   help-order-lookup (15px) and eva-composer (14px) were only covered
-   by the <=650px block above; extend them to the full mobile band
-   (<=760px, the bottom-nav breakpoint) so large phones / small
-   tablets in portrait do not iOS-zoom on focus either. Desktop
-   sizes unchanged; placeholders measured fitting at 390px. */
-@media (max-width: 760px) {
   .help-search input,
   .help-order-lookup input,
-  .eva-composer input { font-size: 16px; }
+  .eva-composer input,
+  .feedback-label textarea { font-size: 16px; }
 }
 
 /* Parallel-copy D1-14 port: toast z-index 4 sat below the header,
@@ -3057,126 +2731,4 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
   padding-top: 16px;
   column-gap: 24px;
   row-gap: 0;
-}
-
-/* Council Loop 31 FE-1 (tap<44, primary controls, desktop band):
-   <=900px already floors these at 44px (D1-16/Loop 30). Above that
-   the remaining primary controls under 44 were the card cart button
-   (34px — a real 44px box wraps the price row, see the Loop 1/3
-   notes above, so it gets a 44px hit area via an inset pseudo-
-   element: visual box and layout unchanged), the hero dots (28px;
-   .hero-controls is absolutely positioned, so a real 44px box grows
-   over the hero and shifts nothing), the sort select (35px), facet
-   group summaries (38-40px), the facet Clear / Show-all text
-   buttons and the footer View-more toggle (26-30px), and the
-   Retail/Wholesale purchase-mode links (30px). Dense chips (filter
-   pills, facet radios, footer link lists) are deliberately left. */
-@media (min-width: 901px) {
-  /* Loop 37 FE-1 r2: the card-cart pseudo hit area that lived here
-     is gone — the button is a real 44x44 box now (base rule above),
-     so the pseudo would only inflate the hit area to 54px over the
-     price text. */
-  .sale-hero .hero-dot { width: 44px; height: 44px; }
-  .sort select { min-height: 44px; }
-  .facet-group > summary,
-  .home-facet-group > summary {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-  }
-  [data-search-clear] { min-width: 44px; min-height: 44px; justify-content: center; }
-  .brand-more,
-  #seo-toggle { min-height: 44px; }
-  #facet-shell > summary {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-  }
-}
-/* Purchase-mode links were 30px at every width; 44px everywhere,
-   with the pre-render reserve grown to match (storefront.css
-   .campaign-browse reserves the filled height so results landing
-   cannot shove .catalogue-body — 30px reserve + 44px links was a
-   measured 0.0064/0.0107 CLS on search/deals @1280). */
-#purchase-modes { min-height: 44px; }
-#purchase-modes a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-}
-
-/* Council Loop 43 FE-1 (E1 P3-4): thin-department depth block —
-   honest small-selection note + related-department chips above
-   the catalogue grid (market.js syncDeptDepth, painted pre-paint
-   at boot so it never inserts late; sentence min-height reserves
-   two phone lines so the exact-count update cannot shift). */
-.dept-depth { margin: 4px 0 12px; }
-.dept-depth p {
-  margin: 0 0 8px;
-  color: var(--muted, #66666F);
-  font-size: 14px;
-  line-height: 1.45;
-  min-height: 1.45em;
-}
-.dept-depth-links { display: flex; flex-wrap: wrap; gap: 8px; }
-.dept-depth-links a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 6px 14px;
-  border: 1px solid var(--line, #EAEAEA);
-  border-radius: 999px;
-  background: var(--surface, #fff);
-  color: var(--ink, #19191F);
-  font-size: 14px;
-  font-weight: 650;
-  text-decoration: none;
-}
-.dept-depth-links a:hover { border-color: var(--ax-red, #F45116); color: var(--ax-red, #F45116); }
-@media (max-width: 760px) {
-  .dept-depth p { min-height: 2.9em; }
-}
-/* Loop 44 FE-1 (E1 P3-1): dept 320 CLS 0.070 EN / 0.088 BN — the
-   settled note wraps to 3 lines at 320 while the boot note took the
-   2-line reserve, growing #dept-depth h197->217. Reserve 3 lines at
-   <=360px so boot and settled heights match. */
-@media (max-width: 360px) {
-  .dept-depth p { min-height: 4.35em; }
-  /* Loop 44 FE-1 (E1 P3-1, real culprit): #result-count is 0px wide
-     until render fills it ("1-8 of 8 results" 84px EN / 135px BN),
-     so at 320 the sort label starts on the title row and wraps to
-     its own row when the count lands — head h65->101, everything
-     below shifts 36px (CLS 0.068 EN / 0.088 BN). The settled layout
-     always wraps at <=360, so wrap from first paint. */
-  .catalogue-head .sort { flex-basis: 100%; }
-}
-
-/* Loop 43 FE-1 r2 (FE-2 handoff, E6 P3-3): forced-colors mirror of
-   suite.css for the home shell — index.html loads market.css first,
-   and the home header glyph icons (search/wishlist/cart/account,
-   CSS-mask .glyph) were stripped to blank boxes because FC discards
-   background colours. Paint the mask in ButtonText so the glyph
-   shape survives; badges/labels keep a visible border; focus stays
-   a system outline. Same rules as suite.css, plus the home-only
-   badge classes (.offer/.choice-badge/.oos-badge/#cart-count). */
-@media (forced-colors: active) {
-  .glyph { background-color: ButtonText !important; forced-color-adjust: none; }
-  .ad-label, .bf-tag, .superdeals-badge, .discount-pct, .welcome-strip,
-  .bundle-tag, .review-chip, .filter-chip,
-  .offer, .choice-badge, .oos-badge, .card-label, .coupons-eligible,
-  #cart-count { border: 1px solid ButtonText; }
-  .product-no-image svg, .img-fallback-label { color: ButtonText; }
-  a:focus-visible, button:focus-visible, input:focus-visible,
-  select:focus-visible, textarea:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
-}
-
-/* Loop 52 FE-1 (E6 P3-4): clear-filters was 67x30 at 768 (the
-   .text-button 44px rule stops at 760) — the one sub-44 tap. */
-[data-clear-filters] {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 6px 8px;
-  box-sizing: border-box;
-  vertical-align: middle;
 }

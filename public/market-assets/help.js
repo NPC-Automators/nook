@@ -71,28 +71,28 @@ const ARTICLES = {
   track: {
     title: "Track Parcel",
     group: "Shipping & delivery",
-    keywords: "track parcel package delivery where is my order shipped ট্র্যাক অর্ডার পার্সেল ডেলিভারি",
+    keywords: "track parcel package delivery where is my order shipped",
     kind: "picker",
     picker: "track",
   },
   return: {
     title: "Return Goods",
     group: "Returns",
-    keywords: "return goods send back refund return label ফেরত পণ্য ফেরত রিটার্ন",
+    keywords: "return goods send back refund return label",
     kind: "picker",
     picker: "return",
   },
   refund: {
     title: "Refund Progress",
     group: "Refunds",
-    keywords: "refund progress status money back repaid রিফান্ড টাকা ফেরত",
+    keywords: "refund progress status money back repaid",
     kind: "picker",
     picker: "refund",
   },
   cancel: {
     title: "Cancel Order",
     group: "Ordering & payment",
-    keywords: "cancel order stop order undo purchase অর্ডার বাতিল বাতিল",
+    keywords: "cancel order stop order undo purchase",
     kind: "picker",
     picker: "cancel",
   },
@@ -107,16 +107,16 @@ const ARTICLES = {
   "seller-nonresponse": A(
     "Seller Non-Response",
     "Searching & communicating",
-    "seller no response not responding replying silent ignores messages বিক্রেতা উত্তর দিচ্ছে না",
-    `<p>Seller messaging isn't available on Nook yet — there is no message centre, so a seller cannot reply to a message. For anything that needs an answer, open a dispute from the order and describe what you need. Once a dispute is open, the seller has <strong>5 days</strong> to respond — the deadline shows on the dispute. If the seller still does not respond within 5 days, the dispute escalates to Nook mediation automatically, or you can escalate it yourself any time from the Disputes tab. The seller may also propose a partial refund (a counter-offer), which you can accept or reject.</p>
+    "seller no response not replying silent ignores messages",
+    `<p>If a seller does not reply to your message, open a dispute from the order and describe what you asked. Once a dispute is open, the seller has <strong>5 days</strong> to respond — the deadline shows on the dispute. If the seller still does not respond within 5 days, the dispute escalates to Nook mediation automatically, or you can escalate it yourself any time from the Disputes tab. The seller may also propose a partial refund (a counter-offer), which you can accept or reject.</p>
      <p>Open a dispute from <a href="/commerce.html?view=orders">Orders &amp; returns</a> — pick the order, choose <strong>Open dispute</strong>, and write what happened. Do not open a second dispute for the same order while one is already open. There is no 48-hour reply rule on Nook — the only response deadline is the 5-day dispute clock.</p>`,
-    `<p>Nook-এ বিক্রেতাকে বার্তা পাঠানোর উপায় এখনো নেই — কোনো মেসেজ সেন্টার নেই, তাই বিক্রেতা বার্তার উত্তর দিতে পারেন না। উত্তরের প্রয়োজন হলে অর্ডার থেকে একটি বিরোধ খুলে আপনার কী প্রয়োজন তা লিখুন। বিরোধ খোলা হলে বিক্রেতার উত্তর দিতে <strong>৫ দিন</strong> সময় থাকে — সময়সীমাটি বিরোধের পৃষ্ঠায় দেখা যায়। বিক্রেতা ৫ দিনের মধ্যে উত্তর না দিলে বিরোধটি নিজে থেকেই Nook-এর মধ্যস্থতায় চলে যায়, অথবা আপনি যেকোনো সময় বিরোধ ট্যাব থেকে নিজেই সেটি বাড়িয়ে দিতে পারেন। বিক্রেতা আংশিক রিফান্ডের প্রস্তাবও (পাল্টা প্রস্তাব) দিতে পারেন, যা আপনি মেনে নিতে বা প্রত্যাখ্যান করতে পারেন।</p>
+    `<p>বিক্রেতা আপনার বার্তার উত্তর না দিলে, অর্ডার থেকে একটি বিরোধ খুলে আপনি কী জানতে চেয়েছিলেন তা লিখুন। বিরোধ খোলা হলে বিক্রেতার উত্তর দিতে <strong>৫ দিন</strong> সময় থাকে — সময়সীমাটি বিরোধের পৃষ্ঠায় দেখা যায়। বিক্রেতা ৫ দিনের মধ্যে উত্তর না দিলে বিরোধটি নিজে থেকেই Nook-এর মধ্যস্থতায় চলে যায়, অথবা আপনি যেকোনো সময় বিরোধ ট্যাব থেকে নিজেই সেটি বাড়িয়ে দিতে পারেন। বিক্রেতা আংশিক রিফান্ডের প্রস্তাবও (পাল্টা প্রস্তাব) দিতে পারেন, যা আপনি মেনে নিতে বা প্রত্যাখ্যান করতে পারেন।</p>
      <p><a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a> থেকে বিরোধ খুলুন — অর্ডারটি বেছে <strong>বিরোধ খুলুন</strong> চাপুন এবং কী ঘটেছে তা লিখুন। একই অর্ডারের জন্য একটি বিরোধ খোলা থাকতে দ্বিতীয় বিরোধ খুলবেন না। Nook-এ ৪৮ ঘণ্টার মধ্যে উত্তরের কোনো নিয়ম নেই — উত্তরের একমাত্র সময়সীমা হলো বিরোধের ৫ দিনের ঘড়ি।</p>`,
   ),
   "product-issue": A(
     "Product Issue",
     "Returns",
-    "product issue damaged broken wrong item defective faulty recall safety warranty guarantee ওয়ারেন্টি ভুল পণ্য নষ্ট পণ্য ক্ষতিগ্রস্ত ভাঙা ত্রুটিপূর্ণ",
+    "product issue damaged broken wrong item defective faulty recall safety",
     `<p>If a product arrives damaged, faulty, or different from the listing, report it from the order: open <a href="/commerce.html?view=orders">Orders &amp; returns</a>, pick the order, and choose <strong>Open dispute</strong> (or <strong>Request a return</strong> on a delivered order). Pick the items, the reason, and whether you want a refund only or a return &amp; refund. Add photos of the problem as evidence where the dispute form asks for them.</p>
      <p>Buyer Protection covers delivered orders for <strong>15 days after delivery</strong> for general issues (and <strong>90 days</strong> for non-receipt). Report the issue inside that window.</p>
      <p>Nook does not publish a product-recall list yet. If a product you bought is recalled by its maker, report it the same way — through a dispute on the order — and stop using the item.</p>`,
@@ -150,7 +150,7 @@ const ARTICLES = {
   "acct-delete": A(
     "How do I delete my account?",
     "Account management",
-    "delete account remove close my account erase data অ্যাকাউন্ট ডিলিট ডিলিট মুছুন অ্যাকাউন্ট মুছুন",
+    "delete account remove close my account erase data",
     `<p>Yes — delete your account from <a href="/commerce.html?view=account&tab=settings">Account → Settings → Delete my account</a>. You confirm once, and the account is permanently deleted and you are signed out. This cannot be undone.</p>`,
     `<p>হ্যাঁ — <a href="/commerce.html?view=account&tab=settings">অ্যাকাউন্ট → সেটিংস → আমার অ্যাকাউন্ট মুছুন</a> থেকে আপনার অ্যাকাউন্ট মুছুন। একবার নিশ্চিত করলেই অ্যাকাউন্টটি স্থায়ীভাবে মুছে যায় এবং আপনি সাইন আউট হয়ে যান। এটি আর ফেরানো যায় না।</p>`,
   ),
@@ -172,9 +172,9 @@ const ARTICLES = {
     "Account management",
     "register sign up create account new account join",
     `<p>Choose <strong>Sign in</strong> in the header, then <strong>Create an account</strong> in the sign-in dialog. You need a name, an email address and a password. Your cart, wishlist, orders and coins are saved to the account once you are signed in.</p>
-     <p><button type="button" class="solid" data-help-register>Create an account</button></p>`,
+     <p><button type="button" class="solid" data-help-signin>Create an account</button></p>`,
     `<p>হেডারে <strong>সাইন ইন</strong> বেছে, তারপর সাইন-ইন ডায়ালগে <strong>অ্যাকাউন্ট তৈরি করুন</strong> চাপুন। আপনার নাম, ইমেইল ঠিকানা ও পাসওয়ার্ড লাগবে। সাইন ইন করলে আপনার কার্ট, পছন্দের তালিকা, অর্ডার ও কয়েন অ্যাকাউন্টে সংরক্ষিত হয়।</p>
-     <p><button type="button" class="solid" data-help-register>অ্যাকাউন্ট তৈরি করুন</button></p>`,
+     <p><button type="button" class="solid" data-help-signin>অ্যাকাউন্ট তৈরি করুন</button></p>`,
   ),
   "acct-manage": A(
     "How do I manage my account?",
@@ -247,91 +247,6 @@ const ARTICLES = {
     `<p>A closed order is a cancelled order — it cannot be reopened. Open it in <a href="/commerce.html?view=orders">Orders &amp; returns</a> to see its status history and what it contained. To buy the items again, use <strong>Reorder</strong> on the order, or add them to the cart from the product pages.</p>`,
     `<p>বন্ধ অর্ডার মানেই বাতিল হওয়া অর্ডার — এটি আর খোলা যায় না। <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ খুলে এর অবস্থার ইতিহাস ও এতে কী ছিল তা দেখুন। পণ্যগুলো আবার কিনতে অর্ডারে <strong>আবার অর্ডার করুন</strong> ব্যবহার করুন, অথবা পণ্যের পৃষ্ঠা থেকে কার্টে যোগ করুন।</p>`,
   ),
-  /* Loop 44 FE-4 (E5 P3-1): COD had no help article at all — "COD"
-     substring-matched coupon "code" and "cash on delivery" ranked
-     ship-track first. Title reuses the store-language dict string
-     ("Cash on delivery" -> BN) so BN title/meta localize; body is
-     the shipping.html cash-on-delivery truth, nothing more. */
-  "pay-cod": A(
-    "Cash on delivery",
-    "Ordering & payment",
-    "cod cash on delivery pay on delivery payment option ক্যাশ অন ডেলিভারি ডেলিভারির সময় নগদ",
-    `<p>Cash on delivery (COD) is a listed payment option at checkout — choose it as the payment method when you place the order. No real payment is taken yet: orders are records of the marketplace flow, not real purchases, so no cash is collected on delivery either. See the <a href="/shipping.html#cash-on-delivery">Shipping Policy</a>.</p>`,
-    `<p>ক্যাশ অন ডেলিভারি (COD) চেকআউটে একটি তালিকাভুক্ত পেমেন্ট মাধ্যম — অর্ডার দেওয়ার সময় পেমেন্টের মাধ্যম হিসেবে এটি বেছে নিন। এখনো কোনো আসল পেমেন্ট নেওয়া হয় না: অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়, তাই ডেলিভারির সময়ও কোনো নগদ নেওয়া হয় না। দেখুন <a href="/shipping.html#cash-on-delivery">ডেলিভারি নীতি</a>।</p>`,
-  ),
-  /* Loop 45 FE-4 (E5 P3-1): checkout lists bKash/Nagad (simulation)
-     but help contained neither word; exchange/payout/gift/commission
-     and seller-intent queries dead-ended or landed on
-     seller-nonresponse. Articles below state only checkout/seller
-     reality from suite.js + seller.js + seller-terms.html: payment
-     is simulation-only (no real money), gift message exists but
-     wrapping does not, item exchange does not exist (return +
-     reorder; coins exchange does), seller fee is 5% of the goods
-     total of completed orders (no listing/annual fee), payouts go
-     to bKash/Nagad/bank per Seller Terms but requesting one only
-     records a pending request — no real money moves. Titles reuse
-     store-language dict strings where one exists ("Payment
-     methods", "Start selling now", "Payouts", "Tax (VAT)") so BN
-     title/meta localize without touching FE-2's dict; the rest
-     carry BN keywords + BN bodies and are handed to FE-2 for dict
-     titles ("Seller commission and fees", "Gift options",
-     "Exchange an item", group "Selling on Nook"). */
-  "pay-methods": A(
-    "Payment methods",
-    "Ordering & payment",
-    "payment methods payment method bkash nagad mobile wallet card pay how to pay বিকাশ নগদ পেমেন্ট পদ্ধতি মোবাইল ওয়ালেট কার্ড পেমেন্ট",
-    `<p>Checkout lists four payment choices: <strong>Cash on delivery (simulation)</strong>, <strong>Card (simulation)</strong>, <strong>bKash (simulation)</strong> and <strong>Nagad (simulation)</strong>. If you saved a payment method in your account (card, bKash, Nagad or cash on delivery — only the last 4 digits are stored), you can pick that instead. No real payment is taken yet: choosing card, bKash or Nagad does not charge your card or wallet, and no cash is collected on delivery either — orders are records of the marketplace flow, not real purchases. See also <a href="${articleUrl("pay-cod")}">Cash on delivery</a>.</p>`,
-    `<p>চেকআউটে চারটি পেমেন্টের পছন্দ থাকে: <strong>ক্যাশ অন ডেলিভারি (সিমুলেশন)</strong>, <strong>কার্ড (সিমুলেশন)</strong>, <strong>বিকাশ (সিমুলেশন)</strong> এবং <strong>নগদ (সিমুলেশন)</strong>। আপনার অ্যাকাউন্টে কোনো পেমেন্ট মাধ্যম সংরক্ষিত থাকলে (কার্ড, বিকাশ, নগদ বা ক্যাশ অন ডেলিভারি — শুধু শেষ ৪টি সংখ্যা সংরক্ষিত থাকে) সেটিও বেছে নিতে পারেন। এখনো কোনো আসল পেমেন্ট নেওয়া হয় না: কার্ড, বিকাশ বা নগদ বেছে নিলে আপনার কার্ড বা ওয়ালেট থেকে টাকা কাটা হয় না, আর ডেলিভারির সময়ও কোনো নগদ নেওয়া হয় না — অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়। আরও দেখুন <a href="${articleUrl("pay-cod")}">ক্যাশ অন ডেলিভারি</a>।</p>`,
-  ),
-  "gift-options": A(
-    "Gift options",
-    "Ordering & payment",
-    "gift gift wrapping gift message gift card present wrap উপহার উপহারের মোড়ক উপহারের বার্তা গিফট",
-    `<p>At checkout you can add an optional <strong>gift message / order note</strong> — it is sent with the order to the seller. <strong>Gift wrapping is not available yet</strong>, and Nook sells no gift cards. Prices are not hidden on a packing slip either: there is no separate gift receipt. If the order is a gift, write what the seller needs to know in the order note.</p>`,
-    `<p>চেকআউটে ঐচ্ছিক <strong>উপহারের বার্তা / অর্ডারের নোট</strong> যোগ করতে পারেন — এটি অর্ডারের সঙ্গে বিক্রেতার কাছে পাঠানো হয়। <strong>উপহারের মোড়ক এখনো নেই</strong>, এবং Nook কোনো গিফট কার্ড বিক্রি করে না। প্যাকিং স্লিপে দাম লুকানোর ব্যবস্থাও নেই: আলাদা কোনো উপহারের রসিদ দেওয়া হয় না। অর্ডারটি উপহার হলে বিক্রেতার যা জানা দরকার তা অর্ডারের নোটে লিখুন।</p>`,
-  ),
-  "exchange-item": A(
-    "Exchange an item",
-    "Returns",
-    "exchange swap replace item size exchange change size বদলি বিনিময় এক্সচেঞ্জ সাইজ বদল",
-    `<p>Nook has no direct item exchange — you cannot swap a delivered item for another size or colour in one step. Instead, <a href="${articleUrl("return")}">request a return</a> for the item you received (within the 15-day Buyer Protection window after delivery) and place a new order for the one you want. An order also cannot be changed after it is placed; if it has not shipped yet, cancel it and order again with the right details. (Coins are different: coins can be exchanged for coupons in <a href="/commerce.html?view=account&tab=coins">Account center → Coins</a> — 100 coins for a ৳10 coupon.)</p>`,
-    `<p>Nook-এ সরাসরি পণ্য বদলির ব্যবস্থা নেই — ডেলিভারি পাওয়া পণ্য এক ধাপে অন্য সাইজ বা রঙের সঙ্গে বদলানো যায় না। তার বদলে পাওয়া পণ্যটির জন্য <a href="${articleUrl("return")}">ফেরতের আবেদন করুন</a> (ডেলিভারির পর ১৫ দিনের ক্রেতা সুরক্ষা সময়ের মধ্যে) এবং যেটি চান তার জন্য নতুন অর্ডার দিন। অর্ডার দেওয়ার পর তা বদলানোও যায় না; এখনো না পাঠানো হলে বাতিল করে সঠিক তথ্য দিয়ে আবার অর্ডার করুন। (কয়েন আলাদা: <a href="/commerce.html?view=account&tab=coins">অ্যাকাউন্ট সেন্টার → কয়েন</a>-এ কয়েন বদলে কুপন নেওয়া যায় — ১০০ কয়েনে ৳১০ কুপন।)</p>`,
-  ),
-  /* Loop 46 FE-4 (E5 P3-3): title was "Sell on Nook", duplicating
-     seller-register's title EN+BN. "Start selling now" is an
-     existing store-language dict key (BN এখনই বিক্রি শুরু করুন),
-     so the rendered and server-parsed BN titles stay distinct
-     with no dict edit, and its "selling" title token keeps
-     "how to sell" ranking this article first (keyword-only
-     "Open a store" dropped it below the seller-* articles). */
-  "how-to-sell": A(
-    "Start selling now",
-    "Selling on Nook",
-    "sell selling how to sell open store register seller become seller বিক্রি বিক্রেতা দোকান খুলুন বিক্রি করুন",
-    `<p>Open a store from <a href="/commerce.html?view=seller">Seller Center</a> — registration has six steps: account, store type, agreement, store info, payout &amp; setup, and verification (KYC). Verification must be approved before your listings can be published. There is no listing fee; the marketplace fee is covered in <a href="${articleUrl("seller-commission")}">Seller commission and fees</a>, and payouts in <a href="${articleUrl("seller-payout")}">Payouts</a>. Already have a store? Sign in and Seller Center opens your store workspace.</p>`,
-    `<p><a href="/commerce.html?view=seller">বিক্রেতা কেন্দ্র</a> থেকে দোকান খুলুন — নিবন্ধনে ছয়টি ধাপ আছে: অ্যাকাউন্ট, দোকানের ধরন, চুক্তি, দোকানের তথ্য, পেআউট ও সেটআপ, এবং যাচাই (KYC)। আপনার তালিকা প্রকাশের আগে যাচাই অনুমোদিত হতে হবে। তালিকাভুক্তির কোনো ফি নেই; মার্কেটপ্লেস ফি সম্পর্কে জানুন <a href="${articleUrl("seller-commission")}">বিক্রেতার কমিশন ও ফি</a>-তে, আর পেআউট সম্পর্কে <a href="${articleUrl("seller-payout")}">পেআউট</a>-এ। ইতিমধ্যে দোকান থাকলে সাইন ইন করুন — বিক্রেতা কেন্দ্রে আপনার দোকানের ওয়ার্কস্পেস খুলবে।</p>`,
-  ),
-  "seller-commission": A(
-    "Seller commission and fees",
-    "Selling on Nook",
-    "seller commission commission marketplace fee selling fee charges কমিশন বিক্রেতা কমিশন ফি",
-    `<p>Nook charges sellers a <strong>5% marketplace fee on the goods total of completed orders only</strong> — shipping is excluded, and the fee is reversed if an order is refunded. There is <strong>no listing fee and no annual service fee</strong>. That 5% is the seller commission; it is separate from the affiliate programme, whose commission rate is set per campaign and is not a fixed rate. The full wording is in the <a href="/seller-terms.html#fees">Seller Terms</a>.</p>`,
-    `<p>Nook বিক্রেতাদের কাছ থেকে <strong>শুধু সম্পন্ন অর্ডারের পণ্যের মোট অঙ্কের উপর ৫% মার্কেটপ্লেস ফি</strong> নেয় — ডেলিভারি খরচ এর বাইরে, এবং অর্ডার রিফান্ড হলে ফি ফেরত দেওয়া হয়। <strong>তালিকাভুক্তির কোনো ফি নেই, বার্ষিক সার্ভিস ফিও নেই।</strong> এই ৫%-ই বিক্রেতার কমিশন; এটি অ্যাফিলিয়েট প্রোগ্রাম থেকে আলাদা, যার কমিশনের হার প্রতিটি ক্যাম্পেইনে ঠিক করা হয় এবং কোনো নির্দিষ্ট হার নয়। পুরো বিবরণ আছে <a href="/seller-terms.html#fees">বিক্রেতার শর্তাবলি</a>-তে।</p>`,
-  ),
-  "seller-payout": A(
-    "Payouts",
-    "Selling on Nook",
-    "payout payouts seller payout withdraw withdrawal earnings bkash nagad bank পেআউট উত্তোলন আয় বিকাশ নগদ ব্যাংক",
-    `<p>Seller payouts are made by <strong>bKash, Nagad or bank transfer</strong> to the payout method saved on your store, normally within 1–2 working days of a completed order (see the <a href="/seller-terms.html#payouts">Seller Terms</a>). Honest status: no real money moves on Nook yet — requesting a payout in Seller Center records a <strong>pending request</strong>, it does not send money to your wallet or bank. Set or change your payout method in Seller Center under Payments.</p>`,
-    `<p>বিক্রেতার পেআউট <strong>বিকাশ, নগদ বা ব্যাংক ট্রান্সফারে</strong> আপনার দোকানে সংরক্ষিত পেআউট মাধ্যমে পাঠানো হয়, সাধারণত অর্ডার সম্পন্ন হওয়ার ১–২ কর্মদিবসের মধ্যে (দেখুন <a href="/seller-terms.html#payouts">বিক্রেতার শর্তাবলি</a>)। সৎ অবস্থা: Nook-এ এখনো কোনো আসল টাকা লেনদেন হয় না — বিক্রেতা কেন্দ্রে পেআউটের আবেদন করলে একটি <strong>অপেক্ষমাণ আবেদন</strong> রেকর্ড হয়, আপনার ওয়ালেট বা ব্যাংকে টাকা পাঠানো হয় না। পেআউট মাধ্যম ঠিক বা বদল করতে বিক্রেতা কেন্দ্রের পেমেন্ট অংশে যান।</p>`,
-  ),
-  "tax-vat": A(
-    "Tax (VAT)",
-    "Tax & invoice",
-    "vat tax bangladesh value added tax ভ্যাট কর",
-    `<p>Nook sells in Bangladesh only. At checkout the order summary shows a <strong>Tax (VAT)</strong> line, and it is currently <strong>৳0</strong> — no VAT amount is added to your total, and no real payment is taken yet. The checkout total is the authority on what an order costs. For a receipt, see <a href="${articleUrl("tax-invoice")}">How do I get an invoice/ receipt?</a> Foreign tax notices (EU, Korea, New Zealand, US) do not apply to Nook.</p>`,
-    `<p>Nook শুধু বাংলাদেশে বিক্রি করে। চেকআউটে অর্ডারের সারাংশে <strong>কর (ভ্যাট)</strong> লাইন দেখা যায়, এবং তা এখন <strong>৳০</strong> — আপনার মোট অঙ্কে কোনো ভ্যাট যোগ হয় না, আর এখনো কোনো আসল পেমেন্টও নেওয়া হয় না। অর্ডারের খরচ কত তা চেকআউটের মোট অঙ্কই চূড়ান্তভাবে জানায়। রসিদের জন্য দেখুন <a href="${articleUrl("tax-invoice")}">ইনভয়েস/ রসিদ কীভাবে পাব?</a> বিদেশি করের বিজ্ঞপ্তি (ইইউ, কোরিয়া, নিউজিল্যান্ড, যুক্তরাষ্ট্র) Nook-এর ক্ষেত্রে প্রযোজ্য নয়।</p>`,
-  ),
   /* Shipping & delivery */
   "ship-pickup": A(
     "Where can I pick up my item?",
@@ -351,8 +266,8 @@ const ARTICLES = {
     "Why does the shipment Tracking number change into a new one which shared with other orders?",
     "Shipping & delivery",
     "tracking number changed shared tracking number different",
-    `<p>Nook itself does not issue carrier tracking numbers. When a seller marks an order shipped, they can add the carrier and tracking number, and that number then shows on the order page in <a href="/commerce.html?view=orders">Orders &amp; returns</a> — you can check it on the courier's own website. If the number on your order changes, looks shared with another order, or does not work on the courier's site, open a dispute from the order and ask the seller to confirm it; the order status shown there stays the tracking record for the order.</p>`,
-    `<p>Nook নিজে কুরিয়ারের ট্র্যাকিং নম্বর দেয় না। বিক্রেতা অর্ডার পাঠানো হিসেবে চিহ্নিত করার সময় কুরিয়ার ও ট্র্যাকিং নম্বর যোগ করতে পারেন, আর সেই নম্বরটি তখন <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ অর্ডারের পৃষ্ঠায় দেখা যায় — কুরিয়ারের নিজের ওয়েবসাইটে তা যাচাই করতে পারেন। আপনার অর্ডারের নম্বর বদলে গেলে, অন্য অর্ডারের সঙ্গে ভাগ করা মনে হলে, বা কুরিয়ারের সাইটে কাজ না করলে অর্ডার থেকে বিরোধ খুলে বিক্রেতাকে তা নিশ্চিত করতে বলুন; সেখানে দেখানো অর্ডারের অবস্থাই অর্ডারের ট্র্যাকিং রেকর্ড থাকে।</p>`,
+    `<p>Nook does not issue carrier tracking numbers at all — there is no tracking number to change or share. The order status shown in <a href="/commerce.html?view=orders">Orders &amp; returns</a> is the tracking record for a Nook order.</p>`,
+    `<p>Nook কুরিয়ারের ট্র্যাকিং নম্বর আদৌ দেয় না — তাই বদলানো বা ভাগ করে দেওয়ার মতো কোনো ট্র্যাকিং নম্বর নেই। <a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ দেখানো অর্ডারের অবস্থাই Nook অর্ডারের ট্র্যাকিং রেকর্ড।</p>`,
   ),
   "ship-when": A(
     "When will I receive my order?",
@@ -365,8 +280,8 @@ const ARTICLES = {
     "When will seller ship the goods?",
     "Shipping & delivery",
     "when will seller ship goods dispatch ship date",
-    `<p>Orders placed now get a ship-by deadline: <strong>ship by 3 days after the order was placed</strong>. The deadline shows on the order detail page. (Older orders placed before the deadline rule may have none.) The seller confirms the order and then ships it; the order status changes to Shipped when they do. Separately, the Seller Terms require the seller to declare shipment within 2 business days of payment unless the listing says otherwise — that declaration deadline is not the same as the order's 3-day ship-by date. An order still unshipped past its ship-by date is auto-cancelled. If an order sits on Placed with no movement, open a dispute — once a dispute is open the seller has 5 days to respond.</p>`,
-    `<p>এখন দেওয়া অর্ডারে পাঠানোর সময়সীমা থাকে: অর্ডার দেওয়ার <strong>৩ দিনের মধ্যে পাঠাতে হবে</strong>। সময়সীমাটি অর্ডারের বিস্তারিত পৃষ্ঠায় দেখা যায়। (সময়সীমার নিয়ম চালুর আগে দেওয়া পুরোনো অর্ডারে এটি নাও থাকতে পারে।) বিক্রেতা প্রথমে অর্ডারটি নিশ্চিত করেন, তারপর পাঠান; পাঠালে অর্ডারের অবস্থা “পাঠানো হয়েছে” হয়। আলাদাভাবে, বিক্রেতার শর্তাবলি অনুযায়ী তালিকায় অন্যথা না বলা থাকলে পেমেন্টের ২ কর্মদিবসের মধ্যে বিক্রেতাকে পাঠানোর ঘোষণা দিতে হয় — সেই ঘোষণার সময়সীমা অর্ডারের ৩ দিনের পাঠানোর তারিখের সঙ্গে এক নয়। পাঠানোর তারিখ পেরিয়ে গেলেও না পাঠানো অর্ডার নিজে থেকেই বাতিল হয়ে যায়। কোনো অর্ডার “অর্ডার হয়েছে” অবস্থায় আটকে থাকলে বিরোধ খুলুন — বিরোধ খোলা হলে বিক্রেতার উত্তর দিতে ৫ দিন সময় থাকে।</p>`,
+    `<p>Orders placed now get a ship-by deadline: <strong>ship by 3 days after the order was placed</strong>. The deadline shows on the order detail page. (Older orders placed before the deadline rule may have none.) The seller confirms the order and then ships it; the order status changes to Shipped when they do. An order still unshipped past its ship-by date is auto-cancelled. If an order sits on Placed with no movement, open a dispute — once a dispute is open the seller has 5 days to respond.</p>`,
+    `<p>এখন দেওয়া অর্ডারে পাঠানোর সময়সীমা থাকে: অর্ডার দেওয়ার <strong>৩ দিনের মধ্যে পাঠাতে হবে</strong>। সময়সীমাটি অর্ডারের বিস্তারিত পৃষ্ঠায় দেখা যায়। (সময়সীমার নিয়ম চালুর আগে দেওয়া পুরোনো অর্ডারে এটি নাও থাকতে পারে।) বিক্রেতা প্রথমে অর্ডারটি নিশ্চিত করেন, তারপর পাঠান; পাঠালে অর্ডারের অবস্থা “পাঠানো হয়েছে” হয়। পাঠানোর তারিখ পেরিয়ে গেলেও না পাঠানো অর্ডার নিজে থেকেই বাতিল হয়ে যায়। কোনো অর্ডার “অর্ডার হয়েছে” অবস্থায় আটকে থাকলে বিরোধ খুলুন — বিরোধ খোলা হলে বিক্রেতার উত্তর দিতে ৫ দিন সময় থাকে।</p>`,
   ),
   "ship-faster": A(
     "How to make my packages arrive faster?",
@@ -374,19 +289,6 @@ const ARTICLES = {
     "make packages arrive faster quicker delivery speed up",
     `<p>Nook has no faster-delivery option to pick at checkout, and delivery speed cannot be changed after an order is placed. The estimate shown on the order detail page is the one the seller and shipping method give. For a future order, check the estimate before you pay.</p>`,
     `<p>Nook-এ চেকআউটে বেছে নেওয়ার মতো দ্রুত ডেলিভারির কোনো অপশন নেই, এবং অর্ডার দেওয়ার পর ডেলিভারির গতি বদলানো যায় না। অর্ডারের বিস্তারিত পৃষ্ঠায় দেখানো আনুমানিক সময়টিই বিক্রেতা ও শিপিং পদ্ধতি অনুযায়ী নির্ধারিত। পরের অর্ডারের জন্য পেমেন্টের আগে আনুমানিক সময়টি দেখে নিন।</p>`,
-  ),
-  /* Loop 50 FE-4 (E5 P3-2): dead duplicate "ship-fee" removed, its
-     keywords (free shipping/order total/checkout/calculated) merged
-     into this live article. Loop 44 FE-4 (E5 P3-1): "delivery charge" had no fee article in
-     the top 10. Title reuses the dict string ("Shipping fee" -> BN
-     ডেলিভারি চার্জ); body is shipping.html's estimates/fees truth
-     plus the site-wide free-shipping threshold, nothing invented. */
-  "ship-fee": A(
-    "Shipping fee",
-    "Shipping & delivery",
-    "delivery charge shipping fee ship fee delivery fee delivery cost shipping cost charge free shipping order total checkout calculated কত ডেলিভারি চার্জ শিপিং ফি",
-    `<p>Delivery times and costs are estimates — check them on the product page and at checkout before you order. The estimate shown depends on the seller and your delivery city, and the checkout total is the authority on what delivery costs for that order. Orders of ৳1,500 or more get free shipping. See <a href="/shipping.html#delivery-estimates-fees">Delivery estimates and fees</a> in the Shipping Policy.</p>`,
-    `<p>ডেলিভারির সময় ও খরচ আনুমানিক — অর্ডার করার আগে পণ্যের পৃষ্ঠায় ও চেকআউটে দেখে নিন। দেখানো আনুমানিক সময় বিক্রেতা ও আপনার ডেলিভারি শহরের উপর নির্ভর করে, এবং ওই অর্ডারে ডেলিভারি খরচ কত তা চেকআউটের মোট অঙ্কই চূড়ান্তভাবে জানায়। ৳১,৫০০ বা তার বেশি অর্ডারে ডেলিভারি বিনামূল্যে। ডেলিভারি নীতিতে দেখুন <a href="/shipping.html#delivery-estimates-fees">ডেলিভারির আনুমানিক সময় ও ফি</a>।</p>`,
   ),
   /* Returns */
   "return-dropped": A(
@@ -435,7 +337,7 @@ const ARTICLES = {
   "refund-delay": A(
     "Why haven't I received the refund after the refund process was completed?",
     "Refunds",
-    "refund not received delay refund completed where is refund refund delay রিফান্ড দেরি",
+    "refund not received delay refund completed where is refund",
     `<p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method after the refund is approved — the time depends on the bank or wallet, not on Nook. Check the refund in the <a href="${articleUrl("refund")}">Refund Progress</a> picker first: if it shows no refund in progress for the order, no refund was started. Note that no real money moves on Nook.</p>`,
     `<p>রিফান্ড অনুমোদনের পর আসল পেমেন্ট মাধ্যমে পৌঁছাতে সাধারণত <strong>৩–২০ কর্মদিবস</strong> লাগে — সময়টি ব্যাংক বা ওয়ালেটের উপর নির্ভর করে, Nook-এর উপর নয়। প্রথমে <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে অর্ডারের রিফান্ড দেখুন: সেখানে কোনো রিফান্ড চলমান না দেখালে কোনো রিফান্ড শুরুই হয়নি। মনে রাখবেন, Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
   ),
@@ -478,8 +380,8 @@ const ARTICLES = {
     "Coupon not received",
     "Refunds",
     "coupon not received missing coupon where is my coupon",
-    `<p>Coupons on your account are listed in <a href="/commerce.html?view=account&tab=coupons">Account center → Coupons</a>. Nook currently has no public coupon codes to collect or copy, so there is nothing to claim from the homepage or SuperDeals — if no coupon is listed in your wallet, none has been issued to your account. An eligible wallet coupon applies automatically at checkout; if one does not apply, checkout tells you why (minimum spend, scope, or expiry).</p>`,
-    `<p>আপনার অ্যাকাউন্টের কুপনগুলো <a href="/commerce.html?view=account&tab=coupons">অ্যাকাউন্ট সেন্টার → কুপন</a>-এ তালিকাভুক্ত থাকে। Nook-এ এখন সংগ্রহ বা কপি করার মতো কোনো পাবলিক কুপন কোড নেই, তাই হোমপেজ বা সুপারডিলস থেকে দাবি করার কিছু নেই — ওয়ালেটে কোনো কুপন না থাকলে আপনার অ্যাকাউন্টে কোনো কুপন দেওয়া হয়নি। যোগ্য ওয়ালেট কুপন চেকআউটে স্বয়ংক্রিয়ভাবে প্রয়োগ হয়; কোনোটি প্রয়োগ না হলে চেকআউটেই কারণ জানানো হয় (সর্বনিম্ন খরচ, প্রযোজ্য পরিসর, বা মেয়াদ)।</p>`,
+    `<p>Coupons you own are listed in <a href="/commerce.html?view=account&tab=coupons">Account center → Coupons</a>. Deal codes shown on the homepage or SuperDeals are copy-codes, not wallet coupons — copy the code and enter it at checkout; they never appear in the wallet. A code that does not apply at checkout will tell you why there (minimum spend, scope, or expiry).</p>`,
+    `<p>আপনার কুপনগুলো <a href="/commerce.html?view=account&tab=coupons">অ্যাকাউন্ট সেন্টার → কুপন</a>-এ তালিকাভুক্ত থাকে। হোমপেজ বা সুপারডিলসে দেখানো ডিল কোডগুলো ওয়ালেট কুপন নয়, কপি-কোড — কোডটি কপি করে চেকআউটে লিখুন; এগুলো কখনো ওয়ালেটে দেখা যায় না। চেকআউটে যে কোড কাজ করে না সেটি সেখানেই কারণ জানিয়ে দেয় (সর্বনিম্ন খরচ, প্রযোজ্য পরিসর, বা মেয়াদ)।</p>`,
   ),
   /* Searching & communicating */
   "contact-seller": A(
@@ -504,32 +406,26 @@ const ARTICLES = {
     `<p>দোকানের পৃষ্ঠা খুলুন: সেখানে দোকানের রেটিং (থাকলে), ফলোয়ার সংখ্যা ও ফিডব্যাকের ইতিহাস দেখা যায় — দোকানের জন্য ক্রেতাদের রিভিউ, গড় রেটিং ও ইতিবাচক ফিডব্যাকের হারসহ। প্রতিটি পণ্যের রিভিউও আরেকটি ইঙ্গিত। বিক্রেতাকে যাচাই করার জন্য ৪৮ ঘণ্টার উত্তরের কোনো নিয়ম নেই; অর্ডারের বিরোধে বিক্রেতার উত্তরের জন্য ৫ দিনের ঘড়ি থাকে।</p>`,
   ),
   /* Coupons & promotions */
-    /* Council Loop 41 FE-4 (E5 P3-2): coupons are decided OFF — no
-       public codes to collect/copy (old sale codes expired, hero
-       tiles removed). Copy below is honest about that: only a
-       coupon already in the account wallet can apply, and checkout
-       auto-applies the best eligible one. Articles stay noindex
-       (server META_NOINDEX_HELP_ARTICLES, untouched). */
   "coupon-apply": A(
     "How can I apply coupon codes and other discounts?",
     "Coupons & promotions",
     "apply coupon codes discounts promo code use coupon checkout",
-    `<p>Nook currently has no public coupon codes to enter — there are no codes to collect or copy from the homepage, SuperDeals or store pages, and old sale codes have expired. If a coupon is already in your <a href="/commerce.html?view=account&tab=coupons">Coupons wallet</a>, checkout applies the best eligible one automatically where it is eligible, and the checkout total is the authority on what it pays. You can remove an applied coupon at checkout if you would rather not use it.</p>`,
-    `<p>Nook-এ এখন লেখার মতো কোনো পাবলিক কুপন কোড নেই — হোমপেজ, সুপারডিলস বা দোকানের পৃষ্ঠা থেকে সংগ্রহ বা কপি করার কোনো কোড নেই, এবং পুরোনো সেল কোডগুলোর মেয়াদ শেষ হয়ে গেছে। আপনার <a href="/commerce.html?view=account&tab=coupons">কুপন ওয়ালেটে</a> আগে থেকেই কোনো কুপন থাকলে, যেখানে যোগ্য সেখানে চেকআউট সেরা যোগ্য কুপনটি স্বয়ংক্রিয়ভাবে প্রয়োগ করে, এবং সেটি কত ছাড় দেয় তা চেকআউটের মোট অঙ্কই চূড়ান্তভাবে জানায়। ব্যবহার করতে না চাইলে চেকআউটে প্রয়োগ করা কুপন সরিয়ে দিতে পারেন।</p>`,
+    `<p>Enter the code at checkout, in the coupon field. Up to <strong>3 codes can stack</strong> (the server checks each one, and the checkout total is the authority on what each code pays). Codes from your <a href="/commerce.html?view=account&tab=coupons">Coupons wallet</a> and copy-codes from deal tiles both work there.</p>`,
+    `<p>চেকআউটে কুপনের ঘরে কোডটি লিখুন। একসাথে সর্বোচ্চ <strong>৩টি কোড ব্যবহার করা যায়</strong> (সার্ভার প্রতিটি যাচাই করে, এবং প্রতিটি কোড কত ছাড় দেয় তা চেকআউটের মোট অঙ্কই চূড়ান্তভাবে জানায়)। আপনার <a href="/commerce.html?view=account&tab=coupons">কুপন ওয়ালেটের</a> কোড ও ডিল টাইলের কপি-কোড — দুটোই সেখানে কাজ করে।</p>`,
   ),
   "coupon-why-not": A(
     "Why can't I use some coupon codes?",
     "Coupons & promotions",
     "why cannot use coupon code invalid coupon expired not working",
-    `<p>Nook currently has no public coupon codes, so a code copied from an old sale or another site will not work. A coupon already in your wallet may not apply to a given order for one of these reasons, and checkout tells you which: the order is below its <strong>minimum spend</strong>, it is for a different <strong>store or product</strong> than what is in the cart, it has <strong>expired</strong>, or it was <strong>already redeemed</strong>. The wallet shows each coupon's terms next to it.</p>`,
-    `<p>Nook-এ এখন কোনো পাবলিক কুপন কোড নেই, তাই পুরোনো সেল বা অন্য সাইট থেকে কপি করা কোড কাজ করবে না। আপনার ওয়ালেটে আগে থেকে থাকা কুপন কোনো অর্ডারে প্রয়োগ না হওয়ার কারণগুলোর একটি হতে পারে, এবং চেকআউটে কোনটি তা জানিয়ে দেওয়া হয়: অর্ডারটি তার <strong>সর্বনিম্ন খরচের</strong> নিচে, এটি কার্টের পণ্য বা দোকানের জন্য নয়, এর <strong>মেয়াদ শেষ হয়ে গেছে</strong>, অথবা এটি <strong>ইতিমধ্যে ব্যবহার করা হয়েছে</strong>। ওয়ালেটে প্রতিটি কুপনের পাশে তার শর্তাবলি দেখা যায়।</p>`,
+    `<p>A code fails for one of these reasons, and checkout tells you which: the order is below the code's <strong>minimum spend</strong>, the code is for a different <strong>store or product</strong> than what is in the cart, the code has <strong>expired</strong>, or it was <strong>already redeemed</strong>. The wallet shows each code's terms next to it.</p>`,
+    `<p>কোড কাজ না করার কারণগুলোর একটি, এবং চেকআউটে কোনটি তা জানিয়ে দেওয়া হয়: অর্ডারটি কোডের <strong>সর্বনিম্ন খরচের</strong> নিচে, কোডটি কার্টের পণ্য বা দোকানের জন্য নয়, কোডের <strong>মেয়াদ শেষ হয়ে গেছে</strong>, অথবা এটি <strong>ইতিমধ্যে ব্যবহার করা হয়েছে</strong>। ওয়ালেটে প্রতিটি কোডের পাশে তার শর্তাবলি দেখা যায়।</p>`,
   ),
   "coupon-get": A(
     "How can I get coupon codes and other discounts?",
     "Coupons & promotions",
     "get coupon codes discounts where coupons free coupons",
-    `<p>Right now there are no public coupon codes to get on Nook — nothing to collect or copy from the homepage, SuperDeals or store pages, and old sale codes have expired. Any coupon issued to your account appears in <a href="/commerce.html?view=account&tab=coupons">Account center → Coupons</a> and applies automatically at checkout where it is eligible. Discounts that do exist are shown in the price itself on deal pages, and coins still earn and spend as described in <a href="${articleUrl("coupon-coins")}">How do coins work?</a></p>`,
-    `<p>এখন Nook-এ পাওয়ার মতো কোনো পাবলিক কুপন কোড নেই — হোমপেজ, সুপারডিলস বা দোকানের পৃষ্ঠা থেকে সংগ্রহ বা কপি করার কিছু নেই, এবং পুরোনো সেল কোডগুলোর মেয়াদ শেষ হয়ে গেছে। আপনার অ্যাকাউন্টে দেওয়া যেকোনো কুপন <a href="/commerce.html?view=account&tab=coupons">অ্যাকাউন্ট সেন্টার → কুপন</a>-এ দেখা যায় এবং যেখানে যোগ্য সেখানে চেকআউটে স্বয়ংক্রিয়ভাবে প্রয়োগ হয়। যেসব ছাড় আছে সেগুলো ডিল পৃষ্ঠায় দামের মধ্যেই দেখানো হয়, এবং কয়েন এখনো আগের মতোই আয় ও খরচ করা যায় — দেখুন <a href="${articleUrl("coupon-coins")}">কয়েন কীভাবে কাজ করে?</a></p>`,
+    `<p>Coupons you own live in <a href="/commerce.html?view=account&tab=coupons">Account center → Coupons</a>. On a store page, use the <strong>Collect</strong> button on a coupon tile to save it to your wallet. Deal codes are also shown as copy-code tiles on the homepage sale hero and the SuperDeals page — copy the code and enter it at checkout. There is no separate “claim” button on those tiles: copying the code is how you take it.</p>`,
+    `<p>আপনার কুপনগুলো <a href="/commerce.html?view=account&tab=coupons">অ্যাকাউন্ট সেন্টার → কুপন</a>-এ থাকে। দোকানের পৃষ্ঠায় কুপন টাইলে <strong>সংগ্রহ করুন</strong> বোতাম চাপলে সেটি ওয়ালেটে সংরক্ষিত হয়। হোমপেজের সেল হিরো ও সুপারডিলস পৃষ্ঠায় ডিল কোড কপি-কোড টাইল হিসেবেও দেখা যায় — কোডটি কপি করে চেকআউটে লিখুন। সেসব টাইলে আলাদা “দাবি করুন” বোতাম নেই: কোডটি কপি করাই সেটি নেওয়ার উপায়।</p>`,
   ),
   "coupon-affiliate": A(
     "Do you have an Affiliate Program?",
@@ -549,8 +445,8 @@ const ARTICLES = {
     "Can coins be combined with other discounts?",
     "Coupons & promotions",
     "coins combined discounts stack coins coupon together",
-    `<p>Coins work at checkout on their own: tick “use coins” and the preview shows the discount before you pay — 100 coins are worth ৳10, up to half of the order subtotal. Nook currently has no public coupon codes to combine with them; if a coupon is already in your account wallet and eligible for the order, checkout applies it automatically and the preview shows both discounts.</p>`,
-    `<p>কয়েন চেকআউটে নিজে থেকেই কাজ করে: “কয়েন ব্যবহার করুন” টিক দিলে পেমেন্টের আগে প্রিভিউতে ছাড় দেখা যায় — ১০০ কয়েন ৳১০-এর সমান, অর্ডারের সাবটোটালের অর্ধেক পর্যন্ত। এগুলোর সঙ্গে মেলানোর মতো কোনো পাবলিক কুপন কোড এখন Nook-এ নেই; আপনার অ্যাকাউন্ট ওয়ালেটে আগে থেকে কোনো কুপন থাকলে এবং সেটি অর্ডারের জন্য যোগ্য হলে, চেকআউট সেটি স্বয়ংক্রিয়ভাবে প্রয়োগ করে এবং প্রিভিউতে দুটি ছাড়ই দেখা যায়।</p>`,
+    `<p>Yes. Coins and coupon codes can be used together at checkout — tick “use coins” and enter your coupon codes, and the checkout preview shows both discounts before you pay. Coins are worth ৳10 per 100 coins, up to half of the order subtotal.</p>`,
+    `<p>হ্যাঁ। চেকআউটে কয়েন ও কুপন কোড একসাথে ব্যবহার করা যায় — “কয়েন ব্যবহার করুন” টিক দিন এবং কুপন কোড লিখুন, পেমেন্টের আগে চেকআউটের প্রিভিউতে দুটি ছাড়ই দেখা যাবে। কয়েনের মূল্য ১০০ কয়েনে ৳১০, অর্ডারের সাবটোটালের অর্ধেক পর্যন্ত।</p>`,
   ),
   /* Feedback */
   "feedback-leave": A(
@@ -593,8 +489,8 @@ const ARTICLES = {
     "Promotion Benefits Terms & Conditions",
     "Rules & Policies",
     "promotion benefits terms conditions promo benefits",
-    `<p>Nook has no published Promotion Benefits terms yet. The promotions that exist are the ones shown on the site — deal prices, coupons and coins — and each of those states its own terms where it appears (minimum spend, expiry).</p>`,
-    `<p>Nook-এ এখনো কোনো প্রকাশিত প্রমোশন সুবিধার শর্তাবলি নেই। যেসব প্রমোশন আছে সেগুলোই সাইটে দেখা যায় — ডিলের দাম, কুপন ও কয়েন — এবং প্রতিটি যেখানে দেখা যায় সেখানেই নিজের শর্ত জানায় (সর্বনিম্ন খরচ, মেয়াদ)।</p>`,
+    `<p>Nook has no published Promotion Benefits terms yet. The promotions that exist are the ones shown on the site — deal prices, coupons and coins — and each of those states its own terms where it appears (minimum spend, expiry, stacking at checkout).</p>`,
+    `<p>Nook-এ এখনো কোনো প্রকাশিত প্রমোশন সুবিধার শর্তাবলি নেই। যেসব প্রমোশন আছে সেগুলোই সাইটে দেখা যায় — ডিলের দাম, কুপন ও কয়েন — এবং প্রতিটি যেখানে দেখা যায় সেখানেই নিজের শর্ত জানায় (সর্বনিম্ন খরচ, মেয়াদ, চেকআউটে একসাথে ব্যবহার)।</p>`,
   ),
   "rules-promo-terms": A(
     "Promotional Terms & Conditions",
@@ -607,14 +503,14 @@ const ARTICLES = {
     "Coupons Terms & Conditions",
     "Rules & Policies",
     "coupons terms conditions coupon rules voucher terms",
-    `<p>Coupon rules on Nook: there are currently no public coupon codes to collect, copy or enter, and old sale codes have expired. A coupon already issued to your account is checked by the server against its minimum spend, scope (sitewide, store or product) and expiry, applies automatically at checkout where eligible, and cannot be used again once redeemed. See <a href="${articleUrl("coupon-apply")}">How can I apply coupon codes</a> and <a href="${articleUrl("coupon-why-not")}">Why can't I use some coupon codes?</a></p>`,
-    `<p>Nook-এ কুপনের নিয়ম: এখন সংগ্রহ, কপি বা লেখার মতো কোনো পাবলিক কুপন কোড নেই, এবং পুরোনো সেল কোডগুলোর মেয়াদ শেষ হয়ে গেছে। আপনার অ্যাকাউন্টে আগে থেকে দেওয়া কুপন সার্ভার তার সর্বনিম্ন খরচ, প্রযোজ্য পরিসর (সাইটজুড়ে, দোকান বা পণ্য) ও মেয়াদের বিপরীতে যাচাই করে; যেখানে যোগ্য সেখানে সেটি চেকআউটে স্বয়ংক্রিয়ভাবে প্রয়োগ হয়, এবং একবার ব্যবহারের পর আবার ব্যবহার করা যায় না। দেখুন <a href="${articleUrl("coupon-apply")}">কুপন কোড কীভাবে ব্যবহার করবেন</a> এবং <a href="${articleUrl("coupon-why-not")}">কিছু কুপন কোড কেন ব্যবহার করা যায় না?</a></p>`,
+    `<p>Coupon rules on Nook: up to 3 codes stack at checkout; each code is checked by the server against its minimum spend, scope (sitewide, store or product) and expiry; an already-redeemed code cannot be used again. See <a href="${articleUrl("coupon-apply")}">How can I apply coupon codes</a> and <a href="${articleUrl("coupon-why-not")}">Why can't I use some coupon codes?</a></p>`,
+    `<p>Nook-এ কুপনের নিয়ম: চেকআউটে সর্বোচ্চ ৩টি কোড একসাথে ব্যবহার করা যায়; প্রতিটি কোড সার্ভার তার সর্বনিম্ন খরচ, প্রযোজ্য পরিসর (সাইটজুড়ে, দোকান বা পণ্য) ও মেয়াদের বিপরীতে যাচাই করে; ইতিমধ্যে ব্যবহার করা কোড আবার ব্যবহার করা যায় না। দেখুন <a href="${articleUrl("coupon-apply")}">কুপন কোড কীভাবে ব্যবহার করবেন</a> এবং <a href="${articleUrl("coupon-why-not")}">কিছু কুপন কোড কেন ব্যবহার করা যায় না?</a></p>`,
   ),
   /* Tax & invoice */
   "tax-invoice": A(
     "How do I get an invoice/ receipt?",
     "Tax & invoice",
-    "invoice receipt get invoice download receipt bill tax invoice কর ইনভয়েস",
+    "invoice receipt get invoice download receipt bill",
     `<p>Open the order in <a href="/commerce.html?view=orders">Orders &amp; returns</a> and choose <strong>Invoice</strong> on the order detail page. The invoice shows the order number, items, totals and payment method. Cancelled orders are marked as cancelled on the invoice.</p>`,
     `<p><a href="/commerce.html?view=orders">অর্ডার ও ফেরত</a>-এ অর্ডারটি খুলে অর্ডারের বিস্তারিত পৃষ্ঠায় <strong>ইনভয়েস</strong> বেছে নিন। ইনভয়েসে অর্ডার নম্বর, পণ্য, মোট অঙ্ক ও পেমেন্টের মাধ্যম দেখা যায়। বাতিল হওয়া অর্ডার ইনভয়েসে বাতিল হিসেবে চিহ্নিত থাকে।</p>`,
   ),
@@ -642,43 +538,27 @@ const ARTICLES = {
   "tax-eu": A(
     "Not applicable to Nook: Tax Policy on European Union",
     "Tax & invoice",
-    "tax policy european union eu tax europe",
+    "tax policy european union eu tax vat europe",
     `<p>Not applicable to Nook. Nook sells in Bangladesh only and does not handle European Union tax.</p>`,
     `<p>Nook-এর ক্ষেত্রে প্রযোজ্য নয়। Nook শুধু বাংলাদেশে বিক্রি করে এবং ইউরোপীয় ইউনিয়নের কর দেখে না।</p>`,
   ),
 };
 
-/* All-categories index groups. Loop 45 FE-4 added Selling on Nook
-   (how-to-sell / seller-commission / seller-payout) and listed the
-   new pay-methods / gift-options / exchange-item / tax-vat articles
-   in their groups, so every article is reachable from the index. */
-/* U13: Bangladesh-first default navigation — payment (COD/bKash/
-   Nagad), returns, refunds, delivery, invoice/VAT before account/
-   selling/etc. Foreign not-applicable notices (NZ/EU/Korea/US)
-   render collapsed at the end of their group (groupListHTML). */
+/* All-categories index groups — the 10 live groups, in live order.
+   Searching & communicating has 4 live questions (the live log lists
+   4, not 5); the other groups have 5, Feedback has 3. Total 47. */
 const GROUPS = [
-  ["Ordering & payment", ["pay-cod", "pay-methods", "order-change", "order-address", "order-cancelled-why", "order-bonus", "order-verifying", "gift-options"]],
-  ["Returns", ["return", "return-dropped", "return-label", "return-categories", "return-cancel", "exchange-item"]],
-  ["Refunds", ["refund", "refund-request", "refund-delay", "refund-installment", "refund-arn", "refund-korea-bank"]],
-  ["Shipping & delivery", ["track", "ship-fee", "ship-pickup", "ship-fast", "ship-tracking-change", "ship-track"]],
-  ["Tax & invoice", ["tax-invoice", "tax-vat", "tax-nz", "tax-astep", "tax-korea", "tax-eu"]],
   ["Account management", ["acct-violations", "acct-delete", "acct-find", "acct-password", "acct-register"]],
-  ["Selling on Nook", ["how-to-sell", "seller-commission", "seller-payout"]],
+  ["Ordering & payment", ["order-change", "order-address", "order-cancelled-why", "order-bonus", "order-verifying"]],
+  ["Shipping & delivery", ["ship-pickup", "track", "ship-fast", "ship-tracking-change", "ship-track"]],
+  ["Returns", ["return-dropped", "return-label", "return-categories", "return-cancel", "return"]],
+  ["Refunds", ["refund-request", "refund-delay", "refund-installment", "refund-korea-bank", "refund-arn"]],
   ["Searching & communicating", ["seller-nonresponse", "contact-seller", "find-item", "seller-reliable"]],
   ["Coupons & promotions", ["coupon-apply", "coupon-why-not", "coupon-get", "coupon-affiliate", "coupon-coins"]],
   ["Feedback", ["feedback-leave", "feedback-change", "feedback-hidden"]],
   ["Rules & Policies", ["rules-abuse", "rules-quarantine", "rules-promo-benefits", "rules-promo-terms", "rules-coupon-terms"]],
+  ["Tax & invoice", ["tax-invoice", "tax-nz", "tax-astep", "tax-korea", "tax-eu"]],
 ];
-const HELP_FOREIGN = new Set(["tax-nz", "tax-astep", "tax-korea", "tax-eu", "refund-korea-bank"]);
-const groupListHTML = (ids) => {
-  const localIds = (ids ?? []).filter((id) => !HELP_FOREIGN.has(id));
-  const foreignIds = (ids ?? []).filter((id) => HELP_FOREIGN.has(id));
-  const li = (id) => `<li><a href="${articleUrl(id)}">${esc(local(articleTitle(id)))}</a></li>`;
-  return `<ul>${localIds.map(li).join("")}</ul>` +
-    (foreignIds.length
-      ? `<details class="help-foreign"><summary>${t("Other countries — not applicable to Nook (Bangladesh only)", "অন্যান্য দেশ — Nook-এর ক্ষেত্রে প্রযোজ্য নয় (শুধু বাংলাদেশ)")}</summary><ul>${foreignIds.map(li).join("")}</ul></details>`
-      : "");
-};
 const groupOf = (id) => ARTICLES[id]?.group ?? "";
 const articleTitle = (id) => ARTICLES[id]?.title ?? id;
 /* Picker article ids get their real titles from the picker entries. */
@@ -749,81 +629,39 @@ const orderLine = (o) =>
   </button>`;
 let pickerKind = "track";
 
-/* Council L24 (FE-4, E7 P3): picker articles (return/track/refund/
-   cancel) painted a one-line "Loading your orders…" (21px) and swapped
-   in the full picker (title + lookup form + note + order rows) when
-   GET /orders landed, pushing the back link and footer down 176px —
-   CLS 0.010–0.013 with one order, far more with several. The shell is
-   static and isLoggedIn() is a synchronous token check, so render the
-   whole shell with the article and let only the order list fill in
-   async. The list box is a fixed-height scroll region (3 rows:
-   3×70px + 2×8px gaps, .help-picker-list in ensureHelpTapCSS), so
-   0/1/20 orders, the empty state and lookup results all land inside
-   space that was already reserved — nothing below it can move, however
-   late the fetch is. Guests get the sign-in note synchronously too.
-   If a dead session clears the token after the shell painted and the
-   page re-mounts as guest, pickerReserveArmed keeps the shell's height
-   reserved so that swap cannot shift the page either; a fresh guest
-   visit never arms it and stays compact. */
-const PICKER_TITLES = {
-  track: "Choose an order to track",
-  return: "Choose an order to return",
-  refund: "Choose an order to check its refund",
-  cancel: "Choose an order to cancel",
-};
-let pickerReserveArmed = false;
-let pickerReservePx = 353;
-const pickerShellHTML = (kind) =>
-  `<p class="muted">${esc(local(PICKER_TITLES[kind] || "Choose an order"))}</p>
-    <form class="help-order-lookup" data-help-order-lookup><label class="sr-only" for="help-order-lookup">${local("Find an older order by number")}</label><input id="help-order-lookup" name="order" type="search" placeholder="${local("Find an older order by number")}" autocomplete="off" disabled><button class="quiet" type="submit" disabled>${local("Find")}</button></form>
-    <p class="muted" data-help-order-lookup-note style="visibility:hidden">${local("Showing your 20 most recent orders.")}</p>
-    <div class="help-order-list help-picker-list" aria-busy="true"><p class="muted">${local("Loading your orders…")}</p></div>
-    <div class="help-picker-detail" id="help-picker-detail"></div>`;
-const pickerBodyHTML = (kind) => {
-  if (!isLoggedIn()) {
-    const reserve = pickerReserveArmed ? ` style="min-height:${pickerReservePx}px"` : "";
-    return `<div id="help-picker" data-help-picker="${esc(kind)}"${reserve}>${signInNote("see your orders")}</div>`;
-  }
-  pickerReserveArmed = true;
-  return `<div id="help-picker" data-help-picker="${esc(kind)}">${pickerShellHTML(kind)}</div>`;
-};
-
 async function renderPicker(kind, host) {
   pickerKind = kind;
   if (!isLoggedIn()) {
-    /* Token died between mount and render: keep the painted shell's
-       height so the sign-in note cannot pull the page up. */
-    if (host.querySelector(".help-picker-list"))
-      host.style.minHeight = `${host.offsetHeight}px`;
     host.innerHTML = signInNote("see your orders");
     return;
   }
-  pickerReserveArmed = true;
-  if (!host.querySelector(".help-picker-list")) host.innerHTML = pickerShellHTML(kind);
-  if (host.offsetHeight) pickerReservePx = host.offsetHeight;
-  const list = host.querySelector(".help-picker-list");
-  const note = host.querySelector("[data-help-order-lookup-note]");
+  host.innerHTML = `<p class="muted">${local("Loading your orders…")}</p>`;
   const orders = await loadOrders();
-  /* The host may have been re-mounted (suite.js repaint) while the
-     fetch was in flight; that mount starts its own renderPicker. */
-  if (!list.isConnected) return;
+  if (!orders || !orders.length) {
+    host.innerHTML = noOrderFound;
+    return;
+  }
   /* Loop 22 W1 (L21-W4-3): the return picker must not offer cancelled
      orders — a cancelled order cannot be returned, so listing it invites
      a dead-end pick. Filter frontend-side, return kind only: track /
      refund / cancel legitimately list every order (cancel even explains
      the already-cancelled state in its detail view). */
-  const shown = !orders
-    ? []
-    : kind === "return"
-      ? orders.filter((o) => o.status !== "cancelled")
-      : orders;
-  list.innerHTML = shown.length ? shown.map(orderLine).join("") : noOrderFound;
-  list.removeAttribute("aria-busy");
-  /* Reveal the "20 most recent" note only when it is true; it was
-     visibility:hidden (height reserved), so revealing cannot shift. */
-  if (note && shown.length) note.style.visibility = "";
-  for (const el of host.querySelectorAll(".help-order-lookup input, .help-order-lookup button"))
-    el.disabled = false;
+  const shown = kind === "return" ? orders.filter((o) => o.status !== "cancelled") : orders;
+  if (!shown.length) {
+    host.innerHTML = noOrderFound;
+    return;
+  }
+  const titles = {
+    track: "Choose an order to track",
+    return: "Choose an order to return",
+    refund: "Choose an order to check its refund",
+    cancel: "Choose an order to cancel",
+  };
+  host.innerHTML = `<p class="muted">${esc(local(titles[kind] || "Choose an order"))}</p>
+    <form class="help-order-lookup" data-help-order-lookup><label class="sr-only" for="help-order-lookup">${local("Find an older order by number")}</label><input id="help-order-lookup" name="order" type="search" placeholder="${local("Find an older order by number")}" autocomplete="off"><button class="quiet" type="submit">${local("Find")}</button></form>
+    <p class="muted" data-help-order-lookup-note>${local("Showing your 20 most recent orders.")}</p>
+    <div class="help-order-list">${shown.map(orderLine).join("")}</div>
+    <div class="help-picker-detail" id="help-picker-detail"></div>`;
 }
 
 /* F2-20: the picker lists only the 20 most recent orders — look up an
@@ -897,26 +735,26 @@ async function renderPickedOrder(kind, orderId, host) {
       .join("");
     host.innerHTML =
       head +
-      `<h2>${local("Delivery status")}</h2>
+      `<h3>${local("Delivery status")}</h3>
        ${track ? `<p>${t(`Tracking: ${track.courier ? esc(track.courier) + " · " : ""}${esc(track.number)}`, `ট্র্যাকিং: ${track.courier ? esc(track.courier) + " · " : ""}${esc(track.number)}`)}</p>` : `<p class="muted">${local("No tracking number has been added for this order yet.")}</p>`}
        ${timeline ? `<ol class="order-timeline">${timeline}</ol>` : `<p class="muted">${local("No status history recorded yet.")}</p>`}`;
   } else if (kind === "return") {
     host.innerHTML =
       head +
       (disputes.length
-        ? `<h2>${local("Return / dispute for this order")}</h2>` +
+        ? `<h3>${local("Return / dispute for this order")}</h3>` +
           disputes
             .map((d) => `<p><strong>${esc(d.status)}</strong> — ${esc(d.reason ?? "")}${d.refund_amount ? ` · Refund ${money(d.refund_amount)}` : ""}</p>`)
             .join("") +
           `<p><a href="/commerce.html?view=orders&tab=disputes">${local("View in Disputes")}</a></p>`
-        : `<h2>${local("Return this order")}</h2>
+        : `<h3>${local("Return this order")}</h3>
            <p>${t("Returns are opened from the order itself. On the order page, choose <strong>Request a return</strong> (delivered orders) or <strong>Open dispute</strong>, pick the items and the reason, and choose refund-only or return & refund. Buyer Protection covers delivered orders for 15 days after delivery (90 days for non-receipt).", "ফেরত অর্ডার থেকেই খোলা হয়। অর্ডারের পৃষ্ঠায় <strong>ফেরতের আবেদন করুন</strong> (ডেলিভারি হওয়া অর্ডার) অথবা <strong>বিরোধ খুলুন</strong> বেছে নিন, পণ্য ও কারণ বেছে নিন, এবং শুধু রিফান্ড অথবা ফেরত ও রিফান্ড বেছে নিন। ক্রেতা সুরক্ষা ডেলিভারি হওয়া অর্ডারে ডেলিভারির পর ১৫ দিন (না পাওয়ার ক্ষেত্রে ৯০ দিন) পর্যন্ত প্রযোজ্য।")}</p>
            <p><a class="solid" href="/commerce.html?view=order&id=${esc(o.id)}">${local("Open the order to start a return")}</a></p>`);
   } else if (kind === "refund") {
     host.innerHTML =
       head +
       (disputes.length
-        ? `<h2>${local("Refund for this order")}</h2>` +
+        ? `<h3>${local("Refund for this order")}</h3>` +
           disputes
             .map(
               (d) =>
@@ -924,7 +762,7 @@ async function renderPickedOrder(kind, orderId, host) {
             )
             .join("") +
           `<p class="muted">${local("Refunds typically take 3–20 working days to reach the original payment method once approved.")}</p>`
-        : `<h2>${local("Refund for this order")}</h2><p>${local("No refund in progress for this order. A refund only starts when a dispute on the order is resolved in your favour or the seller agrees to it.")}</p>
+        : `<h3>${local("Refund for this order")}</h3><p>${local("No refund in progress for this order. A refund only starts when a dispute on the order is resolved in your favour or the seller agrees to it.")}</p>
            <p><a class="solid" href="/commerce.html?view=order&id=${esc(o.id)}">${local("Open the order")}</a></p>`);
   } else if (kind === "cancel") {
     const canCancel = o.status === "placed" || o.status === "confirmed";
@@ -933,9 +771,9 @@ async function renderPickedOrder(kind, orderId, host) {
       (o.status === "cancelled"
         ? `<p>${local("This order is already cancelled.")}</p>`
         : canCancel
-          ? `<h2>${local("Cancel this order")}</h2><p>${local("This order has not shipped yet, so it can be cancelled. Cancelling restores the items to stock.")}</p>
+          ? `<h3>${local("Cancel this order")}</h3><p>${local("This order has not shipped yet, so it can be cancelled. Cancelling restores the items to stock.")}</p>
              <p><button type="button" class="solid" data-help-cancel="${esc(o.id)}">${local("Cancel this order")}</button></p>`
-          : `<h2>${local("Cancel this order")}</h2><p>${t(`This order can't be cancelled anymore — it is ${esc(statusLabel(o.status).toLowerCase())}. Only orders that have not shipped yet (Placed or Confirmed) can be cancelled.`, `এই অর্ডারটি আর বাতিল করা যাবে না — এটি ${esc(statusLabel(o.status).toLowerCase())}। শুধু যেসব অর্ডার এখনো পাঠানো হয়নি (Placed অথবা Confirmed) সেগুলোই বাতিল করা যায়।`)}</p>`);
+          : `<h3>${local("Cancel this order")}</h3><p>${t(`This order can't be cancelled anymore — it is ${esc(statusLabel(o.status).toLowerCase())}. Only orders that have not shipped yet (Placed or Confirmed) can be cancelled.`, `এই অর্ডারটি আর বাতিল করা যাবে না — এটি ${esc(statusLabel(o.status).toLowerCase())}। শুধু যেসব অর্ডার এখনো পাঠানো হয়নি (Placed অথবা Confirmed) সেগুলোই বাতিল করা যায়।`)}</p>`);
   }
 }
 
@@ -963,79 +801,20 @@ async function doCancelOrder(orderId, button) {
 }
 
 /* ---- Help home ---- */
-/* Loop 44 FE-4 (E5 P3-1): help search ranking. The old score was
-   #query-words substring-matching title+group+keywords with ties
-   alphabetical by English title: "refund" ranked deindexed
-   coupon-not-received #1 and not-applicable refund-korea-bank #3
-   (main refund article #6), "how do I return an item" matched 65/65
-   articles (stopwords) with return #58, "COD" matched coupon "code",
-   "cash on delivery"/"delivery charge" had no article to rank, and
-   typos ("refnd") dead-ended. Now: word-boundary tokens (exact, or
-   prefix for 4+ char query tokens — "cod" no longer matches "code"),
-   EN+BN stopwords dropped, title >> keywords >> group weighting,
-   phrase bonus, main picker articles boosted, the server's
-   noindex/not-applicable set (META_NOINDEX_HELP_ARTICLES in
-   server.mjs, mirrored here) demoted to 40% so Korea-bank/tax/coupon
-   notices never surface for BD queries yet stay findable when asked
-   for by name, one-edit typo fallback when nothing exact matches,
-   results capped at 10, ties by popular order then localized title. */
-const HELP_DEPRIORITIZED = new Set([
-  "tax-korea", "tax-eu", "tax-nz", "tax-astep", "refund-korea-bank",
-  "rules-quarantine", "coupon-apply", "coupon-why-not", "coupon-get",
-  "coupon-affiliate", "coupon-combine", "coupon-not-received",
-  "rules-coupon-terms",
-]);
-/* Loop 45 FE-4: product-issue gets a smaller boost, applied on a
-   title OR phrase match (below) — BN "ভুল পণ্য"/"নষ্ট পণ্য" phrase-
-   matches its BN keywords but its BN title token is পণ্যের, so the
-   title-only gate never lifted it over Return Goods (পণ্য in title
-   + main boost). */
-const HELP_MAIN_BOOST = { return: 12, refund: 12, track: 12, cancel: 12, "product-issue": 6 };
-const HELP_STOPWORDS = new Set([
-  "how", "do", "does", "did", "i", "me", "my", "we", "you", "your",
-  "an", "a", "the", "to", "of", "for", "in", "on", "is", "are",
-  "can", "will", "what", "when", "where", "why", "please", "not",
-  "কীভাবে", "কিভাবে", "আমার", "আমি", "কি", "কী", "অন", "হয়", "হবে",
-]);
-const helpTokens = (s) =>
-  String(s ?? "").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean); /* \p{M}: BN vowel signs are marks, not letters — without it পাসওয়ার্ড fragments and matches everywhere */
 function searchIndex() {
-  return Object.entries(ARTICLES).map(([id, a], order) => ({
+  return Object.entries(ARTICLES).map(([id, a]) => ({
     id,
     title: a.title,
     group: a.group,
-    order,
-    /* L20-NEW-1: index the LOCALIZED title/group, not the raw English,
-       so Bengali queries match. Loop 44: keep BOTH localized and
-       English title tokens (English queries still rank in BN), and
-       keywords carry BN terms on the main/COD/fee articles. */
-    titleTokens: new Set([...helpTokens(local(a.title)), ...helpTokens(a.title)]),
-    keywordTokens: new Set(helpTokens(a.keywords)),
-    groupTokens: new Set([...helpTokens(local(a.group)), ...helpTokens(a.group)]),
-    phraseHay: helpTokens(`${local(a.title)} ${a.title} ${a.keywords}`).join(" "),
+    /* L20-NEW-1: index the LOCALIZED title/group, not the raw English.
+       The old haystack was English-only, so every Bengali query
+       ("ফেরত", "অর্ডার", "কুপন", "ডেলিভারি") returned zero results.
+       In EN local() returns the originals, so EN behaviour is
+       byte-identical. Keywords stay English (untranslated strings),
+       so English queries still match in BN too. */
+    hay: `${local(a.title)} ${local(a.group)} ${local(a.keywords)}`.toLowerCase(),
   }));
 }
-const helpTokenScore = (word, tokens, exact, prefix) => {
-  if (tokens.has(word)) return exact;
-  if (word.length >= 4) {
-    for (const tok of tokens) if (tok.startsWith(word)) return prefix;
-  }
-  return 0;
-};
-/* One-edit typo fallback ("refnd" -> refund), only consulted when no
-   article scored at all, so it can never disturb exact rankings. */
-const helpEdit1 = (a, b) => {
-  if (Math.abs(a.length - b.length) > 1) return false;
-  let i = 0, j = 0, edits = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue; }
-    if (++edits > 1) return false;
-    if (a.length > b.length) i++;
-    else if (b.length > a.length) j++;
-    else { i++; j++; }
-  }
-  return edits + (a.length - i) + (b.length - j) <= 1;
-};
 
 function helpHomeHTML() {
   return `<div class="help-root" data-help-root>
@@ -1060,22 +839,16 @@ function helpHomeHTML() {
       (s) => `<a class="help-popular-btn" href="${articleUrl(s.id)}">${esc(local(s.label))}</a>`,
     ).join("")}</div>
   </section>
-  <section class="help-section" aria-labelledby="help-bd">
-    <h2 id="help-bd">${t("For orders in Bangladesh", "বাংলাদেশে অর্ডারের জন্য")}</h2>
-    <div class="help-popular">${[["pay-cod", "Cash on delivery", "ক্যাশ অন ডেলিভারি"], ["pay-methods", "Payment methods (bKash / Nagad)", "পেমেন্ট পদ্ধতি (বিকাশ / নগদ)"], ["return", "Returns", "ফেরত"], ["refund", "Refund progress", "রিফান্ডের অগ্রগতি"], ["tax-invoice", "Invoice / receipt", "ইনভয়েস / রসিদ"], ["tax-vat", "Tax (VAT) in Bangladesh", "বাংলাদেশে কর (ভ্যাট)"]].map(
-      ([id, en, bn]) => `<a class="help-popular-btn" href="${articleUrl(id)}">${esc(t(en, bn))}</a>`,
-    ).join("")}</div>
-  </section>
   <section class="help-section" aria-labelledby="help-faq">
     <div class="help-faq-head"><h2 id="help-faq">${local("FAQs")}</h2><a href="${helpUrl({ section: "index" })}">${local("More topics")}</a></div>
     <div class="help-faqs">${FAQ_TOPICS.map(
       ([topic, qs], i) => `<div class="help-faq-topic">
-        <button type="button" class="help-faq-topic-btn" data-help-faq-topic="${i}" aria-expanded="false" aria-controls="help-faq-topic-${i}">${esc(local(topic))} <span aria-hidden="true">›</span></button>
+        <button type="button" class="help-faq-topic-btn" data-help-faq-topic="${i}" aria-expanded="false">${esc(local(topic))} <span aria-hidden="true">›</span></button>
         <div class="help-faq-qs" id="help-faq-topic-${i}" hidden>
           ${qs
             .map(
               (qid) => `<div class="help-faq-q">
-              <button type="button" class="help-faq-q-btn" data-help-faq-q="${esc(qid)}" aria-expanded="false" aria-controls="help-faq-a-${esc(qid)}">${esc(local(articleTitle(qid)))}</button>
+              <button type="button" class="help-faq-q-btn" data-help-faq-q="${esc(qid)}" aria-expanded="false">${esc(local(articleTitle(qid)))}</button>
               <div class="help-faq-a" id="help-faq-a-${esc(qid)}" hidden></div>
             </div>`,
             )
@@ -1103,69 +876,14 @@ function renderSearchResults(query) {
     host.innerHTML = "";
     return;
   }
-  const words = helpTokens(q).filter((w) => !HELP_STOPWORDS.has(w));
-  const phrase = words.join(" ");
-  const scoreArticle = (a) => {
-    let score = 0;
-    let titleScore = 0;
-    for (const w of words) {
-      titleScore += helpTokenScore(w, a.titleTokens, 10, 6);
-      score += helpTokenScore(w, a.keywordTokens, 5, 3);
-      score += helpTokenScore(w, a.groupTokens, 2, 0);
-    }
-    score += titleScore;
-    /* Word-boundary phrase ("return item" must not match the
-       substring inside "return items"). */
-    const phraseMatched = score > 0 && words.length > 1 && ` ${a.phraseHay} `.includes(` ${phrase} `);
-    if (phraseMatched) score += 15;
-    /* Loop 49 FE-4 (E5 P3-2): exact-coverage boost. A multi-word
-       query whose every word exact-matches this article's title or
-       keywords is asking for this specific article, so it must beat
-       a generic parent-topic article that matches one word plus the
-       main-article boost below ("refund delay" -> refund-delay, not
-       refund; "tax invoice" -> tax-invoice, not tax-vat; BN
-       "রিফান্ড দেরি" likewise — those articles now carry the exact
-       EN+BN phrases in keywords, so they also earn the phrase
-       bonus above). Exact tokens only, group excluded: prefix-only
-       coverage ("return item" vs return-add-cancel's "items") and
-       shared group tokens ("invoice" in every Tax & invoice
-       article) earn nothing, and single-word queries are untouched,
-       so generic "refund"/"tax"/"invoice" rankings do not move. */
-    if (words.length > 1 && words.every((w) => a.titleTokens.has(w) || a.keywordTokens.has(w))) score += 12;
-    /* Main-article boost only on a title match, so "refund" does
-       not lift Return Goods (keyword-only) over refund articles.
-       Loop 45: a phrase match also earns it (BN ভুল/নষ্ট পণ্য ->
-       product-issue, whose BN title has no পণ্য token). */
-    if (titleScore > 0 || phraseMatched) score += HELP_MAIN_BOOST[a.id] ?? 0;
-    if (HELP_DEPRIORITIZED.has(a.id)) score *= 0.4;
-    return score;
-  };
-  let scored = searchIndex()
-    .map((a) => ({ a, score: scoreArticle(a) }))
-    /* Loop 45 FE-4: deprioritized (not-applicable / coupon-off)
-       articles need a real title/keyword hit, not just the shared
-       group token — "invoice" matched every Tax & invoice article
-       on group alone (2 x 0.4) and filled #2-5 with foreign-tax
-       notices. Asked by name (korea/gst/coupon) they still score
-       well above this floor and stay findable. */
-    .filter((x) => x.score > (HELP_DEPRIORITIZED.has(x.a.id) ? 1 : 0));
-  if (!scored.length && words.length) {
-    scored = searchIndex()
-      .map((a) => ({
-        a,
-        score: words.reduce((sum, w) => sum + (w.length < 4 ? 0 :
-          ([...a.titleTokens].some((tok) => helpEdit1(w, tok)) ? 10 : 0) +
-          ([...a.keywordTokens].some((tok) => helpEdit1(w, tok)) ? 5 : 0)), 0) +
-          (HELP_MAIN_BOOST[a.id] ?? 0),
-      }))
-      .filter((x) => x.score > (HELP_MAIN_BOOST[x.a.id] ?? 0));
-  }
-  const hits = scored
-    .sort((x, y) =>
-      y.score - x.score ||
-      x.a.order - y.a.order ||
-      local(x.a.title).localeCompare(local(y.a.title), storeLanguage() === "bn" ? "bn" : "en"))
-    .slice(0, 10)
+  /* F2-19: tokenize — rank by how many query words match, so
+     "refund delay bank" finds the refund articles instead of
+     matching nothing on the whole phrase. */
+  const words = q.split(/\s+/).filter(Boolean);
+  const hits = searchIndex()
+    .map((a) => ({ a, score: words.filter((w) => a.hay.includes(w)).length }))
+    .filter((x) => x.score > 0)
+    .sort((x, y) => y.score - x.score || x.a.title.localeCompare(y.a.title))
     .map((x) => x.a);
   host.hidden = false;
   host.innerHTML = hits.length
@@ -1176,19 +894,12 @@ function renderSearchResults(query) {
 /* ---- Article page ---- */
 function articleHTML(id) {
   const a = ARTICLES[id];
-  /* Council Loop 27 FE-4 (E5 P3-2): flag unknown articles for
-     commerce.html's syncMeta (noindex + canonical home instead of
-     the bogus article URL). Set here, before mountHelp's title
-     change re-runs syncMeta; cleared for real articles and in
-     mountHelp when no article is requested. */
-  if (a) delete document.documentElement.dataset.helpNotFound;
-  else document.documentElement.dataset.helpNotFound = "1";
   if (!a) {
     return `<div class="help-root" data-help-root>${crumbHTML([[local("Article not found")]])}<h1>${local("Article not found")}</h1><p class="help-empty">${local("This help article does not exist.")} <a href="${helpUrl()}">${local("Back to the Help Center")}</a></p></div>`;
   }
   let body = "";
   if (a.kind === "picker") {
-    body = pickerBodyHTML(a.picker);
+    body = `<div id="help-picker" data-help-picker="${esc(a.picker)}"><p class="muted">${local("Loading your orders…")}</p></div>`;
   } else if (a.kind === "recovery") {
     body = `<p>${local("Choose how to find your account:")}</p>
       <div class="help-recovery">
@@ -1239,7 +950,7 @@ function indexHTML() {
       ${GROUPS.map(
         ([g, ids]) => `<section class="help-index-group" data-help-group="${esc(g)}">
           <h2>${esc(local(g))}</h2>
-          ${groupListHTML(ids)}
+          <ul>${ids.map((id) => `<li><a href="${articleUrl(id)}">${esc(local(articleTitle(id)))}</a></li>`).join("")}</ul>
         </section>`,
       ).join("")}
       <p><a class="quiet" href="${helpUrl({ section: "eva" })}">${local("Ask Eva — automated help")}</a></p>
@@ -1273,8 +984,7 @@ const SECTION_GROUPS = {
   invoice: "Tax & invoice",
   searching: "Searching & communicating",
   communicating: "Searching & communicating",
-  seller: "Selling on Nook",
-  selling: "Selling on Nook",
+  seller: "Searching & communicating",
 };
 const sectionGroup = (section) => {
   const key = String(section ?? "").trim().toLowerCase();
@@ -1288,7 +998,7 @@ function sectionHTML(group) {
   ${crumbHTML([[local("All categories"), helpUrl({ section: "index" })], [local(group)]])}
   <h1>${esc(local(group))}</h1>
   <div class="help-index-main">
-    ${groupListHTML(ids)}
+    <ul>${(ids ?? []).map((id) => `<li><a href="${articleUrl(id)}">${esc(local(articleTitle(id)))}</a></li>`).join("")}</ul>
   </div>
   <p><a href="${helpUrl()}">${local("← Back to the Help Center")}</a></p>
 </div>`;
@@ -1453,7 +1163,7 @@ function evaFreeText(text) {
   if (/(return|not as described|wrong item|damaged|broken|faulty)/.test(q))
     return Promise.resolve("To return goods, open the Return Goods article in the Help Center, pick the order, and follow the return steps there. Returns are opened from the order itself, within 15 days of delivery (90 days for non-receipt).");
   if (/coupon/.test(q))
-    return Promise.resolve("Nook currently has no public coupon codes to collect or copy, and old sale codes have expired. If a coupon is already in your account wallet (Account center → Coupons), checkout applies the best eligible one automatically, and the checkout total is the authority on what it pays.");
+    return Promise.resolve("Enter coupon codes at checkout — up to 3 codes can stack, at most one Platform, one Store and one Select coupon; the server refuses two codes from the same bucket, and the checkout total is the authority on what each code pays. Your wallet codes are in Account center → Coupons.");
   if (/coin/.test(q))
     return Promise.resolve("Coins: +20 a day from check-in in Account center → Coins, +5 when a delivery is confirmed, +5 for each review you post (once per review). 100 coins are worth ৳10 off at checkout, up to half of the order subtotal.");
   if (/(seller|no repl|not respond|ignor)/.test(q))
@@ -1785,7 +1495,7 @@ function mountEvaWidget() {
      schedule in evaBindPillWatchers) shows it only if the spot is clear. */
   wrap.classList.add("eva-pill-hidden");
   wrap.innerHTML = `
-    <button type="button" class="eva-pill" data-eva-toggle aria-expanded="false" aria-controls="eva-panel">${local("Need help?")}</button>
+    <button type="button" class="eva-pill" data-eva-toggle aria-expanded="false">${local("Need help?")}</button>
     <section class="eva-panel" id="eva-panel" hidden aria-label="${local("Eva automated help")}">
       <header class="eva-panel-head"><strong>Eva</strong><span class="muted">${local("Automated help")}</span>
         <button type="button" class="icon-button" data-eva-toggle aria-label="${local("Close help panel")}">×</button></header>
@@ -1824,12 +1534,7 @@ function ensureHelpTapCSS() {
     ".help-root .help-search-results li a,",
     ".help-root .help-more p a,",
     ".help-root > p > a {",
-    /* Council Loop 28 FE-4 (E5 P3-5/E6 tap44): primary help nav raised
-       24px -> 44px (quick links, breadcrumb, More topics, index/search
-       article links, Eva CTAs, back link). In-article body links stay
-       inline text. Buttons below (FAQ topics/questions, index category
-       tabs, Eva topics, recovery/order rows) get the same floor. */
-    "  display: inline-flex; align-items: center; min-height: 44px;",
+    "  display: inline-flex; align-items: center; min-height: 24px;",
     "}",
     ".help-root .help-index-group li a,",
     ".help-root .help-index-main > ul li a,",
@@ -1843,17 +1548,6 @@ function ensureHelpTapCSS() {
     ".help-root .help-quick-item { white-space: nowrap; }",
     ".help-root .help-popular { align-items: stretch; }",
     ".help-root .help-popular-btn { display: flex; align-items: center; justify-content: center; height: 100%; text-align: center; }",
-    /* Council L24 (FE-4, E7 P3): fixed-height order-list scroll region
-       (3 rows of 70px + 2 gaps of 8px) so the async order fill lands
-       in reserved space and cannot push the back link/footer (CLS).
-       scrollbar-gutter keeps row width stable when the scrollbar
-       appears; overscroll-behavior stops scroll chaining to the page. */
-    ".help-root .help-faq-topic-btn, .help-root .help-faq-q-btn, .help-root .help-index-cat, .help-root .eva-topic, .help-root .help-recovery-row, .help-root .help-order-pick { min-height: 44px; box-sizing: border-box; }",
-    /* Loop 28 FE-4 (E8 P3 h1->h3): order-picker subheads are h2 now;
-       keep the old h3 look against .suite-main h2 clamp sizing. */
-    ".help-root .help-picker-detail h2 { font-size: 18px; font-weight: 700; letter-spacing: normal; margin: 16px 0 8px; }",
-    ".help-root .help-foreign summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 700; color: var(--muted); }",
-    ".help-root .help-picker-list { height: 226px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; box-sizing: border-box; align-content: start; }",
   ].join("\n");
   document.head.append(style);
 }
@@ -1939,7 +1633,6 @@ function mountHelp() {
   if (!main || main.querySelector("[data-help-root]")) return false;
   const section = q.get("section") || "";
   const article = q.get("article") || "";
-  if (!article) delete document.documentElement.dataset.helpNotFound;
   let html;
   if (article) html = articleHTML(article);
   else if (section === "eva") html = evaFullHTML();
@@ -1950,9 +1643,7 @@ function mountHelp() {
     html = g ? sectionHTML(g) : helpHomeHTML();
   } else html = helpHomeHTML();
   main.innerHTML = html;
-  /* Council Loop 29 FE-4 (E6 P3-1): BN title suffix is নুক মার্কেট like
-     every other surface — help was the last "· Nook Market" in BN. */
-  document.title = `${main.querySelector("h1")?.textContent ?? local("Help Center")} · ${t("Nook Market", "নুক মার্কেট")}`;
+  document.title = `${main.querySelector("h1")?.textContent ?? local("Help Center")} · Nook Market`;
   /* Council L5 (SFE4, E5-P1): restore the search query + focus the
      re-paint just destroyed, before the user types the next char. */
   const searchInput = $("help-search");
@@ -2035,12 +1726,11 @@ function boot() {
 
 /* ---- Events (delegated; survives suite.js repaints) ---- */
 document.addEventListener("click", async (event) => {
-  const t = event.target.closest("[data-help-signin],[data-help-register],[data-help-faq-topic],[data-help-faq-q],[data-help-pick],[data-help-cancel],[data-help-recovery],[data-help-index-cat],[data-eva-toggle],[data-eva-topic],[data-eva-chip],[data-eva-rate],[data-eva-rate-n],[data-eva-history-toggle]");
+  const t = event.target.closest("[data-help-signin],[data-help-faq-topic],[data-help-faq-q],[data-help-pick],[data-help-cancel],[data-help-recovery],[data-help-index-cat],[data-eva-toggle],[data-eva-topic],[data-eva-chip],[data-eva-rate],[data-eva-rate-n],[data-eva-history-toggle]");
   if (!t) return;
-  if (t.hasAttribute("data-help-signin") || t.hasAttribute("data-help-register")) {
+  if (t.hasAttribute("data-help-signin")) {
     const m = await import("./auth.js").catch(() => null);
-    if (t.hasAttribute("data-help-register")) m?.showRegister?.();
-    else m?.showLogin?.();
+    m?.showLogin?.();
     return;
   }
   if (t.hasAttribute("data-help-faq-topic")) {

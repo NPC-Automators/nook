@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Template: server.mjs rewrites the file's local origin in every loc
+<!-- Loop 27 FE-4: entries carry no file-level lastmod; server.mjs
+     injects this file's mtime as lastmod on every entry at serve
+     time (Loop 27 E5 P3, server-owned), so touching this file
+     re-dates all 95. Template: server.mjs rewrites the file's local origin in every loc
      to the requesting host's own origin before serving.
      L22-Y1 (P3): bare view=product (no id) and the auth-gated
      cart/checkout/orders/account views are deliberately NOT listed —
      the bare product URL lands on "Product not found" and the gated
-     views are useless to crawlers. -->
+     views are useless to crawlers.
+     Loop 43 FE-4 (E5 P2): bare store view removed for the same reason
+     (renders "Supplier not found" + noindex). Real stores are added
+     by server.mjs buildSitemap only when stocked and not demo-store
+     (store slug form); at Loop 43 the only stocked store is
+     demo-store (725 products, noindex) and the other 16 stores have
+     0 products, so no store loc is listed here either.
+     Loop 30 FE-4 (E5-30-2): the 25 /w/wholesale-*.html shells are
+     public, indexable (canonical + hreflang, no robots noindex) and
+     linked from the mega-menu/wholesale nav, but were absent here;
+     added at department priority. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>http://localhost:3000/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
   <url><loc>http://localhost:3000/commerce.html</loc><changefreq>daily</changefreq><priority>0.9</priority></url>
@@ -14,11 +27,20 @@
   <url><loc>http://localhost:3000/commerce.html?view=suppliers</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
   <url><loc>http://localhost:3000/commerce.html?view=samples</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
   <url><loc>http://localhost:3000/commerce.html?view=trade</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
-  <url><loc>http://localhost:3000/commerce.html?view=store</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
   <url><loc>http://localhost:3000/commerce.html?view=rfq</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
   <url><loc>http://localhost:3000/commerce.html?view=compare</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
   <url><loc>http://localhost:3000/commerce.html?view=help</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
   <url><loc>http://localhost:3000/commerce.html?view=protection</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>http://localhost:3000/commerce.html?view=ipr</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>http://localhost:3000/commerce.html?view=transparency</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>http://localhost:3000/commerce.html?view=affiliate</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>http://localhost:3000/commerce.html?view=returns-policy</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>http://localhost:3000/commerce.html?view=contact</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>http://localhost:3000/terms.html</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>http://localhost:3000/privacy.html</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>http://localhost:3000/seller-terms.html</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>http://localhost:3000/shipping.html</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>http://localhost:3000/accessibility.html</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
   <url><loc>http://localhost:3000/commerce.html?view=seller</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
   <url><loc>http://localhost:3000/?department=women</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
   <url><loc>http://localhost:3000/?department=men</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
@@ -66,4 +88,29 @@
   <url><loc>http://localhost:3000/?department=equipment</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
   <url><loc>http://localhost:3000/?department=renewable</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
   <url><loc>http://localhost:3000/?department=wholesale-packaging</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-accessories.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-appliances.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-automotive.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-baby.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-beauty.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-books.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-business.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-crafts.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-footwear.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-furniture.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-gift.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-grocery.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-hair.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-home.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-luggage.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-men.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-motorcycles.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-office.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-pets.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-phones.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-sports.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-tech.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-tools.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-toys.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>http://localhost:3000/w/wholesale-women.html</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
 </urlset>

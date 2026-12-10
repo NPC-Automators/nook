@@ -3,136 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#F45116" />
+    <meta name="theme-color" content="#ffffff" />
     <title>Beauty & Health Wholesale · Nook Market</title>
-    <link rel="icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="description" content="Beauty &amp; Health Wholesale on Nook Market — volume pricing and supplier listings for Bangladesh. Prices are shown in taka (BDT)." />
-    <meta property="og:title" content="Beauty &amp; Health Wholesale · Nook Market" />
-    <meta property="og:description" content="Beauty &amp; Health Wholesale on Nook Market — volume pricing and supplier listings for Bangladesh. Prices are shown in taka (BDT)." />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Nook Market" />
-    <meta property="og:locale" content="en_US" />
-    <meta property="og:locale:alternate" content="bn_BD" />
-    <meta property="og:url" content="https://nook.npcautomators.com/w/wholesale-beauty.html" />
-    <link rel="canonical" href="https://nook.npcautomators.com/w/wholesale-beauty.html" />
-    <meta property="og:image" content="https://nook.npcautomators.com/favicon.ico" />
-    <meta property="og:image:alt" content="Nook Market logo" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:image" content="https://nook.npcautomators.com/favicon.ico" />
-    <meta name="twitter:title" content="Beauty &amp; Health Wholesale · Nook Market" />
-    <meta name="twitter:description" content="Beauty &amp; Health Wholesale on Nook Market — volume pricing and supplier listings for Bangladesh. Prices are shown in taka (BDT)." />
-    <link rel="alternate" hreflang="en" href="https://nook.npcautomators.com/w/wholesale-beauty.html?lang=en" />
-    <link rel="alternate" hreflang="bn" href="https://nook.npcautomators.com/w/wholesale-beauty.html?lang=bn" />
-    <link rel="alternate" hreflang="x-default" href="https://nook.npcautomators.com/w/wholesale-beauty.html" />
-    <!-- Council Loop 28 FE-4 (E5 P3-4): Organization/WebSite structured
-         data (truthful fields only; logo is the existing brand favicon).
-         Static URLs name the canonical public origin; the head script
-         rewrites them to the allowlisted serving origin (loopback in
-         dev), same rule as canonical/og:url/hreflang below. -->
-    <script type="application/ld+json">
-    {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://nook.npcautomators.com/#organization","name":"Nook Market","url":"https://nook.npcautomators.com/","logo":"https://nook.npcautomators.com/favicon.ico"},{"@type":"WebSite","@id":"https://nook.npcautomators.com/#website","name":"Nook Market","url":"https://nook.npcautomators.com/","publisher":{"@id":"https://nook.npcautomators.com/#organization"},"inLanguage":["en","bn"],"potentialAction":{"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://nook.npcautomators.com/commerce.html?view=search&q={search_term_string}"},"query-input":"required name=search_term_string"}}]}
-    </script>
-    <script>
-      /* Council Loop 28 FE-4 (E5 P3-2/P3-4): these shells had title only.
-         Absolutize canonical/og:url/hreflang/og:image allowlist-aware
-         (mirrors server.mjs siteOrigin: loopback keeps its origin, any
-         other host resolves to the canonical public origin, never
-         reflected); honour ?lang=en|bn like commerce/legal (persist +
-         strip) so the hreflang alternates really render that language,
-         and swap og:locale + canonical lang for BN readers. */
-      (function () {
-        try {
-          var langParam = new URLSearchParams(location.search).get("lang");
-          if (langParam === "en" || langParam === "bn") {
-            localStorage.setItem("nook-market-store-language", langParam);
-            var clean = new URL(location.href);
-            clean.searchParams.delete("lang");
-            history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
-          }
-          var isBn = localStorage.getItem("nook-market-store-language") === "bn";
-          var canonLang = langParam === "en" || langParam === "bn" ? langParam : (isBn ? "bn" : null);
-          if (canonLang) {
-            var canon = "/w/wholesale-beauty.html?lang=" + canonLang;
-            document.querySelector('link[rel="canonical"]').setAttribute("href", canon);
-            document.querySelector('meta[property="og:url"]').setAttribute("content", canon);
-          }
-          var h = location.hostname.toLowerCase();
-          var siteOrigin = (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]")
-            ? location.origin : "https://nook.npcautomators.com";
-          document.querySelectorAll('link[rel="canonical"], link[rel="alternate"][hreflang]').forEach(function (l) {
-            l.setAttribute("href", siteOrigin + l.getAttribute("href").replace(/^https?:\/\/[^/]+/, ""));
-          });
-          ["og:url", "og:image"].forEach(function (prop) {
-            var m = document.querySelector('meta[property="' + prop + '"]');
-            if (m) m.setAttribute("content", siteOrigin + m.getAttribute("content").replace(/^https?:\/\/[^/]+/, ""));
-          });
-          var tw = document.querySelector('meta[name="twitter:image"]');
-          if (tw) tw.setAttribute("content", siteOrigin + tw.getAttribute("content").replace(/^https?:\/\/[^/]+/, ""));
-          document.querySelector('meta[property="og:locale"]').setAttribute("content", isBn ? "bn_BD" : "en_US");
-          document.querySelector('meta[property="og:locale:alternate"]').setAttribute("content", isBn ? "en_US" : "bn_BD");
-          var ld = document.querySelector('script[type="application/ld+json"]');
-          if (ld && siteOrigin !== "https://nook.npcautomators.com") {
-            ld.textContent = ld.textContent.split("https://nook.npcautomators.com").join(siteOrigin);
-          }
-          /* Council Loop 30 FE-4 (E5-30-2): BN meta + Wholesale title.
-             suite.js titles this shell from the h1 alone ("Beauty & Health ·
-             Nook Market"), dropping "Wholesale" (og:title kept it), and
-             description/og stayed English for BN readers — the Loop 27
-             legal pattern one directory over. The BN label reuses the
-             store-language dict string the h1 renders. syncWMeta keys
-             off <html lang> (set pre-paint here for BN, as commerce
-             does) so the language toggle — repaint + title reset —
-             re-localizes meta/og:locale too; title/lang observers
-             re-run it, set-only-on-change so it cannot loop. */
-          if (isBn) document.documentElement.lang = "bn";
-          var wMeta = {
-            en: { title: "Beauty & Health Wholesale · Nook Market",
-                  ogTitle: "Beauty & Health Wholesale · Nook Market",
-                  desc: "Beauty & Health Wholesale on Nook Market — volume pricing and supplier listings for Bangladesh. Prices are shown in taka (BDT)." },
-            bn: { title: "সৌন্দর্য ও স্বাস্থ্য পাইকারি · নুক মার্কেট",
-                  ogTitle: "সৌন্দর্য ও স্বাস্থ্য পাইকারি · Nook Market",
-                  desc: "সৌন্দর্য ও স্বাস্থ্য পাইকারি Nook Market-এ — বাংলাদেশের জন্য ভলিউম দাম ও সরবরাহকারীদের তালিকা। দাম টাকায় (BDT) দেখানো হয়।" }
-          };
-          var syncWMeta = function () {
-            var bn = document.documentElement.lang === "bn";
-            var m = bn ? wMeta.bn : wMeta.en;
-            var setMeta = function (sel, val) {
-              var el = document.querySelector(sel);
-              if (el && el.getAttribute("content") !== val) el.setAttribute("content", val);
-            };
-            setMeta('meta[name="description"]', m.desc);
-            setMeta('meta[property="og:description"]', m.desc);
-            setMeta('meta[property="og:title"]', m.ogTitle);
-            setMeta('meta[name="twitter:title"]', m.ogTitle);
-            setMeta('meta[name="twitter:description"]', m.desc);
-            setMeta('meta[property="og:locale"]', bn ? "bn_BD" : "en_US");
-            setMeta('meta[property="og:locale:alternate"]', bn ? "en_US" : "bn_BD");
-            if (document.title !== m.title) document.title = m.title;
-          };
-          syncWMeta();
-          if (window.MutationObserver) {
-            var titleEl = document.querySelector("title");
-            if (titleEl) new MutationObserver(syncWMeta).observe(titleEl, { childList: true });
-            new MutationObserver(syncWMeta).observe(document.documentElement, {
-              attributes: true, attributeFilter: ["lang"]
-            });
-          }
-        } catch (e) {}
-      })();
-    </script>
-    <style>
-      /* Loop 28 FE-4 (E8 P3 h1->h3): static footer headings are h2;
-         keep the 13px h3 look suite.css gives .footer-*-h3. */
-      .suite-footer .footer-trending h2, .suite-footer .footer-grid h2 { font-size: 13px; margin: 0 0 8px; }
-      /* Loop 51 P2-3: focused skip link was invisible under the
-         sticky header (market.css .skip z-index 9 vs header 75,
-         0/9 hit-test). This shell style precedes market.css, so
-         a.skip:focus specificity carries the raise (admin/
-         affiliate use z130); visibility guards any clipping. */
-      a.skip:focus { z-index: 130; visibility: visible; }
-    </style>
     <link rel="stylesheet" href="/market-assets/market.css" />
     <link rel="stylesheet" href="/market-assets/suite.css" />
     <link rel="stylesheet" href="/market-assets/storefront.css" />
@@ -146,55 +18,6 @@
         params.set("view", "wholesale-cat");
         params.set("dept", "beauty");
         history.replaceState(null, "", location.pathname + "?" + params.toString());
-        /* Council L5 (SFE4, E5-P3-2): the shared dialog's accessible
-           name used to come from aria-labelledby="modal-title", but
-           quick-view / similar-items openers pass an empty title, so
-           the open dialog had an empty accessible name. Name the
-           dialog from its live content instead: a real modal title
-           when one is set, else the quick-view product title, else
-           "Similar items", else "Product preview". The #modal-title
-           h2 stays so titled modals keep their visible title. */
-        document.addEventListener("DOMContentLoaded", function () {
-          var dialog = document.getElementById("suite-dialog");
-          if (!dialog || !window.MutationObserver) return;
-          var syncDialogName = function () {
-            var titleEl = document.getElementById("modal-title");
-            var title = titleEl ? titleEl.textContent.trim() : "";
-            /* Council L5 (SFE4, E5-P3-2 fix-up): the observer below
-               watches this dialog's own attributes, so an
-               unconditional setAttribute — even to the same value —
-               queues another mutation and re-fires this sync forever,
-               starving the renderer (caught live: the w page never
-               painted, evaluates never returned). Only touch the DOM
-               when the value actually changes. */
-            var setAttr = function (n, v) { if (dialog.getAttribute(n) !== v) dialog.setAttribute(n, v); };
-            var delAttr = function (n) { if (dialog.hasAttribute(n)) dialog.removeAttribute(n); };
-            if (title) {
-              setAttr("aria-labelledby", "modal-title");
-              delAttr("aria-label");
-              return;
-            }
-            delAttr("aria-labelledby");
-            var qv = dialog.querySelector(".qv-title");
-            if (qv && qv.textContent.trim()) {
-              setAttr("aria-label", qv.textContent.trim());
-              return;
-            }
-            var bn = document.documentElement.lang === "bn";
-            if (dialog.querySelector(".similar-wrap")) {
-              setAttr("aria-label", bn ? "একই ধরনের পণ্য" : "Similar items");
-              return;
-            }
-            setAttr("aria-label", bn ? "পণ্যের প্রিভিউ" : "Product preview");
-          };
-          new MutationObserver(syncDialogName).observe(dialog, {
-            attributes: true,
-            childList: true,
-            subtree: true,
-            characterData: true,
-          });
-          syncDialogName();
-        });
       })();
     </script>
     <script type="module" src="/market-assets/suite.js"></script>
@@ -203,32 +26,22 @@
   </head>
   <body>
     <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled — please enable it and reload.</p></noscript>
-    <a class="skip" href="#suite-main" data-i18n="Skip to content">Skip to content</a>
+    <a class="skip" href="#suite-main">Skip to content</a>
     <header id="suite-header"></header>
     <main id="suite-main" class="suite-main" tabindex="-1"></main>
-        <!-- Council Loop 42 FE-4 (E5 P3 heading order): static chrome
-         contract — header/main carry no static heading, so no h2
-         precedes the view h1 suite.js renders into main; footer
-         headings stay h2 (correct level after the view h1, incl.
-         views with no main h2) and there is no static h4, so no
-         h2->h4 skip originates here. The rendered outline's
-         h2-before-h1 (header "Search by image" panel) and trailing
-         h4 ("Shop by brand" mega-menu) are JS-rendered in
-         storefront.js — FE-2 handoff, do not demote this footer
-         to h3/h4 to chase them (reopens the Loop 28 h1->h3 skip). -->
     <footer class="suite-footer">
-      <div class="app-promo"><div><strong data-i18n="Get the Nook app">Get the Nook app</strong></div><span class="footer-app-badges"><span data-i18n="App Store — coming soon">App Store — coming soon</span><span data-i18n="Google Play — coming soon">Google Play — coming soon</span></span></div>
-      <div class="footer-trending"><h2 data-i18n="Trending searches">Trending searches</h2><div class="search-chips"><a href="/commerce.html?view=search&amp;q=headphones" data-i18n="headphones">headphones</a><a href="/commerce.html?view=search&amp;q=sneakers">sneakers</a><a href="/commerce.html?view=search&amp;q=watch" data-i18n="watch">watch</a><a href="/commerce.html?view=search&amp;q=lipstick" data-i18n="lipstick">lipstick</a><a href="/commerce.html?view=search&amp;q=backpack" data-i18n="backpack">backpack</a><a href="/commerce.html?view=search&amp;q=perfume" data-i18n="perfume">perfume</a><a href="/commerce.html?view=search&amp;q=laptop%20sleeve">laptop sleeve</a><a href="/commerce.html?view=search&amp;q=sari">sari</a></div></div>
+      <div class="app-promo"><div><strong>Get the Nook app</strong><br /><span>Shop deals, track orders and check in for coins on the go. No app store listing exists yet.</span></div><span class="footer-app-badges"><span>App Store — coming soon</span><span>Google Play — coming soon</span></span></div>
+      <div class="footer-trending"><h3>Trending searches</h3><div class="search-chips"><a href="/commerce.html?view=search&amp;q=headphones">headphones</a><a href="/commerce.html?view=search&amp;q=sneakers">sneakers</a><a href="/commerce.html?view=search&amp;q=watch">watch</a><a href="/commerce.html?view=search&amp;q=lipstick">lipstick</a><a href="/commerce.html?view=search&amp;q=backpack">backpack</a><a href="/commerce.html?view=search&amp;q=perfume">perfume</a><a href="/commerce.html?view=search&amp;q=laptop%20sleeve">laptop sleeve</a><a href="/commerce.html?view=search&amp;q=sari">sari</a></div></div>
       <div class="footer-grid">
-        <div><h2 data-i18n="Customer service">Customer service</h2><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/commerce.html?view=returns-policy" data-i18n="Return &amp; refund">Return &amp; refund</a><a href="/commerce.html?view=orders" data-i18n="Track your order">Track your order</a></div>
-        <div><h2 data-i18n="Shopping with us">Shopping with us</h2><a href="/commerce.html?view=categories" data-i18n="All categories">All categories</a><a href="/?department=deals#catalogue" data-i18n="Today&#x27;s deals">Today's deals</a><a href="/commerce.html?view=wholesale" data-i18n="Wholesale">Wholesale</a><a href="/commerce.html?view=suppliers" data-i18n="Suppliers">Suppliers</a><a href="#footer-seo" data-i18n="What is Nook Market?">What is Nook Market?</a></div>
-        <div><h2 data-i18n="Collaborate with us">Collaborate with us</h2><a href="/commerce.html?view=seller-register" data-i18n="Sell on Nook">Sell on Nook</a><a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a><a href="/commerce.html?view=seller" data-i18n="Seller Center">Seller Center</a><a href="/commerce.html?view=ipr" data-i18n="Report IPR infringement">Report IPR infringement</a></div>
-        <div><h2 data-i18n="Pay with">Pay with</h2><span data-i18n="Cash on delivery · Card · Mobile wallet">Cash on delivery · Card · Mobile wallet</span><span data-i18n="No live payment is collected.">No live payment is collected.</span></div>
+        <div><h3>Customer service</h3><a href="/commerce.html?view=help">Help center</a><a href="/commerce.html?view=protection">Buyer protection</a><a href="/commerce.html?view=orders&amp;tab=returns">Return &amp; refund</a><a href="/commerce.html?view=orders">Track your order</a></div>
+        <div><h3>Shopping with us</h3><a href="/commerce.html?view=categories">All categories</a><a href="/?department=deals#catalogue">Today's deals</a><a href="/commerce.html?view=wholesale">Wholesale</a><a href="/commerce.html?view=suppliers">Suppliers</a></div>
+        <div><h3>Collaborate with us</h3><a href="/commerce.html?view=seller">Sell on Nook</a><a href="/commerce.html?view=affiliate">Affiliate programme</a><a href="/commerce.html?view=seller">Seller Center</a><a href="/commerce.html?view=ipr">Report IPR infringement</a></div>
+        <div><h3>Stay connected</h3><span>Nook has no social profiles yet.</span><h3>Pay with</h3><span>Cash on delivery · Card · Mobile wallet</span><span>No live payment is collected.</span></div>
       </div>
-      <p class="footer-seo" id="footer-seo" data-i18n="Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).">Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).</p>
-      <div class="footer-legal"><span data-i18n="Nook Market">Nook Market</span><a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a><a href="/robots.txt" data-i18n="Robots">Robots</a></div>
+      <p class="footer-seo">Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).</p>
+      <div class="footer-legal"><span>Nook Market</span><a href="/commerce.html?view=help">Help center</a><a href="/commerce.html?view=protection">Buyer protection</a><a href="/commerce.html?view=seller">Seller Center</a><a href="/sitemap.xml">Sitemap</a><a href="/robots.txt">Robots</a></div>
     </footer>
-    <dialog id="suite-dialog">
+    <dialog id="suite-dialog" aria-labelledby="modal-title">
       <div class="panel-head">
         <h2 id="modal-title"></h2>
         <form method="dialog">
@@ -238,44 +51,5 @@
       <div id="modal-content" class="panel-body"></div>
     </dialog>
     <div class="toast" id="suite-toast" role="status"></div>
-    <!-- Loop 44 FE-4 (E8 P3-1): pwa/shortcuts/affiliate-track were
-         missing on /w/* landings — no SW install or affiliate
-         attribution on first visit. Same defer order as commerce.html;
-         +~9.6KB wire, all three already SW-precached. -->
-    <script defer src="/market-assets/pwa.js"></script>
-    <script defer src="/market-assets/shortcuts.js"></script>
-    <script defer src="/market-assets/affiliate-track.js"></script>
-    <script>
-      /* Loop 50 FE-4 (E6 P3-3): suite.js renders h1 then h3 (Filters +
-         product cards) with no h2 on /w/ landings — heading skip.
-         Insert a visually-hidden h2 after the rendered h1 (cards stay
-         h3, no visual change); re-inserts on suite re-render/language
-         toggle. Proper fix is an h2 in suite.js wholesaleCategoryPage
-         (FE-2 file), this keeps /w/ outline valid until then. */
-      (function () {
-        var main = document.getElementById("suite-main");
-        if (!main || !window.MutationObserver) return;
-        var sync = function () {
-          var bn = document.documentElement.lang === "bn";
-          /* laptop-sleeve chip: dict key is hyphenated, so data-i18n
-             would render EN "laptop-sleeve"; set text by lang instead
-             (EN "laptop sleeve" preserved, BN ল্যাপটপ স্লিভ). */
-          var chip = document.querySelector('.search-chips a[href*="q=laptop%20sleeve"]');
-          if (chip) { var ct = bn ? "ল্যাপটপ স্লিভ" : "laptop sleeve"; if (chip.textContent !== ct) chip.textContent = ct; }
-          var h2 = main.querySelector("[data-fe4-products-h2]");
-          if (h2) { var t = bn ? "পণ্য" : "Products"; if (h2.textContent !== t) h2.textContent = t; return; }
-          var h1 = main.querySelector("h1");
-          if (!h1 || !main.querySelector("h3")) return;
-          h2 = document.createElement("h2");
-          h2.className = "sr-only";
-          h2.setAttribute("data-fe4-products-h2", "");
-          h2.textContent = bn ? "পণ্য" : "Products";
-          h1.after(h2);
-        };
-        new MutationObserver(sync).observe(main, { childList: true });
-        new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
-        sync();
-      })();
-    </script>
   </body>
 </html>

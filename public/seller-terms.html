@@ -5,48 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#F45116" />
     <meta name="description" content="Nook Market Seller Terms — the rules for selling on Nook, a marketplace for Bangladesh." />
-    <meta property="og:title" content="Seller Terms — Nook Market" />
-    <meta property="og:description" content="Nook Market Seller Terms — the rules for selling on Nook, a marketplace for Bangladesh." />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Nook Market" />
-    <meta property="og:locale" content="en_US" />
-    <meta property="og:locale:alternate" content="bn_BD" />
-    <meta property="og:url" content="https://nook.npcautomators.com/seller-terms.html" />
-    <link rel="canonical" href="https://nook.npcautomators.com/seller-terms.html" />
-    <!-- Council Loop 27 FE-4 (E5 P3-3): og:image is the existing brand
-         favicon (only brand image asset on the site; no product photo
-         is passed off as a share image). twitter:card=summary matches
-         that small square asset. hreflang points at real ?lang= URLs:
-         the head script below honours lang=en|bn (persisting it like
-         the on-page toggle, then stripping it so the toggle still
-         works), so each alternate really renders in its language. -->
-    <meta property="og:image" content="https://nook.npcautomators.com/favicon.ico" />
-    <meta property="og:image:alt" content="Nook Market logo" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:image" content="https://nook.npcautomators.com/favicon.ico" />
-    <meta name="twitter:title" content="Seller Terms — Nook Market" />
-    <meta name="twitter:description" content="Nook Market Seller Terms — the rules for selling on Nook, a marketplace for Bangladesh." />
-    <link rel="alternate" hreflang="en" href="https://nook.npcautomators.com/seller-terms.html?lang=en" />
-    <link rel="alternate" hreflang="bn" href="https://nook.npcautomators.com/seller-terms.html?lang=bn" />
-    <link rel="alternate" hreflang="x-default" href="https://nook.npcautomators.com/seller-terms.html" />
-    <!-- Council Loop 28 FE-4 (E5 P3-4): Organization/WebSite structured
-         data (truthful fields only; logo is the existing brand favicon).
-         Static URLs name the canonical public origin; the head script
-         rewrites them to the allowlisted serving origin (loopback in
-         dev), same rule as canonical/og:url/hreflang below. -->
-    <script type="application/ld+json">
-    {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://nook.npcautomators.com/#organization","name":"Nook Market","url":"https://nook.npcautomators.com/","logo":"https://nook.npcautomators.com/favicon.ico"},{"@type":"WebSite","@id":"https://nook.npcautomators.com/#website","name":"Nook Market","url":"https://nook.npcautomators.com/","publisher":{"@id":"https://nook.npcautomators.com/#organization"},"inLanguage":["en","bn"],"potentialAction":{"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://nook.npcautomators.com/commerce.html?view=search&q={search_term_string}"},"query-input":"required name=search_term_string"}}]}
-    </script>
     <title>Seller Terms — Nook Market</title>
     <link rel="icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
-    <link
-      rel="preload"
-      href="/market-assets/jakarta.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
     <script>
       /* Council Loop 11 FE-4 (E5 P3-1): legal HTML is static English and the
          store-language module swaps Bangla in after first paint, reflowing
@@ -57,66 +17,7 @@
          Failsafe reveals after 4s if localization never runs, so the page
          can never stay blank. EN is untouched. */
       try {
-        /* Council Loop 27 FE-4 (E5 P3-1/P3-3): ?lang=en|bn is a real
-           language URL (hreflang above). Persist it exactly like the
-           on-page toggle, then strip it from the address bar so a
-           later toggle + reload is not overridden by the stale param.
-           BN meta (description/og) swaps here, pre-paint, alongside
-           the title/body localization below — it stayed English. */
-        var langParam = new URLSearchParams(location.search).get("lang");
-        if (langParam === "en" || langParam === "bn") {
-          localStorage.setItem("nook-market-store-language", langParam);
-          var clean = new URL(location.href);
-          clean.searchParams.delete("lang");
-          history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
-        }
-        var isBn = localStorage.getItem("nook-market-store-language") === "bn";
-        var canonLang = langParam === "en" || langParam === "bn" ? langParam : (isBn ? "bn" : null);
-        if (canonLang) {
-          var canon = "/seller-terms.html?lang=" + canonLang;
-          document.querySelector('link[rel="canonical"]').setAttribute("href", canon);
-          document.querySelector('meta[property="og:url"]').setAttribute("content", canon);
-        }
-
-        /* Council Loop 28 FE-4 (E5 P3-2/P3-4): absolutize canonical/
-           og:url/hreflang/og:image allowlist-aware (mirrors server.mjs
-           siteOrigin: loopback keeps its origin, every other host
-           resolves to the canonical public origin, never reflected),
-           swap og:locale for BN, and point JSON-LD at the same origin. */
-        var siteOrigin = (function () {
-          var h = location.hostname.toLowerCase();
-          if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]") return location.origin;
-          return "https://nook.npcautomators.com";
-        })();
-        document.querySelectorAll('link[rel="canonical"], link[rel="alternate"][hreflang]').forEach(function (l) {
-          l.setAttribute("href", siteOrigin + l.getAttribute("href").replace(/^https?:\/\/[^/]+/, ""));
-        });
-        ["og:url", "og:image"].forEach(function (p) {
-          var m = document.querySelector('meta[property="' + p + '"]');
-          if (m) m.setAttribute("content", siteOrigin + m.getAttribute("content").replace(/^https?:\/\/[^/]+/, ""));
-        });
-        var tw = document.querySelector('meta[name="twitter:image"]');
-        if (tw) tw.setAttribute("content", siteOrigin + tw.getAttribute("content").replace(/^https?:\/\/[^/]+/, ""));
-        document.querySelector('meta[property="og:locale"]').setAttribute("content", isBn ? "bn_BD" : "en_US");
-        document.querySelector('meta[property="og:locale:alternate"]').setAttribute("content", isBn ? "en_US" : "bn_BD");
-        var ld = document.querySelector('script[type="application/ld+json"]');
-        if (ld && siteOrigin !== "https://nook.npcautomators.com") {
-          ld.textContent = ld.textContent.split("https://nook.npcautomators.com").join(siteOrigin);
-        }
-        if (isBn) {
-          var bnDesc = "Nook Market বিক্রেতার শর্তাবলি — বাংলাদেশের একটি মার্কেটপ্লেস Nook-এ বিক্রির নিয়ম।";
-          document.querySelector('meta[name="description"]').setAttribute("content", bnDesc);
-          document.querySelector('meta[property="og:description"]').setAttribute("content", bnDesc);
-          document.querySelector('meta[property="og:title"]').setAttribute("content", "বিক্রেতার শর্তাবলি — Nook Market");
-        }
-        /* Loop 41 FE-4 (E5 P3-4): twitter title/desc mirror og
-           (BN values above included). */
-        ["title", "description"].forEach(function (k) {
-          var og = document.querySelector('meta[property="og:' + k + '"]');
-          var twm = document.querySelector('meta[name="twitter:' + k + '"]');
-          if (og && twm) twm.setAttribute("content", og.getAttribute("content"));
-        });
-        if (isBn) {
+        if (localStorage.getItem("nook-market-store-language") === "bn") {
           document.documentElement.lang = "bn";
           document.documentElement.classList.add("bn-pending");
           setTimeout(function () { document.documentElement.classList.remove("bn-pending"); }, 4000);
@@ -124,33 +25,15 @@
       } catch (e) {}
     </script>
     <style>
-      /* Council Loop 17 FE-4: preload (above) + font-display:optional.
-         Swap reflowed text when Jakarta landed after first paint
-         (seller-terms CLS 0.0648 @1280, 0.17281 @768 delayed-font).
-         Optional never swaps late: preload normally lands Jakarta
-         inside the block period; on a slow first load this view
-         stays in the system fallback and the cached font applies
-         from the next page on. Zero font-swap CLS either way. */
-      @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: optional; }
+      @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
       :root { --red: #F45116; --ink: #191919; --muted: #5c5c5c; --line: #e8e8e8; --soft: #FFF1E9; }
       * { box-sizing: border-box; }
       html.bn-pending body { visibility: hidden; }
       body { margin: 0; font-family: Jakarta, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
-      .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; display: inline-flex; align-items: center; min-height: 44px; } /* Loop 28 FE-4: 42.4px -> 44px tap floor */
+      .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; }
       .skip:focus { left: 8px; top: 8px; }
       header { border-bottom: 1px solid var(--line); padding: 4px 20px; }
       header a { display: inline-flex; align-items: center; min-height: 44px; color: var(--red); font-weight: 700; text-decoration: none; }
-      /* Council Loop 26 FE-4 (E5 P3-2): on-page EN/BN switch. Static markup
-         (reserved space, no CLS); active side painted from html[lang],
-         which the head script sets pre-paint in BN, so no wrong highlight
-         flash. Labels are fixed bilingual text with NO data-i18n, so the
-         bnLabels length guard below is untouched. */
-      header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-      .lang-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
-      .lang-switch button { appearance: none; border: 0; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; min-height: 44px; padding: 0 12px; cursor: pointer; }
-      html[lang="en"] .lang-switch button[data-lang="en"],
-      html[lang="bn"] .lang-switch button[data-lang="bn"] { background: var(--red); color: #fff; }
-      .lang-switch button:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
       main { max-width: 720px; margin: 0 auto; padding: 24px 20px 64px; }
       h1 { font-size: 28px; line-height: 1.25; margin: 8px 0 4px; }
       h2 { font-size: 19px; margin: 32px 0 8px; }
@@ -159,36 +42,18 @@
       .notice { background: var(--soft); border: 1px solid #FFE3D4; border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
       .notice strong { color: var(--red); }
       a { color: var(--red); }
-      /* Council Loop 6 (SFE4): in-body links padded to the 24px floor.
-         Loop 37 FE-4 (F4-1): prose links measured 24.8px tall (3-8/page)
-         -> 44px hit area. Inline (not inline-flex) + vertical padding:
-         padding on an inline box extends the hit/focus area ~10px above
-         and below the glyphs WITHOUT growing the 24.75px line box, so
-         prose rhythm, wrapping and CLS are untouched (a 44px line box
-         would gap every line containing a link). 2px inline padding is
-         cancelled by -2px margin so link text does not move. TOC /
-         contents / breadcrumb links keep their own 44px flex rules. */
+      /* Council Loop 6 (SFE4, E5-P3-1/E7-P3-2): in-body links were 20px
+         tall (15px font, 0 padding). Pad to the 24px tap floor, same
+         pattern as the footer links (28px) — footer untouched. */
       main a { display: inline-flex; align-items: center; min-height: 24px; }
-      main p a { display: inline; position: relative; padding: 13px 2px; margin: 0 -2px; } /* 19px content box + 26px = 45px */
       footer { border-top: 1px solid var(--line); padding: 12px 20px; text-align: center; color: var(--muted); font-size: 14px; }
       footer a { display: inline-flex; align-items: center; min-height: 44px; margin: 0 8px; }
-      /* Loop 43 FE-4 (E5 P3-1/E6 P3-4): contents nav matching terms.html
-         .contents (44px links), heading scroll-margin + visible focus
-         for TOC landings. */
-      h2 { scroll-margin-top: 16px; }
-      .contents { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 20px 0 4px; }
-      .contents h2 { font-size: 15px; margin: 0 0 6px; }
-      .contents ol { margin: 0; padding-left: 0; list-style: none; }
-      .contents li { font-size: 14px; margin: 2px 0; }
-      .contents a { color: var(--ink); text-decoration: none; display: flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
-      .contents a:hover { color: var(--red); text-decoration: underline; }
-      a:focus-visible, h2[tabindex="-1"]:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
       @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
     </style>
   </head>
   <body>
     <a class="skip" href="#main"><span data-i18n="Skip to seller terms">Skip to seller terms</span></a>
-    <header><a href="/"> <span data-i18n="← Back to Nook Market">&larr; Back to Nook Market</span></a><div class="lang-switch" role="group" aria-label="Language / ভাষা"><button type="button" data-lang="en" lang="en" aria-pressed="true">English</button><button type="button" data-lang="bn" lang="bn" aria-pressed="false">বাংলা</button></div></header>
+    <header><a href="/"> <span data-i18n="← Back to Nook Market">&larr; Back to Nook Market</span></a></header>
     <main id="main" tabindex="-1">
       <h1><span data-i18n="Seller Terms">Seller Terms</span></h1>
       <p class="updated"><span data-i18n="Last updated: 30 November 2026">Last updated: 30 November 2026</span></p>
@@ -196,59 +61,44 @@
         <strong><span data-i18n="Please note.">Please note.</span></strong> <span data-i18n="Nook Market is a marketplace for Bangladesh. No real payment is collected yet — no real money moves, and orders placed here are records of the marketplace flow, not real purchases.">Nook Market is a marketplace for Bangladesh. No real payment is collected yet &mdash; no real money moves, and orders placed here are records of the marketplace flow, not real purchases.</span>
       </div>
 
-      <nav class="contents" aria-labelledby="contents-heading">
-        <h2 id="contents-heading"><span data-i18n="On this page">On this page</span></h2>
-        <ol>
-          <li><a href="#who-can-sell"><span data-i18n="1. Who can sell">1. Who can sell</span></a></li>
-          <li><a href="#fees"><span data-i18n="2. Fees">2. Fees</span></a></li>
-          <li><a href="#verification-kyc"><span data-i18n="3. Verification (KYC) before publishing">3. Verification (KYC) before publishing</span></a></li>
-          <li><a href="#listings"><span data-i18n="4. Listings">4. Listings</span></a></li>
-          <li><a href="#orders-disputes-protection"><span data-i18n="5. Orders, disputes and the 15-day protection window">5. Orders, disputes and the 15-day protection window</span></a></li>
-          <li><a href="#returns-refunds"><span data-i18n="6. Returns and refunds">6. Returns and refunds</span></a></li>
-          <li><a href="#payouts"><span data-i18n="7. Payouts">7. Payouts</span></a></li>
-          <li><a href="#email"><span data-i18n="8. Email">8. Email</span></a></li>
-          <li><a href="#changes-contact"><span data-i18n="9. Changes and contact">9. Changes and contact</span></a></li>
-        </ol>
-      </nav>
-
-      <h2 id="who-can-sell" tabindex="-1"><span data-i18n="1. Who can sell">1. Who can sell</span></h2>
+      <h2><span data-i18n="1. Who can sell">1. Who can sell</span></h2>
       <p><span data-i18n="Anyone with a Nook account can open a store from Seller Center. You sell under your own name or your business name, and you are responsible for your own listings, stock and fulfilment. One person may not run accounts that pretend to be someone else.">Anyone with a Nook account can open a store from Seller Center. You
       sell under your own name or your business name, and you are responsible
       for your own listings, stock and fulfilment. One person may not run
       accounts that pretend to be someone else.</span></p>
 
-      <h2 id="fees" tabindex="-1"><span data-i18n="2. Fees">2. Fees</span></h2>
+      <h2><span data-i18n="2. Fees">2. Fees</span></h2>
       <p><span data-i18n="There is no listing fee and no annual service fee. Nook charges a">There is no listing fee and no annual service fee. Nook charges a</span>
       <strong><span data-i18n="5% marketplace fee on the goods total of completed orders only">5% marketplace fee on the goods total of completed orders
       only</span></strong>  <span data-i18n="— the fee is calculated on the goods subtotal, excluding shipping, and is reversed if an order is refunded.">&mdash; the fee is calculated on the goods subtotal, excluding shipping, and is reversed if an order is refunded.</span></p>
 
-      <h2 id="verification-kyc" tabindex="-1"><span data-i18n="3. Verification (KYC) before publishing">3. Verification (KYC) before publishing</span></h2>
+      <h2><span data-i18n="3. Verification (KYC) before publishing">3. Verification (KYC) before publishing</span></h2>
       <p><span data-i18n="Your store opens as soon as you register, and you can prepare draft listings right away.">Your store opens as soon as you register, and you can prepare draft
       listings right away.</span> <strong><span data-i18n="Publishing goes live only after your verification (KYC) is approved">Publishing goes live only after your
       verification (KYC) is approved</span></strong>  <span data-i18n="— upload your NID card, owner photo, verification video and store certificate / trade licence from the Verification (KYC) tab in Seller Center. Skipping verification does not block your store, but your listings stay unpublished until approval. No NID number is collected — the card photo is the evidence. Documents are private: only you and a Nook reviewer can open them.">&mdash; upload your NID card, owner photo, verification video and store certificate / trade licence from the Verification (KYC) tab in Seller Center. Skipping verification does not block your store, but your listings stay unpublished until approval. No NID number is collected &mdash; the card photo is the evidence. Documents are private: only you and a Nook reviewer can open them.</span></p>
 
-      <h2 id="listings" tabindex="-1"><span data-i18n="4. Listings">4. Listings</span></h2>
-      <p><span data-i18n="Describe products honestly, keep stock information up to date, and ship within the time you promise. Declare shipment within 2 business days of payment unless the listing says otherwise. Do not list counterfeit goods, unsafe or recalled products, illegal items, or anything that infringes someone else’s intellectual property. Listings that break this rule may be removed, and repeat offenders may lose their store.">Describe products honestly, keep stock information up to date, and ship within the time you promise. Declare shipment within 2 business days of payment unless the listing says otherwise. Do not list counterfeit goods, unsafe or recalled products, illegal items, or anything that infringes someone else&rsquo;s intellectual property. Listings that break this rule may be removed, and repeat offenders may lose their store.</span> <span data-i18n="Orders also carry a ship-by date 3 days after the order was placed; an order still unshipped past that date is auto-cancelled.">Orders also carry a ship-by date 3 days after the order was placed; an order still unshipped past that date is auto-cancelled.</span></p>
+      <h2><span data-i18n="4. Listings">4. Listings</span></h2>
+      <p><span data-i18n="Describe products honestly, keep stock information up to date, and ship within the time you promise. Declare shipment within 2 business days of payment unless the listing says otherwise. Do not list counterfeit goods, unsafe or recalled products, illegal items, or anything that infringes someone else’s intellectual property. Listings that break this rule may be removed, and repeat offenders may lose their store.">Describe products honestly, keep stock information up to date, and ship within the time you promise. Declare shipment within 2 business days of payment unless the listing says otherwise. Do not list counterfeit goods, unsafe or recalled products, illegal items, or anything that infringes someone else&rsquo;s intellectual property. Listings that break this rule may be removed, and repeat offenders may lose their store.</span></p>
 
-      <h2 id="orders-disputes-protection" tabindex="-1"><span data-i18n="5. Orders, disputes and the 15-day protection window">5. Orders, disputes and the 15-day protection window</span></h2>
+      <h2><span data-i18n="5. Orders, disputes and the 15-day protection window">5. Orders, disputes and the 15-day protection window</span></h2>
       <p><span data-i18n="Every order is covered for">Every order is covered for</span> <strong><span data-i18n="15 days from delivery">15 days from delivery</span></strong>
       <span data-i18n="(the protection window). If a buyer opens a dispute because an item did not arrive, arrived damaged, or is not as described, a">(the protection window). If a buyer opens a dispute because an item
       did not arrive, arrived damaged, or is not as described, a</span>
       <strong><span data-i18n="5-day seller-response clock">5-day seller-response clock</span></strong> <span data-i18n="starts: if you do not reply within 5 days, the dispute escalates to Nook mediation automatically and Nook reviews the evidence and decides, including a refund where one is due. You may propose a partial refund as a counter-offer; it does not settle the dispute by itself — the buyer can accept or reject it.">starts: if you do not reply within 5 days, the dispute escalates to Nook mediation automatically and Nook reviews the evidence and decides, including a refund where one is due. You may propose a partial refund as a counter-offer; it does not settle the dispute by itself &mdash; the buyer can accept or reject it.</span></p>
 
-      <h2 id="returns-refunds" tabindex="-1"><span data-i18n="6. Returns and refunds">6. Returns and refunds</span></h2>
+      <h2><span data-i18n="6. Returns and refunds">6. Returns and refunds</span></h2>
       <p><span data-i18n="For general issues, buyers may return items within">For general issues, buyers may return items within</span>
       <strong><span data-i18n="15 days">15 days</span></strong><span data-i18n="; for non-receipt, within">; for non-receipt, within</span>
       <strong><span data-i18n="90 days">90 days</span></strong><span data-i18n=". An approved refund goes to the buyer’s original payment method within">. An approved refund goes to the buyer&rsquo;s original payment method within</span>
       <strong><span data-i18n="3–20 working days">3&ndash;20 working days</span></strong><span data-i18n=". Refunds are record-only — no real money is returned because none was taken.">. Refunds are record-only &mdash; no real money is returned because none was taken.</span></p>
 
-      <h2 id="payouts" tabindex="-1"><span data-i18n="7. Payouts">7. Payouts</span></h2>
+      <h2><span data-i18n="7. Payouts">7. Payouts</span></h2>
       <p><span data-i18n="Payouts are made by bKash, Nagad or bank transfer, normally within 1–2 working days of a completed order. Requesting a payout records a pending request — no real money moves.">Payouts are made by bKash, Nagad or bank transfer, normally within 1&ndash;2 working days of a completed order. Requesting a payout records a pending request &mdash; no real money moves.</span></p>
 
-      <h2 id="email" tabindex="-1"><span data-i18n="8. Email">8. Email</span></h2>
+      <h2><span data-i18n="8. Email">8. Email</span></h2>
       <p><span data-i18n="No verification email is sent yet — Nook has no email service connected. Your email address is checked for format only when you register.">No verification email is sent yet &mdash; Nook has no email service connected. Your email address is checked for format only when you register.</span></p>
 
-      <h2 id="changes-contact" tabindex="-1"><span data-i18n="9. Changes and contact">9. Changes and contact</span></h2>
+      <h2><span data-i18n="9. Changes and contact">9. Changes and contact</span></h2>
       <p><span data-i18n="We may update these terms when the marketplace changes; the date at the top shows the latest version. If you keep selling on Nook after a change, you accept the updated terms. Questions about these terms: contact us through the">We may update these terms when the marketplace changes; the date at
       the top shows the latest version. If you keep selling on Nook after a
       change, you accept the updated terms. Questions about these terms:
@@ -261,7 +111,6 @@
       <a href="/terms.html"><span data-i18n="Terms of Use">Terms of Use</span></a>
       <a href="/seller-terms.html"><span data-i18n="Seller Terms">Seller Terms</span></a>
       <a href="/privacy.html"><span data-i18n="Privacy Policy">Privacy Policy</span></a>
-      <a href="/shipping.html"><span data-i18n="Shipping policy">Shipping policy</span></a>
       <a href="/accessibility.html"><span data-i18n="Accessibility">Accessibility</span></a>
       <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a>
     </footer>
@@ -271,13 +120,13 @@
          document order, copied from the store-language.js dictionary.
          Applied synchronously at parse end (body still hidden by the head
          script), so BN readers get Bangla at first paint with no EN flash,
-         no reflow and no wait for the 415KB module; the module below
-         now loads only as a fallback if this list did not apply.
+         no reflow and no wait for the 415KB module; the module below then
+         re-applies the same labels as a no-op and stays authoritative.
          If nodes are added/removed without regenerating this list, the
          length guard skips it and the module path localizes as before. */
       try {
         if (document.documentElement.classList.contains("bn-pending")) {
-          var bnLabels = ["বিক্রেতার শর্তাবলীতে এড়িয়ে যান", "← Nook Market-এ ফিরে যান", "বিক্রেতার শর্তাবলি", "সর্বশেষ আপডেট: ৩০ নভেম্বর ২০২৬", "অনুগ্রহ করে মনে রাখবেন।", "Nook Market বাংলাদেশের একটি মার্কেটপ্লেস। এখানে এখনো কোনো আসল পেমেন্ট নেওয়া হয় না — কোনো আসল টাকা লেনদেন হয় না, এবং এখানে দেওয়া অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়।", "এই পাতায়", "১. কারা বিক্রি করতে পারেন", "২. ফি", "৩. প্রকাশের আগে যাচাইকরণ (KYC)", "৪. তালিকা", "৫. অর্ডার, বিরোধ ও ১৫ দিনের সুরক্ষা সময়সীমা", "৬. ফেরত ও রিফান্ড", "৭. পেআউট", "৮. ইমেইল", "৯. পরিবর্তন ও যোগাযোগ", "১. কারা বিক্রি করতে পারেন", "Nook অ্যাকাউন্ট আছে এমন যেকেউ Seller Center থেকে দোকান খুলতে পারেন। আপনি নিজের নামে বা আপনার ব্যবসার নামে বিক্রি করেন, এবং নিজের তালিকা, স্টক ও ডেলিভারির জন্য আপনিই দায়ী। একজন ব্যক্তি অন্য কারও সেজে অ্যাকাউন্ট চালাতে পারবেন না।", "২. ফি", "কোনো তালিকাভুক্তির ফি বা বার্ষিক সেবা ফি নেই। Nook চার্জ করে", "সম্পন্ন অর্ডারের পণ্যের মোট মূল্যের উপর ৫% মার্কেটপ্লেস ফি", "— ফি পণ্যের সাবটোটালের উপর হিসাব করা হয়, ডেলিভারি চার্জ বাদে, এবং অর্ডার ফেরত হলে তা ফেরত দেওয়া হয়।", "৩. প্রকাশের আগে যাচাইকরণ (KYC)", "নিবন্ধন করলেই আপনার দোকান খুলে যায়, এবং আপনি সাথে সাথে খসড়া তালিকা তৈরি করতে পারেন।", "প্রকাশনা চালু হয় শুধুমাত্র আপনার যাচাইকরণ (KYC) অনুমোদিত হওয়ার পর", "— Seller Center-এর Verification (KYC) ট্যাব থেকে আপনার NID কার্ড, মালিকের ছবি, যাচাইকরণ ভিডিও এবং দোকানের সার্টিফিকেট / ট্রেড লাইসেন্স আপলোড করুন। যাচাইকরণ এড়িয়ে গেলে আপনার দোকান আটকায় না, তবে অনুমোদন না হওয়া পর্যন্ত আপনার তালিকাগুলো অপ্রকাশিত থাকে। কোনো NID নম্বর সংগ্রহ করা হয় না — কার্ডের ছবিই প্রমাণ। নথিগুলো গোপনীয়: শুধুমাত্র আপনি ও একজন Nook পর্যালোচক সেগুলো খুলতে পারেন।", "৪. তালিকা", "পণ্যের বর্ণনা সত্যভাবে দিন, স্টকের তথ্য হালনাগাদ রাখুন, এবং প্রতিশ্রুত সময়ের মধ্যে পাঠান। তালিকায় অন্যথা না বলা থাকলে, পেমেন্টের ২ কর্মদিবসের মধ্যে পাঠানোর ঘোষণা দিন। জাল পণ্য, অনিরাপদ বা প্রত্যাহার করা পণ্য, অবৈধ পণ্য, বা অন্য কারও মেধাস্বত্ব লঙ্ঘন করে এমন কিছু তালিকাভুক্ত করবেন না। এই নিয়ম ভঙ্গকারী তালিকা সরিয়ে দেওয়া হতে পারে, এবং বারবার ভঙ্গকারীরা তাদের দোকান হারাতে পারেন।", "অর্ডারে পাঠানোর তারিখও থাকে — অর্ডার দেওয়ার ৩ দিন পর; সেই তারিখ পেরিয়ে গেলেও না পাঠানো অর্ডার নিজে থেকেই বাতিল হয়ে যায়।", "৫. অর্ডার, বিরোধ ও ১৫ দিনের সুরক্ষা সময়সীমা", "প্রতিটি অর্ডার", "ডেলিভারি থেকে ১৫ দিন", "পর্যন্ত সুরক্ষিত থাকে (সুরক্ষার সময়সীমা)। কোনো ক্রেতা বিরোধ খুললে — পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে — একটি", "৫ দিনের বিক্রেতা-উত্তরের সময়সীমা", "শুরু হয়: ৫ দিনের মধ্যে উত্তর না দিলে, বিরোধটি স্বয়ংক্রিয়ভাবে Nook-এর মধ্যস্থতায় চলে যায় এবং Nook প্রমাণ পর্যালোচনা করে সিদ্ধান্ত নেয়, যেখানে প্রযোজ্য সেখানে রিফান্ডসহ। আপনি আংশিক রিফান্ডের প্রস্তাব কাউন্টার-অফার হিসেবে দিতে পারেন; এটি নিজে থেকে বিরোধ মেটায় না — ক্রেতা তা গ্রহণ বা প্রত্যাখ্যান করতে পারেন।", "৬. ফেরত ও রিফান্ড", "সাধারণ সমস্যার ক্ষেত্রে, ক্রেতারা", "১৫ দিন", " পর্যন্ত পণ্য ফেরত দিতে পারেন; পণ্য না পাওয়ার ক্ষেত্রে,", "৯০ দিন", " পর্যন্ত। অনুমোদিত রিফান্ড ক্রেতার আসল পেমেন্ট মাধ্যমে", "৩–২০ কর্মদিবসের", " মধ্যে যায়। রিফান্ড শুধুমাত্র রেকর্ড হিসেবে — কোনো আসল টাকা নেওয়া হয়নি বলে কোনো আসল টাকা ফেরত দেওয়া হয় না।", "৭. পেআউট", "পেআউট bKash, Nagad বা ব্যাংক ট্রান্সফারের মাধ্যমে দেওয়া হয়, সাধারণত সম্পন্ন অর্ডারের ১–২ কর্মদিবসের মধ্যে। পেআউটের অনুরোধ করলে একটি মুলতুবি অনুরোধ রেকর্ড হয় — কোনো আসল টাকা লেনদেন হয় না।", "৮. ইমেইল", "এখনো কোনো যাচাইকরণ ইমেইল পাঠানো হয় না — Nook-এর কোনো ইমেইল সেবা সংযুক্ত নেই। নিবন্ধনের সময় আপনার ইমেইল ঠিকানা শুধুমাত্র ফরম্যাটের জন্য যাচাই করা হয়।", "৯. পরিবর্তন ও যোগাযোগ", "মার্কেটপ্লেস বদলালে আমরা এই শর্তাবলী আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। পরিবর্তনের পরও Nook-এ বিক্রি চালিয়ে গেলে, আপনি আপডেট করা শর্তাবলী মেনে নিচ্ছেন। এই শর্তাবলী সম্পর্কে প্রশ্ন থাকলে:", "সহায়তা কেন্দ্র", "-এর মাধ্যমে আমাদের সাথে যোগাযোগ করুন। আরও দেখুন আমাদের", "ব্যবহারের শর্তাবলি", "ও", "গোপনীয়তা নীতি", "।", "নুক মার্কেট", "ব্যবহারের শর্তাবলি", "বিক্রেতার শর্তাবলি", "গোপনীয়তা নীতি", "ডেলিভারি নীতি", "অ্যাক্সেসিবিলিটি", "সহায়তা কেন্দ্র"];
+          var bnLabels = ["বিক্রেতার শর্তাবলীতে এড়িয়ে যান","← Nook Market-এ ফিরে যান","বিক্রেতার শর্তাবলি","সর্বশেষ আপডেট: ৩০ নভেম্বর ২০২৬","অনুগ্রহ করে মনে রাখবেন।","Nook Market বাংলাদেশের একটি মার্কেটপ্লেস। এখানে এখনো কোনো আসল পেমেন্ট নেওয়া হয় না — কোনো আসল টাকা লেনদেন হয় না, এবং এখানে দেওয়া অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়।","১. কারা বিক্রি করতে পারেন","Nook অ্যাকাউন্ট আছে এমন যেকেউ Seller Center থেকে দোকান খুলতে পারেন। আপনি নিজের নামে বা আপনার ব্যবসার নামে বিক্রি করেন, এবং নিজের তালিকা, স্টক ও ডেলিভারির জন্য আপনিই দায়ী। একজন ব্যক্তি অন্য কারও সেজে অ্যাকাউন্ট চালাতে পারবেন না।","২. ফি","কোনো তালিকাভুক্তির ফি বা বার্ষিক সেবা ফি নেই। Nook চার্জ করে","সম্পন্ন অর্ডারের পণ্যের মোট মূল্যের উপর ৫% মার্কেটপ্লেস ফি","— ফি পণ্যের সাবটোটালের উপর হিসাব করা হয়, ডেলিভারি চার্জ বাদে, এবং অর্ডার ফেরত হলে তা ফেরত দেওয়া হয়।","৩. প্রকাশের আগে যাচাইকরণ (KYC)","নিবন্ধন করলেই আপনার দোকান খুলে যায়, এবং আপনি সাথে সাথে খসড়া তালিকা তৈরি করতে পারেন।","প্রকাশনা চালু হয় শুধুমাত্র আপনার যাচাইকরণ (KYC) অনুমোদিত হওয়ার পর","— Seller Center-এর Verification (KYC) ট্যাব থেকে আপনার NID কার্ড, মালিকের ছবি, যাচাইকরণ ভিডিও এবং দোকানের সার্টিফিকেট / ট্রেড লাইসেন্স আপলোড করুন। যাচাইকরণ এড়িয়ে গেলে আপনার দোকান আটকায় না, তবে অনুমোদন না হওয়া পর্যন্ত আপনার তালিকাগুলো অপ্রকাশিত থাকে। কোনো NID নম্বর সংগ্রহ করা হয় না — কার্ডের ছবিই প্রমাণ। নথিগুলো গোপনীয়: শুধুমাত্র আপনি ও একজন Nook পর্যালোচক সেগুলো খুলতে পারেন।","৪. তালিকা","পণ্যের বর্ণনা সত্যভাবে দিন, স্টকের তথ্য হালনাগাদ রাখুন, এবং প্রতিশ্রুত সময়ের মধ্যে পাঠান। তালিকায় অন্যথা না বলা থাকলে, পেমেন্টের ২ কর্মদিবসের মধ্যে পাঠানোর ঘোষণা দিন। জাল পণ্য, অনিরাপদ বা প্রত্যাহার করা পণ্য, অবৈধ পণ্য, বা অন্য কারও মেধাস্বত্ব লঙ্ঘন করে এমন কিছু তালিকাভুক্ত করবেন না। এই নিয়ম ভঙ্গকারী তালিকা সরিয়ে দেওয়া হতে পারে, এবং বারবার ভঙ্গকারীরা তাদের দোকান হারাতে পারেন।","৫. অর্ডার, বিরোধ ও ১৫ দিনের সুরক্ষা সময়সীমা","প্রতিটি অর্ডার","ডেলিভারি থেকে ১৫ দিন","পর্যন্ত সুরক্ষিত থাকে (সুরক্ষার সময়সীমা)। কোনো ক্রেতা বিরোধ খুললে — পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে — একটি","৫ দিনের বিক্রেতা-উত্তরের সময়সীমা","শুরু হয়: ৫ দিনের মধ্যে উত্তর না দিলে, বিরোধটি স্বয়ংক্রিয়ভাবে Nook-এর মধ্যস্থতায় চলে যায় এবং Nook প্রমাণ পর্যালোচনা করে সিদ্ধান্ত নেয়, যেখানে প্রযোজ্য সেখানে রিফান্ডসহ। আপনি আংশিক রিফান্ডের প্রস্তাব কাউন্টার-অফার হিসেবে দিতে পারেন; এটি নিজে থেকে বিরোধ মেটায় না — ক্রেতা তা গ্রহণ বা প্রত্যাখ্যান করতে পারেন।","৬. ফেরত ও রিফান্ড","সাধারণ সমস্যার ক্ষেত্রে, ক্রেতারা","১৫ দিন"," পর্যন্ত পণ্য ফেরত দিতে পারেন; পণ্য না পাওয়ার ক্ষেত্রে,","৯০ দিন"," পর্যন্ত। অনুমোদিত রিফান্ড ক্রেতার আসল পেমেন্ট মাধ্যমে","৩–২০ কর্মদিবসের"," মধ্যে যায়। রিফান্ড শুধুমাত্র রেকর্ড হিসেবে — কোনো আসল টাকা নেওয়া হয়নি বলে কোনো আসল টাকা ফেরত দেওয়া হয় না।","৭. পেআউট","পেআউট bKash, Nagad বা ব্যাংক ট্রান্সফারের মাধ্যমে দেওয়া হয়, সাধারণত সম্পন্ন অর্ডারের ১–২ কর্মদিবসের মধ্যে। পেআউটের অনুরোধ করলে একটি মুলতুবি অনুরোধ রেকর্ড হয় — কোনো আসল টাকা লেনদেন হয় না।","৮. ইমেইল","এখনো কোনো যাচাইকরণ ইমেইল পাঠানো হয় না — Nook-এর কোনো ইমেইল সেবা সংযুক্ত নেই। নিবন্ধনের সময় আপনার ইমেইল ঠিকানা শুধুমাত্র ফরম্যাটের জন্য যাচাই করা হয়।","৯. পরিবর্তন ও যোগাযোগ","মার্কেটপ্লেস বদলালে আমরা এই শর্তাবলী আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। পরিবর্তনের পরও Nook-এ বিক্রি চালিয়ে গেলে, আপনি আপডেট করা শর্তাবলী মেনে নিচ্ছেন। এই শর্তাবলী সম্পর্কে প্রশ্ন থাকলে:","সহায়তা কেন্দ্র","-এর মাধ্যমে আমাদের সাথে যোগাযোগ করুন। আরও দেখুন আমাদের","ব্যবহারের শর্তাবলি","ও","গোপনীয়তা নীতি","।","নুক মার্কেট","ব্যবহারের শর্তাবলি","বিক্রেতার শর্তাবলি","গোপনীয়তা নীতি","অ্যাক্সেসিবিলিটি","সহায়তা কেন্দ্র"];
           var bnNodes = document.querySelectorAll("[data-i18n]");
           if (bnNodes.length === bnLabels.length) {
             bnNodes.forEach(function (el, i) { el.textContent = bnLabels[i]; });
@@ -288,90 +137,13 @@
       } catch (e) {}
     </script>
     <script type="module">
-      /* Council Loop 39 FE-4 (E8 P3-1): store-language.js is 114 KB
-         wire / 470 KB decoded — 74% of this page — yet EN needs no
-         labels (static English) and BN already got its labels +
-         title synchronously from the inline bnLabels script above
-         (which also removed bn-pending). Load the module only as
-         the fallback it now is: bn-pending still present means the
-         inline list did not apply (length mismatch), so localize
-         from the dictionary and reveal. Language toggle reloads,
-         so no in-page switch needs the module either. */
-      if (document.documentElement.classList.contains("bn-pending")) {
-        try {
-          const m = await import("/market-assets/store-language.js");
-          m.applyStaticLabels(document);
-          if (m.storeLanguage() === "bn") document.title = m.label(document.title);
-        } finally {
-          document.documentElement.classList.remove("bn-pending");
-        }
+      import { applyStaticLabels, label, storeLanguage } from "/market-assets/store-language.js";
+      try {
+        applyStaticLabels(document);
+        if (storeLanguage() === "bn") document.title = label(document.title);
+      } finally {
+        document.documentElement.classList.remove("bn-pending");
       }
-    </script>
-    <script>
-      /* Council Loop 26 FE-4 (E5 P3-2): language switch wiring. Persists to
-         the site-wide key (store-language.js) and reloads, the same flow
-         as the commerce language Save, so the bn-pending/bnLabels path
-         renders Bangla pre-paint and EN renders the static page. */
-      (function () {
-        var cur = "en";
-        try { cur = localStorage.getItem("nook-market-store-language") === "bn" ? "bn" : "en"; } catch (e) {}
-        document.querySelectorAll(".lang-switch button[data-lang]").forEach(function (b) {
-          b.setAttribute("aria-pressed", String(b.dataset.lang === cur));
-          b.addEventListener("click", function () {
-            if (b.dataset.lang === cur) return;
-            try { localStorage.setItem("nook-market-store-language", b.dataset.lang); } catch (e) {}
-            location.reload();
-          });
-        });
-      })();
-    </script>
-
-    <script>
-      /* Loop 43 FE-4 (E6 P3-4): TOC anchor click left focus on <body>
-         (targets had no tabindex) — keyboard/SR users lost their place.
-         Loop 44 FE-4 (E5 P3-2): focus() alone only scrolls the minimum
-         to reveal the heading (mid/lower viewport, 407-614px) and a
-         direct #hash load left focus on BODY (privacy section target).
-         Explicitly scroll the target to its scroll-margin, then focus
-         the heading with preventScroll — for TOC clicks AND direct
-         deep-link loads (re-applied on rAF after BN reflow). */
-      (function () {
-        function go(target) {
-          if (!target) return false;
-          var heading = target.tagName === "H2" ? target : target.querySelector("h2");
-          if (!heading) return false;
-          heading.setAttribute("tabindex", "-1");
-          target.scrollIntoView({ block: "start" });
-          heading.focus({ preventScroll: true });
-          return true;
-        }
-        document.querySelectorAll(".toc a[href^='#'], .contents a[href^='#']").forEach(function (a) {
-          a.addEventListener("click", function (e) {
-            var target = document.getElementById(a.getAttribute("href").slice(1));
-            if (!target || !go(target)) return;
-            e.preventDefault();
-            try { history.pushState(null, "", a.getAttribute("href")); } catch (err) {}
-          });
-        });
-        if (location.hash.length > 1) {
-          var deep = document.getElementById(location.hash.slice(1));
-          if (deep && go(deep)) {
-            /* Native fragment navigation runs after this script and
-               resets focus to BODY when the target is a non-focusable
-               <section> (privacy); BN reflow can also shift the
-               heading. Re-apply once per frame/load while focus is
-               still on BODY or on the heading — never steal it from
-               a control the user has moved to. */
-            var reapply = function () {
-              var ae = document.activeElement;
-              if (ae === document.body) go(deep);
-              else if (ae && ae.tagName === "H2") deep.scrollIntoView({ block: "start" });
-            };
-            if (window.requestAnimationFrame) requestAnimationFrame(reapply);
-            window.addEventListener("load", reapply);
-          }
-        }
-      })();
     </script>
   </body>
 </html>

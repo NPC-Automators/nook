@@ -47,6 +47,7 @@
 //! changing nothing for `api()` callers.
 
 use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Response};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -68,8 +69,9 @@ use crate::pricing::{
     subtotal, validate_stacking, Coupon, PricedLine,
 };
 use crate::ratelimit::{
-    check_rate, check_rate_window_n,
+    check_rate, check_rate_window_n_info, insert_rate_headers,
     limits::{CHECKOUT_PER_MIN, COUPON_VALIDATE_PER_MIN},
+    RateCheck,
 };
 use crate::state::AppState;
 
@@ -100,7 +102,7 @@ fn is_unique_violation(e: &sqlx::Error) -> bool {
 /// `POST /orders/maintenance/sweep` — `{"data": ...}`.
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/checkout/preview", post(checkout_preview))
+        .route("/api/v1/checkout/preview", post(checkout_preview_http))
         .route("/api/v1/checkout", post(checkout))
         .route("/api/v1/orders", get(list_orders))
         .route("/api/v1/orders/details", get(list_order_details))
@@ -148,6 +150,11 @@ struct CheckoutPreviewBody {
     #[serde(default)]
     coupon_code: Option<String>,
     use_coins: Option<bool>,
+    /// Gift message / order note (Loop 44): accepted and
+    /// validated here too, so an over-long note fails at preview
+    /// instead of only at place-order. It does not affect price.
+    #[serde(default, alias = "note", alias = "order_note", alias = "gift_note")]
+    buyer_note: Option<String>,
 }
 
 /// Shipping fee for every method at the preview's subtotal + city —
@@ -207,6 +214,35 @@ struct CheckoutBody {
     coupon_code: Option<String>,
     use_coins: Option<bool>,
     payment_method: Option<String>,
+    /// Gift message / order note (Loop 44, migration 033):
+    /// persisted on every per-store order of this checkout and
+    /// served on buyer + seller order detail. The aliases are
+    /// the names clients actually tried (`note`/`order_note`/
+    /// `gift_note` were silently dropped before this field
+    /// existed); sending two spellings at once is a duplicate-
+    /// field 422, never a silent pick.
+    #[serde(default, alias = "note", alias = "order_note", alias = "gift_note")]
+    buyer_note: Option<String>,
+}
+
+/// Max buyer-note length: the checkout textarea's maxlength.
+const BUYER_NOTE_MAX_CHARS: usize = 300;
+
+/// Normalise the checkout buyer note: trim, blank = no note,
+/// over-long = friendly 400 (never silent truncation — the
+/// buyer wrote those words for the seller).
+fn clean_buyer_note(note: Option<String>) -> Result<Option<String>> {
+    let Some(note) = note else { return Ok(None) };
+    let note = note.trim().to_string();
+    if note.is_empty() {
+        return Ok(None);
+    }
+    if note.chars().count() > BUYER_NOTE_MAX_CHARS {
+        return Err(ApiError::BadRequest(format!(
+            "buyer_note is too long (max {BUYER_NOTE_MAX_CHARS} characters)"
+        )));
+    }
+    Ok(Some(note))
 }
 
 #[derive(Debug, Serialize)]
@@ -545,11 +581,62 @@ async fn build_breakdown(
     })
 }
 
+/// HTTP wrapper for checkout preview (Loop 45, E7 P3): when
+/// the preview carried coupon codes it was charged against
+/// the coupon-validate budget in-handler, but the response —
+/// success, a later 400 (cart empty, bad address), or the
+/// 429 itself — carried no `RateLimit-*` headers, unlike
+/// `POST /coupons/validate`. The charge's [`RateCheck`] now
+/// rides out of [`checkout_preview_charged`] and is stamped
+/// here on every outcome. A no-code preview is unlimited by
+/// design and honestly carries no rate headers.
+async fn checkout_preview_http(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<CheckoutPreviewBody>,
+) -> Response {
+    let (result, charge) = checkout_preview_charged(State(state), auth, Json(body)).await;
+    let mut res = match result {
+        Ok(json) => json.into_response(),
+        Err(err) => err.into_response(),
+    };
+    if let Some(check) = charge {
+        insert_rate_headers(&mut res, COUPON_VALIDATE_PER_MIN, &check);
+    }
+    res
+}
+
+/// Direct-call form (tests): same logic, headers dropped.
+#[cfg(test)]
 async fn checkout_preview(
     State(state): State<AppState>,
     auth: AuthUser,
     Json(body): Json<CheckoutPreviewBody>,
 ) -> Result<Json<ApiResponse<CheckoutBreakdown>>> {
+    checkout_preview_charged(State(state), auth, Json(body)).await.0
+}
+
+async fn checkout_preview_charged(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<CheckoutPreviewBody>,
+) -> (Result<Json<ApiResponse<CheckoutBreakdown>>>, Option<RateCheck>) {
+    // The coupon-oracle charge, when one was made, for the
+    // HTTP wrapper's RateLimit-* headers (Loop 45).
+    let mut charge: Option<RateCheck> = None;
+    let result = checkout_preview_inner(state, auth, body, &mut charge).await;
+    (result, charge)
+}
+
+async fn checkout_preview_inner(
+    state: AppState,
+    auth: AuthUser,
+    body: CheckoutPreviewBody,
+    charge: &mut Option<RateCheck>,
+) -> Result<Json<ApiResponse<CheckoutBreakdown>>> {
+    // Loop 44: validate the buyer note at preview too (price is
+    // unaffected; the value itself is only persisted at checkout).
+    clean_buyer_note(body.buyer_note)?;
     let codes = clean_coupon_codes(merge_coupon_code(body.coupon_codes, body.coupon_code))?;
     // Council Loop 19 (E8 P2): preview returns a per-code verdict
     // (unknown/inactive/expired vs redeemed vs inapplicable vs
@@ -567,13 +654,22 @@ async fn checkout_preview(
     // scope — same budget size, not literally the middleware's
     // token bucket.
     if !codes.is_empty() {
-        check_rate_window_n(
+        // Loop 45: keep the RateCheck for the wrapper's
+        // RateLimit-* headers — on refusal too, so the 429
+        // itself carries limit/remaining/reset.
+        match check_rate_window_n_info(
             "coupon-validate",
             &auth.user_id,
             COUPON_VALIDATE_PER_MIN,
             std::time::Duration::from_secs(60),
             codes.len() as u32,
-        )?;
+        ) {
+            Ok(check) => *charge = Some(check),
+            Err((err, check)) => {
+                *charge = Some(check);
+                return Err(err);
+            }
+        }
     }
     let shipping_method = clean_shipping_method(body.shipping_method)?;
     // Loop 3 W3: a blank address_id is a friendly 400, exactly like
@@ -627,14 +723,41 @@ struct AddressRow {
     city: String,
 }
 
-/// Extract a non-empty `Idempotency-Key` header value (B3-06).
-fn idempotency_key(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get("Idempotency-Key")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
+/// Validate + extract the optional `Idempotency-Key` header
+/// (B3-06; Loop 43 E7 P3). Absent is fine (keyless checkout
+/// keeps working); PRESENT but malformed is a 400, never
+/// silently ignored — the old extractor dropped empty /
+/// whitespace / non-ASCII values and accepted a 5000-char key
+/// verbatim into `idempotency_keys`, so a client that believed
+/// it was protected against double-submit was not, and the
+/// table could be filled with unbounded key strings.
+/// Accepted shape: 1–128 chars of `[A-Za-z0-9._~:-]` (the
+/// frontend sends a UUID, or its `nook-<base36>-…` fallback;
+/// both fit). The rejected value is never echoed back.
+pub(crate) fn idempotency_key(headers: &HeaderMap) -> Result<Option<String>> {
+    let mut values = headers.get_all("Idempotency-Key").iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    let invalid = || {
+        ApiError::BadRequest(
+            "Idempotency-Key must be 1-128 characters of letters, digits, '.', '_', '~', ':' or '-'"
+                .into(),
+        )
+    };
+    if values.next().is_some() {
+        return Err(invalid());
+    }
+    let value = value.to_str().map_err(|_| invalid())?;
+    if value.is_empty()
+        || value.len() > 128
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b':' | b'-'))
+    {
+        return Err(invalid());
+    }
+    Ok(Some(value.to_string()))
 }
 
 /// Order ids previously stored for a (user, key) pair, if any.
@@ -701,15 +824,19 @@ async fn checkout(
     headers: HeaderMap,
     Json(body): Json<CheckoutBody>,
 ) -> Result<Json<ApiResponse<CheckoutResponse>>> {
+    // Loop 43: a malformed Idempotency-Key is a 400 before any
+    // rate-limit/coupon work (the middleware also validates it
+    // pre-extractor; this keeps direct handler calls honest).
+    let idem_key = idempotency_key(&headers)?;
     // Abuse cap (2026-11-29 audit): checkout had no rate limit.
     check_rate("checkout", &auth.user_id, CHECKOUT_PER_MIN)?;
     let codes = clean_coupon_codes(merge_coupon_code(body.coupon_codes, body.coupon_code))?;
     let shipping_method = clean_shipping_method(body.shipping_method)?;
+    let buyer_note = clean_buyer_note(body.buyer_note)?;
     let use_coins = body.use_coins.unwrap_or(false);
 
     // B3-06: replay of a previous checkout with the same key returns the
     // original orders instead of creating a second order.
-    let idem_key = idempotency_key(&headers);
     if let Some(key) = &idem_key {
         if let Some(ids) = lookup_idempotency(&state.pool, &auth.user_id, key).await? {
             let orders = load_stored_orders(&state.pool, &auth.user_id, &ids).await?;
@@ -1049,8 +1176,8 @@ async fn checkout(
             "INSERT INTO orders (id, user_id, store_id, order_number, status,
                  subtotal, discount_total, shipping_fee, coins_used, coins_discount,
                  total, recipient, phone, address, city, shipping_method, payment_method,
-                 ship_by)
-             VALUES (?, ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 ship_by, buyer_note)
+             VALUES (?, ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&order_id)
         .bind(&auth.user_id)
@@ -1069,6 +1196,7 @@ async fn checkout(
         .bind(&shipping_method)
         .bind(&payment_method)
         .bind(&ship_by)
+        .bind(&buyer_note)
         .execute(&mut *tx)
         .await?;
         let mut items: Vec<OrderItem> = Vec::new();
@@ -1138,6 +1266,7 @@ async fn checkout(
                 city: Some(city.clone()),
                 shipping_method: shipping_method.clone(),
                 payment_method: Some(payment_method.clone()),
+                buyer_note: buyer_note.clone(),
                 // Per-order shipping (slice B2, PK-E C-11): the method
                 // and fee actually charged for THIS order are stored on
                 // the order row at checkout (fee lands on the first
@@ -1579,6 +1708,7 @@ fn order_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<Order> {
         city: r.try_get("city")?,
         shipping_method: r.try_get("shipping_method")?,
         payment_method: r.try_get("payment_method")?,
+        buyer_note: r.try_get("buyer_note").unwrap_or(None),
         carrier: r.try_get("carrier").unwrap_or(None),
         tracking_number: r.try_get("tracking_number").unwrap_or(None),
         ship_by: r.try_get("ship_by").unwrap_or(None),
@@ -2816,6 +2946,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -2842,6 +2973,7 @@ mod tests {
                 coupon_codes: Some(vec!["nook10".into()]),
                 coupon_code: None,
                 use_coins: Some(true),
+                buyer_note: None,
             }),
         )
         .await
@@ -2867,6 +2999,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: Some(true),
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -2925,6 +3058,83 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn checkout_buyer_note_round_trip_l44() {
+        // Loop 44 (E7 P3): gift/order note was device-only and
+        // silently dropped by the API. Now: checkout persists it
+        // (trimmed) on every per-store order, buyer detail/list
+        // serve it, aliases parse, over-long is a 400 at preview
+        // and checkout, blank = no note.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        add_cart(&pool, "p2", 1).await;
+        // Over-long note fails at preview before any pricing.
+        let err = checkout_preview(
+            State(state.clone()),
+            test_user(),
+            Json(CheckoutPreviewBody {
+                address_id: Some("a1".into()),
+                city: None,
+                shipping_method: None,
+                coupon_codes: None,
+                coupon_code: None,
+                use_coins: None,
+                buyer_note: Some("x".repeat(301)),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err}");
+        // Alias spelling parses into the same field.
+        let parsed: CheckoutBody =
+            serde_json::from_str(r#"{"address_id":"a1","gift_note":"hi"}"#).unwrap();
+        assert_eq!(parsed.buyer_note.as_deref(), Some("hi"));
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: Some("a1".into()),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: Some("standard".into()),
+                coupon_codes: None,
+                coupon_code: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+                buyer_note: Some("  Please call before delivery  ".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders.len(), 2, "per-store split");
+        for o in &placed.data.orders {
+            assert_eq!(
+                o.order.buyer_note.as_deref(),
+                Some("Please call before delivery")
+            );
+            // Persisted + served on buyer detail (not just echoed).
+            let detail = get_order(State(state.clone()), test_user(), Path(o.order.id.clone()))
+                .await
+                .unwrap();
+            assert_eq!(
+                detail.data.order.buyer_note.as_deref(),
+                Some("Please call before delivery")
+            );
+        }
+        let stored: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders WHERE buyer_note = 'Please call before delivery'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, 2);
+        // Blank note = no note, never an empty string row.
+        assert_eq!(clean_buyer_note(Some("   ".into())).unwrap(), None);
+        assert_eq!(clean_buyer_note(None).unwrap(), None);
     }
 
     #[tokio::test]
@@ -2998,6 +3208,7 @@ mod tests {
                 coupon_codes: None,
                 coupon_code: None,
                 use_coins: None,
+                buyer_note: None,
             }),
         )
         .await
@@ -3018,6 +3229,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("bkash".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -3059,6 +3271,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -3088,6 +3301,7 @@ mod tests {
                 coupon_codes: Some(vec!["NOPE123".into()]),
                 coupon_code: None,
                 use_coins: None,
+                buyer_note: None,
             }),
         )
         .await
@@ -3110,6 +3324,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -3134,6 +3349,7 @@ mod tests {
             coupon_code: None,
             use_coins: None,
             payment_method: Some("cod".into()),
+            buyer_note: None,
         };
         let placed = checkout(
             State(state.clone()),
@@ -3177,6 +3393,7 @@ mod tests {
                 coupon_codes: Some(vec!["NOOK10".into()]),
                 coupon_code: None,
                 use_coins: None,
+                buyer_note: None,
             }),
         )
         .await
@@ -3243,6 +3460,7 @@ mod tests {
                 coupon_codes: Some(vec!["NOOKBF500".into()]),
                 coupon_code: None,
                 use_coins: None,
+                buyer_note: None,
             }),
         )
         .await
@@ -3278,6 +3496,7 @@ mod tests {
             coupon_code: None,
             use_coins: None,
             payment_method: Some("cod".into()),
+            buyer_note: None,
         };
         // Preview promises the discount and placeable:true.
         let preview = checkout_preview(
@@ -3290,6 +3509,7 @@ mod tests {
                 coupon_codes: Some(vec!["TESTFLAT500".into()]),
                 coupon_code: None,
                 use_coins: None,
+                buyer_note: None,
             }),
         )
         .await
@@ -3401,6 +3621,7 @@ mod tests {
             coupon_codes: codes,
             coupon_code: code,
             use_coins: None,
+            buyer_note: None,
         };
         let singular = checkout_preview(
             State(state.clone()),
@@ -3454,6 +3675,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -3500,6 +3722,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: Some(true),
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -3538,6 +3761,7 @@ mod tests {
             coupon_code: None,
             use_coins: None,
             payment_method: Some("cod".into()),
+            buyer_note: None,
         };
         let first = checkout(
             State(state.clone()),
@@ -3552,6 +3776,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: body.payment_method.clone(),
+                buyer_note: None,
             }),
         )
         .await
@@ -3571,6 +3796,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -3627,6 +3853,7 @@ mod tests {
             coupon_code: None,
             use_coins: None,
             payment_method: Some("cod".into()),
+            buyer_note: None,
         };
         let (a, b) = tokio::join!(
             checkout(
@@ -3674,6 +3901,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4056,6 +4284,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4117,6 +4346,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4193,6 +4423,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4270,6 +4501,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4385,6 +4617,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4404,6 +4637,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4428,6 +4662,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: None,
+                buyer_note: None,
             }),
         )
         .await
@@ -4447,6 +4682,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4500,6 +4736,7 @@ mod tests {
                 coupon_codes: None,
                 coupon_code: None,
                 use_coins: None,
+                buyer_note: None,
             }),
         )
         .await
@@ -4543,6 +4780,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("bkash".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4593,6 +4831,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4649,6 +4888,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4692,6 +4932,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4723,6 +4964,7 @@ mod tests {
             coupon_codes: None,
             coupon_code: None,
             use_coins: None,
+            buyer_note: None,
         })
     }
 
@@ -4932,6 +5174,7 @@ mod tests {
                 coupon_code: None,
                 use_coins: None,
                 payment_method: Some("cod".into()),
+                buyer_note: None,
             }),
         )
         .await
@@ -4994,6 +5237,7 @@ mod tests {
                 coupon_codes: codes,
                 coupon_code: None,
                 use_coins: None,
+                buyer_note: None,
             })
         }
 
@@ -5052,7 +5296,7 @@ mod tests {
         assert_eq!(body["error"]["code"], "too_many_requests");
         assert_eq!(
             body["error"]["message"],
-            "too many requests: too many requests; try again later"
+            "too many requests; try again later"
         );
 
         // No-code preview is unaffected by the exhausted budget.
@@ -5122,5 +5366,44 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::TooManyRequests(..)));
+
+        // Loop 45 (E7 P3): a charged preview carries
+        // RateLimit-* headers on the HTTP response — success,
+        // the 429 itself — while a no-code preview (unlimited)
+        // honestly carries none.
+        let fresh = seed_preview_buyer(&pool).await;
+        let res = checkout_preview_http(
+            State(state.clone()),
+            fresh.clone(),
+            preview_body(Some(vec!["BOGUS1".into()])),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers().get("ratelimit-limit").unwrap(), "30");
+        assert_eq!(res.headers().get("ratelimit-remaining").unwrap(), "29");
+        let reset: u64 = res
+            .headers()
+            .get("ratelimit-reset")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((1..=60).contains(&reset), "reset {reset}");
+        let res = checkout_preview_http(State(state.clone()), fresh, preview_body(None)).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(!res.headers().contains_key("ratelimit-limit"));
+        // Exhausted guesser: the 429 carries the headers too.
+        let res = checkout_preview_http(
+            State(state),
+            guesser,
+            preview_body(Some(vec!["GUESSY".into()])),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(res.headers().get("ratelimit-limit").unwrap(), "30");
+        assert_eq!(res.headers().get("ratelimit-remaining").unwrap(), "0");
+        assert!(res.headers().contains_key("ratelimit-reset"));
+        assert!(res.headers().contains_key(header::RETRY_AFTER));
     }
 }

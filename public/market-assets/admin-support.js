@@ -58,9 +58,7 @@
   }
   function toastOk(msg) { try { A().toast(msg, "success"); } catch { A().toast(msg); } }
   function toastErr(err) {
-    /* L50 P3-17: never verbatim server text (500/EN-in-BN leak). */
-    const msg = A().localizedError ? A().localizedError(err)
-      : L("Something went wrong. Please try again.", "কিছু ভুল হয়েছে। আবার চেষ্টা করুন।");
+    const msg = (err && err.message) || L("Something went wrong. Please try again.", "কিছু ভুল হয়েছে। আবার চেষ্টা করুন।");
     try { A().toast(msg, "error"); } catch { A().toast(msg); }
   }
   function mountPagination(host, state, onPage) {
@@ -140,7 +138,7 @@
             <option value="read">${esc(L("Read", "পড়া হয়েছে"))}</option>
             <option value="resolved">${esc(L("Resolved", "সমাধান হয়েছে"))}</option>
           </select>
-          <span class="adm-muted">${esc(L(`${data.total} message(s)`, `${A().fmtNum(data.total)}টি বার্তা`))}</span>
+          <span class="adm-muted">${esc(L(`${data.total} message(s)`, `${data.total}টি বার্তা`))}</span>
         </div><div data-table></div><div data-pager></div></section>`;
       const sel = body.querySelector("[data-status]");
       sel.value = status;
@@ -350,12 +348,12 @@
       let countHtml = "";
       if (counts && typeof counts === "object") {
         countHtml = `<div class="adm-grid">${Object.entries(counts).map(([k, v]) =>
-          `<div class="adm-kpi"><span class="adm-muted">${esc(A().statusLabel ? A().statusLabel(k) : k)}</span><strong class="adm-num">${esc(A().fmtNum(v))}</strong></div>`).join("")}</div>`;
+          `<div class="adm-kpi"><span class="adm-muted">${esc(k)}</span><strong class="adm-num">${esc(A().fmtNum(v))}</strong></div>`).join("")}</div>`;
       } else if (data.items.length) {
         const byKind = {};
         data.items.forEach((n) => { const k = n.kind || "—"; byKind[k] = (byKind[k] || 0) + 1; });
         countHtml = `<p class="adm-muted">${esc(L("Kinds on this page: ", "এই পৃষ্ঠায় ধরন: "))}${
-          Object.entries(byKind).map(([k, v]) => `${esc(A().statusLabel ? A().statusLabel(k) : k)} (${esc(A().fmtNum(v))})`).join(" · ")}</p>`;
+          Object.entries(byKind).map(([k, v]) => `${esc(k)} (${esc(A().fmtNum(v))})`).join(" · ")}</p>`;
       }
       body.innerHTML = `<section class="adm-panel">${countHtml}<div data-table></div><div data-pager></div></section>
         <section class="adm-panel"><h3>${esc(L("What does not exist yet", "যা এখনো নেই"))}</h3>
@@ -549,12 +547,6 @@
           const fmtVal = (v) => {
             if (v == null || v === "") return "—";
             const s = typeof v === "string" ? v : JSON.stringify(v);
-            /* L53 P3-17: before/after enum values (pending -> completed)
-               localize like status cells; free-form/JSON stays verbatim. */
-            if (typeof v === "string" && /^[a-z][a-z0-9_.-]*$/i.test(s.trim()) && A().statusLabel) {
-              const label = A().statusLabel(s.trim());
-              if (label && label !== "অন্যান্য অবস্থা") return label;
-            }
             return trunc(s, 120);
           };
           host.innerHTML = `<div class="adm-table-wrap"><table class="adm-table"><thead><tr>
@@ -565,7 +557,7 @@
               <td>${esc(e.created_at || e.timestamp ? A().fmtDate(e.created_at || e.timestamp) : "—")}</td>
               <td>${esc(e.actor_name || e.actor_email || e.actor_id || e.admin_name || e.user_id || "—")}</td>
               <td>${A().badge(e.action || "—")}</td>
-              <td>${esc([(e.target_type || e.entity_type) && A().statusLabel ? A().statusLabel(e.target_type || e.entity_type) : (e.target_type || e.entity_type), e.target_id || e.entity_id].filter(Boolean).join(" · ") || "—")}</td>
+              <td>${esc([e.target_type || e.entity_type, e.target_id || e.entity_id].filter(Boolean).join(" · ") || "—")}</td>
               <td><span class="adm-muted" title="${esc(fmtVal(e.before ?? e.old_value))}">${esc(fmtVal(e.before ?? e.old_value))}</span>
                   → <span title="${esc(fmtVal(e.after ?? e.new_value))}">${esc(fmtVal(e.after ?? e.new_value))}</span>
                   ${e.reason ? `<br><span class="adm-muted">${esc(L("Reason:", "কারণ:"))} ${esc(trunc(e.reason, 100))}</span>` : ""}</td>

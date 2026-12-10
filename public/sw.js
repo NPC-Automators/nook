@@ -74,7 +74,7 @@
    this worker's ignoreSearch shell match + the CF cache), pwa.js
    registers /sw.js?v=nook-v85 with updateViaCache:"none" + update(),
    and SHELL_FILES below use the same versioned paths. */
-const CACHE_VERSION = "nook-v125"; // Council Loop 52 fix wave, 2026-12-10
+const CACHE_VERSION = "nook-v128"; // Affiliate Center (shell, track script, proxy redirect), 2026-12-09
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
@@ -230,27 +230,9 @@ self.addEventListener("message", (event) => {
    asset requested with any query (`?v=…` from an older page/worker)
    is stored under its path-only URL — the same key the precache
    and runtime requests use — so one file can never occupy two
-   shell entries. Other paths keep their exact request key.
-   Council Loop 43 (E8 P3-2): standalone pages' modules import
-   UNVERSIONED /market-assets/api.js + store-language.js
-   (affiliate.js/admin.js absolute imports — those files are not
-   SW-owned), so each was cached a second time beside its
-   precached /market-assets/nook-v111/… twin (506,814 B dup).
-   An unversioned single-segment market asset now canonicalises
-   to the versioned path: one cache entry, and the network fetch
-   below goes to the versioned URL too, so a Cloudflare-stale
-   unversioned copy can never overwrite the fresh twin.
-   CACHE_VERSION deliberately NOT bumped (Loop 43 order —
-   coordinator bumps once for the whole loop). */
-const UNVERSIONED_ASSET = /^\/market-assets\/([A-Za-z0-9_.-]+\.(?:js|css|woff2))$/;
+   shell entries. Other paths keep their exact request key. */
 function canonicalShellKey(request) {
   const url = new URL(request.url);
-  const unversioned = url.pathname.match(UNVERSIONED_ASSET);
-  if (unversioned) {
-    url.pathname = `/market-assets/${CACHE_VERSION}/${unversioned[1]}`;
-    url.search = "";
-    return url.href;
-  }
   if (/^\/market-assets\/nook-v\d+\//.test(url.pathname) && url.search) {
     url.search = "";
     return url.href;
@@ -277,23 +259,6 @@ async function dedupeShellCache() {
       })
       .map((key) => cache.delete(key)),
   );
-  /* Loop 43 (E8 P3-2): shed unversioned market-asset copies an
-     earlier worker stored beside the versioned twin. A sole
-     unversioned copy is moved to the canonical key, never
-     dropped — offline standalone pages may still need it. */
-  for (const key of keys) {
-    const url = new URL(key.url);
-    const unversioned = url.pathname.match(UNVERSIONED_ASSET);
-    if (!unversioned) continue;
-    const canonical = new URL(key.url);
-    canonical.pathname = `/market-assets/${CACHE_VERSION}/${unversioned[1]}`;
-    canonical.search = "";
-    if (!hrefs.has(canonical.href)) {
-      const copy = await cache.match(key);
-      if (copy) await cache.put(canonical.href, copy);
-    }
-    await cache.delete(key);
-  }
 }
 
 /* Council Loop 30 (fix-server): shed the lazy seller/help/
@@ -338,22 +303,8 @@ self.addEventListener("activate", (event) => {
    product images — never for API JSON. */
 async function staleWhileRevalidate(request, cacheName) {
   const cache = await caches.open(cacheName);
-  /* Loop 43 (E8 P3-2): match AND fetch under the canonical key.
-     An unversioned market-asset request hits the precached
-     versioned entry, and its revalidation fetches the versioned
-     URL (immutable, Cloudflare-fresh) instead of the unversioned
-     one a CDN may hold stale — falling back to the original URL
-     only if the versioned fetch itself fails. Image-cache
-     requests keep their exact key (canonicalShellKey is a
-     no-op for /uploads/* and /market-assets/products/*). */
-  const shellKey =
-    cacheName === SHELL_CACHE ? canonicalShellKey(request) : request;
-  const cached = await cache.match(shellKey, { ignoreSearch: true });
-  const networkFetch =
-    typeof shellKey === "string" && shellKey !== request.url
-      ? fetch(shellKey).catch(() => fetch(request))
-      : fetch(request);
-  const network = networkFetch
+  const cached = await cache.match(request, { ignoreSearch: true });
+  const network = fetch(request)
     .then((response) => {
       /* Loop 30: only a full 200 may enter the cache — cache.put
          rejects a 206 partial response (unhandled rejection) and
@@ -405,52 +356,6 @@ const OFFLINE_BANNER =
   "<script>addEventListener('online',function(){var n=document.getElementById('nook-offline-notice');if(n)n.remove()})</" +
   "script>";
 
-/* Council Loop 43 (E8 P3-1): standalone shells (affiliate /
-   admin / legal / wholesale) are NOT precached — admin+affiliate
-   surface stays out of every buyer install by design (E8 PASS),
-   and the 5 legal pages are ~250 KB. But an offline navigation
-   to one must never render the home shell under its URL (the
-   old fallback did exactly that). Instead: a standalone page
-   actually visited online is runtime-cached under its pathname
-   (navigation handler below) and served back exactly; one never
-   visited gets an honest bilingual offline page that says the
-   page was not saved — no wrong page, no fake data. The URL is
-   never reflected into the page (no path echo to escape). */
-const STANDALONE_SHELLS = new Set([
-  "/affiliate.html",
-  "/admin.html",
-  "/privacy.html",
-  "/terms.html",
-  "/seller-terms.html",
-  "/shipping.html",
-  "/accessibility.html",
-  "/404.html",
-]);
-function isStandaloneShell(pathname) {
-  return (
-    STANDALONE_SHELLS.has(pathname) || /^\/w\/[\w-]+\.html$/.test(pathname)
-  );
-}
-const OFFLINE_PAGE =
-  '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
-  '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-  "<title>Offline — Nook Market · অফলাইন — নুক মার্কেট</title>" +
-  "<style>body{margin:0;font:16px/1.55 system-ui,sans-serif;color:#1f2937;background:#fff}" +
-  "main{max-width:34rem;margin:12vh auto;padding:0 20px;text-align:center}" +
-  "h1{font-size:1.5rem;margin:0 0 12px}p{margin:8px 0}" +
-  "button,a.btn{display:inline-block;margin:14px 6px 0;background:#f45116;color:#fff;border:0;" +
-  "border-radius:8px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none}" +
-  "a.btn{background:#1f2937}</style></head><body><main>" +
-  "<h1>Connection lost</h1>" +
-  "<p>This page was not saved on this device, so it can't open without a connection. " +
-  "Reconnect and try again — nothing here is live data.</p>" +
-  '<p lang="bn">সংযোগ বিচ্ছিন্ন। এই পেজটি এই ডিভাইসে সংরক্ষিত নেই, তাই সংযোগ ছাড়া এটি খুলবে না। ' +
-  "আবার সংযোগ করে চেষ্টা করুন — এখানে কোনো লাইভ তথ্য নেই।</p>" +
-  '<button type="button" onclick="location.reload()">Reload / আবার চেষ্টা</button>' +
-  '<a class="btn" href="/">Saved home / সংরক্ষিত হোম</a>' +
-  "<script>addEventListener('online',function(){location.reload()})</" +
-  "script></main></body></html>";
-
 async function offlineShellResponse(url) {
   /* Council Loop 36 (E8 P3): /commerce.html is precached but
      was never used as the offline fallback — every offline
@@ -458,29 +363,17 @@ async function offlineShellResponse(url) {
      deep link (PDP/cart/checkout) opened the wrong page
      offline. Serve the precached commerce shell for
      /commerce.html navigations (its JS reads the live query,
-     so ?view=… still routes correctly).
-     Loop 43 (E8 P3-1) extends the same rule to every route:
-     exact cached standalone shell if visited, commerce shell
-     for commerce, home shell ONLY for "/" (or /index.html),
-     and the honest offline page for anything else unvisited —
-     never the home page under a wrong URL. A cache-evicted
-     commerce/home shell also lands on the offline page. */
-  const pathname = url ? url.pathname : "/";
-  let cached = null;
-  if (isStandaloneShell(pathname)) {
-    cached = await caches.match(pathname, { ignoreSearch: true });
-  } else if (pathname === "/commerce.html") {
-    cached = await caches.match("/commerce.html", { ignoreSearch: true });
-  } else if (pathname === "/" || pathname === "/index.html") {
-    cached = await caches.match("/", { ignoreSearch: true });
-  }
+     so ?view=… still routes correctly); a cache-evicted
+     commerce shell falls back to "/" as before, and every
+     other route keeps the existing "/" behaviour. */
+  const cached =
+    (url && url.pathname === "/commerce.html"
+      ? await caches.match("/commerce.html", { ignoreSearch: true })
+      : null) || (await caches.match("/", { ignoreSearch: true }));
   if (!cached) {
-    return new Response(OFFLINE_PAGE, {
+    return new Response("Offline — Nook needs a connection to load.", {
       status: 503,
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store",
-      },
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
     });
   }
   try {
@@ -550,21 +443,6 @@ self.addEventListener("fetch", (event) => {
           ) {
             const copy = response.clone();
             caches.open(SHELL_CACHE).then((cache) => cache.put("/", copy)).catch(() => {});
-          }
-          /* Loop 43 (E8 P3-1): a standalone shell actually
-             visited is stored under its pathname so an offline
-             revisit serves that exact page (gate/legal text —
-             API JSON stays network-only, so no account data is
-             ever in this copy). Query variants (?tab=, ?lang=)
-             share the pathname key; the latest visit wins.
-             Unvisited standalone pages are still never
-             precached — they get the honest offline page. */
-          if (response && response.ok && isStandaloneShell(url.pathname)) {
-            const copy = response.clone();
-            caches
-              .open(SHELL_CACHE)
-              .then((cache) => cache.put(url.pathname, copy))
-              .catch(() => {});
           }
           return response;
         })

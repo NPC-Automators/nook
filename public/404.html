@@ -3,8 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="This page doesn’t exist on Nook Market. It may have moved, or the link may be mistyped.">
+  <!-- Council Loop 27 FE-4: a 404 is never indexable/shareable, so
+       robots=noindex and deliberately no canonical/og/hreflang. -->
+  <meta name="robots" content="noindex, follow">
+  <meta name="theme-color" content="#F45116">
   <title>Page not found · Nook Market</title>
   <link rel="icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+  <link
+    rel="preload"
+    href="/market-assets/jakarta.woff2"
+    as="font"
+    type="font/woff2"
+    crossorigin
+    />
   <script>
     /* Council Loop 12 FE-4: same bn-pending pre-paint guard as the legal
        pages (Loop 11 FE-4). This HTML is static English and the
@@ -16,7 +29,17 @@
        localization never runs, so the page can never stay blank.
        EN is untouched. */
     try {
+      /* Loop 27 FE-4: honour ?lang=en|bn like the legal pages
+         (persist + strip), and localize the meta description too. */
+      var langParam = new URLSearchParams(location.search).get("lang");
+      if (langParam === "en" || langParam === "bn") {
+        localStorage.setItem("nook-market-store-language", langParam);
+        var clean = new URL(location.href);
+        clean.searchParams.delete("lang");
+        history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
+      }
       if (localStorage.getItem("nook-market-store-language") === "bn") {
+        document.querySelector('meta[name="description"]').setAttribute("content", "এই পাতাটি Nook Market-এ নেই। এটি সরানো হয়ে থাকতে পারে, অথবা লিঙ্কটি ভুল টাইপ করা হয়ে থাকতে পারে।");
         document.documentElement.lang = "bn";
         document.documentElement.classList.add("bn-pending");
         setTimeout(function () { document.documentElement.classList.remove("bn-pending"); }, 4000);
@@ -24,7 +47,14 @@
     } catch (e) {}
   </script>
   <style>
-    @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+    /* Council Loop 17 FE-4: preload (above) + font-display:optional.
+       Swap reflowed text when Jakarta landed after first paint
+       (seller-terms CLS 0.0648 @1280, 0.17281 @768 delayed-font).
+       Optional never swaps late: preload normally lands Jakarta
+       inside the block period; on a slow first load this view
+       stays in the system fallback and the cached font applies
+       from the next page on. Zero font-swap CLS either way. */
+    @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: optional; }
     * { box-sizing: border-box; }
     html.bn-pending body { visibility: hidden; }
     body {
@@ -38,7 +68,7 @@
     h1 { font-size: 24px; margin: 16px 0 8px; }
     p { color: #606472; margin: 0 0 24px; line-height: 1.5; }
     .wordmark {
-      display: inline-block; color: #191919; text-decoration: none;
+      display: inline-flex; align-items: center; min-height: 44px; color: #191919; text-decoration: none; /* Loop 28 FE-4: wordmark 35px -> 44px tap floor */
       font-size: 28px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 28px;
     }
     .wordmark span { color: #F45116; }
@@ -48,6 +78,27 @@
       padding: 12px 24px; border-radius: 999px; font-weight: 600;
     }
     a.cta:hover { background: linear-gradient(135deg, #F45116, #E8490B); }
+    /* Council Loop 41 FE-4 (E5 P3-3): recovery aids — search box +
+       popular department links under the home button. Static markup
+       with fixed 44px-min controls, so first paint is final (CLS 0);
+       BN labels swap pre-paint in the inline script below (no
+       data-i18n, so the bnLabels length guard is untouched). */
+    .search { display: flex; gap: 8px; margin: 28px auto 0; max-width: 420px; }
+    .search input {
+      flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 10px 16px;
+      border: 1px solid #d8d8de; border-radius: 999px; font: inherit; color: #191919;
+    }
+    .search button {
+      flex: none; min-height: 44px; padding: 10px 20px; border: 0; border-radius: 999px;
+      background: linear-gradient(135deg, #FF641F, #F45116); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+    }
+    .popular-h { font-size: 14px; color: #606472; margin: 24px 0 8px; font-weight: 600; }
+    .popular { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 0; padding: 0; list-style: none; }
+    .popular a {
+      display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px;
+      border: 1px solid #d8d8de; border-radius: 999px; color: #191919; text-decoration: none; font-weight: 600;
+    }
+    .popular a:hover { border-color: #F45116; color: #F45116; }
   </style>
 </head>
 <body>
@@ -57,6 +108,20 @@
     <h1><span data-i18n="Page not found">Page not found</span></h1>
     <p><span data-i18n="This page doesn’t exist on Nook Market. It may have moved, or the link may be mistyped.">This page doesn&rsquo;t exist on Nook Market. It may have moved, or the link may be mistyped.</span></p>
     <a class="cta" href="/"><span data-i18n="Back to Nook Market">Back to Nook Market</span></a>
+    <form class="search" action="/commerce.html" method="get" role="search">
+      <input type="hidden" name="view" value="search">
+      <input id="nf-q" type="search" name="q" placeholder="Search Nook Market" aria-label="Search Nook Market" autocomplete="off">
+      <button id="nf-go" type="submit">Search</button>
+    </form>
+    <p class="popular-h" id="nf-popular-h">Popular right now</p>
+    <ul class="popular">
+      <li><a href="/?department=phones#catalogue" data-nf-bn="ফোন">Phones</a></li>
+      <li><a href="/?department=footwear#catalogue" data-nf-bn="জুতা">Footwear</a></li>
+      <li><a href="/?department=beauty#catalogue" data-nf-bn="বিউটি">Beauty</a></li>
+      <li><a href="/?department=home#catalogue" data-nf-bn="হোম">Home</a></li>
+      <li><a href="/?department=grocery#catalogue" data-nf-bn="গ্রোসারি">Grocery</a></li>
+      <li><a href="/commerce.html?view=categories" data-nf-bn="সব বিভাগ">All categories</a></li>
+    </ul>
   </main>
   <script>
     /* Council Loop 12 FE-4: Bangla for this page's data-i18n nodes, in
@@ -74,25 +139,37 @@
         if (bnNodes.length === bnLabels.length) {
           bnNodes.forEach(function (el, i) { el.textContent = bnLabels[i]; });
           document.title = "পৃষ্ঠা পাওয়া যায়নি · Nook Market";
+          /* Loop 41 FE-4: BN for the search/popular block above. */
+          var nfQ = document.getElementById("nf-q");
+          if (nfQ) { nfQ.placeholder = "Nook Market-এ খুঁজুন"; nfQ.setAttribute("aria-label", "Nook Market-এ খুঁজুন"); }
+          var nfGo = document.getElementById("nf-go");
+          if (nfGo) nfGo.textContent = "খুঁজুন";
+          var nfH = document.getElementById("nf-popular-h");
+          if (nfH) nfH.textContent = "এখন জনপ্রিয়";
+          document.querySelectorAll("[data-nf-bn]").forEach(function (a) { a.textContent = a.getAttribute("data-nf-bn"); });
+          document.querySelector(".code").textContent = "৪০৪";
           document.documentElement.classList.remove("bn-pending");
         }
       }
     } catch (e) {}
   </script>
   <script type="module">
-    import { applyStaticLabels, bnDigits, label, storeLanguage } from "/market-assets/store-language.js";
-    try {
-      applyStaticLabels(document);
-    } finally {
-      document.documentElement.classList.remove("bn-pending");
-    }
-    /* Council L3 (S-FE-4): <html lang> was hardcoded "en" even in BN mode
-       (store-language.js sets it on import, but say so explicitly here so
-       the 404 page is Bangla for screen readers / SEO, not just visually). */
-    document.documentElement.lang = storeLanguage();
-    if (storeLanguage() === "bn") {
-      document.title = label(document.title);
-      document.querySelector(".code").textContent = bnDigits(404);
+    /* Council Loop 39 FE-4 (E8 P3-1): same lazy fallback as the legal
+       pages — EN is static, BN labels/title/৪০৪ applied inline above;
+       store-language.js (114 KB wire) loads only if bn-pending
+       remains (inline list mismatch). */
+    if (document.documentElement.classList.contains("bn-pending")) {
+      try {
+        const m = await import("/market-assets/store-language.js");
+        m.applyStaticLabels(document);
+        document.documentElement.lang = m.storeLanguage();
+        if (m.storeLanguage() === "bn") {
+          document.title = m.label(document.title);
+          document.querySelector(".code").textContent = m.bnDigits(404);
+        }
+      } finally {
+        document.documentElement.classList.remove("bn-pending");
+      }
     }
   </script>
 </body>

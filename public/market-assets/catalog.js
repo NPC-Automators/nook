@@ -56,7 +56,13 @@ export function clearApiBackoff() {
 
 const qs = (params = {}) => {
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params ?? {}))
+  /* Loop 30 FE-1 (dup fetch): sort keys so the same logical query
+     built in different key order by different callers (discovery's
+     {…, per_page, page} vs market's {…, page, per_page}) is ONE
+     cache key / ONE request, not two identical fetches. */
+  for (const [k, v] of Object.entries(params ?? {}).sort(([a], [b]) =>
+    a.localeCompare(b),
+  ))
     if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
   const s = q.toString();
   return s ? `?${s}` : "";
@@ -157,13 +163,64 @@ export function normalizeApiReview(review) {
    empty result and the caller renders its empty state. There is no
    local fallback anywhere. */
 
+/* Loop 35 FE-1 (E1): the highest price bound the frontend will ever
+   store or send — ৳10,000,000 (1 crore), ~180x the dearest catalogue
+   item (৳54,299 live 2026-12-09), so clamping a huge bound to it
+   never changes which products match. A bound past it (min=1e21,
+   max=99999999999999999999 from a shared link) used to reach the wire
+   verbatim: the API's i64 price cannot parse 1e+21 / a 20-digit
+   integer, so every render 400'd, the heal poller retried the same
+   400, and the shopper got a connection error with no notice.
+   discovery.js clamps + notices + chips at parse time; this module
+   clamps again on the wire so no caller can 400 on price. */
+export const PRICE_CAP = 10_000_000;
+
+/* Loop 37 FE-1 (E1 P3-1): the highest page number the frontend will
+   ever store or send. An astronomical page (page=99999999999999999999
+   from a shared link) parsed to the JS-rounded 1e20 and reached the
+   wire verbatim: the API's offset math overflowed, every render
+   failed, and the shopper got a false "Couldn't load products" under
+   a banner naming the rounded number. 1,000,000 pages is ~24,000x
+   the live catalogue's 41 pages (725 products, 2026-12-09), so
+   clamping to it never changes which page a real link lands on —
+   discovery.js records the clamp for an honest notice and the
+   over-range path then settles on the last page; this module clamps
+   again on the wire so no caller can overflow the API. */
+export const PAGE_CAP = 1_000_000;
+
 /* GET /api/v1/products — q, category, sub, brand, store, min_price,
    max_price, min_rating, choice, free_shipping, in_stock, sort, page,
    per_page. Sort: best_match, price_asc/desc, rating, newest, orders
    (frontend aliases low/high/best/new/featured also accepted). */
 export async function fetchCatalogPage(params = {}) {
-  const page = Math.max(1, Number(params.page) || 1);
-  const perPage = Math.min(100, Math.max(1, Number(params.per_page) || 20));
+  /* Loop 37 FE-1: clamp to PAGE_CAP (see above) — page=1e20 400'd
+     the API and rendered as a connection error. */
+  const page = Math.min(PAGE_CAP, Math.max(1, Math.trunc(Number(params.page)) || 1));
+  const perPage = Math.min(100, Math.max(1, Math.trunc(Number(params.per_page)) || 20));
+  /* Loop 34 FE-1 (E1, defence in depth): min_price/max_price are
+     integer taka on the wire — a fractional bound (min=10.5 from a
+     shared link) 400'd every caller and the heal poller retried
+     the same 400. Round min up / max down (the equivalent
+     whole-taka bound), drop non-finite/negative bounds, and swap
+     a range the rounding reversed, so no caller can 400 on price. */
+  if (params.min_price !== undefined || params.max_price !== undefined) {
+    params = { ...params };
+    const bound = (v, round) => {
+      if (v === undefined || v === null || v === "") return undefined;
+      const n = Number(v);
+      /* Loop 35 FE-1: clamp to PRICE_CAP — 1e21 / 999… overflow the
+         API's i64 price and 400 (see PRICE_CAP above). */
+      return Number.isFinite(n) && n >= 0 ? Math.min(PRICE_CAP, round(n)) : undefined;
+    };
+    let minPrice = bound(params.min_price, Math.ceil);
+    let maxPrice = bound(params.max_price, Math.floor);
+    if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice)
+      [minPrice, maxPrice] = [maxPrice, minPrice];
+    if (minPrice === undefined) delete params.min_price;
+    else params.min_price = minPrice;
+    if (maxPrice === undefined) delete params.max_price;
+    else params.max_price = maxPrice;
+  }
   const empty = {
     source: "api",
     ok: false,
@@ -173,6 +230,23 @@ export async function fetchCatalogPage(params = {}) {
     per_page: perPage,
     total_pages: 0,
   };
+  /* Loop 30 FE-1 (P2, defence in depth): min_rating/rating outside
+     the API's 0–5 contract must never reach the wire — the invalid-
+     rating sentinel (9+) did, and every caller 400'd. A threshold
+     above 5 honestly matches nothing (ok empty, no request); a
+     negative/NaN threshold is no filter at all and is dropped.
+     discovery.js findResultsRemote already short-circuits this;
+     this guard covers every other present/future caller. */
+  const ratingParam = params.min_rating ?? params.rating;
+  if (ratingParam !== undefined && ratingParam !== null && ratingParam !== "") {
+    const r = Number(ratingParam);
+    if (Number.isFinite(r) && r > 5) return { ...empty, ok: true };
+    if (!Number.isFinite(r) || r < 0) {
+      params = { ...params };
+      delete params.min_rating;
+      delete params.rating;
+    }
+  }
   const apiFn = getApi();
   if (!apiFn) return empty;
   /* P0-SLOW (W5): the homepage rendered 3x in quick succession

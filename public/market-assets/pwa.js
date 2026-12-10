@@ -160,11 +160,33 @@
     })();
     const hadController = Boolean(navigator.serviceWorker.controller);
     let reloading = false;
+    // L48 FE-2 (E8 P3-12): the per-load `reloading` guard re-arms on
+    // the reloaded page, which re-registers its own versioned worker
+    // URL — when two versions flip-flop (update sim: register
+    // ?v=nook-v999sim, reload, page re-registers ?v=nook-v119) the
+    // second activation fired a second controllerchange reload
+    // (navs 2/1/2). A sessionStorage timestamp survives the reload
+    // and suppresses any further update-reload for 60s, so one
+    // update = exactly one reload. It is deliberately NOT keyed by
+    // version (the ping-pong's two activations carry different
+    // versions) and NOT permanent: sessionStorage is per-tab-session,
+    // so a genuine update in a new session reloads once again, and
+    // one later in the same session reloads once the window passes.
+    const RELOAD_GUARD_KEY = "nook-sw-update-reload-at";
+    const RELOAD_GUARD_MS = 60 * 1000;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       // A NEW worker took over a page an old one controlled: reload
       // once so the page runs the new shell, not a mix. First-ever
-      // install (no previous controller) must not reload.
+      // install (no previous controller) must not reload (and must
+      // not stamp the guard, or the first real update is suppressed).
       if (!hadController || reloading) return;
+      try {
+        const last = Number(sessionStorage.getItem(RELOAD_GUARD_KEY));
+        if (last && Date.now() - last < RELOAD_GUARD_MS) return;
+        sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now()));
+      } catch {
+        /* Storage unavailable: the per-load guard still applies. */
+      }
       reloading = true;
       window.location.reload();
     });

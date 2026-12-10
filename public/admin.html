@@ -19,15 +19,6 @@
          breaking the shell. -->
     <link rel="stylesheet" href="/market-assets/market.css" />
     <link rel="stylesheet" href="/market-assets/admin.css" />
-    <script>
-      /* L50 P3-22: BN title/lang before the module boots (gate flash). */
-      try {
-        if (localStorage.getItem("nook-market-store-language") === "bn") {
-          document.title = "অ্যাডমিন ড্যাশবোর্ড — Nook";
-          document.documentElement.lang = "bn";
-        }
-      } catch (e) { /* storage unavailable: EN title, as before */ }
-    </script>
     <script type="module" src="/market-assets/admin.js"></script>
   </head>
   <body class="ad-body">

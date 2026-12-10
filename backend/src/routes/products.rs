@@ -818,7 +818,7 @@ fn search_tokens_raw(pattern: &str) -> Vec<String> {
 /// they used to be global across the whole pattern, so
 /// `shoe OR watch -black` also removed black shoes even though
 /// `-black` only followed `watch`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 struct SearchGroup {
     /// Positive tokens, AND-ed.
     tokens: Vec<String>,
@@ -854,9 +854,12 @@ impl ParsedSearch {
     /// Every positive token, deduped, in first-seen order — the
     /// ranking / suggestions view of the pattern.
     fn positive_tokens(&self) -> Vec<String> {
+        // Loop 54 (E7 P2-1): hash dedup — the linear
+        // `contains` scan was quadratic in distinct tokens.
+        let mut seen: std::collections::HashSet<&String> = std::collections::HashSet::new();
         let mut out: Vec<String> = Vec::new();
         for tok in self.groups.iter().flat_map(|g| &g.tokens) {
-            if !out.contains(tok) {
+            if seen.insert(tok) {
                 out.push(tok.clone());
             }
         }
@@ -876,27 +879,62 @@ impl ParsedSearch {
 /// soft hyphen no longer break search — copied Bangla text and
 /// some keyboards insert ZWNJ inside ordinary words
 /// (`জু`+ZWNJ+`তা` was 0 vs `জুতা` 33, `কা`+ZWNJ+`লো` 0 vs
-/// 152), and `shoe`+ZWNJ/ZWJ/SHY+`black` was 0 vs 18. Rule:
-/// next to a Bengali-block character the mark is DROPPED
-/// (joining the word, conjunct behaviour preserved:
-/// `জুতা` stays 33); anywhere else it is a SEPARATOR
+/// 152), and `shoe`+ZWNJ/ZWJ/SHY+`black` was 0 vs 18.
+/// Loop 54 (E7 P3-1): the full default-ignorable/format set
+/// gets the same treatment — combining grapheme joiner
+/// U+034F, variation selectors U+FE00–U+FE0F (VS16 from emoji
+/// keyboards), Mongolian vowel separator U+180E, Arabic letter
+/// mark U+061C, LRM/RLM U+200E/U+200F (copied RTL text), word
+/// joiner U+2060 and invisible operators U+2061–U+2064, plus
+/// ZWSP/BOM — and the join rule is now script-exact (the
+/// Loop 53 "any Bengali neighbour joins" rule merged across
+/// script boundaries: `জুতা`+ZWNJ+`black` and
+/// `shoe`+ZWNJ+`কালো` were 0 vs 18). Rule: a format char
+/// between two Bengali-block characters is DROPPED (joining
+/// the word, conjunct behaviour preserved: `জুতা` stays 33);
+/// between two other alphanumeric characters (Latin–Latin,
+/// or across a script boundary) it is a SEPARATOR
 /// (`shoe<ZWNJ>black` = `shoe black`, never the joined
-/// non-word `shoeblack` the old soft-hyphen drop produced).
+/// non-word `shoeblack`); at an edge or next to
+/// space/punctuation it is dropped (`<LRM>shoe` = `shoe`).
 fn normalize_search_unicode(pattern: &str) -> String {
+    fn is_format(c: char) -> bool {
+        matches!(
+            c,
+            '\u{200b}'
+                | '\u{200c}'
+                | '\u{200d}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{00ad}'
+                | '\u{034f}'
+                | '\u{061c}'
+                | '\u{180e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{fe00}'..='\u{fe0f}'
+                | '\u{feff}'
+        )
+    }
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::with_capacity(pattern.len());
     for (i, &c) in chars.iter().enumerate() {
         match c {
-            '\u{200b}' | '\u{feff}' | '\u{2060}' | '\u{3000}' => out.push(' '),
-            '\u{200c}' | '\u{200d}' | '\u{00ad}' => {
-                let bengali_neighbour = [i.checked_sub(1), Some(i + 1)]
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|j| chars.get(j))
-                    .any(|n| ('\u{0980}'..='\u{09ff}').contains(n));
-                if !bengali_neighbour {
+            '\u{3000}' => out.push(' '),
+            c if is_format(c) => {
+                // Nearest non-format neighbours on both sides,
+                // so a run of format chars decides as one.
+                let prev = chars[..i].iter().rev().find(|n| !is_format(**n));
+                let next = chars[i + 1..].iter().find(|n| !is_format(**n));
+                let bengali = |n: Option<&char>| {
+                    n.is_some_and(|n| ('\u{0980}'..='\u{09ff}').contains(n))
+                };
+                let alnum = |n: Option<&char>| n.is_some_and(|n| n.is_alphanumeric());
+                if bengali(prev) && bengali(next) {
+                    // Join inside one Bangla word: drop.
+                } else if alnum(prev) && alnum(next) {
                     out.push(' ');
                 }
+                // Edge / punctuation neighbour: drop.
             }
             '\u{0300}'..='\u{036f}' => {}
             '\u{ff01}'..='\u{ff5e}' => {
@@ -947,6 +985,13 @@ fn search_and(a: Vec<SearchGroup>, b: Vec<SearchGroup>) -> Vec<SearchGroup> {
     if a.is_empty() || b.is_empty() {
         return Vec::new();
     }
+    // Loop 54 (E7 P2-1): hash dedup. The linear
+    // `out.contains(&merged)` scan compared every candidate
+    // group against up to 256 stored groups (each comparing
+    // token vecs), so distributing `(a0 OR b0) (a1 OR b1) …`
+    // was superlinear in the group count — the grouped-search
+    // latency DoS. Semantics identical, dedup now O(1).
+    let mut seen: std::collections::HashSet<SearchGroup> = std::collections::HashSet::new();
     let mut out: Vec<SearchGroup> = Vec::new();
     for ga in &a {
         for gb in &b {
@@ -961,7 +1006,7 @@ fn search_and(a: Vec<SearchGroup>, b: Vec<SearchGroup>) -> Vec<SearchGroup> {
                     merged.excluded.push(tok.clone());
                 }
             }
-            if !out.contains(&merged) {
+            if seen.insert(merged.clone()) {
                 out.push(merged);
             }
             if out.len() >= SEARCH_MAX_GROUPS {
@@ -974,8 +1019,10 @@ fn search_and(a: Vec<SearchGroup>, b: Vec<SearchGroup>) -> Vec<SearchGroup> {
 
 /// DNF OR: union, deduped, capped like [`search_and`].
 fn search_or(mut a: Vec<SearchGroup>, b: Vec<SearchGroup>) -> Vec<SearchGroup> {
+    // Loop 54 (E7 P2-1): hash dedup, as in [`search_and`].
+    let mut seen: std::collections::HashSet<SearchGroup> = a.iter().cloned().collect();
     for group in b {
-        if !a.contains(&group) {
+        if seen.insert(group.clone()) {
             a.push(group);
         }
         if a.len() >= SEARCH_MAX_GROUPS {
@@ -1237,7 +1284,27 @@ fn parse_search(pattern: &str) -> ParsedSearch {
 /// `sh?e` → `[she]`. Matching itself uses [`parse_search`] so
 /// exclusions and OR groups are honoured, not flattened.
 fn search_tokens(pattern: &str) -> Vec<String> {
-    parse_search(pattern).positive_tokens()
+    // Loop 54 (E7 P2-1): read the positive tokens off the
+    // factored tree, NEVER by distributing DNF. This used to
+    // call `parse_search(pattern).positive_tokens()`, so
+    // ranking (`search_terms`) and the usable-q check paid
+    // the full DNF distribution on every grouped query —
+    // 50 OR-groups cost seconds and 200+ timed out even
+    // though the SQL itself was factored since Loop 53.
+    // Tree positives are the same set DNF branch-dropping
+    // produced (exclusion-only branches contribute no
+    // positive token either way), in first-seen order.
+    let expr = expr_nnf(parse_search_expr(pattern), false);
+    let mut leaves: Vec<Vec<String>> = Vec::new();
+    expr_positive_leaves(&expr, &mut leaves);
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for tok in leaves.into_iter().flatten() {
+        if seen.insert(tok.clone()) {
+            out.push(tok);
+        }
+    }
+    out
 }
 
 /// Loop 53 (E7 P2-1): factored expression tree for search SQL.
@@ -1584,18 +1651,99 @@ fn expr_leaf_count(expr: &SearchExpr) -> usize {
 /// Positive-polarity leaves (after NNF: tokens not under
 /// `Not`), deduped — the positive-token requirement set.
 fn expr_positive_leaves(expr: &SearchExpr, out: &mut Vec<Vec<String>>) {
+    // Loop 54 (E7 P2-1): hash dedup (was a linear scan per
+    // leaf — quadratic at the 512-term cap, and this runs on
+    // every `And` node while pushing SQL).
+    fn walk(
+        expr: &SearchExpr,
+        seen: &mut std::collections::HashSet<Vec<String>>,
+        out: &mut Vec<Vec<String>>,
+    ) {
+        match expr {
+            SearchExpr::Token(alts) => {
+                if seen.insert(alts.clone()) {
+                    out.push(alts.clone());
+                }
+            }
+            SearchExpr::And(children) | SearchExpr::Or(children) => {
+                for c in children {
+                    walk(c, seen, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut seen: std::collections::HashSet<Vec<String>> = out.iter().cloned().collect();
+    walk(expr, &mut seen, out);
+}
+
+/// Negative-polarity leaves (after NNF: tokens under `Not`),
+/// deduped — the suggestions exclusion view (Loop 54).
+fn expr_negative_leaves(expr: &SearchExpr, out: &mut Vec<Vec<String>>) {
+    fn walk(
+        expr: &SearchExpr,
+        seen: &mut std::collections::HashSet<Vec<String>>,
+        out: &mut Vec<Vec<String>>,
+    ) {
+        match expr {
+            SearchExpr::Not(inner) => {
+                if let SearchExpr::Token(alts) = inner.as_ref() {
+                    if seen.insert(alts.clone()) {
+                        out.push(alts.clone());
+                    }
+                } else {
+                    walk(inner, seen, out);
+                }
+            }
+            SearchExpr::And(children) | SearchExpr::Or(children) => {
+                for c in children {
+                    walk(c, seen, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut seen: std::collections::HashSet<Vec<String>> = out.iter().cloned().collect();
+    walk(expr, &mut seen, out);
+}
+
+/// Estimated DNF branch count of a tree (capped), for the
+/// Loop 54 pre-distribution work bound: `And` multiplies
+/// branch counts, `Or` adds them, negation swaps the two
+/// (De Morgan). Identical repeated factors over-estimate
+/// (dedup collapses them), which is why the bound also
+/// requires many DISTINCT tokens before rejecting.
+fn expr_dnf_branches(expr: &SearchExpr, negate: bool) -> usize {
+    const CAP: usize = 4096;
     match expr {
-        SearchExpr::Token(alts) => {
-            if !out.contains(alts) {
-                out.push(alts.clone());
+        SearchExpr::And(children) => {
+            if negate {
+                children
+                    .iter()
+                    .map(|c| expr_dnf_branches(c, true))
+                    .fold(0usize, |a, b| a.saturating_add(b).min(CAP))
+            } else {
+                children
+                    .iter()
+                    .map(|c| expr_dnf_branches(c, false))
+                    .fold(1usize, |a, b| a.saturating_mul(b).min(CAP))
             }
         }
-        SearchExpr::And(children) | SearchExpr::Or(children) => {
-            for c in children {
-                expr_positive_leaves(c, out);
+        SearchExpr::Or(children) => {
+            if negate {
+                children
+                    .iter()
+                    .map(|c| expr_dnf_branches(c, true))
+                    .fold(1usize, |a, b| a.saturating_mul(b).min(CAP))
+            } else {
+                children
+                    .iter()
+                    .map(|c| expr_dnf_branches(c, false))
+                    .fold(0usize, |a, b| a.saturating_add(b).min(CAP))
             }
         }
-        _ => {}
+        SearchExpr::Not(inner) => expr_dnf_branches(inner, !negate),
+        _ => 1,
     }
 }
 
@@ -1627,6 +1775,44 @@ const SEARCH_MAX_DNF_WORK: usize = 1024;
 /// any SQL is built (products/facets/store-products via
 /// [`resolve_filters`], stores, suggestions).
 fn validate_search_query(q: &str) -> Result<()> {
+    // Loop 54 (E7 P2-1): bound the DNF-fallback distribution
+    // BEFORE `search_plan` performs it. The work cap below
+    // only fired after distributing, so a non-isomorphic
+    // Bangla grouped query with many distinct tokens paid
+    // the distribution cost on its way to the 400. Reject up
+    // front when the raw/translated trees do not merge AND
+    // the estimated branch count × distinct tokens is large;
+    // identical repeated factors (few distinct tokens, dedup
+    // collapses them — `(টি-শার্ট OR shoe)`×30 stays exact)
+    // and every factored-tree query are unaffected.
+    {
+        let patterns = search_patterns(q);
+        if patterns.len() > 1 {
+            let trees: Vec<SearchExpr> =
+                patterns.iter().map(|pat| parse_search_expr(pat)).collect();
+            let mut iter = trees.iter().cloned();
+            let merged = iter
+                .next()
+                .and_then(|first| iter.try_fold(first, merge_search_expr));
+            if merged.is_none() {
+                let branches = trees
+                    .iter()
+                    .map(|t| expr_dnf_branches(t, false))
+                    .max()
+                    .unwrap_or(1);
+                let mut distinct: std::collections::HashSet<String> =
+                    std::collections::HashSet::new();
+                for pat in &patterns {
+                    distinct.extend(search_tokens(pat));
+                }
+                if branches > 32 && distinct.len() > 64 {
+                    return Err(ApiError::BadRequest(
+                        "search query is too complex: too many grouped alternatives".into(),
+                    ));
+                }
+            }
+        }
+    }
     match search_plan(q) {
         SearchPlan::Tree(expr) => {
             if expr_leaf_count(&expr) > SEARCH_MAX_TERMS {
@@ -4151,6 +4337,13 @@ async fn suggestion_pass(
 /// correction is offered, not substituted).
 fn bangla_typo_translations(q: &str) -> Vec<String> {
     let words: Vec<&str> = q.split_whitespace().collect();
+    // Loop 54 (E7 P2-1): each variant rebuilds and
+    // re-translates the whole query — quadratic in word
+    // count. A typo correction is a short typeahead query;
+    // long grouped queries skip it.
+    if words.len() > 16 {
+        return Vec::new();
+    }
     let mut out: Vec<String> = Vec::new();
     for i in 0..words.len() {
         let mut chars = words[i].chars();
@@ -4167,6 +4360,43 @@ fn bangla_typo_translations(q: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Bounded suggestion passes for one pattern (Loop 54,
+/// E7 P2-1). Small patterns keep the exact DNF branch
+/// passes; a large grouped pattern (the 10–40 unknown-token
+/// OR-groups that cost 6–12s) collapses to ONE pass over
+/// its first 8 positive / 8 excluded tokens instead of
+/// distributing DNF and running dozens of branch queries
+/// plus per-branch typo correction. Suggestions are
+/// best-effort typeahead capped at 10 rows; product search
+/// itself stays exact and factored for the same query.
+fn suggestion_groups(pat: &str) -> Vec<SearchGroup> {
+    let expr = expr_nnf(parse_search_expr(pat), false);
+    if expr_leaf_count(&expr) <= 16 {
+        return parse_search(pat).groups;
+    }
+    let mut positives: Vec<Vec<String>> = Vec::new();
+    expr_positive_leaves(&expr, &mut positives);
+    let mut negatives: Vec<Vec<String>> = Vec::new();
+    expr_negative_leaves(&expr, &mut negatives);
+    let take8 = |leaves: Vec<Vec<String>>| -> Vec<String> {
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        leaves
+            .into_iter()
+            .flatten()
+            .filter(|t| seen.insert(t.clone()))
+            .take(8)
+            .collect()
+    };
+    let tokens = take8(positives);
+    if tokens.is_empty() {
+        return Vec::new();
+    }
+    vec![SearchGroup {
+        tokens,
+        excluded: take8(negatives),
+    }]
 }
 
 async fn search_suggestions(
@@ -4212,17 +4442,22 @@ async fn search_suggestions(
         // positive tokens. Loop 51: each branch's exclusions
         // ride only that branch's pass (correction included),
         // never the whole pattern.
-        let parsed = parse_search(&pat);
+        let groups = suggestion_groups(&pat);
         let before = out.len();
-        // Loop 53: at most 32 DNF branches get a pass —
-        // suggestions are best-effort and capped at 10 rows,
-        // so grouped queries stay bounded here too.
-        for group in parsed.groups.iter().take(32) {
+        // Loop 53: bounded DNF branch passes; Loop 54 caps
+        // them at 8 (was 32 — each pass is 3 queries, and
+        // grouped unknown-token queries multiplied that by
+        // per-branch typo correction) and stops once the
+        // 10-row suggestion cap is already filled.
+        for group in groups.iter().take(8) {
+            if out.len() >= 10 {
+                break;
+            }
             suggestion_pass(&state.pool, &group.tokens, &group.excluded, &mut out, &mut seen)
                 .await?;
         }
         if out.len() == before {
-            for group in parsed.groups.iter().take(32) {
+            for group in groups.iter().take(8) {
                 // Typo correction scans the vocabulary per
                 // token; only short groups are realistic
                 // typeahead, long ones skip correction.
@@ -4242,10 +4477,10 @@ async fn search_suggestions(
         // original branch's, by index, like the product list).
         if out.len() == before {
             for translated in bangla_typo_translations(&pat) {
-                let typo = parse_search(&translated);
-                for (g, group) in typo.groups.iter().take(32).enumerate() {
+                let typo_groups = suggestion_groups(&translated);
+                for (g, group) in typo_groups.iter().take(8).enumerate() {
                     let mut excluded = group.excluded.clone();
-                    if let Some(orig) = parsed.groups.get(g) {
+                    if let Some(orig) = groups.get(g) {
                         for tok in &orig.excluded {
                             if !excluded.contains(tok) {
                                 excluded.push(tok.clone());
@@ -6019,9 +6254,8 @@ mod tests {
         for pairs in [
             vec![("bogus", "1")],
             vec![("categroy", "men")],
-            // Loop 51: tracking params are ignored (below), but
-            // other link params stay strict.
-            vec![("q", "shoe"), ("ref", "x")],
+            // Loop 51/54: tracking/share params are ignored
+            // (below), but other link params stay strict.
             vec![("q", "shoe"), ("lang", "bn")],
             vec![("attr_", "Red")],
         ] {
@@ -6067,6 +6301,17 @@ mod tests {
             ("gclid", "x"),
             ("msclkid", "x"),
             ("fbclid", "y"),
+            // Loop 54 (E7 P3-2): share/referral params.
+            ("spm", "x"),
+            ("scm", "x"),
+            ("share_id", "x"),
+            ("ref", "x"),
+            ("source", "x"),
+            ("campaign", "x"),
+            ("from", "x"),
+            ("click_id", "x"),
+            ("affiliate", "x"),
+            ("partner", "x"),
         ]))
         .is_ok());
     }
@@ -6649,6 +6894,75 @@ mod tests {
         assert_eq!(facets.total, 1);
         assert!(facets.brands.len() > 1);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn search_format_chars_and_grouped_bounds_l54() {
+        // Loop 54 (E7 P3-1): full format-char set. Latin
+        // neighbours separate, Bangla neighbours join,
+        // cross-script separates, edges drop.
+        for mark in [
+            '\u{034f}', '\u{fe0f}', '\u{180e}', '\u{061c}', '\u{200e}',
+            '\u{200f}', '\u{2060}', '\u{200c}', '\u{200d}', '\u{00ad}',
+            '\u{200b}', '\u{feff}',
+        ] {
+            assert_eq!(
+                parse_search(&format!("shoe{mark}black")),
+                parse_search("shoe black"),
+                "U+{:04X} Latin",
+                mark as u32
+            );
+            assert_eq!(
+                parse_search(&format!("জু{mark}তা")),
+                parse_search("জুতা"),
+                "U+{:04X} Bangla",
+                mark as u32
+            );
+            assert_eq!(
+                translate_bangla_query(&format!("জু{mark}তা")).as_deref(),
+                Some("shoe"),
+                "U+{:04X} translate",
+                mark as u32
+            );
+        }
+        assert_eq!(
+            parse_search("জুতা\u{200c}black"),
+            parse_search("জুতা black")
+        );
+        assert_eq!(
+            parse_search("shoe\u{200c}কালো"),
+            parse_search("shoe কালো")
+        );
+        assert_eq!(parse_search("\u{200e}shoe"), parse_search("shoe"));
+        assert_eq!(parse_search("shoe\u{fe0f}"), parse_search("shoe"));
+        // Loop 54 (E7 P2-1): ranking tokens come off the tree
+        // (same positives DNF produced), grouped queries far
+        // past the old latency cliff validate, suggestions
+        // collapse to one bounded pass, and the non-isomorphic
+        // DNF fallback rejects many-distinct-token grouping
+        // up front while identical repeats stay exact.
+        assert_eq!(search_tokens("(shoe OR watch) black"), ["shoe", "watch", "black"]);
+        assert_eq!(search_tokens("shoe OR -black"), ["shoe"]);
+        assert!(search_tokens("NOT (black brown)").is_empty());
+        let grouped = |n: usize| {
+            (0..n)
+                .map(|i| format!("(a{i} OR b{i})"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert!(validate_search_query(&grouped(200)).is_ok());
+        assert_eq!(search_tokens(&grouped(50)).len(), 100);
+        let sugg = suggestion_groups(&grouped(40));
+        assert_eq!(sugg.len(), 1);
+        assert_eq!(sugg[0].tokens.len(), 8);
+        assert_eq!(suggestion_groups("(shoe OR watch) black").len(), 2);
+        let distinct_bn = (0..40)
+            .map(|i| format!("(টি-শার্ট OR a{i})"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(validate_search_query(&distinct_bn).is_err());
+        let repeated_bn = vec!["(টি-শার্ট OR shoe)"; 30].join(" ");
+        assert!(validate_search_query(&repeated_bn).is_ok());
     }
 
     #[test]

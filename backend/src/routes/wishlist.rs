@@ -164,7 +164,11 @@ async fn list_wishlist(
     State(state): State<AppState>,
     auth: AuthUser,
     Query(pagination): Query<Pagination>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Paginated<WishlistItem>>> {
+    // Loop 42 strict params: bogus/sort/limit → 400 (FE sends
+    // no params here; page/per_page are the accepted set).
+    crate::models::validate_query_params(&raw_query, &["page", "per_page"])?;
     let page = fetch_wishlist_page(&state.pool, &auth.user_id, &pagination).await?;
     Ok(Json(page))
 }
@@ -224,7 +228,9 @@ async fn shared_wishlist(
     State(state): State<AppState>,
     Path(user_id): Path<String>,
     Query(pagination): Query<Pagination>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Paginated<WishlistItem>>> {
+    crate::models::validate_query_params(&raw_query, &["page", "per_page"])?;
     let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
         .bind(&user_id)
         .fetch_one(&state.pool)
@@ -302,6 +308,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn wishlist_strict_params_l42() {
+        use axum::extract::State as AxumState;
+        let (pool, _dir) = test_pool().await;
+        let state = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test".into(),
+        };
+        let auth = AuthUser {
+            user_id: "u1".into(),
+            email: "a@t".into(),
+            role: "buyer".into(),
+        };
+        for (k, v) in [("bogus", "1"), ("sort", "banana"), ("limit", "5")] {
+            let err = list_wishlist(
+                AxumState(state.clone()),
+                auth.clone(),
+                Query(Pagination::default()),
+                Query(vec![(k.into(), v.into())]),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::BadRequest(_)), "{k}: {err}");
+        }
+        assert!(list_wishlist(
+            AxumState(state),
+            auth,
+            Query(Pagination::default()),
+            Query(vec![("page".into(), "1".into())]),
+        )
+        .await
+        .is_ok());
+    }
+
+    #[tokio::test]
     async fn duplicate_add_is_409() {
         let (pool, _dir) = test_pool().await;
         let item = add_item(&pool, "u1", "p1").await.unwrap();
@@ -368,6 +408,7 @@ mod tests {
             AxumState(state.clone()),
             Path("u1".to_string()),
             Query(Pagination::default()),
+            Query(vec![]),
         )
         .await
         .unwrap()
@@ -385,6 +426,7 @@ mod tests {
             AxumState(state),
             Path("nobody".to_string()),
             Query(Pagination::default()),
+            Query(vec![]),
         )
         .await
         .unwrap_err();
@@ -408,7 +450,7 @@ mod tests {
             remove_item(&pool, "l20-wish", "p1").await.unwrap();
         }
         let err = add_item(&pool, "l20-wish", "p1").await.unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let left: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM wishlists WHERE user_id = 'l20-wish'")
                 .fetch_one(&pool)

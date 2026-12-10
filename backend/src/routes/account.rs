@@ -10,7 +10,7 @@
 //! stored — never a real card or wallet number. `last4`, when given,
 //! must be exactly 4 digits; anything longer is rejected.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -117,7 +117,10 @@ fn address_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<AddressResponse> {
 async fn list_addresses(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<ApiResponse<Vec<AddressResponse>>>> {
+    // Loop 41 strict params: FE sends none (suite-data.js).
+    crate::models::validate_query_params(&raw_query, &[])?;
     let rows =
         sqlx::query("SELECT * FROM addresses WHERE user_id = ? ORDER BY is_default DESC, rowid")
             .bind(&auth.user_id)
@@ -1164,7 +1167,7 @@ mod tests {
         );
         assert_eq!(err.status(), StatusCode::BAD_REQUEST);
         assert_eq!(count_rows(&state, "addresses").await, 20);
-        let Json(list) = list_addresses(State(state.clone()), auth_u1())
+        let Json(list) = list_addresses(State(state.clone()), auth_u1(), Query(vec![]))
             .await
             .unwrap();
         assert_eq!(list.data.iter().filter(|a| a.is_default).count(), 1);
@@ -1376,7 +1379,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let prefs = || NotificationPreferencesPatch {
             order_updates: Some(true),
             promotions: None,
@@ -1389,7 +1392,7 @@ mod tests {
             update_notification_preferences(State(state.clone()), addr_auth.clone(), Json(prefs()))
                 .await
                 .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         // Ownership still answers first: a foreign address is 404,
         // not 429, even with the bucket exhausted.
         let (_, Json(foreign)) = create_address(
@@ -1448,7 +1451,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         let left: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM payment_methods WHERE user_id = 'l20-pay'")
                 .fetch_one(&state.pool)
