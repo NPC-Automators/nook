@@ -739,12 +739,17 @@ async fn get_draft(
     State(state): State<AppState>,
     Query(q): Query<DraftQuery>,
 ) -> Result<Json<ApiResponse<DraftResponse>>> {
+    // Loop 53 (E7 P3-4, minimal oracle fix): missing/blank email
+    // reads exactly like no-draft / wrong-token — uniform 404
+    // "draft not found" — instead of a distinct 400. The draft
+    // token requirement itself (F-01) is unchanged: email alone
+    // never returns contents, and a real draft without its token
+    // already 404'd identically to a fake email. Any deeper
+    // draft-token redesign is a product decision, not done here.
     let email = q
         .email
         .filter(|e| !e.trim().is_empty())
-        // FX4 (W23-M2): the old message literally read "?email= is
-        // required" — query-string syntax in a user-facing message.
-        .ok_or_else(|| ApiError::BadRequest("email is required".into()))?;
+        .ok_or_else(|| ApiError::NotFound("draft not found".into()))?;
     let email = normalize_email(&email);
     // Backend phase, F-01: the draft token is required on read, same
     // as on write. No token, wrong token, or no draft at all all read
@@ -2077,6 +2082,7 @@ fn order_row_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<OrderRow> {
         total: row.try_get("total")?,
         refund_total: row.try_get("refund_total").unwrap_or(0),
         recipient: row.try_get("recipient")?,
+        buyer_note: row.try_get("buyer_note").unwrap_or(None),
         city: row.try_get("city")?,
         payment_method: row.try_get("payment_method")?,
         shipping_method: row
@@ -5421,6 +5427,10 @@ async fn get_analytics(
 ) -> Result<Json<ApiResponse<AnalyticsView>>> {
     require_seller(&auth)?;
     for (key, _) in &raw_query {
+        // Loop 52 (E7 P3-2): tracking params ignored uniformly.
+        if crate::models::is_tracking_query_param(key) {
+            continue;
+        }
         if key != "days" {
             return Err(ApiError::BadRequest(format!(
                 "unknown query parameter '{key}' (only 'days' is supported)"
@@ -7407,6 +7417,17 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
+        // Loop 53 (E7 P3-4): missing/blank email is the same
+        // uniform 404 as fake email / wrong token (was 400).
+        for email in [None, Some("".into()), Some("   ".into())] {
+            let err = get_draft(
+                State(state.clone()),
+                Query(DraftQuery { email, token: None }),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::NotFound(_)), "{err}");
+        }
         let err = save_draft(
             State(state.clone()),
             None,
@@ -10096,7 +10117,7 @@ mod tests {
         assert_eq!(body["error"]["code"], "too_many_requests");
         assert_eq!(
             body["error"]["message"],
-            "too many requests: too many uploads in progress; try again in a few seconds"
+            "too many uploads in progress; try again in a few seconds"
         );
         let count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM seller_kyc_documents WHERE store_id = ?")
@@ -10167,7 +10188,7 @@ mod tests {
         assert_eq!(body["error"]["code"], "too_many_requests");
         assert_eq!(
             body["error"]["message"],
-            "too many requests: too many uploads in progress; try again in a few seconds"
+            "too many uploads in progress; try again in a few seconds"
         );
         let count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM product_images WHERE product_id = ?")

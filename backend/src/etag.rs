@@ -10,6 +10,10 @@
 //! responses carried no Cache-Control/ETag at all (only the FE
 //! proxy minted them), leaving the public coupon list
 //! heuristically cacheable by any intermediary on :3001.
+//! Loop 40 (E7 P3) adds `/api/v1/public/stats`,
+//! `/api/v1/search/suggestions` and the public product/store
+//! sub-resources (reviews/qa/related, store products/feedback),
+//! which had the same BE-direct hole.
 //!
 //! The validator is a STRONG ETag derived from the exact response
 //! body bytes (SHA-256), computed after the handler runs. That makes
@@ -32,11 +36,38 @@
 //! endpoints are public and ignore auth, but a validator minted for
 //! an authenticated request must never invite a shared cache to
 //! store/reuse it.
+//!
+//! Loop 51 (E7 P3-3): `If-Match` / `If-Unmodified-Since` on a
+//! GET/HEAD were ignored (`If-Match: "bogus"` and a 2020
+//! `If-Unmodified-Since` on `/api/v1/departments` both returned
+//! the full 200). They are now evaluated (RFC 9110 §13.2.2
+//! precedence: `If-Match` first — when present,
+//! `If-Unmodified-Since` is ignored — then
+//! `If-Unmodified-Since`, then `If-None-Match`): a failed
+//! precondition is a 412 `precondition_failed` envelope, a
+//! passing one proceeds to the normal 200/304 handling.
+//! `If-Match` uses STRONG comparison against the body-hash
+//! ETag (`*` passes: the 200 representation exists; a weak
+//! `W/"…"` candidate never strong-matches). The backend sends
+//! no `Last-Modified`, so `If-Unmodified-Since` is evaluated
+//! against the representation's generation time: a date at or
+//! after now passes, a past date fails (the server cannot
+//! assert the catalogue was unmodified since then), and an
+//! unparseable date is ignored per RFC 9110. Evaluation runs
+//! on any GET/HEAD carrying either header (the body hash is
+//! computed for the comparison even off the stamped paths),
+//! but the ETag/Cache-Control stamp and `If-None-Match` 304
+//! stay scoped to the policy paths above, and a non-200
+//! handler result (401/404/400…) is returned unchanged —
+//! auth/validation/not-found take precedence over the
+//! precondition.
 
 use axum::body::Body;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
+
+use crate::error::ApiError;
 
 /// Cache-Control for catalogue JSON: revalidate before reuse.
 const API_CACHE_CONTROL: &str = "no-cache";
@@ -55,16 +86,25 @@ fn policy_for(path: &str) -> Option<Policy> {
         return Some(Policy::Upload);
     }
     if path == "/api/v1/products"
+        || path == "/api/v1/products/facets"
         || path == "/api/v1/departments"
         || path == "/api/v1/stores"
         || path == "/api/v1/coupons/public"
+        // Loop 40 (E7 P3): BE-direct stats/suggestions carried no
+        // Cache-Control/ETag at all (only the FE proxy minted
+        // them), leaving them heuristically cacheable on :3001.
+        // Same `no-cache` + body-hash ETag as every other public
+        // catalogue GET; the query string is not part of the path
+        // and the validator is over the exact body, so different
+        // `?q=` suggestions can never 304 against each other.
+        || path == "/api/v1/public/stats"
+        || path == "/api/v1/search/suggestions"
     {
         return Some(Policy::Api);
     }
     // Single-resource detail: /api/v1/products/:id,
     // /api/v1/departments/:id and /api/v1/stores/:id (one extra
-    // segment only — qa/reviews/related/feedback sub-resources are
-    // out of scope for this loop).
+    // segment only).
     for prefix in [
         "/api/v1/products/",
         "/api/v1/departments/",
@@ -73,6 +113,27 @@ fn policy_for(path: &str) -> Option<Policy> {
         if let Some(rest) = path.strip_prefix(prefix) {
             if !rest.is_empty() && !rest.contains('/') {
                 return Some(Policy::Api);
+            }
+        }
+    }
+    // Loop 40 (E7 P3): the public sub-resources of a product/store
+    // (reviews/qa/related, store products/feedback) had the same
+    // BE-direct hole as stats/suggestions — related alone is
+    // ~8.5 KB. They are public GETs like the detail endpoints;
+    // authenticated requests are skipped by the middleware, and
+    // writes are not GET/HEAD, so no private body can be stamped.
+    for (prefix, suffixes) in [
+        ("/api/v1/products/", &["reviews", "qa", "related"][..]),
+        (
+            "/api/v1/stores/",
+            &["products", "feedback", "feedback-summary"][..],
+        ),
+    ] {
+        if let Some(rest) = path.strip_prefix(prefix) {
+            if let Some((id, sub)) = rest.split_once('/') {
+                if !id.is_empty() && suffixes.contains(&sub) {
+                    return Some(Policy::Api);
+                }
             }
         }
     }
@@ -112,22 +173,79 @@ pub fn if_none_match_matches(headers: &HeaderMap, etag: &str) -> bool {
     })
 }
 
+/// Strong comparison for `If-Match` (RFC 9110 §8.8.3.1): a
+/// candidate matches only byte-for-byte, weak `W/` candidates
+/// never match, and `*` matches any current representation
+/// (the caller only evaluates this on a 200, so one exists).
+/// The header may carry a comma-separated list. `None` = the
+/// header is absent (no precondition to evaluate).
+pub fn if_match_passes(headers: &HeaderMap, etag: &str) -> Option<bool> {
+    let value = headers.get(header::IF_MATCH)?;
+    let Ok(value) = value.to_str() else {
+        return Some(false);
+    };
+    Some(value.split(',').any(|candidate| {
+        let candidate = candidate.trim();
+        candidate == "*" || candidate == etag
+    }))
+}
+
+/// Parse an HTTP-date (RFC 9110 §5.6.7: IMF-fixdate, plus the
+/// obsolete RFC 850 and asctime formats recipients must still
+/// accept) to Unix seconds. `None` = not a valid HTTP-date.
+fn parse_http_date(value: &str) -> Option<i64> {
+    let value = value.trim();
+    for fmt in [
+        "%a, %d %b %Y %H:%M:%S GMT",
+        "%A, %d-%b-%y %H:%M:%S GMT",
+        "%a %b %e %H:%M:%S %Y",
+        "%a %b %d %H:%M:%S %Y",
+    ] {
+        if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(value, fmt) {
+            return Some(dt.and_utc().timestamp());
+        }
+    }
+    None
+}
+
+/// `If-Unmodified-Since` evaluation (Loop 51): the backend
+/// sends no `Last-Modified`, so the representation's
+/// generation time (`now_secs`, Unix seconds) is the
+/// modification time it can honestly assert — a date at or
+/// after it passes, a past date fails. `None` = header absent
+/// or not a valid HTTP-date (ignored, per RFC 9110).
+pub fn if_unmodified_since_passes(headers: &HeaderMap, now_secs: i64) -> Option<bool> {
+    let value = headers.get(header::IF_UNMODIFIED_SINCE)?;
+    let date = parse_http_date(value.to_str().ok()?)?;
+    Some(date >= now_secs)
+}
+
 /// Middleware: stamp ETag + Cache-Control on eligible 200 GET/HEAD
 /// responses, and answer 304 (empty body, validator headers kept)
 /// when `If-None-Match` matches the body just produced.
 pub async fn etag_middleware(req: axum::http::Request<Body>, next: Next) -> Response {
     let method_ok = matches!(*req.method(), Method::GET | Method::HEAD);
-    let policy = if method_ok && !req.headers().contains_key(header::AUTHORIZATION) {
+    if !method_ok {
+        return next.run(req).await;
+    }
+    // Loop 51: If-Match / If-Unmodified-Since are evaluated on
+    // ANY GET/HEAD carrying them; the ETag stamp + 304 stay
+    // scoped to the unauthenticated policy paths.
+    let has_precondition = req.headers().contains_key(header::IF_MATCH)
+        || req.headers().contains_key(header::IF_UNMODIFIED_SINCE);
+    let policy = if !req.headers().contains_key(header::AUTHORIZATION) {
         policy_for(req.uri().path())
     } else {
         None
     };
-    let Some(policy) = policy else {
+    if policy.is_none() && !has_precondition {
         return next.run(req).await;
-    };
-    let if_none_match = req.headers().get(header::IF_NONE_MATCH).cloned();
+    }
+    let req_headers = req.headers().clone();
     let res = next.run(req).await;
     if res.status() != StatusCode::OK {
+        // Auth/validation/not-found take precedence: a 401/404
+        // is never masked by (or turned into) a 412.
         return res;
     }
     let (mut parts, body) = res.into_parts();
@@ -144,15 +262,47 @@ pub async fn etag_middleware(req: axum::http::Request<Body>, next: Next) -> Resp
         }
     };
     let etag = etag_for(&bytes);
+    // RFC 9110 §13.2.2 precedence: If-Match, else
+    // If-Unmodified-Since, else If-None-Match (304 below).
+    let precondition_failure = match if_match_passes(&req_headers, &etag) {
+        Some(false) => Some("If-Match precondition failed"),
+        Some(true) => None,
+        None => {
+            let now_secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            match if_unmodified_since_passes(&req_headers, now_secs) {
+                Some(false) => Some("If-Unmodified-Since precondition failed"),
+                _ => None,
+            }
+        }
+    };
+    if let Some(message) = precondition_failure {
+        let mut res = ApiError::PreconditionFailed(message.to_string()).into_response();
+        // The current validator rides the 412 on stamped paths
+        // so the client can retry against it; off-policy (incl.
+        // authenticated) paths mint no validator, as before.
+        if policy.is_some() {
+            res.headers_mut().insert(
+                header::ETAG,
+                HeaderValue::from_str(&etag).expect("hex etag is a valid header value"),
+            );
+        }
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        return res;
+    }
+    let Some(policy) = policy else {
+        // Precondition passed off-policy: serve the handler's
+        // response untouched (no stamp, no 304 handling).
+        return Response::from_parts(parts, Body::from(bytes));
+    };
     let cache_control = match policy {
         Policy::Api => API_CACHE_CONTROL,
         Policy::Upload => UPLOAD_CACHE_CONTROL,
     };
-    let mut probe = HeaderMap::new();
-    if let Some(value) = if_none_match {
-        probe.insert(header::IF_NONE_MATCH, value);
-    }
-    if if_none_match_matches(&probe, &etag) {
+    if if_none_match_matches(&req_headers, &etag) {
         parts.status = StatusCode::NOT_MODIFIED;
         // A 304 carries the validator headers a 200 would, and no
         // body. Content-Type/Content-Length describe the (absent)
@@ -412,6 +562,198 @@ mod tests {
     }
 
     #[test]
+    fn if_match_strong_list_and_star_l51() {
+        let etag = etag_for(b"body");
+        let check = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::IF_MATCH, value.parse().unwrap());
+            if_match_passes(&headers, &etag)
+        };
+        assert_eq!(check(&etag), Some(true));
+        assert_eq!(check("*"), Some(true));
+        assert_eq!(check(&format!("\"other\", {etag}")), Some(true));
+        assert_eq!(check("\"bogus\""), Some(false));
+        // Weak candidates never strong-match.
+        assert_eq!(check(&format!("W/{etag}")), Some(false));
+        assert_eq!(check(""), Some(false));
+        assert_eq!(if_match_passes(&HeaderMap::new(), &etag), None);
+    }
+
+    #[test]
+    fn if_unmodified_since_dates_l51() {
+        // 2020-01-01T00:00:00Z = 1577836800.
+        let now = 1_800_000_000; // 2027-01-15
+        let check = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::IF_UNMODIFIED_SINCE, value.parse().unwrap());
+            if_unmodified_since_passes(&headers, now)
+        };
+        // Past dates fail in every HTTP-date format.
+        assert_eq!(check("Wed, 01 Jan 2020 00:00:00 GMT"), Some(false));
+        assert_eq!(check("Wednesday, 01-Jan-20 00:00:00 GMT"), Some(false));
+        assert_eq!(check("Wed Jan  1 00:00:00 2020"), Some(false));
+        // Future dates pass.
+        assert_eq!(check("Fri, 01 Jan 2038 00:00:00 GMT"), Some(true));
+        // Invalid date: ignored (None), never a spurious 412.
+        assert_eq!(check("not a date"), None);
+        assert_eq!(if_unmodified_since_passes(&HeaderMap::new(), now), None);
+        // Exact generation second passes.
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::IF_UNMODIFIED_SINCE,
+            "Fri, 15 Jan 2027 08:00:00 GMT".parse().unwrap(),
+        );
+        assert_eq!(
+            if_unmodified_since_passes(&headers, 1_800_000_000),
+            Some(true)
+        );
+    }
+
+    #[tokio::test]
+    async fn middleware_preconditions_412_and_pass_l51() {
+        use axum::routing::get;
+        use axum::Router;
+        use tower::ServiceExt;
+
+        async fn handler() -> &'static str {
+            "catalogue-body"
+        }
+        async fn missing() -> (StatusCode, &'static str) {
+            (StatusCode::NOT_FOUND, "nope")
+        }
+        let app = Router::new()
+            .route("/api/v1/departments", get(handler))
+            .route("/api/v1/coins", get(handler))
+            .route("/api/v1/products/missing", get(missing))
+            .layer(axum::middleware::from_fn(etag_middleware));
+
+        let req = |uri: &str, headers: &[(&str, &str)]| {
+            let mut builder = axum::http::Request::builder().method("GET").uri(uri);
+            for (k, v) in headers {
+                builder = builder.header(*k, *v);
+            }
+            builder.body(Body::empty()).unwrap()
+        };
+        let etag = etag_for(b"catalogue-body");
+
+        // Bogus If-Match on a stamped path: 412 envelope +
+        // current ETag, no catalogue body.
+        let res = app
+            .clone()
+            .oneshot(req("/api/v1/departments", &[("if-match", "\"bogus\"")]))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(res.headers().get(header::ETAG).unwrap(), etag.as_str());
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(v["error"]["code"], "precondition_failed");
+
+        // Passing If-Match (exact, `*`, list): normal 200.
+        for value in [etag.as_str(), "*", &format!("\"x\", {etag}")] {
+            let res = app
+                .clone()
+                .oneshot(req("/api/v1/departments", &[("if-match", value)]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "if-match {value}");
+        }
+        // Weak If-Match never strong-matches: 412.
+        let res = app
+            .clone()
+            .oneshot(req(
+                "/api/v1/departments",
+                &[("if-match", &format!("W/{etag}"))],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::PRECONDITION_FAILED);
+
+        // If-Unmodified-Since: past -> 412, future -> 200,
+        // invalid -> ignored 200.
+        let res = app
+            .clone()
+            .oneshot(req(
+                "/api/v1/departments",
+                &[("if-unmodified-since", "Wed, 01 Jan 2020 00:00:00 GMT")],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::PRECONDITION_FAILED);
+        for value in ["Fri, 01 Jan 2038 00:00:00 GMT", "garbage"] {
+            let res = app
+                .clone()
+                .oneshot(req(
+                    "/api/v1/departments",
+                    &[("if-unmodified-since", value)],
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "ius {value}");
+        }
+        // Precedence: passing If-Match ignores a past
+        // If-Unmodified-Since; failing If-Match beats a
+        // matching If-None-Match (412, not 304).
+        let res = app
+            .clone()
+            .oneshot(req(
+                "/api/v1/departments",
+                &[
+                    ("if-match", etag.as_str()),
+                    ("if-unmodified-since", "Wed, 01 Jan 2020 00:00:00 GMT"),
+                ],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let res = app
+            .clone()
+            .oneshot(req(
+                "/api/v1/departments",
+                &[("if-match", "\"bogus\""), ("if-none-match", etag.as_str())],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::PRECONDITION_FAILED);
+        // Passing If-Match + matching If-None-Match: 304.
+        let res = app
+            .clone()
+            .oneshot(req(
+                "/api/v1/departments",
+                &[("if-match", etag.as_str()), ("if-none-match", etag.as_str())],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_MODIFIED);
+
+        // Off-policy GET: precondition still evaluated, but no
+        // validator is minted on the 412 or the 200.
+        let res = app
+            .clone()
+            .oneshot(req("/api/v1/coins", &[("if-match", "\"bogus\"")]))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::PRECONDITION_FAILED);
+        assert!(res.headers().get(header::ETAG).is_none());
+        let res = app
+            .clone()
+            .oneshot(req("/api/v1/coins", &[("if-match", "*")]))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res.headers().get(header::ETAG).is_none());
+
+        // Non-200 handler result is never masked by a 412.
+        let res = app
+            .oneshot(req("/api/v1/products/missing", &[("if-match", "\"bogus\"")]))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
     fn policy_scope_is_exact() {
         assert_eq!(policy_for("/api/v1/products"), Some(Policy::Api));
         assert_eq!(policy_for("/api/v1/departments"), Some(Policy::Api));
@@ -421,16 +763,40 @@ mod tests {
             Some(Policy::Api)
         );
         assert_eq!(policy_for("/uploads/abc.webp"), Some(Policy::Upload));
-        // Out of scope: sub-resources, other API, bare prefixes.
-        assert_eq!(policy_for("/api/v1/products/abc/reviews"), None);
-        assert_eq!(policy_for("/api/v1/products/abc/related"), None);
+        // Loop 40 (E7 P3): stats, suggestions and the public
+        // product/store sub-resources are in scope (BE-direct had
+        // no Cache-Control/ETag); other API stays out.
+        assert_eq!(policy_for("/api/v1/public/stats"), Some(Policy::Api));
+        assert_eq!(policy_for("/api/v1/search/suggestions"), Some(Policy::Api));
+        assert_eq!(
+            policy_for("/api/v1/products/abc/reviews"),
+            Some(Policy::Api)
+        );
+        assert_eq!(policy_for("/api/v1/products/abc/qa"), Some(Policy::Api));
+        assert_eq!(
+            policy_for("/api/v1/products/abc/related"),
+            Some(Policy::Api)
+        );
+        assert_eq!(policy_for("/api/v1/products/abc/helpful"), None);
+        assert_eq!(policy_for("/api/v1/products//reviews"), None);
         assert_eq!(policy_for("/api/v1/coins"), None);
         // Loop 29 (E7 P3-5): stores list + detail are in scope;
-        // store sub-resources are not.
+        // Loop 40 adds their public sub-resources.
         assert_eq!(policy_for("/api/v1/stores"), Some(Policy::Api));
         assert_eq!(policy_for("/api/v1/stores/demo-store"), Some(Policy::Api));
-        assert_eq!(policy_for("/api/v1/stores/demo-store/products"), None);
-        assert_eq!(policy_for("/api/v1/stores/demo-store/feedback"), None);
+        assert_eq!(
+            policy_for("/api/v1/stores/demo-store/products"),
+            Some(Policy::Api)
+        );
+        assert_eq!(
+            policy_for("/api/v1/stores/demo-store/feedback"),
+            Some(Policy::Api)
+        );
+        assert_eq!(
+            policy_for("/api/v1/stores/demo-store/feedback-summary"),
+            Some(Policy::Api)
+        );
+        assert_eq!(policy_for("/api/v1/stores/demo-store/follow"), None);
         // Loop 33 (E7 P3-5): public coupon list is in scope;
         // the authed list and single-coupon paths are not.
         assert_eq!(policy_for("/api/v1/coupons/public"), Some(Policy::Api));

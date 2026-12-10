@@ -46,9 +46,20 @@ use std::net::{IpAddr, SocketAddr};
 /// `Content-Security-Policy: default-src 'none'; sandbox` is safe here
 /// because JSON is not rendered as a document; uploaded images carry
 /// their own stricter headers in `uploads::serve_upload`.
+/// Loop 50 (E7 P3-2): HSTS on BE-direct responses too, same
+/// value the FE static server sends. Browsers ignore it over
+/// plain http, so stamping it on :3001 is safe; if the BE is
+/// ever exposed behind TLS directly, the policy is already
+/// there. No `preload` (that is a domain-owner decision).
+const HSTS_VALUE: &str = "max-age=31536000; includeSubDomains";
+
 async fn security_headers(req: axum::http::Request<axum::body::Body>, next: Next) -> Response {
     let mut res = next.run(req).await;
     let h = res.headers_mut();
+    h.insert(
+        header::STRICT_TRANSPORT_SECURITY,
+        HeaderValue::from_static(HSTS_VALUE),
+    );
     h.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     h.insert(header::X_FRAME_OPTIONS, "DENY".parse().unwrap());
     h.insert(
@@ -98,9 +109,269 @@ async fn security_headers(req: axum::http::Request<axum::body::Body>, next: Next
 /// responses are untouched (matched routes already carry the
 /// grant from the CorsLayer). Handler 404s on matched routes
 /// already carry the grant, so the `or_insert` fill is a no-op
-/// there — no duplicate ACAO is minted. Preflight requests are
-/// excluded: a bogus-path preflight must stay a grant-less 404
-/// (Loop 30), never look like a CORS grant.
+/// there — no duplicate ACAO is minted. Preflights take the
+/// Loop 49 scoping branch in the body (route-scoped methods for
+/// allowlisted origins, no grant disclosure for the rest); a
+/// bogus-path preflight stays a grant-less 404 (Loop 30), never
+/// looks like a CORS grant.
+///
+/// Loop 48 (E7 P3-9): widened from 429/404/405 to EVERY
+/// non-preflight response. Extractor/validation 400s
+/// (`page=0`, `page=abc`, `per_page=0`, duplicate `q`, facets
+/// `page=0`) carried neither ACAO nor expose-headers even for
+/// an allowlisted origin, while handler-raised errors were
+/// correct: `json_rejection_envelope` sits OUTSIDE the CORS
+/// `route_layer` and rebuilt the rejection from scratch,
+/// discarding the grant the CorsLayer had stamped (that
+/// rebuild now carries the original headers over — the root
+/// fix). This stamp is the guarantee behind it: whatever path
+/// a response took (limiter 429, fallback 404, axum 405,
+/// extractor rejection, handler error, 200), an allowlisted
+/// origin ends up with ACAO + expose-headers, no Origin ends
+/// up with expose-headers only, and a non-allowlisted origin
+/// ends up with neither (the CorsLayer emits expose-headers
+/// unconditionally on matched routes; without ACAO they grant
+/// nothing, so they are stripped for a uniform no-grant).
+/// Route → methods table for preflight scoping (Loop 49, E7
+/// P3): axum stamps the route's `Allow` header only in the
+/// outermost RouteFuture, AFTER every middleware has run, so a
+/// middleware cannot read it off the preflight response (live
+/// responses carry it; inside the stack it is absent — verified
+/// by the Loop 49 test failure that prompted this table). The
+/// table mirrors the `.route(...)` definitions across
+/// `routes/*.rs` + `build_router` (GET implies HEAD, as axum's
+/// Allow does; duplicate registrations merged). Keep it in step
+/// when adding a route: an unlisted path falls back to granting
+/// only the requested method, never the full list, so drift
+/// fails narrow, not wide.
+const ROUTE_METHODS: &[(&str, &str)] = &[
+    ("/api/v1/addresses", "GET,HEAD,POST"),
+    ("/api/v1/addresses/:id", "PATCH,DELETE"),
+    ("/api/v1/addresses/:id/set-default", "POST"),
+    ("/api/v1/admin/admins", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-analytics", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-audit-logs", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-commission-rules", "GET,HEAD,POST"),
+    ("/api/v1/admin/affiliate-commission-rules/:id", "PUT,DELETE"),
+    ("/api/v1/admin/affiliate-commissions", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-commissions/:id", "PATCH"),
+    ("/api/v1/admin/affiliate-commissions/:id/approve", "POST"),
+    ("/api/v1/admin/affiliate-commissions/:id/reject", "POST"),
+    ("/api/v1/admin/affiliate-links", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-settings", "GET,HEAD,PUT"),
+    ("/api/v1/admin/affiliate-withdrawals", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-withdrawals/:id", "PATCH"),
+    ("/api/v1/admin/affiliates", "GET,HEAD"),
+    ("/api/v1/admin/affiliates/:id", "GET,HEAD,PATCH"),
+    ("/api/v1/admin/attributes", "GET,HEAD"),
+    ("/api/v1/admin/audit-log", "GET,HEAD"),
+    ("/api/v1/admin/brands", "GET,HEAD"),
+    ("/api/v1/admin/categories", "GET,HEAD,POST"),
+    ("/api/v1/admin/categories/:id", "PATCH,DELETE"),
+    ("/api/v1/admin/contact-messages", "GET,HEAD"),
+    ("/api/v1/admin/contact-messages/:id", "PATCH"),
+    ("/api/v1/admin/coupons", "GET,HEAD"),
+    ("/api/v1/admin/coupons/:id", "PATCH"),
+    ("/api/v1/admin/disputes", "GET,HEAD"),
+    ("/api/v1/admin/disputes/:id", "GET,HEAD,PATCH"),
+    ("/api/v1/admin/finance/seller-settlements", "GET,HEAD"),
+    ("/api/v1/admin/finance/summary", "GET,HEAD"),
+    ("/api/v1/admin/finance/transactions", "GET,HEAD"),
+    ("/api/v1/admin/ipr", "GET,HEAD"),
+    ("/api/v1/admin/ipr-reports", "GET,HEAD"),
+    ("/api/v1/admin/ipr-reports/:id", "PATCH"),
+    ("/api/v1/admin/notifications/recent", "GET,HEAD"),
+    ("/api/v1/admin/orders", "GET,HEAD"),
+    ("/api/v1/admin/orders/:id", "GET,HEAD"),
+    ("/api/v1/admin/orders/:id/shipping", "PATCH"),
+    ("/api/v1/admin/orders/:id/status", "PATCH"),
+    ("/api/v1/admin/orders/seller-summary", "GET,HEAD"),
+    ("/api/v1/admin/overview", "GET,HEAD"),
+    ("/api/v1/admin/products", "GET,HEAD"),
+    ("/api/v1/admin/products/:id", "GET,HEAD"),
+    ("/api/v1/admin/products/:id/status", "PATCH"),
+    ("/api/v1/admin/reviews", "GET,HEAD"),
+    ("/api/v1/admin/reviews/:id", "DELETE"),
+    ("/api/v1/admin/settings", "GET,HEAD"),
+    ("/api/v1/admin/stores", "GET,HEAD"),
+    ("/api/v1/admin/stores/:id", "GET,HEAD"),
+    ("/api/v1/admin/users", "GET,HEAD"),
+    ("/api/v1/admin/users/:id", "GET,HEAD"),
+    ("/api/v1/admin/users/:id/role", "PATCH"),
+    ("/api/v1/admin/withdrawals", "GET,HEAD"),
+    ("/api/v1/admin/withdrawals/:id", "PATCH"),
+    ("/api/v1/affiliate/dashboard", "GET,HEAD"),
+    ("/api/v1/affiliate/earnings", "GET,HEAD"),
+    ("/api/v1/affiliate/events", "POST"),
+    ("/api/v1/affiliate/links", "POST,GET,HEAD"),
+    ("/api/v1/affiliate/links/:id", "DELETE"),
+    ("/api/v1/affiliate/links/:id/status", "PATCH"),
+    ("/api/v1/affiliate/me", "GET,HEAD"),
+    ("/api/v1/affiliate/me/stats", "GET,HEAD"),
+    ("/api/v1/affiliate/payments", "GET,HEAD"),
+    ("/api/v1/affiliate/signup", "POST"),
+    ("/api/v1/affiliate/track/:code", "GET,HEAD"),
+    ("/api/v1/affiliate/withdrawals", "POST"),
+    ("/api/v1/auth/account", "DELETE"),
+    ("/api/v1/auth/change-password", "POST"),
+    ("/api/v1/auth/login", "POST"),
+    ("/api/v1/auth/me", "GET,HEAD,PATCH"),
+    ("/api/v1/auth/password-reset/confirm", "POST"),
+    ("/api/v1/auth/password-reset/request", "POST"),
+    ("/api/v1/auth/refresh", "POST"),
+    ("/api/v1/auth/register", "POST"),
+    ("/api/v1/cart", "GET,HEAD,POST,DELETE"),
+    ("/api/v1/cart/:product_id", "PUT,DELETE"),
+    ("/api/v1/checkout", "POST"),
+    ("/api/v1/checkout/preview", "POST"),
+    ("/api/v1/coins", "GET,HEAD"),
+    ("/api/v1/coins/check-in", "POST"),
+    ("/api/v1/coins/exchange", "POST"),
+    ("/api/v1/coins/ledger", "GET,HEAD"),
+    ("/api/v1/contact", "POST"),
+    ("/api/v1/coupons", "GET,HEAD"),
+    ("/api/v1/coupons/:code", "GET,HEAD"),
+    ("/api/v1/coupons/:code/collect", "POST"),
+    ("/api/v1/coupons/public", "GET,HEAD"),
+    ("/api/v1/coupons/validate", "POST"),
+    ("/api/v1/coupons/validate-many", "POST"),
+    ("/api/v1/departments", "GET,HEAD"),
+    ("/api/v1/departments/:id", "GET,HEAD"),
+    ("/api/v1/disputes", "GET,HEAD,POST"),
+    ("/api/v1/disputes/:id", "GET,HEAD"),
+    ("/api/v1/disputes/:id/counter-offer/accept", "POST"),
+    ("/api/v1/disputes/:id/counter-offer/reject", "POST"),
+    ("/api/v1/disputes/:id/escalate", "POST"),
+    ("/api/v1/disputes/:id/messages", "GET,HEAD"),
+    ("/api/v1/disputes/:id/reply", "POST"),
+    ("/api/v1/ipr", "POST,GET,HEAD"),
+    ("/api/v1/ipr/:ref", "GET,HEAD,PATCH"),
+    ("/api/v1/notifications", "GET,HEAD"),
+    ("/api/v1/notifications/:id/read", "POST"),
+    ("/api/v1/notifications/read-all", "POST"),
+    ("/api/v1/notifications/unread-count", "GET,HEAD"),
+    ("/api/v1/orders", "GET,HEAD"),
+    ("/api/v1/orders/:id", "GET,HEAD,DELETE"),
+    ("/api/v1/orders/:id/cancel", "POST"),
+    ("/api/v1/orders/:id/confirm-receipt", "POST"),
+    ("/api/v1/orders/:id/invoice", "GET,HEAD"),
+    ("/api/v1/orders/:id/protection", "GET,HEAD"),
+    ("/api/v1/orders/details", "GET,HEAD"),
+    ("/api/v1/orders/maintenance/sweep", "POST"),
+    ("/api/v1/payment-methods", "GET,HEAD,POST"),
+    ("/api/v1/payment-methods/:id", "DELETE"),
+    ("/api/v1/payment-methods/:id/set-default", "POST"),
+    ("/api/v1/products", "GET,HEAD"),
+    ("/api/v1/products/:id", "GET,HEAD"),
+    ("/api/v1/products/:id/qa", "GET,HEAD,POST"),
+    ("/api/v1/products/:id/related", "GET,HEAD"),
+    ("/api/v1/products/:id/reviews", "GET,HEAD,POST"),
+    ("/api/v1/products/facets", "GET,HEAD"),
+    ("/api/v1/public/stats", "GET,HEAD"),
+    ("/api/v1/reviews/:id", "PATCH"),
+    ("/api/v1/reviews/:id/helpful", "POST"),
+    ("/api/v1/search/suggestions", "GET,HEAD"),
+    ("/api/v1/seller/admin/kyc", "GET,HEAD"),
+    ("/api/v1/seller/admin/kyc/:store_id", "GET,HEAD"),
+    ("/api/v1/seller/admin/kyc/:store_id/review", "POST"),
+    ("/api/v1/seller/analytics", "GET,HEAD"),
+    ("/api/v1/seller/coupons", "GET,HEAD,POST"),
+    ("/api/v1/seller/coupons/:id", "PATCH,DELETE"),
+    ("/api/v1/seller/dashboard", "GET,HEAD"),
+    ("/api/v1/seller/diagnosis", "GET,HEAD"),
+    ("/api/v1/seller/disputes", "GET,HEAD"),
+    ("/api/v1/seller/disputes/:id", "GET,HEAD"),
+    ("/api/v1/seller/disputes/:id/counter-offer", "POST"),
+    ("/api/v1/seller/disputes/:id/escalate", "POST"),
+    ("/api/v1/seller/disputes/:id/messages", "GET,HEAD"),
+    ("/api/v1/seller/disputes/:id/reply", "POST"),
+    ("/api/v1/seller/disputes/:id/resolve", "POST"),
+    ("/api/v1/seller/finances", "GET,HEAD"),
+    ("/api/v1/seller/finances/withdraw", "POST"),
+    ("/api/v1/seller/finances/withdrawals", "GET,HEAD"),
+    ("/api/v1/seller/finances/withdrawals/:id", "DELETE"),
+    ("/api/v1/seller/inventory", "GET,HEAD"),
+    ("/api/v1/seller/inventory/:product_id", "PATCH"),
+    ("/api/v1/seller/inventory/variants/:variant_id", "PATCH"),
+    ("/api/v1/seller/kyc", "GET,HEAD"),
+    ("/api/v1/seller/kyc/documents", "POST"),
+    ("/api/v1/seller/kyc/documents/:id/file", "GET,HEAD"),
+    ("/api/v1/seller/kyc/resubmit", "POST"),
+    ("/api/v1/seller/me", "GET,HEAD"),
+    ("/api/v1/seller/orders", "GET,HEAD"),
+    ("/api/v1/seller/orders/:id", "GET,HEAD"),
+    ("/api/v1/seller/orders/:id/shipping", "PATCH"),
+    ("/api/v1/seller/orders/:id/status", "PATCH"),
+    ("/api/v1/seller/products", "GET,HEAD,POST"),
+    ("/api/v1/seller/products/:id", "GET,HEAD,PATCH,DELETE"),
+    ("/api/v1/seller/products/:id/images", "POST"),
+    ("/api/v1/seller/products/bulk", "POST"),
+    ("/api/v1/seller/qa", "GET,HEAD"),
+    ("/api/v1/seller/register", "POST"),
+    ("/api/v1/seller/register/draft", "POST,GET,HEAD"),
+    ("/api/v1/seller/returns", "GET,HEAD"),
+    ("/api/v1/seller/reviews", "GET,HEAD"),
+    ("/api/v1/seller/store", "GET,HEAD,PATCH"),
+    ("/api/v1/seller/uploads/:file", "GET,HEAD"),
+    ("/api/v1/stores", "GET,HEAD"),
+    ("/api/v1/stores/:id", "GET,HEAD"),
+    ("/api/v1/stores/:id/feedback", "GET,HEAD"),
+    ("/api/v1/stores/:id/feedback-summary", "GET,HEAD"),
+    ("/api/v1/stores/:id/follow", "POST,DELETE"),
+    ("/api/v1/stores/:id/follow-status", "GET,HEAD"),
+    ("/api/v1/stores/:id/products", "GET,HEAD"),
+    ("/api/v1/stores/:id/unfollow", "POST"),
+    ("/api/v1/users/me/followed-stores", "GET,HEAD"),
+    ("/api/v1/users/me/notifications", "GET,HEAD,PATCH"),
+    ("/api/v1/users/me/service-records", "GET,HEAD"),
+    ("/api/v1/wishlist", "GET,HEAD,POST"),
+    ("/api/v1/wishlist/:product_id", "DELETE"),
+    ("/api/v1/wishlist/shared/:user_id", "GET,HEAD"),
+    ("/health", "GET,HEAD"),
+    ("/health/", "GET,HEAD"),
+    ("/healthz", "GET,HEAD"),
+    ("/ready", "GET,HEAD"),
+    ("/ready/", "GET,HEAD"),
+    ("/readyz", "GET,HEAD"),
+    ("/uploads/:file", "GET,HEAD"),
+];
+
+/// Methods `path` serves, per [`ROUTE_METHODS`]: exact match
+/// first, then the `:param` pattern with the most literal
+/// segments (`/products/facets` beats `/products/:id`).
+fn route_methods(path: &str) -> Option<&'static str> {
+    if let Some((_, methods)) = ROUTE_METHODS.iter().find(|(p, _)| *p == path) {
+        return Some(methods);
+    }
+    let segments: Vec<&str> = path.split('/').collect();
+    let mut best: Option<(usize, &'static str)> = None;
+    for (pattern, methods) in ROUTE_METHODS {
+        let parts: Vec<&str> = pattern.split('/').collect();
+        if parts.len() != segments.len() {
+            continue;
+        }
+        let mut literals = 0;
+        let mut matches = true;
+        for (part, segment) in parts.iter().zip(&segments) {
+            if part.starts_with(':') {
+                if segment.is_empty() {
+                    matches = false;
+                    break;
+                }
+            } else if part == segment {
+                literals += 1;
+            } else {
+                matches = false;
+                break;
+            }
+        }
+        if matches && best.is_none_or(|(score, _)| literals > score) {
+            best = Some((literals, methods));
+        }
+    }
+    best.map(|(_, methods)| methods)
+}
+
 async fn cors_stamp_on_errors(
     State(origins): State<Vec<String>>,
     req: axum::http::Request<axum::body::Body>,
@@ -111,21 +382,83 @@ async fn cors_stamp_on_errors(
         .get(header::ORIGIN)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
+    // Loop 49 (E7 P3): tower-http answers a bare OPTIONS carrying
+    // an Origin exactly like a preflight (200 + the full grant
+    // list), so both shapes get the scoping below; an OPTIONS
+    // with neither Origin nor Access-Control-Request-Method is
+    // not a CORS request and keeps the plain non-preflight path.
     let is_preflight = *req.method() == axum::http::Method::OPTIONS
-        && req
+        && (req
             .headers()
-            .contains_key(header::ACCESS_CONTROL_REQUEST_METHOD);
+            .contains_key(header::ACCESS_CONTROL_REQUEST_METHOD)
+            || origin.is_some());
+    let preflight_path = req.uri().path().to_owned();
+    let requested_method = req
+        .headers()
+        .get(header::ACCESS_CONTROL_REQUEST_METHOD)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
     let mut res = next.run(req).await;
-    if !is_preflight
-        && matches!(
-            res.status(),
-            StatusCode::TOO_MANY_REQUESTS | StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
-        )
-    {
+    if is_preflight {
+        // Loop 49 (E7 P3): preflight over-disclosure. The
+        // CorsLayer stamps allow-methods (the FULL method list,
+        // even on GET-only routes) + allow-headers + max-age on
+        // every preflight, including from origins it refuses
+        // (no ACAO, so browsers block — but the grant shape was
+        // disclosed to anyone). Scope it here against
+        // [`ROUTE_METHODS`] (axum stamps the route's `Allow`
+        // only after middleware, so it cannot be read off this
+        // response — see the table's docs):
+        // - non-allowlisted origin: strip every CORS allow-*/
+        //   max-age header — no grant, no disclosure. (Plain
+        //   HTTP `Allow` is stamped by axum after middleware and
+        //   stays: it is the standard OPTIONS answer, not a
+        //   CORS grant.)
+        // - allowlisted origin: allow-methods becomes the route's
+        //   method list (GET-only route → `GET,HEAD`, auth/cart
+        //   writes keep their POST/PUT/DELETE), allow-headers and
+        //   max-age stay as the CorsLayer set them, so real
+        //   preflights from the site are unchanged in effect.
+        // A bogus-path preflight is the enveloped 404 with none
+        // of these headers; stripping is a no-op there.
+        let allowlisted = origin
+            .as_deref()
+            .is_some_and(|o| origins.iter().any(|a| a == o));
+        let h = res.headers_mut();
+        if allowlisted {
+            // Route-scoped methods; an unlisted path grants only
+            // the requested method (drift fails narrow), and a
+            // bare OPTIONS on an unlisted path grants none —
+            // never the CorsLayer's full list.
+            let scoped = route_methods(&preflight_path)
+                .map(str::to_owned)
+                .or(requested_method);
+            match scoped.and_then(|m| HeaderValue::from_str(&m).ok()) {
+                Some(methods) => {
+                    h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, methods);
+                }
+                None => {
+                    h.remove(header::ACCESS_CONTROL_ALLOW_METHODS);
+                }
+            }
+        } else {
+            h.remove(header::ACCESS_CONTROL_ALLOW_ORIGIN);
+            h.remove(header::ACCESS_CONTROL_ALLOW_METHODS);
+            h.remove(header::ACCESS_CONTROL_ALLOW_HEADERS);
+            h.remove(header::ACCESS_CONTROL_MAX_AGE);
+            h.remove(header::ACCESS_CONTROL_EXPOSE_HEADERS);
+        }
+    } else {
         let allowlisted = origin
             .as_deref()
             .filter(|o| origins.iter().any(|a| a == o));
-        if origin.is_none() || allowlisted.is_some() {
+        if origin.is_some() && allowlisted.is_none() {
+            // Loop 48: non-allowlisted origin — no grant at all,
+            // on any status (see doc comment).
+            let h = res.headers_mut();
+            h.remove(header::ACCESS_CONTROL_ALLOW_ORIGIN);
+            h.remove(header::ACCESS_CONTROL_EXPOSE_HEADERS);
+        } else {
             let h = res.headers_mut();
             if let Some(origin) = allowlisted {
                 if let Ok(value) = HeaderValue::from_str(origin) {
@@ -485,8 +818,28 @@ fn friendly_rejection_message(status: StatusCode, raw: &str) -> String {
 /// preserving the `Allow` header so clients still learn which methods
 /// the route accepts. A body that already carries the envelope passes
 /// through untouched (defensive: a future handler could 405 in JSON).
+/// Loop 48 (E7 P3-9): carry a rebuilt response's original
+/// headers over (CORS grant, security headers, `Vary`, …),
+/// minus the ones describing the old body (`Content-Length`,
+/// `Content-Type`, `ETag` — the envelope body differs). The
+/// rejection/405 rebuilds used to drop everything, which is
+/// how extractor 400s lost the ACAO + expose-headers the
+/// CorsLayer had stamped while handler errors kept theirs.
+fn carry_headers(from: &HeaderMap, out: &mut Response) {
+    for (name, value) in from.iter() {
+        if matches!(
+            *name,
+            header::CONTENT_LENGTH | header::CONTENT_TYPE | header::ETAG
+        ) {
+            continue;
+        }
+        out.headers_mut().append(name.clone(), value.clone());
+    }
+}
+
 async fn method_not_allowed_response(res: Response) -> Response {
     let allow = res.headers().get(header::ALLOW).cloned();
+    let original_headers = res.headers().clone();
     let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
         .await
         .unwrap_or_default();
@@ -506,9 +859,14 @@ async fn method_not_allowed_response(res: Response) -> Response {
         ApiError::MethodNotAllowed("this method is not supported on this route".into())
             .into_response()
     };
+    carry_headers(&original_headers, &mut out);
     if let Some(allow) = allow {
         out.headers_mut().insert(header::ALLOW, allow);
     }
+    out.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
     out
 }
 
@@ -546,6 +904,7 @@ async fn json_rejection_envelope(
     if !status.is_client_error() || !is_plain_text {
         return res;
     }
+    let original_headers = res.headers().clone();
     let message = axum::body::to_bytes(res.into_body(), usize::MAX)
         .await
         .map(|b| String::from_utf8_lossy(&b).trim().to_string())
@@ -560,11 +919,15 @@ async fn json_rejection_envelope(
     // FX4 (W23-H3): axum/serde rejection text goes out verbatim no
     // more — map it to a friendly message first.
     let message = friendly_rejection_message(status, &message);
-    (
+    let mut out = (
         status,
         Json(json!({ "error": { "code": code, "message": message } })),
     )
-        .into_response()
+        .into_response();
+    // Loop 48 (E7 P3-9): keep the CORS grant / security
+    // headers the inner layers stamped (see `carry_headers`).
+    carry_headers(&original_headers, &mut out);
+    out
 }
 
 /// Loop 28 (E7 P3-3): responses that carry credentials or account
@@ -826,6 +1189,10 @@ async fn response_policy(req: axum::http::Request<axum::body::Body>, next: Next)
             ));
         h.entry("cross-origin-opener-policy")
             .or_insert(HeaderValue::from_static("same-origin"));
+        // Loop 50 (E7 P3-2): HSTS fill-missing, same guarantee
+        // (405/429 paths bypass security_headers).
+        h.entry(header::STRICT_TRANSPORT_SECURITY)
+            .or_insert(HeaderValue::from_static(HSTS_VALUE));
         if is_error {
             merge_vary(h, &["Origin", "Accept-Language"]);
         }
@@ -954,9 +1321,10 @@ fn build_router(state: AppState, config: &Config) -> Router {
         ))
         // Loop 31 (P2-2) + Loop 33 (E7 P3-1): added after the
         // limiter so it wraps it — stamps ACAO + expose-headers
-        // on 429/404/405 for allowlisted origins (the CORS
-        // route_layer is inside the limiter and never sees
-        // limiter 429s, the fallback 404, or axum's 405).
+        // for allowlisted origins (the CORS route_layer is
+        // inside the limiter and never sees limiter 429s, the
+        // fallback 404, or axum's 405). Loop 48: every
+        // non-preflight response, incl. extractor 400s.
         .layer(middleware::from_fn_with_state(
             config.cors_origins.clone(),
             cors_stamp_on_errors,
@@ -1506,6 +1874,13 @@ mod tests {
             assert_eq!(
                 res.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
                 "nosniff"
+            );
+            // Loop 50 (E7 P3-2): HSTS present on error + 405 too.
+            assert_eq!(
+                res.headers()
+                    .get(header::STRICT_TRANSPORT_SECURITY)
+                    .unwrap(),
+                "max-age=31536000; includeSubDomains"
             );
             assert_eq!(
                 res.headers().get(header::CACHE_CONTROL).unwrap(),
@@ -2067,6 +2442,105 @@ mod tests {
         assert!(res
             .headers()
             .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+        // Loop 49 (E7 P3): preflight grant is route-scoped for
+        // allowlisted origins and undisclosed to the rest.
+        let preflight_o = |uri: &str, method: &str, origin: &str| {
+            axum::http::Request::builder()
+                .method("OPTIONS")
+                .uri(uri)
+                .header(header::ORIGIN, origin)
+                .header(header::ACCESS_CONTROL_REQUEST_METHOD, method)
+                .header(
+                    header::ACCESS_CONTROL_REQUEST_HEADERS,
+                    "authorization,content-type",
+                )
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        let header_str = |res: &Response, name: header::HeaderName| {
+            res.headers()
+                .get(name)
+                .map(|v| v.to_str().unwrap().to_string())
+        };
+        // GET-only route: allow-methods is the route's list, not
+        // the full GET,HEAD,POST,PUT,PATCH,DELETE.
+        let res = app
+            .clone()
+            .oneshot(preflight_o(
+                "/api/v1/products",
+                "GET",
+                "http://localhost:3000",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            header_str(&res, header::ACCESS_CONTROL_ALLOW_METHODS).as_deref(),
+            Some("GET,HEAD")
+        );
+        assert_eq!(
+            header_str(&res, header::ACCESS_CONTROL_MAX_AGE).as_deref(),
+            Some("3600")
+        );
+        // 127.0.0.1 dev origin is allowlisted (Loop 49) and real
+        // write preflights keep working: auth login POST-only,
+        // cart GET+HEAD+POST+DELETE.
+        for (uri, method, want_methods) in [
+            ("/api/v1/auth/login", "POST", "POST"),
+            ("/api/v1/cart", "POST", "GET,HEAD,POST,DELETE"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(preflight_o(uri, method, "http://127.0.0.1:3000"))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{uri}");
+            assert_eq!(
+                header_str(&res, header::ACCESS_CONTROL_ALLOW_ORIGIN).as_deref(),
+                Some("http://127.0.0.1:3000"),
+                "{uri}"
+            );
+            assert_eq!(
+                header_str(&res, header::ACCESS_CONTROL_ALLOW_METHODS).as_deref(),
+                Some(want_methods),
+                "{uri}"
+            );
+            let allow_headers =
+                header_str(&res, header::ACCESS_CONTROL_ALLOW_HEADERS)
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+            assert!(
+                allow_headers.contains("authorization")
+                    && allow_headers.contains("content-type"),
+                "{uri} allow-headers: {allow_headers}"
+            );
+        }
+        // Disallowed origin: no allow-methods/headers/max-age
+        // disclosure (and no ACAO) on any route shape. Plain
+        // `Allow` remains — axum stamps it outermost, after
+        // middleware; it is not a CORS grant.
+        for (uri, method) in [
+            ("/api/v1/products", "GET"),
+            ("/api/v1/auth/login", "POST"),
+            ("/api/v1/cart", "POST"),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(preflight_o(uri, method, "https://evil.example.com"))
+                .await
+                .unwrap();
+            for name in [
+                header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                header::ACCESS_CONTROL_ALLOW_METHODS,
+                header::ACCESS_CONTROL_ALLOW_HEADERS,
+                header::ACCESS_CONTROL_MAX_AGE,
+            ] {
+                assert!(
+                    !res.headers().contains_key(name.clone()),
+                    "{uri} evil preflight must not disclose {name}"
+                );
+            }
+        }
         // Bogus path preflight: enveloped 404, no CORS grant.
         let res = app
             .clone()
@@ -2116,6 +2590,73 @@ mod tests {
                 "{uri}: {}",
                 v["error"]["message"]
             );
+        }
+        // Loop 48 (E7 P3-9): extractor/validation 400s carry
+        // the same CORS grant as handler errors and 200s for an
+        // allowlisted origin (they used to carry neither ACAO
+        // nor expose-headers — the rejection rebuild discarded
+        // them); a non-allowlisted origin gets neither, on any
+        // of them.
+        for (origin, granted) in [
+            ("http://localhost:3000", true),
+            ("https://evil.example.com", false),
+        ] {
+            for (uri, status) in [
+                ("/api/v1/products?page=0", StatusCode::BAD_REQUEST),
+                ("/api/v1/products?page=abc", StatusCode::BAD_REQUEST),
+                ("/api/v1/products?per_page=0", StatusCode::BAD_REQUEST),
+                ("/api/v1/products?q=a&q=b", StatusCode::BAD_REQUEST),
+                ("/api/v1/products/facets?page=0", StatusCode::BAD_REQUEST),
+                // Handler-raised error + plain 200 controls.
+                ("/api/v1/products?sort=banana", StatusCode::BAD_REQUEST),
+                ("/api/v1/products?per_page=1", StatusCode::OK),
+            ] {
+                let res = app
+                    .clone()
+                    .oneshot(
+                        axum::http::Request::builder()
+                            .method("GET")
+                            .uri(uri)
+                            .header(header::ORIGIN, origin)
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(res.status(), status, "{uri} origin={origin}");
+                if granted {
+                    assert_eq!(
+                        res.headers()
+                            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                            .unwrap_or_else(|| panic!("{uri} must carry ACAO"))
+                            .to_str()
+                            .unwrap(),
+                        origin,
+                        "{uri}"
+                    );
+                    let expose = res
+                        .headers()
+                        .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+                        .unwrap_or_else(|| panic!("{uri} must expose headers"))
+                        .to_str()
+                        .unwrap()
+                        .to_ascii_lowercase();
+                    for name in nook_backend::config::CORS_EXPOSE_HEADERS {
+                        assert!(expose.contains(name), "{uri} expose missing {name}");
+                    }
+                } else {
+                    assert!(
+                        !res.headers()
+                            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+                        "{uri} evil origin must get no ACAO"
+                    );
+                    assert!(
+                        !res.headers()
+                            .contains_key(header::ACCESS_CONTROL_EXPOSE_HEADERS),
+                        "{uri} evil origin must get no expose grant"
+                    );
+                }
+            }
         }
         std::fs::remove_dir_all(&dir).ok();
     }

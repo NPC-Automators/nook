@@ -48,6 +48,36 @@
     var state = { data: null, filter: "all", submitting: false, adding: false, busyId: null, result: null, error: "" };
     var alive = true;
 
+    /* L50 P3-19: localized copy only, never raw server text
+       (500 bodies / EN validation strings leaked into BN). */
+    function errText(err, en, bn) {
+      var msg = String((err && err.message) || "").toLowerCase();
+      var over = msg.match(/exceeds available balance of ৳([0-9,]+)/);
+      if (over) return t("Amount is more than your available balance of ",
+        "পরিমাণ আপনার উপলব্ধ ব্যালেন্সের বেশি: ") + money(Number(over[1].replace(/,/g, "")) || 0) + ".";
+      if (msg.indexOf("positive integer") !== -1)
+        return t("Enter a whole taka amount greater than ৳0.", "৳০-এর বেশি পূর্ণ টাকার পরিমাণ লিখুন।");
+      if (msg.indexOf("already pending") !== -1 || (err && err.status === 409))
+        return t("A withdrawal request is already pending. Wait for it to be processed before making another.",
+          "একটি উত্তোলনের আবেদন ইতিমধ্যে অপেক্ষমাণ আছে। আরেকটি করার আগে সেটি প্রক্রিয়া শেষ হওয়া পর্যন্ত অপেক্ষা করুন।");
+      if (msg.indexOf("payment method") !== -1 && msg.indexOf("not found") !== -1)
+        return t("That payment method is no longer on file. Refresh and try again.",
+          "সেই পেমেন্ট পদ্ধতি আর সংরক্ষিত নেই। রিফ্রেশ করে আবার চেষ্টা করুন।");
+      if (msg.indexOf("limit reached") !== -1)
+        return t("You have reached the payment method limit. Remove one before adding another.",
+          "পেমেন্ট পদ্ধতির সীমা পূর্ণ হয়েছে। আরেকটি যোগ করার আগে একটি সরান।");
+      if (err && err.status === 429)
+        return t("Too many tries — please wait a moment and try again.",
+          "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।");
+      return t(en, bn);
+    }
+    /* L50 P3-21: Bengali digits normalize to ASCII (type=number
+       silently swallowed them). */
+    function bnToAscii(v) {
+      return String(v == null ? "" : v).replace(/[০-৯]/g, function (d) {
+        return String("০১২৩৪৫৬৭৮৯".indexOf(d));
+      });
+    }
     function fmtDate(v) {
       if (!v) return "—";
       var d = new Date(v);
@@ -154,7 +184,7 @@
       }
       html += '<form class="affm-form" data-affm-withdraw novalidate>' +
         '<div class="affm-field"><label for="affm-amount">' + esc(t("Amount (৳)", "পরিমাণ (৳)")) + "</label>" +
-        '<input id="affm-amount" name="amount" type="number" inputmode="decimal" min="0" step="any" ' +
+        '<input id="affm-amount" name="amount" type="text" inputmode="numeric" autocomplete="off" ' +
           (canRequest ? "" : "disabled") + ' aria-describedby="affm-amount-hint affm-amount-error">' +
         '<span class="affm-hint" id="affm-amount-hint">' + esc(t("Available: ", "উপলব্ধ: ") + money(available) +
           (min != null ? " · " + t("Minimum: ", "সর্বনিম্ন: ") + money(min) : "")) + "</span>" +
@@ -270,16 +300,35 @@
       var filter = container.querySelector("[data-affm-filter]");
       if (filter) filter.addEventListener("change", function () { state.filter = filter.value; render(); });
 
+      var amountInput = container.querySelector("#affm-amount");
+      if (amountInput) amountInput.addEventListener("input", function () {
+        var norm = bnToAscii(amountInput.value);
+        if (norm !== amountInput.value) amountInput.value = norm;
+        if (norm.trim()) fieldError("affm-amount", "");
+      });
+      var last4Input = container.querySelector("#affm-new-last4");
+      if (last4Input) last4Input.addEventListener("input", function () {
+        var norm = bnToAscii(last4Input.value);
+        if (norm !== last4Input.value) last4Input.value = norm;
+      });
+
       var form = container.querySelector("[data-affm-withdraw]");
       if (form) form.addEventListener("submit", function (ev) {
         ev.preventDefault();
         if (state.submitting || !state.data) return; /* duplicate guard */
         var available = Number(state.data.available_taka) || 0;
         var min = state.data.min_withdrawal_taka == null ? null : Number(state.data.min_withdrawal_taka);
-        var amount = Number(form.elements.amount.value);
+        var amount = Number(bnToAscii(form.elements.amount.value).trim());
         var methodId = form.elements.method_id ? form.elements.method_id.value : "";
         if (!isFinite(amount) || amount <= 0) {
           fieldError("affm-amount", t("Enter an amount greater than ৳0.", "৳০-এর বেশি পরিমাণ লিখুন।"));
+          form.elements.amount.focus(); return;
+        }
+        /* L50 P3-20: BE amount_taka is an integer — block fractions
+           client-side with a localized field error, never POST. */
+        if (!Number.isInteger(amount)) {
+          fieldError("affm-amount", t("Enter a whole taka amount — fractions of a taka cannot be withdrawn.",
+            "পূর্ণ টাকার পরিমাণ লিখুন — ভগ্নাংশ টাকা উত্তোলন করা যায় না।"));
           form.elements.amount.focus(); return;
         }
         if (amount > available) {
@@ -301,11 +350,9 @@
           return load(true);
         }).catch(function (err) {
           state.submitting = false;
-          state.error = err && err.status === 409
-            ? t("A withdrawal request is already pending. Wait for it to be processed before making another.",
-                "একটি উত্তোলনের আবেদন ইতিমধ্যে অপেক্ষমাণ আছে। আরেকটি করার আগে সেটি প্রক্রিয়া শেষ হওয়া পর্যন্ত অপেক্ষা করুন।")
-            : (err && err.message) || t("The request could not be recorded. Nothing was submitted — please try again.",
-                "আবেদন রেকর্ড করা যায়নি। কিছুই জমা হয়নি — আবার চেষ্টা করুন।");
+          state.error = errText(err,
+            "The request could not be recorded. Nothing was submitted — please try again.",
+            "আবেদন রেকর্ড করা যায়নি। কিছুই জমা হয়নি — আবার চেষ্টা করুন।");
           render();
           var again = container.querySelector("[data-affm-withdraw]");
           if (again) { again.elements.amount.value = amount; if (methodId) again.elements.method_id.value = methodId; }
@@ -318,7 +365,7 @@
         if (state.adding) return;
         var errEl = add.querySelector("[data-affm-add-error]");
         var label = add.elements.label.value.trim();
-        var last4 = add.elements.last4.value.trim();
+        var last4 = bnToAscii(add.elements.last4.value).trim();
         var problem = !label ? t("Give this method a label.", "এই পদ্ধতির একটি লেবেল দিন।")
           : (last4 && !/^\d{4}$/.test(last4))
             ? t("Last 4 digits must be exactly 4 digits — never the full number.",
@@ -335,7 +382,8 @@
           return load(true);
         }).catch(function (err) {
           state.adding = false;
-          state.error = (err && err.message) || t("The payment method could not be added.", "পেমেন্ট পদ্ধতি যোগ করা যায়নি।");
+          state.error = errText(err, "The payment method could not be added.", "পেমেন্ট পদ্ধতি যোগ করা যায়নি।");
+          toast(state.error); /* error banner sits in withdraw card, far from this form */
           render();
           var againAdd = container.querySelector("[data-affm-add-method]");
           if (againAdd) { againAdd.elements.label.value = label; againAdd.elements.last4.value = last4; }
@@ -351,7 +399,8 @@
               state.busyId = null; return load(true);
             }).catch(function (err) {
               state.busyId = null;
-              state.error = (err && err.message) || t("Could not change the default method.", "ডিফল্ট পদ্ধতি বদলানো যায়নি।");
+              state.error = errText(err, "Could not change the default method.", "ডিফল্ট পদ্ধতি বদলানো যায়নি।");
+              toast(state.error);
               render();
             });
         });
@@ -365,7 +414,8 @@
             .then(function () { state.busyId = null; return load(true); })
             .catch(function (err) {
               state.busyId = null;
-              state.error = (err && err.message) || t("Could not remove the payment method.", "পেমেন্ট পদ্ধতি সরানো যায়নি।");
+              state.error = errText(err, "Could not remove the payment method.", "পেমেন্ট পদ্ধতি সরানো যায়নি।");
+              toast(state.error);
               render();
             });
         });
@@ -381,7 +431,7 @@
         render();
       }).catch(function (err) {
         if (!state.data) {
-          state.error = (err && err.message) || t("Payments could not be loaded.", "পেমেন্ট লোড করা যায়নি।");
+          state.error = errText(err, "Payments could not be loaded.", "পেমেন্ট লোড করা যায়নি।");
         }
         render();
       });

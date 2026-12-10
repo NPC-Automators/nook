@@ -32,7 +32,8 @@
     function pct(v) {
       var n = num0(v); if (n === null) return '—';
       var p = n <= 1 ? n * 100 : n;
-      return (Math.round(p * 100) / 100) + '%';
+      /* L53 P3-18: BN digits (was raw 5% / 3.16% in BN). */
+      return A.fmtPct ? A.fmtPct(Math.round(p * 100) / 100) : (Math.round(p * 100) / 100) + '%';
     }
     function qs(obj) {
       var parts = [];
@@ -55,8 +56,9 @@
       };
     }
     function errMsg(err) {
-      if (!err) return L('Something went wrong.', 'কিছু একটা ভুল হয়েছে।');
-      return err.message || err.error || String(err);
+      /* L50 P3-17: never verbatim server text (500/EN-in-BN leak). */
+      if (A.localizedError) return A.localizedError(err);
+      return L('Something went wrong.', 'কিছু একটা ভুল হয়েছে।');
     }
     function isForbidden(err) { return err && (err.status === 403 || err.status === 401); }
     function mount(arg) {
@@ -122,10 +124,11 @@
         });
       }
     }
+    function statusLabel(v) { return A.statusLabel ? A.statusLabel(v) : String(v == null ? '' : v).replace(/_/g, ' '); }
     function badge(status) {
       if (!status) return '—';
       if (A.badge) { var b = A.badge(status); if (typeof b === 'string' && b) return b; }
-      return '<span class="adm-badge">' + esc(status) + '</span>';
+      return '<span class="adm-badge">' + esc(statusLabel(status)) + '</span>';
     }
     /* Required on every finance view. */
     function railBanner() {
@@ -188,14 +191,14 @@
     }
     function statusOptions(current, values) {
       return '<option value="">' + esc(L('All statuses', 'সব স্ট্যাটাস')) + '</option>' + values.map(function (v) {
-        return '<option value="' + esc(v) + '"' + (v === current ? ' selected' : '') + '>' + esc(v) + '</option>';
+        return '<option value="' + esc(v) + '"' + (v === current ? ' selected' : '') + '>' + esc(statusLabel(v)) + '</option>';
       }).join('');
     }
     function daysSelect(days) {
       return '<select class="adm-select" data-days aria-label="' + esc(L('Period', 'সময়কাল')) + '">' +
         [7, 30, 90, 365].map(function (d) {
           return '<option value="' + d + '"' + (d === days ? ' selected' : '') + '>' +
-            esc(L('Last ' + d + ' days', 'শেষ ' + d + ' দিন')) + '</option>';
+            esc(L('Last ' + d + ' days', 'শেষ ' + (A.fmtNum ? A.fmtNum(d) : d) + ' দিন')) + '</option>';
         }).join('') + '</select>';
     }
     function summary(days) {
@@ -213,10 +216,10 @@
         { label: L('Share', 'অংশ'), num: true }
       ], rows.map(function (r) {
         var amt = num0(pick(r, 'amount', 'gross', 'total', 'gross_sales'));
-        return '<tr><td>' + esc(pick(r, 'method', 'payment_method', 'name') || '—') + '</td>' +
+        return '<tr><td>' + esc(pick(r, 'method', 'payment_method') ? statusLabel(pick(r, 'method', 'payment_method')) : (pick(r, 'name') || '—')) + '</td>' +
           '<td class="adm-num">' + cnt(pick(r, 'orders', 'count', 'order_count')) + '</td>' +
           '<td class="adm-num">' + money(amt) + '</td>' +
-          '<td class="adm-num">' + esc(amt !== null && totalAmt ? (Math.round((amt / totalAmt) * 1000) / 10) + '%' : '—') + '</td></tr>';
+          '<td class="adm-num">' + esc(amt !== null && totalAmt ? (A.fmtPct ? A.fmtPct(Math.round((amt / totalAmt) * 1000) / 10) : (Math.round((amt / totalAmt) * 1000) / 10) + '%') : '—') + '</td></tr>';
       }).join(''));
     }
     function navBtn(route, label) {
@@ -337,7 +340,7 @@
                 ], aff.map(function (w) {
                   return '<tr><td>' + esc(pick(w, 'party_name', 'name', 'affiliate_name', 'email') || '—') + '</td>' +
                     '<td class="adm-num">' + money(pick(w, 'amount', 'amount_taka')) + '</td>' +
-                    '<td>' + esc(pick(w, 'method', 'payout_method') || '—') + '</td>' +
+                    '<td>' + esc(pick(w, 'method', 'payout_method') ? statusLabel(pick(w, 'method', 'payout_method')) : '—') + '</td>' +
                     '<td>' + esc(pick(w, 'destination_masked', 'masked_destination', 'destination') || '—') + '</td>' +
                     '<td>' + badge(pick(w, 'status')) + '</td>' +
                     '<td>' + dt(pick(w, 'created_at', 'requested_at')) + '</td></tr>';
@@ -386,7 +389,7 @@
           return '<tr><td>' + esc(id != null ? '#' + id : '—') + '</td>' +
             '<td>' + esc(party) + (partyType ? ' <span class="adm-muted">(' + esc(partyType) + ')</span>' : '') + '</td>' +
             '<td class="adm-num">' + money(pick(w, 'amount', 'amount_taka')) + '</td>' +
-            '<td>' + esc(pick(w, 'method', 'payout_method') || '—') + '</td>' +
+            '<td>' + esc(pick(w, 'method', 'payout_method') ? statusLabel(pick(w, 'method', 'payout_method')) : '—') + '</td>' +
             '<td>' + esc(pick(w, 'destination_masked', 'masked_destination', 'destination') || '—') + '</td>' +
             '<td>' + badge(status) + '</td>' +
             '<td>' + dt(pick(w, 'created_at', 'requested_at')) + '</td>' +
@@ -424,9 +427,14 @@
               danger: next === 'cancelled', requireReason: true
             }).then(function (reason) {
               if (reason === null) return;
+              /* L51 P2-2: do NOT pre-disable btn — mutate() bails on
+                 btn.disabled, so the PATCH never fired. mutate disables
+                 btn synchronously (double-click guard); siblings are
+                 disabled in the same tick after mutate starts and
+                 re-enabled if it fails (success reloads via load). */
               var row = btn.closest('tr');
-              if (row) row.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
-              mutate(btn, function () {
+              var siblings = row ? Array.prototype.slice.call(row.querySelectorAll('button')).filter(function (b) { return b !== btn; }) : [];
+              var done = mutate(btn, function () {
                 return A.api('/api/v1/admin/withdrawals/' + encodeURIComponent(id), {
                   method: 'PATCH', body: { status: next, reason: reason || undefined }
                 });
@@ -436,6 +444,13 @@
                   ? L('Record updated.', 'রেকর্ড আপডেট হয়েছে।')
                   : L('Record updated — no money moved.', 'রেকর্ড আপডেট হয়েছে — কোনো টাকা নড়েনি।');
               }, load);
+              siblings.forEach(function (b) { b.disabled = true; });
+              if (done && done.then) done.then(function () {
+                /* mutate re-enables btn on failure; mirror for siblings
+                   only if row was not replaced by the success reload. */
+                if (row && document.contains(row) && !btn.disabled)
+                  siblings.forEach(function (b) { b.disabled = false; });
+              });
             });
           });
         });

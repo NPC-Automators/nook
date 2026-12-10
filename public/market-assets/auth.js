@@ -126,6 +126,27 @@ if (!document.getElementById("auth-input-16px")) {
   document.head.appendChild(authInputStyle);
 }
 
+/* Loop 51 FE-3 (E6 P3-4): IPR form inputs had no autocomplete
+   (WCAG 1.3.5) — contact email 3/3 cells, holder name likewise.
+   The form is rendered by suite.js, outside this fix wave's file
+   ownership; auth.js loads on commerce.html (the IPR view) before
+   the form paints, so stamp the tokens here and re-stamp after
+   repaints (the IPR snapshot restore rebuilds the form). Scoped to
+   view=ipr only; childList-only observer, attributes untouched by
+   the observation so stamping cannot loop. Move the attributes
+   into suite.js iprPage() when that file is next owned. */
+if (new URLSearchParams(location.search).get("view") === "ipr") {
+  const stampIprAutocomplete = () => {
+    document.querySelectorAll('form[data-pkf-form="ipr"] input[name="holder_name"]')
+      .forEach((el) => { if (!el.getAttribute("autocomplete")) el.setAttribute("autocomplete", "name"); });
+    document.querySelectorAll('form[data-pkf-form="ipr"] input[name="contact_email"]')
+      .forEach((el) => { if (!el.getAttribute("autocomplete")) el.setAttribute("autocomplete", "email"); });
+  };
+  stampIprAutocomplete();
+  if (document.body) new MutationObserver(stampIprAutocomplete)
+    .observe(document.body, { childList: true, subtree: true });
+}
+
 // Demo seller credentials (slice B1). DEMO ONLY — clearly fake `.demo`
 // domain; never use in production. Must match backend/src/seed.rs.
 // Used ONLY by demoSellerLogin() below, kept for internal testing (no
@@ -226,6 +247,12 @@ function findDialog() {
 }
 
 let currentMode = null; // "login" | "register" | null — guards double-open.
+/* Loop 48 FE-3 (E3 observation): the submit handler relied on
+   submit.disabled alone, so a second requestSubmit() while a login
+   was in flight fired a second POST (a doubled wrong-password would
+   burn lockout budget twice). In-flight flag, reset in the handler's
+   finally (success, validation return, and error paths alike). */
+let authSubmitInFlight = false;
 let lastFocused = null; // element that opened the modal — focus returns here on close.
 /* Loop 45 FE-3 (E6 P3-1): several invokers disable themselves BEFORE
    the auth gate runs (PDP .pdp-wishlist-btn "save", qv-save,
@@ -392,6 +419,9 @@ const AUTH_ERRORS = {
   "name must not be empty": ["Name must not be empty.", "নাম খালি রাখা যাবে না।"],
   "password must be at least 8 characters": ["Password must be at least 8 characters.", "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।"],
   "password must be at most 128 characters": ["Password must be at most 128 characters.", "পাসওয়ার্ড সর্বোচ্চ ১২৮ অক্ষরের হতে পারে।"],
+  "password must not be only whitespace": ["Password cannot be only spaces — use letters, numbers or symbols.", "পাসওয়ার্ড শুধু ফাঁকা জায়গা (স্পেস) হতে পারবে না — অক্ষর, সংখ্যা বা চিহ্ন ব্যবহার করুন।"],
+  "password cannot be only whitespace": ["Password cannot be only spaces — use letters, numbers or symbols.", "পাসওয়ার্ড শুধু ফাঁকা জায়গা (স্পেস) হতে পারবে না — অক্ষর, সংখ্যা বা চিহ্ন ব্যবহার করুন।"],
+  "password must not be blank": ["Password cannot be only spaces — use letters, numbers or symbols.", "পাসওয়ার্ড শুধু ফাঁকা জায়গা (স্পেস) হতে পারবে না — অক্ষর, সংখ্যা বা চিহ্ন ব্যবহার করুন।"],
   "password is too common; choose a less predictable password": ["Password is too common; choose a less predictable password.", "এই পাসওয়ার্ডটি খুবই সাধারণ; কম অনুমানযোগ্য পাসওয়ার্ড বেছে নিন।"],
   "phone must be a bd mobile number (01xxxxxxxxx)": ["Phone must be a BD mobile number (01XXXXXXXXX).", "ফোন নম্বরটি বাংলাদেশি মোবাইল নম্বর হতে হবে (০১XXXXXXXXX)।"],
   "an account with this email already exists. sign in instead.": ["This email already has an account. Sign in instead.", "এই ইমেইলে ইতিমধ্যে অ্যাকাউন্ট আছে। সাইন ইন করুন।"],
@@ -675,6 +705,7 @@ function render(mode, presetEmail = "") {
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (authSubmitInFlight) return;
     clearError();
     const submit = form.querySelector("[type='submit']");
     const submitHtml = submit.innerHTML;
@@ -682,11 +713,19 @@ function render(mode, presetEmail = "") {
     submit.classList.add("is-loading");
     submit.innerHTML = `<span class="auth-spinner" aria-hidden="true"></span><span>${isLogin ? local("Signing in…") : local("Creating account…")}</span>`;
     try {
+      /* Set inside try so the finally below always resets it; the
+         handler runs synchronously until the first await, so no
+         second submit can slip in before this line. */
+      authSubmitInFlight = true;
       const data = new FormData(form);
       const email = String(data.get("email") || "").trim();
       const password = String(data.get("password") || "");
       const name = String(data.get("name") || "").trim();
-      const phone = String(data.get("phone") || "").trim();
+      /* Loop 52 FE-3 (#18, E3 P3-1): BN-keyboard digits (০১৭…) were
+         rejected while the BN error example itself showed BN digits;
+         the address form already normalizes. Same BN→ASCII map here,
+         so validation and the register POST both see ASCII. */
+      const phone = String(data.get("phone") || "").trim().replace(/[০-৯]/g, (d) => "০১২৩৪৫৬৭৮৯".indexOf(d));
       /* Client-side validation with clear errors — the server re-validates
          everything and is the authority; this only catches typos early.
          Council L37 FE-3: with novalidate these checks are the ONLY gate
@@ -709,6 +748,15 @@ function render(mode, presetEmail = "") {
       }
       if (password.length < 8 || password.length > 128) {
         showError(local("Password must be 8–128 characters."), ["password"], undefined, true);
+        return;
+      }
+      /* Loop 53 FE-3 (#11, E3 P3-1): an 8-spaces password passed the
+         length check and was POSTed — invisible and unreproducible at
+         login. Mirror the backend trim-empty rejection on register
+         (login untouched: a spaces password there is just wrong and
+         must get the normal wrong-credentials verdict). */
+      if (!isLogin && !password.trim()) {
+        showError(t("Password cannot be only spaces — use letters, numbers or symbols.", "পাসওয়ার্ড শুধু ফাঁকা জায়গা (স্পেস) হতে পারবে না — অক্ষর, সংখ্যা বা চিহ্ন ব্যবহার করুন।"), ["password"], undefined, true);
         return;
       }
       let authResult;
@@ -765,6 +813,7 @@ function render(mode, presetEmail = "") {
         pwInput.focus();
       }
     } finally {
+      authSubmitInFlight = false;
       submit.disabled = false;
       submit.classList.remove("is-loading");
       submit.innerHTML = submitHtml;

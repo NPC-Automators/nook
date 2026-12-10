@@ -23,23 +23,55 @@ pub enum ApiError {
     Conflict(String),
     #[error("internal error: {0}")]
     Internal(String),
+    /// Council Loop 28 (E7 P2-1): every 429 carries its REAL
+    /// remaining seconds. The old plain variant hardcoded
+    /// `Retry-After: 60` even for the 900 s auth lockout and the
+    /// 3600 s hourly windows, so a client obeying the header
+    /// retried straight back into the lock. There is deliberately
+    /// no default: each producer must supply the seconds until
+    /// its own window/lock actually opens.
     #[error("too many requests: {0}")]
-    TooManyRequests(String),
-    /// Council Loop 18 (BE-C, E8 §12): a 429 whose Retry-After is
-    /// not the shared 60 s write-window value (upload-gate
-    /// rejections retry in 5 s, matching the FE proxy layer).
-    /// Same code/status/message shape as `TooManyRequests`.
-    #[error("too many requests: {0}")]
-    TooManyRequestsRetryAfter(String, u64),
+    TooManyRequests(String, u64),
     #[error("method not allowed: {0}")]
     MethodNotAllowed(String),
+    /// Loop 51 (E7 P3-3): a failed `If-Match` /
+    /// `If-Unmodified-Since` precondition on a GET (RFC 9110
+    /// §13) — evaluated by the etag middleware, which owns the
+    /// current representation's validator.
+    #[error("precondition failed: {0}")]
+    PreconditionFailed(String),
 }
 
 impl ApiError {
-    /// A 429 carrying an explicit Retry-After (seconds) instead of
-    /// the default 60 — see `TooManyRequestsRetryAfter`.
-    pub fn too_many_requests_retry_after(message: &str, retry_after_secs: u64) -> Self {
-        ApiError::TooManyRequestsRetryAfter(message.to_string(), retry_after_secs)
+    /// The bare inner message, without the Display prefix
+    /// ("bad request: …"). Loop 45 (E7 P3): the wire `message`
+    /// is ALWAYS this bare form. Handler errors used to carry
+    /// the Display prefix while the non-`ApiError` producers
+    /// (fallback 404, rejection envelope, rate-limit 429/413)
+    /// sent bare text — prefix drift any message-matching
+    /// client breaks on. The stable `code` field already names
+    /// the class, and every frontend mapper strips the prefix
+    /// when present (suite/auth/seller), so bare is the
+    /// compatible direction. `Display` keeps the prefix for
+    /// server logs.
+    pub fn message(&self) -> &str {
+        match self {
+            ApiError::NotFound(m)
+            | ApiError::BadRequest(m)
+            | ApiError::Unauthorized(m)
+            | ApiError::Forbidden(m)
+            | ApiError::Conflict(m)
+            | ApiError::Internal(m)
+            | ApiError::TooManyRequests(m, _)
+            | ApiError::MethodNotAllowed(m)
+            | ApiError::PreconditionFailed(m) => m,
+        }
+    }
+
+    /// A 429 carrying the real remaining seconds until retry can
+    /// succeed — see `TooManyRequests`.
+    pub fn too_many_requests(message: &str, retry_after_secs: u64) -> Self {
+        ApiError::TooManyRequests(message.to_string(), retry_after_secs.max(1))
     }
 
     pub fn code(&self) -> &'static str {
@@ -50,10 +82,9 @@ impl ApiError {
             ApiError::Forbidden(_) => "forbidden",
             ApiError::Conflict(_) => "conflict",
             ApiError::Internal(_) => "internal_error",
-            ApiError::TooManyRequests(_) | ApiError::TooManyRequestsRetryAfter(_, _) => {
-                "too_many_requests"
-            }
+            ApiError::TooManyRequests(..) => "too_many_requests",
             ApiError::MethodNotAllowed(_) => "method_not_allowed",
+            ApiError::PreconditionFailed(_) => "precondition_failed",
         }
     }
 
@@ -65,10 +96,9 @@ impl ApiError {
             ApiError::Forbidden(_) => StatusCode::FORBIDDEN,
             ApiError::Conflict(_) => StatusCode::CONFLICT,
             ApiError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            ApiError::TooManyRequests(_) | ApiError::TooManyRequestsRetryAfter(_, _) => {
-                StatusCode::TOO_MANY_REQUESTS
-            }
+            ApiError::TooManyRequests(..) => StatusCode::TOO_MANY_REQUESTS,
             ApiError::MethodNotAllowed(_) => StatusCode::METHOD_NOT_ALLOWED,
+            ApiError::PreconditionFailed(_) => StatusCode::PRECONDITION_FAILED,
         }
     }
 }
@@ -82,11 +112,12 @@ impl IntoResponse for ApiError {
                 tracing::error!(error = %self, "internal error");
                 "internal error".to_string()
             }
-            _ => self.to_string(),
+            // Loop 45: bare inner message, no Display prefix —
+            // see `ApiError::message`.
+            _ => self.message().to_string(),
         };
         let retry_after_secs = match &self {
-            ApiError::TooManyRequests(_) => Some(60),
-            ApiError::TooManyRequestsRetryAfter(_, secs) => Some(*secs),
+            ApiError::TooManyRequests(_, secs) => Some((*secs).max(1)),
             _ => None,
         };
         let status = self.status();
@@ -94,10 +125,10 @@ impl IntoResponse for ApiError {
             "error": { "code": self.code(), "message": message }
         }));
         let mut res = (status, body).into_response();
-        // Council Loop 1 (S-BE-2, E15 P3): write-endpoint and
-        // auth-lockout 429s carry Retry-After so clients know when
-        // to retry. The read limiter sets its own exact value; the
-        // per-user write caps all share a 60 s window, so 60 here.
+        // Council Loop 1 (S-BE-2, E15 P3) + Loop 28 (E7 P2-1):
+        // every 429 carries Retry-After with the producer's real
+        // remaining seconds (auth lockout up to 900, hourly windows
+        // up to 3600, write windows up to 60, upload gate 5).
         if let Some(secs) = retry_after_secs {
             if let Ok(value) = HeaderValue::from_str(&secs.to_string()) {
                 res.headers_mut().insert(header::RETRY_AFTER, value);
@@ -155,9 +186,19 @@ mod tests {
 
     #[test]
     fn too_many_requests_is_429() {
-        let err = ApiError::TooManyRequests("slow down".into());
+        let err = ApiError::TooManyRequests("slow down".into(), 42);
         assert_eq!(err.code(), "too_many_requests");
         assert_eq!(err.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[test]
+    fn precondition_failed_is_412() {
+        // Loop 51 (E7 P3-3): failed If-Match /
+        // If-Unmodified-Since -> 412 envelope.
+        let err = ApiError::PreconditionFailed("If-Match precondition failed".into());
+        assert_eq!(err.code(), "precondition_failed");
+        assert_eq!(err.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(err.message(), "If-Match precondition failed");
     }
 
     #[test]
@@ -170,14 +211,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn too_many_requests_carries_retry_after_60() {
-        // Council Loop 1 (S-BE-2, E15 P3): every ApiError 429
-        // (write endpoints + auth lockouts) carries Retry-After: 60.
-        let resp = ApiError::TooManyRequests("slow down".into()).into_response();
+    async fn too_many_requests_carries_its_real_retry_after() {
+        // Council Loop 28 (E7 P2-1): the header is the producer's
+        // remaining seconds verbatim — a 900 s auth lockout must
+        // not claim 60.
+        let resp = ApiError::TooManyRequests("slow down".into(), 900).into_response();
         assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(
             resp.headers().get(header::RETRY_AFTER).unwrap(),
-            HeaderValue::from_static("60")
+            HeaderValue::from_static("900")
         );
         // Other errors carry no Retry-After.
         let resp = ApiError::BadRequest("nope".into()).into_response();
@@ -185,10 +227,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn too_many_requests_retry_after_carries_its_own_secs() {
+    async fn too_many_requests_constructor_carries_its_own_secs() {
         // Council Loop 18 (BE-C, E8 §12): upload-gate 429s retry
-        // in 5 s (FE layer parity), not the shared 60.
-        let err = ApiError::too_many_requests_retry_after(
+        // in 5 s (FE layer parity).
+        let err = ApiError::too_many_requests(
             "too many uploads in progress; try again in a few seconds",
             5,
         );
@@ -203,6 +245,32 @@ mod tests {
             resp.headers().get(header::RETRY_AFTER).unwrap(),
             HeaderValue::from_static("5")
         );
+    }
+
+    #[tokio::test]
+    async fn wire_message_is_bare_no_display_prefix() {
+        // Loop 45 (E7 P3): every variant's wire `message` is
+        // the bare inner text — the same shape the fallback
+        // 404 / rejection envelope / rate-limit producers
+        // always sent — while Display keeps its prefix for logs.
+        for err in [
+            ApiError::BadRequest("unknown sort 'x'".into()),
+            ApiError::NotFound("product 1 not found".into()),
+            ApiError::Unauthorized("invalid token".into()),
+            ApiError::Forbidden("requires one of these roles: admin".into()),
+            ApiError::Conflict("already checked in today".into()),
+            ApiError::TooManyRequests("too many requests; try again later".into(), 30),
+            ApiError::MethodNotAllowed("this method is not supported on this route".into()),
+        ] {
+            let want = err.message().to_string();
+            assert!(err.to_string().ends_with(&want));
+            let resp = err.into_response();
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(v["error"]["message"], want);
+        }
     }
 
     #[tokio::test]

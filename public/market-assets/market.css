@@ -124,13 +124,21 @@ p {
   white-space: nowrap;
   border: 0;
 }
+/* Loop 51 FE-1 (E6 P2): z9 sat under the sticky .market-header
+   (z75) — focused skip link was completely invisible (0/9 hit-test)
+   on home/commerce/w shells. 130 matches admin/affiliate shells. */
 .skip {
   position: absolute;
-  z-index: 9;
+  z-index: 130;
   top: 4px;
   left: 4px;
   background: #fff;
   padding: 12px;
+}
+/* Loop 51 FE-1 (E6 P3-6): focus centre-obscured by the mobile
+   bottom nav — reserve scroll room below the focused element. */
+html {
+  scroll-padding-bottom: 76px;
 }
 .glyph {
   width: 21px;
@@ -2398,8 +2406,22 @@ body.reduced-footer .trending-searches { display: none; }
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.sale-hero-offer .hero-offer-price { font-weight: 800; color: var(--red-text); white-space: nowrap; }
-.sale-hero-offer .hero-offer-was { color: #55555F; white-space: nowrap; }
+/* Loop 47 FE-1 (E6 P2-1 + E8 home CLS): the whole price line was one
+   nowrap span — on phones it overflowed the text column, the 2-line
+   clamp cut the price, and slide-to-slide width changes reflowed
+   the hero (EN390 CLS 0.0134). Parts wrap between separators now
+   (market.js emits .hero-offer-part spans), and the product name
+   takes its own line so rotation never moves it sideways. The
+   reserved min-height above keeps the box height constant. */
+.sale-hero-offer .hero-offer-price { font-weight: 800; color: var(--red-text); }
+.sale-hero-offer .hero-offer-part { white-space: nowrap; }
+.sale-hero-offer #hero-offer-name {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sale-hero-inner, .sale-hero-photo { min-width: 0; }
 .hero-controls {
   position: absolute;
   bottom: 8px;
@@ -2411,8 +2433,9 @@ body.reduced-footer .trending-searches { display: none; }
   gap: 6px;
 }
 /* Audit U04: persistent visible pause/play for the auto-rotating hero. */
+/* Loop 47 FE-1 (E6 P2-1): pause was h40 at every width — 44px floor. */
 .hero-pause {
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -2912,9 +2935,55 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
 }
 /* D1-09: hero dots are bottom-centre and crossed the Shop Now CTA at
    390/320px. On phones park them bottom-right over the photo column
-   (its 30px bottom padding already reserves the strip). */
+   (its 30px bottom padding already reserves the strip).
+   Loop 47 FE-1 (E6 P2-1): the pause pill joined the dots row and
+   the cluster (pause + 3x44px dots) is wider than the photo column,
+   so bottom-right parking overlapped the deal CTA by 60px @390 and
+   the full pause width @320, covering its label and stealing taps.
+   On phones the controls are now an in-flow row under both hero
+   columns (pause left, dots right) — nothing overlays the CTA.
+   min-height reserves the row before JS unhides pause/fills dots,
+   so the hero height never changes when they land (CLS). The
+   photo's 30px bottom padding existed only for the old overlay. */
 @media (max-width: 560px) {
-  .sale-hero .hero-controls { left: auto; right: 10px; transform: none; }
+  .sale-hero .hero-controls {
+    position: static;
+    transform: none;
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    /* 44px targets + 12px bottom padding, border-box: reserving
+       only 44 grew the row 44->56 when pause/dots landed (CLS). */
+    min-height: 56px;
+    padding: 0 16px 12px;
+  }
+  /* Reserve the filled dots width (3 slides x 44px) so the dots do
+     not slide sideways when pause unhides / dots fill. */
+  .sale-hero .hero-dots { min-width: 132px; justify-content: flex-end; }
+  .sale-hero .sale-hero-photo { padding-bottom: 10px; overflow: hidden; }
+  /* EN sub reserve (E8 home EN390 CLS 0.0134): the inner grid
+     column is sized by the widest item — the static CTA label
+     (192px) before the catalogue lands, the featured-deal CTA
+     (167px) after — so the EN sub rewrapped 2->3 lines and the
+     hero grew 23px, shoving offer/CTA/controls/rail. At <=420px
+     the settled sub is 3 lines (68px; measured 414/390/360/320),
+     so reserve that height from first paint. BN sub is 2 lines
+     before and after, and wider phones settle at 2 lines — both
+     untouched. */
+  @media (max-width: 420px) {
+    html[lang="en"] .sale-hero-sub { min-height: 68px; }
+  }
+  /* The landing photo's intrinsic width widened its grid track and
+     squeezed the text column (EN sub rewrapped 2->3 lines, hero
+     grew 35px — the EN390 CLS). The image must never size the
+     track: tracks keep their 1.12fr/1fr split from first paint. */
+  .sale-hero .sale-hero-photo img { min-width: 0; max-width: 100%; }
+  /* Offer gets a third line on phones (price wraps between parts,
+     name on its own line) with the height reserved up front, so
+     the price is never clamp-cut and rotation cannot shift. */
+  .sale-hero-offer {
+    min-height: 4.35em;
+    -webkit-line-clamp: 3;
+  }
 }
 /* D1-16: touch-width hit areas to the 44px floor (filter pills were
    33px, cart 34px, heart 36px). Visual glyphs unchanged. */
@@ -3099,4 +3168,15 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
   .product-no-image svg, .img-fallback-label { color: ButtonText; }
   a:focus-visible, button:focus-visible, input:focus-visible,
   select:focus-visible, textarea:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+}
+
+/* Loop 52 FE-1 (E6 P3-4): clear-filters was 67x30 at 768 (the
+   .text-button 44px rule stops at 760) — the one sub-44 tap. */
+[data-clear-filters] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  vertical-align: middle;
 }

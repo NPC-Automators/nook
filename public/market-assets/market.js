@@ -55,6 +55,8 @@ import {
   applyFilters,
   findResults,
   findResultsRemote,
+  fetchProductsPageRepeated,
+  API_ONLY_DEPARTMENTS,
   hasVisibleBrand,
   refreshBrands,
   refreshDepartments,
@@ -428,13 +430,19 @@ function renderCouponCenterView(show) {
   const storeDepts = [...new Set(store.flatMap((coupon) => couponDeptsOf(coupon)))];
   if (couponCenterDept !== "all" && !storeDepts.includes(couponCenterDept)) couponCenterDept = "all";
   const shownStore = couponCenterDept === "all" ? store : store.filter((coupon) => couponDeptsOf(coupon).includes(couponCenterDept));
+  /* Loop 51 FE-1 round 2 (R item 6 residue): the head h2 is promoted
+     to h1 and the coupon sections' h3s to h2 (api.js bridge), so the
+     guest/empty state — no sections at all — jumped h1 -> footer h3.
+     The empty state now carries its own sr-only h2 section heading
+     (a real h2, not h3: the bridge only rewrites section > h3 and
+     would drop the sr-only class). No visual change. */
   el.innerHTML = `
     <header class="coupon-center-head">
       <h2>${local("Coupon Center")}</h2>
       <p>${local("Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.")}</p>
       <p><a href="/commerce.html?view=account&amp;tab=coupons">${local("Coupons in your wallet")} ›</a></p>
     </header>
-    ${!coupons.length ? `<p class="empty">${local("No coupons right now — check back when stores add new codes.")}${loggedIn ? "" : " " + local("Sign in to see the coupons saved to your account.")}</p>` : `
+    ${!coupons.length ? `<section aria-labelledby="cc-available"><h2 id="cc-available" class="sr-only">${t("Available coupons", "উপলব্ধ কুপন")}</h2><p class="empty">${local("No coupons right now — check back when stores add new codes.")}${loggedIn ? "" : " " + local("Sign in to see the coupons saved to your account.")}</p></section>` : `
     ${platform.length ? `<section aria-labelledby="cc-platform"><h3 id="cc-platform">${local("Platform coupons")}</h3><div class="coupon-tiles">${platform.map(couponTileHTML).join("")}</div></section>` : ""}
     ${select.length ? `<section aria-labelledby="cc-select"><h3 id="cc-select">${local("Select coupons")}</h3><div class="coupon-tiles">${select.map(couponTileHTML).join("")}</div></section>` : ""}
     <section aria-labelledby="cc-store"><h3 id="cc-store">${local("Store coupons")}</h3>
@@ -546,6 +554,11 @@ function panelTitle() {
 }
 const compact = matchMedia("(max-width: 760px)");
 let state = searchState(new URLSearchParams(location.search));
+/* Loop 49 FE-1 (E1 P3-1): an attr-only URL (?attr_Color=Black) is a
+   results view like brand/price/rating-alone — every isBrowse copy
+   below must include it, or it silently renders the home feed. */
+const hasAttrFilter = (st = state) =>
+  Object.values(st.attrs ?? {}).some((values) => values.length);
 /* SFE1 (Council Loop 2): /?view=seller-register is a commerce view —
    seller.js renders the register flow in commerce.html. On this page
    it silently rendered the homepage, so a shopper following the link
@@ -580,9 +593,20 @@ const COMMERCE_VIEWS = new Set([
   const rootView = new URLSearchParams(location.search).get("view");
   if (rootView === "deals") {
     location.replace("/?department=deals#catalogue");
+  } else if (rootView === "stores") {
+    /* Loop 51 FE-1 (E1 P3-5): ?view=stores silently rendered home;
+       the store directory is view=suppliers — go there, keep params. */
+    const params = new URLSearchParams(location.search);
+    params.set("view", "suppliers");
+    location.replace("/commerce.html?" + params);
   } else if (rootView && COMMERCE_VIEWS.has(rootView)) {
     location.replace("/commerce.html" + location.search);
   }
+  /* Loop 51 FE-1 (E6 P3-2): coupons landed with #catalogue (commerce
+     redirect + old links), hijacking the Tab starting point to the
+     footer. Strip the hash before paint so Tab starts at skip link. */
+  if (rootView === "coupons" && location.hash === "#catalogue")
+    history.replaceState(null, "", location.pathname + location.search);
 }
 /* SFE1 (Council Loop 2, zero-result CLS): the catalogue title is set
    in render() only after the first fetch — a long query title wraps
@@ -673,6 +697,60 @@ function placeDealsSection(asFallback) {
     dealsSectionHome.parent.insertBefore(section, dealsSectionHome.next);
   }
 }
+/* Loop 49 FE-1 (E1 P3-4): filter-only results (rating/choice/sale/
+   price/freeship/stock/attr, no query/department/brand) headed
+   "More to love" — the home rail name — with only the chip explaining
+   the filter. The heading now names the active filter(s) EN+BN. */
+function filterTitleText(st) {
+  const parts = [];
+  /* Loop 50 FE-1 (E1 P3-2): bulk-only (?mode=bulk) and seller-only
+     (?seller=demo-store) were the two filter-only states Loop 49
+     missed — both still headed "More to love" EN+BN. Name them like
+     the other filters; seller mirrors the chip's naming (resolved
+     store name through local(), generic "Store" pre-hydration,
+     raw value only once proven invalid). */
+  if (st.seller) {
+    const seller = storeForSellerParam(String(st.seller).toLowerCase());
+    const provenInvalid = !seller && stores.length > 0 && isCatalogLoaded();
+    const shownSeller = String(st.seller).length > 16 ? String(st.seller).slice(0, 16) + "…" : String(st.seller);
+    parts.push(
+      seller
+        ? local(seller.name)
+        : provenInvalid
+          ? t(`seller: ${shownSeller}`, `বিক্রেতা: ${bnDigits(shownSeller)}`)
+          : local("Store"),
+    );
+  }
+  if (st.bulk) parts.push(local("Wholesale results"));
+  if (st.choice) parts.push(local("Nook Choice"));
+  if (st.deal) parts.push(local("On sale"));
+  if (st.rating) {
+    const invalidRating = (st.invalid ?? []).find((i) => i.key === "rating");
+    parts.push(
+      invalidRating
+        ? t(`${invalidRating.value}★ & up`, `${bnDigits(invalidRating.value)}★ ও উপরে`)
+        : st.rating === 5
+          ? "★★★★★"
+          : t(`${"★".repeat(st.rating)} & up`, `${"★".repeat(st.rating)} ও উপরে`),
+    );
+  }
+  if (st.freeship) parts.push(local("Free shipping"));
+  if (st.stock) parts.push(local("In stock"));
+  if (st.min !== "" || st.max !== "") {
+    const fmt = (v) => Number(v).toLocaleString("en-US");
+    parts.push(
+      st.min !== "" && st.max !== ""
+        ? t(`৳${fmt(st.min)} – ৳${fmt(st.max)}`, `৳${displayNumber(Number(st.min))} – ৳${displayNumber(Number(st.max))}`)
+        : st.min !== ""
+          ? t(`Over ৳${fmt(st.min)}`, `৳${displayNumber(Number(st.min))}-এর বেশি`)
+          : t(`Under ৳${fmt(st.max)}`, `৳${displayNumber(Number(st.max))}-এর নিচে`),
+    );
+  }
+  for (const [key, values] of Object.entries(st.attrs ?? {}))
+    for (const value of values)
+      parts.push(`${local(key)}: ${t(value, bnDigits(value))}`);
+  return parts.join(" · ");
+}
 function catalogueTitleText(st) {
   const { query, category, sub } = st;
   /* Loop 34 FE-1: ?department=zzz titled the 0-result view "More
@@ -696,11 +774,13 @@ function catalogueTitleText(st) {
         : st.brand
           ? st.brand
           : category === "all"
-            ? /* Loop 33 FE-1: spaces-only q is a browse view over the
-                 whole catalogue, not the curated home feed. */
-              (st.invalid ?? []).some((i) => i.key === "q")
-              ? local("All products")
-              : local("More to love")
+            ? /* Loop 49 FE-1: name the active filter (see above);
+                 Loop 33 FE-1: spaces-only q is a browse view over
+                 the whole catalogue, not the curated home feed. */
+              filterTitleText(st) ||
+              ((st.invalid ?? []).some((i) => i.key === "q")
+                ? local("All products")
+                : local("More to love"))
         : /* Loop 15 FE-1: BN h1/title showed the raw English sub
              ("Dress Shoes"); sub names are in the dictionary. */
           (sub ? local(sub) : "") ||
@@ -712,7 +792,13 @@ function catalogueTitleText(st) {
              dictionary entries; use them. */
           (["electronics", "fashion", "home-living", "beauty-health"].includes(category)
             ? local(categories[category][0])
-            : deptDisplayLabel(category, categories[category]?.[0] ?? departmentMap[category].name));
+            : deptDisplayLabel(
+                category,
+                categories[category]?.[0] ??
+                  departmentMap[category]?.name ??
+                  API_ONLY_DEPARTMENTS[category] ??
+                  category,
+              ));
 }
 /* PK-C (S-02): the Choice toggle used to live only in the module
    variable choiceOnly, never in the URL. state.choice is the single
@@ -744,7 +830,7 @@ function syncDeptDepth(st, total = null) {
   if (!box) return;
   const category = st.category;
   const isDept =
-    departmentMap[category] &&
+    (departmentMap[category] || API_ONLY_DEPARTMENTS[category]) &&
     !categoryGroups[category] &&
     !st.query && !st.sub && !st.brand &&
     !(st.invalid ?? []).some((i) => i.key === "department");
@@ -841,7 +927,8 @@ get("product-grid").setAttribute("aria-busy", "true");
    and collapses late (measured CLS 0.64 @1280 / 0.75 @390). */
 const bootIsBrowse = Boolean(state.query || state.category !== "all" || state.sub || state.invalid?.length || state.order !== "featured" ||
   state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
-  state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk);
+  state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk ||
+  hasAttrFilter());
 const bootIsCouponsView = new URLSearchParams(location.search).get("view") === "coupons";
 /* Loop 31 FE-1: localize <title> at boot, not after the first
    catalogue fetch — BN home/search/deals showed the English static
@@ -1080,6 +1167,18 @@ function applyFreeshipSubline() {
    still re-runs it after each render for dynamically-added [data-i18n]. */
 applyStaticLabels(document);
 applyFreeshipSubline();
+/* Loop 51 FE-1 (E6 P3-3/P3-5): seo-toggle aria-expanded w/o controls;
+   three identical "View all →" links (deals/categories/best) get
+   section-specific accessible names. Static index.html markup. */
+get("seo-toggle")?.setAttribute("aria-controls", "footer-seo");
+for (const link of document.querySelectorAll("a.view-all")) {
+  const href = link.getAttribute("href") || "";
+  link.setAttribute("aria-label", href.includes("department=deals")
+    ? t("View all deals", "সব অফার দেখুন")
+    : href.includes("view=categories")
+      ? t("View all categories", "সব বিভাগ দেখুন")
+      : t("View all best sellers", "সব সেরা বিক্রিত পণ্য দেখুন"));
+}
 /* Loop 11 round 2 (R4 authed home CLS 0.00745): settle the welcome
    card NOW, at module scope — loggedIn is known synchronously from
    the stored token, but renderWelcomeCard() only ran via
@@ -1215,7 +1314,19 @@ function renderHeroOfferCopy(item) {
   if (item.discount > 0 && item.original > item.price) {
     parts.push(t(`was ${price(item.original)}`, `আগে ছিল ${price(item.original)}`));
   }
-  priceEl.textContent = parts.join(" · ");
+  /* Loop 47 FE-1 (E6 P2-1): each price part is its own nowrap span
+     and the " · " separators are plain text, so the line wraps
+     BETWEEN parts on phones instead of one nowrap span forcing the
+     grid column wider than its track (clamped price line + hero
+     reflow CLS). Parts are numbers/prices only — no catalogue text. */
+  priceEl.replaceChildren(
+    ...parts.flatMap((part, i) => {
+      const span = document.createElement("span");
+      span.className = "hero-offer-part";
+      span.textContent = part;
+      return i ? [document.createTextNode(" · "), span] : [span];
+    }),
+  );
   nameEl.textContent = `— ${item.name}`;
   cta.href = `/commerce.html?view=product&id=${item.id}`;
   ctaLabel.textContent = t("View this deal", "এই ডিলটি দেখুন");
@@ -1531,7 +1642,7 @@ function renderDepartmentTiles() {
   <article class="category-card" tabindex="0" aria-label="${esc(local(tileTitle))}">
     <div class="category-copy">
       <h3>${local(tileTitle)}</h3>
-      <a class="category-explore" href="${categoryUrl(group)}">${local("Explore now")} →</a>
+      <a class="category-explore" href="${categoryUrl(group)}" aria-label="${esc(t(`Explore ${local(tileTitle)} now`, `${local(tileTitle)} এখনই দেখুন`))}">${local("Explore now")} →</a>
     </div>
     <div class="category-thumbs">${thumbs.join("")}</div>
   </article>`;
@@ -1601,6 +1712,13 @@ const isPromotedLocal = (item) => {
 function cleanCardHTML(item) {
   const stock = stockFor(item);
   const headline = state.bulk ? bulkUnitPrice(item, 20) : item.price;
+  /* Loop 51 FE-1 (E1 P3-4): bulk unit price = listed retail price
+     unless a real bundle price applies — say which, and the CTA
+     offers a quote instead of implying tiered wholesale pricing. */
+  const bulkBundle = state.bulk && headline < item.price;
+  const bulkLabel = bulkBundle
+    ? t("/ unit bundle price · MOQ 20", "/ পণ্য বান্ডেল দামে · ন্যূনতম ২০টি")
+    : t("/ unit at listed price · MOQ 20", "/ পণ্য তালিকাভুক্ত দামে · ন্যূনতম ২০টি");
   /* Council Loop 1 F1: the title is a <button> and -webkit-line-clamp
      does not hold on button elements (scrollHeight 55 > clientHeight
      44 — a sliced 3rd line leaks). The clamp lives on an inner
@@ -1647,9 +1765,9 @@ function cleanCardHTML(item) {
       </div>
       <div class="product-info">
         <h3><button class="product-title" type="button" data-product="${item.id}"><span class="product-title-text">${esc(item.name)}</span></button></h3>
-        <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(headline)}</span>${state.bulk ? `<span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount && item.original > item.price ? `<s class="old-price">${price(item.original)}</s>` : ""}${!state.bulk && available(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="${t(`Add ${esc(item.name)} to cart`, `${esc(item.name)} কার্টে যোগ করুন`)}">${visual("shopping-cart-simple")}</button>` : ""}</div>
+        <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(headline)}</span>${state.bulk ? `<span class="product-bulk-label">${bulkLabel}</span>` : item.discount && item.original > item.price ? `<s class="old-price">${price(item.original)}</s>` : ""}${!state.bulk && available(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="${t(`Add ${esc(item.name)} to cart`, `${esc(item.name)} কার্টে যোগ করুন`)}">${visual("shopping-cart-simple")}</button>` : ""}</div>
         <p class="coins-note"${(!state.bulk && !available(item)) || item.choice || (state.bulk && stock < 20) ? "" : ` aria-hidden="true"`}>${state.bulk && stock < 20 ? `<span class="moq-stock-note">${stock === 0 ? t("Out of stock — below the 20-unit minimum", "স্টক শেষ — ২০ ইউনিটের ন্যূনতমের নিচে") : t(`Only ${stock} in stock — below the 20-unit minimum`, `স্টকে মাত্র ${displayNumber(stock)}টি — ২০ ইউনিটের ন্যূনতমের নিচে`)}</span>` : !state.bulk && !available(item) ? `<button class="result-action result-action--inline" type="button" data-product="${item.id}">${local("Check availability")}</button>` : item.choice ? local("Pay with coins at checkout") : ""}</p>
-        ${state.bulk ? `<button class="result-action result-bulk" type="button" data-product="${item.id}">${local("See wholesale pricing")}</button>` : ""}
+        ${state.bulk ? `<button class="result-action result-bulk" type="button" data-product="${item.id}">${bulkBundle ? local("See wholesale pricing") : t("Listed price — request a quote", "তালিকাভুক্ত দাম — কোট চান")}</button>` : ""}
       </div>
     </article>`;
 }
@@ -1789,9 +1907,12 @@ function dealsSkeletonHTML() {
   const reserveCoupons = displayCoupons().length > 0 ||
     (!couponFetchDone && couponFlag !== "0" && (isLoggedIn() || couponFlag === "1"));
   dealsCouponReserved = reserveCoupons;
-  const reserveBundles = (() => { try { return localStorage.getItem("nook-deals-bundles") === "1"; } catch { return false; } })();
-  const skelCard = `<article class="deals-skel-card skeleton-card" aria-hidden="true"><span class="skeleton skeleton-media"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span></article>`;
-  const rail = `<div class="rail" aria-hidden="true"><div class="rail-body"><div class="rail-track deals-carousel">${skelCard.repeat(6)}</div></div></div>`;
+  /* Loop 49 FE-1 (E1 P2): no rail reserve — the Today's-deals rail
+     rendered all 275 deals above the 18-card catalogue slice (293
+     cards, 18 duplicated, pager/range lying). The catalogue grid
+     below IS the paginated deals list now; the skeleton reserves
+     only head + coupon strip + pills, exactly what renderDealsView
+     paints, so the swap still moves nothing. */
   return `
     <header class="superdeals-head">
       <h2>${visual("lightning")} ${local("SuperDeals")} <span>— ${t("Up to …% off", "…% পর্যন্ত ছাড়")}</span></h2>
@@ -1799,10 +1920,7 @@ function dealsSkeletonHTML() {
     </header>
     ${reserveCoupons ? `<div class="coupon-carousel" aria-hidden="true"><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
     <p class="coupon-center-link" aria-hidden="true"><span class="skeleton deals-skel-link"></span></p>` : ""}
-    <div class="deal-pills" aria-hidden="true">${[110, 90, 130, 100, 120, 95].map((w) => `<span class="deal-pill deals-skel-pill skeleton" style="width:${w}px"></span>`).join("")}</div>
-    <h3 class="deals-subhead">${local("Today's deals")}</h3>
-    ${rail}
-    ${reserveBundles ? `<h3 class="deals-subhead">${local("Bundle deals")}</h3>${rail}` : ""}`;
+    <div class="deal-pills" aria-hidden="true">${[110, 90, 130, 100, 120, 95].map((w) => `<span class="deal-pill deals-skel-pill skeleton" style="width:${w}px"></span>`).join("")}</div>`;
 }
 function seedDealsSkeleton() {
   const view = get("deals-view");
@@ -1892,17 +2010,15 @@ function renderDealsView() {
   view.dataset.state = "ready";
   view.removeAttribute("aria-busy");
   const deals = catalog.filter((item) => item.discount >= 25 && stockFor(item) > 0);
-  const shown = dealDept === "all" ? deals : deals.filter((item) => item.category === dealDept);
-  const bundles = catalog.filter((item) => item.bundle || bundleFor(item));
-  /* Loop 38 FE-1 (E1 P3-4): a 0-result deals search still rendered
-     the full 275-card rail under "0 results" — a recommendation
-     flood, not a result. On a proven-empty catalogue the rail caps
-     at 18 and its heading says Recommended, so it reads as a
-     suggestion beside the honest empty state. Normal deals views
-     keep the full rail. */
-  const zeroResults = lastCatalogueTotal === 0;
-  const railShown = zeroResults ? shown.slice(0, 18) : shown;
-  const railBundles = zeroResults ? bundles.slice(0, 18) : bundles;
+  /* Loop 49 FE-1 (E1 P2): the Today's-deals + bundle rails rendered
+     the whole 275-deal set above the catalogue grid's 18-card page
+     slice — 293 cards, 18 duplicated, "1–18 of 275" and the 16-page
+     pager both lying, page 2 showing the same set. The grid below
+     is the one paginated deals list (18/page, deal pills filter it
+     via dealDept in findResultsRemote); this block is now only the
+     SuperDeals head + coupon carousel + category pills. A 0-result
+     deals search keeps the honest empty grid + fallback deals rail
+     inside the catalogue (placeDealsSection), no flood above it. */
   const coupons = displayCoupons().slice(0, 6);
   /* Loop 13 FE-1: coupon presence is unproven until the wallet/public
      fetch settles — hold the skeleton's same-height placeholder
@@ -1936,10 +2052,9 @@ function renderDealsView() {
       else if (walletCoupons) localStorage.setItem("nook-deals-coupons", "0");
       else if (localStorage.getItem("nook-deals-coupons") !== "0") localStorage.removeItem("nook-deals-coupons");
     }
-    if (bundles.length) localStorage.setItem("nook-deals-bundles", "1");
-    else localStorage.removeItem("nook-deals-bundles");
+    localStorage.removeItem("nook-deals-bundles"); /* Loop 49: bundle rail gone */
   } catch { /* private mode: reserve just stays absent-state */ }
-  if (!deals.length && !bundles.length && !coupons.length && !couponPlaceholder) {
+  if (!deals.length && !coupons.length && !couponPlaceholder) {
     setDealsHTML(view, `<p class="empty">No deals yet.</p>`);
     return;
   }
@@ -1952,20 +2067,9 @@ function renderDealsView() {
     ${coupons.length ? `<div class="coupon-carousel" aria-label="${local("Deal coupons")}">
       ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : pctOffLabel(coupon.percent)}${coupon.product ? t(` · on ${esc(coupon.productName)}`, ` · ${esc(coupon.productName)} পণ্যে`) : coupon.store ? storeScopeSuffix(coupon.storeName ?? coupon.store) : coupon.min ? t(` · over ${price(coupon.min)}`, ` · ${price(coupon.min)}-এর বেশি অর্ডারে`) : coupon.cap ? t(` · max ${price(coupon.cap)} off`, ` · সর্বোচ্চ ${price(coupon.cap)} ছাড়`) : ""}${coupon.expires_at ? t(` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, ` · ${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`) : ""} <button type="button" data-copy="${esc(coupon.code)}">${local("Copy")}</button></span>`).join("")}
     </div>
-    <p class="coupon-center-link"><a href="/?view=coupons#catalogue">${local("See all coupons in the Coupon Center")} ›</a></p>` : couponPlaceholder ? `<div class="coupon-carousel" aria-hidden="true"><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
+    <p class="coupon-center-link"><a href="/?view=coupons">${local("See all coupons in the Coupon Center")} ›</a></p>` : couponPlaceholder ? `<div class="coupon-carousel" aria-hidden="true"><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
     <p class="coupon-center-link" aria-hidden="true"><span class="skeleton deals-skel-link"></span></p>` : ""}
-    ${deals.length ? `<div class="deal-pills" role="group" aria-label="${local("Deal categories")}">${dealPills()}</div>
-    <h3 class="deals-subhead">${zeroResults ? t("Recommended deals", "প্রস্তাবিত ডিল") : local("Today's deals")}</h3>
-    <div class="rail"><div class="rail-body">
-      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous deals")}">‹</button>
-      <div class="rail-track deals-carousel">${railShown.map((item) => cleanCardHTML(item)).join("") || `<p class="empty">No deals in this category right now.</p>`}</div>
-      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next deals")}">›</button>
-    </div></div>` : ""}
-    ${bundles.length ? `<h3 class="deals-subhead">${local("Bundle deals")}</h3><div class="rail"><div class="rail-body">
-      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous bundle deals")}">‹</button>
-      <div class="rail-track deals-carousel">${railBundles.map((item) => cleanCardHTML(item)).join("")}</div>
-      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next bundle deals")}">›</button>
-    </div></div>` : ""}`);
+    ${deals.length ? `<div class="deal-pills" role="group" aria-label="${local("Deal categories")}">${dealPills()}</div>` : ""}`);
 }
 /* Loop 13 FE-1: start the wallet/public coupon fetch at boot, in
    parallel with catalogue hydration, instead of after two renders in
@@ -2072,6 +2176,14 @@ let feedArmed = false;
    Once the shopper takes manual control, the sentinel stays
    disarmed for this result set; each click is one page. */
 let feedManualOnly = false;
+/* Loop 53 FE-1 (E1 P3-2): Back from page 2 to ?q=shoe rendered
+   "1–33 of 33 / No more results" instead of page 1 — scroll
+   restoration parked the sentinel in its due zone and the
+   auto-append immediately re-loaded page 2. After a popstate
+   render, auto-append holds until a genuine user gesture
+   (wheel/touch/key/pointer); Load more + page links still work,
+   and scrolling on resumes the feed. */
+let feedPopstateHold = false;
 /* Loop 36 FE-1 (E1 P3): deals sentinel batching was non-uniform —
    parked at the bottom, the post-append chain kept the sentinel due
    (reserve fill + footer scroll compensation hold its viewport
@@ -2132,7 +2244,7 @@ function stopFeed(keepPagination = false) {
    zone bottom" — checked explicitly after every append, on
    scroll, and at feed start instead of trusting IO alone. */
 function sentinelDue() {
-  if (!feedArmed || feedManualOnly || feedChainHold || feedLoading || feedCapped || feedPage >= feedPages) return false;
+  if (!feedArmed || feedManualOnly || feedPopstateHold || feedChainHold || feedLoading || feedCapped || feedPage >= feedPages) return false;
   const sentinel = get("more-sentinel");
   if (!sentinel || sentinel.hidden) return false;
   return sentinel.getBoundingClientRect().top < window.innerHeight + 400;
@@ -2224,6 +2336,7 @@ function reserveNextFeedPage() {
   }
 }
 async function loadMoreFeed(manual = false) {
+  if (feedPopstateHold && !manual) return; /* Loop 53 FE-1: see feedPopstateHold */
   if (feedLoading || feedPage >= feedPages) return;
   if (feedCapped && !manual) return;
   /* Loop 34 FE-1: sentinel/IO/scroll triggers never fire after a
@@ -2279,9 +2392,10 @@ async function loadMoreFeed(manual = false) {
       const shown = get("product-grid").querySelectorAll(".product-card").length;
       /* Loop 33 FE-1: the feed can start past page 1 (?page=2), so
          the range is offset by the first page's start, not 1. */
-      get("result-count").textContent = res.total === 1
+      get("result-count").textContent = (res.total === 1
         ? t("1 result", "১টি ফলাফল")
-        : t(`${feedStart + 1}–${feedStart + shown} of ${res.total} results`, `${displayNumber(res.total)}টি ফলাফলের মধ্যে ${displayNumber(feedStart + 1)}–${displayNumber(feedStart + shown)}`);
+        : t(`${feedStart + 1}–${feedStart + shown} of ${res.total} results`, `${displayNumber(res.total)}টি ফলাফলের মধ্যে ${displayNumber(feedStart + 1)}–${displayNumber(feedStart + shown)}`)) +
+        (state.bulk ? t(" · stock for MOQ 20 only", " · শুধু ন্যূনতম ২০টির স্টক আছে এমন পণ্য") : "");
     }
     if (feedPage >= feedPages || !res.rows.length) stopFeed(true);
     else if (!manual && feedPage >= FEED_AUTO_CAP_PAGES) {
@@ -2368,6 +2482,19 @@ window.addEventListener("wheel", (e) => { if (e.deltaY > 0) feedScrollAttempt();
 window.addEventListener("touchmove", feedScrollAttempt, { passive: true });
 window.addEventListener("keydown", (e) => {
   if (["PageDown", "End", "ArrowDown", " "].includes(e.key)) feedScrollAttempt();
+});
+/* Loop 53 FE-1: a genuine scroll gesture releases the popstate
+   hold (programmatic scroll restoration does not fire these). */
+const releasePopstateHold = () => {
+  if (!feedPopstateHold) return;
+  feedPopstateHold = false;
+  if (sentinelDue()) queueFeedLoad();
+};
+window.addEventListener("wheel", releasePopstateHold, { passive: true });
+window.addEventListener("touchmove", releasePopstateHold, { passive: true });
+window.addEventListener("pointerdown", releasePopstateHold, { passive: true });
+window.addEventListener("keydown", (e) => {
+  if (["PageDown", "End", "ArrowDown", " "].includes(e.key)) releasePopstateHold();
 });
 /* Loop 7 I3: after the auto-append cap, one manual page per click.
    The button stays until the last page lands (loadMoreFeed re-shows
@@ -2508,8 +2635,18 @@ function scopeBrandFacetToResults() {
       try {
         let page = 1;
         let pages = 1;
+        /* Loop 49 FE-1: multi-value attrs union via repeated params,
+           or brand counts describe only the first value's set. */
+        const multiAttr = Object.values(state.attrs ?? {}).some((v) => v.length > 1);
         do {
-          const res = await fetchCatalogPage({ ...serverQuery, page });
+          const res = multiAttr
+            ? await fetchProductsPageRepeated([
+                ...Object.entries(serverQuery).filter(([key]) => !key.startsWith("attr_")),
+                ...Object.entries(state.attrs ?? {}).flatMap(([key, values]) =>
+                  values.map((value) => ["attr_" + key, value])),
+                ["page", page],
+              ])
+            : await fetchCatalogPage({ ...serverQuery, page });
           if (!res?.ok) throw new Error("brand facet count page failed");
           addRows(res.items);
           pages = res.total_pages || 1;
@@ -2744,7 +2881,8 @@ async function probeBrandPresence() {
     if (new URLSearchParams(location.search).get("view") === "coupons") return null;
     const isBrowse = Boolean(state.query || state.category !== "all" || state.sub || state.invalid?.length || state.order !== "featured" ||
       state.page > 1 || state.min !== "" || state.max !== "" || state.seller ||
-      state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk);
+      state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk ||
+      hasAttrFilter());
     if (!isBrowse) return null;
     if (state.category === "deals" || groupDepartments(state.category) !== null ||
       state.bulk || Object.values(state.attrs ?? {}).some((values) => values.length)) return null;
@@ -2793,14 +2931,52 @@ async function probeBrandPresence() {
    The link is a clean search for the corrected term — keeping the
    filters that may have caused the zero would just re-zero it. */
 const didYouMeanVerdicts = new Map();
+/* Loop 47 FE-1 (E1 P3-2): BN typo zero-results got no did-you-mean —
+   discovery.js didYouMean() tokenises on [^a-z0-9], so a Bangla
+   query yields no candidate, while the API itself corrects the
+   extra-letter class (জুতাা/মোবাইলল suggestions return shoe/phone
+   products). Candidates here are single-codepoint deletions of the
+   typed tokens (trailing deletion first — the filed class is a
+   doubled final letter), each proven against the real API before
+   it is presented, exactly like the Latin correction. No BN word
+   list is duplicated client-side, so this cannot drift from the
+   backend's Bangla map. Verdicts cache true/false (Latin) or the
+   proven correction string (BN). */
+function bnTypoCandidates(query) {
+  if (!/[\u0980-\u09FF]/.test(query)) return [];
+  const tokens = query.trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length || tokens.length > 4) return [];
+  const out = [];
+  const seen = new Set([query.trim()]);
+  tokens.forEach((token, ti) => {
+    const chars = [...token];
+    if (chars.length < 3) return;
+    for (let i = chars.length - 1; i >= 0 && out.length < 16; i--) {
+      const fixed = chars.filter((_, j) => j !== i).join("");
+      if ([...fixed].length < 2) continue;
+      const candidate = tokens.map((tok, j) => (j === ti ? fixed : tok)).join(" ");
+      if (seen.has(candidate)) continue;
+      seen.add(candidate);
+      out.push(candidate);
+    }
+  });
+  return out;
+}
+function didYouMeanInnerHTML(correction) {
+  return `${t("Did you mean", "আপনি কি বোঝাতে চেয়েছেন")} <a href="/?q=${encodeURIComponent(correction)}#catalogue">${esc(correction)}</a>?`;
+}
 function didYouMeanSlotHTML(query) {
   if (!query) return "";
-  const correction = didYouMean(query);
-  if (!correction) return "";
   const verdict = didYouMeanVerdicts.get(query.toLowerCase());
+  const correction =
+    didYouMean(query) || (typeof verdict === "string" ? verdict : "");
+  /* BN queries reserve the slot before the async proof lands, same
+     as Latin candidates; a BN query with no deletion candidate
+     (too short) gets no slot. */
+  if (!correction && !bnTypoCandidates(query).length) return "";
   const inner =
-    verdict === true
-      ? `${t("Did you mean", "আপনি কি বোঝাতে চেয়েছেন")} <a href="/?q=${encodeURIComponent(correction)}#catalogue">${esc(correction)}</a>?`
+    verdict === true || typeof verdict === "string"
+      ? didYouMeanInnerHTML(correction)
       : verdict === false
         ? t("Check the spelling, or try a shorter search.", "বানানটি দেখুন, অথবা ছোট করে খুঁজুন।")
         : "";
@@ -2808,20 +2984,35 @@ function didYouMeanSlotHTML(query) {
 }
 function verifyDidYouMean(query) {
   if (!query || didYouMeanVerdicts.has(query.toLowerCase())) return;
+  const fill = (verdict, correction) => {
+    didYouMeanVerdicts.set(query.toLowerCase(), verdict);
+    const slot = document.querySelector("[data-did-you-mean]");
+    if (!slot || slot.dataset.didYouMean !== query) return;
+    slot.innerHTML =
+      verdict === false
+        ? t("Check the spelling, or try a shorter search.", "বানানটি দেখুন, অথবা ছোট করে খুঁজুন।")
+        : didYouMeanInnerHTML(correction);
+  };
   const correction = didYouMean(query);
-  if (!correction) return;
-  fetchCatalogPage({ q: correction, per_page: 1 })
-    .then((page) => {
+  if (correction) {
+    fetchCatalogPage({ q: correction, per_page: 1 })
+      .then((page) => {
+        if (!page?.ok) return; /* API unreachable: no verdict, retry next render */
+        fill(page.total > 0, correction);
+      })
+      .catch(() => { /* slot stays reserved-empty; empty state already honest */ });
+    return;
+  }
+  const candidates = bnTypoCandidates(query);
+  if (!candidates.length) return;
+  (async () => {
+    for (const candidate of candidates) {
+      const page = await fetchCatalogPage({ q: candidate, per_page: 1 }).catch(() => null);
       if (!page?.ok) return; /* API unreachable: no verdict, retry next render */
-      const ok = page.total > 0;
-      didYouMeanVerdicts.set(query.toLowerCase(), ok);
-      const slot = document.querySelector("[data-did-you-mean]");
-      if (!slot || slot.dataset.didYouMean !== query) return;
-      slot.innerHTML = ok
-        ? `${t("Did you mean", "আপনি কি বোঝাতে চেয়েছেন")} <a href="/?q=${encodeURIComponent(correction)}#catalogue">${esc(correction)}</a>?`
-        : t("Check the spelling, or try a shorter search.", "বানানটি দেখুন, অথবা ছোট করে খুঁজুন।");
-    })
-    .catch(() => { /* slot stays reserved-empty; empty state already honest */ });
+      if (page.total > 0) return fill(candidate, candidate);
+    }
+    fill(false, "");
+  })();
 }
 async function render(opts = {}) {
   const seq = ++renderSeq;
@@ -2899,7 +3090,8 @@ async function render(opts = {}) {
      (CLS 0.020 @1280 on ?department=all&sub=zzz). */
   if (state.query || state.category !== "all" || state.sub || state.invalid?.length || state.order !== "featured" ||
     state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
-    state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk) {
+    state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk ||
+    hasAttrFilter()) {
     const earlyHeadline = document.querySelector(".sale-hero-headline");
     const earlyLines = earlyHeadline?.querySelectorAll("span");
     if (earlyLines?.[0]) earlyLines[0].textContent = pageTitleText();
@@ -2969,14 +3161,18 @@ async function render(opts = {}) {
      still pending the facet stays visible at its final place. */
   const catalogEmpty = isCatalogLoaded() && products.length === 0 && total === 0;
   const { query, category, sub } = state;
-  get("search").value = query;
+  /* Loop 48 FE-1 (E3 P3-3): never overwrite the search box mid-typing
+     — an other-tab auth sync re-renders home, and this line wiped the
+     shopper's unsubmitted text back to the URL query. */
+  if (document.activeElement !== get("search")) get("search").value = query;
   get("sort").value = state.order;
   /* Loop 27 FE-1: sub (and any invalid param) is a browse view too —
      ?department=all&sub=zzz used to render 0 results under the home
      hero/title because sub was missing here. */
   const isBrowse = Boolean(query || category !== "all" || sub || state.invalid?.length || state.order !== "featured" ||
     state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
-    state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk);
+    state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk ||
+    hasAttrFilter());
   const isDealsView = category === "deals";
   /* PK-F-B: Coupon Center (?view=coupons) — its own page over the
      homepage shell. It is NOT a department (discovery.js searchState
@@ -3051,6 +3247,25 @@ async function render(opts = {}) {
   facets.innerHTML = homeVisible
     ? homeFacetHTML + ratingNote
     : searchFilters(state, { chipsHref: (next) => urlState(next) }) + ratingNote;
+  /* Loop 51 FE-1 round 2 (R item 6 note): root search/browse jumped
+     h1 (hero title; #catalogue-title h2 hidden in title mode) ->
+     h3 Filters/cards. Same sr-only h2 the commerce search page
+     carries (suite.js), placed before .catalogue-body — outside the
+     facet <details>, so it stays in the heading order on phones
+     where the facet collapses. Home keeps its visible catalogue h2
+     and deals its SuperDeals h2, so neither gets a duplicate. */
+  const catalogueHeading = get("catalogue-filters-heading");
+  if (isBrowse && !isDealsView && !isCouponsView) {
+    const headingText = t("Filters and products", "ফিল্টার ও পণ্য");
+    if (catalogueHeading) {
+      if (catalogueHeading.textContent !== headingText) catalogueHeading.textContent = headingText;
+    } else {
+      get("catalogue")?.querySelector(".catalogue-body")
+        ?.insertAdjacentHTML("beforebegin", `<h2 class="sr-only" id="catalogue-filters-heading">${headingText}</h2>`);
+    }
+  } else {
+    catalogueHeading?.remove();
+  }
   /* SFE1 (Loop 2, zero-result CLS): total===0 ⇒ the scoped Brand list
      is necessarily empty, and the async scopeBrandFacetToResults pass
      hides the group ~1–2s after paint — the facet shrank ~570px late
@@ -3195,11 +3410,13 @@ async function render(opts = {}) {
     }
   }
   get("result-count").textContent =
-    total === 1
+    (total === 1
       ? t("1 result", "১টি ফলাফল")
       : total
         ? t(`${start + 1}–${start + matches.length} of ${total} results`, `${displayNumber(total)}টি ফলাফলের মধ্যে ${displayNumber(start + 1)}–${displayNumber(start + matches.length)}`)
-        : t("0 results", "কোনো ফলাফল নেই");
+        : t("0 results", "কোনো ফলাফল নেই")) +
+    /* Loop 51 FE-1 (E1 P3-4): bulk pool excludes stock<MOQ (discovery.js). */
+    (state.bulk ? t(" · stock for MOQ 20 only", " · শুধু ন্যূনতম ২০টির স্টক আছে এমন পণ্য") : "");
   get("result-pages").innerHTML = pageLinks(state, pages);
   /* Loop 33 FE-1 (E1 P3-C2, supersedes Loop 5's hidden nav): the
      numbered links + Load more are visible on multi-page browse
@@ -3483,12 +3700,12 @@ function showQuickView(id) {
     <div class="qv-home-photo">${photo(item)}</div>
     <h3 class="qv-home-name">${esc(item.name)}</h3>
     <p class="listing-rating">${item.seller && typeof item.rating !== "number" ? local("New listing") : `<span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}`}</p>
-    <p class="qv-home-price"><span class="money${item.discount ? " sale" : ""}">${price(state.bulk ? bulkUnitPrice(item, 20) : item.price)}</span>${state.bulk ? ` <span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount ? ` <s class="old-price">${price(item.original)}</s>` : ""}</p>
+    <p class="qv-home-price"><span class="money${item.discount ? " sale" : ""}">${price(state.bulk ? bulkUnitPrice(item, 20) : item.price)}</span>${state.bulk ? ` <span class="product-bulk-label">${bulkUnitPrice(item, 20) < item.price ? t("/ unit bundle price · MOQ 20", "/ পণ্য বান্ডেল দামে · ন্যূনতম ২০টি") : t("/ unit at listed price · MOQ 20", "/ পণ্য তালিকাভুক্ত দামে · ন্যূনতম ২০টি")}</span>` : item.discount ? ` <s class="old-price">${price(item.original)}</s>` : ""}</p>
     ${state.bulk && stock < 20 ? `<p class="moq-stock-note">${stock === 0 ? t("Out of stock — below the 20-unit minimum", "স্টক শেষ — ২০ ইউনিটের ন্যূনতমের নিচে") : t(`Only ${stock} in stock — below the 20-unit minimum`, `স্টকে মাত্র ${displayNumber(stock)}টি — ২০ ইউনিটের ন্যূনতমের নিচে`)}</p>` : ""}
     ${item.freeShipping ? `<p class="ship-note">${local("Free shipping on orders of ৳1,500 or more")}</p>` : ""}
     <p class="listing-seller">${t("Sold by", "বিক্রেতা")} <a href="/commerce.html?view=store&id=${esc(store.id)}">${esc(store.name)}</a></p>
     ${state.bulk
-      ? `<a class="solid qv-home-add" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}&mode=bulk">${local("See wholesale pricing")}</a>`
+      ? `<a class="solid qv-home-add" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}&mode=bulk">${bulkUnitPrice(item, 20) < item.price ? local("See wholesale pricing") : t("Listed price — request a quote", "তালিকাভুক্ত দাম — কোট চান")}</a>`
       : `<label class="qv-home-qty-label">${local("Quantity")} <span class="qv-home-stepper"><button type="button" class="qv-home-qty-btn" data-qv-qty="-1" aria-label="${local("Decrease quantity")}">−</button><span class="qv-home-qty" aria-live="polite">1</span><button type="button" class="qv-home-qty-btn" data-qv-qty="1" aria-label="${local("Increase quantity")}">+</button></span></label>
     <p class="muted">${t(`${stock} available`, `${bnDigits(stock)}টি উপলব্ধ`)}</p>
     <button type="button" class="solid qv-home-add" data-qv-add="${item.id}">${local("Add to cart")}</button>`}
@@ -3710,10 +3927,13 @@ document.addEventListener("click", async (event) => {
   }
 });
 function commitResults(scroll = false) {
-  return render().then(() => {
-    history.pushState(null, "", urlState(state));
-    if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
-  });
+  feedPopstateHold = false; /* Loop 53 FE-1: fresh navigation, feed may auto-load */
+  /* Loop 51 FE-1 (E1 P3-1): URL synced only after render() settled
+     (2-4s lag — share/back copied the old URL). Push first; state
+     is already final and render reads state, not location. */
+  history.pushState(null, "", urlState(state));
+  if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
+  return render();
 }
 get("search-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -3808,6 +4028,9 @@ document.addEventListener("click", async (event) => {
   }
 });
 window.addEventListener("popstate", async () => {
+  /* Loop 53 FE-1 (E1 P3-2): hold auto-append across the
+     scroll-restoration landing (see feedPopstateHold). */
+  feedPopstateHold = true;
   state = searchState(new URLSearchParams(location.search));
   choiceOnly = state.choice;
   await render();
@@ -4138,5 +4361,23 @@ window.addEventListener("focus", () => {
   if (isLoggedIn() !== loggedIn) {
     refreshServerState();
   }
+});
+/* Loop 48 FE-1 (E3 P3-3): other-tab auth sync for home. A token
+   removed/set/swapped in another tab fires "storage" here (never in
+   the tab that wrote it, so no reload loop); re-dispatch the same
+   nook:auth-changed the in-page login/logout paths use — the welcome
+   title gate (index.html), header account trigger + seller-role
+   revalidation (storefront.js) and refreshServerState above all
+   repaint from the live token: logout -> guest card, login/switch ->
+   re-booted cart/wishlist/coupons identity. Mid-typing text/focus
+   survive (render() no longer overwrites the focused search box).
+   If a server refresh is already in flight it captured the
+   old token's state, so queue one more pass after it settles. */
+window.addEventListener("storage", (event) => {
+  if (event.key !== null && event.key !== "nook-token") return;
+  if (event.key === "nook-token" && event.oldValue === event.newValue) return;
+  const inFlight = serverRefresh;
+  window.dispatchEvent(new CustomEvent("nook:auth-changed"));
+  if (inFlight) void inFlight.then(() => refreshServerState());
 });
 

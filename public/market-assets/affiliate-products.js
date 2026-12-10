@@ -102,6 +102,9 @@
     if (rate === null || rate === undefined) return null;
     var pct = rate <= 1 ? rate * 100 : rate;
     var s = (Math.round(pct * 100) / 100).toString();
+    /* L53 P3-18: BN digits in BN (shell sets html lang). */
+    if (typeof document !== "undefined" && document.documentElement.lang === "bn")
+      s = s.replace(/\d/g, function (d) { return "০১২৩৪৫৬৭৮৯"[Number(d)]; });
     return s + "%";
   }
 
@@ -941,11 +944,14 @@
         if (state.items.length) paintBrowse();
       }).catch(function (err) {
         if (!alive()) return;
-        var msg = err && err.message ? String(err.message) : "";
-        toast(msg
-          ? t("Couldn't generate the link: ", "লিংক তৈরি করা যায়নি: ") + msg
-          : t("Couldn't generate the link. Please try again.",
-              "লিংক তৈরি করা যায়নি। আবার চেষ্টা করুন।"));
+        /* L50 P3-19: localized copy only, never raw server text. */
+        var msg = String((err && err.message) || "").toLowerCase();
+        toast(msg.indexOf("not found") !== -1
+          ? t("This product is no longer available to promote.", "এই পণ্যটি আর প্রচারের জন্য উপলব্ধ নেই।")
+          : err && err.status === 429
+            ? t("Too many tries — please wait a moment and try again.", "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।")
+            : t("Couldn't generate the link. Please try again.",
+                "লিংক তৈরি করা যায়নি। আবার চেষ্টা করুন।"));
       }).then(function () {
         state.generating.delete(String(id));
         if (btn && document.contains(btn)) {
