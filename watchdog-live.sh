@@ -116,6 +116,26 @@ if [ "$token_ok" -eq 1 ]; then
       log "tunnel: sarah-dnsfwd restart FAILED"
     fi
   fi
+  # cloudflared edge dials 127.0.0.1:7844 — sarah-relay. VM replacement-e
+  # unit hariye gele tunnel "connection refused" retry loop-e thake ar
+  # public 530 (2026-12-10 09:03 Dhaka). dnsfwd-er motoi ensure koro,
+  # tunnel start-er AGE.
+  RELAY_SRC="$HOME/workspace/SARAH/systemd/sarah-relay.service"
+  RELAY_DST=/etc/systemd/system/sarah-relay.service
+  if [ -f "$RELAY_SRC" ] && ! cmp -s "$RELAY_SRC" "$RELAY_DST" 2>/dev/null; then
+    cp "$RELAY_SRC" "$RELAY_DST" && systemctl daemon-reload && systemctl enable sarah-relay.service >/dev/null 2>&1
+    log "tunnel: installed sarah-relay.service (nook-tunnel dependency)"
+  fi
+  if ! systemctl is-active --quiet sarah-relay.service; then
+    log "tunnel: sarah-relay down — starting (nook-tunnel dependency)"
+    systemctl start sarah-relay.service >/dev/null 2>&1
+    sleep 2
+    if systemctl is-active --quiet sarah-relay.service; then
+      log "tunnel: sarah-relay back up"
+    else
+      log "tunnel: sarah-relay restart FAILED"
+    fi
+  fi
   if ! cmp -s "$UNIT_SRC" "$UNIT_DST" 2>/dev/null; then
     cp "$UNIT_SRC" "$UNIT_DST" && systemctl daemon-reload && systemctl enable nook-tunnel.service >/dev/null 2>&1
     log "tunnel: installed nook-tunnel.service"
@@ -125,7 +145,17 @@ if [ "$token_ok" -eq 1 ]; then
     systemctl start nook-tunnel.service >/dev/null 2>&1
     sleep 5
   fi
-  if curl -sf --max-time 10 -x "$PROXY" "$PUBLIC_URL/" >/dev/null 2>&1; then
+  # Tunnel register hote ~1 min lagte pare (relay uthar por retry backoff);
+  # ekbar check-e FAILED log dile bhul alarm hoy. 60s porjonto retry.
+  public_ok=0
+  for _try in 1 2 3 4 5 6; do
+    if curl -sf --max-time 10 -x "$PROXY" "$PUBLIC_URL/" >/dev/null 2>&1; then
+      public_ok=1
+      break
+    fi
+    sleep 10
+  done
+  if [ "$public_ok" -eq 1 ]; then
     if [ "$(cat "$URL_FILE" 2>/dev/null)" != "$PUBLIC_URL" ]; then
       echo "$PUBLIC_URL" > "$URL_FILE"
       log "tunnel back up: $PUBLIC_URL"
@@ -140,4 +170,19 @@ if [ "$token_ok" -eq 1 ]; then
   fi
 else
   log "tunnel: waiting for Cloudflare tunnel credentials in systemd/"
+fi
+
+# --- deploy watchdog (Mahin order 2026-12-10: git push -> instant live) ---
+# systemd unit hariye gele (VM replacement) ekhan theke reinstall.
+DEPLOY_SRC="$NOOK/systemd/nook-deploy-watch.service"
+DEPLOY_DST=/etc/systemd/system/nook-deploy-watch.service
+if [ -f "$DEPLOY_SRC" ]; then
+  if ! cmp -s "$DEPLOY_SRC" "$DEPLOY_DST" 2>/dev/null; then
+    cp "$DEPLOY_SRC" "$DEPLOY_DST" && systemctl daemon-reload && systemctl enable nook-deploy-watch.service >/dev/null 2>&1
+    log "deploy-watch: installed nook-deploy-watch.service"
+  fi
+  if ! systemctl is-active --quiet nook-deploy-watch.service; then
+    systemctl start nook-deploy-watch.service >/dev/null 2>&1
+    log "deploy-watch: started nook-deploy-watch.service"
+  fi
 fi
