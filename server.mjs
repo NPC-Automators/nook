@@ -1619,6 +1619,10 @@ const configuredSiteOrigin = (() => {
 })();
 const allowedSiteHosts = new Set([
   "nook.npcautomators.com",
+  "admin.nook.npcautomators.com",
+  "affiliate.nook.npcautomators.com",
+  "admin-nook.npcautomators.com",
+  "affiliate-nook.npcautomators.com",
   ...(process.env.ALLOWED_HOSTS ?? "")
     .split(",")
     .map((entry) => entry.trim().toLowerCase().replace(/\.$/, ""))
@@ -4716,13 +4720,22 @@ createServer(async (request, response) => {
     // static path below gives it image/png, ETag/range/304 and
     // (via the cacheControl guard) the same 1h must-revalidate
     // policy as the linked path, never immutable.
+    const portalHost = (request.headers.host ?? "").trim().toLowerCase().split(":")[0];
+    const portalRoot =
+      portalHost === "admin.nook.npcautomators.com" ||
+      portalHost === "admin-nook.npcautomators.com"
+        ? "/admin.html"
+        : portalHost === "affiliate.nook.npcautomators.com" ||
+            portalHost === "affiliate-nook.npcautomators.com"
+          ? "/affiliate.html"
+          : "/index.html";
     const servedPath =
       path === "/apple-touch-icon.png"
         ? "/icons/apple-touch-icon.png"
         : unversionAssetPath(path);
     const file = resolve(
       root,
-      "." + (servedPath === "/" ? "/index.html" : servedPath),
+      "." + (servedPath === "/" ? portalRoot : servedPath),
     );
     if (!file.startsWith(root.endsWith(sep) ? root : root + sep)) {
       await sendNotFound(request, response, url, path);
