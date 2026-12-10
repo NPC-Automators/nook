@@ -212,7 +212,11 @@ async fn list_notifications(
     auth: AuthUser,
     Query(pagination): Query<Pagination>,
     Query(filter): Query<NotificationFilter>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Paginated<NotificationView>>> {
+    // Loop 41 strict params: FE sends page/per_page/lang only
+    // (suite.js, seller.js); `read` is the documented filter.
+    crate::models::validate_query_params(&raw_query, &["page", "per_page", "read", "lang"])?;
     let read_sql: &str = match filter.read {
         Some(true) => "AND read = 1",
         Some(false) => "AND read = 0",
@@ -425,6 +429,7 @@ mod tests {
                         read: None,
                         lang: None,
                     }),
+                    Query(vec![]),
                 )
                 .await
                 .unwrap()
@@ -509,6 +514,7 @@ mod tests {
                     auth,
                     Query(Pagination::default()),
                     Query(NotificationFilter { read: None, lang }),
+                    Query(vec![]),
                 )
                 .await
                 .unwrap()

@@ -52,7 +52,7 @@ use crate::models::user::{
     UpdateMeRequest, User,
 };
 use crate::models::ApiResponse;
-use crate::ratelimit::{check_rate_window, check_write_churn, limits::REGISTER_PER_HOUR};
+use crate::ratelimit::check_write_churn;
 use crate::routes::orders::restore_orders_for_deleted_user;
 use crate::routes::products::recompute_product_rating;
 use crate::state::AppState;
@@ -284,7 +284,7 @@ fn check_auth_lockout(ip: Option<&str>, email: &str) -> Result<()> {
         remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("ip", ip)));
     }
     match remaining {
-        Some(secs) => Err(ApiError::too_many_requests_retry_after(
+        Some(secs) => Err(ApiError::too_many_requests(
             "too many failed attempts; try again later",
             secs,
         )),
@@ -327,7 +327,7 @@ fn check_password_action_lockout(ip: Option<&str>, user_id: &str) -> Result<()> 
         remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("pwd-action-ip", ip)));
     }
     match remaining {
-        Some(secs) => Err(ApiError::too_many_requests_retry_after(
+        Some(secs) => Err(ApiError::too_many_requests(
             "too many failed attempts; try again later",
             secs,
         )),
@@ -437,22 +437,11 @@ pub async fn register(
     let email = normalize_email(&req.email);
     check_auth_lockout(ip_str.as_deref(), &email)?;
     // Backend phase, F-04: cap account creation per IP (10/hour).
-    // The lockout tracker above only counts failures, so a bot could
-    // otherwise mass-create accounts unchecked. Only enforced when
-    // the peer IP is known (production via ConnectInfo); direct
-    // handler calls in tests pass None and skip it. Attempts count,
-    // not just successes — the shared limiter has no peek. Keyed by
-    // the IP address WITHOUT the ephemeral port: `SocketAddr`'s
-    // `to_string()` includes the port, so every connection would get
-    // a fresh key and the cap would never trigger.
-    if let Some(addr) = ip.as_ref() {
-        check_rate_window(
-            "register",
-            &addr.0.ip().to_string(),
-            REGISTER_PER_HOUR,
-            Duration::from_secs(3600),
-        )?;
-    }
+    // Loop 43: counted in the `ratelimit` middleware BEFORE this
+    // handler (key `register:{ip}`), so malformed bodies that
+    // 422 in the JSON extractor also decrement — counting here,
+    // after extraction, left invalid-register spam unbudgeted.
+    // Do not re-add a handler-side check: it would double-count.
     match register_inner(&state, req, &email).await {
         Ok(ok) => {
             clear_auth_failures(&email);
@@ -744,7 +733,7 @@ fn check_reset_limit(ip: Option<&str>, email: &str, kind: &str) -> Result<()> {
             .max(tracker.locked_remaining_secs(&auth_key(&format!("reset-{kind}-ip"), ip)));
     }
     match remaining {
-        Some(secs) => Err(ApiError::too_many_requests_retry_after(
+        Some(secs) => Err(ApiError::too_many_requests(
             "too many reset attempts; try again later",
             secs,
         )),
@@ -1825,7 +1814,7 @@ mod tests {
         .unwrap_err();
         assert!(matches!(
             err,
-            ApiError::TooManyRequestsRetryAfter(_, seconds)
+            ApiError::TooManyRequests(_, seconds)
                 if (1..=AUTH_LOCKOUT.as_secs()).contains(&seconds)
         ));
         // A different email is unaffected (per-email scoping).
@@ -2166,7 +2155,7 @@ mod tests {
         .unwrap_err();
         assert!(matches!(
             err,
-            ApiError::TooManyRequestsRetryAfter(_, seconds)
+            ApiError::TooManyRequests(_, seconds)
                 if (1..=AUTH_LOCKOUT.as_secs()).contains(&seconds)
         ));
     }
@@ -2481,7 +2470,7 @@ mod tests {
         .unwrap_err();
         assert!(matches!(
             err,
-            ApiError::TooManyRequestsRetryAfter(_, seconds)
+            ApiError::TooManyRequests(_, seconds)
                 if (1..=AUTH_LOCKOUT.as_secs()).contains(&seconds)
         ));
     }

@@ -55,7 +55,7 @@ pub const UPLOAD_RETRY_AFTER_SECS: u64 = 5;
 /// "too many requests: too many uploads in progress; try again in
 /// a few seconds" — byte-identical to the FE proxy envelope.
 fn too_many_uploads() -> ApiError {
-    ApiError::too_many_requests_retry_after(
+    ApiError::too_many_requests(
         "too many uploads in progress; try again in a few seconds",
         UPLOAD_RETRY_AFTER_SECS,
     )

@@ -135,7 +135,7 @@ dialog.auth-premium :focus-visible {
   color: var(--ink, #19191F);
   margin: 48px 0 0;
 }
-.auth-brand-heading .auth-accent { color: var(--red-text, #C2410C); }
+.auth-brand-heading .auth-accent { color: var(--red, #F45116); }
 
 .auth-brand-desc {
   font-size: 18px;
@@ -177,21 +177,6 @@ dialog.auth-premium :focus-visible {
   line-height: 1.25;
   color: var(--ink, #19191F);
 }
-
-/* Audit U14/F09: one honest support line replaces the generic
-   Exclusive/Secure/24-7 feature tiles. */
-.auth-support-note {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  margin-top: 28px;
-  max-width: 440px;
-  font-size: 14px;
-  line-height: 1.5;
-  font-weight: 600;
-  color: var(--ink, #19191F);
-}
-.auth-support-note .auth-feature-icon { flex: none; }
 
 .auth-illustration {
   margin-top: auto;
@@ -297,16 +282,7 @@ dialog.auth-premium .suite-form input:not([type="hidden"]) {
   color: var(--ink, #19191F);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
-/* Audit U05: placeholder was --faint (#92929A, 3.09:1 on white);
-   --muted (#66666F) is 5.68:1. Field help itself is persistent text
-   (.auth-field-hint), not placeholder-only. */
-dialog.auth-premium .suite-form input:not([type="hidden"])::placeholder { color: var(--muted, #66666F); }
-.auth-field-hint {
-  font-size: 13px;
-  line-height: 1.4;
-  font-weight: 500;
-  color: var(--muted, #66666F);
-}
+dialog.auth-premium .suite-form input:not([type="hidden"])::placeholder { color: var(--faint, #92929A); }
 dialog.auth-premium .suite-form .auth-input-wrap--plain input:not([type="hidden"]) {
   /* D4-23 port: entered text starts at the same x as icon fields. */
   padding-left: 46px;
@@ -325,7 +301,7 @@ dialog.auth-premium .suite-form input:not([type="hidden"]):focus {
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: var(--muted, #66666F);
+  color: var(--faint, #92929A);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -354,7 +330,7 @@ dialog.auth-premium .suite-form .auth-submit {
   min-height: 58px;
   border: 0;
   border-radius: 999px;
-  background: var(--brand-button, #C2410C);
+  background: var(--red, #F45116);
   color: #fff;
   font-family: Jakarta, system-ui, sans-serif;
   font-size: 16px;
@@ -368,7 +344,7 @@ dialog.auth-premium .suite-form .auth-submit {
   box-shadow: 0 10px 24px rgba(244, 81, 22, 0.28);
   transition: background 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
 }
-dialog.auth-premium .suite-form .auth-submit:hover { background: var(--brand-button-hover, #AB390B); }
+dialog.auth-premium .suite-form .auth-submit:hover { background: var(--red-dark, #E8490B); }
 dialog.auth-premium .suite-form .auth-submit:disabled {
   opacity: 0.75;
   cursor: wait;
@@ -400,7 +376,7 @@ dialog.auth-premium .suite-form .auth-submit svg { width: 20px; height: 20px; fl
   gap: 16px;
   font-size: 14px;
   line-height: 1;
-  color: var(--muted, #66666F);
+  color: var(--faint, #92929A);
   white-space: nowrap;
 }
 .auth-divider span { flex: 1; height: 1px; background: var(--line, #EAEAEA); }
@@ -423,17 +399,6 @@ dialog.auth-premium .suite-form .auth-submit svg { width: 20px; height: 20px; fl
   border-color: var(--line, #EAEAEA);
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(10, 15, 20, 0.08);
-}
-/* Audit F04: providers are not wired yet — buttons are genuinely
-   disabled (not click-to-reveal), with the availability note always
-   visible under the row. */
-.auth-social-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-.auth-social-btn:disabled:hover {
-  transform: none;
-  box-shadow: none;
 }
 .auth-social-btn:active { transform: translateY(0); box-shadow: none; }
 .auth-social-btn svg { width: 26px; height: 26px; display: block; }
@@ -479,7 +444,7 @@ dialog.auth-premium .auth-switch-btn {
   gap: 4px;
   border: 0;
   background: transparent;
-  color: var(--red-text, #C2410C);
+  color: var(--red, #F45116);
   font-family: Jakarta, system-ui, sans-serif;
   font-size: 15px;
   font-weight: 700;
@@ -550,7 +515,6 @@ dialog.auth-premium .auth-switch-btn svg { width: 16px; height: 16px; }
   .auth-brand-heading { font-size: 22px; margin-top: 0; }
   .auth-brand-desc,
   .auth-features,
-  .auth-support-note,
   .auth-illustration { display: none; }
   .auth-form-col {
     padding: 12px 20px 12px;

@@ -31,13 +31,27 @@ use serde_json::json;
 use crate::error::ApiError;
 
 /// Bound on tracked keys so a flood of distinct keys cannot grow the
-/// map without limit; when full, expired windows are pruned.
+/// map without limit (Loop 30 P2). At the cap, EXPIRED windows are
+/// evicted first; if every tracked window is still active, a NEW
+/// key is refused (429) rather than inserted past the cap or
+/// evicting a live window — evicting a live window would reset
+/// that key's limit, so a flood could launder its own hourly
+/// register/contact window by minting 10 000 throwaway keys.
+/// Existing keys are never refused by the cap. Same fail-closed
+/// shape as `upload_gate`.
 const MAX_TRACKED_KEYS: usize = 10_000;
 
 #[derive(Debug, Clone, Copy)]
 struct Window {
     count: u32,
     started: Instant,
+    /// This entry's OWN window length. The old prune compared every
+    /// entry against the CALLER's window, so a 60 s check at the cap
+    /// deleted hourly (and 24 h) windows started >60 s ago —
+    /// resetting REGISTER/CONTACT/product-creation caps — while an
+    /// hourly check kept dead 60 s windows for an hour (Loop 30 P2,
+    /// hourly prune bug).
+    window: Duration,
 }
 
 #[derive(Debug)]
@@ -69,26 +83,54 @@ impl RateLimiter {
         self.check_info_n(key, limit, window, 1)
     }
 
+    /// Report `key`'s current window WITHOUT consuming an event
+    /// (Loop 42): the register handler owns the 10/hour cap, so
+    /// the middleware peeks after the handler runs to put truthful
+    /// `RateLimit-*` headers on success and error alike. An
+    /// absent/expired window reports the full allowance.
+    pub fn peek_info(&self, key: &str, limit: u32, window: Duration) -> RateCheck {
+        let now = Instant::now();
+        match self.windows.get(key) {
+            Some(entry) if now.duration_since(entry.started) < window => RateCheck {
+                allowed: entry.count <= limit,
+                remaining: limit.saturating_sub(entry.count),
+                reset_secs: window
+                    .as_secs()
+                    .saturating_sub(now.duration_since(entry.started).as_secs())
+                    .max(1),
+            },
+            _ => RateCheck {
+                allowed: true,
+                remaining: limit,
+                reset_secs: window.as_secs().max(1),
+            },
+        }
+    }
+
     /// Check `n` events at once (Loop 16, BE-7: one validate-many
     /// request guesses up to 10 coupon codes, so it must cost 10
     /// attempts, not 1). The whole batch is allowed or blocked
     /// together; a blocked batch still consumes its attempts, like a
     /// blocked single check does.
     pub fn check_info_n(&mut self, key: &str, limit: u32, window: Duration, n: u32) -> RateCheck {
-        if self.windows.len() >= MAX_TRACKED_KEYS {
-            let now = Instant::now();
-            self.windows
-                .retain(|_, w| now.duration_since(w.started) < window);
-        }
         let now = Instant::now();
+        if let Err(reset_secs) = self.admit(key, now) {
+            return RateCheck {
+                allowed: false,
+                remaining: 0,
+                reset_secs,
+            };
+        }
         let entry = self.windows.entry(key.to_string()).or_insert(Window {
             count: 0,
             started: now,
+            window,
         });
         if now.duration_since(entry.started) >= window {
             entry.count = 0;
             entry.started = now;
         }
+        entry.window = window;
         entry.count = entry.count.saturating_add(n.max(1));
         let elapsed_secs = now.duration_since(entry.started).as_secs();
         if entry.count > limit {
@@ -106,9 +148,41 @@ impl RateLimiter {
         }
     }
 
+    /// Evict windows expired by their OWN length. Returns how many
+    /// were removed. Only called at the cap, so the O(n) scan is
+    /// paid only under a distinct-key flood.
+    fn prune_expired(&mut self, now: Instant) -> usize {
+        let before = self.windows.len();
+        self.windows
+            .retain(|_, w| now.duration_since(w.started) < w.window);
+        before - self.windows.len()
+    }
+
+    /// May `key` be tracked? Existing keys always; new keys only
+    /// below the cap (after evicting expired windows). `Err(secs)`
+    /// is the soonest any tracked window expires — the honest
+    /// Retry-After for a cap refusal.
+    fn admit(&mut self, key: &str, now: Instant) -> Result<(), u64> {
+        if self.windows.contains_key(key) || self.windows.len() < MAX_TRACKED_KEYS {
+            return Ok(());
+        }
+        self.prune_expired(now);
+        if self.windows.len() < MAX_TRACKED_KEYS {
+            return Ok(());
+        }
+        let soonest = self
+            .windows
+            .values()
+            .map(|w| w.window.saturating_sub(now.duration_since(w.started)))
+            .min()
+            .unwrap_or(Duration::from_secs(60));
+        Err((soonest.as_secs() + u64::from(soonest.subsec_nanos() > 0)).max(1))
+    }
+
     /// Allow one event for `key` (max `limit` per `window`)? Returns
-    /// `Ok(())` when allowed, `Err(TooManyRequests)` when the window
-    /// is exhausted. A new window starts when the old one expires.
+    /// `Ok(())` when allowed, `Err(TooManyRequests)` (carrying the
+    /// window's real remaining seconds) when it is exhausted. A new
+    /// window starts when the old one expires.
     pub fn check(&mut self, key: &str, limit: u32, window: Duration) -> Result<(), ApiError> {
         self.check_n(key, limit, window, 1)
     }
@@ -132,27 +206,72 @@ impl RateLimiter {
         window: Duration,
         n: u32,
     ) -> Result<(), ApiError> {
-        if self.windows.len() >= MAX_TRACKED_KEYS {
-            let now = Instant::now();
-            self.windows
-                .retain(|_, w| now.duration_since(w.started) < window);
-        }
+        self.check_n_info(key, limit, window, n)
+            .map(|_| ())
+            .map_err(|(err, _)| err)
+    }
+
+    /// [`Self::check_n`] plus the [`RateCheck`] numbers, on
+    /// success AND on refusal (Loop 45, E7 P3): a handler that
+    /// charges in-handler (checkout preview's coupon-oracle
+    /// cap) needs them to stamp `RateLimit-*` headers on
+    /// whatever response follows — success, a later 400, or
+    /// the 429 itself. Semantics are `check_n`'s exactly: a
+    /// blocked batch consumes nothing, so `remaining` on
+    /// refusal is the allowance still in the window (which a
+    /// smaller batch may still fit), not a pinned 0.
+    pub fn check_n_info(
+        &mut self,
+        key: &str,
+        limit: u32,
+        window: Duration,
+        n: u32,
+    ) -> Result<RateCheck, (ApiError, RateCheck)> {
         let now = Instant::now();
+        if let Err(secs) = self.admit(key, now) {
+            return Err((
+                ApiError::too_many_requests("too many requests; try again later", secs),
+                RateCheck {
+                    allowed: false,
+                    remaining: 0,
+                    reset_secs: secs,
+                },
+            ));
+        }
         let entry = self.windows.entry(key.to_string()).or_insert(Window {
             count: 0,
             started: now,
+            window,
         });
         if now.duration_since(entry.started) >= window {
             entry.count = 0;
             entry.started = now;
         }
+        entry.window = window;
         if entry.count.saturating_add(n.max(1)) > limit {
-            return Err(ApiError::TooManyRequests(
-                "too many requests; try again later".into(),
+            // Loop 28 (E7 P2-1): real remaining seconds in THIS
+            // window (60 s write caps, 3600 s hourly caps), rounded
+            // up so obeying the header never retries early.
+            let remaining = window.saturating_sub(now.duration_since(entry.started));
+            let secs = (remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0)).max(1);
+            return Err((
+                ApiError::too_many_requests("too many requests; try again later", secs),
+                RateCheck {
+                    allowed: false,
+                    remaining: limit.saturating_sub(entry.count),
+                    reset_secs: secs,
+                },
             ));
         }
         entry.count = entry.count.saturating_add(n.max(1));
-        Ok(())
+        Ok(RateCheck {
+            allowed: true,
+            remaining: limit - entry.count,
+            reset_secs: window
+                .as_secs()
+                .saturating_sub(now.duration_since(entry.started).as_secs())
+                .max(1),
+        })
     }
 }
 
@@ -198,6 +317,19 @@ pub fn check_rate_window_n(
     n: u32,
 ) -> Result<(), ApiError> {
     lock_limiter().check_n(&format!("{scope}:{id}"), limit, window, n)
+}
+
+/// [`check_rate_window_n`] returning the [`RateCheck`] for
+/// `RateLimit-*` headers, on success and refusal alike
+/// (Loop 45 — see [`RateLimiter::check_n_info`]).
+pub fn check_rate_window_n_info(
+    scope: &str,
+    id: &str,
+    limit: u32,
+    window: Duration,
+    n: u32,
+) -> Result<RateCheck, (ApiError, RateCheck)> {
+    lock_limiter().check_n_info(&format!("{scope}:{id}"), limit, window, n)
 }
 
 /// Write-churn cap (Loop 19, E8 §15): one shared per-user window
@@ -314,6 +446,16 @@ pub mod limits {
     /// in [`read_rate_limit`] middleware — see
     /// `auth_refresh_rate_limit` for the session bucket key.
     pub const AUTH_REFRESH_PER_MIN: u32 = 60;
+    /// `POST /auth/login` attempts per client IP per minute
+    /// (Loop 42, E7 P3): login had only the failure lockout
+    /// (5 failures/15 min per email+IP, in `routes::auth`) and
+    /// carried no `RateLimit-*` headers, so a client could not
+    /// see any auth budget. This per-IP attempt ceiling is far
+    /// above human use (and shared-NAT use) and exists so the
+    /// headers on every login response — success, 401, 422 —
+    /// report a real, enforced budget. The failure lockout is
+    /// unchanged and remains the stricter bound on guessing.
+    pub const AUTH_LOGIN_PER_MIN: u32 = 60;
     /// Public read GETs per client IP per endpoint per minute (Council
     /// Loop 1, F17 / E15 P2; Loop 4, S-BE-1: per-ENDPOINT buckets).
     /// 600/min = 10/s sustained on ONE endpoint: a page load fans out
@@ -341,11 +483,13 @@ pub mod limits {
 /// this for free, but it is inserted during routing — inside this
 /// outer middleware — so it is not visible here with the current
 /// wiring in `main.rs` (we still prefer it when present, in case
-/// the layer ever becomes a `route_layer`). Keep this table in
-/// sync with the GET routes in `routes/*.rs`; an unlisted
-/// parameterized route falls back to uuid/numeric-segment masking
-/// in [`normalize_read_path`], then to the concrete path (the old
-/// behaviour), never to a wrong shared bucket.
+/// the layer ever becomes a `route_layer`). Keep this table and
+/// [`READ_STATIC_PATHS`] in sync with the GET routes in
+/// `routes/*.rs` + `main.rs`: anything matching neither is an
+/// unmatched route and shares the single [`UNMATCHED_TEMPLATE`]
+/// bucket per IP (Loop 31 P2-1) — it must NEVER fall back to the
+/// concrete path, or a bogus-path walk mints a fresh key per path
+/// and fills the shared 10k map, fail-closing every new key.
 const READ_ROUTE_TEMPLATES: &[&str] = &[
     "/api/v1/products/:id",
     "/api/v1/products/:id/related",
@@ -373,38 +517,93 @@ const READ_ROUTE_TEMPLATES: &[&str] = &[
     "/api/v1/seller/disputes/:id/messages",
 ];
 
-/// Static GET paths that would otherwise match a template above and
-/// must keep their own bucket (a coupon-code enumeration must not
-/// 429 the public coupon list, nor an order-id walk the order
-/// details list).
+/// The one bucket every unmatched read path shares per IP
+/// (Loop 31 P2-1). Not a real route template (no leading `/`), so
+/// it can never collide with a matched route's key.
+const UNMATCHED_TEMPLATE: &str = "__unmatched__";
+
+/// Every static (non-parameterized) GET route under `/api/v1`,
+/// full paths as mounted in `main.rs` (nest prefixes applied).
+/// These keep their own per-endpoint bucket (Loop 4); the three
+/// that would also match a template above (`coupons/public`,
+/// `orders/details`, `seller/products/bulk` — the last is
+/// POST-only, listed so a GET there cannot drain the
+/// `seller/products/:id` bucket) are checked first in
+/// [`normalize_read_path`]. GETs on POST-only static paths not
+/// listed here (e.g. `/auth/login`) are unmatched-method 405s and
+/// deliberately share [`UNMATCHED_TEMPLATE`]. Adding a GET route
+/// without adding it here does not mint keys — it merely shares
+/// the unmatched bucket until listed — but list it anyway so a
+/// bogus-path flood cannot 429 a real endpoint.
 const READ_STATIC_PATHS: &[&str] = &[
-    "/api/v1/coupons/public",
-    "/api/v1/orders/details",
+    // routes/products.rs (nest /api/v1)
+    "/api/v1/products",
+    "/api/v1/products/facets",
+    "/api/v1/departments",
+    "/api/v1/search/suggestions",
+    "/api/v1/stores",
+    // routes/auth.rs (nest /api/v1/auth)
+    "/api/v1/auth/me",
+    // routes/seller.rs (nest /api/v1/seller)
+    "/api/v1/seller/register/draft",
+    "/api/v1/seller/store",
+    "/api/v1/seller/me",
+    "/api/v1/seller/kyc",
+    "/api/v1/seller/admin/kyc",
+    "/api/v1/seller/dashboard",
+    "/api/v1/seller/reviews",
+    "/api/v1/seller/qa",
+    "/api/v1/seller/products",
     "/api/v1/seller/products/bulk",
+    "/api/v1/seller/diagnosis",
+    "/api/v1/seller/inventory",
+    "/api/v1/seller/orders",
+    "/api/v1/seller/disputes",
+    "/api/v1/seller/returns",
+    "/api/v1/seller/finances",
+    "/api/v1/seller/finances/withdrawals",
+    "/api/v1/seller/analytics",
+    "/api/v1/seller/coupons",
+    // merge routers (full paths inside)
+    "/api/v1/cart",
+    "/api/v1/orders",
+    "/api/v1/orders/details",
+    "/api/v1/addresses",
+    "/api/v1/payment-methods",
+    "/api/v1/users/me/notifications",
+    "/api/v1/coupons",
+    "/api/v1/coupons/public",
+    "/api/v1/coins",
+    "/api/v1/coins/ledger",
+    "/api/v1/wishlist",
+    "/api/v1/disputes",
+    "/api/v1/notifications",
+    "/api/v1/notifications/unread-count",
+    "/api/v1/users/me/followed-stores",
+    "/api/v1/ipr",
+    "/api/v1/admin/ipr",
+    "/api/v1/affiliate/me",
+    "/api/v1/affiliate/me/stats",
+    "/api/v1/public/stats",
+    "/api/v1/users/me/service-records",
+    "/api/v1/admin/contact-messages",
 ];
 
-fn looks_like_id_segment(seg: &str) -> bool {
-    // UUID (8-4-4-4-12 hex) or a purely numeric id. Deliberately
-    // narrow: slugs/codes are handled by the template table, and
-    // masking an arbitrary word could merge distinct static routes.
-    let is_uuid = seg.len() == 36
-        && seg.bytes().enumerate().all(|(i, b)| match i {
-            8 | 13 | 18 | 23 => b == b'-',
-            _ => b.is_ascii_hexdigit(),
-        });
-    is_uuid || (!seg.is_empty() && seg.bytes().all(|b| b.is_ascii_digit()))
-}
-
 /// Normalize a concrete read path to its route template for use as
-/// a rate-limit bucket key (Loop 16, BE-7). Static paths pass
-/// through unchanged (per-endpoint buckets, Loop 4); a trailing
-/// slash is folded so `/products/` cannot mint a second bucket.
+/// a rate-limit bucket key (Loop 16, BE-7; Loop 31 P2-1). Known
+/// static paths pass through unchanged (per-endpoint buckets,
+/// Loop 4), parameterized paths fold to their template, and
+/// EVERYTHING else — bogus paths, case variants, deep/uuid/numeric
+/// walks, GETs on write-only paths — folds to the single
+/// [`UNMATCHED_TEMPLATE`] bucket, so distinct bogus paths can no
+/// longer mint distinct limiter keys. Loop 33 (E7 P3-6): a
+/// trailing slash is an axum 404 (no route is registered with
+/// one), so it too is unmatched — the old fold-first behaviour
+/// let `/products/` drain the real `/products` bucket.
 fn normalize_read_path(path: &str) -> Cow<'_, str> {
-    let path = if path.len() > 1 {
-        path.strip_suffix('/').unwrap_or(path)
-    } else {
-        path
-    };
+    if path.len() > 1 && path.ends_with('/') {
+        return Cow::Borrowed(UNMATCHED_TEMPLATE);
+    }
     if READ_STATIC_PATHS.contains(&path) {
         return Cow::Borrowed(path);
     }
@@ -422,22 +621,7 @@ fn normalize_read_path(path: &str) -> Cow<'_, str> {
             return Cow::Borrowed(template);
         }
     }
-    if segments.iter().any(|s| looks_like_id_segment(s)) {
-        return Cow::Owned(
-            segments
-                .iter()
-                .map(|s| {
-                    if looks_like_id_segment(s) {
-                        ":param"
-                    } else {
-                        s
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("/"),
-        );
-    }
-    Cow::Borrowed(path)
+    Cow::Borrowed(UNMATCHED_TEMPLATE)
 }
 
 /// FNV-1a hash of the `Authorization` header, for bucketing coupon
@@ -670,7 +854,27 @@ fn refresh_session_bucket_id(req: &Request<Body>) -> Option<u64> {
 /// slice's owned files — same pattern as coupon validate above.
 async fn auth_refresh_rate_limit(req: Request<Body>, next: Next) -> Response {
     let Some(session) = refresh_session_bucket_id(&req) else {
-        return next.run(req).await;
+        // Loop 42: a malformed/missing token used to get NO
+        // rate-limit headers (the only auth POST class without
+        // any). It now draws on a per-IP bucket at the same
+        // rate, so the handler's 401 carries headers and a
+        // malformed-token loop is bounded too. No peer IP
+        // (tests only) still fails open.
+        let Some(ip) = peer_ip(&req) else {
+            return next.run(req).await;
+        };
+        let limit = limits::AUTH_REFRESH_PER_MIN;
+        let check = lock_limiter().check_info(
+            &format!("auth-refresh:ip:{ip}"),
+            limit,
+            Duration::from_secs(60),
+        );
+        if !check.allowed {
+            return rate_limited_response(limit, &check);
+        }
+        let mut res = next.run(req).await;
+        insert_rate_headers(&mut res, limit, &check);
+        return res;
     };
     let limit = limits::AUTH_REFRESH_PER_MIN;
     let check = lock_limiter().check_info(
@@ -687,6 +891,118 @@ async fn auth_refresh_rate_limit(req: Request<Body>, next: Next) -> Response {
     headers.insert("ratelimit-remaining", check.remaining.into());
     headers.insert("ratelimit-reset", check.reset_secs.into());
     res
+}
+
+/// Stamp the `RateLimit-*` family (plus `Retry-After` on a
+/// 429) — shared by the middleware caps and by handlers that
+/// charge in-handler and stamp their own response (Loop 45:
+/// checkout preview).
+pub(crate) fn insert_rate_headers(res: &mut Response, limit: u32, check: &RateCheck) {
+    let is_429 = res.status() == StatusCode::TOO_MANY_REQUESTS;
+    let headers = res.headers_mut();
+    headers.insert("ratelimit-limit", limit.into());
+    headers.insert("ratelimit-remaining", check.remaining.into());
+    headers.insert("ratelimit-reset", check.reset_secs.into());
+    if is_429 {
+        headers.insert("retry-after", check.reset_secs.into());
+    }
+}
+
+fn peer_ip(req: &Request<Body>) -> Option<std::net::IpAddr> {
+    req.extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip())
+}
+
+/// `POST /auth/login` attempt cap + headers (Loop 42): see
+/// [`limits::AUTH_LOGIN_PER_MIN`]. Counted in middleware so
+/// EVERY response class (200/401/422/429) carries the headers;
+/// no peer IP (tests only) fails open like the read limiter.
+async fn auth_login_rate_limit(req: Request<Body>, next: Next) -> Response {
+    let Some(ip) = peer_ip(&req) else {
+        return next.run(req).await;
+    };
+    let limit = limits::AUTH_LOGIN_PER_MIN;
+    let check = lock_limiter().check_info(
+        &format!("auth-login:ip:{ip}"),
+        limit,
+        Duration::from_secs(60),
+    );
+    if !check.allowed {
+        return rate_limited_response(limit, &check);
+    }
+    let mut res = next.run(req).await;
+    insert_rate_headers(&mut res, limit, &check);
+    res
+}
+
+/// `POST /auth/register` cap + headers (Loop 42 headers;
+/// Loop 43 counting). The [`limits::REGISTER_PER_HOUR`] per-IP
+/// cap (key `register:{ip}`) is counted HERE, before the
+/// handler — Loop 43 (E7 P3): the handler counted after the
+/// JSON extractor, so a malformed body (`{}` → 422) never
+/// decremented and invalid-register spam was unbudgeted
+/// (remaining pinned 10/10). Every attempt now costs one:
+/// success, 409, 400 and 422 alike, and an exhausted window
+/// 429s before any handler/Argon2 work. The handler no longer
+/// counts (no double-count). No peer IP (tests only) fails
+/// open like the read limiter.
+async fn auth_register_rate_limit(req: Request<Body>, next: Next) -> Response {
+    let Some(ip) = peer_ip(&req) else {
+        return next.run(req).await;
+    };
+    let limit = limits::REGISTER_PER_HOUR;
+    let check = lock_limiter().check_info(
+        &format!("register:{ip}"),
+        limit,
+        Duration::from_secs(3600),
+    );
+    if !check.allowed {
+        return rate_limited_response(limit, &check);
+    }
+    let mut res = next.run(req).await;
+    insert_rate_headers(&mut res, limit, &check);
+    res
+}
+
+/// `POST /contact` headers (Loop 43, E7 P3): the handler owns
+/// the [`limits::CONTACT_PER_HOUR`] per-IP cap (key
+/// `contact:{ip}`, counted after validation so a typo'd form
+/// never burns the sender's budget — that semantics is kept).
+/// Middleware peeks that bucket after the handler so success,
+/// 400, 422 and the handler's own 429 all carry the same
+/// `RateLimit-*` family as every other capped POST; before
+/// this, contact responses carried no rate-limit headers at
+/// all. (Peek, not count: no double-count with the handler.)
+async fn contact_rate_headers(req: Request<Body>, next: Next) -> Response {
+    let ip = peer_ip(&req);
+    let mut res = next.run(req).await;
+    if let Some(ip) = ip {
+        let limit = limits::CONTACT_PER_HOUR;
+        let check = lock_limiter().peek_info(
+            &format!("contact:{ip}"),
+            limit,
+            Duration::from_secs(3600),
+        );
+        insert_rate_headers(&mut res, limit, &check);
+    }
+    res
+}
+
+/// `POST /checkout` + `/checkout/preview` Idempotency-Key
+/// validation (Loop 43, E7 P3): a present-but-malformed key
+/// (empty, >128 chars, spaces/non-ASCII, duplicated header)
+/// is a 400 here, before the JSON extractor — the preview
+/// handler never read the header at all, and checkout used to
+/// silently drop malformed values, so a client could believe
+/// a double-submit was key-protected when it was not. A valid
+/// or absent key passes through untouched; checkout re-checks
+/// in its handler (direct-call honesty) and owns replay.
+async fn checkout_idempotency_key_check(req: Request<Body>, next: Next) -> Response {
+    match crate::routes::orders::idempotency_key(req.headers()) {
+        Ok(_) => next.run(req).await,
+        Err(err) => err.into_response(),
+    }
 }
 
 /// Per-IP rate limiting for public read GETs (Council Loop 1, F17).
@@ -740,9 +1056,10 @@ pub async fn read_rate_limit(req: Request<Body>, next: Next) -> Response {
     // [`check_rate`] where a cap exists (per-endpoint coverage,
     // not universal — see the doc comment above).
     if *req.method() == Method::POST {
-        let path = req.uri().path();
-        let path = path.strip_suffix('/').unwrap_or(path);
-        match path {
+        // Loop 33 (E7 P3-6): exact path only — a trailing-slash
+        // POST is a 404 and must not drain the real validate /
+        // refresh bucket.
+        match req.uri().path() {
             "/api/v1/coupons/validate" => {
                 return coupon_validate_rate_limit(req, next, false).await;
             }
@@ -751,6 +1068,18 @@ pub async fn read_rate_limit(req: Request<Body>, next: Next) -> Response {
             }
             "/api/v1/auth/refresh" => {
                 return auth_refresh_rate_limit(req, next).await;
+            }
+            "/api/v1/auth/login" => {
+                return auth_login_rate_limit(req, next).await;
+            }
+            "/api/v1/auth/register" => {
+                return auth_register_rate_limit(req, next).await;
+            }
+            "/api/v1/contact" => {
+                return contact_rate_headers(req, next).await;
+            }
+            "/api/v1/checkout" | "/api/v1/checkout/preview" => {
+                return checkout_idempotency_key_check(req, next).await;
             }
             _ => {}
         }
@@ -840,6 +1169,109 @@ mod tests {
         assert!(limiter.check("u1", 1, window).is_err());
         std::thread::sleep(Duration::from_millis(2));
         assert!(limiter.check("u1", 1, window).is_ok());
+    }
+
+    #[test]
+    fn map_is_bounded_at_cap_and_new_keys_fail_closed() {
+        // Loop 30 (P2): the old prune kept every unexpired entry
+        // and then inserted anyway — a distinct-key flood grew the
+        // map past MAX_TRACKED_KEYS without bound.
+        let mut limiter = RateLimiter::new();
+        let window = Duration::from_secs(60);
+        for i in 0..MAX_TRACKED_KEYS {
+            assert!(limiter.check(&format!("k{i}"), 5, window).is_ok());
+        }
+        assert_eq!(limiter.windows.len(), MAX_TRACKED_KEYS);
+        // New key at cap, nothing expired: refused, not inserted.
+        assert!(limiter.check("one-more", 5, window).is_err());
+        assert!(!limiter.check_info("another", 5, window).allowed);
+        assert_eq!(limiter.windows.len(), MAX_TRACKED_KEYS);
+        assert!(!limiter.windows.contains_key("one-more"));
+        // Existing keys still work at the cap.
+        assert!(limiter.check("k0", 5, window).is_ok());
+        assert_eq!(limiter.windows.len(), MAX_TRACKED_KEYS);
+    }
+
+    #[test]
+    fn prune_uses_each_entrys_own_window_not_the_callers() {
+        // Loop 30 (P2, hourly prune bug): a 60 s check at the cap
+        // must not delete an hourly window started 120 s ago (that
+        // reset register/contact caps), and must evict a 60 s
+        // window started 120 s ago to admit the new key.
+        let mut limiter = RateLimiter::new();
+        let now = Instant::now();
+        let old = now - Duration::from_secs(120);
+        limiter.windows.insert(
+            "register:1.2.3.4".to_string(),
+            Window {
+                count: 9,
+                started: old,
+                window: Duration::from_secs(3600),
+            },
+        );
+        limiter.windows.insert(
+            "read:5.6.7.8".to_string(),
+            Window {
+                count: 3,
+                started: old,
+                window: Duration::from_secs(60),
+            },
+        );
+        for i in 0..MAX_TRACKED_KEYS - 2 {
+            limiter.windows.insert(
+                format!("filler{i}"),
+                Window {
+                    count: 1,
+                    started: now,
+                    window: Duration::from_secs(60),
+                },
+            );
+        }
+        assert_eq!(limiter.windows.len(), MAX_TRACKED_KEYS);
+        // 60 s caller at cap: expired 60 s entry evicted, new key in.
+        assert!(limiter.check("new-key", 5, Duration::from_secs(60)).is_ok());
+        assert!(limiter.windows.contains_key("new-key"));
+        assert!(!limiter.windows.contains_key("read:5.6.7.8"));
+        // Hourly entry survived with its count intact: 9 + 1 = 10
+        // reaches a limit of 10, the next is blocked.
+        assert!(limiter
+            .check("register:1.2.3.4", 10, Duration::from_secs(3600))
+            .is_ok());
+        assert!(limiter
+            .check("register:1.2.3.4", 10, Duration::from_secs(3600))
+            .is_err());
+        assert!(limiter.windows.len() <= MAX_TRACKED_KEYS);
+    }
+
+    #[test]
+    fn check_n_429_carries_real_window_remaining() {
+        // Loop 28 (E7 P2-1): an hourly window's 429 says ~3600,
+        // a minute window's says ~60 — never a pinned 60 for both.
+        let mut limiter = RateLimiter::new();
+        assert!(limiter
+            .check_n("hourly", 1, Duration::from_secs(3600), 1)
+            .is_ok());
+        let err = limiter
+            .check_n("hourly", 1, Duration::from_secs(3600), 1)
+            .unwrap_err();
+        match err {
+            ApiError::TooManyRequests(_, secs) => {
+                assert!((3595..=3600).contains(&secs), "hourly remaining {secs}")
+            }
+            other => panic!("expected 429, got {other:?}"),
+        }
+        assert!(limiter
+            .check_n("minute", 1, Duration::from_secs(60), 1)
+            .is_ok());
+        let err = limiter
+            .check_n("minute", 1, Duration::from_secs(60), 1)
+            .unwrap_err();
+        match err {
+            ApiError::TooManyRequests(_, secs) => {
+                assert!((55..=60).contains(&secs), "minute remaining {secs}")
+            }
+            other => panic!("expected 429, got {other:?}"),
+        }
     }
 
     #[test]
@@ -1172,20 +1604,93 @@ mod tests {
         ] {
             assert_eq!(normalize_read_path(path), path, "path={path}");
         }
-        // Trailing slash cannot mint a second bucket.
-        assert_eq!(normalize_read_path("/api/v1/products/"), "/api/v1/products");
+        // Loop 33 (E7 P3-6): trailing slash is a 404, so it
+        // buckets as unmatched and cannot drain the real
+        // endpoint's bucket (nor mint a second one).
+        for path in [
+            "/api/v1/products/",
+            "/api/v1/coupons/public/",
+            "/api/v1/coupons/CODE1/",
+            "/api/v1/products//",
+        ] {
+            assert_eq!(normalize_read_path(path), UNMATCHED_TEMPLATE, "path={path}");
+        }
+        // Loop 31 (P2-1): EVERY unmatched shape folds to the one
+        // __unmatched__ bucket — bogus names, case variants, deep
+        // walks, uuid/numeric segments, GETs on write-only paths.
+        // None may mint its own key (the old concrete-path /
+        // :param-masking fallback let ~10k bogus paths fill the
+        // shared map and fail-close every new key).
+        for path in [
+            "/api/v1/bogus-e7l31-a",
+            "/api/v1/bogus-e7l31-b",
+            "/api/v1/BOGUS-E7L31-A",
+            "/api/v1/PRODUCTS",
+            "/api/v1/future/123e4567-e89b-12d3-a456-426614174000/x",
+            "/api/v1/future/42",
+            "/api/v1/a/b/c/d/e",
+            "/api/v1/auth/login",
+            "/api/v1/checkout",
+            "/api/v1",
+            "/api/v1/",
+        ] {
+            assert_eq!(normalize_read_path(path), UNMATCHED_TEMPLATE, "path={path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn read_rate_limit_shares_one_bucket_across_unmatched_paths() {
+        // Loop 31 (P2-1): distinct bogus paths from one IP draw
+        // down ONE bucket (remaining decrements across paths),
+        // while a matched endpoint keeps its own full bucket.
+        use axum::middleware;
+        use axum::routing::get;
+        use axum::Router;
+        use tower::ServiceExt;
+
+        async fn ok() -> &'static str {
+            "ok"
+        }
+        // No bogus routes registered: they 404 via the fallback,
+        // exactly like production unmatched paths.
+        let app = Router::new()
+            .route("/api/v1/products", get(ok))
+            .layer(middleware::from_fn(read_rate_limit));
+        let ip = SocketAddr::from(([203, 0, 113, 207], 1234));
+        let remaining_for = |app: Router, path: &'static str| async move {
+            let mut req = axum::http::Request::builder()
+                .method(Method::GET)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(ip));
+            let res = app.oneshot(req).await.unwrap();
+            let remaining = res
+                .headers()
+                .get("ratelimit-remaining")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .parse::<u32>()
+                .unwrap();
+            (res.status(), remaining)
+        };
         assert_eq!(
-            normalize_read_path("/api/v1/coupons/CODE1/"),
-            "/api/v1/coupons/:code"
+            remaining_for(app.clone(), "/api/v1/bogus-one").await,
+            (StatusCode::NOT_FOUND, limits::READ_GETS_PER_MIN - 1)
         );
-        // Unlisted route with a uuid/numeric segment still folds.
         assert_eq!(
-            normalize_read_path("/api/v1/future/123e4567-e89b-12d3-a456-426614174000/x"),
-            "/api/v1/future/:param/x"
+            remaining_for(app.clone(), "/api/v1/bogus-two").await,
+            (StatusCode::NOT_FOUND, limits::READ_GETS_PER_MIN - 2)
         );
         assert_eq!(
-            normalize_read_path("/api/v1/future/42"),
-            "/api/v1/future/:param"
+            remaining_for(app.clone(), "/api/v1/BOGUS-ONE").await,
+            (StatusCode::NOT_FOUND, limits::READ_GETS_PER_MIN - 3)
+        );
+        // Matched endpoint untouched by the bogus walk.
+        assert_eq!(
+            remaining_for(app, "/api/v1/products").await,
+            (StatusCode::OK, limits::READ_GETS_PER_MIN - 1)
         );
     }
 
@@ -1404,13 +1909,13 @@ mod tests {
             assert!(check_write_churn("be2-churn-user").is_ok());
         }
         let err = check_write_churn("be2-churn-user").unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         assert!(check_write_churn("be2-churn-other").is_ok());
         for _ in 0..limits::SELLER_HEAVY_WRITE_PER_MIN {
             assert!(check_seller_heavy_write("be2-heavy-store").is_ok());
         }
         let err = check_seller_heavy_write("be2-heavy-store").unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         assert!(check_seller_heavy_write("be2-heavy-other").is_ok());
         // Scopes are independent even for the same id string.
         assert!(check_write_churn("be2-heavy-store").is_ok());
@@ -1537,6 +2042,157 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn auth_posts_carry_rate_limit_headers_l42() {
+        // Loop 42 (E7 P3): login/register/refresh success AND
+        // error responses carry RateLimit-*; refresh with a
+        // malformed token draws on the per-IP bucket.
+        use axum::middleware;
+        use axum::routing::post;
+        use axum::Router;
+        use tower::ServiceExt;
+
+        async fn ok() -> &'static str {
+            "ok"
+        }
+        async fn unauthorized() -> StatusCode {
+            StatusCode::UNAUTHORIZED
+        }
+        let app = Router::new()
+            .route("/api/v1/auth/login", post(unauthorized))
+            .route("/api/v1/auth/register", post(ok))
+            .route("/api/v1/auth/refresh", post(unauthorized))
+            .layer(middleware::from_fn(read_rate_limit));
+        // Fresh TEST-NET IP: never shares a bucket with other tests.
+        let ip = SocketAddr::from(([203, 0, 113, 242], 1234));
+        let req_for = |path: &str| {
+            let mut req = axum::http::Request::builder()
+                .method(Method::POST)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(ip));
+            req
+        };
+        // Login error (401) carries the login budget, decrementing.
+        for remaining in [limits::AUTH_LOGIN_PER_MIN - 1, limits::AUTH_LOGIN_PER_MIN - 2] {
+            let res = app.clone().oneshot(req_for("/api/v1/auth/login")).await.unwrap();
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+            assert_eq!(
+                res.headers().get("ratelimit-limit").unwrap().to_str().unwrap(),
+                limits::AUTH_LOGIN_PER_MIN.to_string()
+            );
+            assert_eq!(
+                res.headers().get("ratelimit-remaining").unwrap().to_str().unwrap(),
+                remaining.to_string()
+            );
+            assert!(res.headers().contains_key("ratelimit-reset"));
+            assert!(!res.headers().contains_key("retry-after"));
+        }
+        // Register carries the hourly budget, counted in
+        // middleware (Loop 43): every attempt decrements,
+        // including one whose body would 422 in the extractor —
+        // the stub stands in for that rejection here.
+        for remaining in [limits::REGISTER_PER_HOUR - 1, limits::REGISTER_PER_HOUR - 2] {
+            let res = app
+                .clone()
+                .oneshot(req_for("/api/v1/auth/register"))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(
+                res.headers().get("ratelimit-limit").unwrap().to_str().unwrap(),
+                limits::REGISTER_PER_HOUR.to_string()
+            );
+            assert_eq!(
+                res.headers()
+                    .get("ratelimit-remaining")
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                remaining.to_string()
+            );
+        }
+        // Refresh with no token: 401 with headers (IP bucket).
+        let res = app.oneshot(req_for("/api/v1/auth/refresh")).await.unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            res.headers().get("ratelimit-limit").unwrap().to_str().unwrap(),
+            limits::AUTH_REFRESH_PER_MIN.to_string()
+        );
+        assert!(res.headers().contains_key("ratelimit-remaining"));
+        assert!(res.headers().contains_key("ratelimit-reset"));
+    }
+
+    #[tokio::test]
+    async fn contact_headers_and_checkout_idempotency_key_l43() {
+        // Loop 43 (E7 P3): contact responses carry RateLimit-*
+        // (peeked handler bucket); a malformed Idempotency-Key
+        // on checkout/preview is a 400 before the handler, a
+        // valid or absent key passes through.
+        use axum::middleware;
+        use axum::routing::post;
+        use axum::Router;
+        use tower::ServiceExt;
+
+        async fn ok() -> &'static str {
+            "ok"
+        }
+        let app = Router::new()
+            .route("/api/v1/contact", post(ok))
+            .route("/api/v1/checkout", post(ok))
+            .route("/api/v1/checkout/preview", post(ok))
+            .layer(middleware::from_fn(read_rate_limit));
+        let ip = SocketAddr::from(([203, 0, 113, 243], 1234));
+        let req_for = |path: &str, key: Option<&str>| {
+            let mut builder = axum::http::Request::builder()
+                .method(Method::POST)
+                .uri(path);
+            if let Some(key) = key {
+                builder = builder.header("idempotency-key", key);
+            }
+            let mut req = builder.body(Body::empty()).unwrap();
+            req.extensions_mut().insert(ConnectInfo(ip));
+            req
+        };
+        let res = app
+            .clone()
+            .oneshot(req_for("/api/v1/contact", None))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get("ratelimit-limit").unwrap().to_str().unwrap(),
+            limits::CONTACT_PER_HOUR.to_string()
+        );
+        assert!(res.headers().contains_key("ratelimit-remaining"));
+        assert!(res.headers().contains_key("ratelimit-reset"));
+        // Valid (UUID + fallback shapes) and absent keys pass.
+        for (path, key) in [
+            ("/api/v1/checkout", None),
+            (
+                "/api/v1/checkout",
+                Some("123e4567-e89b-12d3-a456-426614174000"),
+            ),
+            ("/api/v1/checkout/preview", Some("nook-m3k2-abc12345-def67890")),
+        ] {
+            let res = app.clone().oneshot(req_for(path, key)).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{path} {key:?}");
+        }
+        // Malformed keys 400 on both checkout paths: empty,
+        // space-containing, percent-encoded, over-long.
+        let long = "k".repeat(129);
+        for (path, key) in [
+            ("/api/v1/checkout", ""),
+            ("/api/v1/checkout", "has space"),
+            ("/api/v1/checkout/preview", "pct%20encoded"),
+            ("/api/v1/checkout", long.as_str()),
+        ] {
+            let res = app.clone().oneshot(req_for(path, Some(key))).await.unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{path} {key:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn coupon_validate_ip_backstop_bounds_rotated_sessions() {
         // Loop 16 (BE-7): four sessions × 30 = the 120/min IP
         // ceiling; a fifth fresh session from that IP is blocked,
@@ -1593,7 +2249,7 @@ mod tests {
             assert!(check_cart_write("l20-cart-user").is_ok());
         }
         let err = check_cart_write("l20-cart-user").unwrap_err();
-        assert!(matches!(err, ApiError::TooManyRequests(_)));
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
         assert!(check_cart_write("l20-cart-other").is_ok());
         assert!(check_write_churn("l20-cart-user").is_ok());
     }

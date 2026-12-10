@@ -1134,6 +1134,10 @@ pub struct OrderRow {
     pub total: i64,
     pub refund_total: i64,
     pub recipient: Option<String>,
+    /// Buyer's gift message / order note (Loop 44, migration
+    /// 033) — the seller is who must act on it ("call before
+    /// delivery"), so it rides the seller order row/detail too.
+    pub buyer_note: Option<String>,
     pub city: Option<String>,
     pub payment_method: Option<String>,
     pub shipping_method: String,

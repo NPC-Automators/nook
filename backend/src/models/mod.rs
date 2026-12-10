@@ -229,7 +229,9 @@ where
 /// coupons/public, …) ignores tracking params uniformly — the
 /// Loop 51 products-only application left those five public
 /// GETs 400ing on shared/ad links. Genuinely unknown params
-/// (`ref`, `lang`, typos) still 400 wherever they did before.
+/// (`lang`, typos, near-misses) still 400 wherever they did
+/// before. Loop 54: share/referral params join the set (see
+/// [`is_tracking_query_param`]).
 pub fn is_tracking_query_param(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
     // Loop 53 (E7 P3-1): modern ad-platform click ids join the
@@ -259,6 +261,26 @@ pub fn is_tracking_query_param(key: &str) -> bool {
                 | "twclid"
                 | "epik"
                 | "rdt_cid"
+                // Loop 54 (E7 P3-2): share/referral params —
+                // AliExpress/Daraz share links (`spm`/`scm`),
+                // generic share ids and referral/campaign
+                // markers. Same rationale: no filter semantics
+                // on catalogue endpoints, so ignoring them can
+                // never widen a result; near-misses (`gad`,
+                // `ttclid2`, `gad-source`, `ttclid[]`) still
+                // 400. (`from` is a real typed param on the
+                // order lists — ignoring it in validation does
+                // not remove it from typed extraction there.)
+                | "spm"
+                | "scm"
+                | "share_id"
+                | "ref"
+                | "source"
+                | "campaign"
+                | "from"
+                | "click_id"
+                | "affiliate"
+                | "partner"
         )
 }
 
@@ -429,10 +451,25 @@ mod tests {
                 "{key} must be ignored"
             );
         }
+        // Loop 54 (E7 P3-2): share/referral params ignored
+        // too, any casing; near-misses below still 400.
+        for key in [
+            "spm", "scm", "share_id", "ref", "source", "campaign", "from",
+            "click_id", "affiliate", "partner", "SPM", "Share_Id",
+        ] {
+            assert!(
+                validate_query_params(&raw(&[(key, "x")]), &[]).is_ok(),
+                "{key} must be ignored"
+            );
+        }
         for (pairs, known) in [
             (vec![("bogus", "1")], vec![]),
             (vec![("gad", "1")], vec![]),
             (vec![("ttclid2", "1")], vec![]),
+            (vec![("gad-source", "1")], vec![]),
+            (vec![("gadSource", "1")], vec![]),
+            (vec![("ttclid[]", "1")], vec![]),
+            (vec![(" spm", "1")], vec![]),
             (vec![("sort", "banana")], vec![]),
             (vec![("limit", "2")], vec!["page", "per_page"]),
             (vec![("offset", "2")], vec!["page", "per_page"]),

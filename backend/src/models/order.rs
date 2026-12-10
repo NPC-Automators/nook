@@ -40,6 +40,12 @@ pub struct Order {
     pub city: Option<String>,
     pub shipping_method: String,
     pub payment_method: Option<String>,
+    /// Buyer's gift message / order note from checkout (Loop 44,
+    /// migration 033). `None` when no note was given (and on all
+    /// pre-033 orders). The frontend field was device-only
+    /// before this column existed; the API now persists it.
+    #[serde(default)]
+    pub buyer_note: Option<String>,
     /// Carrier + tracking number, set by the seller when the order ships
     /// (slice B2, migration 008). `None` until the seller ships it.
     pub carrier: Option<String>,

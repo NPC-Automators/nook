@@ -39,7 +39,7 @@
 //! order time, but the preview must not promise a discount the buyer
 //! cannot use.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -697,7 +697,10 @@ fn compute_discount(
 async fn list_coupons(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<ApiResponse<Vec<CouponView>>>> {
+    // Loop 41 strict params: FE sends none (suite-data.js).
+    crate::models::validate_query_params(&raw_query, &[])?;
     let rows = sqlx::query_as::<_, CouponRow>(
         "SELECT id, product_id, store_id, code, kind, percent, off, min_spend, \
          scope, max_discount, expires_at, active, is_select \
@@ -763,7 +766,9 @@ async fn list_coupons(
 /// once signed in.
 async fn list_public_coupons(
     State(state): State<AppState>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<ApiResponse<Vec<CouponView>>>> {
+    crate::models::validate_query_params(&raw_query, &[])?;
     let rows = sqlx::query_as::<_, CouponRow>(
         "SELECT id, product_id, store_id, code, kind, percent, off, min_spend, \
          scope, max_discount, expires_at, active, is_select \
@@ -1506,7 +1511,7 @@ mod tests {
         let (pool, _dir) = test_pool().await;
         let (state, auth) = test_state(pool.clone());
         // Before any collect: both coupons report false.
-        let before = list_coupons(State(state.clone()), auth.clone())
+        let before = list_coupons(State(state.clone()), auth.clone(), Query(vec![]))
             .await
             .unwrap();
         let nook = before
@@ -1522,7 +1527,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let after = list_coupons(State(state.clone()), auth.clone())
+        let after = list_coupons(State(state.clone()), auth.clone(), Query(vec![]))
             .await
             .unwrap();
         let nook = after
@@ -1572,7 +1577,9 @@ mod tests {
             .unwrap();
         let (state, _) = test_state(pool);
         // No AuthUser is passed at all — the handler takes none.
-        let res = list_public_coupons(State(state)).await.unwrap();
+        let res = list_public_coupons(State(state), Query(vec![]))
+            .await
+            .unwrap();
         let codes: Vec<&str> = res.0.data.iter().map(|c| c.code.as_str()).collect();
         // test_pool seeds NOOK10 (sitewide, active, no expiry) and
         // NOTE500 (product scope); only NOOK10 + MYBF500 may appear.
